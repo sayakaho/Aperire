@@ -20,6 +20,15 @@ private const val SCORE_EXTENDED_METADATA = 35
 private const val SCORE_FILE_OR_SYSTEM = 20
 private const val DEFAULT_RECENT_SEARCH_LIMIT = 6
 private const val DEFAULT_SEARCH_SUGGESTION_LIMIT = 4
+private const val DEFAULT_SCOPE_BROWSE_SUGGESTION_LIMIT = 8
+
+enum class BookshelfSearchScope {
+    Title,
+    Author,
+    Illustrator,
+    Series,
+    Subject
+}
 
 enum class BookshelfReadingStatusFilter {
     Reading,
@@ -32,28 +41,41 @@ enum class BookshelfOriginFilter {
     Cloud
 }
 
-data class BookshelfSearchFilter(
-    val readingStatus: BookshelfReadingStatusFilter? = null,
-    val format: BookFormat? = null,
-    val origin: BookshelfOriginFilter? = null
-) {
-    val isActive: Boolean
-        get() = readingStatus != null || format != null || origin != null
-
-    companion object {
-        val EMPTY = BookshelfSearchFilter()
-    }
-}
-
 enum class BookshelfSearchSuggestionKind {
     Author,
-    Series
+    Illustrator,
+    Series,
+    Subject
 }
 
 data class BookshelfSearchSuggestion(
     val kind: BookshelfSearchSuggestionKind,
     val value: String
 )
+
+data class BookshelfSearchEntityFilter(
+    val kind: BookshelfSearchSuggestionKind,
+    val value: String
+)
+
+data class BookshelfSearchFilter(
+    val scope: BookshelfSearchScope? = null,
+    val entities: List<BookshelfSearchEntityFilter> = emptyList(),
+    val readingStatus: BookshelfReadingStatusFilter? = null,
+    val format: BookFormat? = null,
+    val origin: BookshelfOriginFilter? = null
+) {
+    /** 仅统计会实际缩窄书库子集的筛选维度；单独切换搜索范围（无关键词）不触发过滤态。 */
+    val hasFacetFilter: Boolean
+        get() = entities.isNotEmpty() || readingStatus != null || format != null || origin != null
+
+    val isActive: Boolean
+        get() = scope != null || hasFacetFilter
+
+    companion object {
+        val EMPTY = BookshelfSearchFilter()
+    }
+}
 
 /**
  * 执行 NFKC 归一化并转小写，按需叠加 CJK 异体字折叠以消除简繁与日文汉字差异。
@@ -90,19 +112,25 @@ internal fun tokenizeSearchQuery(
 fun Book.bookshelfSearchScore(
     query: String,
     mergeCjkVariants: Boolean = true,
-    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+    scope: BookshelfSearchScope? = null
 ): Int {
     val terms = tokenizeSearchQuery(query, mergeCjkVariants)
     if (terms.isEmpty()) return 1
-    return bookshelfSearchScore(terms, mergeCjkVariants, aliasIndex)
+    return bookshelfSearchScore(terms, mergeCjkVariants, aliasIndex, scope)
 }
 
 internal fun Book.bookshelfSearchScore(
     normalizedTerms: List<String>,
     mergeCjkVariants: Boolean = true,
-    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+    scope: BookshelfSearchScope? = null
 ): Int {
     if (normalizedTerms.isEmpty()) return 1
+
+    if (scope != null) {
+        return scopedSearchScore(normalizedTerms, scope, mergeCjkVariants, aliasIndex)
+    }
 
     val normTitle = normalizeSearchField(title, mergeCjkVariants)
     val normOriginalTitle = originalTitle?.let { normalizeSearchField(it, mergeCjkVariants) }
@@ -145,17 +173,108 @@ internal fun Book.bookshelfSearchScore(
     return totalScore
 }
 
+private fun Book.scopedSearchScore(
+    normalizedTerms: List<String>,
+    scope: BookshelfSearchScope,
+    mergeCjkVariants: Boolean,
+    aliasIndex: GroupAliasIndex
+): Int {
+    return when (scope) {
+        BookshelfSearchScope.Title -> {
+            val normTitle = normalizeSearchField(title, mergeCjkVariants)
+            val normOriginalTitle = originalTitle?.let { normalizeSearchField(it, mergeCjkVariants) }
+            val normSubtitle = subtitle?.let { normalizeSearchField(it, mergeCjkVariants) }
+            scoreTerms(normalizedTerms) { term ->
+                when {
+                    normTitle == term -> SCORE_TITLE_EXACT
+                    normTitle.startsWith(term) -> SCORE_TITLE_PREFIX
+                    normTitle.contains(term) -> SCORE_TITLE_CONTAINS
+                    normOriginalTitle == term || normSubtitle == term -> SCORE_TITLE_PREFIX
+                    normOriginalTitle?.contains(term) == true || normSubtitle?.contains(term) == true ->
+                        SCORE_SUBTITLE_OR_ORIGINAL
+                    else -> 0
+                }
+            }
+        }
+        BookshelfSearchScope.Author -> {
+            val variants = author
+                ?.let { aliasIndex.searchVariantsFor(GroupAliasScope.Author, it, mergeCjkVariants) }
+                .orEmpty()
+            scoreCandidateVariants(normalizedTerms, variants)
+        }
+        BookshelfSearchScope.Illustrator -> {
+            val raw = illustrator?.trim().orEmpty()
+            if (raw.isEmpty()) return 0
+            val candidates = buildList {
+                add(normalizeSearchField(raw, mergeCjkVariants))
+                parseBookSubjects(raw).forEach { part ->
+                    val normalized = normalizeSearchField(part, mergeCjkVariants)
+                    if (normalized.isNotEmpty()) add(normalized)
+                }
+            }.distinct()
+            scoreCandidateVariants(normalizedTerms, candidates)
+        }
+        BookshelfSearchScope.Series -> {
+            val variants = series
+                ?.let { aliasIndex.searchVariantsFor(GroupAliasScope.Series, it, mergeCjkVariants) }
+                .orEmpty()
+            scoreCandidateVariants(normalizedTerms, variants)
+        }
+        BookshelfSearchScope.Subject -> {
+            val candidates = parseBookSubjects(subjects)
+                .map { normalizeSearchField(it, mergeCjkVariants) }
+                .filter { it.isNotEmpty() }
+            scoreCandidateVariants(normalizedTerms, candidates)
+        }
+    }
+}
+
+private fun scoreCandidateVariants(
+    normalizedTerms: List<String>,
+    candidates: List<String>
+): Int {
+    if (candidates.isEmpty()) return 0
+    return scoreTerms(normalizedTerms) { term ->
+        when {
+            candidates.any { it == term } -> SCORE_TITLE_EXACT
+            candidates.any { it.startsWith(term) } -> SCORE_TITLE_PREFIX
+            candidates.any { it.contains(term) } -> SCORE_TITLE_CONTAINS
+            else -> 0
+        }
+    }
+}
+
+private inline fun scoreTerms(
+    normalizedTerms: List<String>,
+    scoreOf: (String) -> Int
+): Int {
+    var total = 0
+    for (term in normalizedTerms) {
+        val score = scoreOf(term)
+        if (score <= 0) return 0
+        total += score
+    }
+    return total
+}
+
 fun Book.matchesBookshelfQuery(
     query: String,
     mergeCjkVariants: Boolean = true,
-    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY
-): Boolean = bookshelfSearchScore(query, mergeCjkVariants, aliasIndex) > 0
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+    scope: BookshelfSearchScope? = null
+): Boolean = bookshelfSearchScore(query, mergeCjkVariants, aliasIndex, scope) > 0
 
 fun Book.matchesSearchFilter(
     filter: BookshelfSearchFilter,
-    progress: ReadingProgress?
+    progress: ReadingProgress?,
+    mergeCjkVariants: Boolean = true,
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY
 ): Boolean {
-    if (!filter.isActive) return true
+    if (!filter.hasFacetFilter) return true
+
+    for (entity in filter.entities) {
+        if (!matchesEntityFilter(entity, mergeCjkVariants, aliasIndex)) return false
+    }
 
     filter.format?.let { expectedFormat ->
         if (BookFormat.fromExtension(format) != expectedFormat) return false
@@ -188,59 +307,255 @@ fun Book.matchesSearchFilter(
     return true
 }
 
+private fun Book.matchesEntityFilter(
+    entity: BookshelfSearchEntityFilter,
+    mergeCjkVariants: Boolean,
+    aliasIndex: GroupAliasIndex
+): Boolean {
+    val targetKey = resolveEntityFilterKey(entity, mergeCjkVariants, aliasIndex)
+    if (targetKey.isEmpty()) return true
+    return when (entity.kind) {
+        BookshelfSearchSuggestionKind.Author -> {
+            val raw = author?.trim().orEmpty()
+            raw.isNotEmpty() && aliasIndex.resolveGroupIdentity(GroupAliasScope.Author, raw, mergeCjkVariants).key == targetKey
+        }
+        BookshelfSearchSuggestionKind.Series -> {
+            val raw = series?.trim().orEmpty()
+            raw.isNotEmpty() && aliasIndex.resolveGroupIdentity(GroupAliasScope.Series, raw, mergeCjkVariants).key == targetKey
+        }
+        BookshelfSearchSuggestionKind.Illustrator -> {
+            val raw = illustrator?.trim().orEmpty()
+            if (raw.isEmpty()) return false
+            normalizeSearchField(raw, mergeCjkVariants) == targetKey ||
+                parseBookSubjects(raw).any { normalizeSearchField(it, mergeCjkVariants) == targetKey }
+        }
+        BookshelfSearchSuggestionKind.Subject -> {
+            parseBookSubjects(subjects).any { normalizeSearchField(it, mergeCjkVariants) == targetKey }
+        }
+    }
+}
+
+private fun resolveEntityFilterKey(
+    entity: BookshelfSearchEntityFilter,
+    mergeCjkVariants: Boolean,
+    aliasIndex: GroupAliasIndex
+): String {
+    val trimmed = entity.value.trim()
+    if (trimmed.isEmpty()) return ""
+    return when (entity.kind) {
+        BookshelfSearchSuggestionKind.Author ->
+            aliasIndex.resolveGroupIdentity(GroupAliasScope.Author, trimmed, mergeCjkVariants).key
+        BookshelfSearchSuggestionKind.Series ->
+            aliasIndex.resolveGroupIdentity(GroupAliasScope.Series, trimmed, mergeCjkVariants).key
+        BookshelfSearchSuggestionKind.Illustrator,
+        BookshelfSearchSuggestionKind.Subject ->
+            normalizeSearchField(trimmed, mergeCjkVariants)
+    }
+}
+
 /**
- * 从当前已命中书目中提取高频匹配的作者与系列建议（排除已与当前输入完全等价的项）。
+ * 向筛选条件中追加或替换具名实体。
+ * 单值维度（作者、系列）替换旧值以避免恒空交集；多值维度（标签、插画）支持 AND 叠加并按归一化键去重。
+ */
+fun BookshelfSearchFilter.withEntityFilter(
+    entity: BookshelfSearchEntityFilter,
+    mergeCjkVariants: Boolean = true,
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY
+): BookshelfSearchFilter {
+    val cleaned = entity.value.trim()
+    if (cleaned.isEmpty()) return this
+    val normalizedEntity = entity.copy(value = cleaned)
+    val targetKey = resolveEntityFilterKey(normalizedEntity, mergeCjkVariants, aliasIndex)
+    if (targetKey.isEmpty()) return this
+
+    val isSingleValueKind = normalizedEntity.kind == BookshelfSearchSuggestionKind.Author ||
+        normalizedEntity.kind == BookshelfSearchSuggestionKind.Series
+    val updated = buildList {
+        var replaced = false
+        for (existing in entities) {
+            val existingKey = resolveEntityFilterKey(existing, mergeCjkVariants, aliasIndex)
+            val sameIdentity = existing.kind == normalizedEntity.kind && existingKey == targetKey
+            val sameSingleKind = isSingleValueKind && existing.kind == normalizedEntity.kind
+            if (sameIdentity || sameSingleKind) {
+                if (!replaced) {
+                    add(normalizedEntity)
+                    replaced = true
+                }
+            } else {
+                add(existing)
+            }
+        }
+        if (!replaced) add(normalizedEntity)
+    }
+    return copy(entities = updated)
+}
+
+fun BookshelfSearchFilter.withoutEntityFilter(
+    entity: BookshelfSearchEntityFilter,
+    mergeCjkVariants: Boolean = true,
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY
+): BookshelfSearchFilter {
+    val targetKey = resolveEntityFilterKey(entity, mergeCjkVariants, aliasIndex)
+    val updated = entities.filterNot { existing ->
+        existing.kind == entity.kind &&
+            resolveEntityFilterKey(existing, mergeCjkVariants, aliasIndex) == targetKey
+    }
+    return if (updated.size == entities.size) this else copy(entities = updated)
+}
+
+/**
+ * 提取搜索候选实体：
+ * - 输入非空时，从已命中书目中提取匹配的作者、系列、标签与插画师建议（受 [scope] 约束，排除与当前输入完全等价或已锁定的项）；
+ * - 输入为空且 [scope] 指定了实体维度（作者/插画/系列/标签）时，返回该维度的高频浏览候选（排除已锁定项）。
  */
 fun buildBookshelfSearchSuggestions(
     matchedBooks: List<Book>,
     query: String,
-    limit: Int = DEFAULT_SEARCH_SUGGESTION_LIMIT,
+    limit: Int? = null,
     mergeCjkVariants: Boolean = true,
     aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
-    preferSimplifiedDisplay: Boolean = isDefaultLocaleSimplifiedChinese()
+    preferSimplifiedDisplay: Boolean = isDefaultLocaleSimplifiedChinese(),
+    scope: BookshelfSearchScope? = null,
+    excludedEntities: List<BookshelfSearchEntityFilter> = emptyList()
 ): List<BookshelfSearchSuggestion> {
+    if (matchedBooks.isEmpty()) return emptyList()
     val terms = tokenizeSearchQuery(query, mergeCjkVariants)
-    if (terms.isEmpty() || matchedBooks.isEmpty() || limit <= 0) return emptyList()
+    val isBrowseMode = terms.isEmpty()
+    val effectiveLimit = limit ?: if (isBrowseMode) {
+        DEFAULT_SCOPE_BROWSE_SUGGESTION_LIMIT
+    } else {
+        DEFAULT_SEARCH_SUGGESTION_LIMIT
+    }
+    if (effectiveLimit <= 0) return emptyList()
+
+    val targetKinds = when (scope) {
+        null -> if (isBrowseMode) emptyList() else listOf(
+            BookshelfSearchSuggestionKind.Author,
+            BookshelfSearchSuggestionKind.Series,
+            BookshelfSearchSuggestionKind.Subject,
+            BookshelfSearchSuggestionKind.Illustrator
+        )
+        BookshelfSearchScope.Title -> emptyList()
+        BookshelfSearchScope.Author -> listOf(BookshelfSearchSuggestionKind.Author)
+        BookshelfSearchScope.Illustrator -> listOf(BookshelfSearchSuggestionKind.Illustrator)
+        BookshelfSearchScope.Series -> listOf(BookshelfSearchSuggestionKind.Series)
+        BookshelfSearchScope.Subject -> listOf(BookshelfSearchSuggestionKind.Subject)
+    }
+    if (targetKinds.isEmpty()) return emptyList()
+
     val normalizedQuery = normalizeSearchField(query, mergeCjkVariants)
-
     val suggestions = mutableListOf<BookshelfSearchSuggestion>()
-    val seen = HashSet<String>()
-
-    fun collect(kind: BookshelfSearchSuggestionKind, rawValues: Sequence<String?>) {
-        val scope = when (kind) {
-            BookshelfSearchSuggestionKind.Author -> GroupAliasScope.Author
-            BookshelfSearchSuggestionKind.Series -> GroupAliasScope.Series
+    val seenKeys = HashSet<String>()
+    val excludedByKind: Map<BookshelfSearchSuggestionKind, Set<String>> =
+        if (excludedEntities.isEmpty()) {
+            emptyMap()
+        } else {
+            excludedEntities.groupBy(
+                keySelector = { it.kind },
+                valueTransform = { resolveEntityFilterKey(it, mergeCjkVariants, aliasIndex) }
+            ).mapValues { (_, keys) -> keys.filterTo(HashSet()) { it.isNotEmpty() } }
         }
+
+    fun collectAliasScoped(kind: BookshelfSearchSuggestionKind, aliasScope: GroupAliasScope, rawValues: Sequence<String?>) {
+        val excludedKeys = excludedByKind[kind].orEmpty()
         val bucketValues = LinkedHashMap<String, MutableList<String>>()
         val canonicalOverrideByKey = HashMap<String, String>()
         for (raw in rawValues) {
             val trimmed = raw?.trim().orEmpty()
             if (trimmed.isEmpty()) continue
-            val identity = aliasIndex.resolveGroupIdentity(scope, trimmed, mergeCjkVariants)
-            if (identity.key.isEmpty() || identity.key in seen) continue
-            val searchVariants = aliasIndex.searchVariantsFor(scope, trimmed, mergeCjkVariants)
-            if (searchVariants.any { it == normalizedQuery }) continue
-            if (terms.any { term -> searchVariants.any { it.contains(term) } }) {
-                bucketValues.getOrPut(identity.key) { mutableListOf() }.add(trimmed)
-                identity.canonicalNameOverride?.let { canonicalOverrideByKey.putIfAbsent(identity.key, it) }
+            val identity = aliasIndex.resolveGroupIdentity(aliasScope, trimmed, mergeCjkVariants)
+            if (identity.key.isEmpty() || identity.key in seenKeys || identity.key in excludedKeys) continue
+            val searchVariants = aliasIndex.searchVariantsFor(aliasScope, trimmed, mergeCjkVariants)
+            if (!isBrowseMode) {
+                if (searchVariants.any { it == normalizedQuery }) continue
+                if (terms.none { term -> searchVariants.any { it.contains(term) } }) continue
             }
+            bucketValues.getOrPut(identity.key) { mutableListOf() }.add(trimmed)
+            identity.canonicalNameOverride?.let { canonicalOverrideByKey.putIfAbsent(identity.key, it) }
         }
         bucketValues.entries
             .sortedByDescending { it.value.size }
             .forEach { (groupKey, values) ->
-                if (suggestions.size >= limit) return
-                seen.add(groupKey)
+                if (suggestions.size >= effectiveLimit) return
+                seenKeys.add(groupKey)
                 val display = canonicalOverrideByKey[groupKey]
                     ?: resolveCanonicalGroupName(values, preferSimplifiedScript = preferSimplifiedDisplay)
                 suggestions.add(BookshelfSearchSuggestion(kind, display))
             }
     }
 
-    collect(BookshelfSearchSuggestionKind.Author, matchedBooks.asSequence().map { it.author })
-    if (suggestions.size < limit) {
-        collect(BookshelfSearchSuggestionKind.Series, matchedBooks.asSequence().map { it.series })
+    fun collectPlainValues(kind: BookshelfSearchSuggestionKind, rawValues: Sequence<String>) {
+        val excludedKeys = excludedByKind[kind].orEmpty()
+        val bucketValues = LinkedHashMap<String, MutableList<String>>()
+        for (raw in rawValues) {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) continue
+            val key = normalizeSearchField(trimmed, mergeCjkVariants)
+            if (key.isEmpty() || key in seenKeys || key in excludedKeys) continue
+            if (!isBrowseMode) {
+                if (key == normalizedQuery) continue
+                if (terms.none { term -> key.contains(term) }) continue
+            }
+            bucketValues.getOrPut(key) { mutableListOf() }.add(trimmed)
+        }
+        bucketValues.entries
+            .sortedByDescending { it.value.size }
+            .forEach { (key, values) ->
+                if (suggestions.size >= effectiveLimit) return
+                seenKeys.add(key)
+                val display = resolveCanonicalGroupName(values, preferSimplifiedScript = preferSimplifiedDisplay)
+                suggestions.add(BookshelfSearchSuggestion(kind, display))
+            }
+    }
+
+    for (kind in targetKinds) {
+        if (suggestions.size >= effectiveLimit) break
+        when (kind) {
+            BookshelfSearchSuggestionKind.Author -> collectAliasScoped(
+                kind = kind,
+                aliasScope = GroupAliasScope.Author,
+                rawValues = matchedBooks.asSequence().map { it.author }
+            )
+            BookshelfSearchSuggestionKind.Series -> collectAliasScoped(
+                kind = kind,
+                aliasScope = GroupAliasScope.Series,
+                rawValues = matchedBooks.asSequence().map { it.series }
+            )
+            BookshelfSearchSuggestionKind.Subject -> collectPlainValues(
+                kind = kind,
+                rawValues = matchedBooks.asSequence().flatMap { parseBookSubjects(it.subjects).asSequence() }
+            )
+            BookshelfSearchSuggestionKind.Illustrator -> collectPlainValues(
+                kind = kind,
+                rawValues = matchedBooks.asSequence().flatMap { parseBookSubjects(it.illustrator).asSequence() }
+            )
+        }
     }
     return suggestions
+}
+
+/**
+ * 推导书库中可供筛选的搜索范围列表：书名始终可用，其余元数据维度仅在书库存在非空值时露出。
+ */
+fun resolveAvailableSearchScopes(books: List<Book>): List<BookshelfSearchScope> {
+    var hasAuthor = false
+    var hasIllustrator = false
+    var hasSeries = false
+    var hasSubject = false
+    for (book in books) {
+        if (!hasAuthor && !book.author.isNullOrBlank()) hasAuthor = true
+        if (!hasIllustrator && !book.illustrator.isNullOrBlank()) hasIllustrator = true
+        if (!hasSeries && !book.series.isNullOrBlank()) hasSeries = true
+        if (!hasSubject && parseBookSubjects(book.subjects).isNotEmpty()) hasSubject = true
+        if (hasAuthor && hasIllustrator && hasSeries && hasSubject) break
+    }
+    return buildList {
+        add(BookshelfSearchScope.Title)
+        if (hasAuthor) add(BookshelfSearchScope.Author)
+        if (hasIllustrator) add(BookshelfSearchScope.Illustrator)
+        if (hasSeries) add(BookshelfSearchScope.Series)
+        if (hasSubject) add(BookshelfSearchScope.Subject)
+    }
 }
 
 fun appendRecentSearchQuery(
@@ -408,15 +723,24 @@ sealed interface BookshelfDisplayItem {
 
 /**
  * 根据书架分组与排序设置构建最终展示条目列表。
+ *
+ * [unwrapSingleBookGroups] 为 `true` 时，仅命中单本书的分组自动解包为单书卡片，避免搜索结果出现单本文件夹；
+ * [relevanceScores] 非空时，按条目最高相关性得分降序重排（同分保持分组与书架原有顺序）。
  */
 fun buildBookshelfDisplayItems(
     books: List<Book>,
     settings: BookshelfSettings,
     preferSimplifiedDisplay: Boolean = isDefaultLocaleSimplifiedChinese(),
-    aliasIndex: GroupAliasIndex = GroupAliasIndex.build(settings.groupAliasRules, settings.mergeCjkVariants)
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.build(settings.groupAliasRules, settings.mergeCjkVariants),
+    unwrapSingleBookGroups: Boolean = false,
+    relevanceScores: Map<Long, Int> = emptyMap()
 ): List<BookshelfDisplayItem> {
-    return when (settings.groupBy) {
-        BookshelfGroupBy.None -> books.map { BookshelfDisplayItem.SingleBook(it) }
+    if (settings.groupBy == BookshelfGroupBy.None) {
+        return books.map { BookshelfDisplayItem.SingleBook(it) }
+    }
+
+    val (rawGroups, ungroupedBooks) = when (settings.groupBy) {
+        BookshelfGroupBy.None -> emptyList<BookGroup>() to books
         BookshelfGroupBy.Author -> {
             val (withAuthor, noAuthor) = books.partition { !it.author.isNullOrBlank() }
             val canonicalOverrides = HashMap<String, String>()
@@ -436,8 +760,7 @@ fun buildBookshelfDisplayItems(
                     key = groupKey
                 )
             }
-            val sortedGroups = sortBookGroups(groups, settings)
-            sortedGroups.map { BookshelfDisplayItem.Group(it) } + noAuthor.map { BookshelfDisplayItem.SingleBook(it) }
+            groups to noAuthor
         }
         BookshelfGroupBy.Series -> {
             val (withSeries, noSeries) = books.partition { !it.series.isNullOrBlank() }
@@ -462,8 +785,7 @@ fun buildBookshelfDisplayItems(
                     key = groupKey
                 )
             }
-            val sortedGroups = sortBookGroups(groups, settings)
-            sortedGroups.map { BookshelfDisplayItem.Group(it) } + noSeries.map { BookshelfDisplayItem.SingleBook(it) }
+            groups to noSeries
         }
         BookshelfGroupBy.Directory -> {
             val (withDir, noDir) = books.partition { !it.extractOriginalDirectoryName().isNullOrBlank() }
@@ -475,8 +797,36 @@ fun buildBookshelfDisplayItems(
                     key = dir
                 )
             }
-            val sortedGroups = sortBookGroups(groups, settings)
-            sortedGroups.map { BookshelfDisplayItem.Group(it) } + noDir.map { BookshelfDisplayItem.SingleBook(it) }
+            groups to noDir
+        }
+    }
+
+    val (keptGroups, singleBooks) = if (unwrapSingleBookGroups) {
+        val (multiGroups, soloGroups) = rawGroups.partition { it.books.size >= 2 }
+        if (soloGroups.isEmpty()) {
+            multiGroups to ungroupedBooks
+        } else {
+            val orderIndex = HashMap<Long, Int>(books.size)
+            books.forEachIndexed { index, book -> orderIndex[book.id] = index }
+            val mergedSingles = (soloGroups.map { it.books.first() } + ungroupedBooks)
+                .sortedBy { orderIndex[it.id] ?: Int.MAX_VALUE }
+            multiGroups to mergedSingles
+        }
+    } else {
+        rawGroups to ungroupedBooks
+    }
+
+    val sortedGroups = sortBookGroups(keptGroups, settings)
+    val baseItems: List<BookshelfDisplayItem> =
+        sortedGroups.map { BookshelfDisplayItem.Group(it) } +
+            singleBooks.map { BookshelfDisplayItem.SingleBook(it) }
+
+    if (relevanceScores.isEmpty()) return baseItems
+
+    return baseItems.sortedByDescending { item ->
+        when (item) {
+            is BookshelfDisplayItem.SingleBook -> relevanceScores[item.book.id] ?: 0
+            is BookshelfDisplayItem.Group -> item.group.books.maxOfOrNull { relevanceScores[it.id] ?: 0 } ?: 0
         }
     }
 }

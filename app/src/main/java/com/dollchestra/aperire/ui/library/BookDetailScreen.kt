@@ -136,8 +136,11 @@ import com.dollchestra.aperire.domain.book.CoverSearchSource
 import com.dollchestra.aperire.domain.book.RemoteCoverCandidate
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
+import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
+import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestionKind
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import com.dollchestra.aperire.domain.library.parseBookSubjects
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import com.dollchestra.aperire.ui.components.category.CategoryAssignmentDialog
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
@@ -229,6 +232,7 @@ sealed interface BookDetailAction {
         val applyToExistingBooks: Boolean = false
     ) : BookDetailAction
     data class DeleteBookmark(val bookmarkId: Long) : BookDetailAction
+    data class SearchByEntity(val entity: BookshelfSearchEntityFilter) : BookDetailAction
 }
 
 @Stable
@@ -309,7 +313,8 @@ private class BookDetailCollapseState(
 fun BookDetailScreen(
     viewModel: BookDetailViewModel,
     onBack: () -> Unit,
-    onOpenReader: (bookId: Long, chapterIndex: Int) -> Unit
+    onOpenReader: (bookId: Long, chapterIndex: Int) -> Unit,
+    onSearchByEntity: (BookshelfSearchEntityFilter) -> Unit = {}
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
@@ -347,6 +352,7 @@ fun BookDetailScreen(
                     applyToExistingBooks = action.applyToExistingBooks
                 )
                 is BookDetailAction.DeleteBookmark -> viewModel.deleteBookmark(action.bookmarkId)
+                is BookDetailAction.SearchByEntity -> onSearchByEntity(action.entity)
             }
         }
     )
@@ -650,7 +656,8 @@ fun BookDetailContent(
                                 book = book,
                                 collapseOffset = { collapseState.collapseOffsetPx },
                                 collapseProgress = { collapseState.collapseProgress },
-                                statusBarTop = statusBarTop
+                                statusBarTop = statusBarTop,
+                                onSearchByEntity = { entity -> onAction(BookDetailAction.SearchByEntity(entity)) }
                             )
                         },
                         sheetContent = {
@@ -666,6 +673,7 @@ fun BookDetailContent(
                                 onDeleteBookmark = { bookmarkId -> onAction(BookDetailAction.DeleteBookmark(bookmarkId)) },
                                 onOpenCategoryEditor = { showCategoryDialog = true },
                                 onCopyText = { label, text -> onAction(BookDetailAction.CopyText(label, text)) },
+                                onSearchByEntity = { entity -> onAction(BookDetailAction.SearchByEntity(entity)) },
                                 onRequestPurge = { showPurgeDialog = true },
                                 onLoadImageBytes = onLoadImageBytes,
                                 anchorRegistry = imageAnchorRegistry,
@@ -1271,6 +1279,7 @@ private fun BookDetailSheet(
     onDeleteBookmark: (Long) -> Unit,
     onOpenCategoryEditor: () -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
+    onSearchByEntity: (BookshelfSearchEntityFilter) -> Unit,
     onRequestPurge: () -> Unit,
     onLoadImageBytes: (suspend (path: String) -> ByteArray?)?,
     anchorRegistry: BookImageAnchorRegistry,
@@ -1530,7 +1539,15 @@ private fun BookDetailSheet(
                             items(loadState.metadataItems, key = { it.labelRes }) { item ->
                                 MetadataRow(
                                     item = item,
-                                    onCopyText = onCopyText
+                                    onCopyText = onCopyText,
+                                    onSearchTag = { tag ->
+                                        onSearchByEntity(
+                                            BookshelfSearchEntityFilter(
+                                                kind = BookshelfSearchSuggestionKind.Subject,
+                                                value = tag
+                                            )
+                                        )
+                                    }
                                 )
                             }
                         }
@@ -2072,8 +2089,10 @@ private fun BookDetailHeroSection(
     collapseOffset: () -> Float,
     collapseProgress: () -> Float,
     statusBarTop: Dp,
+    onSearchByEntity: (BookshelfSearchEntityFilter) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val searchByEntityLabel = stringResource(R.string.book_detail_search_by_entity)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
@@ -2130,33 +2149,69 @@ private fun BookDetailHeroSection(
             )
         }
 
-        val author = book.author?.takeIf { it.isNotBlank() }
-        val illustrator = book.illustrator?.takeIf { it.isNotBlank() }
-        val translator = book.translator?.takeIf { it.isNotBlank() }
+        val author = book.author?.trim()?.takeIf { it.isNotEmpty() }
+        val illustrator = book.illustrator?.trim()?.takeIf { it.isNotEmpty() }
+        val illustratorNames = remember(illustrator) { parseBookSubjects(illustrator) }
+        val translator = book.translator?.trim()?.takeIf { it.isNotEmpty() }
 
         if (author != null) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = author,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(0.92f)
+                modifier = Modifier
+                    .clip(PillShape)
+                    .clickable(onClickLabel = searchByEntityLabel) {
+                        onSearchByEntity(
+                            BookshelfSearchEntityFilter(
+                                kind = BookshelfSearchSuggestionKind.Author,
+                                value = author
+                            )
+                        )
+                    }
+                    .padding(horizontal = 10.dp, vertical = 2.dp)
             )
         }
 
         if (illustrator != null || translator != null) {
-            Spacer(modifier = Modifier.height(if (author != null) 4.dp else 8.dp))
+            Spacer(modifier = Modifier.height(if (author != null) 2.dp else 6.dp))
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth(0.92f)
             ) {
-                if (illustrator != null) {
+                if (illustratorNames.size > 1) {
+                    illustratorNames.forEach { artist ->
+                        HeroSecondaryCredit(
+                            roleLabel = stringResource(R.string.book_detail_illustrator),
+                            names = artist,
+                            onClickLabel = searchByEntityLabel,
+                            onClick = {
+                                onSearchByEntity(
+                                    BookshelfSearchEntityFilter(
+                                        kind = BookshelfSearchSuggestionKind.Illustrator,
+                                        value = artist
+                                    )
+                                )
+                            }
+                        )
+                    }
+                } else if (illustrator != null) {
                     HeroSecondaryCredit(
                         roleLabel = stringResource(R.string.book_detail_illustrator),
-                        names = illustrator
+                        names = illustrator,
+                        onClickLabel = searchByEntityLabel,
+                        onClick = {
+                            onSearchByEntity(
+                                BookshelfSearchEntityFilter(
+                                    kind = BookshelfSearchSuggestionKind.Illustrator,
+                                    value = illustrator
+                                )
+                            )
+                        }
                     )
                 }
                 if (translator != null) {
@@ -2168,13 +2223,23 @@ private fun BookDetailHeroSection(
             }
         }
 
+        val seriesName = book.series?.trim()?.takeIf { it.isNotEmpty() }
         val seriesLabel = rememberBookSeriesLabel(book)
-        if (seriesLabel != null) {
+        if (seriesLabel != null && seriesName != null) {
             Spacer(modifier = Modifier.height(10.dp))
             StaticInfoPill(
                 text = seriesLabel,
                 containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                onClickLabel = searchByEntityLabel,
+                onClick = {
+                    onSearchByEntity(
+                        BookshelfSearchEntityFilter(
+                            kind = BookshelfSearchSuggestionKind.Series,
+                            value = seriesName
+                        )
+                    )
+                }
             )
         }
     }
@@ -2184,7 +2249,9 @@ private fun BookDetailHeroSection(
 private fun HeroSecondaryCredit(
     roleLabel: String,
     names: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClickLabel: String? = null,
+    onClick: (() -> Unit)? = null
 ) {
     val labelStyle = SpanStyle(
         color = MaterialTheme.colorScheme.outline,
@@ -2211,6 +2278,16 @@ private fun HeroSecondaryCredit(
         style = MaterialTheme.typography.bodySmall,
         textAlign = TextAlign.Center,
         modifier = modifier
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(PillShape)
+                        .clickable(onClickLabel = onClickLabel, onClick = onClick)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                } else {
+                    Modifier.padding(vertical = 2.dp)
+                }
+            )
     )
 }
 
@@ -2219,22 +2296,43 @@ private fun StaticInfoPill(
     text: String,
     containerColor: Color,
     contentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClickLabel: String? = null,
+    onClick: (() -> Unit)? = null
 ) {
-    Surface(
-        shape = PillShape,
-        color = containerColor,
-        contentColor = contentColor,
-        modifier = modifier
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-        )
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = PillShape,
+            color = containerColor,
+            contentColor = contentColor,
+            modifier = modifier
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+    } else {
+        Surface(
+            shape = PillShape,
+            color = containerColor,
+            contentColor = contentColor,
+            modifier = modifier
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
     }
 }
 
@@ -2293,9 +2391,11 @@ private fun rememberLinkifiedText(
 @Composable
 private fun MetadataRow(
     item: BookDetailMetadataItem,
-    onCopyText: (label: String, text: String) -> Unit
+    onCopyText: (label: String, text: String) -> Unit,
+    onSearchTag: (String) -> Unit
 ) {
     val labelText = stringResource(item.labelRes)
+    val searchByEntityLabel = stringResource(R.string.book_detail_search_by_entity)
 
     when (item) {
         is BookDetailMetadataItem.Tags -> {
@@ -2319,7 +2419,9 @@ private fun MetadataRow(
                             StaticInfoPill(
                                 text = tag,
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                onClickLabel = searchByEntityLabel,
+                                onClick = { onSearchTag(tag) }
                             )
                         }
                     }

@@ -7,6 +7,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfOriginFilter
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
+import com.dollchestra.aperire.domain.library.BookshelfSearchScope
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
@@ -86,6 +87,26 @@ val BookshelfSortOrder.labelRes: Int
     get() = when (this) {
         BookshelfSortOrder.Descending -> R.string.bookshelf_settings_sort_descending
         BookshelfSortOrder.Ascending -> R.string.bookshelf_settings_sort_ascending
+    }
+
+@get:StringRes
+val BookshelfSearchScope.labelRes: Int
+    get() = when (this) {
+        BookshelfSearchScope.Title -> R.string.search_scope_title
+        BookshelfSearchScope.Author -> R.string.search_scope_author
+        BookshelfSearchScope.Illustrator -> R.string.search_scope_illustrator
+        BookshelfSearchScope.Series -> R.string.search_scope_series
+        BookshelfSearchScope.Subject -> R.string.search_scope_subject
+    }
+
+@get:StringRes
+val BookshelfSearchScope.placeholderRes: Int
+    get() = when (this) {
+        BookshelfSearchScope.Title -> R.string.search_placeholder_title
+        BookshelfSearchScope.Author -> R.string.search_placeholder_author
+        BookshelfSearchScope.Illustrator -> R.string.search_placeholder_illustrator
+        BookshelfSearchScope.Series -> R.string.search_placeholder_series
+        BookshelfSearchScope.Subject -> R.string.search_placeholder_subject
     }
 
 @get:StringRes

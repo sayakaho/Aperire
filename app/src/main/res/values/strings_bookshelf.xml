@@ -124,6 +124,7 @@
     <string name="book_detail_language">Language</string>
     <string name="book_detail_subjects">Tags</string>
     <string name="book_detail_rights">Copyright</string>
+    <string name="book_detail_search_by_entity">Search related books</string>
     <plurals name="book_detail_toc_view_all">
         <item quantity="one">View all %1$d chapter</item>
         <item quantity="other">View all %1$d chapters</item>

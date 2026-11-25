@@ -114,6 +114,7 @@
     <string name="book_detail_language">语言</string>
     <string name="book_detail_subjects">标签</string>
     <string name="book_detail_rights">版权</string>
+    <string name="book_detail_search_by_entity">在书架中搜索相关书籍</string>
     <plurals name="book_detail_toc_view_all">
         <item quantity="other">查看全部 %1$d 章</item>
     </plurals>

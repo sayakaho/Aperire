@@ -6,6 +6,7 @@ import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.components.placeholderRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -633,5 +634,289 @@ class BookshelfTest {
             aliases = listOf("新别名")
         )
         assertEquals("r1", findConflictingGroupAliasRule(conflicting, absorbed, mergeCjkVariants = true)?.id)
+    }
+
+    @Test
+    fun bookshelfSearchScore_respectsExplicitScopeWithoutCrossFieldLeakage() {
+        val book = Book(
+            id = 1L,
+            title = "白夜行",
+            author = "东野圭吾",
+            illustrator = "大冢真一郎",
+            series = "加贺恭一郎",
+            subjects = "推理, 悬疑/长篇",
+            fileUri = "",
+            fileSize = 1,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+
+        assertTrue(book.matchesBookshelfQuery("白夜", scope = BookshelfSearchScope.Title))
+        assertFalse(book.matchesBookshelfQuery("东野圭吾", scope = BookshelfSearchScope.Title))
+
+        assertTrue(book.matchesBookshelfQuery("东野", scope = BookshelfSearchScope.Author))
+        assertFalse(book.matchesBookshelfQuery("白夜行", scope = BookshelfSearchScope.Author))
+
+        assertTrue(book.matchesBookshelfQuery("大冢真一郎", scope = BookshelfSearchScope.Illustrator))
+        assertFalse(book.matchesBookshelfQuery("东野圭吾", scope = BookshelfSearchScope.Illustrator))
+
+        assertTrue(book.matchesBookshelfQuery("加贺", scope = BookshelfSearchScope.Series))
+        assertFalse(book.matchesBookshelfQuery("白夜行", scope = BookshelfSearchScope.Series))
+
+        assertTrue(book.matchesBookshelfQuery("推理", scope = BookshelfSearchScope.Subject))
+        assertTrue(book.matchesBookshelfQuery("长篇", scope = BookshelfSearchScope.Subject))
+        assertFalse(book.matchesBookshelfQuery("白夜行", scope = BookshelfSearchScope.Subject))
+
+        val scopeOnlyFilter = BookshelfSearchFilter(scope = BookshelfSearchScope.Subject)
+        assertTrue(scopeOnlyFilter.isActive)
+        assertFalse(scopeOnlyFilter.hasFacetFilter)
+    }
+
+    @Test
+    fun buildBookshelfSearchSuggestions_supportsScopedBrowseAndExtendedEntities() {
+        val books = listOf(
+            Book(
+                id = 1L,
+                title = "Re0 1",
+                author = "长月达平",
+                illustrator = "大冢真一郎",
+                series = "Re0",
+                subjects = "轻小说, 奇幻",
+                fileUri = "",
+                fileSize = 1,
+                charset = "UTF-8",
+                totalChapters = 1
+            ),
+            Book(
+                id = 2L,
+                title = "Re0 2",
+                author = "长月达平",
+                illustrator = "大冢真一郎",
+                series = "Re0",
+                subjects = "轻小说, 异世界",
+                fileUri = "",
+                fileSize = 1,
+                charset = "UTF-8",
+                totalChapters = 1
+            ),
+            Book(
+                id = 3L,
+                title = "Other",
+                author = "丸户史明",
+                illustrator = "深崎暮人",
+                series = "路人女主",
+                subjects = "轻小说, 恋爱",
+                fileUri = "",
+                fileSize = 1,
+                charset = "UTF-8",
+                totalChapters = 1
+            )
+        )
+
+        val browseTags = buildBookshelfSearchSuggestions(
+            matchedBooks = books,
+            query = "",
+            scope = BookshelfSearchScope.Subject
+        )
+        assertEquals(BookshelfSearchSuggestion(BookshelfSearchSuggestionKind.Subject, "轻小说"), browseTags.first())
+        assertEquals(4, browseTags.size)
+
+        val browseIllustrators = buildBookshelfSearchSuggestions(
+            matchedBooks = books,
+            query = "",
+            scope = BookshelfSearchScope.Illustrator
+        )
+        assertEquals(
+            listOf(
+                BookshelfSearchSuggestion(BookshelfSearchSuggestionKind.Illustrator, "大冢真一郎"),
+                BookshelfSearchSuggestion(BookshelfSearchSuggestionKind.Illustrator, "深崎暮人")
+            ),
+            browseIllustrators
+        )
+
+        // Title 或无范围在空输入下不出浏览建议
+        assertTrue(buildBookshelfSearchSuggestions(books, "", scope = null).isEmpty())
+        assertTrue(buildBookshelfSearchSuggestions(books, "", scope = BookshelfSearchScope.Title).isEmpty())
+
+        // 全范围打字时可联想标签与插画师
+        assertEquals(
+            listOf(BookshelfSearchSuggestion(BookshelfSearchSuggestionKind.Subject, "异世界")),
+            buildBookshelfSearchSuggestions(books, "异世", scope = null)
+        )
+        assertEquals(
+            listOf(BookshelfSearchSuggestion(BookshelfSearchSuggestionKind.Illustrator, "深崎暮人")),
+            buildBookshelfSearchSuggestions(books, "深崎", scope = null)
+        )
+    }
+
+    @Test
+    fun resolveAvailableSearchScopes_onlyIncludesPopulatedMetadataScopes() {
+        val bareBooks = listOf(
+            Book(id = 1L, title = "Only Title", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+        )
+        assertEquals(listOf(BookshelfSearchScope.Title), resolveAvailableSearchScopes(bareBooks))
+
+        val richBooks = listOf(
+            Book(
+                id = 2L,
+                title = "Rich",
+                author = "Author",
+                illustrator = "Artist",
+                series = "Series",
+                subjects = "Tag1, Tag2",
+                fileUri = "",
+                fileSize = 1,
+                charset = "UTF-8",
+                totalChapters = 1
+            )
+        )
+        assertEquals(
+            listOf(
+                BookshelfSearchScope.Title,
+                BookshelfSearchScope.Author,
+                BookshelfSearchScope.Illustrator,
+                BookshelfSearchScope.Series,
+                BookshelfSearchScope.Subject
+            ),
+            resolveAvailableSearchScopes(richBooks)
+        )
+    }
+
+    @Test
+    fun buildBookshelfDisplayItems_unwrapsSingleBookGroupsAndRanksByRelevance() {
+        val b1 = Book(id = 1L, title = "刀剑神域 1", series = "刀剑神域", seriesPosition = 1f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+        val b2 = Book(id = 2L, title = "刀剑神域 2", series = "刀剑神域", seriesPosition = 2f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+        val b3 = Book(id = 3L, title = "无职转生 1", series = "无职转生", seriesPosition = 1f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+        val b4 = Book(id = 4L, title = "单行本", series = null, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+        val settings = BookshelfSettings(groupBy = BookshelfGroupBy.Series)
+
+        // 未启用解包时，单本系列仍保持为分组卡片
+        val regular = buildBookshelfDisplayItems(listOf(b1, b2, b3, b4), settings)
+        assertEquals(2, regular.filterIsInstance<BookshelfDisplayItem.Group>().size)
+        assertEquals(1, regular.filterIsInstance<BookshelfDisplayItem.SingleBook>().size)
+
+        // 搜索态启用解包 + 相关性打分：仅命中 1 本的系列自动解包为单书，且高分单书排在低分分组之前
+        val relevanceScores = mapOf(
+            b1.id to 50,
+            b2.id to 60,
+            b3.id to 120,
+            b4.id to 80
+        )
+        val searched = buildBookshelfDisplayItems(
+            books = listOf(b3, b4, b2, b1),
+            settings = settings,
+            unwrapSingleBookGroups = true,
+            relevanceScores = relevanceScores
+        )
+
+        assertEquals(3, searched.size)
+        assertEquals("book_${b3.id}", searched[0].id)
+        assertEquals("book_${b4.id}", searched[1].id)
+        val saoGroup = searched[2] as BookshelfDisplayItem.Group
+        assertEquals("刀剑神域", saoGroup.group.name)
+        assertEquals(listOf(b1.id, b2.id), saoGroup.group.books.map { it.id })
+    }
+
+    @Test
+    fun searchScopeEnum_hasExpectedLabelsAndPlaceholders() {
+        assertEquals(R.string.search_scope_title, BookshelfSearchScope.Title.labelRes)
+        assertEquals(R.string.search_scope_author, BookshelfSearchScope.Author.labelRes)
+        assertEquals(R.string.search_scope_illustrator, BookshelfSearchScope.Illustrator.labelRes)
+        assertEquals(R.string.search_scope_series, BookshelfSearchScope.Series.labelRes)
+        assertEquals(R.string.search_scope_subject, BookshelfSearchScope.Subject.labelRes)
+        assertEquals(R.string.search_placeholder_subject, BookshelfSearchScope.Subject.placeholderRes)
+    }
+
+    @Test
+    fun entityFilters_matchExactlyWithAliasesSupportMultiTagStackingAndExcludeFromSuggestions() {
+        val authorAlias = GroupAliasRule(
+            id = "r-author",
+            scope = GroupAliasScope.Author,
+            canonicalName = "晓夏目",
+            aliases = listOf("暁なつめ")
+        )
+        val aliasIndex = GroupAliasIndex.build(listOf(authorAlias), mergeCjkVariants = true)
+
+        val book1 = Book(
+            id = 1L,
+            title = "美好世界 1",
+            author = "暁なつめ",
+            illustrator = "三嶋くろね",
+            series = "美好世界",
+            subjects = "轻小说, 异世界, 喜剧",
+            fileUri = "",
+            fileSize = 1,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+        val book2 = Book(
+            id = 2L,
+            title = "美好世界 2",
+            author = "晓夏目",
+            illustrator = "三嶋くろね",
+            series = "美好世界",
+            subjects = "轻小说, 冒险",
+            fileUri = "",
+            fileSize = 1,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+        val book3 = Book(
+            id = 3L,
+            title = "晓夏目访谈录",
+            author = "其他作者",
+            illustrator = "其他画师",
+            series = "访谈",
+            subjects = "轻小说, 异世界",
+            fileUri = "",
+            fileSize = 1,
+            charset = "UTF-8",
+            totalChapters = 1
+        )
+
+        val authorEntity = BookshelfSearchEntityFilter(BookshelfSearchSuggestionKind.Author, "晓夏目")
+        val tagLightNovel = BookshelfSearchEntityFilter(BookshelfSearchSuggestionKind.Subject, "轻小说")
+        val tagIsekai = BookshelfSearchEntityFilter(BookshelfSearchSuggestionKind.Subject, "异世界")
+
+        // 锁定作者命中别名原书，且不误伤仅书名含作者名的 book3
+        val authorOnly = BookshelfSearchFilter.EMPTY.withEntityFilter(authorEntity, aliasIndex = aliasIndex)
+        assertTrue(authorOnly.hasFacetFilter)
+        assertTrue(book1.matchesSearchFilter(authorOnly, null, aliasIndex = aliasIndex))
+        assertTrue(book2.matchesSearchFilter(authorOnly, null, aliasIndex = aliasIndex))
+        assertFalse(book3.matchesSearchFilter(authorOnly, null, aliasIndex = aliasIndex))
+
+        // 多标签 AND 叠加，并幂等去重
+        val stacked = authorOnly
+            .withEntityFilter(tagLightNovel, aliasIndex = aliasIndex)
+            .withEntityFilter(tagIsekai, aliasIndex = aliasIndex)
+            .withEntityFilter(tagIsekai, aliasIndex = aliasIndex)
+        assertEquals(3, stacked.entities.size)
+        assertTrue(book1.matchesSearchFilter(stacked, null, aliasIndex = aliasIndex))
+        assertFalse(book2.matchesSearchFilter(stacked, null, aliasIndex = aliasIndex))
+
+        // 单值维度（作者）追加新值时替换旧值
+        val replacedAuthor = stacked.withEntityFilter(
+            BookshelfSearchEntityFilter(BookshelfSearchSuggestionKind.Author, "其他作者"),
+            aliasIndex = aliasIndex
+        )
+        assertEquals(3, replacedAuthor.entities.size)
+        assertFalse(book1.matchesSearchFilter(replacedAuthor, null, aliasIndex = aliasIndex))
+        assertTrue(book3.matchesSearchFilter(replacedAuthor, null, aliasIndex = aliasIndex))
+
+        // 移除单个实体
+        val removedIsekai = stacked.withoutEntityFilter(tagIsekai, aliasIndex = aliasIndex)
+        assertEquals(2, removedIsekai.entities.size)
+        assertTrue(book2.matchesSearchFilter(removedIsekai, null, aliasIndex = aliasIndex))
+
+        // 已锁定实体不再出现在空输入维度浏览或打字建议中
+        val remainingTags = buildBookshelfSearchSuggestions(
+            matchedBooks = listOf(book1, book2),
+            query = "",
+            scope = BookshelfSearchScope.Subject,
+            aliasIndex = aliasIndex,
+            excludedEntities = stacked.entities
+        )
+        assertTrue(remainingTags.none { it.value == "轻小说" || it.value == "异世界" })
+        assertTrue(remainingTags.any { it.value == "喜剧" })
     }
 }

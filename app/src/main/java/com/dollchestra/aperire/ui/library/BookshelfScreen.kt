@@ -791,7 +791,7 @@ fun BookshelfContent(
 
     val trimmedSearchQuery = uiState.searchQuery.trim()
     val hasActiveSearchFilter = uiState.searchFilter.isActive
-    val isSearchFiltering = trimmedSearchQuery.isNotEmpty() || hasActiveSearchFilter
+    val isSearchFiltering = trimmedSearchQuery.isNotEmpty() || uiState.searchFilter.hasFacetFilter
     val isContentEmpty = isInitialDataLoaded && books.isEmpty()
     val showCategoryDock = !isInitialDataLoaded ||
         uiState.totalBookCount > 0 ||
@@ -924,10 +924,15 @@ fun BookshelfContent(
                             enabled = currentActiveGroup == null && settings.viewMode != BookshelfViewMode.Grid,
                             topAnchorHeightPx = listTopAnchorHeightPx,
                         )
-                        var lastScrolledQuery by remember { mutableStateOf(trimmedSearchQuery) }
-                        LaunchedEffect(trimmedSearchQuery) {
-                            if (lastScrolledQuery != trimmedSearchQuery) {
-                                lastScrolledQuery = trimmedSearchQuery
+                        val effectiveSearchScrollKey = Triple(
+                            trimmedSearchQuery,
+                            if (trimmedSearchQuery.isNotEmpty()) uiState.searchFilter.scope else null,
+                            uiState.searchFilter.copy(scope = null)
+                        )
+                        var lastScrolledSearchKey by remember { mutableStateOf(effectiveSearchScrollKey) }
+                        LaunchedEffect(effectiveSearchScrollKey) {
+                            if (lastScrolledSearchKey != effectiveSearchScrollKey) {
+                                lastScrolledSearchKey = effectiveSearchScrollKey
                                 if (currentViewMode == BookshelfViewMode.Grid) {
                                     masterGridState.scrollToTopSmoothly(hasZeroHeightTopAnchor = true)
                                 } else {

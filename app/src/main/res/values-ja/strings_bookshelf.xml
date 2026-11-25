@@ -114,6 +114,7 @@
     <string name="book_detail_language">言語</string>
     <string name="book_detail_subjects">タグ</string>
     <string name="book_detail_rights">著作権</string>
+    <string name="book_detail_search_by_entity">本棚で関連書籍を検索</string>
     <plurals name="book_detail_toc_view_all">
         <item quantity="other">全 %1$d 章を表示</item>
     </plurals>

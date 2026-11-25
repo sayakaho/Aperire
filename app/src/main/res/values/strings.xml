@@ -18,6 +18,11 @@
     <!-- Search -->
     <string name="search_close">Close search</string>
     <string name="search_placeholder">Search title, author, series…</string>
+    <string name="search_placeholder_title">Search titles…</string>
+    <string name="search_placeholder_author">Search authors…</string>
+    <string name="search_placeholder_illustrator">Search illustrators…</string>
+    <string name="search_placeholder_series">Search series…</string>
+    <string name="search_placeholder_subject">Search tags…</string>
     <string name="search_clear">Clear</string>
     <string name="search_clear_filters">Clear filters</string>
     <string name="search_not_found">No books found matching \"%1$s\"</string>
@@ -28,6 +33,12 @@
         <item quantity="other">%1$d results</item>
     </plurals>
     <string name="search_filter_all">All</string>
+    <string name="search_filter_scope">Scope</string>
+    <string name="search_scope_title">Title</string>
+    <string name="search_scope_author">Author</string>
+    <string name="search_scope_illustrator">Illustrator</string>
+    <string name="search_scope_series">Series</string>
+    <string name="search_scope_subject">Tag</string>
     <string name="search_filter_status">Status</string>
     <string name="search_filter_format">Format</string>
     <string name="search_filter_origin">Source</string>
@@ -37,6 +48,7 @@
     <string name="search_filter_status_finished">Finished</string>
     <string name="search_filter_origin_local">Local</string>
     <string name="search_filter_origin_cloud">Cloud</string>
+    <string name="search_remove_entity">Remove filter</string>
     <string name="search_remove_history">Remove search history</string>
 
     <!-- Relative Time -->

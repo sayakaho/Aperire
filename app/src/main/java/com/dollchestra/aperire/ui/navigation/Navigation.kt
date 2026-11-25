@@ -69,6 +69,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.compose.LocalSavedStateRegistryOwner
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
 import com.dollchestra.aperire.ui.components.import.CloudDownloadTopBarAction
@@ -651,6 +652,31 @@ internal class NavigationState(
         }
     }
 
+    fun popToBookshelfRoot(
+        containerWidthPx: Float,
+        darkTheme: Boolean,
+        isRtl: Boolean,
+    ) {
+        if (stageController.isClosing) return
+        val root = regularStack.firstOrNull() ?: return
+        visibleEntry?.let { readerEntry ->
+            coverController.snapClosed()
+            cleanupReaderEntry(readerEntry)
+        }
+        if (regularStack.size <= 1) return
+        val closingTop = regularStack.last()
+        val intermediates = regularStack.subList(1, regularStack.lastIndex).toList()
+        intermediates.forEach(::removeRegularEntryAndCleanup)
+        stageController.startBackwardClose(
+            enteringBottomKey = root.key,
+            exitingTopKey = closingTop.key,
+            containerWidthPx = containerWidthPx,
+            darkTheme = darkTheme,
+            isRtl = isRtl,
+            onFinished = { removeRegularEntryAndCleanup(closingTop) },
+        )
+    }
+
     fun onCoverChapterChanged(isCover: Boolean) {
         if (!isReaderInCoverHost) return
         when (val current = readerStageState) {
@@ -952,6 +978,12 @@ fun AperireNavigation(
     val popBackStack: () -> Unit = remember(navigator) {
         { navigator.popBackStackByClick(currentStageWidthPx, currentIsDarkTheme, currentIsRtl) }
     }
+    val onSearchBookshelfByEntity: (BookshelfSearchEntityFilter) -> Unit = remember(navigator, bookshelfViewModel) {
+        { entity ->
+            bookshelfViewModel.openSearchWithEntity(entity)
+            navigator.popToBookshelfRoot(currentStageWidthPx, currentIsDarkTheme, currentIsRtl)
+        }
+    }
     val isMainScreenTopActiveProvider: () -> Boolean = remember(navigator) {
         { navigator.isMainScreenTopActive }
     }
@@ -1084,6 +1116,7 @@ fun AperireNavigation(
                             onMainAction = onMainAction,
                             navigateTo = navigateTo,
                             popBackStack = popBackStack,
+                            onSearchBookshelfByEntity = onSearchBookshelfByEntity,
                         )
                     }
                 }
@@ -1247,6 +1280,7 @@ fun AperireNavigation(
                             onMainAction = onMainAction,
                             navigateTo = navigateTo,
                             popBackStack = popBackStack,
+                            onSearchBookshelfByEntity = onSearchBookshelfByEntity,
                         )
                     }
                 }
@@ -1338,6 +1372,7 @@ fun AperireNavigation(
                                 onMainAction = onMainAction,
                                 navigateTo = navigateTo,
                                 popBackStack = popBackStack,
+                                onSearchBookshelfByEntity = onSearchBookshelfByEntity,
                             )
                         }
                     }
@@ -1381,6 +1416,7 @@ private fun RenderRegularDestination(
     onMainAction: (MainNavAction) -> Unit,
     navigateTo: (AperireRoute) -> Unit,
     popBackStack: () -> Unit,
+    onSearchBookshelfByEntity: (BookshelfSearchEntityFilter) -> Unit,
 ) {
     val settingsTopBarDownloadAction: (@Composable RowScope.() -> Unit)? = if (entry.route.isSettingsSubRoute()) {
         val openDownloads = remember(navigateTo) { { navigateTo(CloudDownloadsRoute) } }
@@ -1453,6 +1489,7 @@ private fun RenderRegularDestination(
                         onOpenReader = { bookId, chapterIndex ->
                             navigateTo(ReaderRoute(bookId, chapterIndex))
                         },
+                        onSearchByEntity = onSearchBookshelfByEntity,
                     )
                 }
 
