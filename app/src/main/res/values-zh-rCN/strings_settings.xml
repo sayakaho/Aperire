@@ -254,10 +254,6 @@
     <string name="accounts_sync_history_desc">阅读会话记录与时间轴明细</string>
     <string name="accounts_sync_settings">应用偏好与排版</string>
     <string name="accounts_sync_settings_desc">阅读排版、主题配色、翻页手势与书架偏好</string>
-    <string name="accounts_sync_books">书籍与封面</string>
-    <string name="accounts_sync_books_desc">书籍文件、自定义封面与图书信息</string>
-    <string name="accounts_sync_books_wifi_only">仅在 Wi-Fi 下同步书籍文件</string>
-    <string name="accounts_sync_books_wifi_only_desc">传输大体积书籍与封面时避免消耗移动数据流量</string>
     <string name="accounts_section_actions">云端数据管理</string>
     <string name="accounts_action_upload_title">上传至云端</string>
     <string name="accounts_action_upload_desc">用本地数据覆盖云端备份</string>

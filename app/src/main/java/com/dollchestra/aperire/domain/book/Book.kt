@@ -220,6 +220,133 @@ fun Book.extractOriginalDirectoryName(): String? {
 }
 
 /**
+ * 提取本地书籍相对于扫描根目录的多级子目录段（用于上传云盘时保留目录结构）。
+ *
+ * 解析优先级：
+ * 1. SAF `tree/.../document/...` URI：直接从文档 ID 剥离 `tree` 根前缀还原完整相对层级；
+ * 2. 单文件 SAF / 本地路径：优先按 [scanDirectories] 最深前缀匹配还原多级路径，未命中则仅保留直接父目录 1 级；
+ * 3. 云端来源或不透明 URI（如 `content://media/...`）：返回空列表，平铺上传至目标根目录。
+ */
+fun Book.extractLocalRelativeSubdirectories(
+    scanDirectories: List<String> = emptyList()
+): List<String> {
+    if (resolveImportOrigin().isCloud) return emptyList()
+    return extractLocalRelativeSubdirectories(
+        sourceUri = sourceUri,
+        scanDirectories = scanDirectories
+    )
+}
+
+private val ILLEGAL_SUBDIR_CHARS = Regex("""[/\\:*?"<>|\r\n]""")
+
+internal fun extractLocalRelativeSubdirectories(
+    sourceUri: String?,
+    scanDirectories: List<String> = emptyList()
+): List<String> {
+    val raw = sourceUri?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+    if (raw.startsWith("webdav://", ignoreCase = true) || raw.startsWith("gdrive://", ignoreCase = true)) {
+        return emptyList()
+    }
+
+    if (raw.startsWith("content://", ignoreCase = true)) {
+        val withoutQuery = raw.substringBefore('?').substringBefore('#')
+        val afterScheme = withoutQuery.substringAfter("://")
+        if (afterScheme.startsWith("media/", ignoreCase = true)) return emptyList()
+
+        val pathPart = afterScheme.substringAfter('/', "")
+        val uriSegments = pathPart.split('/').filter { it.isNotEmpty() }
+
+        // 1. SAF tree + document：自带扫描根与完整文档路径，精确提取多级相对子目录
+        if (uriSegments.size >= 4 &&
+            uriSegments[0].equals("tree", ignoreCase = true) &&
+            uriSegments[2].equals("document", ignoreCase = true)
+        ) {
+            val treeDocId = decodePercentUtf8(uriSegments[1]).trimEnd('/')
+            val fileDocId = decodePercentUtf8(uriSegments[3]).trimEnd('/')
+            return extractRelativeDirsFromDocIds(rootDocId = treeDocId, fileDocId = fileDocId)
+        }
+
+        // 2. 单文件 SAF document：先尝试匹配已配置扫描目录根，未命中再回退保留 1 级直接父目录
+        val fileDocId = extractSafDocumentId(raw)
+        if (fileDocId != null) {
+            val matchedDirs = matchDeepestScanDirectory(fileDocId, scanDirectories)
+            if (matchedDirs != null) return matchedDirs
+        }
+    } else {
+        val normalizedPath = stripFileScheme(raw)
+        val matchedDirs = matchDeepestScanDirectory(normalizedPath, scanDirectories)
+        if (matchedDirs != null) return matchedDirs
+    }
+
+    val directParent = extractParentDirectoryName(raw) ?: return emptyList()
+    return sanitizeRelativeSubdirectorySegments(listOf(directParent))
+}
+
+private fun extractSafDocumentId(uriString: String): String? {
+    val trimmed = uriString.trim()
+    if (!trimmed.startsWith("content://", ignoreCase = true)) {
+        return stripFileScheme(trimmed)
+    }
+    val withoutQuery = trimmed.substringBefore('?').substringBefore('#')
+    val afterScheme = withoutQuery.substringAfter("://")
+    if (afterScheme.startsWith("media/", ignoreCase = true)) return null
+    val pathString = afterScheme.substringAfter('/', "")
+    if (pathString.isEmpty()) return null
+    val segments = pathString.split('/').filter { it.isNotEmpty() }
+    val rawDocId = when {
+        segments.size >= 4 && segments[0].equals("tree", ignoreCase = true) && segments[2].equals("document", ignoreCase = true) -> segments[3]
+        segments.size >= 2 && segments[0].equals("tree", ignoreCase = true) -> segments[1]
+        segments.size >= 2 && segments[0].equals("document", ignoreCase = true) -> segments[1]
+        else -> return null
+    }
+    return decodePercentUtf8(rawDocId).trimEnd('/').takeIf { it.isNotEmpty() }
+}
+
+private fun stripFileScheme(raw: String): String = when {
+    raw.startsWith("file://", ignoreCase = true) -> decodePercentUtf8(raw.substringAfter("://")).trimEnd('/')
+    else -> decodePercentUtf8(raw).trimEnd('/')
+}
+
+private fun matchDeepestScanDirectory(
+    fileDocId: String,
+    scanDirectories: List<String>
+): List<String>? {
+    if (scanDirectories.isEmpty()) return null
+    val normalizedRoots = scanDirectories
+        .mapNotNull(::extractSafDocumentId)
+        .filter { it.isNotEmpty() }
+        .sortedByDescending { it.length }
+    for (rootDocId in normalizedRoots) {
+        if (fileDocId.startsWith("$rootDocId/", ignoreCase = true)) {
+            return extractRelativeDirsFromDocIds(rootDocId = rootDocId, fileDocId = fileDocId)
+        }
+    }
+    return null
+}
+
+private fun extractRelativeDirsFromDocIds(
+    rootDocId: String,
+    fileDocId: String
+): List<String> {
+    if (rootDocId.isEmpty() || !fileDocId.startsWith("$rootDocId/", ignoreCase = true)) {
+        return emptyList()
+    }
+    val relativeFull = fileDocId.substring(rootDocId.length + 1)
+    val parts = relativeFull.split('/').filter { it.isNotEmpty() }
+    if (parts.size <= 1) return emptyList()
+    return sanitizeRelativeSubdirectorySegments(parts.dropLast(1))
+}
+
+internal fun sanitizeRelativeSubdirectorySegments(rawSegments: List<String>): List<String> =
+    rawSegments.mapNotNull { segment ->
+        val cleaned = segment.replace(ILLEGAL_SUBDIR_CHARS, "_").trim()
+        when {
+            cleaned.isEmpty() || cleaned == "." || cleaned == ".." -> null
+            else -> cleaned
+        }
+    }
+
+/**
  * 提取云端导入书籍的可读远端目录路径（去除末段文件名）。
  * 优先使用 [Book.sourceDisplayPath]；WebDAV 存量记录无显示路径时回退解析 `webdav://` URI。
  */

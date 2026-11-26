@@ -47,7 +47,7 @@
             android:foregroundServiceType="mediaPlayback" />
 
         <service
-            android:name=".data.remote.CloudImportForegroundService"
+            android:name=".data.remote.CloudTransferForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
     </application>

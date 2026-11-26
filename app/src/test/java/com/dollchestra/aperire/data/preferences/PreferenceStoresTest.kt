@@ -122,9 +122,7 @@ class PreferenceStoresTest {
             syncAnnotations = false,
             syncCategories = true,
             syncHistory = false,
-            syncSettings = true,
-            syncBookFiles = true,
-            syncBookFilesWifiOnly = false
+            syncSettings = true
         )
         store.updateSettings(updated)
 

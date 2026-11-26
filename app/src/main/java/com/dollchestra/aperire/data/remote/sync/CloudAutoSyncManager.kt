@@ -49,7 +49,7 @@ class CloudAutoSyncManager(
             try {
                 val settings = syncSettingsStore.settingsFlow.first()
                 if (!settings.autoSyncEnabled || !settings.autoSyncOnAppStart) return@launch
-                if (!settings.autoSyncScope.hasAnySelected && !settings.syncBookFiles) return@launch
+                if (!settings.autoSyncScope.hasAnySelected) return@launch
                 if (!isNetworkEligible(settings.autoSyncWifiOnly)) return@launch
                 if (cloudSyncRepository.resolveActiveService() == null) return@launch
 
@@ -78,7 +78,7 @@ class CloudAutoSyncManager(
                 delay(READER_EXIT_SYNC_DEBOUNCE_MS)
                 val settings = syncSettingsStore.settingsFlow.first()
                 if (!settings.autoSyncEnabled || !settings.autoSyncOnExitReader) return@launch
-                if (!settings.autoSyncScope.hasAnySelected && !settings.syncBookFiles) return@launch
+                if (!settings.autoSyncScope.hasAnySelected) return@launch
                 if (!isNetworkEligible(settings.autoSyncWifiOnly)) return@launch
 
                 cloudSyncRepository.syncActiveBidirectional(useAutoSyncScope = true)

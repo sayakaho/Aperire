@@ -22,7 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.dollchestra.aperire.data.AppDataRegistry
-import com.dollchestra.aperire.data.remote.CloudImportForegroundService
+import com.dollchestra.aperire.data.remote.CloudTransferForegroundService
 import com.dollchestra.aperire.ui.navigation.AperireNavigation
 import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
 import com.dollchestra.aperire.ui.reader.VolumeKeyManager
@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
 
     private val volumeKeyManager = VolumeKeyManager()
     private var isSplashCleared by mutableStateOf(false)
-    private var openCloudDownloadsTrigger by mutableIntStateOf(0)
+    private var openCloudTransfersTrigger by mutableIntStateOf(0)
     private var splashWatchdog: Runnable? = null
 
     override fun onNewIntent(intent: Intent) {
@@ -47,9 +47,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleLaunchIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(CloudImportForegroundService.EXTRA_OPEN_CLOUD_DOWNLOADS, false) == true) {
-            intent.removeExtra(CloudImportForegroundService.EXTRA_OPEN_CLOUD_DOWNLOADS)
-            openCloudDownloadsTrigger += 1
+        if (intent?.getBooleanExtra(CloudTransferForegroundService.EXTRA_OPEN_CLOUD_TRANSFERS, false) == true) {
+            intent.removeExtra(CloudTransferForegroundService.EXTRA_OPEN_CLOUD_TRANSFERS)
+            openCloudTransfersTrigger += 1
         }
     }
 
@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     AperireNavigation(
                         appearanceSettings = appearanceSettings,
-                        openCloudDownloadsTrigger = openCloudDownloadsTrigger,
+                        openCloudTransfersTrigger = openCloudTransfersTrigger,
                     )
                 }
             }

@@ -13,7 +13,6 @@ import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
-import com.dollchestra.aperire.data.remote.sync.RemoteAssetSynchronizer
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
 import com.dollchestra.aperire.data.repository.AvatarImageEncoder
 import com.dollchestra.aperire.data.repository.UserAvatarRepository
@@ -128,12 +127,6 @@ class AccountsSettingsViewModelTest {
             googleAccountStore = googleAccountStore,
             webDavConfigStore = webDavConfigStore,
             syncCoordinator = AppDataRegistry.syncCoordinator(context),
-            assetSynchronizer = RemoteAssetSynchronizer(
-                context = context,
-                bookRepository = AppDataRegistry.bookRepository(context),
-                bookLibraryService = AppDataRegistry.bookLibraryService(context),
-                syncSettingsStore = syncSettingsStore
-            ),
             googleAuthManager = GoogleAuthManager(context),
             webDavClient = WebDavClient(okHttpClient)
         )

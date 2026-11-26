@@ -254,10 +254,6 @@
     <string name="accounts_sync_history_desc">読書セッション記録とタイムライン詳細</string>
     <string name="accounts_sync_settings">設定とレイアウト</string>
     <string name="accounts_sync_settings_desc">組版、テーマ配色、ジェスチャー、本棚の設定</string>
-    <string name="accounts_sync_books">書籍と表紙</string>
-    <string name="accounts_sync_books_desc">書籍ファイル、カスタム表紙、書籍情報</string>
-    <string name="accounts_sync_books_wifi_only">Wi-Fi 接続時のみ書籍ファイルを同期</string>
-    <string name="accounts_sync_books_wifi_only_desc">書籍や表紙の転送時にモバイルデータ通信の消費を防ぎます</string>
     <string name="accounts_section_actions">クラウドデータ管理</string>
     <string name="accounts_action_upload_title">クラウドへアップロード</string>
     <string name="accounts_action_upload_desc">ローカルデータでクラウドのバックアップを上書きします</string>

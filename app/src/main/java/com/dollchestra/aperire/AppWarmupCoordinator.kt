@@ -81,7 +81,7 @@ object AppWarmupCoordinator {
                 AppDataRegistry.syncSettingsStore(appContext).settingsFlow.first()
             }.getOrNull() ?: return@launch
             if (!syncSettings.autoSyncEnabled || !syncSettings.autoSyncOnAppStart) return@launch
-            if (!syncSettings.autoSyncScope.hasAnySelected && !syncSettings.syncBookFiles) return@launch
+            if (!syncSettings.autoSyncScope.hasAnySelected) return@launch
             AppDataRegistry.cloudAutoSyncManager(appContext).requestPullOnForeground()
         }
     }

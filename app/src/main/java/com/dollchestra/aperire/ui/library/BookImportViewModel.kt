@@ -24,10 +24,11 @@ import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.CloudDownloadRequest
-import com.dollchestra.aperire.domain.library.CloudDownloadStatus
 import com.dollchestra.aperire.domain.library.CloudImportSource
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
+import com.dollchestra.aperire.domain.library.CloudTransferDirection
 import com.dollchestra.aperire.domain.library.CloudTransferSnapshot
+import com.dollchestra.aperire.domain.library.CloudTransferStatus
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.library.ImportSourceFilter
@@ -78,7 +79,7 @@ data class ImportCandidateBook(
     val lastModified: Long = 0L,
     val sourceType: ImportSourceFilter = ImportSourceFilter.Local,
     val cloudSource: CloudImportSource? = null,
-    val transferStatus: CloudDownloadStatus? = null,
+    val transferStatus: CloudTransferStatus? = null,
     val transferProgress: Float? = null,
     val displayTitle: String = name.substringBeforeLast('.', name),
     val extension: String = name.substringAfterLast('.', "").uppercase(Locale.US),
@@ -240,7 +241,7 @@ private fun extractDirBooks(dirStage: DirectoryScanInternalStage): List<ImportCa
 }
 
 internal data class CloudTransferOverlay(
-    val status: CloudDownloadStatus,
+    val status: CloudTransferStatus,
     val progress: Float?,
 )
 
@@ -248,14 +249,15 @@ internal fun buildCloudTransferOverlayMap(snapshot: CloudTransferSnapshot): Map<
     if (snapshot.tasks.isEmpty()) return emptyMap()
     val result = HashMap<String, CloudTransferOverlay>(snapshot.tasks.size)
     // 优先级：进行中/暂停 > 已完成 > 失败 > 已取消（同一 URI 存在多条记录时优先反映当前活跃或已入库状态）
-    fun priority(status: CloudDownloadStatus): Int = when {
+    fun priority(status: CloudTransferStatus): Int = when {
         status.isUnfinished -> 4
-        status == CloudDownloadStatus.Completed -> 3
-        status == CloudDownloadStatus.Failed -> 2
+        status == CloudTransferStatus.Completed -> 3
+        status == CloudTransferStatus.Failed -> 2
         else -> 1
     }
     for (task in snapshot.tasks) {
-        val uri = task.source.canonicalUri
+        if (task.direction != CloudTransferDirection.Download) continue
+        val uri = task.source?.canonicalUri ?: continue
         val existing = result[uri]
         if (existing == null || priority(task.status) > priority(existing.status)) {
             result[uri] = CloudTransferOverlay(
@@ -274,10 +276,10 @@ private fun ImportCandidateBook.applyOverlay(overlays: Map<String, CloudTransfer
         return if (transferStatus == null && transferProgress == null) this
         else copy(transferStatus = null, transferProgress = null)
     }
-    return if (overlay.status == CloudDownloadStatus.Completed) {
+    return if (overlay.status == CloudTransferStatus.Completed) {
         copy(
             isAlreadyInBookshelf = true,
-            transferStatus = CloudDownloadStatus.Completed,
+            transferStatus = CloudTransferStatus.Completed,
             transferProgress = 1f
         )
     } else {
@@ -552,7 +554,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
     private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
     private val cloudDirectoryScanner = AppDataRegistry.cloudDirectoryScanner(application)
-    private val cloudTransferManager = AppDataRegistry.cloudImportTransferManager(application)
+    private val cloudTransferManager = AppDataRegistry.cloudTransferManager(application)
 
     val bookshelfBooks: StateFlow<List<Book>> = bookRepository.getAllBooks()
         .stateIn(
@@ -1164,7 +1166,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                     targetCategoryIds = categoryIds,
                 )
             }
-            cloudTransferManager.enqueue(cloudRequests)
+            cloudTransferManager.enqueueDownloads(cloudRequests)
         }
 
         if (localBooks.isEmpty()) {

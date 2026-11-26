@@ -41,6 +41,7 @@ class GoogleAuthManager(context: Context) {
         const val DEFAULT_SERVER_CLIENT_ID = "1046992832918-glcokvg4v56si3qhe7ie2dndfc0drgmq.apps.googleusercontent.com"
         private const val DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
         private const val DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+        private const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
         private const val GOOGLE_ACCOUNT_TYPE = "com.google"
     }
 
@@ -118,6 +119,16 @@ class GoogleAuthManager(context: Context) {
         authorizeScopeToken(
             accountEmail = accountEmail,
             scopes = listOf(DRIVE_APPDATA_SCOPE, DRIVE_READONLY_SCOPE)
+        )
+
+    /**
+     * 按需增量申请用户 Google Drive 文件写入权限（`drive.file`），用于向用户选定可见目录上传本地书籍。
+     * 未获授权时返回 [GoogleAuthResolutionRequiredException] 携带系统确认弹窗 [PendingIntent]。
+     */
+    suspend fun getDriveReadWriteAccessToken(accountEmail: String): Result<String> =
+        authorizeScopeToken(
+            accountEmail = accountEmail,
+            scopes = listOf(DRIVE_APPDATA_SCOPE, DRIVE_READONLY_SCOPE, DRIVE_FILE_SCOPE)
         )
 
     private suspend fun authorizeScopeToken(

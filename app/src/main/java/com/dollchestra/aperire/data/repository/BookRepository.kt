@@ -20,7 +20,6 @@ import com.dollchestra.aperire.data.parser.epub.EpubParser
 import com.dollchestra.aperire.data.parser.mobi.MobiArchive
 import com.dollchestra.aperire.data.parser.mobi.MobiParser
 import com.dollchestra.aperire.data.parser.txt.TxtParser
-import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
@@ -355,44 +354,40 @@ class BookRepository internal constructor(
         }
     }
 
-    suspend fun updateBookFromSyncManifest(
+    /**
+     * 将已上传至云盘的本地书籍关联为云端来源，与云盘书库去重互通；保留本地文件供离线阅读。
+     */
+    suspend fun bindCloudSource(
         bookId: Long,
-        manifest: SyncBookManifestRecord,
-        syncedCoverRelativePath: String? = null
-    ) = withContext(ioDispatcher) {
+        sourceUri: String,
+        sourceDisplayPath: String
+    ): Boolean = withContext(ioDispatcher) {
+        val normalizedUri = sourceUri.trim()
+        val normalizedDisplayPath = sourceDisplayPath.trim()
+        if (normalizedUri.isEmpty()) return@withContext false
+
         val updatedDomain = db.withTransaction {
             val existing = bookDao.getBookById(bookId) ?: return@withTransaction null
+            val conflict = bookDao.getBookBySourceUri(normalizedUri)
+            if (conflict != null && conflict.id != bookId) {
+                return@withTransaction null
+            }
             val updated = existing.copy(
-                title = manifest.title.ifBlank { existing.title },
-                author = manifest.author ?: existing.author,
-                description = manifest.description ?: existing.description,
-                series = manifest.series ?: existing.series,
-                seriesPosition = manifest.seriesPosition ?: existing.seriesPosition,
-                originalTitle = manifest.originalTitle ?: existing.originalTitle,
-                subtitle = manifest.subtitle ?: existing.subtitle,
-                illustrator = manifest.illustrator ?: existing.illustrator,
-                translator = manifest.translator ?: existing.translator,
-                publisher = manifest.publisher ?: existing.publisher,
-                publishDate = manifest.publishDate ?: existing.publishDate,
-                extent = manifest.extent ?: existing.extent,
-                publicationType = manifest.publicationType ?: existing.publicationType,
-                sourceUrl = manifest.sourceUrl ?: existing.sourceUrl,
-                isbn = manifest.isbn ?: existing.isbn,
-                language = manifest.language ?: existing.language,
-                subjects = manifest.subjects ?: existing.subjects,
-                rights = manifest.rights ?: existing.rights,
-                coverPath = syncedCoverRelativePath ?: existing.coverPath,
-                coverProbeState = if (syncedCoverRelativePath != null) CoverProbeState.READY else existing.coverProbeState
+                sourceUri = normalizedUri,
+                sourceDisplayPath = normalizedDisplayPath.ifBlank { existing.sourceDisplayPath }
             )
             bookDao.updateBook(updated)
             val currentManifest = bookDao.getManifest(bookId)
             updated.toDomain(currentManifest)
-        } ?: return@withContext
+        } ?: return@withContext false
 
-        cache.putBook(updatedDomain, includesManifest = true)
-        if (syncedCoverRelativePath != null) {
-            coverBitmapCache.remove(bookId)
+        cache.updateBookIfPresent(bookId) { cached ->
+            cached.copy(
+                sourceUri = updatedDomain.sourceUri,
+                sourceDisplayPath = updatedDomain.sourceDisplayPath
+            )
         }
+        true
     }
 
     suspend fun updateLastRead(

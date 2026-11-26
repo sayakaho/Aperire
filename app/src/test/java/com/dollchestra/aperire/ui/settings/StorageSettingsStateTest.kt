@@ -91,7 +91,6 @@ class StorageSettingsStateTest {
             googleAccountStore = AppDataRegistry.googleAccountStore(app),
             webDavConfigStore = AppDataRegistry.webDavConfigStore(app),
             syncCoordinator = AppDataRegistry.syncCoordinator(app),
-            assetSynchronizer = AppDataRegistry.remoteAssetSynchronizer(app),
             googleAuthManager = AppDataRegistry.googleAuthManager(app),
             context = app
         ) {

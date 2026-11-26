@@ -10,12 +10,11 @@ import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.CloudDirectoryScanner
-import com.dollchestra.aperire.data.remote.CloudImportTransferManager
+import com.dollchestra.aperire.data.remote.CloudTransferManager
 import com.dollchestra.aperire.data.remote.CoverSearchService
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.sync.CloudAutoSyncManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
-import com.dollchestra.aperire.data.remote.sync.RemoteAssetSynchronizer
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.AppUpdateRepository
@@ -68,14 +67,6 @@ object AppDataRegistry {
         }
         val syncSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { SyncSettingsStore(context) }
         val localBackupSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { LocalBackupSettingsStore(context) }
-        val remoteAssetSynchronizer by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-            RemoteAssetSynchronizer(
-                context = context,
-                bookRepository = bookRepository,
-                bookLibraryService = bookLibraryService,
-                syncSettingsStore = syncSettingsStore
-            )
-        }
         val syncCoordinator by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             SyncCoordinator(
                 context = context,
@@ -86,8 +77,7 @@ object AppDataRegistry {
                 appearanceSettingsStore = appearanceSettingsStore,
                 readingSettingsStore = readingSettingsStore,
                 bookshelfSettingsStore = bookshelfSettingsStore,
-                bookManagementSettingsStore = bookManagementSettingsStore,
-                assetSynchronizer = remoteAssetSynchronizer
+                bookManagementSettingsStore = bookManagementSettingsStore
             )
         }
         val googleAuthManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { GoogleAuthManager(context) }
@@ -97,7 +87,6 @@ object AppDataRegistry {
                 googleAccountStore = googleAccountStore,
                 webDavConfigStore = webDavConfigStore,
                 syncCoordinator = syncCoordinator,
-                assetSynchronizer = remoteAssetSynchronizer,
                 googleAuthManager = googleAuthManager,
                 context = context
             )
@@ -136,14 +125,16 @@ object AppDataRegistry {
                 googleAuthManager = googleAuthManager
             )
         }
-        val cloudImportTransferManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-            CloudImportTransferManager(
+        val cloudTransferManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            CloudTransferManager(
                 context = context,
+                bookRepository = bookRepository,
                 bookLibraryService = bookLibraryService,
                 categoryRepository = categoryRepository,
                 webDavConfigStore = webDavConfigStore,
                 googleAccountStore = googleAccountStore,
-                googleAuthManager = googleAuthManager
+                googleAuthManager = googleAuthManager,
+                cloudDirectoryScanner = cloudDirectoryScanner
             )
         }
     }
@@ -186,8 +177,6 @@ object AppDataRegistry {
 
     fun syncCoordinator(context: Context): SyncCoordinator = holder(context).syncCoordinator
 
-    fun remoteAssetSynchronizer(context: Context): RemoteAssetSynchronizer = holder(context).remoteAssetSynchronizer
-
     fun storageInspector(context: Context): StorageInspector = holder(context).storageInspector
 
     fun cloudSyncRepository(context: Context): CloudSyncRepository = holder(context).cloudSyncRepository
@@ -204,5 +193,5 @@ object AppDataRegistry {
 
     fun cloudDirectoryScanner(context: Context): CloudDirectoryScanner = holder(context).cloudDirectoryScanner
 
-    fun cloudImportTransferManager(context: Context): CloudImportTransferManager = holder(context).cloudImportTransferManager
+    fun cloudTransferManager(context: Context): CloudTransferManager = holder(context).cloudTransferManager
 }

@@ -31,8 +31,6 @@ class SyncSettingsStore(context: Context) {
         val SYNC_CATEGORIES = booleanPreferencesKey("sync_categories")
         val SYNC_HISTORY = booleanPreferencesKey("sync_history")
         val SYNC_SETTINGS = booleanPreferencesKey("sync_settings")
-        val SYNC_BOOK_FILES = booleanPreferencesKey("sync_book_files")
-        val SYNC_BOOK_FILES_WIFI_ONLY = booleanPreferencesKey("sync_book_files_wifi_only")
         val AUTO_SYNC_ENABLED = booleanPreferencesKey("auto_sync_enabled")
         val AUTO_SYNC_ON_APP_START = booleanPreferencesKey("auto_sync_on_app_start")
         val AUTO_SYNC_ON_EXIT_READER = booleanPreferencesKey("auto_sync_on_exit_reader")
@@ -71,8 +69,6 @@ class SyncSettingsStore(context: Context) {
                 syncCategories = prefs[Keys.SYNC_CATEGORIES] ?: SyncSettings.DEFAULT.syncCategories,
                 syncHistory = prefs[Keys.SYNC_HISTORY] ?: SyncSettings.DEFAULT.syncHistory,
                 syncSettings = prefs[Keys.SYNC_SETTINGS] ?: SyncSettings.DEFAULT.syncSettings,
-                syncBookFiles = prefs[Keys.SYNC_BOOK_FILES] ?: SyncSettings.DEFAULT.syncBookFiles,
-                syncBookFilesWifiOnly = prefs[Keys.SYNC_BOOK_FILES_WIFI_ONLY] ?: SyncSettings.DEFAULT.syncBookFilesWifiOnly,
                 autoSyncEnabled = prefs[Keys.AUTO_SYNC_ENABLED] ?: SyncSettings.DEFAULT.autoSyncEnabled,
                 autoSyncOnAppStart = prefs[Keys.AUTO_SYNC_ON_APP_START] ?: SyncSettings.DEFAULT.autoSyncOnAppStart,
                 autoSyncOnExitReader = prefs[Keys.AUTO_SYNC_ON_EXIT_READER] ?: SyncSettings.DEFAULT.autoSyncOnExitReader,
@@ -92,8 +88,6 @@ class SyncSettingsStore(context: Context) {
                 prefs[Keys.SYNC_CATEGORIES] == settings.syncCategories &&
                 prefs[Keys.SYNC_HISTORY] == settings.syncHistory &&
                 prefs[Keys.SYNC_SETTINGS] == settings.syncSettings &&
-                prefs[Keys.SYNC_BOOK_FILES] == settings.syncBookFiles &&
-                prefs[Keys.SYNC_BOOK_FILES_WIFI_ONLY] == settings.syncBookFilesWifiOnly &&
                 prefs[Keys.AUTO_SYNC_ENABLED] == settings.autoSyncEnabled &&
                 prefs[Keys.AUTO_SYNC_ON_APP_START] == settings.autoSyncOnAppStart &&
                 prefs[Keys.AUTO_SYNC_ON_EXIT_READER] == settings.autoSyncOnExitReader &&
@@ -112,8 +106,6 @@ class SyncSettingsStore(context: Context) {
             prefs[Keys.SYNC_CATEGORIES] = settings.syncCategories
             prefs[Keys.SYNC_HISTORY] = settings.syncHistory
             prefs[Keys.SYNC_SETTINGS] = settings.syncSettings
-            prefs[Keys.SYNC_BOOK_FILES] = settings.syncBookFiles
-            prefs[Keys.SYNC_BOOK_FILES_WIFI_ONLY] = settings.syncBookFilesWifiOnly
             prefs[Keys.AUTO_SYNC_ENABLED] = settings.autoSyncEnabled
             prefs[Keys.AUTO_SYNC_ON_APP_START] = settings.autoSyncOnAppStart
             prefs[Keys.AUTO_SYNC_ON_EXIT_READER] = settings.autoSyncOnExitReader
@@ -126,10 +118,6 @@ class SyncSettingsStore(context: Context) {
             prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] = settings.autoSyncScope.settings
         }
     }
-
-    suspend fun updateSyncBookFiles(enabled: Boolean) = updateKey(Keys.SYNC_BOOK_FILES, enabled)
-
-    suspend fun updateSyncBookFilesWifiOnly(enabled: Boolean) = updateKey(Keys.SYNC_BOOK_FILES_WIFI_ONLY, enabled)
 
     suspend fun updateAutoSyncEnabled(enabled: Boolean) = updateKey(Keys.AUTO_SYNC_ENABLED, enabled)
 

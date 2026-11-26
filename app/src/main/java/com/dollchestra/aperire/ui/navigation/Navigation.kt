@@ -72,7 +72,7 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
-import com.dollchestra.aperire.ui.components.import.CloudDownloadTopBarAction
+import com.dollchestra.aperire.ui.components.import.CloudTransferTopBarAction
 import com.dollchestra.aperire.ui.designsystem.kit.LocalScaffoldTopBarLeadingAction
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.library.BookDetailScreen
@@ -80,7 +80,7 @@ import com.dollchestra.aperire.ui.library.BookDetailViewModel
 import com.dollchestra.aperire.ui.library.BookImportScreen
 import com.dollchestra.aperire.ui.library.BookImportViewModel
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
-import com.dollchestra.aperire.ui.library.CloudDownloadsScreen
+import com.dollchestra.aperire.ui.library.CloudTransfersScreen
 import com.dollchestra.aperire.ui.library.HistoryViewModel
 import com.dollchestra.aperire.ui.library.ReadingStatsScreen
 import com.dollchestra.aperire.ui.reader.ReaderScreen
@@ -835,7 +835,7 @@ fun AperireNavigation(
     bookshelfViewModel: BookshelfViewModel = viewModel(),
     historyViewModel: HistoryViewModel = viewModel(),
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
-    openCloudDownloadsTrigger: Int = 0,
+    openCloudTransfersTrigger: Int = 0,
 ) {
     val context = LocalContext.current
     val application = context.applicationContext as Application
@@ -1000,7 +1000,7 @@ fun AperireNavigation(
                 )
                 is MainNavAction.OpenBookDetail -> navigateTo(BookDetailRoute(action.bookId))
                 MainNavAction.OpenImport -> navigateTo(BookshelfImportRoute)
-                MainNavAction.OpenCloudDownloads -> navigateTo(CloudDownloadsRoute)
+                MainNavAction.OpenCloudTransfers -> navigateTo(CloudTransfersRoute)
                 MainNavAction.OpenReadingStats -> navigateTo(ReadingStatsRoute)
                 MainNavAction.OpenCategoryManagement -> navigateTo(CategoryManagementRoute)
                 MainNavAction.OpenAccounts -> navigateTo(AccountsSettingsRoute)
@@ -1010,9 +1010,9 @@ fun AperireNavigation(
         }
     }
 
-    LaunchedEffect(openCloudDownloadsTrigger) {
-        if (openCloudDownloadsTrigger > 0 && regularStack.lastOrNull()?.route != CloudDownloadsRoute) {
-            navigateTo(CloudDownloadsRoute)
+    LaunchedEffect(openCloudTransfersTrigger) {
+        if (openCloudTransfersTrigger > 0 && regularStack.lastOrNull()?.route != CloudTransfersRoute) {
+            navigateTo(CloudTransfersRoute)
         }
     }
 
@@ -1418,12 +1418,12 @@ private fun RenderRegularDestination(
     popBackStack: () -> Unit,
     onSearchBookshelfByEntity: (BookshelfSearchEntityFilter) -> Unit,
 ) {
-    val settingsTopBarDownloadAction: (@Composable RowScope.() -> Unit)? = if (entry.route.isSettingsSubRoute()) {
-        val openDownloads = remember(navigateTo) { { navigateTo(CloudDownloadsRoute) } }
-        remember(openDownloads) {
+    val settingsTopBarTransferAction: (@Composable RowScope.() -> Unit)? = if (entry.route.isSettingsSubRoute()) {
+        val openTransfers = remember(navigateTo) { { navigateTo(CloudTransfersRoute) } }
+        remember(openTransfers) {
             {
-                CloudDownloadTopBarAction(
-                    onClick = openDownloads,
+                CloudTransferTopBarAction(
+                    onClick = openTransfers,
                 )
             }
         }
@@ -1435,7 +1435,7 @@ private fun RenderRegularDestination(
         LocalViewModelStoreOwner provides entry,
         LocalLifecycleOwner provides entry,
         LocalSavedStateRegistryOwner provides entry,
-        LocalScaffoldTopBarLeadingAction provides settingsTopBarDownloadAction,
+        LocalScaffoldTopBarLeadingAction provides settingsTopBarTransferAction,
     ) {
         saveableStateHolder.SaveableStateProvider(key = entry.key) {
             when (val route = entry.route) {
@@ -1458,12 +1458,12 @@ private fun RenderRegularDestination(
                         onBack = popBackStack,
                         onNavigateToSettings = { navigateTo(BookManagementSettingsRoute) },
                         onNavigateToAccounts = { navigateTo(AccountsSettingsRoute) },
-                        onOpenCloudDownloads = { navigateTo(CloudDownloadsRoute) }
+                        onOpenCloudTransfers = { navigateTo(CloudTransfersRoute) }
                     )
                 }
 
-                CloudDownloadsRoute -> {
-                    CloudDownloadsScreen(
+                CloudTransfersRoute -> {
+                    CloudTransfersScreen(
                         onBack = popBackStack,
                         onOpenBook = { bookId -> navigateTo(ReaderRoute(bookId)) },
                         onOpenBookDetail = { bookId -> navigateTo(BookDetailRoute(bookId)) },
@@ -1490,6 +1490,8 @@ private fun RenderRegularDestination(
                             navigateTo(ReaderRoute(bookId, chapterIndex))
                         },
                         onSearchByEntity = onSearchBookshelfByEntity,
+                        onOpenCloudTransfers = { navigateTo(CloudTransfersRoute) },
+                        onOpenAccounts = { navigateTo(AccountsSettingsRoute) },
                     )
                 }
 

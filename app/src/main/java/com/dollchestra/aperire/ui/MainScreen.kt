@@ -136,7 +136,7 @@ import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.WebDavConfig
-import com.dollchestra.aperire.ui.components.import.CloudDownloadTopBarAction
+import com.dollchestra.aperire.ui.components.import.CloudTransferTopBarAction
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.placeholderRes
 import com.dollchestra.aperire.ui.designsystem.kit.AperireChipSurfaceStyle
@@ -415,10 +415,10 @@ fun MainScreen(
 
     val appearanceStore = remember(context) { AppDataRegistry.appearanceSettingsStore(context.applicationContext) }
     val currentDarkMode by rememberUpdatedState(appearanceSettings.darkMode)
-    val onOpenCloudDownloads: () -> Unit = remember(onAction, focusManager) {
+    val onOpenCloudTransfers: () -> Unit = remember(onAction, focusManager) {
         {
             focusManager.clearFocus()
-            onAction(MainNavAction.OpenCloudDownloads)
+            onAction(MainNavAction.OpenCloudTransfers)
         }
     }
     val onToggleTheme: () -> Unit = remember(appearanceStore, coroutineScope) {
@@ -428,10 +428,10 @@ fun MainScreen(
             }
         }
     }
-    val themeToggleAction: @Composable RowScope.() -> Unit = remember(onToggleTheme, onOpenCloudDownloads) {
+    val themeToggleAction: @Composable RowScope.() -> Unit = remember(onToggleTheme, onOpenCloudTransfers) {
         {
-            CloudDownloadTopBarAction(
-                onClick = onOpenCloudDownloads,
+            CloudTransferTopBarAction(
+                onClick = onOpenCloudTransfers,
             )
             ThemeModeIconButton(
                 darkMode = currentDarkMode,
@@ -439,10 +439,10 @@ fun MainScreen(
             )
         }
     }
-    val settingsTopBarActions: @Composable RowScope.() -> Unit = remember(onToggleTheme, onOpenCloudDownloads) {
+    val settingsTopBarActions: @Composable RowScope.() -> Unit = remember(onToggleTheme, onOpenCloudTransfers) {
         {
-            CloudDownloadTopBarAction(
-                onClick = onOpenCloudDownloads,
+            CloudTransferTopBarAction(
+                onClick = onOpenCloudTransfers,
                 alwaysVisible = true,
             )
             ThemeModeIconButton(
@@ -673,6 +673,8 @@ fun MainScreen(
                                         onNavigateToImport = onNavigateToImport,
                                         onNavigateToBookManagement = onNavigateToBookManagement,
                                         onNavigateToCategoryManagement = onNavigateToCategoryManagement,
+                                        onOpenCloudTransfers = onOpenCloudTransfers,
+                                        onOpenAccounts = onAccountClick,
                                         actions = themeToggleAction,
                                         isTopActiveProvider = isBookshelfTopActiveProvider,
                                         onInitialRevealComplete = onBookshelfInitialRevealComplete,

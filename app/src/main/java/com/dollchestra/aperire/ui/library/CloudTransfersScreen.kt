@@ -1,5 +1,9 @@
 package com.dollchestra.aperire.ui.library
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,12 +24,16 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -38,8 +46,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,11 +62,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.formatFileSize
-import com.dollchestra.aperire.domain.library.CloudDownloadStatus
-import com.dollchestra.aperire.domain.library.CloudDownloadTask
+import com.dollchestra.aperire.domain.library.CloudTransferDirection
 import com.dollchestra.aperire.domain.library.CloudTransferSnapshot
+import com.dollchestra.aperire.domain.library.CloudTransferStatus
+import com.dollchestra.aperire.domain.library.CloudTransferTask
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
@@ -71,19 +85,40 @@ private val LINEAR_INDETERMINATE_WAVELENGTH = 24.dp
 private val LINEAR_INDETERMINATE_WAVE_SPEED = 12.dp
 private const val LINEAR_WAVE_AMPLITUDE = 0.8f
 
+private enum class CloudTransferFilter {
+    All,
+    Downloads,
+    Uploads;
+}
+
 @Composable
-fun CloudDownloadsScreen(
+fun CloudTransfersScreen(
     onBack: () -> Unit,
     onOpenBook: (Long) -> Unit = {},
     onOpenBookDetail: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
     val transferManager = remember(context) {
-        AppDataRegistry.cloudImportTransferManager(context.applicationContext)
+        AppDataRegistry.cloudTransferManager(context.applicationContext)
     }
     val snapshot by transferManager.snapshot.collectAsStateWithLifecycle()
+    val pendingAuthIntent by transferManager.pendingGoogleAuthIntent.collectAsStateWithLifecycle()
 
-    CloudDownloadsContent(
+    val authLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            transferManager.retryAllFailed()
+        }
+    }
+
+    LaunchedEffect(pendingAuthIntent) {
+        val intent = pendingAuthIntent ?: return@LaunchedEffect
+        transferManager.consumePendingGoogleAuthIntent()
+        authLauncher.launch(IntentSenderRequest.Builder(intent.intentSender).build())
+    }
+
+    CloudTransfersContent(
         snapshot = snapshot,
         onBack = onBack,
         onPauseTask = transferManager::pauseTask,
@@ -104,7 +139,7 @@ fun CloudDownloadsScreen(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun CloudDownloadsContent(
+fun CloudTransfersContent(
     snapshot: CloudTransferSnapshot,
     onBack: () -> Unit,
     onPauseTask: (String) -> Unit,
@@ -122,15 +157,27 @@ fun CloudDownloadsContent(
     onOpenBookDetail: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val runningTasks = snapshot.runningTasks
-    val pausedTasks = snapshot.pausedTasks
-    val failedTasks = snapshot.failedTasks
-    val completedTasks = snapshot.completedTasks
-    val cancelledTasks = snapshot.cancelledTasks
-    val finishedTasks = remember(completedTasks, cancelledTasks) { completedTasks + cancelledTasks }
+    var selectedFilter by remember { mutableStateOf(CloudTransferFilter.All) }
+
+    val filteredTasks = remember(snapshot.tasks, selectedFilter) {
+        when (selectedFilter) {
+            CloudTransferFilter.All -> snapshot.tasks
+            CloudTransferFilter.Downloads -> snapshot.tasks.filter { it.direction == CloudTransferDirection.Download }
+            CloudTransferFilter.Uploads -> snapshot.tasks.filter { it.direction == CloudTransferDirection.Upload }
+        }
+    }
+    val runningTasks = remember(filteredTasks) { filteredTasks.filter { it.status.isRunning } }
+    val pausedTasks = remember(filteredTasks) { filteredTasks.filter { it.status == CloudTransferStatus.Paused } }
+    val failedTasks = remember(filteredTasks) { filteredTasks.filter { it.status == CloudTransferStatus.Failed } }
+    val finishedTasks = remember(filteredTasks) {
+        filteredTasks.filter {
+            it.status == CloudTransferStatus.Completed || it.status == CloudTransferStatus.Cancelled
+        }
+    }
+    val anyFinishedGlobal = snapshot.completedTasks.isNotEmpty() || snapshot.cancelledTasks.isNotEmpty()
 
     AperireScaffold(
-        title = stringResource(R.string.cloud_downloads_title),
+        title = stringResource(R.string.cloud_transfers_title),
         collapsingTitle = true,
         onBack = onBack,
         actions = {
@@ -138,7 +185,7 @@ fun CloudDownloadsContent(
                 IconButton(onClick = onPauseAll) {
                     Icon(
                         imageVector = Icons.Rounded.Pause,
-                        contentDescription = stringResource(R.string.cloud_downloads_action_pause_all),
+                        contentDescription = stringResource(R.string.cloud_transfers_action_pause_all),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -146,16 +193,16 @@ fun CloudDownloadsContent(
                 IconButton(onClick = onResumeAll) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.cloud_downloads_action_resume_all),
+                        contentDescription = stringResource(R.string.cloud_transfers_action_resume_all),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
             }
-            if (finishedTasks.isNotEmpty()) {
+            if (anyFinishedGlobal) {
                 IconButton(onClick = onClearCompleted) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteSweep,
-                        contentDescription = stringResource(R.string.cloud_downloads_action_clear_finished),
+                        contentDescription = stringResource(R.string.cloud_transfers_action_clear_finished),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -171,8 +218,8 @@ fun CloudDownloadsContent(
                     .padding(contentPadding)
             ) {
                 ExpressiveEmptyState(
-                    title = stringResource(R.string.cloud_downloads_empty_title),
-                    description = stringResource(R.string.cloud_downloads_empty_subtitle),
+                    title = stringResource(R.string.cloud_transfers_empty_title),
+                    description = stringResource(R.string.cloud_transfers_empty_subtitle),
                     icon = Icons.Rounded.CloudDone,
                     decoration = EmptyStateDecoration.Sparkles,
                 )
@@ -194,14 +241,72 @@ fun CloudDownloadsContent(
                         onCancelAll = onCancelAll,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 16.dp)
+                            .padding(bottom = 14.dp)
                     )
+                }
+            }
+
+            if (snapshot.downloadTasks.isNotEmpty() || snapshot.uploadTasks.isNotEmpty()) {
+                item(key = "_direction_filter") {
+                    ButtonGroup(
+                        items = CloudTransferFilter.entries,
+                        selectedItem = selectedFilter,
+                        onItemSelected = { selectedFilter = it },
+                        variant = ButtonGroupVariant.Standard,
+                        customIcon = { filter ->
+                            Icon(
+                                imageVector = when (filter) {
+                                    CloudTransferFilter.All -> Icons.Rounded.SwapVert
+                                    CloudTransferFilter.Downloads -> Icons.Rounded.Download
+                                    CloudTransferFilter.Uploads -> Icons.Rounded.Upload
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        itemLabel = { filter ->
+                            when (filter) {
+                                CloudTransferFilter.All -> stringResource(R.string.cloud_transfers_filter_all)
+                                CloudTransferFilter.Downloads -> stringResource(R.string.cloud_transfers_filter_downloads)
+                                CloudTransferFilter.Uploads -> stringResource(R.string.cloud_transfers_filter_uploads)
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 14.dp)
+                    )
+                }
+            }
+
+            if (filteredTasks.isEmpty()) {
+                item(key = "_filtered_empty") {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp)
+                    ) {
+                        ExpressiveEmptyState(
+                            title = when (selectedFilter) {
+                                CloudTransferFilter.Downloads -> stringResource(R.string.cloud_transfers_empty_downloads)
+                                CloudTransferFilter.Uploads -> stringResource(R.string.cloud_transfers_empty_uploads)
+                                CloudTransferFilter.All -> stringResource(R.string.cloud_transfers_empty_title)
+                            },
+                            description = stringResource(R.string.cloud_transfers_empty_subtitle),
+                            icon = when (selectedFilter) {
+                                CloudTransferFilter.Downloads -> Icons.Rounded.CloudDownload
+                                CloudTransferFilter.Uploads -> Icons.Rounded.CloudUpload
+                                CloudTransferFilter.All -> Icons.Rounded.CloudDone
+                            },
+                            decoration = EmptyStateDecoration.Sparkles,
+                        )
+                    }
                 }
             }
 
             if (runningTasks.isNotEmpty()) {
                 item(key = "_header_running") {
-                    SectionHeader(title = stringResource(R.string.cloud_downloads_section_active, runningTasks.size))
+                    SectionHeader(title = stringResource(R.string.cloud_transfers_section_active, runningTasks.size))
                 }
                 segmentedGroup(
                     keyPrefix = "active_tasks",
@@ -211,7 +316,7 @@ fun CloudDownloadsContent(
                         items = runningTasks,
                         key = { it.taskId }
                     ) { task ->
-                        CloudDownloadTaskRow(
+                        CloudTransferTaskRow(
                             task = task,
                             onPause = { onPauseTask(task.taskId) },
                             onResume = { onResumeTask(task.taskId) },
@@ -228,8 +333,8 @@ fun CloudDownloadsContent(
             if (pausedTasks.isNotEmpty()) {
                 item(key = "_header_paused") {
                     SectionHeaderRow(
-                        title = stringResource(R.string.cloud_downloads_section_paused, pausedTasks.size),
-                        actionLabel = stringResource(R.string.cloud_downloads_action_resume_all),
+                        title = stringResource(R.string.cloud_transfers_section_paused, pausedTasks.size),
+                        actionLabel = stringResource(R.string.cloud_transfers_action_resume_all),
                         onActionClick = onResumeAll,
                     )
                 }
@@ -241,7 +346,7 @@ fun CloudDownloadsContent(
                         items = pausedTasks,
                         key = { it.taskId }
                     ) { task ->
-                        CloudDownloadTaskRow(
+                        CloudTransferTaskRow(
                             task = task,
                             onPause = { onPauseTask(task.taskId) },
                             onResume = { onResumeTask(task.taskId) },
@@ -263,15 +368,15 @@ fun CloudDownloadsContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         SectionHeader(
-                            title = stringResource(R.string.cloud_downloads_section_failed, failedTasks.size),
+                            title = stringResource(R.string.cloud_transfers_section_failed, failedTasks.size),
                             modifier = Modifier.weight(1f)
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = onRetryAllFailed) {
-                                Text(stringResource(R.string.cloud_downloads_action_retry_all))
+                                Text(stringResource(R.string.cloud_transfers_action_retry_all))
                             }
                             TextButton(onClick = onClearFailed) {
-                                Text(stringResource(R.string.cloud_downloads_action_clear))
+                                Text(stringResource(R.string.cloud_transfers_action_clear))
                             }
                         }
                     }
@@ -284,7 +389,7 @@ fun CloudDownloadsContent(
                         items = failedTasks,
                         key = { it.taskId }
                     ) { task ->
-                        CloudDownloadTaskRow(
+                        CloudTransferTaskRow(
                             task = task,
                             onPause = { onPauseTask(task.taskId) },
                             onResume = { onResumeTask(task.taskId) },
@@ -301,8 +406,8 @@ fun CloudDownloadsContent(
             if (finishedTasks.isNotEmpty()) {
                 item(key = "_header_finished") {
                     SectionHeaderRow(
-                        title = stringResource(R.string.cloud_downloads_section_completed, finishedTasks.size),
-                        actionLabel = stringResource(R.string.cloud_downloads_action_clear),
+                        title = stringResource(R.string.cloud_transfers_section_completed, finishedTasks.size),
+                        actionLabel = stringResource(R.string.cloud_transfers_action_clear),
                         onActionClick = onClearCompleted,
                     )
                 }
@@ -314,7 +419,7 @@ fun CloudDownloadsContent(
                         items = finishedTasks,
                         key = { it.taskId }
                     ) { task ->
-                        CloudDownloadTaskRow(
+                        CloudTransferTaskRow(
                             task = task,
                             onPause = { onPauseTask(task.taskId) },
                             onResume = { onResumeTask(task.taskId) },
@@ -359,8 +464,8 @@ private fun TransferSummaryCard(
     modifier: Modifier = Modifier,
 ) {
     val isRunning = snapshot.isAnyRunning
-    val batch = snapshot.activeBatchTasks.filter { it.status != CloudDownloadStatus.Cancelled }
-    val doneCount = batch.count { it.status == CloudDownloadStatus.Completed }
+    val batch = snapshot.activeBatchTasks.filter { it.status != CloudTransferStatus.Cancelled }
+    val doneCount = batch.count { it.status == CloudTransferStatus.Completed }
     val totalCount = batch.size.coerceAtLeast(snapshot.runningTasks.size + snapshot.pausedTasks.size)
     val rawProgress = snapshot.overallProgress
     val animatedProgress by animateFloatAsState(
@@ -368,6 +473,16 @@ private fun TransferSummaryCard(
         animationSpec = MotionTokens.SmoothPlacementFloat,
         label = "summary_progress"
     )
+
+    val summaryTitle = when {
+        !isRunning -> stringResource(R.string.cloud_transfers_summary_paused, snapshot.pausedTasks.size)
+        snapshot.hasRunningDownloads && snapshot.hasRunningUploads ->
+            stringResource(R.string.cloud_transfers_summary_transferring, doneCount, totalCount)
+        snapshot.hasRunningUploads ->
+            stringResource(R.string.cloud_transfers_summary_uploading, doneCount, totalCount)
+        else ->
+            stringResource(R.string.cloud_transfers_summary_downloading, doneCount, totalCount)
+    }
 
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -387,11 +502,7 @@ private fun TransferSummaryCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isRunning) {
-                            stringResource(R.string.cloud_downloads_summary_downloading, doneCount, totalCount)
-                        } else {
-                            stringResource(R.string.cloud_downloads_summary_paused, snapshot.pausedTasks.size)
-                        },
+                        text = summaryTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -399,7 +510,7 @@ private fun TransferSummaryCard(
                     if (snapshot.batchTotalBytes > 0L) {
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "${snapshot.batchDownloadedBytes.formatFileSize()} / ${snapshot.batchTotalBytes.formatFileSize()}",
+                            text = "${snapshot.batchTransferredBytes.formatFileSize()} / ${snapshot.batchTotalBytes.formatFileSize()}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -455,7 +566,7 @@ private fun TransferSummaryCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = stringResource(R.string.cloud_downloads_action_pause_all))
+                        Text(text = stringResource(R.string.cloud_transfers_action_pause_all))
                     }
                 } else {
                     FilledTonalButton(
@@ -469,7 +580,7 @@ private fun TransferSummaryCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = stringResource(R.string.cloud_downloads_action_resume_all))
+                        Text(text = stringResource(R.string.cloud_transfers_action_resume_all))
                     }
                 }
 
@@ -484,7 +595,7 @@ private fun TransferSummaryCard(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = stringResource(R.string.cloud_downloads_action_cancel_all))
+                    Text(text = stringResource(R.string.cloud_transfers_action_cancel_all))
                 }
             }
         }
@@ -493,8 +604,8 @@ private fun TransferSummaryCard(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun CloudDownloadTaskRow(
-    task: CloudDownloadTask,
+private fun CloudTransferTaskRow(
+    task: CloudTransferTask,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onCancel: () -> Unit,
@@ -503,72 +614,97 @@ private fun CloudDownloadTaskRow(
     onOpenBook: (Long) -> Unit,
     onOpenBookDetail: (Long) -> Unit,
 ) {
-    val serviceLabel = when (task.source.serviceType) {
+    val isUpload = task.direction == CloudTransferDirection.Upload
+    val serviceLabel = when (task.serviceType) {
         CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_source_webdav)
         CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_source_google_drive)
     }
 
     val statusSubtitle = when (task.status) {
-        CloudDownloadStatus.Queued -> "$serviceLabel · ${stringResource(R.string.cloud_downloads_status_queued)}"
-        CloudDownloadStatus.Downloading -> {
-            val bytesText = if (task.totalBytes > 0L) {
-                "${task.downloadedBytes.formatFileSize()} / ${task.totalBytes.formatFileSize()}"
-            } else if (task.downloadedBytes > 0L) {
-                task.downloadedBytes.formatFileSize()
+        CloudTransferStatus.Queued -> {
+            val queuedText = if (isUpload) {
+                stringResource(R.string.cloud_transfers_status_queued_upload)
             } else {
-                stringResource(R.string.cloud_downloads_status_downloading)
+                stringResource(R.string.cloud_transfers_status_queued_download)
             }
+            "$serviceLabel · $queuedText"
+        }
+        CloudTransferStatus.Downloading -> {
+            val bytesText = formatTransferBytesText(
+                transferred = task.transferredBytes,
+                total = task.totalBytes,
+                fallback = stringResource(R.string.cloud_transfers_status_downloading)
+            )
             "$serviceLabel · $bytesText"
         }
-        CloudDownloadStatus.Importing -> "$serviceLabel · ${stringResource(R.string.cloud_downloads_status_importing)}"
-        CloudDownloadStatus.Paused -> {
-            val bytesText = if (task.totalBytes > 0L) {
-                "${task.downloadedBytes.formatFileSize()} / ${task.totalBytes.formatFileSize()}"
+        CloudTransferStatus.Uploading -> {
+            val bytesText = formatTransferBytesText(
+                transferred = task.transferredBytes,
+                total = task.totalBytes,
+                fallback = stringResource(R.string.cloud_transfers_status_uploading)
+            )
+            "$serviceLabel · $bytesText"
+        }
+        CloudTransferStatus.Importing -> "$serviceLabel · ${stringResource(R.string.cloud_transfers_status_importing)}"
+        CloudTransferStatus.Paused -> {
+            val pausedLabel = stringResource(R.string.cloud_transfers_status_paused)
+            if (task.totalBytes > 0L && task.transferredBytes > 0L) {
+                "$serviceLabel · $pausedLabel · ${task.transferredBytes.formatFileSize()} / ${task.totalBytes.formatFileSize()}"
             } else {
-                stringResource(R.string.cloud_downloads_status_paused)
+                "$serviceLabel · $pausedLabel"
             }
-            "$serviceLabel · ${stringResource(R.string.cloud_downloads_status_paused)} · $bytesText"
         }
-        CloudDownloadStatus.Completed -> {
+        CloudTransferStatus.Completed -> {
+            val completedLabel = if (isUpload) {
+                stringResource(R.string.cloud_transfers_status_uploaded)
+            } else {
+                stringResource(R.string.cloud_transfers_status_imported)
+            }
             val sizePart = if (task.totalBytes > 0L) " · ${task.totalBytes.formatFileSize()}" else ""
-            "$serviceLabel · ${stringResource(R.string.cloud_downloads_status_completed)}$sizePart"
+            "$serviceLabel · $completedLabel$sizePart"
         }
-        CloudDownloadStatus.Failed -> {
+        CloudTransferStatus.Failed -> {
             val reason = task.errorMessage?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.cloud_downloads_status_failed)
+                ?: if (isUpload) {
+                    stringResource(R.string.cloud_transfers_status_upload_failed)
+                } else {
+                    stringResource(R.string.cloud_transfers_status_download_failed)
+                }
             "$serviceLabel · $reason"
         }
-        CloudDownloadStatus.Cancelled -> "$serviceLabel · ${stringResource(R.string.cloud_downloads_status_cancelled)}"
+        CloudTransferStatus.Cancelled -> "$serviceLabel · ${stringResource(R.string.cloud_transfers_status_cancelled)}"
     }
 
     val leadingContainerColor = when (task.status) {
-        CloudDownloadStatus.Completed -> MaterialTheme.colorScheme.primaryContainer
-        CloudDownloadStatus.Failed -> MaterialTheme.colorScheme.errorContainer
-        CloudDownloadStatus.Paused -> MaterialTheme.colorScheme.secondaryContainer
+        CloudTransferStatus.Completed -> MaterialTheme.colorScheme.primaryContainer
+        CloudTransferStatus.Failed -> MaterialTheme.colorScheme.errorContainer
+        CloudTransferStatus.Paused -> MaterialTheme.colorScheme.secondaryContainer
         else -> MaterialTheme.colorScheme.surfaceContainerHighest
     }
     val leadingIconTint = when (task.status) {
-        CloudDownloadStatus.Completed -> MaterialTheme.colorScheme.onPrimaryContainer
-        CloudDownloadStatus.Failed -> MaterialTheme.colorScheme.onErrorContainer
-        CloudDownloadStatus.Paused -> MaterialTheme.colorScheme.onSecondaryContainer
-        CloudDownloadStatus.Downloading,
-        CloudDownloadStatus.Importing -> MaterialTheme.colorScheme.primary
+        CloudTransferStatus.Completed -> MaterialTheme.colorScheme.onPrimaryContainer
+        CloudTransferStatus.Failed -> MaterialTheme.colorScheme.onErrorContainer
+        CloudTransferStatus.Paused -> MaterialTheme.colorScheme.onSecondaryContainer
+        CloudTransferStatus.Downloading,
+        CloudTransferStatus.Uploading,
+        CloudTransferStatus.Importing -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val leadingIcon = when (task.status) {
-        CloudDownloadStatus.Completed -> Icons.Rounded.Check
-        CloudDownloadStatus.Failed -> Icons.Rounded.ErrorOutline
-        CloudDownloadStatus.Paused -> Icons.Rounded.Pause
-        CloudDownloadStatus.Queued -> Icons.Rounded.Schedule
-        CloudDownloadStatus.Importing -> Icons.AutoMirrored.Filled.MenuBook
-        CloudDownloadStatus.Downloading,
-        CloudDownloadStatus.Cancelled -> Icons.Rounded.CloudDownload
+        CloudTransferStatus.Completed -> Icons.Rounded.Check
+        CloudTransferStatus.Failed -> Icons.Rounded.ErrorOutline
+        CloudTransferStatus.Paused -> Icons.Rounded.Pause
+        CloudTransferStatus.Queued -> Icons.Rounded.Schedule
+        CloudTransferStatus.Importing -> Icons.AutoMirrored.Filled.MenuBook
+        CloudTransferStatus.Downloading -> Icons.Rounded.CloudDownload
+        CloudTransferStatus.Uploading -> Icons.Rounded.CloudUpload
+        CloudTransferStatus.Cancelled -> if (isUpload) Icons.Rounded.CloudUpload else Icons.Rounded.CloudDownload
     }
 
     ExpressiveSegmentedListItem(
         onClick = {
-            val bookId = task.importedBookId
-            if (task.status == CloudDownloadStatus.Completed && bookId != null) {
+            val bookId = task.bookId
+            if (task.status == CloudTransferStatus.Completed && bookId != null) {
                 onOpenBookDetail(bookId)
             }
         },
@@ -602,7 +738,7 @@ private fun CloudDownloadTaskRow(
                 Text(
                     text = statusSubtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (task.status == CloudDownloadStatus.Failed) {
+                    color = if (task.status == CloudTransferStatus.Failed) {
                         MaterialTheme.colorScheme.error
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -612,7 +748,8 @@ private fun CloudDownloadTaskRow(
                 )
 
                 when (task.status) {
-                    CloudDownloadStatus.Downloading -> {
+                    CloudTransferStatus.Downloading,
+                    CloudTransferStatus.Uploading -> {
                         val p = task.progress
                         if (p != null) {
                             val animP by animateFloatAsState(
@@ -636,7 +773,7 @@ private fun CloudDownloadTaskRow(
                             )
                         }
                     }
-                    CloudDownloadStatus.Importing -> {
+                    CloudTransferStatus.Importing -> {
                         LinearWavyProgressIndicator(
                             wavelength = LINEAR_INDETERMINATE_WAVELENGTH,
                             waveSpeed = LINEAR_INDETERMINATE_WAVE_SPEED,
@@ -644,7 +781,7 @@ private fun CloudDownloadTaskRow(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    CloudDownloadStatus.Paused -> {
+                    CloudTransferStatus.Paused -> {
                         val p = task.progress ?: 0f
                         LinearWavyProgressIndicator(
                             progress = { p },
@@ -663,63 +800,64 @@ private fun CloudDownloadTaskRow(
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when (task.status) {
-                    CloudDownloadStatus.Queued,
-                    CloudDownloadStatus.Downloading -> {
+                    CloudTransferStatus.Queued,
+                    CloudTransferStatus.Downloading,
+                    CloudTransferStatus.Uploading -> {
                         IconButton(onClick = onPause) {
                             Icon(
                                 imageVector = Icons.Rounded.Pause,
-                                contentDescription = stringResource(R.string.cloud_downloads_action_pause),
+                                contentDescription = stringResource(R.string.cloud_transfers_action_pause),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton(onClick = onCancel) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cloud_downloads_action_cancel),
+                                contentDescription = stringResource(R.string.cloud_transfers_action_cancel),
                                 tint = MaterialTheme.colorScheme.outline
                             )
                         }
                     }
-                    CloudDownloadStatus.Importing -> Unit
-                    CloudDownloadStatus.Paused -> {
+                    CloudTransferStatus.Importing -> Unit
+                    CloudTransferStatus.Paused -> {
                         IconButton(onClick = onResume) {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = stringResource(R.string.cloud_downloads_action_resume),
+                                contentDescription = stringResource(R.string.cloud_transfers_action_resume),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
                         IconButton(onClick = onCancel) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cloud_downloads_action_cancel),
+                                contentDescription = stringResource(R.string.cloud_transfers_action_cancel),
                                 tint = MaterialTheme.colorScheme.outline
                             )
                         }
                     }
-                    CloudDownloadStatus.Failed,
-                    CloudDownloadStatus.Cancelled -> {
+                    CloudTransferStatus.Failed,
+                    CloudTransferStatus.Cancelled -> {
                         IconButton(onClick = onRetry) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = stringResource(R.string.cloud_downloads_action_retry),
+                                contentDescription = stringResource(R.string.cloud_transfers_action_retry),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
                         IconButton(onClick = onRemove) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cloud_downloads_action_remove),
+                                contentDescription = stringResource(R.string.cloud_transfers_action_remove),
                                 tint = MaterialTheme.colorScheme.outline
                             )
                         }
                     }
-                    CloudDownloadStatus.Completed -> {
-                        task.importedBookId?.let { bookId ->
+                    CloudTransferStatus.Completed -> {
+                        task.bookId?.let { bookId ->
                             IconButton(onClick = { onOpenBook(bookId) }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                                    contentDescription = stringResource(R.string.cloud_downloads_action_open_book),
+                                    contentDescription = stringResource(R.string.cloud_transfers_action_open_book),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -727,7 +865,7 @@ private fun CloudDownloadTaskRow(
                         IconButton(onClick = onRemove) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cloud_downloads_action_remove),
+                                contentDescription = stringResource(R.string.cloud_transfers_action_remove),
                                 tint = MaterialTheme.colorScheme.outline
                             )
                         }
@@ -737,4 +875,14 @@ private fun CloudDownloadTaskRow(
         },
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+private fun formatTransferBytesText(
+    transferred: Long,
+    total: Long,
+    fallback: String
+): String = when {
+    total > 0L -> "${transferred.formatFileSize()} / ${total.formatFileSize()}"
+    transferred > 0L -> transferred.formatFileSize()
+    else -> fallback
 }

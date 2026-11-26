@@ -1,0 +1,315 @@
+package com.dollchestra.aperire.domain.library
+
+import com.dollchestra.aperire.domain.system.CloudServiceType
+import kotlinx.serialization.Serializable
+
+/**
+ * 云端文件传输方向。
+ */
+@Serializable
+enum class CloudTransferDirection {
+    Download,
+    Upload;
+}
+
+/**
+ * 云端远端文件规范化来源定位信息。
+ */
+@Serializable
+data class CloudImportSource(
+    val serviceType: CloudServiceType,
+    val remoteIdOrPath: String,
+    val displayPath: String,
+) {
+    val canonicalUri: String
+        get() = when (serviceType) {
+            CloudServiceType.WebDAV -> "webdav://${remoteIdOrPath.trimStart('/')}"
+            CloudServiceType.GoogleDrive -> "gdrive://$remoteIdOrPath"
+        }
+}
+
+/**
+ * 本地书籍上传至用户可见云盘的目标目录定位信息。
+ */
+@Serializable
+data class CloudUploadDestination(
+    val serviceType: CloudServiceType,
+    val parentRemoteIdOrPath: String,
+    val directoryDisplayPath: String,
+    val relativeSubdirectories: List<String> = emptyList(),
+) {
+    fun resolveDisplayDirectory(): String {
+        val cleanSubs = relativeSubdirectories.map { it.trim() }.filter { it.isNotEmpty() }
+        return when (serviceType) {
+            CloudServiceType.WebDAV -> {
+                val base = directoryDisplayPath.trim().trimEnd('/')
+                val prefix = if (base.isEmpty() || base == "/") "" else base
+                if (cleanSubs.isEmpty()) {
+                    if (prefix.isEmpty()) "/" else prefix
+                } else {
+                    "$prefix/${cleanSubs.joinToString("/")}"
+                }
+            }
+            CloudServiceType.GoogleDrive -> {
+                val base = directoryDisplayPath.trim().trimEnd('/')
+                if (cleanSubs.isEmpty()) {
+                    base
+                } else if (base.isEmpty()) {
+                    cleanSubs.joinToString(" / ")
+                } else {
+                    "$base / ${cleanSubs.joinToString(" / ")}"
+                }
+            }
+        }
+    }
+
+    fun resolveDisplayPath(fileName: String): String {
+        val cleanName = fileName.trim().trimStart('/')
+        val dirPath = resolveDisplayDirectory()
+        return when (serviceType) {
+            CloudServiceType.WebDAV -> {
+                if (dirPath.isEmpty() || dirPath == "/") "/$cleanName" else "${dirPath.trimEnd('/')}/$cleanName"
+            }
+            CloudServiceType.GoogleDrive -> {
+                if (dirPath.isEmpty()) cleanName else "$dirPath / $cleanName"
+            }
+        }
+    }
+}
+
+/**
+ * 单本云端导入任务的下载请求。
+ */
+data class CloudDownloadRequest(
+    val fileName: String,
+    val displayTitle: String,
+    val source: CloudImportSource,
+    val fileSize: Long = -1L,
+    val targetCategoryIds: List<Long> = emptyList(),
+)
+
+/**
+ * 单本本地书籍上传至云盘的传输请求。
+ */
+data class CloudUploadRequest(
+    val bookId: Long,
+    val fileName: String,
+    val displayTitle: String,
+    val localFileUri: String,
+    val fileSize: Long = -1L,
+    val destination: CloudUploadDestination,
+)
+
+/**
+ * 双向云端传输任务生命周期状态。
+ */
+@Serializable
+enum class CloudTransferStatus {
+    Queued,
+    Downloading,
+    Uploading,
+    Importing,
+    Paused,
+    Completed,
+    Failed,
+    Cancelled;
+
+    val isRunning: Boolean
+        get() = this == Queued || this == Downloading || this == Uploading || this == Importing
+
+    val isUnfinished: Boolean
+        get() = isRunning || this == Paused
+
+    val isTerminal: Boolean
+        get() = this == Completed || this == Failed || this == Cancelled
+}
+
+/**
+ * 单条云端下载或上传任务的实时快照。
+ */
+@Serializable
+data class CloudTransferTask(
+    val taskId: String,
+    val direction: CloudTransferDirection = CloudTransferDirection.Download,
+    val fileName: String,
+    val displayTitle: String,
+    val serviceType: CloudServiceType,
+    val source: CloudImportSource? = null,
+    val uploadDestination: CloudUploadDestination? = null,
+    val bookId: Long? = null,
+    val localFileUri: String? = null,
+    val targetCategoryIds: List<Long> = emptyList(),
+    val totalBytes: Long = -1L,
+    val transferredBytes: Long = 0L,
+    val status: CloudTransferStatus = CloudTransferStatus.Queued,
+    val errorMessage: String? = null,
+    val createdAtMillis: Long = 0L,
+    val updatedAtMillis: Long = 0L,
+) {
+    val progress: Float?
+        get() = when (status) {
+            CloudTransferStatus.Completed,
+            CloudTransferStatus.Importing -> 1f
+            CloudTransferStatus.Downloading,
+            CloudTransferStatus.Uploading,
+            CloudTransferStatus.Paused -> {
+                if (totalBytes > 0L) {
+                    (transferredBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    null
+                }
+            }
+            CloudTransferStatus.Queued,
+            CloudTransferStatus.Failed,
+            CloudTransferStatus.Cancelled -> null
+        }
+
+    val remoteDisplayPath: String?
+        get() = source?.displayPath ?: uploadDestination?.resolveDisplayPath(fileName)
+}
+
+/**
+ * 主界面 TopAppBar 全局云端传输指示图标视觉状态。
+ */
+enum class CloudTopBarIndicatorState {
+    Hidden,
+    Downloading,
+    Uploading,
+    Bidirectional,
+    Paused,
+    Completed,
+    CompletedWithErrors,
+}
+
+/**
+ * 应用级双向云端传输队列全局只读快照。
+ */
+data class CloudTransferSnapshot(
+    val tasks: List<CloudTransferTask> = emptyList(),
+    val activeBatchTaskIds: Set<String> = emptySet(),
+    val batchCompletionToken: Long = 0L,
+    val acknowledgedCompletionToken: Long = 0L,
+    val hasUnacknowledgedErrors: Boolean = false,
+) {
+    val runningTasks: List<CloudTransferTask>
+        get() = tasks.filter { it.status.isRunning }
+
+    val pausedTasks: List<CloudTransferTask>
+        get() = tasks.filter { it.status == CloudTransferStatus.Paused }
+
+    val failedTasks: List<CloudTransferTask>
+        get() = tasks.filter { it.status == CloudTransferStatus.Failed }
+
+    val completedTasks: List<CloudTransferTask>
+        get() = tasks.filter { it.status == CloudTransferStatus.Completed }
+
+    val cancelledTasks: List<CloudTransferTask>
+        get() = tasks.filter { it.status == CloudTransferStatus.Cancelled }
+
+    val downloadTasks: List<CloudTransferTask>
+        get() = tasks.filter { it.direction == CloudTransferDirection.Download }
+
+    val uploadTasks: List<CloudTransferTask>
+        get() = tasks.filter { it.direction == CloudTransferDirection.Upload }
+
+    val isAnyRunning: Boolean
+        get() = runningTasks.isNotEmpty()
+
+    val isAnyPaused: Boolean
+        get() = pausedTasks.isNotEmpty()
+
+    val isForegroundServiceActive: Boolean
+        get() = isAnyRunning
+
+    val hasRunningDownloads: Boolean
+        get() = runningTasks.any { it.direction == CloudTransferDirection.Download }
+
+    val hasRunningUploads: Boolean
+        get() = runningTasks.any { it.direction == CloudTransferDirection.Upload }
+
+    val activeBatchTasks: List<CloudTransferTask>
+        get() = if (activeBatchTaskIds.isEmpty()) {
+            tasks.filter { it.status.isUnfinished }
+        } else {
+            tasks.filter { it.taskId in activeBatchTaskIds }
+        }
+
+    val batchTotalBytes: Long
+        get() {
+            val batch = activeBatchTasks.filter { it.status != CloudTransferStatus.Cancelled }
+            if (batch.isEmpty() || batch.any { it.totalBytes <= 0L }) return -1L
+            return batch.sumOf { it.totalBytes }
+        }
+
+    val batchTransferredBytes: Long
+        get() {
+            val batch = activeBatchTasks.filter { it.status != CloudTransferStatus.Cancelled }
+            if (batch.isEmpty()) return 0L
+            return batch.sumOf { task ->
+                when (task.status) {
+                    CloudTransferStatus.Completed,
+                    CloudTransferStatus.Importing -> task.totalBytes.coerceAtLeast(task.transferredBytes)
+                    else -> task.transferredBytes.coerceAtLeast(0L)
+                }
+            }
+        }
+
+    /**
+     * 当前批次整体进度（0f..1f），与 [batchTransferredBytes] / [batchTotalBytes] 严格对齐；
+     * 若无确定字节且全为连接/未知长度态则返回 null 触发不确定动画。
+     */
+    val overallProgress: Float?
+        get() {
+            val batch = activeBatchTasks.filter { it.status != CloudTransferStatus.Cancelled }
+            if (batch.isEmpty()) return null
+            if (batch.all { it.totalBytes > 0L }) {
+                val total = batch.sumOf { it.totalBytes }.coerceAtLeast(1L)
+                val done = batch.sumOf { task ->
+                    when (task.status) {
+                        CloudTransferStatus.Completed,
+                        CloudTransferStatus.Importing -> task.totalBytes
+                        else -> task.transferredBytes.coerceIn(0L, task.totalBytes)
+                    }
+                }
+                return (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+            }
+            val hasDeterminateSignal = batch.any {
+                it.status == CloudTransferStatus.Completed ||
+                    it.status == CloudTransferStatus.Importing ||
+                    it.progress != null
+            }
+            if (!hasDeterminateSignal) return null
+            val sum = batch.sumOf { task ->
+                when (task.status) {
+                    CloudTransferStatus.Completed,
+                    CloudTransferStatus.Importing -> 1.0
+                    CloudTransferStatus.Downloading,
+                    CloudTransferStatus.Uploading,
+                    CloudTransferStatus.Paused -> (task.progress ?: 0f).toDouble()
+                    CloudTransferStatus.Failed -> {
+                        if (task.totalBytes > 0L) {
+                            (task.transferredBytes.toDouble() / task.totalBytes.toDouble()).coerceIn(0.0, 1.0)
+                        } else {
+                            0.0
+                        }
+                    }
+                    CloudTransferStatus.Queued,
+                    CloudTransferStatus.Cancelled -> 0.0
+                }
+            }
+            return (sum / batch.size.toDouble()).toFloat().coerceIn(0f, 1f)
+        }
+
+    val indicatorState: CloudTopBarIndicatorState
+        get() = when {
+            isAnyRunning -> when {
+                hasRunningDownloads && hasRunningUploads -> CloudTopBarIndicatorState.Bidirectional
+                hasRunningUploads -> CloudTopBarIndicatorState.Uploading
+                else -> CloudTopBarIndicatorState.Downloading
+            }
+            isAnyPaused -> CloudTopBarIndicatorState.Paused
+            hasUnacknowledgedErrors && failedTasks.isNotEmpty() -> CloudTopBarIndicatorState.CompletedWithErrors
+            batchCompletionToken > acknowledgedCompletionToken -> CloudTopBarIndicatorState.Completed
+            else -> CloudTopBarIndicatorState.Hidden
+        }
+}

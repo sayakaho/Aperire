@@ -119,8 +119,6 @@ data class SyncSettings(
     val syncCategories: Boolean = true,
     val syncHistory: Boolean = true,
     val syncSettings: Boolean = false,
-    val syncBookFiles: Boolean = false,
-    val syncBookFilesWifiOnly: Boolean = true,
     val autoSyncEnabled: Boolean = false,
     val autoSyncOnAppStart: Boolean = true,
     val autoSyncOnExitReader: Boolean = true,

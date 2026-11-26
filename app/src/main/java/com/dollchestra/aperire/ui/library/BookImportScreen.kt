@@ -120,7 +120,7 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
-import com.dollchestra.aperire.domain.library.CloudDownloadStatus
+import com.dollchestra.aperire.domain.library.CloudTransferStatus
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
@@ -197,7 +197,7 @@ fun BookImportScreen(
     onBack: () -> Unit,
     onNavigateToSettings: () -> Unit = {},
     onNavigateToAccounts: () -> Unit = {},
-    onOpenCloudDownloads: () -> Unit = {}
+    onOpenCloudTransfers: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
@@ -291,7 +291,7 @@ fun BookImportScreen(
         onRequestAddExcludedDirectory = { excludedDirLauncher.launch(null) },
         onRemoveExcludedDirectory = viewModel::removeExcludedDirectory,
         onNavigateToAccounts = onNavigateToAccounts,
-        onOpenCloudDownloads = onOpenCloudDownloads,
+        onOpenCloudTransfers = onOpenCloudTransfers,
         onLaunchDriveAuth = {
             state.pendingDriveAuthIntent?.let { pending ->
                 driveAuthLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
@@ -333,7 +333,7 @@ fun BookImportContent(
     onRequestAddExcludedDirectory: () -> Unit = {},
     onRemoveExcludedDirectory: (String) -> Unit = {},
     onNavigateToAccounts: () -> Unit = {},
-    onOpenCloudDownloads: () -> Unit = {},
+    onOpenCloudTransfers: () -> Unit = {},
     onLaunchDriveAuth: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
@@ -562,7 +562,7 @@ fun BookImportContent(
                             },
                             onToggleBook = onToggleBook,
                             onToggleGroup = onToggleGroup,
-                            onOpenCloudDownloads = onOpenCloudDownloads
+                            onOpenCloudTransfers = onOpenCloudTransfers
                         )
                     }
                 }
@@ -909,7 +909,7 @@ private fun ImportCandidateList(
     onToggleExpandGroup: (String) -> Unit,
     onToggleBook: (String, Boolean) -> Unit,
     onToggleGroup: (Set<String>, Boolean) -> Unit,
-    onOpenCloudDownloads: () -> Unit = {}
+    onOpenCloudTransfers: () -> Unit = {}
 ) {
     val manualGroupLabel = stringResource(R.string.book_import_files_group)
     val webDavSourceLabel = stringResource(R.string.cloud_import_source_webdav)
@@ -1043,7 +1043,7 @@ private fun ImportCandidateList(
                         onToggleExpand = { onToggleExpandGroup("_manual") },
                         onToggleBook = onToggleBook,
                         onToggleAllInGroup = onToggleGroup,
-                        onOpenCloudDownloads = onOpenCloudDownloads
+                        onOpenCloudTransfers = onOpenCloudTransfers
                     )
                 }
 
@@ -1061,7 +1061,7 @@ private fun ImportCandidateList(
                             onToggleExpand = { onToggleExpandGroup("/") },
                             onToggleBook = onToggleBook,
                             onToggleAllInGroup = onToggleGroup,
-                            onOpenCloudDownloads = onOpenCloudDownloads
+                            onOpenCloudTransfers = onOpenCloudTransfers
                         )
                     } else {
                         itemsIndexed(
@@ -1077,7 +1077,7 @@ private fun ImportCandidateList(
                                     count = layout.standaloneBooks.size
                                 ),
                                 onToggle = { checked -> onToggleBook(book.uriString, checked) },
-                                onOpenCloudDownloads = onOpenCloudDownloads,
+                                onOpenCloudTransfers = onOpenCloudTransfers,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -1104,7 +1104,7 @@ private fun ImportCandidateList(
                         onToggleExpand = { onToggleExpandGroup(sectionKey) },
                         onToggleBook = onToggleBook,
                         onToggleAllInGroup = onToggleGroup,
-                        onOpenCloudDownloads = onOpenCloudDownloads
+                        onOpenCloudTransfers = onOpenCloudTransfers
                     )
                 }
             }
@@ -1122,7 +1122,7 @@ private fun ImportCandidateList(
                             count = layout.books.size
                         ),
                         onToggle = { checked -> onToggleBook(book.uriString, checked) },
-                        onOpenCloudDownloads = onOpenCloudDownloads,
+                        onOpenCloudTransfers = onOpenCloudTransfers,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1144,7 +1144,7 @@ private fun LazyListScope.importFolderSection(
     onToggleExpand: () -> Unit,
     onToggleBook: (String, Boolean) -> Unit,
     onToggleAllInGroup: (Set<String>, Boolean) -> Unit,
-    onOpenCloudDownloads: () -> Unit = {}
+    onOpenCloudTransfers: () -> Unit = {}
 ) {
     item(key = "hdr_$sectionKey", contentType = "import_group_header") {
         val selectedCount = remember(selectedUris, selectableUris) {
@@ -1187,7 +1187,7 @@ private fun LazyListScope.importFolderSection(
                     count = totalSectionCount
                 ),
                 onToggle = { checked -> onToggleBook(book.uriString, checked) },
-                onOpenCloudDownloads = onOpenCloudDownloads,
+                onOpenCloudTransfers = onOpenCloudTransfers,
                 modifier = Modifier
                     .fillMaxWidth()
                     .animateItem(
@@ -1506,12 +1506,12 @@ private fun BookCandidateListItem(
     isChecked: Boolean,
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    onOpenCloudDownloads: () -> Unit = {},
+    onOpenCloudTransfers: () -> Unit = {},
     shapes: ListItemShapes = LocalSegmentedListItemShapes.current ?: ListItemDefaults.shapes()
 ) {
     val isAlreadyExists = book.isAlreadyInBookshelf
     val isInActiveTransfer = book.isInActiveTransfer
-    val isFailedTransfer = !isAlreadyExists && book.transferStatus == CloudDownloadStatus.Failed
+    val isFailedTransfer = !isAlreadyExists && book.transferStatus == CloudTransferStatus.Failed
 
     val titleColor = if (isAlreadyExists) {
         MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
@@ -1546,7 +1546,7 @@ private fun BookCandidateListItem(
 
     ExpressiveSegmentedListItem(
         onClick = when {
-            isInActiveTransfer -> onOpenCloudDownloads
+            isInActiveTransfer -> onOpenCloudTransfers
             book.isSelectable -> {
                 { onToggle(!isChecked) }
             }
@@ -1565,7 +1565,7 @@ private fun BookCandidateListItem(
                         Stroke(width = strokePx, cap = StrokeCap.Round)
                     }
                     when (book.transferStatus) {
-                        CloudDownloadStatus.Downloading -> {
+                        CloudTransferStatus.Downloading -> {
                             val p = book.transferProgress
                             if (p != null) {
                                 val animP by animateFloatAsState(
@@ -1593,7 +1593,7 @@ private fun BookCandidateListItem(
                                 )
                             }
                         }
-                        CloudDownloadStatus.Importing -> {
+                        CloudTransferStatus.Importing -> {
                             CircularWavyProgressIndicator(
                                 stroke = ringStroke,
                                 trackStroke = ringStroke,
@@ -1603,7 +1603,7 @@ private fun BookCandidateListItem(
                                 modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
                             )
                         }
-                        CloudDownloadStatus.Paused -> {
+                        CloudTransferStatus.Paused -> {
                             val pausedProgress = (book.transferProgress ?: 0f).coerceIn(0f, 1f)
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -1622,7 +1622,7 @@ private fun BookCandidateListItem(
                                 )
                                 Icon(
                                     imageVector = Icons.Rounded.Pause,
-                                    contentDescription = stringResource(R.string.cloud_downloads_status_paused),
+                                    contentDescription = stringResource(R.string.cloud_transfers_status_paused),
                                     tint = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.size(11.dp)
                                 )
@@ -1631,7 +1631,7 @@ private fun BookCandidateListItem(
                         else -> {
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
-                                contentDescription = stringResource(R.string.cloud_downloads_status_queued),
+                                contentDescription = stringResource(R.string.cloud_transfers_status_queued_download),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -1650,7 +1650,7 @@ private fun BookCandidateListItem(
             {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = stringResource(R.string.cloud_downloads_title),
+                    contentDescription = stringResource(R.string.cloud_transfers_title),
                     tint = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.size(18.dp)
                 )
@@ -1701,33 +1701,33 @@ private fun BookCandidateListItem(
                     }
                     if (isInActiveTransfer) {
                         val badgeLabel = when (book.transferStatus) {
-                            CloudDownloadStatus.Downloading -> {
+                            CloudTransferStatus.Downloading -> {
                                 val pct = book.transferProgress?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
                                 if (pct != null) {
                                     stringResource(R.string.cloud_import_badge_downloading_pct, pct)
                                 } else {
-                                    stringResource(R.string.cloud_downloads_status_downloading)
+                                    stringResource(R.string.cloud_transfers_status_downloading)
                                 }
                             }
-                            CloudDownloadStatus.Importing -> stringResource(R.string.cloud_downloads_status_importing)
-                            CloudDownloadStatus.Paused -> {
+                            CloudTransferStatus.Importing -> stringResource(R.string.cloud_transfers_status_importing)
+                            CloudTransferStatus.Paused -> {
                                 val pct = book.transferProgress?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
                                 if (pct != null) {
                                     stringResource(R.string.cloud_import_badge_paused_pct, pct)
                                 } else {
-                                    stringResource(R.string.cloud_downloads_status_paused)
+                                    stringResource(R.string.cloud_transfers_status_paused)
                                 }
                             }
-                            else -> stringResource(R.string.cloud_downloads_status_queued)
+                            else -> stringResource(R.string.cloud_transfers_status_queued_download)
                         }
                         val badgeContainer = when (book.transferStatus) {
-                            CloudDownloadStatus.Downloading,
-                            CloudDownloadStatus.Importing -> MaterialTheme.colorScheme.primaryContainer
+                            CloudTransferStatus.Downloading,
+                            CloudTransferStatus.Importing -> MaterialTheme.colorScheme.primaryContainer
                             else -> MaterialTheme.colorScheme.secondaryContainer
                         }
                         val badgeContent = when (book.transferStatus) {
-                            CloudDownloadStatus.Downloading,
-                            CloudDownloadStatus.Importing -> MaterialTheme.colorScheme.onPrimaryContainer
+                            CloudTransferStatus.Downloading,
+                            CloudTransferStatus.Importing -> MaterialTheme.colorScheme.onPrimaryContainer
                             else -> MaterialTheme.colorScheme.onSecondaryContainer
                         }
                         Surface(
@@ -1748,7 +1748,7 @@ private fun BookCandidateListItem(
                             color = MaterialTheme.colorScheme.errorContainer
                         ) {
                             Text(
-                                text = stringResource(R.string.cloud_downloads_status_failed),
+                                text = stringResource(R.string.cloud_transfers_status_download_failed),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onErrorContainer,

@@ -260,10 +260,6 @@
     <string name="accounts_sync_history_desc">Reading session records and timeline details</string>
     <string name="accounts_sync_settings">Preferences &amp; layout</string>
     <string name="accounts_sync_settings_desc">Typography, themes, gestures, and bookshelf preferences</string>
-    <string name="accounts_sync_books">Books &amp; covers</string>
-    <string name="accounts_sync_books_desc">Book files, custom covers, and book info</string>
-    <string name="accounts_sync_books_wifi_only">Sync books on Wi-Fi only</string>
-    <string name="accounts_sync_books_wifi_only_desc">Avoid mobile data usage when transferring book files</string>
     <string name="accounts_section_actions">Cloud data management</string>
     <string name="accounts_action_upload_title">Upload to cloud</string>
     <string name="accounts_action_upload_desc">Overwrite cloud backup with local data</string>

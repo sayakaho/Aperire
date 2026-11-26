@@ -65,6 +65,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -151,8 +152,11 @@ import androidx.compose.ui.util.lerp
 import com.dollchestra.aperire.LocalStartupSplashCleared
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
+import com.dollchestra.aperire.domain.book.resolveImportOrigin
+import com.dollchestra.aperire.ui.components.import.CloudUploadDestinationSheet
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
@@ -506,6 +510,8 @@ fun BookshelfScreen(
     onNavigateToImport: () -> Unit = {},
     onNavigateToBookManagement: () -> Unit = {},
     onNavigateToCategoryManagement: () -> Unit = {},
+    onOpenCloudTransfers: () -> Unit = {},
+    onOpenAccounts: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     isTopActiveProvider: () -> Boolean = { true },
     onInitialRevealComplete: () -> Unit = {},
@@ -628,6 +634,8 @@ fun BookshelfScreen(
         getCategoriesForBook = getCategoriesForBook,
         onNavigateToCategoryManagement = onNavigateToCategoryManagement,
         onNavigateToImport = onNavigateToImport,
+        onOpenCloudTransfers = onOpenCloudTransfers,
+        onOpenAccounts = onOpenAccounts,
         onInitialRevealComplete = onInitialRevealComplete,
         scrollToTopController = scrollToTopController,
     )
@@ -651,6 +659,8 @@ fun BookshelfContent(
     modifier: Modifier = Modifier,
     isTopActiveProvider: () -> Boolean = { true },
     onNavigateToImport: () -> Unit = {},
+    onOpenCloudTransfers: () -> Unit = {},
+    onOpenAccounts: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     getCategoriesForBook: (Long) -> Flow<List<Category>> = { emptyFlow() },
@@ -672,6 +682,9 @@ fun BookshelfContent(
 
     var interactionState by remember { mutableStateOf(BookshelfInteractionState()) }
     var isPinchingGrid by remember { mutableStateOf(false) }
+    var uploadTargetBooks by remember { mutableStateOf<List<Book>?>(null) }
+    val bookshelfScope = rememberCoroutineScope()
+    val bookshelfContext = LocalContext.current
 
     // 钻取目标分组与自愈机制
     val activeGroupKey = uiState.activeGroupKey
@@ -827,6 +840,12 @@ fun BookshelfContent(
             )
         },
         actions = {
+            val selectedLocalBooks = remember(books, selectedBookIds) {
+                if (selectedBookIds.isEmpty()) emptyList()
+                else books.filter {
+                    it.id in selectedBookIds && it.resolveImportOrigin() == BookImportOrigin.Local
+                }
+            }
             BookshelfTopBarActions(
                 isInSelectionMode = isInSelectionMode,
                 selectedBookIds = selectedBookIds,
@@ -841,6 +860,12 @@ fun BookshelfContent(
                     val scope = settings.groupBy.toAliasScope()
                     if (scope != null && selectedMergeableGroups.size >= 2) {
                         interactionState = currentInteractionState.openMergeGroups(scope, selectedMergeableGroups)
+                    }
+                },
+                canUploadToCloud = selectedLocalBooks.isNotEmpty(),
+                onOpenUploadToCloud = {
+                    if (selectedLocalBooks.isNotEmpty()) {
+                        uploadTargetBooks = selectedLocalBooks
                     }
                 },
                 onOpenCategoryAssignment = {
@@ -1404,6 +1429,37 @@ fun BookshelfContent(
             )
         }
     }
+
+    uploadTargetBooks?.let { targetBooks ->
+        CloudUploadDestinationSheet(
+            books = targetBooks,
+            onDismissRequest = { uploadTargetBooks = null },
+            onEnqueued = { count ->
+                interactionState = currentInteractionState.clearSelection()
+                if (count > 0) {
+                    bookshelfScope.launch {
+                        val res = snackbarHostState.showSnackbar(
+                            message = bookshelfContext.resources.getQuantityString(
+                                R.plurals.cloud_upload_enqueued_snackbar,
+                                count,
+                                count
+                            ),
+                            actionLabel = bookshelfContext.getString(R.string.cloud_upload_snackbar_view),
+                            withDismissAction = true,
+                            duration = SnackbarDuration.Short
+                        )
+                        if (res == SnackbarResult.ActionPerformed) {
+                            onOpenCloudTransfers()
+                        }
+                    }
+                }
+            },
+            onOpenAccounts = {
+                interactionState = currentInteractionState.clearSelection()
+                onOpenAccounts()
+            }
+        )
+    }
 }
 
 // ============================================================================
@@ -1571,6 +1627,8 @@ private fun BookshelfTopBarActions(
     onOpenBookDetail: (Long) -> Unit,
     canMergeGroups: Boolean,
     onOpenMergeGroups: () -> Unit,
+    canUploadToCloud: Boolean,
+    onOpenUploadToCloud: () -> Unit,
     onOpenCategoryAssignment: () -> Unit,
     onOpenDeleteConfirm: () -> Unit,
     onOpenViewOptions: () -> Unit,
@@ -1670,6 +1728,26 @@ private fun BookshelfTopBarActions(
                             Icon(
                                 imageVector = Icons.Default.Merge,
                                 contentDescription = stringResource(R.string.bookshelf_action_merge_groups),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
+                if (canUploadToCloud) {
+                    TooltipBox(
+                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                        tooltip = {
+                            PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
+                                Text(stringResource(R.string.bookshelf_book_action_upload_to_cloud))
+                            }
+                        },
+                        state = rememberTooltipState()
+                    ) {
+                        IconButton(onClick = onOpenUploadToCloud) {
+                            Icon(
+                                imageVector = Icons.Rounded.CloudUpload,
+                                contentDescription = stringResource(R.string.bookshelf_book_action_upload_to_cloud),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }

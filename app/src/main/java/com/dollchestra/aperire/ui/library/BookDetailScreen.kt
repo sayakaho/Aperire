@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,6 +72,10 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -144,6 +149,7 @@ import com.dollchestra.aperire.domain.library.parseBookSubjects
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import com.dollchestra.aperire.ui.components.category.CategoryAssignmentDialog
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
+import com.dollchestra.aperire.ui.components.import.CloudUploadDestinationSheet
 import com.dollchestra.aperire.ui.components.book.BOOK_COVER_VIRTUAL_URL
 import com.dollchestra.aperire.ui.components.book.BookCardDefaults
 import com.dollchestra.aperire.ui.components.book.BookCover
@@ -314,7 +320,9 @@ fun BookDetailScreen(
     viewModel: BookDetailViewModel,
     onBack: () -> Unit,
     onOpenReader: (bookId: Long, chapterIndex: Int) -> Unit,
-    onSearchByEntity: (BookshelfSearchEntityFilter) -> Unit = {}
+    onSearchByEntity: (BookshelfSearchEntityFilter) -> Unit = {},
+    onOpenCloudTransfers: () -> Unit = {},
+    onOpenAccounts: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
@@ -323,6 +331,8 @@ fun BookDetailScreen(
     BookDetailContent(
         uiState = uiState,
         allBooks = allBooks,
+        onOpenCloudTransfers = onOpenCloudTransfers,
+        onOpenAccounts = onOpenAccounts,
         onLoadImageBytes = viewModel::resolveImageBytes,
         onPeekCoverBitmap = viewModel::peekCoverBitmap,
         onSearchRemoteCovers = viewModel::searchRemoteCovers,
@@ -364,6 +374,8 @@ fun BookDetailContent(
     onAction: (BookDetailAction) -> Unit,
     modifier: Modifier = Modifier,
     allBooks: List<Book> = emptyList(),
+    onOpenCloudTransfers: () -> Unit = {},
+    onOpenAccounts: () -> Unit = {},
     onLoadImageBytes: (suspend (path: String) -> ByteArray?)? = null,
     onPeekCoverBitmap: (() -> ImageBitmap?)? = null,
     onSearchRemoteCovers: (suspend (query: String, source: CoverSearchSource) -> Result<List<RemoteCoverCandidate>>)? = null,
@@ -375,10 +387,14 @@ fun BookDetailContent(
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
     var showPurgeDialog by remember { mutableStateOf(false) }
+    var showUploadToCloudSheet by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var showCreateCategorySheet by remember { mutableStateOf(false) }
     var showFullTocSheet by remember { mutableStateOf(false) }
     var activeImagePreview by remember { mutableStateOf<BookImagePreview?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val snackbarContext = LocalContext.current
 
     if (showResetDialog) {
         AperireConfirmDialog(
@@ -406,6 +422,32 @@ fun BookDetailContent(
                 onAction(BookDetailAction.PurgeBook)
             },
             onDismiss = { showPurgeDialog = false }
+        )
+    }
+    if (showUploadToCloudSheet && readyState != null) {
+        CloudUploadDestinationSheet(
+            books = listOf(readyState.book),
+            onDismissRequest = { showUploadToCloudSheet = false },
+            onEnqueued = { count ->
+                if (count > 0) {
+                    snackbarScope.launch {
+                        val res = snackbarHostState.showSnackbar(
+                            message = snackbarContext.resources.getQuantityString(
+                                R.plurals.cloud_upload_enqueued_snackbar,
+                                count,
+                                count
+                            ),
+                            actionLabel = snackbarContext.getString(R.string.cloud_upload_snackbar_view),
+                            withDismissAction = true,
+                            duration = SnackbarDuration.Short
+                        )
+                        if (res == SnackbarResult.ActionPerformed) {
+                            onOpenCloudTransfers()
+                        }
+                    }
+                }
+            },
+            onOpenAccounts = onOpenAccounts
         )
     }
     if (showCategoryDialog && readyState != null) {
@@ -635,6 +677,7 @@ fun BookDetailContent(
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets.navigationBars,
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 modifier = modifier
             ) { innerPadding ->
                 Box(
@@ -703,6 +746,11 @@ fun BookDetailContent(
                                 onBack = { onAction(BookDetailAction.Back) },
                                 onCopyTitle = { onAction(BookDetailAction.CopyText(book.title, book.title)) },
                                 onResetProgress = { showResetDialog = true },
+                                onUploadToCloud = if (!book.isRemovedFromShelf && book.resolveImportOrigin() == BookImportOrigin.Local) {
+                                    { showUploadToCloudSheet = true }
+                                } else {
+                                    null
+                                },
                                 onRequestPurge = if (book.isRemovedFromShelf) {
                                     { showPurgeDialog = true }
                                 } else {
@@ -928,6 +976,7 @@ private fun BookDetailPinnedHeader(
     onBack: () -> Unit,
     onCopyTitle: () -> Unit,
     onResetProgress: () -> Unit,
+    onUploadToCloud: (() -> Unit)? = null,
     onRequestPurge: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -1150,6 +1199,7 @@ private fun BookDetailPinnedHeader(
                     onDismissRequest = { showMoreMenu = false },
                     onCopyTitle = onCopyTitle,
                     onResetProgress = onResetProgress,
+                    onUploadToCloud = onUploadToCloud,
                     onRequestPurge = onRequestPurge
                 )
             }
@@ -2472,6 +2522,7 @@ private fun BookDetailMoreDropdownMenu(
     onDismissRequest: () -> Unit,
     onCopyTitle: () -> Unit,
     onResetProgress: () -> Unit,
+    onUploadToCloud: (() -> Unit)? = null,
     onRequestPurge: (() -> Unit)? = null
 ) {
     AperirePopoverMenu(
@@ -2480,6 +2531,21 @@ private fun BookDetailMoreDropdownMenu(
         alignment = PopoverAlignment.End,
         width = 180.dp
     ) {
+        if (onUploadToCloud != null) {
+            AperireMenuItem(
+                text = stringResource(R.string.book_detail_upload_to_cloud),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.CloudUpload,
+                        contentDescription = null
+                    )
+                },
+                onClick = {
+                    onDismissRequest()
+                    onUploadToCloud()
+                }
+            )
+        }
         AperireMenuItem(
             text = stringResource(R.string.book_detail_copy_title),
             leadingIcon = {

@@ -15,6 +15,7 @@ import com.dollchestra.aperire.MainActivity
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.library.CloudTransferSnapshot
+import com.dollchestra.aperire.domain.library.CloudTransferStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,19 +25,19 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * 云端书籍后台下载前台服务（`dataSync`），负责长任务后台保活与系统通知栏进度同步。
+ * 云端书籍双向传输后台前台服务（`dataSync`），负责长任务后台保活与系统通知栏进度同步。
  */
-class CloudImportForegroundService : Service() {
+class CloudTransferForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private lateinit var transferManager: CloudImportTransferManager
+    private lateinit var transferManager: CloudTransferManager
     private lateinit var notificationManager: NotificationManager
     private var stateObserverJob: Job? = null
     private var lastNotifyMillis = 0L
 
     override fun onCreate() {
         super.onCreate()
-        transferManager = AppDataRegistry.cloudImportTransferManager(applicationContext)
+        transferManager = AppDataRegistry.cloudTransferManager(applicationContext)
         notificationManager = getSystemService(NotificationManager::class.java)
         ensureNotificationChannel()
 
@@ -74,7 +75,7 @@ class CloudImportForegroundService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        Log.w(TAG, "dataSync foreground service timeout reached; pausing active cloud downloads")
+        Log.w(TAG, "dataSync foreground service timeout reached; pausing active cloud transfers")
         transferManager.pauseAll()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -97,7 +98,7 @@ class CloudImportForegroundService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
             )
         }.onFailure { t ->
-            Log.w(TAG, "Unable to elevate cloud import service to foreground, posting notification directly", t)
+            Log.w(TAG, "Unable to elevate cloud transfer service to foreground, posting notification directly", t)
             runCatching { notificationManager.notify(NOTIFICATION_ID, notification) }
         }
     }
@@ -105,7 +106,7 @@ class CloudImportForegroundService : Service() {
     private fun buildNotification(snapshot: CloudTransferSnapshot): Notification {
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_OPEN_CLOUD_DOWNLOADS, true)
+            putExtra(EXTRA_OPEN_CLOUD_TRANSFERS, true)
         }
         val contentIntent = PendingIntent.getActivity(
             this,
@@ -116,28 +117,38 @@ class CloudImportForegroundService : Service() {
 
         val pauseAction = Notification.Action.Builder(
             Icon.createWithResource(this, android.R.drawable.ic_media_pause),
-            getString(R.string.cloud_downloads_action_pause_all),
+            getString(R.string.cloud_transfers_action_pause_all),
             serviceActionIntent(ACTION_PAUSE_ALL, 1)
         ).build()
 
         val cancelAction = Notification.Action.Builder(
             Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
-            getString(R.string.cloud_downloads_action_cancel_all),
+            getString(R.string.cloud_transfers_action_cancel_all),
             serviceActionIntent(ACTION_CANCEL_ALL, 2)
         ).build()
 
         val runningCount = snapshot.runningTasks.size
         val batchTotal = snapshot.activeBatchTasks.size.coerceAtLeast(runningCount)
         val batchDone = snapshot.activeBatchTasks.count {
-            it.status == com.dollchestra.aperire.domain.library.CloudDownloadStatus.Completed
+            it.status == CloudTransferStatus.Completed
         }
         val currentBookName = snapshot.runningTasks.firstOrNull()?.displayTitle.orEmpty()
 
-        val title = getString(R.string.cloud_downloads_notification_title, batchDone, batchTotal)
+        val titleRes = when {
+            snapshot.hasRunningDownloads && snapshot.hasRunningUploads ->
+                R.string.cloud_transfers_notification_title_transferring
+            snapshot.hasRunningUploads ->
+                R.string.cloud_transfers_notification_title_uploading
+            else ->
+                R.string.cloud_transfers_notification_title_downloading
+        }
+        val title = getString(titleRes, batchDone, batchTotal)
         val text = if (currentBookName.isNotBlank()) {
             currentBookName
+        } else if (snapshot.hasRunningUploads && !snapshot.hasRunningDownloads) {
+            getString(R.string.cloud_transfers_status_uploading)
         } else {
-            getString(R.string.cloud_downloads_status_downloading)
+            getString(R.string.cloud_transfers_status_downloading)
         }
 
         val progress = snapshot.overallProgress
@@ -162,7 +173,7 @@ class CloudImportForegroundService : Service() {
     }
 
     private fun serviceActionIntent(action: String, requestCode: Int): PendingIntent {
-        val intent = Intent(this, CloudImportForegroundService::class.java).setAction(action)
+        val intent = Intent(this, CloudTransferForegroundService::class.java).setAction(action)
         return PendingIntent.getService(
             this,
             requestCode,
@@ -174,7 +185,7 @@ class CloudImportForegroundService : Service() {
     private fun ensureNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            getString(R.string.cloud_downloads_notification_channel),
+            getString(R.string.cloud_transfers_notification_channel),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
             setShowBadge(false)
@@ -185,21 +196,21 @@ class CloudImportForegroundService : Service() {
     }
 
     companion object {
-        private const val TAG = "CloudImportFgService"
-        private const val CHANNEL_ID = "aperire_cloud_book_imports"
+        private const val TAG = "CloudTransferFgService"
+        private const val CHANNEL_ID = "aperire_cloud_book_transfers"
         private const val NOTIFICATION_ID = 4207
         private const val NOTIFICATION_THROTTLE_MS = 350L
 
-        const val EXTRA_OPEN_CLOUD_DOWNLOADS = "extra_open_cloud_downloads"
-        private const val ACTION_PAUSE_ALL = "com.dollchestra.aperire.cloud_import.PAUSE_ALL"
-        private const val ACTION_CANCEL_ALL = "com.dollchestra.aperire.cloud_import.CANCEL_ALL"
+        const val EXTRA_OPEN_CLOUD_TRANSFERS = "extra_open_cloud_transfers"
+        private const val ACTION_PAUSE_ALL = "com.dollchestra.aperire.cloud_transfer.PAUSE_ALL"
+        private const val ACTION_CANCEL_ALL = "com.dollchestra.aperire.cloud_transfer.CANCEL_ALL"
 
         fun start(context: Context) {
-            val intent = Intent(context.applicationContext, CloudImportForegroundService::class.java)
+            val intent = Intent(context.applicationContext, CloudTransferForegroundService::class.java)
             runCatching {
                 context.applicationContext.startForegroundService(intent)
             }.onFailure { t ->
-                Log.w(TAG, "Failed to start CloudImportForegroundService", t)
+                Log.w(TAG, "Failed to start CloudTransferForegroundService", t)
             }
         }
     }

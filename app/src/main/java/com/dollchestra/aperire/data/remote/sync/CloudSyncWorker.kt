@@ -27,7 +27,7 @@ class CloudSyncWorker(
         if (!settings.autoSyncEnabled) {
             return Result.success()
         }
-        if (!settings.autoSyncScope.hasAnySelected && !settings.syncBookFiles) {
+        if (!settings.autoSyncScope.hasAnySelected) {
             return Result.success()
         }
         if (!autoSyncManager.isNetworkEligible(settings.autoSyncWifiOnly)) {

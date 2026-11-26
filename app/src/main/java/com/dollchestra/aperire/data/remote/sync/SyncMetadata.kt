@@ -8,11 +8,10 @@ import kotlinx.serialization.Serializable
 
 const val CURRENT_SYNC_VERSION = 2
 const val DEFAULT_HIGHLIGHT_COLOR_HEX = "#FFEB3B"
-const val DEFAULT_SYNC_CHARSET = "UTF-8"
 
 /**
  * 云端同步全局元数据快照结构（映射 sync_metadata.json）。
- * 以图书内容 SHA-256 [fileHash] 为全局统一锚点解耦本地 SQLite 自增 ID；
+ * 以图书内容指纹 [fileHash] 为全局统一锚点解耦本地 SQLite 自增 ID；
  * 时间戳字段均遵循物理毫秒时间戳契约。
  */
 @Serializable
@@ -25,8 +24,7 @@ data class SyncMetadata(
     val annotations: SyncAnnotationsRecord? = null,
     val categories: SyncCategoriesRecord? = null,
     val history: List<SyncHistoryRecord>? = null,
-    val settings: SyncAppSettingsRecord? = null,
-    val booksManifest: List<SyncBookManifestRecord>? = null
+    val settings: SyncAppSettingsRecord? = null
 )
 
 /**
@@ -123,37 +121,4 @@ data class SyncAppSettingsRecord(
     val readingSettings: ReadingSettings? = null,
     val bookshelfSettings: BookshelfSettings? = null,
     val bookManagementSettings: BookManagementSettings? = null
-)
-
-/**
- * 远端存储的书籍本体与封面图片资产同步清单记录。
- */
-@Serializable
-data class SyncBookManifestRecord(
-    val fileHash: String,
-    val bookUuid: String = "",
-    val title: String,
-    val originalFileName: String = "",
-    val format: String,
-    val fileSize: Long = 0L,
-    val charset: String = DEFAULT_SYNC_CHARSET,
-    val author: String? = null,
-    val description: String? = null,
-    val series: String? = null,
-    val seriesPosition: Float? = null,
-    val originalTitle: String? = null,
-    val subtitle: String? = null,
-    val illustrator: String? = null,
-    val translator: String? = null,
-    val publisher: String? = null,
-    val publishDate: String? = null,
-    val extent: String? = null,
-    val publicationType: String? = null,
-    val sourceUrl: String? = null,
-    val isbn: String? = null,
-    val language: String? = null,
-    val subjects: String? = null,
-    val rights: String? = null,
-    val remoteFileName: String,
-    val remoteCoverName: String? = null
 )

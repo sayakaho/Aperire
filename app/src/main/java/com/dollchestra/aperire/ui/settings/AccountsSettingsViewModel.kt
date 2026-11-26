@@ -322,18 +322,6 @@ class AccountsSettingsViewModel(
         }
     }
 
-    fun setSyncBookFiles(enabled: Boolean) {
-        viewModelScope.launch {
-            syncSettingsStore.updateSyncBookFiles(enabled)
-        }
-    }
-
-    fun setSyncBookFilesWifiOnly(enabled: Boolean) {
-        viewModelScope.launch {
-            syncSettingsStore.updateSyncBookFilesWifiOnly(enabled)
-        }
-    }
-
     fun setAutoSyncEnabled(enabled: Boolean) {
         viewModelScope.launch {
             syncSettingsStore.updateAutoSyncEnabled(enabled)

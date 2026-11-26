@@ -6,9 +6,13 @@ import com.dollchestra.aperire.data.remote.RemoteNetworkException
 import com.dollchestra.aperire.data.remote.RemoteSyncException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
@@ -26,7 +30,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Google Drive REST API v3 AppData 隐藏空间通信客户端。
@@ -34,6 +40,9 @@ import java.util.concurrent.TimeUnit
 class GoogleDriveClient(
     private val okHttpClient: OkHttpClient = defaultOkHttpClient()
 ) {
+    private val folderResolveMutex = Mutex()
+    private val resolvedFolderCache = ConcurrentHashMap<Triple<String, String, String>, String>()
+
     companion object {
         private const val API_BASE_URL = "https://www.googleapis.com/drive/v3/files"
         private const val UPLOAD_BASE_URL = "https://www.googleapis.com/upload/drive/v3/files"
@@ -46,9 +55,12 @@ class GoogleDriveClient(
         private const val USER_DRIVE_LIST_FIELDS = "nextPageToken,files(id,name,mimeType,size,modifiedTime)"
         private const val CONNECT_TIMEOUT_SECONDS = 15L
         private const val READ_WRITE_TIMEOUT_SECONDS = 30L
+        private const val UPLOAD_WRITE_TIMEOUT_SECONDS = 120L
         private const val STREAM_BUFFER_SIZE = 32 * 1024
+        private const val RESUMABLE_CHUNK_BYTES = 4 * 1024 * 1024
         private const val PROGRESS_EMIT_INTERVAL_MS = 120L
         private const val HTTP_PARTIAL_CONTENT = 206
+        private const val HTTP_RESUME_INCOMPLETE = 308
         private const val HTTP_RANGE_NOT_SATISFIABLE = 416
         private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
         private val BinaryMediaType = "application/octet-stream".toMediaType()
@@ -571,5 +583,349 @@ class GoogleDriveClient(
         } catch (e: Exception) {
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
+    }
+
+    /**
+     * 在用户可见 Google Drive 指定父目录下逐级确保多级子文件夹存在并返回最深层 `folderId`。
+     *
+     * 通过 [folderResolveMutex] 串行化并按 `(cacheNamespace, parentId, name)` 缓存已解析目录，
+     * 防止并发上传同一本地子目录的多本书时在 Google Drive 创建同名重复文件夹。
+     */
+    suspend fun ensureDriveFolderPath(
+        accessToken: String,
+        rootParentFolderId: String,
+        relativeSubdirectories: List<String>,
+        cacheNamespace: String = ""
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
+        val cleanSegments = relativeSubdirectories.map { it.trim() }.filter { it.isNotEmpty() }
+        val resolvedRoot = rootParentFolderId.ifBlank { DRIVE_ROOT_FOLDER_ID }
+        if (cleanSegments.isEmpty()) return@withContext Result.success(resolvedRoot)
+
+        folderResolveMutex.withLock {
+            var currentParentId = resolvedRoot
+            for (segment in cleanSegments) {
+                currentCoroutineContext().ensureActive()
+                val cacheKey = Triple(cacheNamespace, currentParentId, segment)
+                val cachedId = resolvedFolderCache[cacheKey]
+                if (cachedId != null) {
+                    currentParentId = cachedId
+                    continue
+                }
+
+                val existingResult = findDriveFolderId(
+                    accessToken = accessToken,
+                    parentFolderId = currentParentId,
+                    folderName = segment
+                )
+                if (existingResult.isFailure) {
+                    return@withContext Result.failure(requireNotNull(existingResult.exceptionOrNull()))
+                }
+                val resolvedId = existingResult.getOrNull() ?: run {
+                    val createdResult = createDriveFolder(
+                        accessToken = accessToken,
+                        parentFolderId = currentParentId,
+                        folderName = segment
+                    )
+                    if (createdResult.isFailure) {
+                        return@withContext Result.failure(requireNotNull(createdResult.exceptionOrNull()))
+                    }
+                    createdResult.getOrThrow()
+                }
+
+                resolvedFolderCache[cacheKey] = resolvedId
+                currentParentId = resolvedId
+            }
+            Result.success(currentParentId)
+        }
+    }
+
+    private fun findDriveFolderId(
+        accessToken: String,
+        parentFolderId: String,
+        folderName: String
+    ): Result<String?> {
+        val escapedParent = parentFolderId.replace("\\", "\\\\").replace("'", "\\'")
+        val escapedName = folderName.replace("\\", "\\\\").replace("'", "\\'")
+        val url = API_BASE_URL.toHttpUrl().newBuilder()
+            .addQueryParameter("spaces", USER_DRIVE_SPACE)
+            .addQueryParameter(
+                "q",
+                "'$escapedParent' in parents and name='$escapedName' and mimeType='$DRIVE_FOLDER_MIME_TYPE' and trashed=false"
+            )
+            .addQueryParameter("pageSize", "1")
+            .addQueryParameter("fields", "files(id,name)")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+        return try {
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                }
+                val json = JSONObject(response.body?.string().orEmpty())
+                val files = json.optJSONArray("files")
+                val id = if (files != null && files.length() > 0) {
+                    val first = files.getJSONObject(0)
+                    if (first.isNull("id")) null else first.optString("id").takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+                Result.success(id)
+            }
+        } catch (e: JSONException) {
+            Result.failure(RemoteBodyException("Invalid Google Drive response JSON: ${e.message}", e))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        }
+    }
+
+    private fun createDriveFolder(
+        accessToken: String,
+        parentFolderId: String,
+        folderName: String
+    ): Result<String> {
+        val url = API_BASE_URL.toHttpUrl().newBuilder()
+            .addQueryParameter("fields", "id,name")
+            .build()
+        val payload = JSONObject().apply {
+            put("name", folderName)
+            put("mimeType", DRIVE_FOLDER_MIME_TYPE)
+            put("parents", JSONArray().put(parentFolderId))
+        }.toString()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .post(payload.toRequestBody(JsonMediaType))
+            .build()
+        return try {
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                }
+                val id = parseUploadedFileId(response.body?.string().orEmpty())
+                    ?: return Result.failure(RemoteBodyException("Missing created folder ID"))
+                Result.success(id)
+            }
+        } catch (e: JSONException) {
+            Result.failure(RemoteBodyException("Invalid Google Drive response JSON: ${e.message}", e))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        }
+    }
+
+    fun invalidateFolderCache(cacheNamespace: String = "") {
+        if (cacheNamespace.isEmpty()) {
+            resolvedFolderCache.clear()
+        } else {
+            resolvedFolderCache.keys.removeIf { it.first == cacheNamespace }
+        }
+    }
+
+    /**
+     * 使用 Google Drive Resumable Upload API 向用户可见目录分块流式上传书籍文件，
+     * 返回创建成功的远端 `fileId`（用于构造 `gdrive://<fileId>` 来源锚点）。
+     */
+    suspend fun uploadDriveFileWithProgress(
+        accessToken: String,
+        parentFolderId: String,
+        fileName: String,
+        contentLength: Long,
+        inputStreamProvider: () -> InputStream,
+        onProgress: (uploadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
+        if (fileName.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing upload file name"))
+
+        val uploadClient = okHttpClient.newBuilder()
+            .writeTimeout(UPLOAD_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(UPLOAD_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+        val job = currentCoroutineContext()[Job]
+        val activeCall = AtomicReference<Call?>(null)
+        val cancelHandle = job?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                activeCall.get()?.cancel()
+            }
+        }
+
+        try {
+            val initUrl = UPLOAD_BASE_URL.toHttpUrl().newBuilder()
+                .addQueryParameter("uploadType", "resumable")
+                .addQueryParameter("fields", "id,name")
+                .build()
+            val resolvedParent = parentFolderId.ifBlank { DRIVE_ROOT_FOLDER_ID }
+            val metadataJson = JSONObject().apply {
+                put("name", fileName)
+                put("parents", JSONArray().put(resolvedParent))
+            }.toString()
+
+            val initReqBuilder = Request.Builder()
+                .url(initUrl)
+                .header("Authorization", "Bearer $accessToken")
+                .header("X-Upload-Content-Type", BinaryMediaType.toString())
+                .post(metadataJson.toRequestBody(JsonMediaType))
+            if (contentLength > 0L) {
+                initReqBuilder.header("X-Upload-Content-Length", contentLength.toString())
+            }
+
+            val initCall = uploadClient.newCall(initReqBuilder.build())
+            activeCall.set(initCall)
+            val sessionUri = initCall.execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        RemoteSyncException.fromHttpCode(response.code, response.message)
+                    )
+                }
+                response.header("Location")?.takeIf { it.isNotBlank() }
+                    ?: return@withContext Result.failure(
+                        RemoteBodyException("Missing resumable upload session URI")
+                    )
+            }
+
+            onProgress(0L, contentLength)
+            if (contentLength <= 0L) {
+                var uploaded = 0L
+                var lastEmit = 0L
+                val streamBody = object : RequestBody() {
+                    override fun contentType(): MediaType = BinaryMediaType
+                    override fun contentLength(): Long = -1L
+                    override fun writeTo(sink: BufferedSink) {
+                        val buffer = ByteArray(STREAM_BUFFER_SIZE)
+                        inputStreamProvider().use { input ->
+                            while (true) {
+                                if (job?.isActive == false) throw CancellationException("Upload cancelled")
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                sink.write(buffer, 0, read)
+                                uploaded += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmit >= PROGRESS_EMIT_INTERVAL_MS) {
+                                    lastEmit = now
+                                    onProgress(uploaded, contentLength)
+                                }
+                            }
+                            sink.flush()
+                        }
+                    }
+                }
+                val putReq = Request.Builder()
+                    .url(sessionUri)
+                    .header("Authorization", "Bearer $accessToken")
+                    .put(streamBody)
+                    .build()
+                val putCall = uploadClient.newCall(putReq)
+                activeCall.set(putCall)
+                return@withContext putCall.execute().use { response ->
+                    if (!response.isSuccessful) {
+                        Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                    } else {
+                        val fileId = parseUploadedFileId(response.body?.string().orEmpty())
+                            ?: return@use Result.failure(RemoteBodyException("Missing uploaded file ID"))
+                        onProgress(uploaded, uploaded)
+                        Result.success(fileId)
+                    }
+                }
+            }
+
+            val chunkBuffer = ByteArray(RESUMABLE_CHUNK_BYTES)
+            var offset = 0L
+            var lastEmit = 0L
+            var uploadedFileId: String? = null
+
+            inputStreamProvider().use { input ->
+                while (offset < contentLength) {
+                    currentCoroutineContext().ensureActive()
+                    val remaining = (contentLength - offset).coerceAtMost(RESUMABLE_CHUNK_BYTES.toLong()).toInt()
+                    var chunkFilled = 0
+                    while (chunkFilled < remaining) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(chunkBuffer, chunkFilled, remaining - chunkFilled)
+                        if (read == -1) break
+                        chunkFilled += read
+                    }
+                    if (chunkFilled == 0) {
+                        return@withContext Result.failure(
+                            RemoteBodyException("Unexpected EOF while reading upload stream at $offset / $contentLength")
+                        )
+                    }
+
+                    val chunkStart = offset
+                    val chunkEnd = offset + chunkFilled - 1L
+                    val chunkSize = chunkFilled
+                    val chunkBody = object : RequestBody() {
+                        override fun contentType(): MediaType = BinaryMediaType
+                        override fun contentLength(): Long = chunkSize.toLong()
+                        override fun writeTo(sink: BufferedSink) {
+                            var written = 0
+                            while (written < chunkSize) {
+                                if (job?.isActive == false) throw CancellationException("Upload cancelled")
+                                val step = (chunkSize - written).coerceAtMost(STREAM_BUFFER_SIZE)
+                                sink.write(chunkBuffer, written, step)
+                                written += step
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmit >= PROGRESS_EMIT_INTERVAL_MS) {
+                                    lastEmit = now
+                                    onProgress(chunkStart + written, contentLength)
+                                }
+                            }
+                            sink.flush()
+                        }
+                    }
+
+                    val chunkReq = Request.Builder()
+                        .url(sessionUri)
+                        .header("Authorization", "Bearer $accessToken")
+                        .header("Content-Range", "bytes $chunkStart-$chunkEnd/$contentLength")
+                        .put(chunkBody)
+                        .build()
+                    val chunkCall = uploadClient.newCall(chunkReq)
+                    activeCall.set(chunkCall)
+                    chunkCall.execute().use { response ->
+                        when {
+                            response.code == HTTP_RESUME_INCOMPLETE -> {
+                                offset = chunkEnd + 1L
+                                onProgress(offset, contentLength)
+                            }
+                            response.isSuccessful -> {
+                                uploadedFileId = parseUploadedFileId(response.body?.string().orEmpty())
+                                offset = chunkEnd + 1L
+                                onProgress(offset, contentLength)
+                            }
+                            else -> {
+                                return@withContext Result.failure(
+                                    RemoteSyncException.fromHttpCode(response.code, response.message)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val resolvedId = uploadedFileId
+                ?: return@withContext Result.failure(RemoteBodyException("Missing uploaded file ID"))
+            Result.success(resolvedId)
+        } catch (ce: CancellationException) {
+            activeCall.get()?.cancel()
+            throw ce
+        } catch (e: JSONException) {
+            Result.failure(RemoteBodyException("Invalid Google Drive response JSON: ${e.message}", e))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        } finally {
+            cancelHandle?.dispose()
+        }
+    }
+
+    private fun parseUploadedFileId(bodyString: String): String? {
+        if (bodyString.isBlank()) return null
+        val json = JSONObject(bodyString)
+        return if (json.isNull("id")) null else json.optString("id").takeIf { it.isNotBlank() }
     }
 }

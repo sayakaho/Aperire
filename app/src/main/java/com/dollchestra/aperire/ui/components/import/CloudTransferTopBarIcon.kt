@@ -25,6 +25,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PriorityHigh
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -72,25 +74,25 @@ private const val COMPLETION_HOLD_DURATION_MS = 2000L
 private const val ENTER_FADE_MS = 200
 private const val EXIT_FADE_MS = 160
 private const val ICON_SWAP_DURATION_MS = 180
-private const val DOWNLOAD_BOB_PERIOD_MS = 1500
-private const val DOWNLOAD_BOB_DISTANCE_DP = 1.0f
+private const val ARROW_BOB_PERIOD_MS = 1500
+private const val ARROW_BOB_DISTANCE_DP = 1.0f
 private const val COMPLETION_PULSE_SCALE = 1.14f
 
 /**
- * 独立订阅全局云端下载队列快照的 TopAppBar 入口，将高频字节进度刷新隔离在图标内部，避免触发父级页面整树重组。
+ * 独立订阅全局双向云端传输队列快照的 TopAppBar 入口，将高频字节进度刷新隔离在图标内部，避免触发父级页面整树重组。
  */
 @Composable
-fun CloudDownloadTopBarAction(
+fun CloudTransferTopBarAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     alwaysVisible: Boolean = false,
 ) {
     val context = LocalContext.current
     val transferManager = remember(context) {
-        AppDataRegistry.cloudImportTransferManager(context.applicationContext)
+        AppDataRegistry.cloudTransferManager(context.applicationContext)
     }
     val snapshot by transferManager.snapshot.collectAsStateWithLifecycle()
-    CloudDownloadTopBarIcon(
+    CloudTransferTopBarIcon(
         snapshot = snapshot,
         onClick = onClick,
         alwaysVisible = alwaysVisible,
@@ -100,18 +102,11 @@ fun CloudDownloadTopBarAction(
 }
 
 /**
- * 主界面与设置子界面 TopAppBar 全局云端下载进度指示图标（MD3E 环形 Wavy 进度条 + 中心态图标）。
- *
- * 默认仅在存在活跃下载、已暂停任务、未处理失败项或刚完成过渡期时展开显示；
- * 当 [alwaysVisible] 为 true 时，空闲态常驻标准下载入口图标，并在任务激活时原地平滑展开进度环：
- * - [CloudTopBarIndicatorState.Downloading]：MD3E 动态波浪进度环 + 中心微动下载箭头；
- * - [CloudTopBarIndicatorState.Paused]：真实进度静止环（波幅收敛至 0）+ 中心暂停图标；
- * - [CloudTopBarIndicatorState.Completed]：满环 + 中心切换对勾并轻弹性脉冲，停留后全局确认并自动退场；
- * - [CloudTopBarIndicatorState.CompletedWithErrors]：错误色环（反映真实完成比例）+ 中心警示图标，常驻至用户处理。
+ * 主界面与设置子界面 TopAppBar 全局云端双向传输进度指示图标（MD3E 环形 Wavy 进度条 + 中心方向/状态图标）。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun CloudDownloadTopBarIcon(
+fun CloudTransferTopBarIcon(
     snapshot: CloudTransferSnapshot,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -160,11 +155,13 @@ fun CloudDownloadTopBarIcon(
     }
 
     val contentDescription = when (displayState) {
-        CloudTopBarIndicatorState.Downloading -> stringResource(R.string.cloud_downloads_indicator_downloading_cd)
-        CloudTopBarIndicatorState.Paused -> stringResource(R.string.cloud_downloads_indicator_paused_cd)
-        CloudTopBarIndicatorState.Completed -> stringResource(R.string.cloud_downloads_indicator_completed_cd)
-        CloudTopBarIndicatorState.CompletedWithErrors -> stringResource(R.string.cloud_downloads_indicator_failed_cd)
-        CloudTopBarIndicatorState.Hidden -> stringResource(R.string.cloud_downloads_title)
+        CloudTopBarIndicatorState.Downloading -> stringResource(R.string.cloud_transfers_indicator_downloading_cd)
+        CloudTopBarIndicatorState.Uploading -> stringResource(R.string.cloud_transfers_indicator_uploading_cd)
+        CloudTopBarIndicatorState.Bidirectional -> stringResource(R.string.cloud_transfers_indicator_transferring_cd)
+        CloudTopBarIndicatorState.Paused -> stringResource(R.string.cloud_transfers_indicator_paused_cd)
+        CloudTopBarIndicatorState.Completed -> stringResource(R.string.cloud_transfers_indicator_completed_cd)
+        CloudTopBarIndicatorState.CompletedWithErrors -> stringResource(R.string.cloud_transfers_indicator_failed_cd)
+        CloudTopBarIndicatorState.Hidden -> stringResource(R.string.cloud_transfers_title)
     }
 
     AnimatedVisibility(
@@ -190,17 +187,22 @@ fun CloudDownloadTopBarIcon(
         modifier = modifier
     ) {
         val ringState = if (isActiveIndicator) rawState else lastActiveState
+        val isRingRunning = ringState == CloudTopBarIndicatorState.Downloading ||
+            ringState == CloudTopBarIndicatorState.Uploading ||
+            ringState == CloudTopBarIndicatorState.Bidirectional
         val showProgressRing = isActiveIndicator || !alwaysVisible
         val ringColor by animateColorAsState(
             targetValue = when (ringState) {
                 CloudTopBarIndicatorState.Downloading,
+                CloudTopBarIndicatorState.Uploading,
+                CloudTopBarIndicatorState.Bidirectional,
                 CloudTopBarIndicatorState.Completed -> MaterialTheme.colorScheme.primary
                 CloudTopBarIndicatorState.Paused -> MaterialTheme.colorScheme.secondary
                 CloudTopBarIndicatorState.CompletedWithErrors -> MaterialTheme.colorScheme.error
                 CloudTopBarIndicatorState.Hidden -> MaterialTheme.colorScheme.primary
             },
             animationSpec = tween(durationMillis = ICON_SWAP_DURATION_MS),
-            label = "cloud_download_ring_color"
+            label = "cloud_transfer_ring_color"
         )
         val density = LocalDensity.current
 
@@ -244,6 +246,8 @@ fun CloudDownloadTopBarIcon(
                         val targetProgress = when (ringState) {
                             CloudTopBarIndicatorState.Completed -> 1f
                             CloudTopBarIndicatorState.Downloading,
+                            CloudTopBarIndicatorState.Uploading,
+                            CloudTopBarIndicatorState.Bidirectional,
                             CloudTopBarIndicatorState.Paused,
                             CloudTopBarIndicatorState.CompletedWithErrors -> snapshot.overallProgress ?: 0f
                             CloudTopBarIndicatorState.Hidden -> 0f
@@ -251,7 +255,7 @@ fun CloudDownloadTopBarIcon(
                         val animatedProgress by animateFloatAsState(
                             targetValue = targetProgress.coerceIn(0f, 1f),
                             animationSpec = MotionTokens.SmoothPlacementFloat,
-                            label = "cloud_download_ring_progress"
+                            label = "cloud_transfer_ring_progress"
                         )
                         val trackColor by animateColorAsState(
                             targetValue = when (ringState) {
@@ -260,21 +264,20 @@ fun CloudDownloadTopBarIcon(
                                 else -> MaterialTheme.colorScheme.surfaceContainerHighest
                             },
                             animationSpec = tween(durationMillis = ICON_SWAP_DURATION_MS),
-                            label = "cloud_download_track_color"
+                            label = "cloud_transfer_track_color"
                         )
                         val strokePx = with(density) { RING_STROKE_WIDTH.toPx() }
                         val ringStroke = remember(strokePx) {
                             Stroke(width = strokePx, cap = StrokeCap.Round)
                         }
-                        val isDownloadingIndeterminate =
-                            ringState == CloudTopBarIndicatorState.Downloading && snapshot.overallProgress == null
+                        val isIndeterminate = isRingRunning && snapshot.overallProgress == null
                         val waveAmplitude by animateFloatAsState(
-                            targetValue = if (ringState == CloudTopBarIndicatorState.Downloading) RING_WAVE_AMPLITUDE else 0f,
+                            targetValue = if (isRingRunning) RING_WAVE_AMPLITUDE else 0f,
                             animationSpec = MotionTokens.SmoothPlacementFloat,
-                            label = "cloud_download_wave_amplitude"
+                            label = "cloud_transfer_wave_amplitude"
                         )
 
-                        if (isDownloadingIndeterminate) {
+                        if (isIndeterminate) {
                             CircularWavyProgressIndicator(
                                 color = ringColor,
                                 trackColor = trackColor,
@@ -316,17 +319,17 @@ fun CloudDownloadTopBarIcon(
                                     ) + fadeOut(animationSpec = tween(120))
                                 )
                         },
-                        label = "cloud_download_center_icon"
+                        label = "cloud_transfer_center_icon"
                     ) { state ->
                         when (state) {
                             CloudTopBarIndicatorState.Downloading -> {
                                 val infiniteTransition = rememberInfiniteTransition(label = "download_arrow_bob")
                                 val bobOffsetDp by infiniteTransition.animateFloat(
-                                    initialValue = -DOWNLOAD_BOB_DISTANCE_DP * 0.4f,
-                                    targetValue = DOWNLOAD_BOB_DISTANCE_DP,
+                                    initialValue = -ARROW_BOB_DISTANCE_DP * 0.4f,
+                                    targetValue = ARROW_BOB_DISTANCE_DP,
                                     animationSpec = infiniteRepeatable(
                                         animation = tween(
-                                            durationMillis = DOWNLOAD_BOB_PERIOD_MS,
+                                            durationMillis = ARROW_BOB_PERIOD_MS,
                                             easing = LinearEasing
                                         ),
                                         repeatMode = RepeatMode.Reverse
@@ -342,6 +345,39 @@ fun CloudDownloadTopBarIcon(
                                         .graphicsLayer {
                                             translationY = with(density) { bobOffsetDp.dp.toPx() }
                                         }
+                                )
+                            }
+                            CloudTopBarIndicatorState.Uploading -> {
+                                val infiniteTransition = rememberInfiniteTransition(label = "upload_arrow_bob")
+                                val bobOffsetDp by infiniteTransition.animateFloat(
+                                    initialValue = ARROW_BOB_DISTANCE_DP * 0.4f,
+                                    targetValue = -ARROW_BOB_DISTANCE_DP,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(
+                                            durationMillis = ARROW_BOB_PERIOD_MS,
+                                            easing = LinearEasing
+                                        ),
+                                        repeatMode = RepeatMode.Reverse
+                                    ),
+                                    label = "upload_arrow_y"
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Upload,
+                                    contentDescription = contentDescription,
+                                    tint = ringColor,
+                                    modifier = Modifier
+                                        .size(CENTER_ICON_SIZE)
+                                        .graphicsLayer {
+                                            translationY = with(density) { bobOffsetDp.dp.toPx() }
+                                        }
+                                )
+                            }
+                            CloudTopBarIndicatorState.Bidirectional -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.SwapVert,
+                                    contentDescription = contentDescription,
+                                    tint = ringColor,
+                                    modifier = Modifier.size(CENTER_ICON_SIZE)
                                 )
                             }
                             CloudTopBarIndicatorState.Paused -> {
@@ -370,7 +406,7 @@ fun CloudDownloadTopBarIcon(
                             }
                             CloudTopBarIndicatorState.Hidden -> {
                                 Icon(
-                                    imageVector = Icons.Rounded.Download,
+                                    imageVector = Icons.Rounded.SwapVert,
                                     contentDescription = contentDescription,
                                     tint = LocalContentColor.current,
                                     modifier = Modifier.size(IDLE_ICON_SIZE)

@@ -15,11 +15,9 @@ import com.dollchestra.aperire.data.preferences.ShadowKeyGenParameterSpecBuilder
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.RemoteAuthException
-import com.dollchestra.aperire.data.remote.RemoteBinaryGateway
 import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
-import com.dollchestra.aperire.data.remote.google.GoogleDriveGateway
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
@@ -239,67 +237,137 @@ class RemoteSyncCoordinationTest {
     }
 
     @Test
-    fun googleDriveGateway_uploadAndDeleteSynchronouslyMaintainCachedFileNames() = runBlocking {
-        val listCalls = AtomicInteger(0)
-        val serverFiles = linkedMapOf("f1" to "book_alpha.epub", "f2" to "cover_alpha.jpg")
-        val nextId = AtomicInteger(3)
+    fun googleDriveClient_uploadDriveFileWithProgress_usesResumableUploadAndReturnsFileId() = runBlocking {
+        val observedContentRanges = mutableListOf<String?>()
+        val receivedBytes = mutableListOf<Byte>()
+        val payload = ByteArray(1024) { (it % 251).toByte() }
+        val progressEvents = mutableListOf<Pair<Long, Long>>()
 
         val client = GoogleDriveClient(okHttpClient { request ->
-            val path = request.url.encodedPath
             when {
-                request.method == "GET" && path == "/drive/v3/files" -> {
-                    val query = request.url.queryParameter("q")
-                    if (query == null) {
-                        listCalls.incrementAndGet()
-                        val files = JSONArray()
-                        serverFiles.forEach { (id, name) ->
-                            files.put(JSONObject().put("id", id).put("name", name))
-                        }
-                        jsonResponse(request, 200, JSONObject().put("files", files).toString())
-                    } else {
-                        val name = query.substringAfter("name='").substringBefore("' and")
-                        val match = serverFiles.entries.firstOrNull { it.value == name }
-                        val files = JSONArray()
-                        if (match != null) {
-                            files.put(JSONObject().put("id", match.key).put("name", match.value))
-                        }
-                        jsonResponse(request, 200, JSONObject().put("files", files).toString())
-                    }
+                request.method == "POST" && request.url.queryParameter("uploadType") == "resumable" -> {
+                    Response.Builder()
+                        .request(request)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .header("Location", "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=session-1")
+                        .body(ByteArray(0).toResponseBody(null))
+                        .build()
                 }
-                request.method == "POST" && path == "/upload/drive/v3/files" -> {
-                    val bodyText = readRequestBody(request).toString(Charsets.UTF_8)
-                    val fileName = Regex(""""name"\s*:\s*"([^"]+)"""").find(bodyText)?.groupValues?.get(1)
-                        ?: error("Missing multipart name")
-                    val id = "f${nextId.getAndIncrement()}"
-                    serverFiles[id] = fileName
-                    jsonResponse(request, 200, JSONObject().put("id", id).toString())
-                }
-                request.method == "DELETE" && path.startsWith("/drive/v3/files/") -> {
-                    val id = path.substringAfterLast('/')
-                    serverFiles.remove(id)
-                    emptyResponse(request, 204)
+                request.method == "PUT" && request.url.queryParameter("upload_id") == "session-1" -> {
+                    observedContentRanges.add(request.header("Content-Range"))
+                    val chunk = readRequestBody(request)
+                    chunk.forEach(receivedBytes::add)
+                    jsonResponse(request, 200, JSONObject().put("id", "drive-file-42").put("name", "novel.epub").toString())
                 }
                 else -> error("Unexpected request: ${request.method} ${request.url}")
             }
         })
-        val gateway = GoogleDriveGateway(client, "valid-token")
 
-        assertEquals(setOf("alpha.epub"), gateway.listBookFiles().getOrThrow())
-        assertEquals(setOf("alpha.jpg"), gateway.listCoverFiles().getOrThrow())
-        assertEquals(1, listCalls.get())
+        val result = client.uploadDriveFileWithProgress(
+            accessToken = "valid-token",
+            parentFolderId = "folder-abc",
+            fileName = "novel.epub",
+            contentLength = payload.size.toLong(),
+            inputStreamProvider = { ByteArrayInputStream(payload) },
+            onProgress = { uploaded, total -> progressEvents.add(uploaded to total) }
+        )
 
-        val uploadBookRes = gateway.uploadBookFile("beta.epub", 4L) { ByteArrayInputStream("beta".toByteArray()) }
-        assertTrue(uploadBookRes.isSuccess)
-        val uploadCoverRes = gateway.uploadCoverFile("beta.jpg", 3L) { ByteArrayInputStream("img".toByteArray()) }
-        assertTrue(uploadCoverRes.isSuccess)
+        assertTrue(result.isSuccess)
+        assertEquals("drive-file-42", result.getOrThrow())
+        assertEquals(listOf("bytes 0-1023/1024"), observedContentRanges)
+        assertEquals(payload.toList(), receivedBytes)
+        assertEquals(1024L to 1024L, progressEvents.last())
+    }
 
-        assertEquals(setOf("alpha.epub", "beta.epub"), gateway.listBookFiles().getOrThrow())
-        assertEquals(setOf("alpha.jpg", "beta.jpg"), gateway.listCoverFiles().getOrThrow())
+    @Test
+    fun googleDriveClient_ensureDriveFolderPath_deduplicatesConcurrentFolderCreationAndReusesExisting() = runBlocking {
+        val createdFolders = mutableListOf<Pair<String, String>>()
+        val existingFolders = ConcurrentHashMap<Pair<String, String>, String>().apply {
+            put("root-folder" to "ExistingSeries", "folder-existing")
+        }
+        val nextId = AtomicInteger(1)
 
-        val deleteRes = gateway.deleteBookFile("alpha.epub")
-        assertTrue(deleteRes.isSuccess)
-        assertEquals(setOf("beta.epub"), gateway.listBookFiles().getOrThrow())
-        assertEquals(1, listCalls.get())
+        val client = GoogleDriveClient(okHttpClient { request ->
+            when {
+                request.method == "GET" && request.url.encodedPath == "/drive/v3/files" -> {
+                    val q = request.url.queryParameter("q").orEmpty()
+                    val parent = Regex("""'([^']+)' in parents""").find(q)?.groupValues?.get(1).orEmpty()
+                    val name = Regex("""name='([^']+)'""").find(q)?.groupValues?.get(1).orEmpty()
+                    val found = existingFolders[parent to name]
+                    val files = JSONArray()
+                    if (found != null) {
+                        files.put(JSONObject().put("id", found).put("name", name))
+                    }
+                    jsonResponse(request, 200, JSONObject().put("files", files).toString())
+                }
+                request.method == "POST" && request.url.encodedPath == "/drive/v3/files" -> {
+                    val body = JSONObject(readRequestBody(request).toString(Charsets.UTF_8))
+                    val name = body.getString("name")
+                    val parent = body.getJSONArray("parents").getString(0)
+                    val id = "folder-new-${nextId.getAndIncrement()}"
+                    synchronized(createdFolders) {
+                        createdFolders.add(parent to name)
+                    }
+                    existingFolders[parent to name] = id
+                    jsonResponse(request, 200, JSONObject().put("id", id).put("name", name).toString())
+                }
+                else -> error("Unexpected request: ${request.method} ${request.url}")
+            }
+        })
+
+        // 并发解析同一多级路径，必须只创建一次缺失目录且返回同一 leafFolderId
+        val job1 = async(Dispatchers.Default) {
+            client.ensureDriveFolderPath(
+                accessToken = "valid-token",
+                rootParentFolderId = "root-folder",
+                relativeSubdirectories = listOf("ExistingSeries", "Vol1", "Bonus"),
+                cacheNamespace = "alice@example.com"
+            )
+        }
+        val job2 = async(Dispatchers.Default) {
+            client.ensureDriveFolderPath(
+                accessToken = "valid-token",
+                rootParentFolderId = "root-folder",
+                relativeSubdirectories = listOf("ExistingSeries", "Vol1", "Bonus"),
+                cacheNamespace = "alice@example.com"
+            )
+        }
+
+        val id1 = job1.await().getOrThrow()
+        val id2 = job2.await().getOrThrow()
+        assertEquals(id1, id2)
+        assertEquals(
+            listOf("folder-existing" to "Vol1", "folder-new-1" to "Bonus"),
+            createdFolders
+        )
+    }
+
+    @Test
+    fun webDavClient_uploadAbsoluteFileWithProgress_createsEncodedDirectoriesAndStreamsPayload() = runBlocking {
+        val server = FakeWebDavServer()
+        val client = WebDavClient(okHttpClient(server::handle))
+        val config = WebDavConfig(
+            serverUrl = "https://dav.example.com",
+            username = "homura",
+            password = "secret",
+            rootDirectory = "/Aperire"
+        )
+        val payload = "epub-stream-data".toByteArray()
+        val progressEvents = mutableListOf<Pair<Long, Long>>()
+
+        val result = client.uploadAbsoluteFileWithProgress(
+            config = config,
+            pathFromBase = "/Books/Sub Dir/test book.epub",
+            contentLength = payload.size.toLong(),
+            inputStreamProvider = { ByteArrayInputStream(payload) },
+            onProgress = { uploaded, total -> progressEvents.add(uploaded to total) }
+        )
+
+        assertTrue(result.isSuccess)
+        assertEquals(payload.toList(), server.files["/Books/Sub%20Dir/test%20book.epub"]?.toList())
+        assertEquals(payload.size.toLong() to payload.size.toLong(), progressEvents.last())
     }
 
     @Test
@@ -362,180 +430,6 @@ class RemoteSyncCoordinationTest {
     }
 
     @Test
-    fun remoteAssetSynchronizer_inFlightRefCountSurvivesOverlappingPullCompletion() = runBlocking {
-        val synchronizer = createAssetSynchronizer()
-        enableBinarySyncOnWifi()
-
-        val book1Bytes = "第一章 命运的开端\n第一卷正文内容。".toByteArray()
-        val book2Bytes = "第二章 新的征程\n第二卷独立正文内容。".toByteArray()
-        val book1Hash = BookStorageHelper.calculateFastFingerprint(
-            File(tempDir, "book1_seed.txt").apply { writeBytes(book1Bytes) }
-        )
-        val book2Hash = BookStorageHelper.calculateFastFingerprint(
-            File(tempDir, "book2_seed.txt").apply { writeBytes(book2Bytes) }
-        )
-        val manifest1 = sampleManifest(title = "BookOne", hash = book1Hash)
-        val manifest2 = sampleManifest(title = "BookTwo", hash = book2Hash)
-
-        val call1DownloadEntered = CompletableDeferred<Unit>()
-        val call1Release = CompletableDeferred<Unit>()
-        val deletedFiles = mutableListOf<String>()
-        val remoteFiles = mutableSetOf(
-            manifest1.remoteFileName,
-            manifest2.remoteFileName,
-            "Orphan-99999999.txt"
-        )
-
-        val gateway = object : RemoteBinaryGateway {
-            override suspend fun listBookFiles(): Result<Set<String>> =
-                Result.success(remoteFiles.toSet())
-
-            override suspend fun listCoverFiles(): Result<Set<String>> = Result.success(emptySet())
-
-            override suspend fun uploadBookFile(
-                fileName: String,
-                contentLength: Long,
-                streamProvider: () -> InputStream
-            ): Result<Unit> = Result.success(Unit)
-
-            override suspend fun uploadCoverFile(
-                fileName: String,
-                contentLength: Long,
-                streamProvider: () -> InputStream
-            ): Result<Unit> = Result.success(Unit)
-
-            override suspend fun downloadBookFile(fileName: String, targetFile: File): Result<Boolean> {
-                val bytes = when (fileName) {
-                    manifest1.remoteFileName -> book1Bytes
-                    manifest2.remoteFileName -> {
-                        call1DownloadEntered.complete(Unit)
-                        call1Release.await()
-                        book2Bytes
-                    }
-                    else -> return Result.success(false)
-                }
-                targetFile.writeBytes(bytes)
-                return Result.success(true)
-            }
-
-            override suspend fun downloadCoverFile(fileName: String, targetFile: File): Result<Boolean> =
-                Result.success(false)
-
-            override suspend fun deleteBookFile(fileName: String): Result<Unit> {
-                deletedFiles.add(fileName)
-                remoteFiles.remove(fileName)
-                return Result.success(Unit)
-            }
-        }
-
-        val call1 = async(Dispatchers.Default) {
-            synchronizer.mergeRemoteBooks(listOf(manifest1, manifest2), gateway, SyncSettings(syncBookFiles = true, syncBookFilesWifiOnly = false))
-        }
-        withTimeout(5_000L) { call1DownloadEntered.await() }
-
-        // Call 2 shares manifest1 (BookOne) and finishes before Call 1
-        synchronizer.mergeRemoteBooks(listOf(manifest1), gateway, SyncSettings(syncBookFiles = true, syncBookFilesWifiOnly = false))
-
-        // Delete local BookOne to verify Call 1's active refCount still protects BookOne while Call 1 is paused
-        bookRepository.getAllBooks().first().forEach { bookRepository.deleteBook(it.id) }
-
-        assertTrue(synchronizer.pruneOrphanBooks(gateway).isSuccess)
-        assertEquals(listOf("Orphan-99999999.txt"), deletedFiles)
-
-        call1Release.complete(Unit)
-        call1.await()
-
-        // Once Call 1 completes, book1Hash refCount drops to 0 and is evicted, so deleted BookOne is now prunable
-        deletedFiles.clear()
-        assertTrue(synchronizer.pruneOrphanBooks(gateway).isSuccess)
-        assertEquals(listOf(manifest1.remoteFileName), deletedFiles)
-    }
-
-    @Test
-    fun remoteAssetSynchronizer_protectsRemoteBooksWhenBinarySyncDisabledOrDeferredOrWifiBlocked() = runBlocking {
-        val remoteBookName = "RemoteNovel-aaaaaaaa.txt"
-        val deletedByDirectPrune = mutableListOf<String>()
-        val gateway = FakeMemoryGateway(
-            remoteBooks = mutableMapOf(remoteBookName to "第一章\n内容。".toByteArray()),
-            onDelete = { deletedByDirectPrune.add(it) }
-        )
-
-        // 1a. syncBookFiles = false -> direct pruneOrphanBooks must never delete
-        syncSettingsStore.updateSettings(SyncSettings(syncBookFiles = false))
-        val synchronizer = createAssetSynchronizer()
-        assertTrue(synchronizer.pruneOrphanBooks(gateway).isSuccess)
-        assertTrue(deletedByDirectPrune.isEmpty())
-
-        // 1b. syncBookFiles = true, wifiOnly = true, no ConnectivityManager -> must never delete
-        syncSettingsStore.updateSettings(SyncSettings(syncBookFiles = true, syncBookFilesWifiOnly = true))
-        val offlineSynchronizer = createAssetSynchronizer(customContext = OfflineConnectivityContext(context))
-        assertTrue(offlineSynchronizer.pruneOrphanBooks(gateway).isSuccess)
-        assertTrue(deletedByDirectPrune.isEmpty())
-
-        // 2. Pulled remote manifest when binary download skipped -> deferred hash protects remote book once Wi-Fi enabled
-        val deferredManifest = sampleManifest(title = "RemoteNovel", hash = "aaaaaaaaaaaaaaaa")
-        synchronizer.mergeRemoteBooks(
-            manifests = listOf(deferredManifest),
-            gateway = gateway,
-            settings = SyncSettings(syncBookFiles = false, syncBookFilesWifiOnly = false)
-        )
-        syncSettingsStore.updateSettings(SyncSettings(syncBookFiles = true, syncBookFilesWifiOnly = false))
-        assertTrue(synchronizer.pruneOrphanBooks(gateway).isSuccess)
-        assertTrue(deletedByDirectPrune.isEmpty())
-    }
-
-    @Test
-    fun cloudSyncRepository_uploadProtectsRemoteManifestBooksWhileDeletingTrueOrphansAndSkippingWhenDisabled() = runBlocking {
-        val server = FakeWebDavServer()
-        val config = WebDavConfig(
-            serverUrl = "https://dav.example.com",
-            username = "madoka",
-            password = "pwd",
-            rootDirectory = "/Aperire"
-        )
-        webDavConfigStore.updateConfig(config)
-
-        val localBookFile = File(tempDir, "local.txt").apply { writeText("local content") }
-        val localHash = "bbbbbbbbbbbbbbbb"
-        seedLocalBook(title = "LocalBook", hash = localHash, file = localBookFile)
-
-        val remoteOnlyHash = "cccccccccccccccc"
-        val remoteOnlyFile = remoteBookFileName("RemoteNewBook", remoteOnlyHash, "txt")
-        val orphanFile = "StaleOrphan-dddddddd.txt"
-
-        server.existingDirs.addAll(listOf("/Aperire/", "/Aperire/books/"))
-        server.files["/Aperire/books/$remoteOnlyFile"] = "remote content".toByteArray()
-        server.files["/Aperire/books/$orphanFile"] = "orphan".toByteArray()
-        val remoteSnapshot = SyncMetadata(
-            booksManifest = listOf(sampleManifest(title = "RemoteNewBook", hash = remoteOnlyHash))
-        )
-        server.files["/Aperire/sync_metadata.json"] =
-            syncJson.encodeToString(SyncMetadata.serializer(), remoteSnapshot).toByteArray()
-
-        val repo = createCloudSyncRepository(server)
-
-        // When syncBookFiles = false, upload must not delete anything on remote
-        syncSettingsStore.updateSettings(SyncSettings(syncBookFiles = false))
-        assertTrue(repo.upload(CloudServiceType.WebDAV).isSuccess)
-        assertTrue(server.files.containsKey("/Aperire/books/$remoteOnlyFile"))
-        assertTrue(server.files.containsKey("/Aperire/books/$orphanFile"))
-
-        // Restore remote manifest and enable binary sync -> secondary device upload preserves remoteOnlyFile, prunes orphanFile
-        server.files["/Aperire/sync_metadata.json"] =
-            syncJson.encodeToString(SyncMetadata.serializer(), remoteSnapshot).toByteArray()
-        syncSettingsStore.updateSettings(SyncSettings(syncBookFiles = true, syncBookFilesWifiOnly = false))
-        assertTrue(repo.upload(CloudServiceType.WebDAV).isSuccess)
-        assertTrue(server.files.containsKey("/Aperire/books/$remoteOnlyFile"))
-        assertFalse(server.files.containsKey("/Aperire/books/$orphanFile"))
-
-        // Corrupt remote metadata must fail closed on orphan pruning
-        server.files["/Aperire/books/$orphanFile"] = "orphan".toByteArray()
-        server.files["/Aperire/sync_metadata.json"] = "{corrupted".toByteArray()
-        assertTrue(repo.upload(CloudServiceType.WebDAV).isSuccess)
-        assertTrue(server.files.containsKey("/Aperire/books/$orphanFile"))
-    }
-
-    @Test
     fun syncCoordinator_mergeProgress_usesResumePercentAnchorWithinClockDriftWindow() = runBlocking {
         val file = File(tempDir, "reread.txt").apply { writeText("content") }
         val hash = "eeeeeeeeeeeeeeee"
@@ -577,7 +471,7 @@ class RemoteSyncCoordinationTest {
                 )
             )
         )
-        coordinator.mergeRemoteSnapshotToLocal(advanceRereadPayload, FakeMemoryGateway())
+        coordinator.mergeRemoteSnapshotToLocal(advanceRereadPayload)
 
         val afterReread = bookRepository.getProgress(bookId)!!
         assertEquals(1, afterReread.resumeChapterIndex)
@@ -620,7 +514,7 @@ class RemoteSyncCoordinationTest {
                 )
             )
         )
-        coordinator.mergeRemoteSnapshotToLocal(staleDriftPayload, FakeMemoryGateway())
+        coordinator.mergeRemoteSnapshotToLocal(staleDriftPayload)
 
         val afterDriftBlock = bookRepository.getProgress(bookId)!!
         assertEquals(40, afterDriftBlock.resumeChapterIndex)
@@ -703,12 +597,6 @@ class RemoteSyncCoordinationTest {
         assertNull(skipped.getOrNull())
     }
 
-    private suspend fun enableBinarySyncOnWifi() {
-        syncSettingsStore.updateSettings(
-            SyncSettings(syncBookFiles = true, syncBookFilesWifiOnly = false)
-        )
-    }
-
     private suspend fun seedLocalBook(
         title: String,
         hash: String,
@@ -731,26 +619,7 @@ class RemoteSyncCoordinationTest {
         )
     }
 
-    private fun sampleManifest(title: String, hash: String) = SyncBookManifestRecord(
-        fileHash = hash,
-        bookUuid = UUID.randomUUID().toString(),
-        title = title,
-        originalFileName = "$title.txt",
-        format = "txt",
-        fileSize = 128L,
-        remoteFileName = remoteBookFileName(title, hash, "txt")
-    )
-
-    private fun createAssetSynchronizer(customContext: Context = context) = RemoteAssetSynchronizer(
-        context = customContext,
-        bookRepository = bookRepository,
-        bookLibraryService = bookLibraryService,
-        syncSettingsStore = syncSettingsStore
-    )
-
-    private fun createSyncCoordinator(
-        assetSynchronizer: RemoteAssetSynchronizer = createAssetSynchronizer()
-    ) = SyncCoordinator(
+    private fun createSyncCoordinator() = SyncCoordinator(
         context = context,
         bookRepository = bookRepository,
         categoryRepository = categoryRepository,
@@ -759,18 +628,15 @@ class RemoteSyncCoordinationTest {
         appearanceSettingsStore = appearanceSettingsStore,
         readingSettingsStore = readingSettingsStore,
         bookshelfSettingsStore = bookshelfSettingsStore,
-        bookManagementSettingsStore = bookManagementSettingsStore,
-        assetSynchronizer = assetSynchronizer
+        bookManagementSettingsStore = bookManagementSettingsStore
     )
 
     private fun createCloudSyncRepository(server: FakeWebDavServer): CloudSyncRepository {
-        val assetSynchronizer = createAssetSynchronizer()
-        val syncCoordinator = createSyncCoordinator(assetSynchronizer)
+        val syncCoordinator = createSyncCoordinator()
         return CloudSyncRepository(
             googleAccountStore = googleAccountStore,
             webDavConfigStore = webDavConfigStore,
             syncCoordinator = syncCoordinator,
-            assetSynchronizer = assetSynchronizer,
             googleAuthManager = GoogleAuthManager(context),
             googleDriveClient = GoogleDriveClient(okHttpClient { req -> jsonResponse(req, 500, "{}") }),
             webDavClient = WebDavClient(okHttpClient(server::handle))
@@ -805,48 +671,6 @@ class RemoteSyncCoordinationTest {
         val buffer = Buffer()
         body.writeTo(buffer)
         return buffer.readByteArray()
-    }
-
-    private class OfflineConnectivityContext(base: Context) : ContextWrapper(base) {
-        override fun getSystemService(name: String): Any? =
-            if (name == Context.CONNECTIVITY_SERVICE) null else super.getSystemService(name)
-    }
-
-    private class FakeMemoryGateway(
-        val remoteBooks: MutableMap<String, ByteArray> = mutableMapOf(),
-        val onDelete: (String) -> Unit = {}
-    ) : RemoteBinaryGateway {
-        override suspend fun listBookFiles(): Result<Set<String>> = Result.success(remoteBooks.keys.toSet())
-        override suspend fun listCoverFiles(): Result<Set<String>> = Result.success(emptySet())
-        override suspend fun uploadBookFile(
-            fileName: String,
-            contentLength: Long,
-            streamProvider: () -> InputStream
-        ): Result<Unit> {
-            remoteBooks[fileName] = streamProvider().use { it.readBytes() }
-            return Result.success(Unit)
-        }
-
-        override suspend fun uploadCoverFile(
-            fileName: String,
-            contentLength: Long,
-            streamProvider: () -> InputStream
-        ): Result<Unit> = Result.success(Unit)
-
-        override suspend fun downloadBookFile(fileName: String, targetFile: File): Result<Boolean> {
-            val bytes = remoteBooks[fileName] ?: return Result.success(false)
-            targetFile.writeBytes(bytes)
-            return Result.success(true)
-        }
-
-        override suspend fun downloadCoverFile(fileName: String, targetFile: File): Result<Boolean> =
-            Result.success(false)
-
-        override suspend fun deleteBookFile(fileName: String): Result<Unit> {
-            onDelete(fileName)
-            remoteBooks.remove(fileName)
-            return Result.success(Unit)
-        }
     }
 
     private class FakeWebDavServer(

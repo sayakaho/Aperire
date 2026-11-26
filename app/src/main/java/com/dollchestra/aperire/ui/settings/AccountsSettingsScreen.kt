@@ -124,8 +124,6 @@ sealed interface AccountsAction {
     data class DriveAuthorizationResult(val isSuccess: Boolean) : AccountsAction
     data object PendingAuthIntentConsumed : AccountsAction
     data class UpdateSyncScope(val scope: DataScopeOptions) : AccountsAction
-    data class ToggleSyncBookFiles(val enabled: Boolean) : AccountsAction
-    data class ToggleSyncBookFilesWifiOnly(val enabled: Boolean) : AccountsAction
     data class ToggleAutoSyncEnabled(val enabled: Boolean) : AccountsAction
     data class UpdateAutoSyncScope(val scope: DataScopeOptions) : AccountsAction
     data class ToggleAutoSyncOnAppStart(val enabled: Boolean) : AccountsAction
@@ -197,8 +195,6 @@ fun AccountsSettingsScreen(
                 is AccountsAction.DriveAuthorizationResult -> viewModel.onDriveAuthorizationResult(action.isSuccess)
                 AccountsAction.PendingAuthIntentConsumed -> viewModel.onPendingAuthIntentConsumed()
                 is AccountsAction.UpdateSyncScope -> viewModel.updateSyncScope(action.scope)
-                is AccountsAction.ToggleSyncBookFiles -> viewModel.setSyncBookFiles(action.enabled)
-                is AccountsAction.ToggleSyncBookFilesWifiOnly -> viewModel.setSyncBookFilesWifiOnly(action.enabled)
                 is AccountsAction.ToggleAutoSyncEnabled -> viewModel.setAutoSyncEnabled(action.enabled)
                 is AccountsAction.UpdateAutoSyncScope -> viewModel.updateAutoSyncScope(action.scope)
                 is AccountsAction.ToggleAutoSyncOnAppStart -> viewModel.setAutoSyncOnAppStart(action.enabled)
@@ -429,38 +425,6 @@ fun AccountsSettingsContent(
                         onOptionSelected = { onAction(AccountsAction.UpdateAutoSyncInterval(it)) },
                         icon = Icons.Default.Schedule,
                         labelProvider = { it.label() }
-                    )
-                }
-            }
-
-            item(key = "sync_books_header") {
-                SectionHeader(
-                    title = stringResource(R.string.accounts_sync_books),
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
-            }
-            segmentedGroup(
-                keyPrefix = "accounts_sync_books"
-            ) {
-                item(key = "sync_books") {
-                    SegmentedSwitchItem(
-                        title = stringResource(R.string.accounts_sync_books),
-                        subtitle = stringResource(R.string.accounts_sync_books_desc),
-                        icon = Icons.AutoMirrored.Filled.MenuBook,
-                        checked = uiState.syncSettings.syncBookFiles,
-                        onCheckedChange = { onAction(AccountsAction.ToggleSyncBookFiles(it)) }
-                    )
-                }
-                item(
-                    key = "sync_books_wifi_only",
-                    visible = uiState.syncSettings.syncBookFiles
-                ) {
-                    SegmentedSwitchItem(
-                        title = stringResource(R.string.accounts_sync_books_wifi_only),
-                        subtitle = stringResource(R.string.accounts_sync_books_wifi_only_desc),
-                        icon = Icons.Default.Wifi,
-                        checked = uiState.syncSettings.syncBookFilesWifiOnly,
-                        onCheckedChange = { onAction(AccountsAction.ToggleSyncBookFilesWifiOnly(it)) }
                     )
                 }
             }

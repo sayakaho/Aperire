@@ -7,9 +7,11 @@ import com.dollchestra.aperire.data.remote.RemoteSyncException
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.Credentials
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -33,6 +35,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
@@ -44,6 +47,7 @@ class WebDavClient(
     companion object {
         private const val CONNECT_TIMEOUT_SECONDS = 15L
         private const val IO_TIMEOUT_SECONDS = 30L
+        private const val UPLOAD_WRITE_TIMEOUT_SECONDS = 120L
         private const val MAX_DIRECTORY_ENSURE_ATTEMPTS = 2
         private const val MAX_UPLOAD_ATTEMPTS = 2
         private const val HTTP_CREATED = 201
@@ -129,12 +133,17 @@ class WebDavClient(
 
         try {
             for (attempt in 0 until MAX_DIRECTORY_ENSURE_ATTEMPTS) {
-                var currentUrl = config.normalizedBaseUrl
+                var accumulatedPath = ""
                 var usedCachedSegment = false
                 var retryAfterInvalidation = false
 
                 for (segment in segments) {
-                    currentUrl = "$currentUrl$segment/"
+                    accumulatedPath = if (accumulatedPath.isEmpty()) segment else "$accumulatedPath/$segment"
+                    val currentUrl = buildEncodedUrl(
+                        normalizedBaseUrl = config.normalizedBaseUrl,
+                        pathFromBase = accumulatedPath,
+                        trailingSlash = true
+                    )?.toString() ?: return@withContext Result.failure(RemoteBodyException("Invalid WebDAV server URL"))
                     if (verifiedDirectoryUrls.contains(currentUrl)) {
                         usedCachedSegment = true
                         continue
@@ -686,6 +695,105 @@ class WebDavClient(
             throw ce
         } catch (e: Exception) {
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        }
+    }
+
+    /**
+     * 基于服务器根路径（不拼接同步专用 `rootDirectory`）流式上传文件至用户选定目录，支持实时字节进度与协程取消打断。
+     */
+    suspend fun uploadAbsoluteFileWithProgress(
+        config: WebDavConfig,
+        pathFromBase: String,
+        contentLength: Long,
+        inputStreamProvider: () -> InputStream,
+        onProgress: (uploadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!config.isValid) {
+            return@withContext Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
+        }
+        val normalizedPath = pathFromBase.trim().trimStart('/')
+        if (normalizedPath.isEmpty()) {
+            return@withContext Result.failure(RemoteBodyException("Invalid WebDAV target file path"))
+        }
+        val targetUrl = buildEncodedUrl(config.normalizedBaseUrl, normalizedPath, trailingSlash = false)
+            ?: return@withContext Result.failure(RemoteBodyException("Invalid WebDAV file URL"))
+        val credential = buildBasicAuthHeader(config)
+        val parentDirPath = normalizedPath.substringBeforeLast('/', "")
+        val uploadClient = okHttpClient.newBuilder()
+            .writeTimeout(UPLOAD_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(UPLOAD_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .build()
+
+        val job = currentCoroutineContext()[Job]
+        val activeCall = AtomicReference<Call?>(null)
+        val cancelHandle = job?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                activeCall.get()?.cancel()
+            }
+        }
+
+        try {
+            if (parentDirPath.isNotEmpty()) {
+                val ensureResult = ensureDirectory(config, parentDirPath)
+                if (ensureResult.isFailure) return@withContext ensureResult
+            }
+
+            onProgress(0L, contentLength)
+            val streamBody = object : RequestBody() {
+                override fun contentType(): MediaType = BinaryMediaType
+                override fun contentLength(): Long = if (contentLength >= 0L) contentLength else -1L
+                override fun writeTo(sink: BufferedSink) {
+                    val buffer = ByteArray(STREAM_BUFFER_SIZE)
+                    var uploaded = 0L
+                    var lastEmit = 0L
+                    inputStreamProvider().use { input ->
+                        while (true) {
+                            if (job?.isActive == false) throw CancellationException("Upload cancelled")
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            sink.write(buffer, 0, read)
+                            uploaded += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmit >= PROGRESS_EMIT_INTERVAL_MS) {
+                                lastEmit = now
+                                onProgress(uploaded, contentLength)
+                            }
+                        }
+                        sink.flush()
+                    }
+                    onProgress(uploaded, if (contentLength > 0L) contentLength else uploaded)
+                }
+            }
+
+            val request = Request.Builder()
+                .url(targetUrl)
+                .header("Authorization", credential)
+                .put(streamBody)
+                .build()
+
+            val call = uploadClient.newCall(request)
+            activeCall.set(call)
+            call.execute().use { response ->
+                if (response.isSuccessful ||
+                    response.code == HTTP_CREATED ||
+                    response.code == HTTP_NO_CONTENT
+                ) {
+                    if (contentLength > 0L) {
+                        onProgress(contentLength, contentLength)
+                    }
+                    Result.success(Unit)
+                } else {
+                    Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                }
+            }
+        } catch (ce: CancellationException) {
+            activeCall.get()?.cancel()
+            throw ce
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        } finally {
+            cancelHandle?.dispose()
         }
     }
 

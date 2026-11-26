@@ -8,7 +8,6 @@ import com.dollchestra.aperire.data.db.BookEntity
 import com.dollchestra.aperire.data.db.BookManifestEntity
 import com.dollchestra.aperire.data.db.ChapterEntity
 import com.dollchestra.aperire.data.db.ReadingProgressEntity
-import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
@@ -281,56 +280,46 @@ class BookRepositoryTest {
     }
 
     @Test
-    fun updateBookFromSyncManifest_updatesCacheOnlyAfterTransactionCommits() = runBlocking {
+    fun bindCloudSource_updatesCacheOnlyAfterTransactionCommitsAndRejectsDuplicateUri() = runBlocking {
         val interceptingDao = InterceptingBookDao(database.bookDao())
         val repository = BookRepository(
             context = context,
             db = database,
             bookDao = interceptingDao
         )
-        val tocJson = """[{"title":"同步测试目录"}]"""
-        val bookId = seedBook(title = "旧同步书名", author = "旧作者", tocJson = tocJson)
+        val tocJson = """[{"title":"云端关联目录"}]"""
+        val bookId = seedBook(title = "本地书", author = "作者", tocJson = tocJson)
+        val otherBookId = seedBook(title = "另一本书", author = "作者")
         repository.getBook(bookId)
 
         var sawCacheMutatedInsideTx = false
         interceptingDao.onGetManifest = { id ->
-            sawCacheMutatedInsideTx = repository.peekBook(id)?.title != "旧同步书名"
+            sawCacheMutatedInsideTx = repository.peekBook(id)?.sourceUri != null
             error("Simulated transaction failure before commit")
         }
 
-        val failedManifest = SyncBookManifestRecord(
-            fileHash = "hash-1",
-            title = "未提交新书名",
-            author = "未提交新作者",
-            format = "epub",
-            remoteFileName = "book.epub"
-        )
         var thrown: IllegalStateException? = null
         try {
-            repository.updateBookFromSyncManifest(bookId, failedManifest, "covers/new.jpg")
+            repository.bindCloudSource(bookId, "webdav://Books/local.epub", "/Books/local.epub")
         } catch (e: IllegalStateException) {
             thrown = e
         }
 
         assertNotNull(thrown)
         assertFalse("Cache must not be written before transaction commits", sawCacheMutatedInsideTx)
-        assertEquals("旧同步书名", repository.peekBook(bookId)?.title)
-        assertEquals("旧作者", repository.peekBook(bookId)?.author)
-        assertEquals("旧同步书名", database.bookDao().getBookById(bookId)?.title)
+        assertNull(repository.peekBook(bookId)?.sourceUri)
+        assertNull(database.bookDao().getBookById(bookId)?.sourceUri)
 
-        // 事务成功提交后缓存与清单均应同步刷新
+        // 事务成功提交后缓存与数据库应同步更新
         interceptingDao.onGetManifest = null
-        repository.updateBookFromSyncManifest(
-            bookId,
-            failedManifest.copy(title = "已提交新书名", author = "已提交新作者"),
-            "covers/committed.jpg"
-        )
+        assertTrue(repository.bindCloudSource(bookId, "webdav://Books/local.epub", "/Books/local.epub"))
         val cachedAfterCommit = repository.peekBook(bookId)
-        assertEquals("已提交新书名", cachedAfterCommit?.title)
-        assertEquals("已提交新作者", cachedAfterCommit?.author)
-        assertEquals("covers/committed.jpg", cachedAfterCommit?.coverPath)
+        assertEquals("webdav://Books/local.epub", cachedAfterCommit?.sourceUri)
+        assertEquals("/Books/local.epub", cachedAfterCommit?.sourceDisplayPath)
         assertEquals(tocJson, cachedAfterCommit?.tocJson)
-        assertTrue(repository.cache.isFullyLoaded(bookId))
+
+        // 已被占用的云端 URI 不允许覆盖绑定到另一本书
+        assertFalse(repository.bindCloudSource(otherBookId, "webdav://Books/local.epub", "/Books/local.epub"))
     }
 
     @Test

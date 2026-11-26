@@ -38,9 +38,7 @@ class DataScopeTest {
             syncAnnotations = false,
             syncCategories = true,
             syncHistory = false,
-            syncSettings = true,
-            syncBookFiles = true,
-            syncBookFilesWifiOnly = false
+            syncSettings = true
         )
 
         val scope = syncSettings.toDataScopeOptions()
@@ -58,8 +56,6 @@ class DataScopeTest {
         assertTrue(updatedSync.syncCategories)
         assertFalse(updatedSync.syncHistory)
         assertFalse(updatedSync.syncSettings)
-        assertTrue(updatedSync.syncBookFiles)
-        assertFalse(updatedSync.syncBookFilesWifiOnly)
     }
 
     @Test

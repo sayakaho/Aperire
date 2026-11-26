@@ -166,6 +166,10 @@ class CloudDirectoryScanner(
 
     private val memoryCache = CloudScanMemoryCache()
 
+    fun invalidateCache() {
+        memoryCache.clear()
+    }
+
     suspend fun browseDirectory(
         serviceType: CloudServiceType,
         folderIdOrPath: String = "",

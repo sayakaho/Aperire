@@ -21,7 +21,6 @@ import com.dollchestra.aperire.data.parser.mobi.MobiArchive
 import com.dollchestra.aperire.data.parser.mobi.MobiParser
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.data.parser.txt.TxtParser
-import com.dollchestra.aperire.data.remote.sync.SyncBookManifestRecord
 import com.dollchestra.aperire.data.storage.BookScanner
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.data.storage.FileProbe
@@ -207,21 +206,6 @@ class BookLibraryService(
             titlesAndSizes = projections.map { ExistingBookFingerprints.normalizeTitle(it.title) to it.fileSize }.toSet(),
             fileHashes = projections.mapNotNull { it.fileHash }.toSet()
         )
-    }
-
-    suspend fun importSyncedBookFile(
-        downloadedFile: File,
-        manifest: SyncBookManifestRecord
-    ): Long = withContext(Dispatchers.IO) {
-        val displayName = manifest.originalFileName.ifBlank { "${manifest.title}.${manifest.format}" }
-        val bookId = importBook(
-            uri = Uri.fromFile(downloadedFile),
-            displayName = displayName,
-            sourceUri = null,
-            isReference = false
-        )
-        bookRepository.updateBookFromSyncManifest(bookId, manifest)
-        bookId
     }
 
     /**

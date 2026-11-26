@@ -9,23 +9,19 @@ import com.dollchestra.aperire.data.preferences.BookManagementSettingsStore
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
-import com.dollchestra.aperire.data.remote.RemoteBinaryGateway
 import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Bookmark
-import com.dollchestra.aperire.domain.book.CoverProbeState
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.ReadingSession
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.SyncSettings
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
-import java.io.File
 
 class SyncCoordinator(
     private val context: Context,
@@ -36,8 +32,7 @@ class SyncCoordinator(
     private val appearanceSettingsStore: AppearanceSettingsStore,
     private val readingSettingsStore: ReadingSettingsStore,
     private val bookshelfSettingsStore: BookshelfSettingsStore,
-    private val bookManagementSettingsStore: BookManagementSettingsStore,
-    private val assetSynchronizer: RemoteAssetSynchronizer
+    private val bookManagementSettingsStore: BookManagementSettingsStore
 ) {
     private data class BookmarkKey(
         val bookId: Long,
@@ -63,9 +58,7 @@ class SyncCoordinator(
             syncAnnotations = scope.annotations,
             syncCategories = scope.categories,
             syncHistory = scope.readingHistory,
-            syncSettings = scope.settings,
-            syncBookFiles = false,
-            syncBookFilesWifiOnly = false
+            syncSettings = scope.settings
         )
         return json.encodeToString(SyncMetadata.serializer(), buildSnapshotMetadata(settings))
     }
@@ -117,23 +110,8 @@ class SyncCoordinator(
         }
     }
 
-    fun extractManifestBookHashes(content: String): Set<String>? {
-        val metadata = try {
-            json.decodeFromString(SyncMetadata.serializer(), content)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Log.w(TAG, "Remote snapshot deserialization failed during manifest extraction", e)
-            return null
-        }
-        return metadata.booksManifest
-            ?.mapNotNull { it.fileHash.takeIf(String::isNotBlank) }
-            ?.toSet()
-            .orEmpty()
-    }
-
     suspend fun mergeRemoteSnapshotToLocal(
         content: String,
-        gateway: RemoteBinaryGateway,
         useAutoSyncScope: Boolean = false
     ) {
         val rawSettings = syncSettingsStore.settingsFlow.first()
@@ -143,15 +121,6 @@ class SyncCoordinator(
         } catch (e: Exception) {
             Log.e(TAG, "Remote snapshot deserialization failed", e)
             throw RemoteBodyException("Remote snapshot deserialization failed", e)
-        }
-
-        val manifests = metadata.booksManifest
-        if (manifests != null) {
-            if (settings.syncBookFiles) {
-                assetSynchronizer.mergeRemoteBooks(manifests, gateway, settings)
-            } else {
-                assetSynchronizer.recordDeferredRemoteBooks(manifests)
-            }
         }
 
         val booksByHash = bookRepository.getAllBooksIncludingRemovedSnapshot().mapNotNull { book ->
@@ -258,42 +227,6 @@ class SyncCoordinator(
             )
         } else null
 
-        val booksManifest = if (settings.syncBookFiles) {
-            booksWithHash.map { (book, hash) ->
-                val hasCover = book.coverProbeState != CoverProbeState.MISSING &&
-                    book.coverPath != null &&
-                    File(context.filesDir, book.coverPath).let { it.isFile && it.length() > 0L }
-                SyncBookManifestRecord(
-                    fileHash = hash,
-                    bookUuid = book.bookUuid,
-                    title = book.title,
-                    originalFileName = book.originalFileName,
-                    format = book.format,
-                    fileSize = book.fileSize,
-                    charset = book.charset,
-                    author = book.author,
-                    description = book.description,
-                    series = book.series,
-                    seriesPosition = book.seriesPosition,
-                    originalTitle = book.originalTitle,
-                    subtitle = book.subtitle,
-                    illustrator = book.illustrator,
-                    translator = book.translator,
-                    publisher = book.publisher,
-                    publishDate = book.publishDate,
-                    extent = book.extent,
-                    publicationType = book.publicationType,
-                    sourceUrl = book.sourceUrl,
-                    isbn = book.isbn,
-                    language = book.language,
-                    subjects = book.subjects,
-                    rights = book.rights,
-                    remoteFileName = remoteBookFileName(book.title, hash, book.format),
-                    remoteCoverName = if (hasCover) remoteCoverFileName(hash) else null
-                )
-            }
-        } else null
-
         return SyncMetadata(
             version = CURRENT_SYNC_VERSION,
             deviceId = android.os.Build.MODEL,
@@ -303,8 +236,7 @@ class SyncCoordinator(
             annotations = annotationsRecord,
             categories = categoriesRecord,
             history = historyRecords,
-            settings = appSettingsRecord,
-            booksManifest = booksManifest
+            settings = appSettingsRecord
         )
     }
 
