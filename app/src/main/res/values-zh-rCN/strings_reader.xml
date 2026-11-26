@@ -125,6 +125,9 @@
     <string name="reader_settings_cjk_latin_spacing_desc">在中日韩文字与西文或数字之间自动添加细空隙</string>
     <string name="reader_settings_hyphenation">西文断词连字符</string>
     <string name="reader_settings_hyphenation_desc">西文单词跨行时自动断词</string>
+
+    <!-- 文本处理 (Text Processing) -->
+    <string name="reader_settings_section_text_processing">文本处理</string>
     <string name="reader_settings_chinese_conversion">简繁转换</string>
     <string name="reader_settings_chinese_conversion_none">保持原样</string>
     <string name="reader_settings_chinese_conversion_simplified">转为简体</string>

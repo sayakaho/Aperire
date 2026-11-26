@@ -125,6 +125,9 @@
     <string name="reader_settings_cjk_latin_spacing_desc">日本語・中国語と英数字の間に自動で余白を空けます</string>
     <string name="reader_settings_hyphenation">欧文ハイフネーション</string>
     <string name="reader_settings_hyphenation_desc">行末の欧文単語をハイフンで自動分割します</string>
+
+    <!-- テキスト処理 (Text Processing) -->
+    <string name="reader_settings_section_text_processing">テキスト処理</string>
     <string name="reader_settings_chinese_conversion">簡体字・繁体字</string>
     <string name="reader_settings_chinese_conversion_none">原文のまま</string>
     <string name="reader_settings_chinese_conversion_simplified">簡体字に変換</string>

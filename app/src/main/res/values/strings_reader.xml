@@ -126,6 +126,9 @@
     <string name="reader_settings_cjk_latin_spacing_desc">Add subtle spacing between CJK and Latin or numbers</string>
     <string name="reader_settings_hyphenation">Latin hyphenation</string>
     <string name="reader_settings_hyphenation_desc">Break long Latin words across lines with hyphens</string>
+
+    <!-- Text Processing -->
+    <string name="reader_settings_section_text_processing">Text processing</string>
     <string name="reader_settings_chinese_conversion">Chinese script</string>
     <string name="reader_settings_chinese_conversion_none">Original</string>
     <string name="reader_settings_chinese_conversion_simplified">Simplified</string>

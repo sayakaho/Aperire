@@ -374,7 +374,7 @@ data class ReaderThemeItem(
  */
 @Serializable
 data class ReadingSettings(
-    val fontSizeSp: Float = 19f,
+    val fontSizeSp: Float = 17.5f,
     val lineHeightMultiplier: Float = 1.65f,
     val paragraphSpacingDp: Float = 12f,
     val pagePaddingTopDp: Float = 24f,

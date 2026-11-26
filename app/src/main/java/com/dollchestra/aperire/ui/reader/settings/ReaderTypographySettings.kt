@@ -55,6 +55,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.SettingsSectionsScope
 import com.dollchestra.aperire.ui.designsystem.kit.settingsSections
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -139,313 +140,24 @@ internal fun TypographySettingsContent(
         modifier = modifier.fillMaxSize()
     ) {
         settingsSections {
-            section(
-                keyPrefix = "font",
-                titleRes = R.string.reader_settings_section_font
-            ) {
-                segmentedGroup(key = "override") {
-                    item(key = "overrideBookFont") {
-                        val overrideBookFont = rememberSetting(settingsProvider) { it.overrideBookFont }
-                        SegmentedSwitchItem(
-                            title = stringResource(R.string.reader_settings_override_book_font),
-                            checked = overrideBookFont,
-                            onCheckedChange = { onAction(TypographyAction.ToggleOverrideBookFont(it)) }
-                        )
-                    }
-                }
-
-                segmentedGroup(key = "family_size") {
-                    item(key = "fontFamily") {
-                        val fontSelection = rememberSetting(settingsProvider) {
-                            resolveFontSelection(it.fontPreset, it.fallbackFontPresets, it.customFonts)
-                        }
-                        val primaryLabel = fontSelection.primary.resolveLabel()
-                        val subtitle = if (fontSelection.fallbacks.isEmpty()) {
-                            primaryLabel
-                        } else {
-                            (listOf(primaryLabel) + fontSelection.fallbacks.map { it.resolveLabel() })
-                                .joinToString(" → ")
-                        }
-                        SegmentedNavigationItem(
-                            title = stringResource(R.string.reader_settings_font_family),
-                            subtitle = subtitle,
-                            onClick = onNavigateToFontSettings
-                        )
-                    }
-
-                    item(key = "fontSize") {
-                        val fontSizeSp = rememberSetting(settingsProvider) { it.fontSizeSp }
-                        SegmentedSliderItem(
-                            title = stringResource(R.string.reader_settings_font_size),
-                            valueBadgeText = stringResource(R.string.reader_settings_font_size_val, formatOneDecimal(fontSizeSp)),
-                            value = fontSizeSp,
-                            onValueChange = { onAction(TypographyAction.SetFontSizeSp(it)) },
-                            onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = TypographySliderDefaults.FontSizeRange,
-                            step = TypographySliderDefaults.FontSizeStep,
-                            defaultValue = ReadingSettings.DEFAULT.fontSizeSp,
-                            minLabel = stringResource(R.string.reader_settings_font_size_min),
-                            maxLabel = stringResource(R.string.reader_settings_font_size_max)
-                        )
-                    }
-
-                    item(key = "fontWeight") {
-                        val fontWeight = rememberSetting(settingsProvider) { it.fontWeight }
-                        val isStaticCustomFont = rememberSetting(settingsProvider) {
-                            resolveFontSelection(it.fontPreset, it.fallbackFontPresets, it.customFonts).isStaticCustomFont
-                        }
-                        SegmentedSliderItem(
-                            title = stringResource(R.string.reader_settings_font_weight),
-                            valueBadgeText = stringResource(R.string.reader_settings_font_weight_val, fontWeight),
-                            value = fontWeight.toFloat(),
-                            onValueChange = { onAction(TypographyAction.SetFontWeight(it.roundToInt())) },
-                            onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = TypographySliderDefaults.FontWeightRange,
-                            step = TypographySliderDefaults.FontWeightStep,
-                            defaultValue = ReadingSettings.DEFAULT.fontWeight.toFloat(),
-                            subtitle = if (isStaticCustomFont) {
-                                stringResource(R.string.reader_settings_static_font_weight_hint)
-                            } else {
-                                null
-                            },
-                            minLabel = stringResource(R.string.reader_settings_weight_thin),
-                            maxLabel = stringResource(R.string.reader_settings_weight_black)
-                        )
-                    }
-                }
-            }
-
-            section(
-                keyPrefix = "layout",
-                titleRes = R.string.reader_settings_section_layout
-            ) {
-                segmentedGroup(key = "override") {
-                    item(key = "overrideBookLayout") {
-                        val overrideBookLayout = rememberSetting(settingsProvider) { it.overrideBookLayout }
-                        SegmentedSwitchItem(
-                            title = stringResource(R.string.reader_settings_override_book_layout),
-                            checked = overrideBookLayout,
-                            onCheckedChange = { onAction(TypographyAction.ToggleOverrideBookLayout(it)) }
-                        )
-                    }
-                }
-
-                segmentedGroup(key = "sliders") {
-                    item(key = "lineHeight") {
-                        val lineHeightMultiplier = rememberSetting(settingsProvider) { it.lineHeightMultiplier }
-                        SegmentedSliderItem(
-                            title = stringResource(R.string.reader_settings_line_height),
-                            valueBadgeText = stringResource(R.string.reader_settings_line_height_val, formatTwoDecimals(lineHeightMultiplier)),
-                            value = lineHeightMultiplier,
-                            onValueChange = { onAction(TypographyAction.SetLineHeightMultiplier(it)) },
-                            onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = TypographySliderDefaults.LineHeightRange,
-                            step = TypographySliderDefaults.LineHeightStep,
-                            defaultValue = ReadingSettings.DEFAULT.lineHeightMultiplier,
-                            minLabel = stringResource(R.string.reader_settings_line_height_min),
-                            maxLabel = stringResource(R.string.reader_settings_line_height_max)
-                        )
-                    }
-
-                    item(key = "paragraphSpacing") {
-                        val paragraphSpacingDp = rememberSetting(settingsProvider) { it.paragraphSpacingDp }
-                        SegmentedSliderItem(
-                            title = stringResource(R.string.reader_settings_paragraph_spacing),
-                            valueBadgeText = stringResource(R.string.reader_settings_paragraph_spacing_val, paragraphSpacingDp.roundToInt()),
-                            value = paragraphSpacingDp,
-                            onValueChange = { onAction(TypographyAction.SetParagraphSpacingDp(it)) },
-                            onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = TypographySliderDefaults.ParagraphSpacingRange,
-                            step = TypographySliderDefaults.ParagraphSpacingStep,
-                            defaultValue = ReadingSettings.DEFAULT.paragraphSpacingDp,
-                            minLabel = stringResource(R.string.reader_settings_paragraph_spacing_min),
-                            maxLabel = stringResource(R.string.reader_settings_paragraph_spacing_max)
-                        )
-                    }
-
-                    item(key = "letterSpacing") {
-                        val letterSpacingSp = rememberSetting(settingsProvider) { it.letterSpacingSp }
-                        SegmentedSliderItem(
-                            title = stringResource(R.string.reader_settings_letter_spacing),
-                            valueBadgeText = stringResource(R.string.reader_settings_letter_spacing_val, formatOneDecimal(letterSpacingSp)),
-                            value = letterSpacingSp,
-                            onValueChange = { onAction(TypographyAction.SetLetterSpacingSp(it)) },
-                            onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = TypographySliderDefaults.LetterSpacingRange,
-                            step = TypographySliderDefaults.LetterSpacingStep,
-                            defaultValue = ReadingSettings.DEFAULT.letterSpacingSp,
-                            minLabel = stringResource(R.string.reader_settings_letter_spacing_min),
-                            maxLabel = stringResource(R.string.reader_settings_letter_spacing_max)
-                        )
-                    }
-
-                    item(key = "wordSpacing") {
-                        val wordSpacingSp = rememberSetting(settingsProvider) { it.wordSpacingSp }
-                        SegmentedSliderItem(
-                            title = stringResource(R.string.reader_settings_word_spacing),
-                            valueBadgeText = stringResource(R.string.reader_settings_word_spacing_val, formatOneDecimal(wordSpacingSp)),
-                            value = wordSpacingSp,
-                            onValueChange = { onAction(TypographyAction.SetWordSpacingSp(it)) },
-                            onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = TypographySliderDefaults.WordSpacingRange,
-                            step = TypographySliderDefaults.WordSpacingStep,
-                            defaultValue = ReadingSettings.DEFAULT.wordSpacingSp,
-                            minLabel = stringResource(R.string.reader_settings_word_spacing_min),
-                            maxLabel = stringResource(R.string.reader_settings_word_spacing_max)
-                        )
-                    }
-
-                    item(key = "indentChars") {
-                        val indentChars = rememberSetting(settingsProvider) { it.indentChars }
-                        val indentCount = indentChars.roundToInt()
-                        SegmentedSliderItem(
-                            title = stringResource(R.string.reader_settings_indent_chars),
-                            valueBadgeText = pluralStringResource(R.plurals.reader_settings_indent_chars_val, indentCount, indentCount),
-                            value = indentChars,
-                            onValueChange = { onAction(TypographyAction.SetIndentChars(it)) },
-                            onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = TypographySliderDefaults.IndentCharsRange,
-                            step = TypographySliderDefaults.IndentCharsStep,
-                            defaultValue = ReadingSettings.DEFAULT.indentChars,
-                            minLabel = stringResource(R.string.reader_settings_indent_min),
-                            maxLabel = stringResource(R.string.reader_settings_indent_max)
-                        )
-                    }
-
-                    item(key = "textAlign") {
-                        val textAlign = rememberSetting(settingsProvider) { it.textAlign }
-                        SegmentedDropdownItem(
-                            title = stringResource(R.string.reader_settings_text_align),
-                            selectedValue = textAlign,
-                            options = TextAlignMode.entries,
-                            onOptionSelected = { onAction(TypographyAction.SetTextAlign(it)) },
-                            labelProvider = { align ->
-                                when (align) {
-                                    TextAlignMode.Auto -> stringResource(R.string.reader_settings_align_auto)
-                                    TextAlignMode.Left -> stringResource(R.string.reader_settings_align_left)
-                                    TextAlignMode.Justify -> stringResource(R.string.reader_settings_align_justify)
-                                }
-                            },
-                            itemLeadingContent = { align ->
-                                Icon(
-                                    imageVector = when (align) {
-                                        TextAlignMode.Auto -> Icons.AutoMirrored.Filled.MenuBook
-                                        TextAlignMode.Left -> Icons.AutoMirrored.Filled.FormatAlignLeft
-                                        TextAlignMode.Justify -> Icons.Default.FormatAlignJustify
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        )
-                    }
-
-                    item(key = "punctuationTrim") {
-                        val punctuationTrim = rememberSetting(settingsProvider) { it.punctuationTrim }
-                        SegmentedDropdownItem(
-                            title = stringResource(R.string.reader_settings_punctuation_trim),
-                            selectedValue = punctuationTrim,
-                            options = PunctuationTrimMode.entries,
-                            onOptionSelected = { onAction(TypographyAction.SetPunctuationTrim(it)) },
-                            labelProvider = { mode ->
-                                when (mode) {
-                                    PunctuationTrimMode.All -> stringResource(R.string.reader_settings_punctuation_trim_all)
-                                    PunctuationTrimMode.StartOnly -> stringResource(R.string.reader_settings_punctuation_trim_start)
-                                    PunctuationTrimMode.None -> stringResource(R.string.reader_settings_punctuation_trim_none)
-                                }
-                            }
-                        )
-                    }
-
-                    item(key = "autoSpaceCjkLatin") {
-                        val autoSpaceCjkLatin = rememberSetting(settingsProvider) { it.autoSpaceCjkLatin }
-                        SegmentedSwitchItem(
-                            title = stringResource(R.string.reader_settings_cjk_latin_spacing),
-                            subtitle = stringResource(R.string.reader_settings_cjk_latin_spacing_desc),
-                            checked = autoSpaceCjkLatin,
-                            onCheckedChange = { onAction(TypographyAction.ToggleAutoSpaceCjkLatin(it)) }
-                        )
-                    }
-
-                    item(key = "hyphenation") {
-                        val isHyphenationEnabled = rememberSetting(settingsProvider) { it.isHyphenationEnabled }
-                        SegmentedSwitchItem(
-                            title = stringResource(R.string.reader_settings_hyphenation),
-                            subtitle = stringResource(R.string.reader_settings_hyphenation_desc),
-                            checked = isHyphenationEnabled,
-                            onCheckedChange = { onAction(TypographyAction.ToggleHyphenation(it)) }
-                        )
-                    }
-                }
-
-                segmentedGroup(key = "text_processing") {
-                    item(key = "chineseConversion") {
-                        val chineseConversion = rememberSetting(settingsProvider) { it.chineseConversion }
-                        SegmentedDropdownItem(
-                            title = stringResource(R.string.reader_settings_chinese_conversion),
-                            selectedValue = chineseConversion,
-                            options = ChineseConversionMode.entries,
-                            onOptionSelected = { onAction(TypographyAction.SetChineseConversion(it)) },
-                            labelProvider = { mode ->
-                                when (mode) {
-                                    ChineseConversionMode.None -> stringResource(R.string.reader_settings_chinese_conversion_none)
-                                    ChineseConversionMode.ToSimplified -> stringResource(R.string.reader_settings_chinese_conversion_simplified)
-                                    ChineseConversionMode.ToTraditional -> stringResource(R.string.reader_settings_chinese_conversion_traditional)
-                                }
-                            }
-                        )
-                    }
-
-                    item(key = "stripLeadingSpaces") {
-                        val stripLeadingSpaces = rememberSetting(settingsProvider) { it.stripLeadingParagraphSpaces }
-                        SegmentedSwitchItem(
-                            title = stringResource(R.string.reader_settings_strip_leading_spaces),
-                            subtitle = stringResource(R.string.reader_settings_strip_leading_spaces_desc),
-                            checked = stripLeadingSpaces,
-                            onCheckedChange = { onAction(TypographyAction.ToggleStripLeadingParagraphSpaces(it)) }
-                        )
-                    }
-
-                    item(key = "collapseBlankLines") {
-                        val collapseBlankLines = rememberSetting(settingsProvider) { it.collapseBlankLines }
-                        SegmentedSwitchItem(
-                            title = stringResource(R.string.reader_settings_collapse_blank_lines),
-                            subtitle = stringResource(R.string.reader_settings_collapse_blank_lines_desc),
-                            checked = collapseBlankLines,
-                            onCheckedChange = { onAction(TypographyAction.ToggleCollapseBlankLines(it)) }
-                        )
-                    }
-                }
-            }
-
-            section(
-                keyPrefix = "advanced",
-                titleRes = R.string.reader_settings_section_advanced
-            ) {
-                segmentedGroup(key = "css") {
-                    item(key = "disableCss") {
-                        val disabledCount = rememberSetting(settingsProvider) { it.disabledCssFilters.size }
-                        val cssSummaryText = when (disabledCount) {
-                            0 -> stringResource(R.string.reader_settings_disable_css_summary_none)
-                            BookCssStyleFilter.entries.size -> stringResource(R.string.reader_settings_disable_css_summary_all)
-                            else -> pluralStringResource(R.plurals.reader_settings_disable_css_summary_count, disabledCount, disabledCount)
-                        }
-                        SegmentedNavigationItem(
-                            title = stringResource(R.string.reader_settings_disable_css_title),
-                            subtitle = cssSummaryText,
-                            onClick = { showDisableCssSheet = true }
-                        )
-                    }
-
-                    item(key = "customCss") {
-                        SegmentedNavigationItem(
-                            title = stringResource(R.string.reader_settings_custom_css_title),
-                            subtitle = stringResource(R.string.reader_settings_custom_css_subtitle),
-                            onClick = onNavigateToCustomCss
-                        )
-                    }
-                }
-            }
+            fontSection(
+                settingsProvider = settingsProvider,
+                onAction = onAction,
+                onNavigateToFontSettings = onNavigateToFontSettings
+            )
+            layoutSection(
+                settingsProvider = settingsProvider,
+                onAction = onAction
+            )
+            textProcessingSection(
+                settingsProvider = settingsProvider,
+                onAction = onAction
+            )
+            advancedSection(
+                settingsProvider = settingsProvider,
+                onOpenDisableCssSheet = { showDisableCssSheet = true },
+                onNavigateToCustomCss = onNavigateToCustomCss
+            )
         }
     }
 
@@ -456,6 +168,345 @@ internal fun TypographySettingsContent(
             onDismiss = { showDisableCssSheet = false },
             onToggleFilter = { onAction(TypographyAction.ToggleDisabledCssFilter(it)) }
         )
+    }
+}
+
+private fun SettingsSectionsScope.fontSection(
+    settingsProvider: () -> ReadingSettings,
+    onAction: (TypographyAction) -> Unit,
+    onNavigateToFontSettings: () -> Unit,
+) {
+    section(
+        keyPrefix = "font",
+        titleRes = R.string.reader_settings_section_font
+    ) {
+        segmentedGroup(key = "override") {
+            item(key = "overrideBookFont") {
+                val overrideBookFont = rememberSetting(settingsProvider) { it.overrideBookFont }
+                SegmentedSwitchItem(
+                    title = stringResource(R.string.reader_settings_override_book_font),
+                    checked = overrideBookFont,
+                    onCheckedChange = { onAction(TypographyAction.ToggleOverrideBookFont(it)) }
+                )
+            }
+        }
+
+        segmentedGroup(key = "family_size") {
+            item(key = "fontFamily") {
+                val fontSelection = rememberSetting(settingsProvider) {
+                    resolveFontSelection(it.fontPreset, it.fallbackFontPresets, it.customFonts)
+                }
+                val primaryLabel = fontSelection.primary.resolveLabel()
+                val subtitle = if (fontSelection.fallbacks.isEmpty()) {
+                    primaryLabel
+                } else {
+                    (listOf(primaryLabel) + fontSelection.fallbacks.map { it.resolveLabel() })
+                        .joinToString(" → ")
+                }
+                SegmentedNavigationItem(
+                    title = stringResource(R.string.reader_settings_font_family),
+                    subtitle = subtitle,
+                    onClick = onNavigateToFontSettings
+                )
+            }
+
+            item(key = "fontSize") {
+                val fontSizeSp = rememberSetting(settingsProvider) { it.fontSizeSp }
+                SegmentedSliderItem(
+                    title = stringResource(R.string.reader_settings_font_size),
+                    valueBadgeText = stringResource(R.string.reader_settings_font_size_val, formatOneDecimal(fontSizeSp)),
+                    value = fontSizeSp,
+                    onValueChange = { onAction(TypographyAction.SetFontSizeSp(it)) },
+                    onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
+                    valueRange = TypographySliderDefaults.FontSizeRange,
+                    step = TypographySliderDefaults.FontSizeStep,
+                    defaultValue = ReadingSettings.DEFAULT.fontSizeSp,
+                    minLabel = stringResource(R.string.reader_settings_font_size_min),
+                    maxLabel = stringResource(R.string.reader_settings_font_size_max)
+                )
+            }
+
+            item(key = "fontWeight") {
+                val fontWeight = rememberSetting(settingsProvider) { it.fontWeight }
+                val isStaticCustomFont = rememberSetting(settingsProvider) {
+                    resolveFontSelection(it.fontPreset, it.fallbackFontPresets, it.customFonts).isStaticCustomFont
+                }
+                SegmentedSliderItem(
+                    title = stringResource(R.string.reader_settings_font_weight),
+                    valueBadgeText = stringResource(R.string.reader_settings_font_weight_val, fontWeight),
+                    value = fontWeight.toFloat(),
+                    onValueChange = { onAction(TypographyAction.SetFontWeight(it.roundToInt())) },
+                    onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
+                    valueRange = TypographySliderDefaults.FontWeightRange,
+                    step = TypographySliderDefaults.FontWeightStep,
+                    defaultValue = ReadingSettings.DEFAULT.fontWeight.toFloat(),
+                    subtitle = if (isStaticCustomFont) {
+                        stringResource(R.string.reader_settings_static_font_weight_hint)
+                    } else {
+                        null
+                    },
+                    minLabel = stringResource(R.string.reader_settings_weight_thin),
+                    maxLabel = stringResource(R.string.reader_settings_weight_black)
+                )
+            }
+        }
+    }
+}
+
+private fun SettingsSectionsScope.layoutSection(
+    settingsProvider: () -> ReadingSettings,
+    onAction: (TypographyAction) -> Unit,
+) {
+    section(
+        keyPrefix = "layout",
+        titleRes = R.string.reader_settings_section_layout
+    ) {
+        segmentedGroup(key = "override") {
+            item(key = "overrideBookLayout") {
+                val overrideBookLayout = rememberSetting(settingsProvider) { it.overrideBookLayout }
+                SegmentedSwitchItem(
+                    title = stringResource(R.string.reader_settings_override_book_layout),
+                    checked = overrideBookLayout,
+                    onCheckedChange = { onAction(TypographyAction.ToggleOverrideBookLayout(it)) }
+                )
+            }
+        }
+
+        segmentedGroup(key = "block_spacing") {
+            item(key = "lineHeight") {
+                val lineHeightMultiplier = rememberSetting(settingsProvider) { it.lineHeightMultiplier }
+                SegmentedSliderItem(
+                    title = stringResource(R.string.reader_settings_line_height),
+                    valueBadgeText = stringResource(R.string.reader_settings_line_height_val, formatTwoDecimals(lineHeightMultiplier)),
+                    value = lineHeightMultiplier,
+                    onValueChange = { onAction(TypographyAction.SetLineHeightMultiplier(it)) },
+                    onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
+                    valueRange = TypographySliderDefaults.LineHeightRange,
+                    step = TypographySliderDefaults.LineHeightStep,
+                    defaultValue = ReadingSettings.DEFAULT.lineHeightMultiplier,
+                    minLabel = stringResource(R.string.reader_settings_line_height_min),
+                    maxLabel = stringResource(R.string.reader_settings_line_height_max)
+                )
+            }
+
+            item(key = "paragraphSpacing") {
+                val paragraphSpacingDp = rememberSetting(settingsProvider) { it.paragraphSpacingDp }
+                SegmentedSliderItem(
+                    title = stringResource(R.string.reader_settings_paragraph_spacing),
+                    valueBadgeText = stringResource(R.string.reader_settings_paragraph_spacing_val, paragraphSpacingDp.roundToInt()),
+                    value = paragraphSpacingDp,
+                    onValueChange = { onAction(TypographyAction.SetParagraphSpacingDp(it)) },
+                    onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
+                    valueRange = TypographySliderDefaults.ParagraphSpacingRange,
+                    step = TypographySliderDefaults.ParagraphSpacingStep,
+                    defaultValue = ReadingSettings.DEFAULT.paragraphSpacingDp,
+                    minLabel = stringResource(R.string.reader_settings_paragraph_spacing_min),
+                    maxLabel = stringResource(R.string.reader_settings_paragraph_spacing_max)
+                )
+            }
+        }
+
+        segmentedGroup(key = "char_spacing") {
+            item(key = "letterSpacing") {
+                val letterSpacingSp = rememberSetting(settingsProvider) { it.letterSpacingSp }
+                SegmentedSliderItem(
+                    title = stringResource(R.string.reader_settings_letter_spacing),
+                    valueBadgeText = stringResource(R.string.reader_settings_letter_spacing_val, formatOneDecimal(letterSpacingSp)),
+                    value = letterSpacingSp,
+                    onValueChange = { onAction(TypographyAction.SetLetterSpacingSp(it)) },
+                    onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
+                    valueRange = TypographySliderDefaults.LetterSpacingRange,
+                    step = TypographySliderDefaults.LetterSpacingStep,
+                    defaultValue = ReadingSettings.DEFAULT.letterSpacingSp,
+                    minLabel = stringResource(R.string.reader_settings_letter_spacing_min),
+                    maxLabel = stringResource(R.string.reader_settings_letter_spacing_max)
+                )
+            }
+
+            item(key = "wordSpacing") {
+                val wordSpacingSp = rememberSetting(settingsProvider) { it.wordSpacingSp }
+                SegmentedSliderItem(
+                    title = stringResource(R.string.reader_settings_word_spacing),
+                    valueBadgeText = stringResource(R.string.reader_settings_word_spacing_val, formatOneDecimal(wordSpacingSp)),
+                    value = wordSpacingSp,
+                    onValueChange = { onAction(TypographyAction.SetWordSpacingSp(it)) },
+                    onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
+                    valueRange = TypographySliderDefaults.WordSpacingRange,
+                    step = TypographySliderDefaults.WordSpacingStep,
+                    defaultValue = ReadingSettings.DEFAULT.wordSpacingSp,
+                    minLabel = stringResource(R.string.reader_settings_word_spacing_min),
+                    maxLabel = stringResource(R.string.reader_settings_word_spacing_max)
+                )
+            }
+
+            item(key = "indentChars") {
+                val indentChars = rememberSetting(settingsProvider) { it.indentChars }
+                val indentCount = indentChars.roundToInt()
+                SegmentedSliderItem(
+                    title = stringResource(R.string.reader_settings_indent_chars),
+                    valueBadgeText = pluralStringResource(R.plurals.reader_settings_indent_chars_val, indentCount, indentCount),
+                    value = indentChars,
+                    onValueChange = { onAction(TypographyAction.SetIndentChars(it)) },
+                    onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
+                    valueRange = TypographySliderDefaults.IndentCharsRange,
+                    step = TypographySliderDefaults.IndentCharsStep,
+                    defaultValue = ReadingSettings.DEFAULT.indentChars,
+                    minLabel = stringResource(R.string.reader_settings_indent_min),
+                    maxLabel = stringResource(R.string.reader_settings_indent_max)
+                )
+            }
+        }
+
+        segmentedGroup(key = "typesetting") {
+            item(key = "textAlign") {
+                val textAlign = rememberSetting(settingsProvider) { it.textAlign }
+                SegmentedDropdownItem(
+                    title = stringResource(R.string.reader_settings_text_align),
+                    selectedValue = textAlign,
+                    options = TextAlignMode.entries,
+                    onOptionSelected = { onAction(TypographyAction.SetTextAlign(it)) },
+                    labelProvider = { align ->
+                        when (align) {
+                            TextAlignMode.Auto -> stringResource(R.string.reader_settings_align_auto)
+                            TextAlignMode.Left -> stringResource(R.string.reader_settings_align_left)
+                            TextAlignMode.Justify -> stringResource(R.string.reader_settings_align_justify)
+                        }
+                    },
+                    itemLeadingContent = { align ->
+                        Icon(
+                            imageVector = when (align) {
+                                TextAlignMode.Auto -> Icons.AutoMirrored.Filled.MenuBook
+                                TextAlignMode.Left -> Icons.AutoMirrored.Filled.FormatAlignLeft
+                                TextAlignMode.Justify -> Icons.Default.FormatAlignJustify
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                )
+            }
+
+            item(key = "punctuationTrim") {
+                val punctuationTrim = rememberSetting(settingsProvider) { it.punctuationTrim }
+                SegmentedDropdownItem(
+                    title = stringResource(R.string.reader_settings_punctuation_trim),
+                    selectedValue = punctuationTrim,
+                    options = PunctuationTrimMode.entries,
+                    onOptionSelected = { onAction(TypographyAction.SetPunctuationTrim(it)) },
+                    labelProvider = { mode ->
+                        when (mode) {
+                            PunctuationTrimMode.All -> stringResource(R.string.reader_settings_punctuation_trim_all)
+                            PunctuationTrimMode.StartOnly -> stringResource(R.string.reader_settings_punctuation_trim_start)
+                            PunctuationTrimMode.None -> stringResource(R.string.reader_settings_punctuation_trim_none)
+                        }
+                    }
+                )
+            }
+
+            item(key = "autoSpaceCjkLatin") {
+                val autoSpaceCjkLatin = rememberSetting(settingsProvider) { it.autoSpaceCjkLatin }
+                SegmentedSwitchItem(
+                    title = stringResource(R.string.reader_settings_cjk_latin_spacing),
+                    subtitle = stringResource(R.string.reader_settings_cjk_latin_spacing_desc),
+                    checked = autoSpaceCjkLatin,
+                    onCheckedChange = { onAction(TypographyAction.ToggleAutoSpaceCjkLatin(it)) }
+                )
+            }
+
+            item(key = "hyphenation") {
+                val isHyphenationEnabled = rememberSetting(settingsProvider) { it.isHyphenationEnabled }
+                SegmentedSwitchItem(
+                    title = stringResource(R.string.reader_settings_hyphenation),
+                    subtitle = stringResource(R.string.reader_settings_hyphenation_desc),
+                    checked = isHyphenationEnabled,
+                    onCheckedChange = { onAction(TypographyAction.ToggleHyphenation(it)) }
+                )
+            }
+        }
+    }
+}
+
+private fun SettingsSectionsScope.textProcessingSection(
+    settingsProvider: () -> ReadingSettings,
+    onAction: (TypographyAction) -> Unit,
+) {
+    section(
+        keyPrefix = "text_processing",
+        titleRes = R.string.reader_settings_section_text_processing
+    ) {
+        segmentedGroup(key = "cleanup") {
+            item(key = "chineseConversion") {
+                val chineseConversion = rememberSetting(settingsProvider) { it.chineseConversion }
+                SegmentedDropdownItem(
+                    title = stringResource(R.string.reader_settings_chinese_conversion),
+                    selectedValue = chineseConversion,
+                    options = ChineseConversionMode.entries,
+                    onOptionSelected = { onAction(TypographyAction.SetChineseConversion(it)) },
+                    labelProvider = { mode ->
+                        when (mode) {
+                            ChineseConversionMode.None -> stringResource(R.string.reader_settings_chinese_conversion_none)
+                            ChineseConversionMode.ToSimplified -> stringResource(R.string.reader_settings_chinese_conversion_simplified)
+                            ChineseConversionMode.ToTraditional -> stringResource(R.string.reader_settings_chinese_conversion_traditional)
+                        }
+                    }
+                )
+            }
+
+            item(key = "stripLeadingSpaces") {
+                val stripLeadingSpaces = rememberSetting(settingsProvider) { it.stripLeadingParagraphSpaces }
+                SegmentedSwitchItem(
+                    title = stringResource(R.string.reader_settings_strip_leading_spaces),
+                    subtitle = stringResource(R.string.reader_settings_strip_leading_spaces_desc),
+                    checked = stripLeadingSpaces,
+                    onCheckedChange = { onAction(TypographyAction.ToggleStripLeadingParagraphSpaces(it)) }
+                )
+            }
+
+            item(key = "collapseBlankLines") {
+                val collapseBlankLines = rememberSetting(settingsProvider) { it.collapseBlankLines }
+                SegmentedSwitchItem(
+                    title = stringResource(R.string.reader_settings_collapse_blank_lines),
+                    subtitle = stringResource(R.string.reader_settings_collapse_blank_lines_desc),
+                    checked = collapseBlankLines,
+                    onCheckedChange = { onAction(TypographyAction.ToggleCollapseBlankLines(it)) }
+                )
+            }
+        }
+    }
+}
+
+private fun SettingsSectionsScope.advancedSection(
+    settingsProvider: () -> ReadingSettings,
+    onOpenDisableCssSheet: () -> Unit,
+    onNavigateToCustomCss: () -> Unit,
+) {
+    section(
+        keyPrefix = "advanced",
+        titleRes = R.string.reader_settings_section_advanced
+    ) {
+        segmentedGroup(key = "css") {
+            item(key = "disableCss") {
+                val disabledCount = rememberSetting(settingsProvider) { it.disabledCssFilters.size }
+                val cssSummaryText = when (disabledCount) {
+                    0 -> stringResource(R.string.reader_settings_disable_css_summary_none)
+                    BookCssStyleFilter.entries.size -> stringResource(R.string.reader_settings_disable_css_summary_all)
+                    else -> pluralStringResource(R.plurals.reader_settings_disable_css_summary_count, disabledCount, disabledCount)
+                }
+                SegmentedNavigationItem(
+                    title = stringResource(R.string.reader_settings_disable_css_title),
+                    subtitle = cssSummaryText,
+                    onClick = onOpenDisableCssSheet
+                )
+            }
+
+            item(key = "customCss") {
+                SegmentedNavigationItem(
+                    title = stringResource(R.string.reader_settings_custom_css_title),
+                    subtitle = stringResource(R.string.reader_settings_custom_css_subtitle),
+                    onClick = onNavigateToCustomCss
+                )
+            }
+        }
     }
 }
 

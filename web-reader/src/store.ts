@@ -38,7 +38,7 @@ export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
         isDark: false,
     }),
     typography: Object.freeze({
-        fontSizePx: 18,
+        fontSizePx: 17.5,
         lineHeight: 1.6,
         paraSpacingPx: 12,
         styleClasses: [],

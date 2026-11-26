@@ -24,7 +24,7 @@
     --reader-img-brightness: 1.0;
 
     /* Typography (updated dynamically by theme.ts) */
-    --reader-font-size: 19px;
+    --reader-font-size: 17.5px;
     --reader-line-height: 1.65;
     --reader-font-family: system-ui, -apple-system, sans-serif;
     --reader-font-weight: 400;
@@ -958,25 +958,65 @@ body.override-font :not(code, code *, pre, pre *, kbd, samp, var, svg, svg *) {
 
 /* Override body font weight while preserving semantic bold & heading hierarchy */
 body.override-font,
-body.override-font :not(h1, h2, h3, h4, h5, h6, b, strong, th, dt, code, code *, pre, pre *, kbd, samp, var, svg, svg *) {
+body.override-font :not(h1, h1 *, h2, h2 *, h3, h3 *, h4, h4 *, h5, h5 *, h6, h6 *, b, b *, strong, strong *, th, th *, dt, dt *, code, code *, pre, pre *, kbd, samp, var, svg, svg *) {
     font-weight: var(--reader-font-weight) !important;
     font-synthesis: weight !important;
 }
 
-/* Override book layout spacing & alignment (targets paragraphs and leaf text divs, not layout wrappers or image containers) */
-body.override-layout :is(p:not(.mr-image-container), div:not([class^="mr-"]):not(:has(p, div, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, pre, figure, section, article, img))) {
+/* Override book layout rhythm & spacing while preserving headings, ruby, sub/sup, code, and layout wrappers */
+body.override-layout :where(
+    section.mr-chapter,
+    p:not(.mr-image-container),
+    div:not([class^="mr-"]):not(:has(p, div, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, pre, figure, section, article, img)),
+    span,
+    a,
+    em,
+    strong,
+    b,
+    i,
+    u,
+    s,
+    del,
+    ins,
+    font,
+    small,
+    mark,
+    q,
+    cite,
+    li,
+    blockquote,
+    dd,
+    dt,
+    td,
+    th,
+    figcaption
+):not(code, code *, pre, pre *, kbd, samp, var, svg, svg *, rt, rp, sub, sup) {
     line-height: var(--reader-line-height) !important;
-    margin-block-start: 0 !important;
-    margin-block-end: var(--reader-para-spacing) !important;
-    text-indent: var(--reader-indent) !important;
     letter-spacing: var(--reader-letter-spacing) !important;
     word-spacing: var(--reader-word-spacing) !important;
     hyphens: var(--reader-hyphens) !important;
+    -webkit-hyphens: var(--reader-hyphens) !important;
     text-spacing-trim: var(--reader-text-spacing-trim) !important;
     text-autospace: var(--reader-text-autospace) !important;
 }
 
-body.override-layout:not(.align-auto) :is(p:not(.mr-image-container), div:not([class^="mr-"]):not(:has(p, div, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, pre, figure, section, article, img))) {
+body.override-layout :where(
+    p:not(.mr-image-container),
+    div:not([class^="mr-"]):not(:has(p, div, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, pre, figure, section, article, img))
+) {
+    margin-block-start: 0 !important;
+    margin-block-end: var(--reader-para-spacing) !important;
+    text-indent: var(--reader-indent) !important;
+}
+
+body.override-layout:not(.align-auto) :where(
+    p:not(.mr-image-container),
+    div:not([class^="mr-"]):not(:has(p, div, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, pre, figure, section, article, img)),
+    li,
+    blockquote,
+    dd,
+    dt
+) {
     text-align: var(--reader-text-align) !important;
 }
 
@@ -1051,25 +1091,25 @@ body.filter-colors :is(table, th, td, blockquote) {
     border-color: rgba(127, 127, 127, 0.25) !important;
 }
 
-body.filter-fonts :is(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote) {
+body.filter-fonts :where(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote, em, strong, b, i, u, s, del, ins, font, small, mark, q, cite, dd, dt, td, th, figcaption):not(code, code *, pre, pre *, kbd, samp, var, svg, svg *) {
     font-family: var(--reader-font-family) !important;
 }
 
-body.filter-sizes :is(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote) {
+body.filter-sizes :where(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote, em, strong, b, i, u, s, del, ins, font, small, mark, dd, dt, td, th):not(rt, rp, sub, sup) {
     font-size: var(--reader-font-size) !important;
     line-height: var(--reader-line-height) !important;
 }
 
-body.filter-margins :is(p, div:not([class^="mr-"])) {
+body.filter-margins :where(p, div:not([class^="mr-"])) {
     margin-inline: 0 !important;
     padding-inline: 0 !important;
 }
 
-body.filter-align:not(.align-auto) :is(p, div:not([class^="mr-"])):not(:has(> img:only-child, > a:only-child > img:only-child)) {
+body.filter-align:not(.align-auto) :where(p, div:not([class^="mr-"]), li, blockquote, dd, dt):not(:has(> img:only-child, > a:only-child > img:only-child)) {
     text-align: var(--reader-text-align) !important;
 }
 
-body.filter-align.align-auto :is(p, div:not([class^="mr-"])):not(:has(> img:only-child, > a:only-child > img:only-child)) {
+body.filter-align.align-auto :where(p, div:not([class^="mr-"]), li, blockquote, dd, dt):not(:has(> img:only-child, > a:only-child > img:only-child)) {
     text-align: start !important;
 }
 
