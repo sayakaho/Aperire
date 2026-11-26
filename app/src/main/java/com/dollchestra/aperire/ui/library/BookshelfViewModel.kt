@@ -38,6 +38,8 @@ import com.dollchestra.aperire.domain.library.buildBookshelfDisplayItems
 import com.dollchestra.aperire.domain.library.buildBookshelfSearchSuggestions
 import com.dollchestra.aperire.domain.library.matchesSearchFilter
 import com.dollchestra.aperire.domain.library.resolveAvailableSearchScopes
+import com.dollchestra.aperire.domain.library.resolveEffectiveCategoryBookMap
+import com.dollchestra.aperire.domain.library.resolveReadingStatus
 import com.dollchestra.aperire.domain.library.tokenizeSearchQuery
 import com.dollchestra.aperire.domain.library.withEntityFilter
 import com.dollchestra.aperire.domain.library.withoutEntityFilter
@@ -293,28 +295,38 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         viewModelScope.launch {
+            // 将高频翻页进度折叠为离散阅读状态，仅在跨状态边界（未读/在读/已读完）时触发书架重算。
+            val booksWithStatusFlow = combine(
+                bookRepository.getAllBooks(),
+                readingProgressMap
+            ) { allBooks, progressMap ->
+                val statusMap = HashMap<Long, BookshelfReadingStatusFilter>(allBooks.size)
+                for (book in allBooks) {
+                    statusMap[book.id] = book.resolveReadingStatus(progressMap[book.id])
+                }
+                allBooks to statusMap
+            }.distinctUntilChanged()
+
             val searchCriteriaFlow = combine(
                 categoryRepository.observeSelectedCategoryId(),
                 _searchQuery,
-                _searchFilter,
-                readingProgressMap
-            ) { selectedId, query, filter, progressMap ->
+                _searchFilter
+            ) { selectedId, query, filter ->
                 SearchCriteria(
                     selectedCategoryId = selectedId,
                     query = query.trim(),
-                    filter = filter,
-                    progressSnapshot = if (filter.readingStatus != null) progressMap else emptyMap()
+                    filter = filter
                 )
             }.distinctUntilChanged()
 
             // 等待 Room 书库/分类与磁盘持久化配置全部就绪后原子提交整份快照，消除多流异步汇合导致的中间撕裂帧。
             combine(
-                bookRepository.getAllBooks(),
+                booksWithStatusFlow,
                 categoryRepository.getAllCategories(),
                 categoryRepository.observeCategoryBookIdMap(),
                 searchCriteriaFlow,
                 settingsStore.loadedSettingsFlow
-            ) { allBooks, categories, categoryBookMap, criteria, currentSettings ->
+            ) { (allBooks, readingStatusMap), categories, manualCategoryBookMap, criteria, currentSettings ->
                 val selectedCat = if (criteria.selectedCategoryId == null) {
                     BookshelfCategory.All
                 } else {
@@ -337,9 +349,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     allBooks.filter { book ->
                         if (!book.matchesSearchFilter(
                                 filter = criteria.filter,
-                                progress = criteria.progressSnapshot[book.id],
+                                progress = null,
                                 mergeCjkVariants = mergeCjkVariants,
-                                aliasIndex = aliasIndex
+                                aliasIndex = aliasIndex,
+                                resolvedReadingStatus = readingStatusMap[book.id]
                             )
                         ) {
                             return@filter false
@@ -360,9 +373,16 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
 
+                val effectiveCategoryBookMap = resolveEffectiveCategoryBookMap(
+                    books = allBooks,
+                    categories = categories,
+                    manualCategoryBookMap = manualCategoryBookMap,
+                    readingStatusByBookId = readingStatusMap
+                )
+
                 val fullList = filterAndSortBooks(
                     books = searchMatchedBooks,
-                    categoryBookMap = categoryBookMap,
+                    categoryBookMap = effectiveCategoryBookMap,
                     selectedCat = selectedCat,
                     currentSettings = currentSettings,
                     relevanceScores = scoreMap
@@ -374,7 +394,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     unwrapSingleBookGroups = isSearchFiltering,
                     relevanceScores = scoreMap
                 )
-                val counts = calculateCategoryBookCounts(searchMatchedBooks, categories, categoryBookMap)
+                val counts = calculateCategoryBookCounts(searchMatchedBooks, categories, effectiveCategoryBookMap)
                 val availableScopes = resolveAvailableSearchScopes(allBooks)
                 val availableFormats = allBooks
                     .mapNotNull { BookFormat.fromExtension(it.format) }
@@ -740,7 +760,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     fun addCategory(
         categoryName: String,
         autoRule: CategoryAutoRule? = null,
-        applyToExistingBooks: Boolean = false,
         selectAfterCreate: Boolean = true
     ) {
         val sanitized = Category.sanitizeName(categoryName)
@@ -752,7 +771,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             categoryRepository.createCategory(
                 name = sanitized,
                 autoRule = autoRule,
-                applyToExistingBooks = applyToExistingBooks,
                 selectAfterCreate = selectAfterCreate
             )
         }
@@ -824,8 +842,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private data class SearchCriteria(
         val selectedCategoryId: Long?,
         val query: String,
-        val filter: BookshelfSearchFilter,
-        val progressSnapshot: Map<Long, ReadingProgress>
+        val filter: BookshelfSearchFilter
     )
 
     private data class SearchBarSnapshotSlice(

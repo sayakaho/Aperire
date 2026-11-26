@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookCategoryCrossRef
-import com.dollchestra.aperire.data.db.BookDao
 import com.dollchestra.aperire.data.db.BookshelfStateEntity
 import com.dollchestra.aperire.data.db.CategoryDao
 import com.dollchestra.aperire.data.db.CategoryEntity
@@ -14,18 +13,12 @@ import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-data class CategorySaveResult(
-    val category: Category,
-    val appliedBookCount: Int = 0
-)
-
 /**
  * 书架分类与图书多对多交叉关联的持久化数据仓储。
  */
 class CategoryRepository(
     private val db: AppDatabase,
-    private val categoryDao: CategoryDao = db.categoryDao(),
-    private val bookDao: BookDao = db.bookDao()
+    private val categoryDao: CategoryDao = db.categoryDao()
 ) {
 
     constructor(context: Context) : this(
@@ -97,9 +90,8 @@ class CategoryRepository(
     suspend fun createCategory(
         name: String,
         autoRule: CategoryAutoRule? = null,
-        applyToExistingBooks: Boolean = false,
         selectAfterCreate: Boolean = false
-    ): CategorySaveResult {
+    ): Category {
         val sanitized = sanitizeName(name)
         require(sanitized.isNotEmpty()) { "Category name must not be blank" }
         val normalizedRule = autoRule?.normalized()
@@ -135,21 +127,15 @@ class CategoryRepository(
                 categoryDao.upsertBookshelfState(BookshelfStateEntity(selectedCategoryId = savedCategory.id))
             }
 
-            val appliedCount = if (applyToExistingBooks && normalizedRule?.isActive == true) {
-                applyAutoRuleToExistingBooksInTransaction(savedCategory.id, normalizedRule)
-            } else {
-                0
-            }
-            CategorySaveResult(category = savedCategory, appliedBookCount = appliedCount)
+            savedCategory
         }
     }
 
     suspend fun updateCategory(
         categoryId: Long,
         newName: String,
-        autoRule: CategoryAutoRule?,
-        applyToExistingBooks: Boolean = false
-    ): CategorySaveResult? {
+        autoRule: CategoryAutoRule?
+    ): Category? {
         val sanitizedNew = sanitizeName(newName)
         if (sanitizedNew.isEmpty()) return null
         val normalizedRule = autoRule?.normalized()
@@ -158,7 +144,7 @@ class CategoryRepository(
         return db.withTransaction {
             val existing = categoryDao.getCategoryById(categoryId) ?: return@withTransaction null
             val targetByName = categoryDao.getCategoryByName(sanitizedNew)
-            val savedCategory = if (targetByName != null && targetByName.id != existing.id) {
+            if (targetByName != null && targetByName.id != existing.id) {
                 categoryDao.migrateCategoryCrossRefs(existing.id, targetByName.id)
                 if (categoryDao.getSelectedCategoryIdSnapshot() == existing.id) {
                     categoryDao.upsertBookshelfState(BookshelfStateEntity(selectedCategoryId = targetByName.id))
@@ -175,36 +161,7 @@ class CategoryRepository(
                 categoryDao.updateCategory(updated)
                 updated.toDomain()
             }
-
-            val appliedCount = if (applyToExistingBooks && normalizedRule?.isActive == true) {
-                applyAutoRuleToExistingBooksInTransaction(savedCategory.id, normalizedRule)
-            } else {
-                0
-            }
-            CategorySaveResult(category = savedCategory, appliedBookCount = appliedCount)
         }
-    }
-
-    suspend fun applyAutoRuleToExistingBooks(categoryId: Long, rule: CategoryAutoRule): Int {
-        val normalized = rule.normalized() ?: return 0
-        if (!normalized.isActive) return 0
-        return db.withTransaction {
-            applyAutoRuleToExistingBooksInTransaction(categoryId, normalized)
-        }
-    }
-
-    private suspend fun applyAutoRuleToExistingBooksInTransaction(
-        categoryId: Long,
-        rule: CategoryAutoRule
-    ): Int {
-        val matchedRefs = bookDao.getAllBooksSnapshot()
-            .asSequence()
-            .map { it.toDomain() }
-            .filter { rule.matches(it) }
-            .map { BookCategoryCrossRef(bookId = it.id, categoryId = categoryId) }
-            .toList()
-        if (matchedRefs.isEmpty()) return 0
-        return categoryDao.insertBookCategoryCrossRefs(matchedRefs).count { it != -1L }
     }
 
     suspend fun deleteCategoryByName(name: String): Int {

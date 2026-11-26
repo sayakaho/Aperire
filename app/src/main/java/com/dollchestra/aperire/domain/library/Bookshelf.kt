@@ -33,7 +33,28 @@ enum class BookshelfSearchScope {
 enum class BookshelfReadingStatusFilter {
     Reading,
     Unread,
-    Finished
+    Finished;
+
+    val ruleValue: String
+        get() = name.lowercase(Locale.ROOT)
+
+    companion object {
+        fun fromRuleValue(raw: String): BookshelfReadingStatusFilter? {
+            val cleaned = raw.trim().lowercase(Locale.ROOT)
+            return entries.firstOrNull { it.ruleValue == cleaned }
+        }
+    }
+}
+
+fun Book.resolveReadingStatus(progress: ReadingProgress?): BookshelfReadingStatusFilter {
+    val readPercent = (progress?.readProgressPercent ?: 0f).coerceIn(0f, 1f)
+    if (readPercent >= COMPLETED_PROGRESS_THRESHOLD) return BookshelfReadingStatusFilter.Finished
+    val hasStarted = progress != null && (
+        readPercent > 0f ||
+            progress.resumeChapterIndex > 0 ||
+            progress.resumeCharOffset > 0
+        ) || lastReadAt > 0L
+    return if (hasStarted) BookshelfReadingStatusFilter.Reading else BookshelfReadingStatusFilter.Unread
 }
 
 enum class BookshelfOriginFilter {
@@ -268,7 +289,8 @@ fun Book.matchesSearchFilter(
     filter: BookshelfSearchFilter,
     progress: ReadingProgress?,
     mergeCjkVariants: Boolean = true,
-    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+    resolvedReadingStatus: BookshelfReadingStatusFilter? = null
 ): Boolean {
     if (!filter.hasFacetFilter) return true
 
@@ -289,19 +311,8 @@ fun Book.matchesSearchFilter(
     }
 
     filter.readingStatus?.let { expectedStatus ->
-        val readPercent = (progress?.readProgressPercent ?: 0f).coerceIn(0f, 1f)
-        val isFinished = readPercent >= COMPLETED_PROGRESS_THRESHOLD
-        val hasStarted = progress != null && (
-            readPercent > 0f ||
-                progress.resumeChapterIndex > 0 ||
-                progress.resumeCharOffset > 0
-            ) || lastReadAt > 0L
-
-        when (expectedStatus) {
-            BookshelfReadingStatusFilter.Finished -> if (!isFinished) return false
-            BookshelfReadingStatusFilter.Unread -> if (isFinished || hasStarted) return false
-            BookshelfReadingStatusFilter.Reading -> if (isFinished || !hasStarted) return false
-        }
+        val actualStatus = resolvedReadingStatus ?: resolveReadingStatus(progress)
+        if (actualStatus != expectedStatus) return false
     }
 
     return true

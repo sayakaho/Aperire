@@ -49,7 +49,8 @@
     <string name="bookshelf_category_save_action">保存</string>
     <string name="bookshelf_category_clear_input">クリア</string>
     <string name="bookshelf_category_rule_title">自動分類</string>
-    <string name="bookshelf_category_rule_desc">インポート時に条件に一致する本を自動分類します</string>
+    <string name="bookshelf_category_rule_desc">条件に一致する本をリアルタイムに含め、手動分類も保持します</string>
+    <string name="bookshelf_category_rule_presets_label">読書状態でかんたん作成</string>
     <string name="bookshelf_category_rule_match_all">すべて一致</string>
     <string name="bookshelf_category_rule_match_any">いずれか一致</string>
     <string name="bookshelf_category_rule_add_condition">条件を追加</string>
@@ -64,21 +65,22 @@
     <string name="bookshelf_category_rule_field_publisher">出版社</string>
     <string name="bookshelf_category_rule_field_format">形式</string>
     <string name="bookshelf_category_rule_field_source_path">ファイル名・フォルダ</string>
+    <string name="bookshelf_category_rule_field_reading_status">読書状態</string>
     <string name="bookshelf_category_rule_op_contains">次を含む</string>
     <string name="bookshelf_category_rule_op_equals">次と一致</string>
+    <string name="bookshelf_category_rule_op_not_equals">次と一致しない</string>
     <string name="bookshelf_category_rule_op_not_contains">次を含まない</string>
     <string name="bookshelf_category_rule_op_regex">正規表現</string>
+    <string name="bookshelf_category_rule_status_reading">読書中</string>
+    <string name="bookshelf_category_rule_status_unread">未読</string>
+    <string name="bookshelf_category_rule_status_finished">読了</string>
     <plurals name="bookshelf_category_rule_match_preview">
         <item quantity="other">本棚の %1$d 冊が条件に一致します</item>
     </plurals>
     <string name="bookshelf_category_rule_match_none">条件に一致する本はまだありません</string>
-    <string name="bookshelf_category_rule_apply_existing">既存の本にも適用</string>
-    <string name="bookshelf_category_rule_apply_existing_desc">一致する本のみを追加し、現在の分類を保持します</string>
+    <string name="bookshelf_category_rule_live_desc">書籍情報や読書進捗の変化に合わせて自動更新されます</string>
     <plurals name="bookshelf_category_rule_summary">
         <item quantity="other">自動ルール · %1$d 件の条件</item>
-    </plurals>
-    <plurals name="bookshelf_category_rule_applied_toast">
-        <item quantity="other">既存の %1$d 冊を自動分類しました</item>
     </plurals>
     <string name="bookshelf_set_category_title">カテゴリを選択</string>
     <string name="bookshelf_no_custom_categories">カスタムカテゴリがありません</string>

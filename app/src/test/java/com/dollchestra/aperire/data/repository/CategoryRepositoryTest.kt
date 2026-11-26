@@ -138,7 +138,7 @@ class CategoryRepositoryTest {
     fun selectedCategoryId_usesRoomSingleSourceOfTruthWithForeignKeyCascade() = runBlocking {
         assertNull(repository.observeSelectedCategoryId().first())
 
-        val created = repository.createCategory(name = "科幻", selectAfterCreate = true).category
+        val created = repository.createCategory(name = "科幻", selectAfterCreate = true)
         assertEquals(created.id, repository.observeSelectedCategoryId().first())
         assertEquals(created.id, repository.getSelectedCategoryId())
 

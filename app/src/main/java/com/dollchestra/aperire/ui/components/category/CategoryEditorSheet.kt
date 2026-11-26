@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.CategoryRuleCondition
@@ -71,6 +73,7 @@ import com.dollchestra.aperire.domain.library.CategoryRuleField
 import com.dollchestra.aperire.domain.library.CategoryRuleMatchMode
 import com.dollchestra.aperire.domain.library.CategoryRuleOperator
 import com.dollchestra.aperire.domain.library.CategoryRuleSuggestions
+import com.dollchestra.aperire.domain.library.resolveReadingStatus
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSuggestionChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
@@ -91,8 +94,7 @@ private val FieldTextShape = RoundedCornerShape(14.dp)
 
 data class CategoryEditorResult(
     val name: String,
-    val autoRule: CategoryAutoRule?,
-    val applyToExistingBooks: Boolean
+    val autoRule: CategoryAutoRule?
 )
 
 private data class ConditionDraftRow(
@@ -104,6 +106,7 @@ private data class ConditionDraftRow(
 fun CategoryEditorSheet(
     books: List<Book>,
     existingCategoryNames: Set<String>,
+    readingProgressMap: Map<Long, ReadingProgress> = emptyMap(),
     editingCategory: Category? = null,
     onDismissRequest: () -> Unit,
     onConfirm: (CategoryEditorResult) -> Unit
@@ -133,11 +136,11 @@ fun CategoryEditorSheet(
             }
         )
     }
-    var applyToExistingBooks by remember(editingCategory?.id) {
-        mutableStateOf(true)
-    }
 
     val suggestions = remember(books) { CategoryRuleSuggestions.fromBooks(books) }
+    val readingStatusByBookId = remember(books, readingProgressMap) {
+        books.associate { book -> book.id to book.resolveReadingStatus(readingProgressMap[book.id]) }
+    }
     val sanitizedName = Category.sanitizeName(nameInput)
     val isDuplicateName = remember(sanitizedName, existingCategoryNames, editingCategory) {
         sanitizedName.isNotEmpty() && existingCategoryNames.any { existing ->
@@ -159,11 +162,13 @@ fun CategoryEditorSheet(
     }
     val hasInvalidRegex = remember(draftRule) { draftRule?.hasInvalidRegex() == true }
     val normalizedRule = remember(draftRule) { draftRule?.normalized() }
-    val matchedBookCount = remember(normalizedRule, books) {
+    val matchedBookCount = remember(normalizedRule, books, readingStatusByBookId) {
         if (normalizedRule == null || !normalizedRule.isActive || books.isEmpty()) {
             0
         } else {
-            books.count { normalizedRule.matches(it) }
+            books.count { book ->
+                normalizedRule.matches(book, readingStatusByBookId[book.id])
+            }
         }
     }
 
@@ -223,6 +228,28 @@ fun CategoryEditorSheet(
                     shape = FieldTextShape,
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                if (!isEditing) {
+                    QuickStatusPresetRow(
+                        existingCategoryNames = existingCategoryNames,
+                        onSelectPreset = { presetName, status ->
+                            nameInput = presetName
+                            ruleEnabled = true
+                            matchMode = CategoryRuleMatchMode.ALL
+                            val id = ++nextRowId
+                            conditionRows = listOf(
+                                ConditionDraftRow(
+                                    rowId = id,
+                                    condition = CategoryRuleCondition(
+                                        field = CategoryRuleField.ReadingStatus,
+                                        operator = CategoryRuleOperator.EQUALS,
+                                        value = status.ruleValue
+                                    )
+                                )
+                            )
+                        }
+                    )
+                }
 
                 SegmentedGroup(
                     containerColor = MaterialTheme.colorScheme.surfaceBright,
@@ -300,11 +327,7 @@ fun CategoryEditorSheet(
                     enter = fadeIn(MotionTokens.SmoothPlacementFloat) + expandVertically(MotionTokens.SmoothPlacementIntSize),
                     exit = fadeOut(MotionTokens.SmoothPlacementFloat) + shrinkVertically(MotionTokens.SmoothPlacementIntSize)
                 ) {
-                    RuleMatchPreviewSection(
-                        matchedBookCount = matchedBookCount,
-                        applyToExistingBooks = applyToExistingBooks,
-                        onApplyToExistingChange = { applyToExistingBooks = it }
-                    )
+                    RuleMatchPreviewSection(matchedBookCount = matchedBookCount)
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
@@ -326,8 +349,7 @@ fun CategoryEditorSheet(
                         onConfirm(
                             CategoryEditorResult(
                                 name = sanitizedName,
-                                autoRule = normalizedRule,
-                                applyToExistingBooks = applyToExistingBooks && matchedBookCount > 0
+                                autoRule = normalizedRule
                             )
                         )
                     }
@@ -410,7 +432,12 @@ private fun ConditionEditorSegmentedRow(
                             BookFormat.fromExtension(condition.trimmedValue)?.extension
                                 ?: BookFormat.EPUB.extension
                         }
-                        condition.field == CategoryRuleField.Format -> ""
+                        nextField == CategoryRuleField.ReadingStatus -> {
+                            BookshelfReadingStatusFilter.fromRuleValue(condition.trimmedValue)?.ruleValue
+                                ?: BookshelfReadingStatusFilter.Reading.ruleValue
+                        }
+                        condition.field == CategoryRuleField.Format ||
+                            condition.field == CategoryRuleField.ReadingStatus -> ""
                         else -> condition.value
                     }
                     onConditionChange(
@@ -466,24 +493,40 @@ private fun ConditionEditorSegmentedRow(
             }
         }
 
-        if (condition.field == CategoryRuleField.Format) {
-            val selectedFormat = BookFormat.fromExtension(condition.trimmedValue) ?: BookFormat.EPUB
-            ButtonGroup(
-                items = BookFormat.entries,
-                selectedItem = selectedFormat,
-                onItemSelected = { format ->
-                    onConditionChange(
-                        condition.copy(
-                            operator = CategoryRuleOperator.EQUALS,
-                            value = format.extension
+        when (condition.field) {
+            CategoryRuleField.Format -> {
+                val selectedFormat = BookFormat.fromExtension(condition.trimmedValue) ?: BookFormat.EPUB
+                ButtonGroup(
+                    items = BookFormat.entries,
+                    selectedItem = selectedFormat,
+                    onItemSelected = { format ->
+                        onConditionChange(
+                            condition.copy(
+                                operator = CategoryRuleOperator.EQUALS,
+                                value = format.extension
+                            )
                         )
-                    )
-                },
-                variant = ButtonGroupVariant.Connected,
-                itemLabel = { it.displayName },
-                modifier = Modifier.fillMaxWidth()
-            )
-        } else {
+                    },
+                    variant = ButtonGroupVariant.Connected,
+                    itemLabel = { it.displayName },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            CategoryRuleField.ReadingStatus -> {
+                val selectedStatus = BookshelfReadingStatusFilter.fromRuleValue(condition.trimmedValue)
+                    ?: BookshelfReadingStatusFilter.Reading
+                ButtonGroup(
+                    items = BookshelfReadingStatusFilter.entries,
+                    selectedItem = selectedStatus,
+                    onItemSelected = { status ->
+                        onConditionChange(condition.copy(value = status.ruleValue))
+                    },
+                    variant = ButtonGroupVariant.Connected,
+                    itemLabel = { stringResource(it.categoryRuleLabelRes) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            else -> {
             OutlinedTextField(
                 value = condition.value,
                 onValueChange = { onConditionChange(condition.copy(value = it)) },
@@ -538,17 +581,18 @@ private fun ConditionEditorSegmentedRow(
                 }
             }
 
-            if (filteredSuggestions.isNotEmpty()) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 2.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(items = filteredSuggestions, key = { it }) { candidate ->
-                        AperireSuggestionChip(
-                            label = candidate,
-                            onClick = { onConditionChange(condition.copy(value = candidate)) },
-                        )
+                if (filteredSuggestions.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(items = filteredSuggestions, key = { it }) { candidate ->
+                            AperireSuggestionChip(
+                                label = candidate,
+                                onClick = { onConditionChange(condition.copy(value = candidate)) },
+                            )
+                        }
                     }
                 }
             }
@@ -623,10 +667,43 @@ private fun <T> RuleOptionPillDropdown(
 }
 
 @Composable
+private fun QuickStatusPresetRow(
+    existingCategoryNames: Set<String>,
+    onSelectPreset: (name: String, status: BookshelfReadingStatusFilter) -> Unit
+) {
+    val presets = BookshelfReadingStatusFilter.entries.map { status ->
+        status to stringResource(status.categoryRuleLabelRes)
+    }.filter { (_, label) ->
+        existingCategoryNames.none { it.equals(label, ignoreCase = true) }
+    }
+    if (presets.isEmpty()) return
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = stringResource(R.string.bookshelf_category_rule_presets_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            items(items = presets, key = { it.first.name }) { (status, label) ->
+                AperireSuggestionChip(
+                    label = label,
+                    onClick = { onSelectPreset(label, status) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun RuleMatchPreviewSection(
-    matchedBookCount: Int,
-    applyToExistingBooks: Boolean,
-    onApplyToExistingChange: (Boolean) -> Unit
+    matchedBookCount: Int
 ) {
     SegmentedGroup(
         containerColor = MaterialTheme.colorScheme.surfaceBright,
@@ -653,37 +730,43 @@ private fun RuleMatchPreviewSection(
                     },
                     modifier = Modifier.size(20.dp)
                 )
-                Text(
-                    text = if (matchedBookCount > 0) {
-                        pluralStringResource(
-                            R.plurals.bookshelf_category_rule_match_preview,
-                            matchedBookCount,
-                            matchedBookCount
-                        )
-                    } else {
-                        stringResource(R.string.bookshelf_category_rule_match_none)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = if (matchedBookCount > 0) {
-                        MaterialTheme.colorScheme.onSurface
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (matchedBookCount > 0) {
+                            pluralStringResource(
+                                R.plurals.bookshelf_category_rule_match_preview,
+                                matchedBookCount,
+                                matchedBookCount
+                            )
+                        } else {
+                            stringResource(R.string.bookshelf_category_rule_match_none)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = if (matchedBookCount > 0) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                    Text(
+                        text = stringResource(R.string.bookshelf_category_rule_live_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-        }
-
-        item(key = "apply_existing", visible = matchedBookCount > 0) {
-            SegmentedSwitchItem(
-                title = stringResource(R.string.bookshelf_category_rule_apply_existing),
-                subtitle = stringResource(R.string.bookshelf_category_rule_apply_existing_desc),
-                checked = applyToExistingBooks,
-                onCheckedChange = onApplyToExistingChange
-            )
         }
     }
 }
+
+@get:StringRes
+private val BookshelfReadingStatusFilter.categoryRuleLabelRes: Int
+    get() = when (this) {
+        BookshelfReadingStatusFilter.Reading -> R.string.bookshelf_category_rule_status_reading
+        BookshelfReadingStatusFilter.Unread -> R.string.bookshelf_category_rule_status_unread
+        BookshelfReadingStatusFilter.Finished -> R.string.bookshelf_category_rule_status_finished
+    }
 
 @get:StringRes
 val CategoryRuleMatchMode.labelRes: Int
@@ -702,6 +785,7 @@ val CategoryRuleField.labelRes: Int
         CategoryRuleField.Publisher -> R.string.bookshelf_category_rule_field_publisher
         CategoryRuleField.Format -> R.string.bookshelf_category_rule_field_format
         CategoryRuleField.SourcePath -> R.string.bookshelf_category_rule_field_source_path
+        CategoryRuleField.ReadingStatus -> R.string.bookshelf_category_rule_field_reading_status
     }
 
 @get:StringRes
@@ -709,6 +793,7 @@ val CategoryRuleOperator.labelRes: Int
     get() = when (this) {
         CategoryRuleOperator.CONTAINS -> R.string.bookshelf_category_rule_op_contains
         CategoryRuleOperator.EQUALS -> R.string.bookshelf_category_rule_op_equals
+        CategoryRuleOperator.NOT_EQUALS -> R.string.bookshelf_category_rule_op_not_equals
         CategoryRuleOperator.NOT_CONTAINS -> R.string.bookshelf_category_rule_op_not_contains
         CategoryRuleOperator.REGEX -> R.string.bookshelf_category_rule_op_regex
     }

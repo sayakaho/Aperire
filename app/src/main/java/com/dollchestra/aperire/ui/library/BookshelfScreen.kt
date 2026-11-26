@@ -237,7 +237,6 @@ sealed interface BookshelfAction {
     data class AddCategory(
         val name: String,
         val autoRule: CategoryAutoRule? = null,
-        val applyToExistingBooks: Boolean = false,
         val selectAfterCreate: Boolean = true
     ) : BookshelfAction
     data class SetBooksCategories(val bookIds: Set<Long>, val categoryIds: List<Long>) : BookshelfAction
@@ -570,7 +569,6 @@ fun BookshelfScreen(
                 is BookshelfAction.AddCategory -> viewModel.addCategory(
                     categoryName = action.name,
                     autoRule = action.autoRule,
-                    applyToExistingBooks = action.applyToExistingBooks,
                     selectAfterCreate = action.selectAfterCreate
                 )
                 is BookshelfAction.SetBooksCategories -> {
@@ -1333,6 +1331,7 @@ fun BookshelfContent(
             CategoryEditorSheet(
                 books = books,
                 existingCategoryNames = existingNames,
+                readingProgressMap = readingProgressMap,
                 onDismissRequest = {
                     interactionState = currentInteractionState.dismissModal(currentValidBookIds)
                 },
@@ -1341,7 +1340,6 @@ fun BookshelfContent(
                         BookshelfAction.AddCategory(
                             name = result.name,
                             autoRule = result.autoRule,
-                            applyToExistingBooks = result.applyToExistingBooks,
                             selectAfterCreate = modal.returnToSelectionIds == null
                         )
                     )

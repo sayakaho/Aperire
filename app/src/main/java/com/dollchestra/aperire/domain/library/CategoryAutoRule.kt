@@ -2,6 +2,7 @@ package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import java.util.regex.PatternSyntaxException
 import kotlinx.serialization.Serializable
@@ -22,12 +23,19 @@ enum class CategoryRuleField {
     Series,
     Publisher,
     Format,
-    SourcePath;
+    SourcePath,
+    ReadingStatus;
 
     val supportedOperators: List<CategoryRuleOperator>
         get() = when (this) {
             Format -> listOf(CategoryRuleOperator.EQUALS)
-            else -> CategoryRuleOperator.entries
+            ReadingStatus -> listOf(CategoryRuleOperator.EQUALS, CategoryRuleOperator.NOT_EQUALS)
+            else -> listOf(
+                CategoryRuleOperator.CONTAINS,
+                CategoryRuleOperator.EQUALS,
+                CategoryRuleOperator.NOT_CONTAINS,
+                CategoryRuleOperator.REGEX
+            )
         }
 }
 
@@ -35,6 +43,7 @@ enum class CategoryRuleField {
 enum class CategoryRuleOperator {
     CONTAINS,
     EQUALS,
+    NOT_EQUALS,
     NOT_CONTAINS,
     REGEX
 }
@@ -49,7 +58,10 @@ data class CategoryRuleCondition(
         get() = value.trim()
 
     val isEffective: Boolean
-        get() = trimmedValue.isNotEmpty()
+        get() = when (this.field) {
+            CategoryRuleField.ReadingStatus -> BookshelfReadingStatusFilter.fromRuleValue(trimmedValue) != null
+            else -> trimmedValue.isNotEmpty()
+        }
 
     fun isRegexInvalid(): Boolean {
         if (operator != CategoryRuleOperator.REGEX || trimmedValue.isEmpty()) return false
@@ -64,10 +76,10 @@ data class CategoryRuleCondition(
         } else {
             field.supportedOperators.first()
         }
-        val normalizedValue = if (field == CategoryRuleField.Format) {
-            BookFormat.fromExtension(cleaned)?.extension ?: cleaned.lowercase()
-        } else {
-            cleaned
+        val normalizedValue = when (field) {
+            CategoryRuleField.Format -> BookFormat.fromExtension(cleaned)?.extension ?: cleaned.lowercase()
+            CategoryRuleField.ReadingStatus -> BookshelfReadingStatusFilter.fromRuleValue(cleaned)?.ruleValue ?: return null
+            else -> cleaned
         }
         return CategoryRuleCondition(
             field = field,
@@ -76,7 +88,10 @@ data class CategoryRuleCondition(
         )
     }
 
-    fun matches(book: Book): Boolean {
+    fun matches(book: Book, progress: ReadingProgress?): Boolean =
+        matches(book = book, readingStatus = book.resolveReadingStatus(progress))
+
+    fun matches(book: Book, readingStatus: BookshelfReadingStatusFilter? = null): Boolean {
         val target = trimmedValue
         if (target.isEmpty()) return false
         return when (field) {
@@ -93,6 +108,14 @@ data class CategoryRuleCondition(
                 }
                 matchMultiValues(candidates, target)
             }
+            CategoryRuleField.ReadingStatus -> {
+                val expected = BookshelfReadingStatusFilter.fromRuleValue(target) ?: return false
+                val actual = readingStatus ?: book.resolveReadingStatus(null)
+                when (operator) {
+                    CategoryRuleOperator.NOT_EQUALS -> actual != expected
+                    else -> actual == expected
+                }
+            }
         }
     }
 
@@ -101,6 +124,7 @@ data class CategoryRuleCondition(
         return when (operator) {
             CategoryRuleOperator.CONTAINS -> cleanCandidate?.contains(target, ignoreCase = true) == true
             CategoryRuleOperator.EQUALS -> cleanCandidate?.equals(target, ignoreCase = true) == true
+            CategoryRuleOperator.NOT_EQUALS -> cleanCandidate?.equals(target, ignoreCase = true) != true
             CategoryRuleOperator.NOT_CONTAINS -> cleanCandidate?.contains(target, ignoreCase = true) != true
             CategoryRuleOperator.REGEX -> {
                 val regex = compileRegexOrNull(target) ?: return false
@@ -113,6 +137,7 @@ data class CategoryRuleCondition(
         return when (operator) {
             CategoryRuleOperator.CONTAINS -> candidates.any { it.contains(target, ignoreCase = true) }
             CategoryRuleOperator.EQUALS -> candidates.any { it.equals(target, ignoreCase = true) }
+            CategoryRuleOperator.NOT_EQUALS -> candidates.none { it.equals(target, ignoreCase = true) }
             CategoryRuleOperator.NOT_CONTAINS -> candidates.none { it.contains(target, ignoreCase = true) }
             CategoryRuleOperator.REGEX -> {
                 val regex = compileRegexOrNull(target) ?: return false
@@ -146,15 +171,62 @@ data class CategoryAutoRule(
         )
     }
 
-    fun matches(book: Book): Boolean {
+    fun matches(book: Book, progress: ReadingProgress?): Boolean =
+        matches(book = book, readingStatus = book.resolveReadingStatus(progress))
+
+    fun matches(book: Book, readingStatus: BookshelfReadingStatusFilter? = null): Boolean {
         if (!enabled) return false
         val active = effectiveConditions
         if (active.isEmpty()) return false
         return when (matchMode) {
-            CategoryRuleMatchMode.ALL -> active.all { it.matches(book) }
-            CategoryRuleMatchMode.ANY -> active.any { it.matches(book) }
+            CategoryRuleMatchMode.ALL -> active.all { it.matches(book, readingStatus) }
+            CategoryRuleMatchMode.ANY -> active.any { it.matches(book, readingStatus) }
         }
     }
+}
+
+/**
+ * 计算各自定义分类的实时有效书目映射（手动归类 ∪ 自动规则实时命中）。
+ */
+fun resolveEffectiveCategoryBookMap(
+    books: List<Book>,
+    categories: List<Category>,
+    manualCategoryBookMap: Map<Long, Set<Long>>,
+    readingStatusByBookId: Map<Long, BookshelfReadingStatusFilter> = emptyMap()
+): Map<Long, Set<Long>> {
+    if (categories.isEmpty()) return manualCategoryBookMap
+    var hasActiveRule = false
+    for (category in categories) {
+        if (category.hasActiveAutoRule) {
+            hasActiveRule = true
+            break
+        }
+    }
+    if (!hasActiveRule) return manualCategoryBookMap
+
+    val result = HashMap<Long, Set<Long>>(categories.size)
+    for (category in categories) {
+        val manualIds = manualCategoryBookMap[category.id].orEmpty()
+        val rule = category.autoRule?.takeIf { it.isActive }
+        if (rule == null) {
+            if (manualIds.isNotEmpty()) {
+                result[category.id] = manualIds
+            }
+            continue
+        }
+
+        val combined = LinkedHashSet<Long>(manualIds)
+        for (book in books) {
+            val status = readingStatusByBookId[book.id] ?: book.resolveReadingStatus(null)
+            if (rule.matches(book, status)) {
+                combined.add(book.id)
+            }
+        }
+        if (combined.isNotEmpty()) {
+            result[category.id] = combined
+        }
+    }
+    return result
 }
 
 data class CategoryRuleSuggestions(
@@ -171,7 +243,8 @@ data class CategoryRuleSuggestions(
         CategoryRuleField.Publisher -> publishers
         CategoryRuleField.SourcePath -> directories
         CategoryRuleField.Title,
-        CategoryRuleField.Format -> emptyList()
+        CategoryRuleField.Format,
+        CategoryRuleField.ReadingStatus -> emptyList()
     }
 
     companion object {

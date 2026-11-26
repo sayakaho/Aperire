@@ -54,7 +54,8 @@
     <string name="bookshelf_category_save_action">Save</string>
     <string name="bookshelf_category_clear_input">Clear</string>
     <string name="bookshelf_category_rule_title">Auto-categorize</string>
-    <string name="bookshelf_category_rule_desc">Automatically add matching books on import</string>
+    <string name="bookshelf_category_rule_desc">Continuously include matching books alongside manual assignments</string>
+    <string name="bookshelf_category_rule_presets_label">Quick status category</string>
     <string name="bookshelf_category_rule_match_all">Match all</string>
     <string name="bookshelf_category_rule_match_any">Match any</string>
     <string name="bookshelf_category_rule_add_condition">Add condition</string>
@@ -69,24 +70,24 @@
     <string name="bookshelf_category_rule_field_publisher">Publisher</string>
     <string name="bookshelf_category_rule_field_format">Format</string>
     <string name="bookshelf_category_rule_field_source_path">File or folder</string>
+    <string name="bookshelf_category_rule_field_reading_status">Reading status</string>
     <string name="bookshelf_category_rule_op_contains">Contains</string>
     <string name="bookshelf_category_rule_op_equals">Equals</string>
+    <string name="bookshelf_category_rule_op_not_equals">Does not equal</string>
     <string name="bookshelf_category_rule_op_not_contains">Excludes</string>
     <string name="bookshelf_category_rule_op_regex">Regex</string>
+    <string name="bookshelf_category_rule_status_reading">Reading</string>
+    <string name="bookshelf_category_rule_status_unread">Unread</string>
+    <string name="bookshelf_category_rule_status_finished">Finished</string>
     <plurals name="bookshelf_category_rule_match_preview">
         <item quantity="one">%1$d book in bookshelf matches</item>
         <item quantity="other">%1$d books in bookshelf match</item>
     </plurals>
     <string name="bookshelf_category_rule_match_none">No books in bookshelf match yet</string>
-    <string name="bookshelf_category_rule_apply_existing">Apply to existing books</string>
-    <string name="bookshelf_category_rule_apply_existing_desc">Add matching books while keeping existing assignments</string>
+    <string name="bookshelf_category_rule_live_desc">Updates automatically as books and reading progress change</string>
     <plurals name="bookshelf_category_rule_summary">
         <item quantity="one">Auto-rule · %1$d condition</item>
         <item quantity="other">Auto-rule · %1$d conditions</item>
-    </plurals>
-    <plurals name="bookshelf_category_rule_applied_toast">
-        <item quantity="one">Categorized %1$d existing book</item>
-        <item quantity="other">Categorized %1$d existing books</item>
     </plurals>
     <string name="bookshelf_set_category_title">Select category</string>
     <string name="bookshelf_no_custom_categories">No custom categories yet</string>

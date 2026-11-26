@@ -2,6 +2,7 @@ package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.ReadingProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -189,5 +190,89 @@ class CategoryAutoRuleTest {
         assertEquals(listOf("东野圭吾", "刘慈欣"), suggestions.authors)
         assertEquals("推理", suggestions.subjects.first())
         assertTrue(suggestions.subjects.containsAll(listOf("推理", "悬疑", "科幻")))
+    }
+
+    @Test
+    fun `matches dynamic reading status with equals not-equals and compound rules`() {
+        val unreadBook = sampleBook(id = 1L, subjects = "轻小说")
+        val readingBook = sampleBook(id = 2L, subjects = "轻小说")
+        val finishedBook = sampleBook(id = 3L, subjects = "轻小说")
+        val readingProgress = ReadingProgress(
+            bookId = 2L,
+            resumeChapterIndex = 2,
+            resumeCharOffset = 120,
+            resumeProgressPercent = 0.35f,
+            readProgressPercent = 0.35f
+        )
+        val finishedProgress = ReadingProgress(
+            bookId = 3L,
+            resumeChapterIndex = 9,
+            resumeCharOffset = 500,
+            resumeProgressPercent = 1.0f,
+            readProgressPercent = 1.0f
+        )
+
+        val readingRule = CategoryAutoRule(
+            conditions = listOf(
+                CategoryRuleCondition(CategoryRuleField.ReadingStatus, CategoryRuleOperator.EQUALS, "reading")
+            )
+        )
+        assertFalse(readingRule.matches(unreadBook, progress = null))
+        assertTrue(readingRule.matches(readingBook, progress = readingProgress))
+        assertFalse(readingRule.matches(finishedBook, progress = finishedProgress))
+
+        val backlogRule = CategoryAutoRule(
+            matchMode = CategoryRuleMatchMode.ALL,
+            conditions = listOf(
+                CategoryRuleCondition(CategoryRuleField.Subject, CategoryRuleOperator.CONTAINS, "轻小说"),
+                CategoryRuleCondition(CategoryRuleField.ReadingStatus, CategoryRuleOperator.NOT_EQUALS, "finished")
+            )
+        )
+        assertTrue(backlogRule.matches(unreadBook, progress = null))
+        assertTrue(backlogRule.matches(readingBook, progress = readingProgress))
+        assertFalse(backlogRule.matches(finishedBook, progress = finishedProgress))
+    }
+
+    @Test
+    fun `resolveEffectiveCategoryBookMap unions manual bindings with live rules and drops non-matching dynamic books`() {
+        val book1 = sampleBook(id = 1L, title = "Book 1")
+        val book2 = sampleBook(id = 2L, title = "Book 2")
+        val book3 = sampleBook(id = 3L, title = "Book 3")
+        val books = listOf(book1, book2, book3)
+        val readingCategory = Category(
+            id = 10L,
+            name = "在读",
+            autoRule = CategoryAutoRule(
+                conditions = listOf(
+                    CategoryRuleCondition(CategoryRuleField.ReadingStatus, CategoryRuleOperator.EQUALS, "reading")
+                )
+            )
+        )
+        val manualMap = mapOf(10L to setOf(1L))
+
+        val beforeFinish = resolveEffectiveCategoryBookMap(
+            books = books,
+            categories = listOf(readingCategory),
+            manualCategoryBookMap = manualMap,
+            readingStatusByBookId = mapOf(
+                1L to BookshelfReadingStatusFilter.Unread,
+                2L to BookshelfReadingStatusFilter.Reading,
+                3L to BookshelfReadingStatusFilter.Finished
+            )
+        )
+        assertEquals(setOf(1L, 2L), beforeFinish[10L])
+
+        // book2 读完后自动移出「在读」，手动归类的 book1 保持保留
+        val afterFinish = resolveEffectiveCategoryBookMap(
+            books = books,
+            categories = listOf(readingCategory),
+            manualCategoryBookMap = manualMap,
+            readingStatusByBookId = mapOf(
+                1L to BookshelfReadingStatusFilter.Unread,
+                2L to BookshelfReadingStatusFilter.Finished,
+                3L to BookshelfReadingStatusFilter.Finished
+            )
+        )
+        assertEquals(setOf(1L), afterFinish[10L])
     }
 }

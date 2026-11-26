@@ -224,6 +224,13 @@ class BookDetailViewModel(
             initialValue = emptyList()
         )
 
+    val allReadingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyMap()
+        )
+
     @Volatile
     private var latestSnapshot: LiveDetailSnapshot? = null
 
@@ -380,18 +387,16 @@ class BookDetailViewModel(
 
     fun createAndAssignCategory(
         name: String,
-        autoRule: CategoryAutoRule? = null,
-        applyToExistingBooks: Boolean = false
+        autoRule: CategoryAutoRule? = null
     ) {
         val sanitized = Category.sanitizeName(name)
         if (sanitized.isEmpty()) return
         viewModelScope.launch {
             val saved = categoryRepository.createCategory(
                 name = sanitized,
-                autoRule = autoRule,
-                applyToExistingBooks = applyToExistingBooks
+                autoRule = autoRule
             )
-            categoryRepository.addBookToCategory(bookId, saved.category.id)
+            categoryRepository.addBookToCategory(bookId, saved.id)
         }
     }
 

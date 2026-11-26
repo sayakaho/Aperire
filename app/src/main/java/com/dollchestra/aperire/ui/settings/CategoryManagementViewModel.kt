@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import kotlinx.coroutines.CancellationException
@@ -21,7 +22,6 @@ import kotlinx.coroutines.sync.withLock
 
 sealed interface CategoryUiEvent {
     data class ShowMessage(val messageRes: Int) : CategoryUiEvent
-    data class ShowAppliedBooksMessage(val count: Int) : CategoryUiEvent
 }
 
 class CategoryManagementViewModel(application: Application) : AndroidViewModel(application) {
@@ -47,10 +47,16 @@ class CategoryManagementViewModel(application: Application) : AndroidViewModel(a
             initialValue = emptyList()
         )
 
+    val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyMap()
+        )
+
     fun addCategory(
         name: String,
-        autoRule: CategoryAutoRule? = null,
-        applyToExistingBooks: Boolean = false
+        autoRule: CategoryAutoRule? = null
     ) {
         val sanitized = Category.sanitizeName(name)
         if (sanitized.isEmpty()) return
@@ -62,14 +68,10 @@ class CategoryManagementViewModel(application: Application) : AndroidViewModel(a
         }
         viewModelScope.launch {
             try {
-                val result = categoryRepository.createCategory(
+                categoryRepository.createCategory(
                     name = sanitized,
-                    autoRule = autoRule,
-                    applyToExistingBooks = applyToExistingBooks
+                    autoRule = autoRule
                 )
-                if (result.appliedBookCount > 0) {
-                    _uiEvent.emit(CategoryUiEvent.ShowAppliedBooksMessage(result.appliedBookCount))
-                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -80,22 +82,17 @@ class CategoryManagementViewModel(application: Application) : AndroidViewModel(a
     fun updateCategory(
         category: Category,
         newName: String,
-        autoRule: CategoryAutoRule?,
-        applyToExistingBooks: Boolean = false
+        autoRule: CategoryAutoRule?
     ) {
         val sanitized = Category.sanitizeName(newName)
         if (sanitized.isEmpty()) return
         viewModelScope.launch {
             try {
-                val result = categoryRepository.updateCategory(
+                categoryRepository.updateCategory(
                     categoryId = category.id,
                     newName = sanitized,
-                    autoRule = autoRule,
-                    applyToExistingBooks = applyToExistingBooks
+                    autoRule = autoRule
                 )
-                if (result != null && result.appliedBookCount > 0) {
-                    _uiEvent.emit(CategoryUiEvent.ShowAppliedBooksMessage(result.appliedBookCount))
-                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

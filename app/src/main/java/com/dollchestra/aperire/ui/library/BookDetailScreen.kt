@@ -138,6 +138,7 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.CoverSearchSource
+import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.RemoteCoverCandidate
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
@@ -234,8 +235,7 @@ sealed interface BookDetailAction {
     data class SetCategories(val categoryIds: List<Long>) : BookDetailAction
     data class CreateAndAssignCategory(
         val name: String,
-        val autoRule: CategoryAutoRule? = null,
-        val applyToExistingBooks: Boolean = false
+        val autoRule: CategoryAutoRule? = null
     ) : BookDetailAction
     data class DeleteBookmark(val bookmarkId: Long) : BookDetailAction
     data class SearchByEntity(val entity: BookshelfSearchEntityFilter) : BookDetailAction
@@ -327,10 +327,12 @@ fun BookDetailScreen(
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     val allBooks by viewModel.allBooks.collectAsState()
+    val allReadingProgressMap by viewModel.allReadingProgressMap.collectAsState()
 
     BookDetailContent(
         uiState = uiState,
         allBooks = allBooks,
+        allReadingProgressMap = allReadingProgressMap,
         onOpenCloudTransfers = onOpenCloudTransfers,
         onOpenAccounts = onOpenAccounts,
         onLoadImageBytes = viewModel::resolveImageBytes,
@@ -358,8 +360,7 @@ fun BookDetailScreen(
                 is BookDetailAction.SetCategories -> viewModel.setBookCategories(action.categoryIds)
                 is BookDetailAction.CreateAndAssignCategory -> viewModel.createAndAssignCategory(
                     name = action.name,
-                    autoRule = action.autoRule,
-                    applyToExistingBooks = action.applyToExistingBooks
+                    autoRule = action.autoRule
                 )
                 is BookDetailAction.DeleteBookmark -> viewModel.deleteBookmark(action.bookmarkId)
                 is BookDetailAction.SearchByEntity -> onSearchByEntity(action.entity)
@@ -374,6 +375,7 @@ fun BookDetailContent(
     onAction: (BookDetailAction) -> Unit,
     modifier: Modifier = Modifier,
     allBooks: List<Book> = emptyList(),
+    allReadingProgressMap: Map<Long, ReadingProgress> = emptyMap(),
     onOpenCloudTransfers: () -> Unit = {},
     onOpenAccounts: () -> Unit = {},
     onLoadImageBytes: (suspend (path: String) -> ByteArray?)? = null,
@@ -473,6 +475,7 @@ fun BookDetailContent(
         CategoryEditorSheet(
             books = allBooks,
             existingCategoryNames = existingNames,
+            readingProgressMap = allReadingProgressMap,
             onDismissRequest = {
                 showCreateCategorySheet = false
                 showCategoryDialog = true
@@ -481,8 +484,7 @@ fun BookDetailContent(
                 onAction(
                     BookDetailAction.CreateAndAssignCategory(
                         name = result.name,
-                        autoRule = result.autoRule,
-                        applyToExistingBooks = result.applyToExistingBooks
+                        autoRule = result.autoRule
                     )
                 )
                 showCreateCategorySheet = false

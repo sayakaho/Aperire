@@ -1130,7 +1130,6 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     fun createCategoryForImport(
         name: String,
         autoRule: CategoryAutoRule? = null,
-        applyToExistingBooks: Boolean = false,
         onCreated: ((Long) -> Unit)? = null
     ) {
         val sanitized = Category.sanitizeName(name)
@@ -1138,11 +1137,10 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             val saved = categoryRepository.createCategory(
                 name = sanitized,
-                autoRule = autoRule,
-                applyToExistingBooks = applyToExistingBooks
+                autoRule = autoRule
             )
-            _selectedCategoryIds.update { it + saved.category.id }
-            onCreated?.invoke(saved.category.id)
+            _selectedCategoryIds.update { it + saved.id }
+            onCreated?.invoke(saved.id)
         }
     }
 

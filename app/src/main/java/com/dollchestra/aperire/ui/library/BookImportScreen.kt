@@ -270,11 +270,10 @@ fun BookImportScreen(
         onToggleGroup = viewModel::toggleGroup,
         onToggleCategory = viewModel::toggleCategory,
         onConfirmImport = { viewModel.executeConfirmedImport(onBack) },
-        onCreateCategory = { name, autoRule, applyToExistingBooks, onCreated ->
+        onCreateCategory = { name, autoRule, onCreated ->
             viewModel.createCategoryForImport(
                 name = name,
                 autoRule = autoRule,
-                applyToExistingBooks = applyToExistingBooks,
                 onCreated = onCreated
             )
         },
@@ -319,7 +318,7 @@ fun BookImportContent(
     onToggleGroup: (Set<String>, Boolean) -> Unit = { _, _ -> },
     onToggleCategory: (Long) -> Unit = {},
     onConfirmImport: () -> Unit = {},
-    onCreateCategory: (String, CategoryAutoRule?, Boolean, (Long) -> Unit) -> Unit = { _, _, _, _ -> },
+    onCreateCategory: (String, CategoryAutoRule?, (Long) -> Unit) -> Unit = { _, _, _ -> },
     onUpdateImportGroupByDirectory: (Boolean) -> Unit = {},
     onUpdateImportSortBy: (ImportSortBy) -> Unit = {},
     onUpdateImportSortOrder: (ImportSortOrder) -> Unit = {},
@@ -580,7 +579,7 @@ fun BookImportContent(
                 existingCategoryNames = existingNames,
                 onDismissRequest = { activeModal = BookImportModal.None },
                 onConfirm = { result ->
-                    onCreateCategory(result.name, result.autoRule, result.applyToExistingBooks) { _ -> }
+                    onCreateCategory(result.name, result.autoRule) { _ -> }
                     activeModal = BookImportModal.None
                 }
             )

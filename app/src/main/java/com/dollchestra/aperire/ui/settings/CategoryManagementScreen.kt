@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
@@ -77,15 +78,13 @@ import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 sealed interface CategoryManagementAction {
     data class AddCategory(
         val name: String,
-        val autoRule: CategoryAutoRule? = null,
-        val applyToExistingBooks: Boolean = false
+        val autoRule: CategoryAutoRule? = null
     ) : CategoryManagementAction
 
     data class UpdateCategory(
         val category: Category,
         val newName: String,
-        val autoRule: CategoryAutoRule?,
-        val applyToExistingBooks: Boolean = false
+        val autoRule: CategoryAutoRule?
     ) : CategoryManagementAction
 
     data class DeleteCategory(val category: Category) : CategoryManagementAction
@@ -106,6 +105,7 @@ fun CategoryManagementScreen(
 ) {
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     val books by viewModel.books.collectAsStateWithLifecycle()
+    val readingProgressMap by viewModel.readingProgressMap.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
 
@@ -115,15 +115,6 @@ fun CategoryManagementScreen(
                 is CategoryUiEvent.ShowMessage -> {
                     snackbarHostState.showSnackbar(context.getString(event.messageRes))
                 }
-                is CategoryUiEvent.ShowAppliedBooksMessage -> {
-                    snackbarHostState.showSnackbar(
-                        context.resources.getQuantityString(
-                            R.plurals.bookshelf_category_rule_applied_toast,
-                            event.count,
-                            event.count
-                        )
-                    )
-                }
             }
         }
     }
@@ -131,20 +122,19 @@ fun CategoryManagementScreen(
     CategoryManagementContent(
         categories = categories,
         books = books,
+        readingProgressMap = readingProgressMap,
         snackbarHostState = snackbarHostState,
         onAction = { action ->
             when (action) {
                 CategoryManagementAction.NavigateBack -> onBack()
                 is CategoryManagementAction.AddCategory -> viewModel.addCategory(
                     name = action.name,
-                    autoRule = action.autoRule,
-                    applyToExistingBooks = action.applyToExistingBooks
+                    autoRule = action.autoRule
                 )
                 is CategoryManagementAction.UpdateCategory -> viewModel.updateCategory(
                     category = action.category,
                     newName = action.newName,
-                    autoRule = action.autoRule,
-                    applyToExistingBooks = action.applyToExistingBooks
+                    autoRule = action.autoRule
                 )
                 is CategoryManagementAction.DeleteCategory -> viewModel.deleteCategory(action.category)
                 is CategoryManagementAction.Reorder -> viewModel.reorderCategories(action.categoryId, action.targetAdjacentId, action.isAfter)
@@ -158,6 +148,7 @@ fun CategoryManagementScreen(
 fun CategoryManagementContent(
     categories: List<Category>,
     books: List<Book> = emptyList(),
+    readingProgressMap: Map<Long, ReadingProgress> = emptyMap(),
     onAction: (CategoryManagementAction) -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     modifier: Modifier = Modifier
@@ -310,14 +301,14 @@ fun CategoryManagementContent(
             CategoryEditorSheet(
                 books = books,
                 existingCategoryNames = existingNames,
+                readingProgressMap = readingProgressMap,
                 editingCategory = null,
                 onDismissRequest = { activeDialog = null },
                 onConfirm = { result ->
                     onAction(
                         CategoryManagementAction.AddCategory(
                             name = result.name,
-                            autoRule = result.autoRule,
-                            applyToExistingBooks = result.applyToExistingBooks
+                            autoRule = result.autoRule
                         )
                     )
                     activeDialog = null
@@ -328,6 +319,7 @@ fun CategoryManagementContent(
             CategoryEditorSheet(
                 books = books,
                 existingCategoryNames = existingNames,
+                readingProgressMap = readingProgressMap,
                 editingCategory = dialog.category,
                 onDismissRequest = { activeDialog = null },
                 onConfirm = { result ->
@@ -335,8 +327,7 @@ fun CategoryManagementContent(
                         CategoryManagementAction.UpdateCategory(
                             category = dialog.category,
                             newName = result.name,
-                            autoRule = result.autoRule,
-                            applyToExistingBooks = result.applyToExistingBooks
+                            autoRule = result.autoRule
                         )
                     )
                     activeDialog = null

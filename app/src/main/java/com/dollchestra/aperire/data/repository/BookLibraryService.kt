@@ -1154,15 +1154,9 @@ class BookLibraryService(
             reviveTarget = item.reviveTarget
         )
 
-        val resolvedCategoryIds = LinkedHashSet<Long>(explicitCategoryIds)
-        for (category in allCategoriesSnapshot) {
-            if (category.autoRule?.matches(record.book) == true) {
-                resolvedCategoryIds.add(category.id)
-            }
-        }
-        if (resolvedCategoryIds.isNotEmpty()) {
+        if (explicitCategoryIds.isNotEmpty()) {
             categoryDao.insertBookCategoryCrossRefs(
-                resolvedCategoryIds.map { BookCategoryCrossRef(bookId = record.book.id, categoryId = it) }
+                explicitCategoryIds.map { BookCategoryCrossRef(bookId = record.book.id, categoryId = it) }
             )
         }
 
@@ -1360,14 +1354,6 @@ class BookLibraryService(
         } else if (!categoryName.isNullOrBlank()) {
             val category = categoryRepository.getOrCreateCategory(categoryName)
             resolvedCategoryIds.add(category.id)
-        }
-
-        // 叠加所有命中的自动分类规则，与手动指定分类共存
-        for (entity in categoryDao.getAllCategoriesSnapshot()) {
-            val category = entity.toDomain()
-            if (category.autoRule?.matches(book) == true) {
-                resolvedCategoryIds.add(category.id)
-            }
         }
 
         if (resolvedCategoryIds.isNotEmpty()) {
