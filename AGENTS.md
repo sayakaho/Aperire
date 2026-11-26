@@ -40,7 +40,7 @@ Tasks are managed via [`Justfile`](Justfile) (wrapping Gradle and Bun). Run eith
 
 - **Default Routine Check (ONLY permitted action after Kotlin edits)**: Run **only** `just check`.
 - **Web Reader Edits (`web-reader/src/**`)**: Run `just check-web` for typechecking, and `just build-web` when the bundled JS asset needs updating.
-- **Targeted Tests (`just test-class <Name>` / `just test-web`)**: Run **only** when modifying unit tests or explicitly requested by the user.
+- **Targeted Tests (`just test-class <Name>` / `just test-web`)**: Run when modifying unit/UI tests, editing shared `ui/designsystem/kit/` primitives or screens with existing `*UiTest` coverage, or explicitly requested by the user.
 - **Strictly Prohibited without Explicit User Command**: `just run`, `just build`, `just test`, `./gradlew installDebug`, `./gradlew assemble*`, `./gradlew clean`.
 
 ---
@@ -123,7 +123,7 @@ flowchart TD
   2. Physics, geometry, or math rationale (drag damping formulas, bunko silver ratio `1:sqrt(2)`, Gaussian blur `1.25f` edge-bleed scale, `40dp` exclusion threshold to avoid system back-gesture conflict).
   3. Architecture & concurrency invariants (repository SSOT double-checked singleton, `https://book-{uuid}.epub.local/` sandbox interception, Chromium JavaBridge cross-thread posting, epoch monotonicity).
   4. Low-level resource/kernel safety (`pfd.use` immediate close, rollback file cleanup on failure, Perfetto panic avoidance).
-- **Constants & Inline Comments**: Extract magic numbers and bare paths into `companion object` or file-private constants (`SANDBOX_BOOKS_DIR`, `COVERS_DIR`, `UUID_COLLISION_SUFFIX_LENGTH`). Refactor unclear expressions instead of writing explanatory `//` inline comments.
+- **Constants & Top-Level Initialization**: Extract magic numbers and bare paths into `companion object` or file-private constants (`SANDBOX_BOOKS_DIR`, `COVERS_DIR`, `UUID_COLLISION_SUFFIX_LENGTH`). Never initialize file-level `val` properties via helper calls that reference `val`s declared later in the same file (JVM `<clinit>` evaluates forward references as `null`, bypassing Kotlin null-safety); declare dependencies top-down or use `get()` / `lazy`. Refactor unclear expressions instead of writing explanatory `//` inline comments.
 
 ### 2. File Layout & Top-Down Ordering
 
@@ -139,5 +139,9 @@ Organize every source file from **highest abstraction at the top to lowest-level
 ### 3. Internationalization, Testing & Parallel Worktrees
 
 - **i18n**: 100% of user-facing strings must use `R.string.*` across `values/`, `values-zh-rCN/`, and `values-ja/` ([.agents/skills/i18n-advisor/SKILL.md](.agents/skills/i18n-advisor/SKILL.md)).
-- **Test Mapping**: Unit tests mirror production packages under `app/src/test/java/` as `{ClassName}Test.kt`.
+- **Test Mapping**: Unit tests mirror production packages under `app/src/test/java/` as `{ClassName}Test.kt`; headless JVM Compose UI tests live alongside them as `{FeatureOrComponent}UiTest.kt` (no ADB/device required).
+- **Headless Compose UI Tests (Robolectric)**:
+  - **Harness**: Annotate with `@RunWith(RobolectricTestRunner::class)` and `@Config(sdk = [34], qualifiers = "w411dp-h915dp-xxhdpi")`, and use `androidx.compose.ui.test.junit4.v2.createComposeRule()`.
+  - **Scope**: Target shared `ui/designsystem/kit/` primitives and stateless Compose `*Content` panels (`ui/reader/settings/`, `ui/reader/chrome/`, `ui/components/`, `ui/settings/`, `ui/library/`). Do **not** use Robolectric UI tests for `ui/reader/engine/` (`WebView`), `ReaderHardwareEffects`, `SoraEditor` internals, or full `ReaderScreen` hosting—cover those via `just test-web`, controller unit tests, and manual device verification.
+  - **Input Reliability**: Under Robolectric + Compose BOM, use `performTouchInput` for isolated single-component gesture tests (e.g., slider drag + peek), and prefer `performSemanticsAction(SemanticsActions.OnClick / SetProgress)` inside multi-`PointerInput` lists/sheets (`LazyColumn`, modal scrims) to avoid touch-routing drift.
 - **Worktree Isolation**: Keep edits, `just check`, and `just build-web` strictly scoped to the current worktree; never touch files in sibling worktrees or mutate shared external configs unexpectedly.
