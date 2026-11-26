@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,7 +30,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -42,7 +40,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.Brush
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LightMode
@@ -59,7 +56,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -77,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -150,17 +147,16 @@ import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverDirection
 import com.dollchestra.aperire.ui.designsystem.kit.rememberDockScrollToTopController
-import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.library.BookshelfScreen
 import com.dollchestra.aperire.ui.library.BookshelfSearchBarState
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.library.HistoryScreen
 import com.dollchestra.aperire.ui.library.HistoryViewModel
+import com.dollchestra.aperire.ui.navigation.AospStageTransitionController
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.MainNavAction
 import com.dollchestra.aperire.ui.navigation.PageLayerTransform
@@ -180,6 +176,9 @@ private const val PEER_TAB_DURATION_MS = 300
 private const val PEER_EXIT_DURATION_MS = 160f
 private const val PEER_ENTER_SHIFT_RATIO = 0.22f
 private const val PEER_EXIT_SHIFT_RATIO = 0.10f
+private const val DOCK_NAV_HIDE_SLIDE_DIVISOR = 3f
+private const val DOCK_SELECTION_HIDE_SCALE = 0.92f
+private const val DOCK_SELECTION_UNPLACE_THRESHOLD = 0.99f
 private const val DOCK_TABS_FADE_OUT_END = 0.45f
 private const val DOCK_TABS_EXIT_SCALE = 0.88f
 private const val DOCK_TABS_PIVOT_X = 0.25f
@@ -190,18 +189,37 @@ private const val DOCK_SEARCH_BACK_INITIAL_ROTATION = -24f
 private const val DOCK_SEARCH_INPUT_FADE_IN_START = 0.25f
 private const val DOCK_SEARCH_BACK_DAMPING = 0.42f
 private const val DOCK_SEARCH_ACCESSORY_FADE_IN_START = 0.18f
+private const val DOCK_ACCESSORY_VISIBILITY_THRESHOLD = 0.001f
+private const val DOCK_SEARCH_BORDER_VISIBILITY_THRESHOLD = 0.01f
+private const val DOCK_SEARCH_BORDER_IDLE_ALPHA = 0.48f
+private const val DOCK_SEARCH_BORDER_FOCUSED_ALPHA = 0.42f
+private const val DOCK_SEARCH_BADGE_SCALE = 0.85f
+private const val DOCK_SEARCH_DIVIDER_ALPHA = 0.6f
 private val DOCK_ITEM_GAP = 10.dp
+private val DOCK_TABS_ITEM_SPACING = 4.dp
 private val DOCK_TABS_HORIZONTAL_PADDING = 6.dp
 private val DOCK_TABS_EXIT_SLIDE_DISTANCE = 12.dp
+private val DOCK_SEARCH_BORDER_WIDTH = 1.dp
+private val DOCK_SEARCH_ICON_SIZE = 24.dp
+private val DOCK_SEARCH_BACK_ICON_SIZE = 22.dp
+private val DOCK_SEARCH_INPUT_SPACING = 8.dp
 private val DOCK_SEARCH_INPUT_SLIDE_DISTANCE = 10.dp
 private val DOCK_SEARCH_LEADING_EXPANDED_WIDTH = 52.dp
 private val DOCK_SEARCH_LEADING_BUTTON_SIZE = 40.dp
 private val DOCK_SEARCH_TRAILING_PADDING = 16.dp
+private val DOCK_SEARCH_BADGE_HORIZONTAL_PADDING = 8.dp
+private val DOCK_SEARCH_BADGE_VERTICAL_PADDING = 3.dp
 private val DOCK_SEARCH_ACCESSORY_GAP = 6.dp
 private val DOCK_SEARCH_ACCESSORY_SLIDE = 10.dp
+private val DOCK_SEARCH_STRIP_ITEM_SPACING = 8.dp
+private val DOCK_SEARCH_STRIP_VERTICAL_PADDING = 2.dp
+private val DOCK_SEARCH_ENTITY_CHIP_MAX_WIDTH = 160.dp
+private val DOCK_SEARCH_HISTORY_CHIP_MAX_WIDTH = 140.dp
+private val DOCK_SEARCH_DIVIDER_WIDTH = 1.dp
+private val DOCK_SEARCH_DIVIDER_HEIGHT = 16.dp
 private val DOCK_SELECTION_HIDE_SLIDE = 20.dp
-private const val DOCK_SELECTION_HIDE_SCALE = 0.92f
-private const val DOCK_SELECTION_UNPLACE_THRESHOLD = 0.99f
+
+// region 1. Contracts & Navigation Policy
 
 @Immutable
 data class DockSearchActions(
@@ -219,9 +237,6 @@ data class DockSearchActions(
     val onRemoveHistory: (String) -> Unit = {},
 )
 
-/**
- * 主界面底部主导航分类项。
- */
 enum class MainNavTab(
     @get:StringRes val titleRes: Int,
     val icon: ImageVector,
@@ -231,9 +246,6 @@ enum class MainNavTab(
     Settings(R.string.nav_settings, Icons.Default.Settings),
 }
 
-/**
- * 主界面返回导航动作目标。
- */
 enum class MainBackAction {
     CloseSearch,
     NavigateToBookshelf,
@@ -241,20 +253,18 @@ enum class MainBackAction {
 }
 
 /**
- * 主界面返回优先级与舞台调度策略状态机。
+ * 主界面返回优先级策略（搜索态优先于子 Tab 返回，最顶层书架态透传系统返回）。
  */
 data class MainBackNavigationPolicy(
     val selectedTab: MainNavTab = MainNavTab.Bookshelf,
     val isSearchOpen: Boolean = false,
     val isTopActive: Boolean = true,
-    val gestureOffset: Float = 0f,
-    val isPredictiveCancelPending: Boolean = false,
 ) {
     val isSearchBackEnabled: Boolean
-        get() = isTopActive && isSearchOpen
+        get() = resolveBackAction() == MainBackAction.CloseSearch
 
     val isTabBackEnabled: Boolean
-        get() = isTopActive && !isSearchOpen && selectedTab != MainNavTab.Bookshelf
+        get() = resolveBackAction() == MainBackAction.NavigateToBookshelf
 
     fun resolveBackAction(): MainBackAction = when {
         !isTopActive -> MainBackAction.PassThrough
@@ -262,41 +272,13 @@ data class MainBackNavigationPolicy(
         selectedTab != MainNavTab.Bookshelf -> MainBackAction.NavigateToBookshelf
         else -> MainBackAction.PassThrough
     }
-
-    fun handleBack(): MainBackNavigationPolicy = when (resolveBackAction()) {
-        MainBackAction.CloseSearch -> copy(isSearchOpen = false)
-        MainBackAction.NavigateToBookshelf -> copy(
-            selectedTab = MainNavTab.Bookshelf,
-            gestureOffset = 0f,
-            isPredictiveCancelPending = false,
-        )
-        MainBackAction.PassThrough -> this
-    }
-
-    fun onTabSelected(targetTab: MainNavTab): MainBackNavigationPolicy = copy(
-        selectedTab = targetTab,
-        gestureOffset = 0f,
-        isPredictiveCancelPending = false,
-    )
-
-    fun onGestureProgress(offset: Float): MainBackNavigationPolicy = copy(
-        gestureOffset = offset,
-        isPredictiveCancelPending = false,
-    )
-
-    fun onGestureCancel(): MainBackNavigationPolicy = copy(
-        isPredictiveCancelPending = true,
-    )
-
-    fun resetGestureOffset(): MainBackNavigationPolicy = copy(
-        gestureOffset = 0f,
-        isPredictiveCancelPending = false,
-    )
 }
 
+// endregion
+
+// region 2. Main Screen Container & Shell
+
 /**
- * 应用主界面（Stateful 容器层）。
- *
  * 托管书架、阅读历史与设置三大主标签页舞台，协调预测式返回手势与同级微视差切换，
  * 并通过单向动作流派发导航意图。
  */
@@ -318,7 +300,7 @@ fun MainScreen(
     val settingsScrollToTopController = rememberDockScrollToTopController()
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var autoFocusSearchOnOpen by remember { mutableStateOf(true) }
-    val searchBarState by bookshelfViewModel.searchBarState.collectAsState()
+    val searchBarState by bookshelfViewModel.searchBarState.collectAsStateWithLifecycle()
     val currentSearchQuery by rememberUpdatedState(searchBarState.query)
     val context = LocalContext.current
     // 冷启动首帧仅挂载当前 Tab；待启动揭幕落稳后再释放 WebView 预热并分帧挂载其余 Tab，确保揭幕全程满帧。
@@ -382,30 +364,47 @@ fun MainScreen(
                 searchBackProgress = backEvent.progress
             }
             onSearchClose()
-        } catch (e: CancellationException) {
+        } catch (_: CancellationException) {
             searchBackProgress = 0f
         }
     }
 
     PredictiveBackHandler(enabled = backPolicy.isTabBackEnabled) { progress ->
-        peerTabController.completeNow()
-        tabStageController.completePendingCloseNow()
-        if (tabStageController.isPredictiveActive) {
-            tabStageController.reset()
-        }
+        cancelActiveTabTransitions(tabStageController, peerTabController)
         val closingTab = selectedTab
         val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
-        tabStageController.collectPredictiveBackGesture(
-            progressFlow = progress,
-            enteringBottomKey = MainNavTab.Bookshelf.name,
-            closingTopKey = closingTab.name,
-            size = effectiveSize,
-            density = density,
-            cornerRadius = currentView.windowCornerRadius(),
-            darkTheme = isDarkTheme,
-            onCommitted = { selectedTab = MainNavTab.Bookshelf },
-            onClickFallback = { selectedTab = MainNavTab.Bookshelf },
-        )
+        var gestureStarted = false
+        try {
+            progress.collect { backEvent ->
+                if (!gestureStarted) {
+                    gestureStarted = true
+                    tabStageController.startPredictiveGesture(
+                        enteringBottomKey = MainNavTab.Bookshelf.name,
+                        closingTopKey = closingTab.name,
+                        touchY = backEvent.touchY,
+                        swipeEdge = backEvent.swipeEdge,
+                        size = effectiveSize,
+                        density = density,
+                        cornerRadius = currentView.windowCornerRadius(),
+                        darkTheme = isDarkTheme,
+                    )
+                }
+                tabStageController.updatePredictiveGesture(
+                    progress = backEvent.progress,
+                    touchY = backEvent.touchY,
+                )
+            }
+            if (gestureStarted) {
+                tabStageController.commitPredictiveBack { selectedTab = MainNavTab.Bookshelf }
+            } else {
+                selectedTab = MainNavTab.Bookshelf
+            }
+        } catch (e: CancellationException) {
+            if (gestureStarted) {
+                tabStageController.cancelPredictiveBack()
+            }
+            throw e
+        }
     }
 
     val googleAccountStore = remember(context) { AppDataRegistry.googleAccountStore(context.applicationContext) }
@@ -433,24 +432,21 @@ fun MainScreen(
     }
     val themeToggleAction: @Composable RowScope.() -> Unit = remember(onToggleTheme, onOpenCloudTransfers) {
         {
-            CloudTransferTopBarAction(
-                onClick = onOpenCloudTransfers,
-            )
-            ThemeModeIconButton(
+            MainTopBarActions(
                 darkMode = currentDarkMode,
-                onToggle = onToggleTheme,
+                onOpenCloudTransfers = onOpenCloudTransfers,
+                onToggleTheme = onToggleTheme,
+                cloudActionAlwaysVisible = false,
             )
         }
     }
     val settingsTopBarActions: @Composable RowScope.() -> Unit = remember(onToggleTheme, onOpenCloudTransfers) {
         {
-            CloudTransferTopBarAction(
-                onClick = onOpenCloudTransfers,
-                alwaysVisible = true,
-            )
-            ThemeModeIconButton(
+            MainTopBarActions(
                 darkMode = currentDarkMode,
-                onToggle = onToggleTheme,
+                onOpenCloudTransfers = onOpenCloudTransfers,
+                onToggleTheme = onToggleTheme,
+                cloudActionAlwaysVisible = true,
             )
         }
     }
@@ -474,11 +470,7 @@ fun MainScreen(
             if (targetTab !in mountedTabs) {
                 mountedTabs = mountedTabs + targetTab
             }
-            tabStageController.completePendingCloseNow()
-            if (tabStageController.isPredictiveActive) {
-                tabStageController.reset()
-            }
-            peerTabController.completeNow()
+            cancelActiveTabTransitions(tabStageController, peerTabController)
             if (isSearchActive) {
                 onSearchClose()
             }
@@ -505,11 +497,7 @@ fun MainScreen(
     }
     LaunchedEffect(bookshelfViewModel) {
         bookshelfViewModel.searchLaunchRequests.collect { request ->
-            tabStageController.completePendingCloseNow()
-            if (tabStageController.isPredictiveActive) {
-                tabStageController.reset()
-            }
-            peerTabController.completeNow()
+            cancelActiveTabTransitions(tabStageController, peerTabController)
             if (MainNavTab.Bookshelf !in mountedTabs) {
                 mountedTabs = mountedTabs + MainNavTab.Bookshelf
             }
@@ -553,10 +541,7 @@ fun MainScreen(
     }
     val onOpenBook = remember(onAction, focusManager, bookshelfViewModel) {
         { bookId: Long, chapter: Int?, cover: Boolean ->
-            if (isSearchActive && currentSearchQuery.isNotBlank()) {
-                bookshelfViewModel.recordSearchHistory(currentSearchQuery)
-            }
-            focusManager.clearFocus()
+            prepareBookNavigation(isSearchActive, currentSearchQuery, bookshelfViewModel, focusManager)
             onAction(MainNavAction.OpenBook(bookId, chapter, cover))
         }
     }
@@ -567,10 +552,7 @@ fun MainScreen(
     }
     val onOpenBookDetail = remember(onAction, focusManager, bookshelfViewModel) {
         { bookId: Long ->
-            if (isSearchActive && currentSearchQuery.isNotBlank()) {
-                bookshelfViewModel.recordSearchHistory(currentSearchQuery)
-            }
-            focusManager.clearFocus()
+            prepareBookNavigation(isSearchActive, currentSearchQuery, bookshelfViewModel, focusManager)
             onAction(MainNavAction.OpenBookDetail(bookId))
         }
     }
@@ -782,7 +764,8 @@ fun MainScreenContent(
                 val scale = lerp(1f, DOCK_SELECTION_HIDE_SCALE, selectionHide)
                 scaleX = scale
                 scaleY = scale
-                translationY = (size.height / 3f) * navHide + DOCK_SELECTION_HIDE_SLIDE.toPx() * selectionHide
+                translationY = (size.height / DOCK_NAV_HIDE_SLIDE_DIVISOR) * navHide +
+                    DOCK_SELECTION_HIDE_SLIDE.toPx() * selectionHide
                 transformOrigin = TransformOrigin(0.5f, 1f)
             }
             .then(
@@ -806,6 +789,177 @@ fun MainScreenContent(
         )
     }
 }
+
+@Composable
+private fun MainTopBarActions(
+    darkMode: DarkModePreference,
+    onOpenCloudTransfers: () -> Unit,
+    onToggleTheme: () -> Unit,
+    cloudActionAlwaysVisible: Boolean,
+) {
+    CloudTransferTopBarAction(
+        onClick = onOpenCloudTransfers,
+        alwaysVisible = cloudActionAlwaysVisible,
+    )
+    ThemeModeIconButton(
+        darkMode = darkMode,
+        onToggle = onToggleTheme,
+    )
+}
+
+@Composable
+private fun ThemeModeIconButton(
+    darkMode: DarkModePreference,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val icon = when (darkMode) {
+        DarkModePreference.System -> Icons.Default.BrightnessAuto
+        DarkModePreference.Light -> Icons.Default.LightMode
+        DarkModePreference.Dark -> Icons.Default.DarkMode
+    }
+    val tooltipText = stringResource(
+        R.string.appearance_theme_mode_toggle,
+        stringResource(darkMode.labelRes),
+    )
+
+    ExpressiveToggleIconButton(
+        icon = icon,
+        contentDescription = tooltipText,
+        onClick = onToggle,
+        modifier = modifier,
+        tooltip = tooltipText,
+    )
+}
+
+private fun cancelActiveTabTransitions(
+    tabStageController: AospStageTransitionController,
+    peerTabController: PeerTabTransitionController,
+) {
+    tabStageController.completePendingCloseNow()
+    if (tabStageController.isPredictiveActive) {
+        tabStageController.reset()
+    }
+    peerTabController.completeNow()
+}
+
+private fun prepareBookNavigation(
+    isSearchActive: Boolean,
+    query: String,
+    bookshelfViewModel: BookshelfViewModel,
+    focusManager: FocusManager,
+) {
+    if (isSearchActive && query.isNotBlank()) {
+        bookshelfViewModel.recordSearchHistory(query)
+    }
+    focusManager.clearFocus()
+}
+
+// endregion
+
+// region 3. Peer Tab Transition Controller
+
+@Composable
+internal fun rememberPeerTabTransitionController(): PeerTabTransitionController {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { PeerTabTransitionController(scope) }
+}
+
+/**
+ * 主界面同级 Tab（书架、历史、设置）非对称水平共享轴微视差切换控制器。
+ * 在 Draw 阶段（graphicsLayer）执行位移与透明度过渡，避免 Recomposition 掉帧，
+ * 并在新的 Tab 切换或预测返回触发时支持即时收敛与状态重置。
+ */
+@Stable
+internal class PeerTabTransitionController(
+    private val scope: CoroutineScope,
+) {
+    var animatingFromTab: MainNavTab? by mutableStateOf(null)
+        private set
+    var animatingToTab: MainNavTab? by mutableStateOf(null)
+        private set
+
+    var fromTransform by mutableStateOf(PageLayerTransform.Identity)
+        private set
+    var toTransform by mutableStateOf(PageLayerTransform.Identity)
+        private set
+
+    val isAnimating: Boolean
+        get() = animatingFromTab != null && animatingToTab != null
+
+    private var animationJob: Job? = null
+
+    fun transformFor(tab: MainNavTab): PageLayerTransform = when (tab) {
+        animatingToTab -> toTransform
+        animatingFromTab -> fromTransform
+        else -> PageLayerTransform.Identity
+    }
+
+    fun completeNow() {
+        val job = animationJob
+        animationJob = null
+        job?.cancel()
+        animatingFromTab = null
+        animatingToTab = null
+        fromTransform = PageLayerTransform.Identity
+        toTransform = PageLayerTransform.Identity
+    }
+
+    fun startTransition(
+        fromTab: MainNavTab,
+        toTab: MainNavTab,
+        containerWidthPx: Float,
+        isRtl: Boolean = false,
+    ) {
+        completeNow()
+        val isForward = toTab.ordinal > fromTab.ordinal
+        val sign = if (isRtl) (if (isForward) -1f else 1f) else (if (isForward) 1f else -1f)
+        val enterShift = containerWidthPx * PEER_ENTER_SHIFT_RATIO * sign
+        val exitShift = -containerWidthPx * PEER_EXIT_SHIFT_RATIO * sign
+
+        animatingFromTab = fromTab
+        animatingToTab = toTab
+
+        fromTransform = PageLayerTransform(translationX = 0f, alpha = 1f)
+        toTransform = PageLayerTransform(translationX = enterShift, alpha = 0f)
+
+        animationJob = scope.launch {
+            try {
+                runStageSlideAnimation(
+                    easing = LinearEasing,
+                    durationMillis = PEER_TAB_DURATION_MS,
+                ) { rawFraction ->
+                    val slideFraction = MotionTokens.M3EmphasizedEasing.transform(rawFraction)
+                    val enterAlpha = MotionTokens.M3DecelerateEasing.transform(rawFraction)
+                    val exitFraction = (rawFraction * (PEER_TAB_DURATION_MS.toFloat() / PEER_EXIT_DURATION_MS)).coerceIn(0f, 1f)
+                    val exitAlpha = (1f - MotionTokens.M3AccelerateEasing.transform(exitFraction)).coerceIn(0f, 1f)
+
+                    fromTransform = PageLayerTransform(
+                        translationX = exitShift * slideFraction,
+                        alpha = exitAlpha,
+                    )
+                    toTransform = PageLayerTransform(
+                        translationX = enterShift * (1f - slideFraction),
+                        alpha = enterAlpha,
+                    )
+                }
+                if (animationJob == coroutineContext[Job]) {
+                    animatingFromTab = null
+                    animatingToTab = null
+                    fromTransform = PageLayerTransform.Identity
+                    toTransform = PageLayerTransform.Identity
+                    animationJob = null
+                }
+            } catch (_: CancellationException) {
+                // 协程被取消时由外部触发者管理状态，防止旧任务清理新任务状态
+            }
+        }
+    }
+}
+
+// endregion
+
+// region 4. Floating Navigation & Search Dock
 
 /**
  * 主界面悬浮导航条：左侧为 Tab 药丸，右侧为可展开搜索药丸，展开态上方浮出快捷筛选/搜索历史条。
@@ -895,7 +1049,7 @@ fun MainFloatingNavBar(
         val tabsPlaceable = measurables[0].measure(Constraints(maxWidth = dockRowMaxWidth, maxHeight = dockHeight))
         val searchPlaceable = measurables[1].measure(Constraints(maxWidth = dockRowMaxWidth, maxHeight = dockHeight))
         val stripProgress = expansion.progressIn(DOCK_SEARCH_ACCESSORY_FADE_IN_START, 1f)
-        val showAccessory = isSearchActive || stripProgress > 0.001f
+        val showAccessory = isSearchActive || stripProgress > DOCK_ACCESSORY_VISIBILITY_THRESHOLD
         val accessoryPlaceable = if (showAccessory) {
             measurables[2].measure(Constraints(minWidth = fullWidth, maxWidth = fullWidth))
         } else {
@@ -913,14 +1067,19 @@ fun MainFloatingNavBar(
             .coerceAtMost(horizontalMarginPx + dockRowMaxWidth - dockHeight)
         val searchX = lerp(collapsedSearchX, horizontalMarginPx, expansion)
         val totalHeight = dockHeight + accessorySlotHeight
-        val dockTop = accessorySlotHeight
 
         layout(fullWidth, totalHeight) {
             accessoryPlaceable?.placeRelative(0, 0)
-            tabsPlaceable.placeRelative(collapsedStartX, dockTop + (dockHeight - tabsPlaceable.height) / 2)
+            // 先完成 collapsedTotalWidth 测量后再在完全淡出时跳过 placeRelative，释放底部命中区域。
+            if (expansion < DOCK_TABS_FADE_OUT_END) {
+                tabsPlaceable.placeRelative(
+                    collapsedStartX,
+                    accessorySlotHeight + (dockHeight - tabsPlaceable.height) / 2,
+                )
+            }
             searchPlaceable.placeRelative(
                 searchX,
-                dockTop + (dockHeight - searchPlaceable.height) / 2,
+                accessorySlotHeight + (dockHeight - searchPlaceable.height) / 2,
             )
         }
     }
@@ -952,7 +1111,7 @@ private fun DockTabsPill(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(DOCK_TABS_ITEM_SPACING),
             modifier = Modifier
                 .height(DockMetrics.Height)
                 .padding(horizontal = DOCK_TABS_HORIZONTAL_PADDING),
@@ -1026,13 +1185,13 @@ private fun DockSearchPill(
         modifier = Modifier.drawWithContent {
             drawContent()
             val expansion = expansionProvider()
-            if (expansion > 0.01f) {
-                val strokePx = 1.dp.toPx()
+            if (expansion > DOCK_SEARCH_BORDER_VISIBILITY_THRESHOLD) {
+                val strokePx = DOCK_SEARCH_BORDER_WIDTH.toPx()
                 val halfStroke = strokePx / 2f
                 val cornerRadius = (size.height - strokePx) / 2f
                 val borderColor = lerp(
-                    colors.outlineVariant.copy(alpha = 0.48f),
-                    colors.primary.copy(alpha = 0.42f),
+                    colors.outlineVariant.copy(alpha = DOCK_SEARCH_BORDER_IDLE_ALPHA),
+                    colors.primary.copy(alpha = DOCK_SEARCH_BORDER_FOCUSED_ALPHA),
                     focusProgressState.value,
                 )
                 drawRoundRect(
@@ -1078,7 +1237,7 @@ private fun DockSearchPill(
                             contentDescription = if (isActive) null else searchLabel,
                             tint = { colors.primary },
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(DOCK_SEARCH_ICON_SIZE)
                                 .graphicsLayer {
                                     val fade = expansionProvider().progressIn(0f, DOCK_SEARCH_ICON_FADE_OUT_END)
                                     alpha = 1f - fade
@@ -1092,7 +1251,7 @@ private fun DockSearchPill(
                             contentDescription = if (isActive) closeLabel else null,
                             tint = { colors.onSurfaceVariant },
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(DOCK_SEARCH_BACK_ICON_SIZE)
                                 .graphicsLayer {
                                     val progress = expansionProvider().progressIn(DOCK_SEARCH_BACK_FADE_IN_START, 1f)
                                     alpha = progress
@@ -1118,7 +1277,7 @@ private fun DockSearchPill(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(DOCK_SEARCH_INPUT_SPACING),
                         modifier = Modifier
                             .layout { measurable, constraints ->
                                 val expandedLeadingPx = DOCK_SEARCH_LEADING_EXPANDED_WIDTH.roundToPx()
@@ -1173,15 +1332,18 @@ private fun DockSearchPill(
                         AnimatedVisibility(
                             visible = isActive && searchBarState.isFiltering,
                             enter = fadeIn(MotionTokens.SnappyNoBounceFloat) +
-                                scaleIn(initialScale = 0.85f, animationSpec = MotionTokens.SnappyToggleFloat),
+                                scaleIn(initialScale = DOCK_SEARCH_BADGE_SCALE, animationSpec = MotionTokens.SnappyToggleFloat),
                             exit = fadeOut(MotionTokens.SnappyNoBounceFloat) +
-                                scaleOut(targetScale = 0.85f, animationSpec = MotionTokens.SnappyNoBounceFloat),
+                                scaleOut(targetScale = DOCK_SEARCH_BADGE_SCALE, animationSpec = MotionTokens.SnappyNoBounceFloat),
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .background(colors.surfaceContainerHigh, PillShape)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .padding(
+                                        horizontal = DOCK_SEARCH_BADGE_HORIZONTAL_PADDING,
+                                        vertical = DOCK_SEARCH_BADGE_VERTICAL_PADDING,
+                                    )
                                     .semantics { contentDescription = matchCountContentDesc },
                             ) {
                                 Text(
@@ -1207,9 +1369,8 @@ private fun DockSearchPill(
         ) { measurables, constraints ->
             val currentWidth = constraints.maxWidth
             val height = constraints.maxHeight
-            val capSize = height
             val expandedLeadingWidth = DOCK_SEARCH_LEADING_EXPANDED_WIDTH.roundToPx()
-            val leadingWidth = lerp(capSize, expandedLeadingWidth, expansionProvider())
+            val leadingWidth = lerp(height, expandedLeadingWidth, expansionProvider())
             val currentInputWindowWidth = (currentWidth - leadingWidth).coerceAtLeast(0)
 
             val leadingCap = measurables[0].measure(Constraints.fixed(leadingWidth, height))
@@ -1246,11 +1407,14 @@ private fun DockSearchAccessoryStrip(
     val showOrigins = searchBarState.hasCloudBooks || searchBarState.filter.origin != null
     val showHistory = queryBlank && searchBarState.recentQueries.isNotEmpty()
     val removeEntityLabel = stringResource(R.string.search_remove_entity)
+    val onSelectSuggestion: (BookshelfSearchSuggestion) -> Unit = { suggestion ->
+        searchActions.onAddEntity(BookshelfSearchEntityFilter(suggestion.kind, suggestion.value))
+    }
 
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(DOCK_SEARCH_STRIP_ITEM_SPACING),
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
@@ -1260,7 +1424,10 @@ private fun DockSearchAccessoryStrip(
                 }
                 .then(if (isSearchActive) Modifier else Modifier.clearAndSetSemantics {})
                 .horizontalScroll(scrollState)
-                .padding(horizontal = DockMetrics.HorizontalMargin, vertical = 2.dp),
+                .padding(
+                    horizontal = DockMetrics.HorizontalMargin,
+                    vertical = DOCK_SEARCH_STRIP_VERTICAL_PADDING,
+                ),
         ) {
             if (lockedEntities.isNotEmpty()) {
                 lockedEntities.forEach { entity ->
@@ -1269,7 +1436,7 @@ private fun DockSearchAccessoryStrip(
                         selected = true,
                         leadingIcon = entity.kind.chipIcon(),
                         surfaceStyle = AperireChipSurfaceStyle.Floating,
-                        maxLabelWidth = 160.dp,
+                        maxLabelWidth = DOCK_SEARCH_ENTITY_CHIP_MAX_WIDTH,
                         onClick = {},
                         onRemove = { searchActions.onRemoveEntity(entity) },
                         removeContentDescription = removeEntityLabel,
@@ -1282,33 +1449,19 @@ private fun DockSearchAccessoryStrip(
                 searchBarState.suggestions.forEach { suggestion ->
                     DockSearchSuggestionChip(
                         suggestion = suggestion,
-                        onClick = {
-                            searchActions.onAddEntity(
-                                BookshelfSearchEntityFilter(suggestion.kind, suggestion.value),
-                            )
-                        },
+                        onClick = { onSelectSuggestion(suggestion) },
                     )
                 }
                 DockSearchStripDivider()
             }
 
             if (showScopes) {
-                val scopesToShow = buildList {
-                    addAll(searchBarState.availableScopes)
-                    activeScope?.let { current ->
-                        if (current !in this) add(current)
-                    }
-                }
-                AperireMenuFilterChip(
+                DockSearchMenuFilterChip(
                     placeholderLabel = stringResource(R.string.search_filter_scope),
                     selectedValue = activeScope,
-                    options = scopesToShow,
+                    options = mergeActiveOption(searchBarState.availableScopes, activeScope),
                     optionLabel = { stringResource(it.labelRes) },
                     onSelect = searchActions.onSelectScope,
-                    surfaceStyle = AperireChipSurfaceStyle.Floating,
-                    menuDirection = PopoverDirection.Above,
-                    menuAlignment = PopoverAlignment.Start,
-                    menuFocusable = false,
                 )
             }
 
@@ -1317,59 +1470,37 @@ private fun DockSearchAccessoryStrip(
                 searchBarState.suggestions.forEach { suggestion ->
                     DockSearchSuggestionChip(
                         suggestion = suggestion,
-                        onClick = {
-                            searchActions.onAddEntity(
-                                BookshelfSearchEntityFilter(suggestion.kind, suggestion.value),
-                            )
-                        },
+                        onClick = { onSelectSuggestion(suggestion) },
                     )
                 }
                 DockSearchStripDivider()
             }
 
-            AperireMenuFilterChip(
+            DockSearchMenuFilterChip(
                 placeholderLabel = stringResource(R.string.search_filter_status),
                 selectedValue = searchBarState.filter.readingStatus,
                 options = BookshelfReadingStatusFilter.entries,
                 optionLabel = { stringResource(it.labelRes) },
                 onSelect = searchActions.onSelectReadingStatus,
-                surfaceStyle = AperireChipSurfaceStyle.Floating,
-                menuDirection = PopoverDirection.Above,
-                menuAlignment = PopoverAlignment.Start,
-                menuFocusable = false,
             )
 
             if (showFormats) {
-                val formatsToShow = buildList {
-                    addAll(searchBarState.availableFormats)
-                    searchBarState.filter.format?.let { active ->
-                        if (active !in this) add(active)
-                    }
-                }
-                AperireMenuFilterChip(
+                DockSearchMenuFilterChip(
                     placeholderLabel = stringResource(R.string.search_filter_format),
                     selectedValue = searchBarState.filter.format,
-                    options = formatsToShow,
+                    options = mergeActiveOption(searchBarState.availableFormats, searchBarState.filter.format),
                     optionLabel = { it.displayName },
                     onSelect = searchActions.onSelectFormat,
-                    surfaceStyle = AperireChipSurfaceStyle.Floating,
-                    menuDirection = PopoverDirection.Above,
-                    menuAlignment = PopoverAlignment.Start,
-                    menuFocusable = false,
                 )
             }
 
             if (showOrigins) {
-                AperireMenuFilterChip(
+                DockSearchMenuFilterChip(
                     placeholderLabel = stringResource(R.string.search_filter_origin),
                     selectedValue = searchBarState.filter.origin,
                     options = BookshelfOriginFilter.entries,
                     optionLabel = { stringResource(it.labelRes) },
                     onSelect = searchActions.onSelectOrigin,
-                    surfaceStyle = AperireChipSurfaceStyle.Floating,
-                    menuDirection = PopoverDirection.Above,
-                    menuAlignment = PopoverAlignment.Start,
-                    menuFocusable = false,
                 )
             }
 
@@ -1381,7 +1512,7 @@ private fun DockSearchAccessoryStrip(
                         label = historyQuery,
                         leadingIcon = Icons.Default.History,
                         surfaceStyle = AperireChipSurfaceStyle.Floating,
-                        maxLabelWidth = 140.dp,
+                        maxLabelWidth = DOCK_SEARCH_HISTORY_CHIP_MAX_WIDTH,
                         onClick = { searchActions.onSelectHistory(historyQuery) },
                         onRemove = { searchActions.onRemoveHistory(historyQuery) },
                         removeContentDescription = removeHistoryLabel,
@@ -1393,6 +1524,27 @@ private fun DockSearchAccessoryStrip(
 }
 
 @Composable
+private fun <T> DockSearchMenuFilterChip(
+    placeholderLabel: String,
+    selectedValue: T?,
+    options: List<T>,
+    optionLabel: @Composable (T) -> String,
+    onSelect: (T?) -> Unit,
+) {
+    AperireMenuFilterChip(
+        placeholderLabel = placeholderLabel,
+        selectedValue = selectedValue,
+        options = options,
+        optionLabel = optionLabel,
+        onSelect = onSelect,
+        surfaceStyle = AperireChipSurfaceStyle.Floating,
+        menuDirection = PopoverDirection.Above,
+        menuAlignment = PopoverAlignment.Start,
+        menuFocusable = false,
+    )
+}
+
+@Composable
 private fun DockSearchSuggestionChip(
     suggestion: BookshelfSearchSuggestion,
     onClick: () -> Unit,
@@ -1401,10 +1553,28 @@ private fun DockSearchSuggestionChip(
         label = suggestion.value,
         leadingIcon = suggestion.kind.chipIcon(),
         surfaceStyle = AperireChipSurfaceStyle.Floating,
-        maxLabelWidth = 160.dp,
+        maxLabelWidth = DOCK_SEARCH_ENTITY_CHIP_MAX_WIDTH,
         onClick = onClick,
     )
 }
+
+@Composable
+private fun DockSearchStripDivider() {
+    Box(
+        modifier = Modifier
+            .width(DOCK_SEARCH_DIVIDER_WIDTH)
+            .height(DOCK_SEARCH_DIVIDER_HEIGHT)
+            .background(
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = DOCK_SEARCH_DIVIDER_ALPHA),
+                CircleShape,
+            ),
+    )
+}
+
+private fun <T> mergeActiveOption(
+    options: List<T>,
+    active: T?,
+): List<T> = if (active == null || active in options) options else options + active
 
 private fun BookshelfSearchSuggestionKind.chipIcon(): ImageVector = when (this) {
     BookshelfSearchSuggestionKind.Author -> Icons.Default.Person
@@ -1413,187 +1583,10 @@ private fun BookshelfSearchSuggestionKind.chipIcon(): ImageVector = when (this) 
     BookshelfSearchSuggestionKind.Subject -> Icons.Default.Tag
 }
 
-@Composable
-private fun DockSearchStripDivider() {
-    Box(
-        modifier = Modifier
-            .width(1.dp)
-            .height(16.dp)
-            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), CircleShape),
-    )
-}
-
 /** 将进度映射到 `[start, end]` 子区间并做 Hermite smoothstep 插值，用于多层元素的错峰交接。 */
 private fun Float.progressIn(start: Float, end: Float): Float {
     val t = ((this - start) / (end - start)).coerceIn(0f, 1f)
     return t * t * (3f - 2f * t)
 }
 
-/**
- * 主界面同级 Tab（书架、历史、设置）非对称水平共享轴微视差切换控制器。
- * 在 Draw 阶段（graphicsLayer）执行位移与透明度过渡，避免 Recomposition 掉帧，
- * 并在新的 Tab 切换或预测返回触发时支持即时收敛与状态重置。
- */
-@Stable
-internal class PeerTabTransitionController(
-    private val scope: CoroutineScope,
-) {
-    var animatingFromTab: MainNavTab? by mutableStateOf(null)
-        private set
-    var animatingToTab: MainNavTab? by mutableStateOf(null)
-        private set
-
-    var fromTransform by mutableStateOf(PageLayerTransform.Identity)
-        private set
-    var toTransform by mutableStateOf(PageLayerTransform.Identity)
-        private set
-
-    val isAnimating: Boolean
-        get() = animatingFromTab != null && animatingToTab != null
-
-    private var animationJob: Job? = null
-
-    fun transformFor(tab: MainNavTab): PageLayerTransform = when (tab) {
-        animatingToTab -> toTransform
-        animatingFromTab -> fromTransform
-        else -> PageLayerTransform.Identity
-    }
-
-    fun completeNow() {
-        val job = animationJob
-        animationJob = null
-        job?.cancel()
-        animatingFromTab = null
-        animatingToTab = null
-        fromTransform = PageLayerTransform.Identity
-        toTransform = PageLayerTransform.Identity
-    }
-
-    fun startTransition(
-        fromTab: MainNavTab,
-        toTab: MainNavTab,
-        containerWidthPx: Float,
-        isRtl: Boolean = false,
-    ) {
-        completeNow()
-        val isForward = toTab.ordinal > fromTab.ordinal
-        val sign = if (isRtl) (if (isForward) -1f else 1f) else (if (isForward) 1f else -1f)
-        val enterShift = containerWidthPx * PEER_ENTER_SHIFT_RATIO * sign
-        val exitShift = -containerWidthPx * PEER_EXIT_SHIFT_RATIO * sign
-
-        animatingFromTab = fromTab
-        animatingToTab = toTab
-
-        fromTransform = PageLayerTransform(translationX = 0f, alpha = 1f)
-        toTransform = PageLayerTransform(translationX = enterShift, alpha = 0f)
-
-        animationJob = scope.launch {
-            try {
-                runStageSlideAnimation(
-                    easing = LinearEasing,
-                    durationMillis = PEER_TAB_DURATION_MS,
-                ) { rawFraction ->
-                    val slideFraction = MotionTokens.M3EmphasizedEasing.transform(rawFraction)
-                    val enterAlpha = MotionTokens.M3DecelerateEasing.transform(rawFraction)
-                    val exitFraction = (rawFraction * (PEER_TAB_DURATION_MS.toFloat() / PEER_EXIT_DURATION_MS)).coerceIn(0f, 1f)
-                    val exitAlpha = (1f - MotionTokens.M3AccelerateEasing.transform(exitFraction)).coerceIn(0f, 1f)
-
-                    fromTransform = PageLayerTransform(
-                        translationX = exitShift * slideFraction,
-                        alpha = exitAlpha,
-                    )
-                    toTransform = PageLayerTransform(
-                        translationX = enterShift * (1f - slideFraction),
-                        alpha = enterAlpha,
-                    )
-                }
-                if (animationJob == coroutineContext[Job]) {
-                    animatingFromTab = null
-                    animatingToTab = null
-                    fromTransform = PageLayerTransform.Identity
-                    toTransform = PageLayerTransform.Identity
-                    animationJob = null
-                }
-            } catch (e: CancellationException) {
-                // 协程被取消时由外部触发者管理状态，防止旧任务清理新任务状态
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemeModeIconButton(
-    darkMode: DarkModePreference,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val icon = when (darkMode) {
-        DarkModePreference.System -> Icons.Default.BrightnessAuto
-        DarkModePreference.Light -> Icons.Default.LightMode
-        DarkModePreference.Dark -> Icons.Default.DarkMode
-    }
-    val tooltipText = stringResource(
-        R.string.appearance_theme_mode_toggle,
-        stringResource(darkMode.labelRes)
-    )
-
-    ExpressiveToggleIconButton(
-        icon = icon,
-        contentDescription = tooltipText,
-        onClick = onToggle,
-        modifier = modifier,
-        tooltip = tooltipText
-    )
-}
-
-@Composable
-internal fun rememberPeerTabTransitionController(): PeerTabTransitionController {
-    val scope = rememberCoroutineScope()
-    return remember(scope) { PeerTabTransitionController(scope) }
-}
-
-@Preview(name = "Main Screen Shell Preview", showBackground = true)
-@Composable
-private fun MainScreenContentPreview() {
-    AperireTheme {
-        MainScreenContent(
-            selectedTab = MainNavTab.Bookshelf,
-            isSearchActive = false,
-            searchBarState = BookshelfSearchBarState(),
-            searchActions = DockSearchActions(),
-            onTabSelected = {},
-        ) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "Bookshelf Preview Placeholder",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-    }
-}
-
-@Preview(name = "Main Floating Nav Bar Preview", showBackground = true)
-@Composable
-private fun MainFloatingNavBarPreview() {
-    AperireTheme {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            MainFloatingNavBar(
-                selectedTab = MainNavTab.Bookshelf,
-                isSearchActive = false,
-                searchBarState = BookshelfSearchBarState(),
-                searchActions = DockSearchActions(),
-                onTabSelected = {},
-            )
-        }
-    }
-}
+// endregion

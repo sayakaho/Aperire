@@ -19,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE)
+@Config(sdk = [34], manifest = Config.NONE)
 class MainScreenBackNavigationTest {
 
     private lateinit var scopeJob: kotlinx.coroutines.CompletableJob
@@ -47,10 +47,6 @@ class MainScreenBackNavigationTest {
         assertEquals(MainBackAction.CloseSearch, policy.resolveBackAction())
         assertTrue(policy.isSearchBackEnabled)
         assertFalse(policy.isTabBackEnabled)
-
-        val updated = policy.handleBack()
-        assertFalse(updated.isSearchOpen)
-        assertEquals(MainNavTab.Bookshelf, updated.selectedTab)
     }
 
     @Test
@@ -64,10 +60,6 @@ class MainScreenBackNavigationTest {
         assertEquals(MainBackAction.CloseSearch, policyHistory.resolveBackAction())
         assertTrue(policyHistory.isSearchBackEnabled)
         assertFalse(policyHistory.isTabBackEnabled)
-
-        val updatedHistory = policyHistory.handleBack()
-        assertFalse(updatedHistory.isSearchOpen)
-        assertEquals(MainNavTab.History, updatedHistory.selectedTab)
     }
 
     @Test
@@ -81,10 +73,6 @@ class MainScreenBackNavigationTest {
         assertEquals(MainBackAction.CloseSearch, policySettings.resolveBackAction())
         assertTrue(policySettings.isSearchBackEnabled)
         assertFalse(policySettings.isTabBackEnabled)
-
-        val updatedSettings = policySettings.handleBack()
-        assertFalse(updatedSettings.isSearchOpen)
-        assertEquals(MainNavTab.Settings, updatedSettings.selectedTab)
     }
 
     @Test
@@ -99,10 +87,6 @@ class MainScreenBackNavigationTest {
         assertFalse(policyHistory.isSearchBackEnabled)
         assertTrue(policyHistory.isTabBackEnabled)
 
-        val updatedHistory = policyHistory.handleBack()
-        assertEquals(MainNavTab.Bookshelf, updatedHistory.selectedTab)
-        assertFalse(updatedHistory.isSearchOpen)
-
         val policySettings = MainBackNavigationPolicy(
             selectedTab = MainNavTab.Settings,
             isSearchOpen = false,
@@ -112,10 +96,6 @@ class MainScreenBackNavigationTest {
         assertEquals(MainBackAction.NavigateToBookshelf, policySettings.resolveBackAction())
         assertFalse(policySettings.isSearchBackEnabled)
         assertTrue(policySettings.isTabBackEnabled)
-
-        val updatedSettings = policySettings.handleBack()
-        assertEquals(MainNavTab.Bookshelf, updatedSettings.selectedTab)
-        assertFalse(updatedSettings.isSearchOpen)
     }
 
     @Test
@@ -129,9 +109,6 @@ class MainScreenBackNavigationTest {
         assertEquals(MainBackAction.PassThrough, policy.resolveBackAction())
         assertFalse(policy.isSearchBackEnabled)
         assertFalse(policy.isTabBackEnabled)
-
-        val handled = policy.handleBack()
-        assertEquals(policy, handled)
     }
 
     @Test
@@ -145,41 +122,6 @@ class MainScreenBackNavigationTest {
         assertEquals(MainBackAction.PassThrough, policy.resolveBackAction())
         assertFalse(policy.isSearchBackEnabled)
         assertFalse(policy.isTabBackEnabled)
-
-        val handled = policy.handleBack()
-        assertEquals(policy, handled)
-    }
-
-    @Test
-    fun tabSelected_resetsGestureOffsetAndCancelState() {
-        val policy = MainBackNavigationPolicy(
-            selectedTab = MainNavTab.History,
-            gestureOffset = 80f,
-            isPredictiveCancelPending = true,
-        )
-
-        val switched = policy.onTabSelected(MainNavTab.Settings)
-        assertEquals(MainNavTab.Settings, switched.selectedTab)
-        assertEquals(0f, switched.gestureOffset, 0.001f)
-        assertFalse(switched.isPredictiveCancelPending)
-
-        val sameTab = policy.onTabSelected(MainNavTab.History)
-        assertEquals(MainNavTab.History, sameTab.selectedTab)
-        assertEquals(0f, sameTab.gestureOffset, 0.001f)
-        assertFalse(sameTab.isPredictiveCancelPending)
-    }
-
-    @Test
-    fun resetGestureOffset_explicitlyClearsOffsetAndCancelState() {
-        val policy = MainBackNavigationPolicy(
-            selectedTab = MainNavTab.History,
-            gestureOffset = 45f,
-            isPredictiveCancelPending = true,
-        )
-
-        val reset = policy.resetGestureOffset()
-        assertEquals(0f, reset.gestureOffset, 0.001f)
-        assertFalse(reset.isPredictiveCancelPending)
     }
 
     @Test
