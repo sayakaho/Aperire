@@ -236,10 +236,14 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
             const nextWritingMode = cmd.writingMode === 'vertical-rl' ? 'vertical-rl' : 'horizontal-tb';
             const nextProgression = cmd.progression === 'rtl' ? 'rtl' : 'ltr';
             const prevLayout = readerStore.getState().layout;
+            const nextColumnMode = cmd.columnMode === 'auto' || cmd.columnMode === 'single' || cmd.columnMode === 'double'
+                ? cmd.columnMode
+                : prevLayout.columnMode;
             if (
                 prevLayout.mode !== nextMode ||
                 prevLayout.writingMode !== nextWritingMode ||
-                prevLayout.progression !== nextProgression
+                prevLayout.progression !== nextProgression ||
+                prevLayout.columnMode !== nextColumnMode
             ) {
                 cancelPendingReanchor();
             }
@@ -247,8 +251,11 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 mode: nextMode,
                 writingMode: nextWritingMode,
                 progression: nextProgression,
+                columnMode: nextColumnMode,
                 ...(cmd.animation ? { animation: cmd.animation } : {}),
-                ...(typeof cmd.scrollOverlapPx === 'number' ? { scrollOverlapPx: cmd.scrollOverlapPx } : {})
+                ...(typeof cmd.scrollStepFraction === 'number' && Number.isFinite(cmd.scrollStepFraction)
+                    ? { scrollStepFraction: cmd.scrollStepFraction }
+                    : {})
             });
             break;
         }

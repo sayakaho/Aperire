@@ -1,9 +1,23 @@
-import type { ReaderState, MetadataState, LayoutState, PageTurnAnimationType, TapConfig, TapAction } from './types';
+import type {
+    ReaderState,
+    MetadataState,
+    LayoutState,
+    PageTurnAnimationType,
+    PagedColumnMode,
+    TapConfig,
+    TapAction
+} from './types';
+
+export const AUTO_DOUBLE_COLUMN_MIN_WIDTH_PX = 600;
+export const MIN_SCROLL_STEP_FRACTION = 0.5;
+export const MAX_SCROLL_STEP_FRACTION = 1.0;
+export const DEFAULT_SCROLL_STEP_FRACTION = 0.9;
 
 const DEFAULT_TAP_CONFIG: Readonly<TapConfig> = Object.freeze({
     tapSidesToTurn: true,
     swapTapZones: false,
     oneHandedMode: false,
+    tapInstantTurn: false,
     tapZoneLayout: 'left_right',
     customTapGridX1: 0.33,
     customTapGridX2: 0.67,
@@ -34,7 +48,8 @@ export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
         writingMode: 'horizontal-tb',
         progression: 'ltr',
         animation: 'slide',
-        scrollOverlapPx: 40,
+        columnMode: 'auto',
+        scrollStepFraction: DEFAULT_SCROLL_STEP_FRACTION,
     }),
     gestures: DEFAULT_TAP_CONFIG,
     metadata: Object.freeze({
@@ -154,6 +169,21 @@ export function getPageTurnAnimation(): PageTurnAnimationType {
     return readerStore.getState().layout.animation;
 }
 
-export function getScrollOverlapPx(): number {
-    return readerStore.getState().layout.scrollOverlapPx;
+export function getPagedColumnMode(): PagedColumnMode {
+    return readerStore.getState().layout.columnMode;
+}
+
+export function resolvePagedColumnCount(
+    columnMode: PagedColumnMode,
+    viewportWidth: number,
+    vertical: boolean
+): 1 | 2 {
+    if (vertical) return 1;
+    if (columnMode === 'double') return 2;
+    if (columnMode === 'single') return 1;
+    return viewportWidth >= AUTO_DOUBLE_COLUMN_MIN_WIDTH_PX ? 2 : 1;
+}
+
+export function getScrollStepFraction(): number {
+    return readerStore.getState().layout.scrollStepFraction;
 }

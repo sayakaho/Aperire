@@ -551,7 +551,7 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
 
         readerStore.update('palette', { ...DEFAULT_READER_STATE.palette });
         readerStore.update('typography', { ...DEFAULT_READER_STATE.typography });
-        readerStore.update('layout', { mode: 'paged', animation: 'none', scrollOverlapPx: 40 });
+        readerStore.update('layout', { mode: 'paged', animation: 'none', scrollStepFraction: 0.9 });
         readerStore.update('gestures', { ...DEFAULT_READER_STATE.gestures });
         setMetadata({
             bookUuid: 'book-test',

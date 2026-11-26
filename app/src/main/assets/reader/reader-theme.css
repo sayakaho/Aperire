@@ -675,6 +675,12 @@ body.paged-mode {
     will-change: transform, opacity;
 }
 
+.paged-mode.writing-horizontal.paged-double-column section.mr-chapter {
+    column-width: auto;
+    column-count: 2;
+    column-gap: 32px; /* Must match PAGED_DOUBLE_COLUMN_GAP in paged-layout.ts */
+}
+
 .paged-mode.writing-vertical-rl section.mr-chapter {
     width: 100%;
     max-width: 100%;
@@ -997,6 +1003,20 @@ body.override-layout :is(p:empty, p:has(> br:only-child)) {
 body.override-layout hr {
     inline-size: 100% !important;
     margin-inline: auto !important;
+}
+
+/* Collapse redundant empty paragraphs & consecutive <br> into standard paragraph spacing */
+body.collapse-blank-lines .mr-blank-line,
+body.collapse-blank-lines p:empty,
+body.collapse-blank-lines p:has(> br:only-child),
+body.collapse-blank-lines br.mr-redundant-br {
+    display: none !important;
+}
+
+body.collapse-blank-lines :is(p, div):not(.mr-blank-line):has(+ .mr-blank-line),
+body.collapse-blank-lines :is(p, div):not(.mr-blank-line):has(+ p:empty),
+body.collapse-blank-lines :is(p, div):not(.mr-blank-line):has(+ p:has(> br:only-child)) {
+    margin-block-end: var(--reader-para-spacing) !important;
 }
 
 /* BookCssStyleFilter: 6 independent switches */

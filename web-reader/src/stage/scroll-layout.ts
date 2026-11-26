@@ -8,7 +8,12 @@ import type {
 import type { SearchMatchAnchor } from '../search-highlight';
 import { JUMP_TO_END_SENTINEL, LAYOUT_MANAGED_CLASSES } from '../types';
 import { SpringPhysicsTokens } from '../motion';
-import { isVerticalWriting } from '../store';
+import {
+    DEFAULT_SCROLL_STEP_FRACTION,
+    MAX_SCROLL_STEP_FRACTION,
+    MIN_SCROLL_STEP_FRACTION,
+    isVerticalWriting
+} from '../store';
 import {
     syncBodyClasses,
     findFirstVisibleBlock,
@@ -21,6 +26,13 @@ import {
     type VisibleBlock
 } from '../utils';
 import { unwrapMultiImagePages } from './multi-image';
+
+function resolveScrollStepPx(viewportExtent: number, fraction: number): number {
+    const safeFraction = Number.isFinite(fraction)
+        ? Math.min(MAX_SCROLL_STEP_FRACTION, Math.max(MIN_SCROLL_STEP_FRACTION, fraction))
+        : DEFAULT_SCROLL_STEP_FRACTION;
+    return Math.max(150, Math.round(viewportExtent * safeFraction));
+}
 
 /**
  * 连续滚动模式下的物理分页与归一化进度度量纯函数（横排 Y 轴与竖排 RTL X 轴共用）
@@ -541,9 +553,8 @@ export class ScrollLayout implements LayoutEngine {
     }
 
     turnNextPage(context: TurnPageContext): void {
-        const scrollOverlapPx = context.scrollOverlapPx;
         const { step, maxScroll } = this.getMetrics();
-        const scrollStep = Math.max(150, step - scrollOverlapPx);
+        const scrollStep = resolveScrollStepPx(step, context.scrollStepFraction);
         const currentOffset = this.readLogicalOffset();
 
         const isRolling = this.virtualTargetOffset !== null && Math.abs(this.virtualTargetOffset - currentOffset) > 8;
@@ -556,13 +567,18 @@ export class ScrollLayout implements LayoutEngine {
         }
 
         const nextTarget = Math.min(maxScroll, baseOffset + scrollStep);
+        if (context.instant) {
+            this.stopSmoothScroll();
+            this.scrollToLogicalOffsetInstant(nextTarget);
+            this.checkScrollState(context.currentChapterIndex);
+            return;
+        }
         this.triggerSmoothScroll(nextTarget);
     }
 
     turnPrevPage(context: TurnPageContext): void {
-        const scrollOverlapPx = context.scrollOverlapPx;
         const { step } = this.getMetrics();
-        const scrollStep = Math.max(150, step - scrollOverlapPx);
+        const scrollStep = resolveScrollStepPx(step, context.scrollStepFraction);
         const currentOffset = this.readLogicalOffset();
 
         const isRolling = this.virtualTargetOffset !== null && Math.abs(this.virtualTargetOffset - currentOffset) > 8;
@@ -575,6 +591,12 @@ export class ScrollLayout implements LayoutEngine {
         }
 
         const nextTarget = Math.max(0, baseOffset - scrollStep);
+        if (context.instant) {
+            this.stopSmoothScroll();
+            this.scrollToLogicalOffsetInstant(nextTarget);
+            this.checkScrollState(context.currentChapterIndex);
+            return;
+        }
         this.triggerSmoothScroll(nextTarget);
     }
 

@@ -95,7 +95,7 @@ describe('Vertical-RL & RTL Layout Engine Specifications', () => {
             writingMode: 'horizontal-tb',
             progression: 'ltr',
             animation: 'none',
-            scrollOverlapPx: 40,
+            scrollStepFraction: 0.9,
         });
     });
 
@@ -105,32 +105,41 @@ describe('Vertical-RL & RTL Layout Engine Specifications', () => {
             writingMode: 'horizontal-tb',
             progression: 'ltr',
             animation: 'slide',
-            scrollOverlapPx: 40,
+            scrollStepFraction: 0.9,
         });
         (globalThis as any).window = origWindow;
         (globalThis as any).document = origDocument;
     });
 
-    it('applyLayoutClassesToDom toggles orthogonal mode, writingMode, progression, and touchAction', () => {
-        applyLayoutClassesToDom({ mode: 'scroll', writingMode: 'horizontal-tb', progression: 'ltr' });
+    it('applyLayoutClassesToDom toggles orthogonal mode, writingMode, progression, columnMode, and touchAction', () => {
+        applyLayoutClassesToDom({ mode: 'scroll', writingMode: 'horizontal-tb', progression: 'ltr', columnMode: 'auto' }, 360);
         expect(htmlEl.classList.contains('scroll-mode')).toBe(true);
         expect(htmlEl.classList.contains('paged-mode')).toBe(false);
+        expect(htmlEl.classList.contains('paged-double-column')).toBe(false);
         expect(htmlEl.classList.contains('writing-horizontal')).toBe(true);
         expect(htmlEl.classList.contains('progression-ltr')).toBe(true);
         expect(htmlEl.style.touchAction).toBe('pan-y');
 
-        applyLayoutClassesToDom({ mode: 'scroll', writingMode: 'vertical-rl', progression: 'rtl' });
+        applyLayoutClassesToDom({ mode: 'scroll', writingMode: 'vertical-rl', progression: 'rtl', columnMode: 'double' }, 900);
         expect(htmlEl.classList.contains('scroll-mode')).toBe(true);
+        expect(htmlEl.classList.contains('paged-double-column')).toBe(false);
         expect(htmlEl.classList.contains('writing-vertical-rl')).toBe(true);
         expect(htmlEl.classList.contains('writing-horizontal')).toBe(false);
         expect(htmlEl.classList.contains('progression-rtl')).toBe(true);
         expect(htmlEl.style.touchAction).toBe('pan-x');
 
-        applyLayoutClassesToDom({ mode: 'paged', writingMode: 'vertical-rl', progression: 'rtl' });
+        applyLayoutClassesToDom({ mode: 'paged', writingMode: 'vertical-rl', progression: 'rtl', columnMode: 'double' }, 900);
         expect(htmlEl.classList.contains('paged-mode')).toBe(true);
+        expect(htmlEl.classList.contains('paged-double-column')).toBe(false);
         expect(htmlEl.classList.contains('scroll-mode')).toBe(false);
         expect(htmlEl.classList.contains('writing-vertical-rl')).toBe(true);
         expect(htmlEl.style.touchAction).toBe('');
+
+        applyLayoutClassesToDom({ mode: 'paged', writingMode: 'horizontal-tb', progression: 'ltr', columnMode: 'auto' }, 800);
+        expect(htmlEl.classList.contains('paged-double-column')).toBe(true);
+
+        applyLayoutClassesToDom({ mode: 'paged', writingMode: 'horizontal-tb', progression: 'ltr', columnMode: 'single' }, 800);
+        expect(htmlEl.classList.contains('paged-double-column')).toBe(false);
     });
 
     it('resolveTapAction mirrors left_right and edge_only zones in RTL progression', () => {
@@ -171,7 +180,7 @@ describe('Vertical-RL & RTL Layout Engine Specifications', () => {
             writingMode: 'vertical-rl',
             progression: 'rtl',
             animation: 'none',
-            scrollOverlapPx: 40,
+            scrollStepFraction: 0.9,
         });
 
         const block0 = { getBoundingClientRect: () => ({ left: 200, right: 340, top: 10, bottom: 200 }) } as any;
@@ -201,7 +210,7 @@ describe('Vertical-RL & RTL Layout Engine Specifications', () => {
         expect(metrics.totalPages).toBe(3);
         expect(metrics.maxScroll).toBe(1632);
 
-        paged.turnNextPage({ currentChapterIndex: 2, totalChapters: 5, scrollOverlapPx: 40 });
+        paged.turnNextPage({ currentChapterIndex: 2, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(paged.getCurrentOffsetX()).toBe(816);
         expect(section.style.transform).toBe('translate3d(0px, -816px, 0)');
         expect(progressEvents.at(-1)?.currentPage).toBe(2);
@@ -225,7 +234,7 @@ describe('Vertical-RL & RTL Layout Engine Specifications', () => {
             writingMode: 'vertical-rl',
             progression: 'rtl',
             animation: 'none',
-            scrollOverlapPx: 40,
+            scrollStepFraction: 0.9,
         });
 
         // 3 screens wide: 1080px, viewport 360px -> maxScroll = 720
@@ -263,7 +272,7 @@ describe('Vertical-RL & RTL Layout Engine Specifications', () => {
 
         // At scrollX = -720 (maxScroll), turnNextPage triggers next boundary
         mockScrollX = -720;
-        scroll.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 40 });
+        scroll.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(boundaries).toEqual(['next']);
 
         // Visible block in vertical-rl scroll finds first block with rect.left < vw - 120 (240)

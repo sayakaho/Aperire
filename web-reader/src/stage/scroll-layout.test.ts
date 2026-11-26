@@ -251,7 +251,7 @@ describe('ScrollLayout Spring Dynamics and Convergence Specifications', () => {
         scrollLayout.turnNextPage({
             currentChapterIndex: 0,
             totalChapters: 3,
-            scrollOverlapPx: 50,
+            scrollStepFraction: 0.9,
         });
 
         expect(scrollLayout.isScrolling()).toBe(true);
@@ -281,7 +281,7 @@ describe('ScrollLayout Spring Dynamics and Convergence Specifications', () => {
         scrollLayout.turnPrevPage({
             currentChapterIndex: 0,
             totalChapters: 3,
-            scrollOverlapPx: 50,
+            scrollStepFraction: 0.9,
         });
 
         expect(boundaryFired).toBe('prev');
@@ -301,7 +301,7 @@ describe('ScrollLayout Spring Dynamics and Convergence Specifications', () => {
         scrollLayout.turnNextPage({
             currentChapterIndex: 0,
             totalChapters: 3,
-            scrollOverlapPx: 50,
+            scrollStepFraction: 0.9,
         });
 
         expect(scrollLayout.isScrolling()).toBe(true);
@@ -320,7 +320,7 @@ describe('ScrollLayout Spring Dynamics and Convergence Specifications', () => {
         scrollLayout.turnNextPage({
             currentChapterIndex: 0,
             totalChapters: 3,
-            scrollOverlapPx: 50,
+            scrollStepFraction: 0.9,
         });
 
         expect(scrollLayout.isScrolling()).toBe(true);
@@ -344,7 +344,7 @@ describe('ScrollLayout Spring Dynamics and Convergence Specifications', () => {
         scrollLayout.turnNextPage({
             currentChapterIndex: 0,
             totalChapters: 3,
-            scrollOverlapPx: 50,
+            scrollStepFraction: 0.9,
         });
 
         expect(scrollLayout.isScrolling()).toBe(true);
@@ -357,6 +357,35 @@ describe('ScrollLayout Spring Dynamics and Convergence Specifications', () => {
         // destroy 之后调用 getVisibleBlockIndex 应对空段落优雅返回 0
         expect(scrollLayout.getVisibleBlockIndex()).toBe(0);
     });
+
+    it('should advance by configured scrollStepFraction (half screen vs full screen)', () => {
+        harness.scrollY = 0;
+        scrollLayout.measureMetrics(); // viewportHeight = 1000, maxScroll = 2000
+
+        scrollLayout.turnNextPage({
+            currentChapterIndex: 0,
+            totalChapters: 3,
+            scrollStepFraction: 0.5,
+            instant: true,
+        });
+        expect(harness.scrollY).toBe(500);
+
+        scrollLayout.turnNextPage({
+            currentChapterIndex: 0,
+            totalChapters: 3,
+            scrollStepFraction: 1.0,
+            instant: true,
+        });
+        expect(harness.scrollY).toBe(1500);
+
+        scrollLayout.turnPrevPage({
+            currentChapterIndex: 0,
+            totalChapters: 3,
+            scrollStepFraction: 0.75,
+            instant: true,
+        });
+        expect(harness.scrollY).toBe(750);
+    });
 });
 
 describe('StageManager.destroy() Layout Engine Cleanup Integration Specifications', () => {
@@ -367,7 +396,7 @@ describe('StageManager.destroy() Layout Engine Cleanup Integration Specification
         harness = new MockScrollHarness();
         harness.install();
 
-        readerStore.update('layout', { mode: 'scroll', animation: 'none', scrollOverlapPx: 50 });
+        readerStore.update('layout', { mode: 'scroll', animation: 'none', scrollStepFraction: 0.9 });
         setMetadata({
             totalChapters: 3,
             minChapterIndex: 0,

@@ -145,6 +145,52 @@ describe('WebReader Gestures resolveTapAction Golden Pair Tests', () => {
         expect(resolveTapAction(1.5, 1.5, config)).toBe('next');
     });
 
+    it('should match Native L-shape presets and extended custom actions', () => {
+        const rightL: TapConfig = {
+            tapSidesToTurn: true,
+            swapTapZones: false,
+            oneHandedMode: false,
+            tapZoneLayout: 'right_handed_l'
+        };
+        expect(resolveTapAction(0.15, 0.15, rightL)).toBe('prev');
+        expect(resolveTapAction(0.5, 0.5, rightL)).toBe('toggle');
+        expect(resolveTapAction(0.85, 0.15, rightL)).toBe('next');
+        expect(resolveTapAction(0.15, 0.85, rightL)).toBe('next');
+
+        const leftL: TapConfig = {
+            tapSidesToTurn: true,
+            swapTapZones: false,
+            oneHandedMode: false,
+            tapZoneLayout: 'left_handed_l'
+        };
+        expect(resolveTapAction(0.15, 0.15, leftL)).toBe('next');
+        expect(resolveTapAction(0.85, 0.15, leftL)).toBe('prev');
+        expect(resolveTapAction(0.5, 0.5, leftL)).toBe('toggle');
+        expect(resolveTapAction(0.85, 0.85, leftL)).toBe('next');
+
+        const extendedCustom: TapConfig = {
+            tapSidesToTurn: true,
+            swapTapZones: true,
+            oneHandedMode: true,
+            tapZoneLayout: 'custom',
+            customTapGridX1: 0.33,
+            customTapGridX2: 0.67,
+            customTapGridY1: 0.33,
+            customTapGridY2: 0.67,
+            customTapGridActions: [
+                'none', 'toggle_bookmark', 'toggle_theme',
+                'prev', 'toggle', 'next',
+                'toggle_tts', 'toggle_auto_turn', 'next'
+            ]
+        };
+        expect(resolveTapAction(0.1, 0.1, extendedCustom)).toBe('none');
+        expect(resolveTapAction(0.5, 0.1, extendedCustom)).toBe('toggle_bookmark');
+        expect(resolveTapAction(0.9, 0.1, extendedCustom)).toBe('toggle_theme');
+        expect(resolveTapAction(0.1, 0.9, extendedCustom)).toBe('toggle_tts');
+        expect(resolveTapAction(0.5, 0.9, extendedCustom)).toBe('toggle_auto_turn');
+        expect(resolveTapAction(0.1, 0.5, extendedCustom)).toBe('next');
+    });
+
     it('should detect image target and filter small icons', () => {
         const dummyImg = Object.assign(new (globalThis as any).HTMLImageElement(), {
             currentSrc: 'https://book.epub.local/images/cover.jpg',
@@ -348,7 +394,7 @@ describe('WebReader Gestures Paged Touch & Slop Synchronization Tests', () => {
         harness = new GestureTouchHarness();
         harness.install();
 
-        readerStore.update('layout', { mode: 'paged', animation: 'slide', scrollOverlapPx: 40 });
+        readerStore.update('layout', { mode: 'paged', animation: 'slide', scrollStepFraction: 0.9 });
         readerStore.update('gestures', {
             ...DEFAULT_READER_STATE.gestures,
             tapSidesToTurn: true,
@@ -661,7 +707,7 @@ describe('WebReader Gestures Idempotency & Teardown Lifecycle Tests', () => {
         harness = new GestureTouchHarness();
         harness.install();
 
-        readerStore.update('layout', { mode: 'paged', animation: 'slide', scrollOverlapPx: 40 });
+        readerStore.update('layout', { mode: 'paged', animation: 'slide', scrollStepFraction: 0.9 });
         readerStore.update('gestures', {
             ...DEFAULT_READER_STATE.gestures,
             tapSidesToTurn: true,
@@ -764,5 +810,47 @@ describe('WebReader Gestures Idempotency & Teardown Lifecycle Tests', () => {
         expect(() => dispose()).not.toThrow();
         expect(() => dispose()).not.toThrow();
         expect(isGesturesMounted()).toBe(false);
+    });
+
+    it('forwards tapInstantTurn flag on tap turns and dispatches TAP_ACTION for extended custom actions', () => {
+        const nextSpy = stageManager.turnNextPage as unknown as ReturnType<typeof spyOn>;
+        const prevSpy = stageManager.turnPrevPage as unknown as ReturnType<typeof spyOn>;
+        const actionSpy = spyOn(Bridge, 'onTapAction').mockImplementation(() => {});
+        spies.push(actionSpy);
+
+        readerStore.update('gestures', {
+            tapSidesToTurn: true,
+            swapTapZones: false,
+            oneHandedMode: false,
+            tapInstantTurn: true,
+            tapZoneLayout: 'custom',
+            customTapGridX1: 0.33,
+            customTapGridX2: 0.67,
+            customTapGridY1: 0.33,
+            customTapGridY2: 0.67,
+            customTapGridActions: [
+                'none', 'toggle_bookmark', 'next',
+                'prev', 'toggle', 'next',
+                'toggle_tts', 'next', 'next'
+            ]
+        });
+
+        initGestures();
+
+        // 右上角 (320/360, 100/640) -> next with instant=true
+        harness.dispatchTouch('touchstart', [{ identifier: 31, clientX: 320, clientY: 100 }]);
+        harness.dispatchTouch('touchend', [], [{ identifier: 31, clientX: 320, clientY: 100 }]);
+        expect(nextSpy).toHaveBeenCalledWith(0, 0, true);
+
+        // 左上角 -> none (既不翻页也不发事件)
+        harness.dispatchTouch('touchstart', [{ identifier: 32, clientX: 40, clientY: 100 }]);
+        harness.dispatchTouch('touchend', [], [{ identifier: 32, clientX: 40, clientY: 100 }]);
+        expect(prevSpy).not.toHaveBeenCalled();
+        expect(actionSpy).not.toHaveBeenCalled();
+
+        // 左下角 -> toggle_tts
+        harness.dispatchTouch('touchstart', [{ identifier: 33, clientX: 40, clientY: 560 }]);
+        harness.dispatchTouch('touchend', [], [{ identifier: 33, clientX: 40, clientY: 560 }]);
+        expect(actionSpy).toHaveBeenCalledWith('toggle_tts');
     });
 });

@@ -7,7 +7,13 @@ import type {
 } from './types';
 import type { SearchMatchAnchor } from '../search-highlight';
 import { JUMP_TO_END_SENTINEL, LAYOUT_MANAGED_CLASSES } from '../types';
-import { getPageTurnAnimation, isVerticalWriting, isRtlProgression } from '../store';
+import {
+    getPageTurnAnimation,
+    getPagedColumnMode,
+    isVerticalWriting,
+    isRtlProgression,
+    resolvePagedColumnCount
+} from '../store';
 import {
     syncBodyClasses,
     findFirstVisibleBlock,
@@ -27,7 +33,8 @@ import {
 } from '../motion';
 import { groupMultiImagePagesForViewport } from './multi-image';
 
-const PAGED_COLUMN_GAP = 16;
+export const PAGED_COLUMN_GAP = 16;
+export const PAGED_DOUBLE_COLUMN_GAP = 32;
 
 /**
  * 多栏分页模式下的物理分页与归一化进度度量纯函数（横排 X 轴与竖排 Y 轴共用）
@@ -184,9 +191,12 @@ export class PagedLayout implements LayoutEngine {
         const vw = Math.max(1, getViewportWidth());
         const vh = Math.max(1, getViewportHeight());
         const vertical = isVerticalWriting();
+        const columnCount = resolvePagedColumnCount(getPagedColumnMode(), vw, vertical);
+        const gap = columnCount === 2 ? PAGED_DOUBLE_COLUMN_GAP : PAGED_COLUMN_GAP;
+        const columnWidth = columnCount === 2 ? Math.max(1, (vw - gap) / 2) : vw;
         if (sec) {
             this.currentSection = sec;
-            groupMultiImagePagesForViewport(sec, vw, vh);
+            groupMultiImagePagesForViewport(sec, columnWidth, vh);
             this.cachedBlocks = Array.from(sec.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
         }
         const primaryViewport = vertical ? vh : vw;
@@ -194,7 +204,6 @@ export class PagedLayout implements LayoutEngine {
             ? (sec?.scrollHeight || document.documentElement?.scrollHeight || document.body?.scrollHeight || vh)
             : (sec?.scrollWidth || document.documentElement?.scrollWidth || document.body?.scrollWidth || vw);
         const totalExtentRaw = Math.max(primaryViewport, rawExtent);
-        const gap = PAGED_COLUMN_GAP;
         const step = primaryViewport + gap;
         const totalPages = Math.max(1, Math.ceil((totalExtentRaw + gap - 2) / step));
         const maxScroll = Math.max(0, (totalPages - 1) * step);
@@ -242,7 +251,12 @@ export class PagedLayout implements LayoutEngine {
             }
         });
         syncBodyClasses(entry.newBodyClasses, LAYOUT_MANAGED_CLASSES);
-        groupMultiImagePagesForViewport(entry.section, Math.max(1, getViewportWidth()), Math.max(1, getViewportHeight()));
+        const vw = Math.max(1, getViewportWidth());
+        const vh = Math.max(1, getViewportHeight());
+        const columnCount = resolvePagedColumnCount(getPagedColumnMode(), vw, isVerticalWriting());
+        const gap = columnCount === 2 ? PAGED_DOUBLE_COLUMN_GAP : PAGED_COLUMN_GAP;
+        const columnWidth = columnCount === 2 ? Math.max(1, (vw - gap) / 2) : vw;
+        groupMultiImagePagesForViewport(entry.section, columnWidth, vh);
         resetAnimationLayers(entry.section, 0, 0);
         this.cachedBlocks = Array.from(entry.section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
         this.lastVisibleBlockIndex = 0;
@@ -509,7 +523,7 @@ export class PagedLayout implements LayoutEngine {
         const nextOffsetX = Math.min(maxScroll, fromOffsetX + step);
         this.currentOffsetX = nextOffsetX;
         const generation = this.bumpAnimationGeneration();
-        const animType = getPageTurnAnimation();
+        const animType = context.instant ? 'none' : getPageTurnAnimation();
         const gestureSpan = vertical ? viewportWidth : step;
         const remainingPx = Math.max(0, gestureSpan - Math.abs(dragDx));
         const duration = computeTransitionDuration(remainingPx, velocity);
@@ -571,7 +585,7 @@ export class PagedLayout implements LayoutEngine {
         const prevOffsetX = Math.max(0, fromOffsetX - step);
         this.currentOffsetX = prevOffsetX;
         const generation = this.bumpAnimationGeneration();
-        const animType = getPageTurnAnimation();
+        const animType = context.instant ? 'none' : getPageTurnAnimation();
         const gestureSpan = vertical ? viewportWidth : step;
         const remainingPx = Math.max(0, gestureSpan - Math.abs(dragDx));
         const duration = computeTransitionDuration(remainingPx, velocity);

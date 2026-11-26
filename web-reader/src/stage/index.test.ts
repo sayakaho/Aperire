@@ -555,7 +555,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
             text: async () => ''
         });
 
-        readerStore.update('layout', { mode: 'paged', animation: 'none', scrollOverlapPx: 40 });
+        readerStore.update('layout', { mode: 'paged', animation: 'none', scrollStepFraction: 0.9 });
         setMetadata({
             bookUuid: 'book-test',
             totalChapters: 5,
@@ -1136,7 +1136,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         });
         const restoreSpy = spyOn(manager.scrollLayout, 'restoreProgress').mockImplementation(() => {});
 
-        readerStore.update('layout', { mode: 'scroll', animation: 'none', scrollOverlapPx: 40 });
+        readerStore.update('layout', { mode: 'scroll', animation: 'none', scrollStepFraction: 0.9 });
         manager.onPageModeChanged(true);
 
         expect(activeDuringMount).toBe(false);
@@ -1155,7 +1155,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         expect(isSelectionActive()).toBe(true);
         harness.outboundEvents.length = 0;
 
-        readerStore.update('layout', { mode: 'paged', animation: 'none', scrollOverlapPx: 40 });
+        readerStore.update('layout', { mode: 'paged', animation: 'none', scrollStepFraction: 0.9 });
         manager.onPageModeChanged(false);
 
         expect(isSelectionActive()).toBe(false);

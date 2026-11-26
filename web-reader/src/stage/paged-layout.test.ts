@@ -177,7 +177,7 @@ describe('PagedLayout Isolation & Zero-Scroll Transform Engine', () => {
         pagedLayout.turnNextPage({
             currentChapterIndex: 1,
             totalChapters: 5,
-            scrollOverlapPx: 0,
+            scrollStepFraction: 0.9,
             fromX: -120
         });
 
@@ -432,14 +432,14 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
         pagedLayout.mount({ chapterIndex: 1, section: mock.section, newBodyClasses: [] });
         pagedLayout.setCallbacks({ onProgress: () => {}, onBoundary: () => {} });
 
-        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(pagedLayout.getCurrentOffsetX()).toBe(416);
         expect(mock.section.style.transform).toBe('translate3d(-416px, 0, 0)');
         expect(pagedLayout.getIsAnimating()).toBe(true);
         const genA = pagedLayout.getAnimationGeneration();
 
         // 在动画 A 尚未结束时立即触发第二次翻页 B
-        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(pagedLayout.getCurrentOffsetX()).toBe(832);
         expect(mock.section.style.transform).toBe('translate3d(-832px, 0, 0)');
         expect(pagedLayout.getIsAnimating()).toBe(true);
@@ -472,14 +472,14 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
         pagedLayout.scrollToOffset(832);
         expect(pagedLayout.getCurrentOffsetX()).toBe(832);
 
-        pagedLayout.turnPrevPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnPrevPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(pagedLayout.getCurrentOffsetX()).toBe(416);
         expect(pagedLayout.getIsAnimating()).toBe(true);
         expect(shadowLayer.allAnimations.length).toBe(1);
         expect(scrimLayer.allAnimations.length).toBe(1);
 
         // 连续快速上翻打断前一动画
-        pagedLayout.turnPrevPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnPrevPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(pagedLayout.getCurrentOffsetX()).toBe(0);
         expect(mock.section.style.transform).toBe('translate3d(0px, 0, 0)');
         expect(mock.allAnimations[0].cancelled).toBe(true);
@@ -509,13 +509,13 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
         });
 
         // 第一次淡出翻页（目标第 2 页 -416px），在 fadeOut 未完成时尚未提交进度与 transform
-        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(mock.animateCalls.length).toBe(1);
         expect(reportedPages).toEqual([]);
         expect(mock.section.style.transform).toBe('translate3d(0px, 0, 0)');
 
         // 在 fadeOut 阶段立刻触发第二次翻页（目标第 3 页 -832px）
-        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(mock.allAnimations[0].cancelled).toBe(true);
         // 第 1 次的 fadeOut 被取消，未派生第 1 次的 fadeIn；第 2 次启动了自己的 fadeOut（共 2 次 animate 调用）
         expect(mock.animateCalls.length).toBe(2);
@@ -544,7 +544,7 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
         // 1. dragFollow 打断 turnNextPage
         const mock1 = createWaapiSection(1, 1232);
         pagedLayout.mount({ chapterIndex: 1, section: mock1.section, newBodyClasses: [] });
-        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(pagedLayout.getIsAnimating()).toBe(true);
 
         pagedLayout.dragFollow(-30);
@@ -564,7 +564,7 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
         expect(mock1.section.style.transform).toBe('translate3d(-416px, 0, 0)');
 
         // 3. applyStageOffset (scrollToOffset) 打断 turnNextPage
-        pagedLayout.turnPrevPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnPrevPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(pagedLayout.getCurrentOffsetX()).toBe(0);
         expect(pagedLayout.getIsAnimating()).toBe(true);
         pagedLayout.scrollToOffset(832);
@@ -574,7 +574,7 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
         expect(mock1.section.style.transform).toBe('translate3d(-832px, 0, 0)');
 
         // 4. restoreProgress 打断 turnPrevPage
-        pagedLayout.turnPrevPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnPrevPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(pagedLayout.getIsAnimating()).toBe(true);
         pagedLayout.restoreProgress(0.95, undefined, 1);
         expect(pagedLayout.getIsAnimating()).toBe(false);
@@ -584,7 +584,7 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
 
         // 5. scrollToEnd 打断 turnPrevPage
         pagedLayout.scrollToOffset(0);
-        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(pagedLayout.getIsAnimating()).toBe(true);
         pagedLayout.scrollToEnd();
         expect(pagedLayout.getIsAnimating()).toBe(false);
@@ -594,7 +594,7 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
 
         // 6. mount 新章节 section 打断旧 section 动画
         pagedLayout.scrollToOffset(0);
-        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(pagedLayout.getIsAnimating()).toBe(true);
         const prevAnimCount = mock1.allAnimations.length;
         const mock2 = createWaapiSection(2, 1232);
@@ -616,7 +616,7 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
         pagedLayout.springBack(-80);
         expect(pagedLayout.getIsAnimating()).toBe(true);
 
-        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(mock.allAnimations[0].cancelled).toBe(true);
         expect(pagedLayout.getCurrentOffsetX()).toBe(416);
         expect(mock.section.style.transform).toBe('translate3d(-416px, 0, 0)');
@@ -638,7 +638,7 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
         // animType = 'none' 不应卡在 animating 状态
         readerStore.update('layout', { animation: 'none' });
         const genBeforeNone = pagedLayout.getAnimationGeneration();
-        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(pagedLayout.getAnimationPhase().kind).toBe('idle');
         expect(pagedLayout.getIsAnimating()).toBe(false);
         expect(pagedLayout.getAnimationGeneration()).toBeGreaterThan(genBeforeNone);
@@ -646,7 +646,7 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
 
         // 外部 setIsAnimating 覆写必须作废先前的 .finally()
         readerStore.update('layout', { animation: 'slide' });
-        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollOverlapPx: 0 });
+        pagedLayout.turnNextPage({ currentChapterIndex: 1, totalChapters: 5, scrollStepFraction: 0.9 });
         expect(pagedLayout.getIsAnimating()).toBe(true);
 
         pagedLayout.setIsAnimating(false);
@@ -673,7 +673,7 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
             currentChapterIndex: 1,
             totalChapters: 5,
             minChapterIndex: 1,
-            scrollOverlapPx: 0,
+            scrollStepFraction: 0.9,
         });
         expect(boundaries).toEqual(['prev']);
 
@@ -684,7 +684,7 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
             currentChapterIndex: 0,
             totalChapters: 5,
             minChapterIndex: 0,
-            scrollOverlapPx: 0,
+            scrollStepFraction: 0.9,
         });
         expect(boundaries).toEqual(['prev']);
 
@@ -692,7 +692,7 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
             currentChapterIndex: 0,
             totalChapters: 5,
             minChapterIndex: 0,
-            scrollOverlapPx: 0,
+            scrollStepFraction: 0.9,
             fromX: 80,
         });
         expect(boundaries).toEqual(['prev']);
@@ -701,5 +701,31 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
         mockCh0.resolveAll();
         await flushMicrotasks();
         expect(pagedLayout.getIsAnimating()).toBe(false);
+    });
+
+    it('should switch gap to 32px in horizontal double-column mode and fall back to 16px on narrow auto or vertical writing', () => {
+        const mock = createWaapiSection(1, 2000);
+        pagedLayout.mount({ chapterIndex: 1, section: mock.section, newBodyClasses: [] });
+
+        // Narrow viewport (400px) with auto stays single column (gap = 16 -> step = 416)
+        readerStore.update('layout', { columnMode: 'auto', writingMode: 'horizontal-tb' });
+        expect(pagedLayout.measureMetrics(mock.section).step).toBe(416);
+
+        // Explicit double column on 400px uses double-column gap (32 -> step = 432)
+        readerStore.update('layout', { columnMode: 'double', writingMode: 'horizontal-tb' });
+        expect(pagedLayout.measureMetrics(mock.section).step).toBe(432);
+
+        // Wide viewport (800px) with auto enables double column (gap = 32 -> step = 832)
+        (globalThis as any).window.innerWidth = 800;
+        readerStore.update('layout', { columnMode: 'auto', writingMode: 'horizontal-tb' });
+        expect(pagedLayout.measureMetrics(mock.section).step).toBe(832);
+
+        // Explicit single column on wide viewport uses single-column gap (16 -> step = 816)
+        readerStore.update('layout', { columnMode: 'single', writingMode: 'horizontal-tb' });
+        expect(pagedLayout.measureMetrics(mock.section).step).toBe(816);
+
+        // Vertical writing ignores double column and stays single column (vh = 800, gap = 16 -> step = 816)
+        readerStore.update('layout', { columnMode: 'double', writingMode: 'vertical-rl' });
+        expect(pagedLayout.measureMetrics(mock.section).step).toBe(816);
     });
 });

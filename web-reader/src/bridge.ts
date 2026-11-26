@@ -1,4 +1,13 @@
-import type { TapConfig, PageMode, WritingMode, ReadingProgression, PageTurnAnimationType, CustomFontDto } from './types';
+import type {
+    TapAction,
+    TapConfig,
+    PageMode,
+    WritingMode,
+    ReadingProgression,
+    PageTurnAnimationType,
+    PagedColumnMode,
+    CustomFontDto
+} from './types';
 
 export interface NativeBridge {
     onNativeEvent(type: string, payloadJson: string): void;
@@ -23,6 +32,7 @@ export interface ReaderOutboundEventMap {
         totalPages?: number;
     };
     TAP_CENTER: Record<string, never>;
+    TAP_ACTION: { action: TapAction };
     DOUBLE_TAP: Record<string, never>;
     IMAGE_LONG_PRESS: {
         url: string;
@@ -116,7 +126,8 @@ export interface InboundSetPageModeCommand {
     writingMode?: WritingMode;
     progression?: ReadingProgression;
     animation: PageTurnAnimationType;
-    scrollOverlapPx?: number;
+    columnMode?: PagedColumnMode;
+    scrollStepFraction?: number;
 }
 
 export interface InboundNavigateCommand {
@@ -240,6 +251,10 @@ export const Bridge = {
 
     onTapCenter(): void {
         this.sendEvent('TAP_CENTER');
+    },
+
+    onTapAction(action: TapAction): void {
+        this.sendEvent('TAP_ACTION', { action });
     },
 
     onDoubleTap(): void {

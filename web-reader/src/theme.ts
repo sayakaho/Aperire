@@ -5,8 +5,9 @@ import type {
     CustomFontDto
 } from './types';
 import { THEME_MANAGED_CLASSES } from './types';
-import { readerStore } from './store';
+import { readerStore, resolvePagedColumnCount } from './store';
 import { purgeInitialTheme, getViewportWidth, getViewportHeight } from './utils';
+import { annotateBlankLines } from './stage/blank-lines';
 
 export function applyPaletteToDom(palette: PaletteState): void {
     if (typeof document === 'undefined' || !document.documentElement) return;
@@ -49,17 +50,23 @@ export function applyTypographyToDom(typography: TypographyState): void {
 
     if (typography.styleClasses) {
         setStyleClasses(typography.styleClasses);
+        if (typography.styleClasses.includes('collapse-blank-lines') && typeof document.querySelectorAll === 'function') {
+            const sections = document.querySelectorAll<HTMLElement>('section.mr-chapter');
+            for (let i = 0; i < sections.length; i++) {
+                annotateBlankLines(sections[i]);
+            }
+        }
     }
 
     if (typography.customFonts) {
         applyCustomFontsToDom(typography.customFonts);
-        prewarmActiveCustomFont(typography.fontFamily, typography.fontWeight, typography.customFonts);
+        prewarmActiveCustomFonts(typography.fontFamily, typography.fontWeight, typography.customFonts);
     }
 }
 
 const prewarmedFontSignatures = new Set<string>();
 
-function prewarmActiveCustomFont(
+function prewarmActiveCustomFonts(
     fontFamily: string | undefined,
     fontWeight: number | undefined,
     customFonts: CustomFontDto[]
@@ -67,17 +74,19 @@ function prewarmActiveCustomFont(
     if (!fontFamily || customFonts.length === 0) return;
     if (typeof document === 'undefined' || typeof document.fonts?.load !== 'function') return;
 
-    const activeFont = customFonts.find((font) => font.id && fontFamily.includes(font.id));
-    if (!activeFont) return;
+    for (let i = 0; i < customFonts.length; i++) {
+        const activeFont = customFonts[i];
+        if (!activeFont.id || !fontFamily.includes(activeFont.id)) continue;
 
-    const weight = fontWeight ?? activeFont.nativeWeight ?? 400;
-    const signature = `${activeFont.id}:${activeFont.url}:${weight}`;
-    if (prewarmedFontSignatures.has(signature)) return;
-    prewarmedFontSignatures.add(signature);
+        const weight = fontWeight ?? activeFont.nativeWeight ?? 400;
+        const signature = `${activeFont.id}:${activeFont.url}:${weight}`;
+        if (prewarmedFontSignatures.has(signature)) continue;
+        prewarmedFontSignatures.add(signature);
 
-    document.fonts.load(`${weight} 16px '${activeFont.id}'`, '阅读Ab1').catch(() => {
-        prewarmedFontSignatures.delete(signature);
-    });
+        document.fonts.load(`${weight} 16px '${activeFont.id}'`, '阅读Ab1').catch(() => {
+            prewarmedFontSignatures.delete(signature);
+        });
+    }
 }
 
 export function applyCustomFontsToDom(fonts?: CustomFontDto[]): void {
@@ -117,19 +126,24 @@ export function applyCustomCssToDom(cssText: string): void {
     styleEl.textContent = cssText;
 }
 
-export function applyLayoutClassesToDom(layout: Pick<LayoutState, 'mode' | 'writingMode' | 'progression'>): void {
+export function applyLayoutClassesToDom(
+    layout: Pick<LayoutState, 'mode' | 'writingMode' | 'progression' | 'columnMode'>,
+    viewportWidth: number = getViewportWidth()
+): void {
     if (typeof document === 'undefined' || !document.documentElement) return;
     const html = document.documentElement;
     const body = document.body;
     const paged = layout.mode === 'paged';
     const vertical = layout.writingMode === 'vertical-rl';
     const rtl = layout.progression === 'rtl';
+    const doubleColumn = paged && resolvePagedColumnCount(layout.columnMode, viewportWidth, vertical) === 2;
     const touchAction = paged ? '' : (vertical ? 'pan-x' : 'pan-y');
 
     const syncTarget = (el: HTMLElement | null) => {
         if (!el) return;
         el.classList?.toggle?.('paged-mode', paged);
         el.classList?.toggle?.('scroll-mode', !paged);
+        el.classList?.toggle?.('paged-double-column', doubleColumn);
         el.classList?.toggle?.('writing-vertical-rl', vertical);
         el.classList?.toggle?.('writing-horizontal', !vertical);
         el.classList?.toggle?.('progression-rtl', rtl);
@@ -194,6 +208,7 @@ export const updateViewportVars = (): void => {
     lastViewportH = h;
     root.style.setProperty('--reader-viewport-height', `${h}px`);
     root.style.setProperty('--reader-viewport-width', `${w}px`);
+    applyLayoutClassesToDom(readerStore.getState().layout, w);
 };
 
 let viewportObserverInitialized = false;

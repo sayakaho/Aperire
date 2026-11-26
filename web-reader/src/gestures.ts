@@ -163,6 +163,24 @@ export function resolveTapAction(
                 baseAction = 'toggle';
             }
             break;
+        case 'right_handed_l':
+            if (fx >= 2 / 3 || fy >= 2 / 3) {
+                baseAction = 'next';
+            } else if (fx >= 1 / 3 && fy >= 1 / 3) {
+                baseAction = 'toggle';
+            } else {
+                baseAction = 'prev';
+            }
+            break;
+        case 'left_handed_l':
+            if (fx < 1 / 3 || fy >= 2 / 3) {
+                baseAction = 'next';
+            } else if (fx < 2 / 3 && fy >= 1 / 3) {
+                baseAction = 'toggle';
+            } else {
+                baseAction = 'prev';
+            }
+            break;
         case 'custom': {
             const x1 = config.customTapGridX1 ?? 0.33;
             const x2 = config.customTapGridX2 ?? 0.67;
@@ -178,8 +196,8 @@ export function resolveTapAction(
             baseAction = 'toggle';
     }
 
-    if (baseAction === 'toggle') {
-        return 'toggle';
+    if (baseAction !== 'prev' && baseAction !== 'next') {
+        return baseAction;
     }
 
     if (config.oneHandedMode) {
@@ -194,15 +212,22 @@ export function resolveTapAction(
 }
 
 function handleTap(fractionX: number, fractionY: number): void {
-    const action = resolveTapAction(fractionX, fractionY, readerStore.getState().gestures, isRtlProgression());
+    const gestures = readerStore.getState().gestures;
+    const action = resolveTapAction(fractionX, fractionY, gestures, isRtlProgression());
+    if (action === 'none') {
+        return;
+    }
     if (action === 'toggle') {
         Bridge.onTapCenter();
         return;
     }
+    const instant = Boolean(gestures.tapInstantTurn);
     if (action === 'prev') {
-        stageManager.turnPrevPage();
+        stageManager.turnPrevPage(0, 0, instant);
     } else if (action === 'next') {
-        stageManager.turnNextPage();
+        stageManager.turnNextPage(0, 0, instant);
+    } else {
+        Bridge.onTapAction(action);
     }
 }
 

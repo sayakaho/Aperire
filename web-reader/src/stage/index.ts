@@ -4,8 +4,9 @@ import type { StageEntry, LayoutEngine, ScrollProgressInfo } from './types';
 import { PagedLayout } from './paged-layout';
 import { ScrollLayout } from './scroll-layout';
 import { ChapterCache } from './cache';
+import { annotateBlankLines } from './blank-lines';
 import { Bridge } from '../bridge';
-import { readerStore, getMetadata, isPaged, isVerticalWriting, isRtlProgression, getScrollOverlapPx } from '../store';
+import { readerStore, getMetadata, isPaged, isVerticalWriting, isRtlProgression, getScrollStepFraction } from '../store';
 import { ensureImagesLoaded, revealStageOnce, getViewportWidth } from '../utils';
 import { animateChapterTransition } from '../motion';
 import { clearSelection } from '../selection';
@@ -48,8 +49,8 @@ export interface StageEngine {
     getCurrentChapterIndex(): number;
     getVisibleBlockIndex(): number;
     scrollToBlock(blockIndex: number): void;
-    turnNextPage(fromX?: number): void;
-    turnPrevPage(fromX?: number): void;
+    turnNextPage(fromX?: number, velocity?: number, instant?: boolean): void;
+    turnPrevPage(fromX?: number, velocity?: number, instant?: boolean): void;
     dragFollow(dx: number): void;
     cancelDrag(): void;
     springBack(fromX: number): void;
@@ -520,6 +521,7 @@ export class StageManager implements StageEngine {
         if (newSection && !newSection.getAttribute('data-chapter-index')) {
             newSection.setAttribute('data-chapter-index', `${chapterIndex}`);
         }
+        annotateBlankLines(newSection);
 
         return {
             section: newSection,
@@ -727,29 +729,31 @@ export class StageManager implements StageEngine {
         this.getActiveLayoutEngine().reportProgress(current, max, blockIndex, section, targetChapter, immediate);
     }
 
-    turnNextPage(fromX: number = 0, velocity: number = 0): void {
+    turnNextPage(fromX: number = 0, velocity: number = 0, instant: boolean = false): void {
         this.notifyUserInteraction();
         const { totalChapters, minChapterIndex } = getMetadata();
         this.getActiveLayoutEngine().turnNextPage({
             currentChapterIndex: this.currentChapterIndex,
             minChapterIndex,
             totalChapters,
-            scrollOverlapPx: getScrollOverlapPx(),
+            scrollStepFraction: getScrollStepFraction(),
             fromX,
             velocity,
+            instant,
         });
     }
 
-    turnPrevPage(fromX: number = 0, velocity: number = 0): void {
+    turnPrevPage(fromX: number = 0, velocity: number = 0, instant: boolean = false): void {
         this.notifyUserInteraction();
         const { totalChapters, minChapterIndex } = getMetadata();
         this.getActiveLayoutEngine().turnPrevPage({
             currentChapterIndex: this.currentChapterIndex,
             minChapterIndex,
             totalChapters,
-            scrollOverlapPx: getScrollOverlapPx(),
+            scrollStepFraction: getScrollStepFraction(),
             fromX,
             velocity,
+            instant,
         });
     }
 
@@ -893,10 +897,11 @@ readerStore.subscribeKey('layout', (curr, prev) => {
     if (
         (curr.mode === 'paged') !== (prev.mode === 'paged') ||
         curr.writingMode !== prev.writingMode ||
-        curr.progression !== prev.progression
+        curr.progression !== prev.progression ||
+        (curr.mode === 'paged' && curr.columnMode !== prev.columnMode)
     ) {
         stageManager.onPageModeChanged(prev.mode === 'paged');
-    } else if (curr.scrollOverlapPx !== prev.scrollOverlapPx) {
+    } else if (curr.scrollStepFraction !== prev.scrollStepFraction) {
         stageManager.checkScrollState();
     }
 });
