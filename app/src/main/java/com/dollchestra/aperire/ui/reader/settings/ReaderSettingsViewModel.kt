@@ -10,11 +10,15 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.parser.font.OpenTypeParser
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
-import com.dollchestra.aperire.domain.reader.ChapterTitleVariant
+import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
+import com.dollchestra.aperire.domain.reader.BatteryVariant
+import com.dollchestra.aperire.domain.reader.ChapterPagesVariant
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
+import com.dollchestra.aperire.domain.reader.PagedColumnMode
+import com.dollchestra.aperire.domain.reader.ScreenOrientation
 import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.ProgressVariant
@@ -24,15 +28,19 @@ import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.StatusBarSlot
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
-import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
+import com.dollchestra.aperire.domain.reader.TextAlignMode
+import com.dollchestra.aperire.domain.reader.StatusBarLayoutPreset
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.reader.evictReaderFontFamilyCache
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLongArray
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +50,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -59,9 +66,11 @@ sealed interface TypographyAction {
     data class SetLetterSpacingSp(val spacingSp: Float) : TypographyAction
     data class SetWordSpacingSp(val spacingSp: Float) : TypographyAction
     data class SetIndentChars(val chars: Float) : TypographyAction
-    data class SetTextAlign(val align: String) : TypographyAction
+    data class SetTextAlign(val align: TextAlignMode) : TypographyAction
     data class ToggleHyphenation(val enabled: Boolean) : TypographyAction
-    data class ToggleDisabledCssFilter(val filterName: String) : TypographyAction
+    data class ToggleCollapseBlankLines(val enabled: Boolean) : TypographyAction
+    data class ToggleDisabledCssFilter(val filter: BookCssStyleFilter) : TypographyAction
+    data object ResetTypographySettings : TypographyAction
     data object CommitTypographyChanges : TypographyAction
 }
 
@@ -69,11 +78,12 @@ sealed interface ControlsAction {
     data class SelectPageMode(val mode: PageMode) : ControlsAction
     data class SelectDampedPullSensitivity(val sensitivity: DampedPullSensitivity) : ControlsAction
     data class SelectPageTurnAnimation(val animation: PageTurnAnimation) : ControlsAction
-    data class SetScrollOverlapDp(val overlapDp: Float) : ControlsAction
+    data class SetScrollStepFraction(val fraction: Float) : ControlsAction
     data class ToggleEdgeFadeMask(val enabled: Boolean) : ControlsAction
     data class ToggleTapSidesToTurn(val enabled: Boolean) : ControlsAction
     data class ToggleSwapTapZones(val enabled: Boolean) : ControlsAction
     data class ToggleOneHandedMode(val enabled: Boolean) : ControlsAction
+    data class ToggleTapInstantTurn(val enabled: Boolean) : ControlsAction
     data class SelectTapZoneLayout(val layout: TapZoneLayout) : ControlsAction
     data class SaveCustomTapGrid(
         val x1: Float,
@@ -107,18 +117,26 @@ sealed interface PageThemeAction {
     ) : PageThemeAction
     data class SelectThemeMode(val mode: DarkModePreference) : PageThemeAction
     data class SelectWritingMode(val writingMode: WritingMode) : PageThemeAction
+    data class SelectPagedColumnMode(val columnMode: PagedColumnMode) : PageThemeAction
+    data class SelectScreenOrientation(val orientation: ScreenOrientation) : PageThemeAction
     data class SetMarginTopDp(val margin: Float) : PageThemeAction
     data class SetMarginBottomDp(val margin: Float) : PageThemeAction
     data class SetMarginLeftDp(val margin: Float) : PageThemeAction
     data class SetMarginRightDp(val margin: Float) : PageThemeAction
+    data class SetVerticalMarginsDp(val margin: Float) : PageThemeAction
+    data class SetHorizontalMarginsDp(val margin: Float) : PageThemeAction
+    data class SyncSymmetricMargins(val vertical: Float, val horizontal: Float) : PageThemeAction
     data object CommitPageMarginsChanges : PageThemeAction
-    data class SetStatusBarSlot(val slot: StatusBarSlot, val component: StatusBarComponent?) : PageThemeAction
+    data class ToggleStatusBarSlotComponent(val slot: StatusBarSlot, val component: StatusBarComponent) : PageThemeAction
+    data class ClearStatusBarSlot(val slot: StatusBarSlot) : PageThemeAction
+    data class ApplyStatusBarPreset(val preset: StatusBarLayoutPreset) : PageThemeAction
     data object ResetStatusBarSettings : PageThemeAction
-    data class SetChapterTitleVariant(val variant: ChapterTitleVariant) : PageThemeAction
-    data class SetTimeBatteryVariant(val variant: TimeBatteryVariant) : PageThemeAction
+    data class SetChapterPagesVariant(val variant: ChapterPagesVariant) : PageThemeAction
+    data class SetBatteryVariant(val variant: BatteryVariant) : PageThemeAction
     data class SetProgressVariant(val variant: ProgressVariant) : PageThemeAction
     data class SetStandardPageCharCount(val count: Int) : PageThemeAction
     data class SetStatusBarFontSize(val fontSize: Float) : PageThemeAction
+    data class SetStatusBarFollowBookFont(val follow: Boolean) : PageThemeAction
     data class SetStatusBarDimmed(val dimmed: Boolean) : PageThemeAction
     data object CommitStatusBarChanges : PageThemeAction
 }
@@ -138,52 +156,115 @@ sealed interface FontImportEvent {
 
 // region 2. 防抖持久化执行器
 
-private class DebouncedCommitter(
+private enum class SliderCommitGroup {
+    Typography,
+    Controls,
+    Margins,
+    StatusBar
+}
+
+private class SliderDebounceCoordinator(
     private val scope: CoroutineScope,
     private val flushScope: CoroutineScope,
-    private val onFlush: suspend () -> Unit
+    private val onFlushGroup: suspend (SliderCommitGroup) -> Unit
 ) {
-    private var epoch: Long = 0L
-    private var committedEpoch: Long = 0L
+    private val groupCount = SliderCommitGroup.entries.size
+    private val epochs = AtomicLongArray(groupCount)
+    private val committedEpochs = AtomicLongArray(groupCount)
     private var debounceJob: Job? = null
     private val mutex = Mutex()
 
-    val hasPendingCommit: Boolean
-        get() = epoch > committedEpoch
+    fun hasPending(group: SliderCommitGroup): Boolean {
+        val idx = group.ordinal
+        return epochs.get(idx) > committedEpochs.get(idx)
+    }
 
-    fun schedule() {
-        epoch++
+    fun schedule(group: SliderCommitGroup) {
+        epochs.incrementAndGet(group.ordinal)
         debounceJob?.cancel()
         debounceJob = scope.launch {
-            delay(300L)
-            flushInternal()
+            delay(SLIDER_DEBOUNCE_MS)
+            flushAllInternal()
         }
     }
 
-    suspend fun flushInternal() {
-        val targetEpoch = epoch
-        if (targetEpoch <= committedEpoch) return
+    suspend fun flushGroupInternal(group: SliderCommitGroup) {
+        val idx = group.ordinal
+        val targetEpoch = epochs.get(idx)
+        if (targetEpoch <= committedEpochs.get(idx)) return
 
         withContext(NonCancellable) {
             mutex.withLock {
-                if (targetEpoch <= committedEpoch) return@withLock
-                onFlush()
-                committedEpoch = maxOf(committedEpoch, targetEpoch)
+                if (targetEpoch <= committedEpochs.get(idx)) return@withLock
+                onFlushGroup(group)
+                val prev = committedEpochs.get(idx)
+                if (targetEpoch > prev) {
+                    committedEpochs.set(idx, targetEpoch)
+                }
             }
         }
     }
 
-    fun commit(): Job {
-        debounceJob?.cancel()
-        debounceJob = null
+    suspend fun flushAllInternal() {
+        val targets = LongArray(groupCount) { idx -> epochs.get(idx) }
+        val hasAnyPending = (0 until groupCount).any { idx -> targets[idx] > committedEpochs.get(idx) }
+        if (!hasAnyPending) return
+
+        withContext(NonCancellable) {
+            mutex.withLock {
+                for (group in SliderCommitGroup.entries) {
+                    val idx = group.ordinal
+                    val targetEpoch = targets[idx]
+                    if (targetEpoch > committedEpochs.get(idx)) {
+                        onFlushGroup(group)
+                        val prev = committedEpochs.get(idx)
+                        if (targetEpoch > prev) {
+                            committedEpochs.set(idx, targetEpoch)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun commit(group: SliderCommitGroup): Job {
+        if (!hasPendingOtherThan(group)) {
+            debounceJob?.cancel()
+            debounceJob = null
+        }
         return flushScope.launch(NonCancellable) {
-            flushInternal()
+            flushGroupInternal(group)
+        }
+    }
+
+    fun commitAll(): Job {
+        cancel()
+        return flushScope.launch(NonCancellable) {
+            flushAllInternal()
         }
     }
 
     fun cancel() {
         debounceJob?.cancel()
         debounceJob = null
+    }
+
+    fun discard(group: SliderCommitGroup) {
+        val idx = group.ordinal
+        committedEpochs.set(idx, epochs.get(idx))
+        if (!hasAnyPending()) {
+            cancel()
+        }
+    }
+
+    private fun hasAnyPending(): Boolean =
+        SliderCommitGroup.entries.any { hasPending(it) }
+
+    private fun hasPendingOtherThan(excluded: SliderCommitGroup): Boolean =
+        SliderCommitGroup.entries.any { it != excluded && hasPending(it) }
+
+    private companion object {
+        const val SLIDER_DEBOUNCE_MS = 300L
     }
 }
 
@@ -208,50 +289,19 @@ class ReaderSettingsViewModel internal constructor(
     private val _settings = MutableStateFlow(settingsStore.settingsState.value)
     val settings: StateFlow<ReadingSettings> = _settings.asStateFlow()
 
-    private val typographyCommitter = DebouncedCommitter(viewModelScope, flushScope) {
-        val current = _settings.value
-        settingsStore.updateTypographySliderSettings(
-            fontSizeSp = current.fontSizeSp,
-            fontWeight = current.fontWeight,
-            lineHeightMultiplier = current.lineHeightMultiplier,
-            paragraphSpacingDp = current.paragraphSpacingDp,
-            letterSpacingSp = current.letterSpacingSp,
-            wordSpacingSp = current.wordSpacingSp,
-            indentChars = current.indentChars
-        )
-    }
+    private val pendingFallbackFontOps = AtomicInteger(0)
+    private val fallbackFontMutex = Mutex()
 
-    private val controlsCommitter = DebouncedCommitter(viewModelScope, flushScope) {
-        val current = _settings.value
-        settingsStore.updateControlsSliderSettings(
-            sensitivity = current.dampedPullSensitivity,
-            overlapDp = current.scrollOverlapDp,
-            autoTurnInterval = current.autoTurnIntervalSeconds
-        )
-    }
+    private val sliderCoordinator = SliderDebounceCoordinator(
+        scope = viewModelScope,
+        flushScope = flushScope,
+        onFlushGroup = ::flushSliderGroup
+    )
 
-    private val marginsCommitter = DebouncedCommitter(viewModelScope, flushScope) {
-        val current = _settings.value
-        settingsStore.updatePageMargins(
-            top = current.pagePaddingTopDp,
-            bottom = current.pagePaddingBottomDp,
-            left = current.pagePaddingLeftDp,
-            right = current.pagePaddingRightDp
-        )
-    }
-
-    private val statusBarCommitter = DebouncedCommitter(viewModelScope, flushScope) {
-        val current = _settings.value
-        settingsStore.updateStatusBarSliderSettings(
-            fontSizeSp = current.statusBarFontSizeSp,
-            standardPageCharCount = current.standardPageCharCount
-        )
-    }
-
-    val hasPendingTypographyCommit: Boolean get() = typographyCommitter.hasPendingCommit
-    val hasPendingControlsCommit: Boolean get() = controlsCommitter.hasPendingCommit
-    val hasPendingMarginsCommit: Boolean get() = marginsCommitter.hasPendingCommit
-    val hasPendingStatusBarCommit: Boolean get() = statusBarCommitter.hasPendingCommit
+    val hasPendingTypographyCommit: Boolean get() = sliderCoordinator.hasPending(SliderCommitGroup.Typography)
+    val hasPendingControlsCommit: Boolean get() = sliderCoordinator.hasPending(SliderCommitGroup.Controls)
+    val hasPendingMarginsCommit: Boolean get() = sliderCoordinator.hasPending(SliderCommitGroup.Margins)
+    val hasPendingStatusBarCommit: Boolean get() = sliderCoordinator.hasPending(SliderCommitGroup.StatusBar)
 
     init {
         viewModelScope.launch {
@@ -274,7 +324,7 @@ class ReaderSettingsViewModel internal constructor(
                 if (hasPendingControlsCommit) {
                     merged = merged.copy(
                         dampedPullSensitivity = current.dampedPullSensitivity,
-                        scrollOverlapDp = current.scrollOverlapDp,
+                        scrollStepFraction = current.scrollStepFraction,
                         autoTurnIntervalSeconds = current.autoTurnIntervalSeconds
                     )
                 }
@@ -295,8 +345,45 @@ class ReaderSettingsViewModel internal constructor(
                     )
                 }
 
+                if (pendingFallbackFontOps.get() > 0) {
+                    merged = merged.copy(
+                        fontPreset = current.fontPreset,
+                        fallbackFontPresets = current.fallbackFontPresets
+                    )
+                }
+
                 _settings.value = merged
             }
+        }
+    }
+
+    private suspend fun flushSliderGroup(group: SliderCommitGroup) {
+        val current = _settings.value
+        when (group) {
+            SliderCommitGroup.Typography -> settingsStore.updateTypographySliderSettings(
+                fontSizeSp = current.fontSizeSp,
+                fontWeight = current.fontWeight,
+                lineHeightMultiplier = current.lineHeightMultiplier,
+                paragraphSpacingDp = current.paragraphSpacingDp,
+                letterSpacingSp = current.letterSpacingSp,
+                wordSpacingSp = current.wordSpacingSp,
+                indentChars = current.indentChars
+            )
+            SliderCommitGroup.Controls -> settingsStore.updateControlsSliderSettings(
+                sensitivity = current.dampedPullSensitivity,
+                scrollStepFraction = current.scrollStepFraction,
+                autoTurnInterval = current.autoTurnIntervalSeconds
+            )
+            SliderCommitGroup.Margins -> settingsStore.updatePageMargins(
+                top = current.pagePaddingTopDp,
+                bottom = current.pagePaddingBottomDp,
+                left = current.pagePaddingLeftDp,
+                right = current.pagePaddingRightDp
+            )
+            SliderCommitGroup.StatusBar -> settingsStore.updateStatusBarSliderSettings(
+                fontSizeSp = current.statusBarFontSizeSp,
+                standardPageCharCount = current.standardPageCharCount
+            )
         }
     }
 
@@ -304,93 +391,125 @@ class ReaderSettingsViewModel internal constructor(
 
     // region 4. 领域动作调度 (Typography / Controls / PageTheme)
 
+    private inline fun updateAndPersist(
+        crossinline transform: ReadingSettings.() -> ReadingSettings,
+        crossinline persist: suspend ReadingSettingsStore.() -> Unit
+    ) {
+        _settings.update { it.transform() }
+        viewModelScope.launch { settingsStore.persist() }
+    }
+
+    private inline fun updateSlider(
+        group: SliderCommitGroup,
+        crossinline transform: ReadingSettings.() -> ReadingSettings
+    ) {
+        _settings.update { it.transform() }
+        sliderCoordinator.schedule(group)
+    }
+
     fun onTypographyAction(action: TypographyAction) {
         when (action) {
-            is TypographyAction.SetFontSizeSp -> updateTypographySlider { copy(fontSizeSp = action.sizeSp) }
-            is TypographyAction.SetFontWeight -> updateTypographySlider { copy(fontWeight = action.weight) }
-            is TypographyAction.SetLineHeightMultiplier -> updateTypographySlider { copy(lineHeightMultiplier = action.multiplier) }
-            is TypographyAction.SetParagraphSpacingDp -> updateTypographySlider { copy(paragraphSpacingDp = action.spacingDp) }
-            is TypographyAction.SetLetterSpacingSp -> updateTypographySlider { copy(letterSpacingSp = action.spacingSp) }
-            is TypographyAction.SetWordSpacingSp -> updateTypographySlider { copy(wordSpacingSp = action.spacingSp) }
-            is TypographyAction.SetIndentChars -> updateTypographySlider { copy(indentChars = action.chars) }
+            is TypographyAction.SetFontSizeSp -> updateSlider(SliderCommitGroup.Typography) { copy(fontSizeSp = action.sizeSp) }
+            is TypographyAction.SetFontWeight -> updateSlider(SliderCommitGroup.Typography) { copy(fontWeight = action.weight) }
+            is TypographyAction.SetLineHeightMultiplier -> updateSlider(SliderCommitGroup.Typography) { copy(lineHeightMultiplier = action.multiplier) }
+            is TypographyAction.SetParagraphSpacingDp -> updateSlider(SliderCommitGroup.Typography) { copy(paragraphSpacingDp = action.spacingDp) }
+            is TypographyAction.SetLetterSpacingSp -> updateSlider(SliderCommitGroup.Typography) { copy(letterSpacingSp = action.spacingSp) }
+            is TypographyAction.SetWordSpacingSp -> updateSlider(SliderCommitGroup.Typography) { copy(wordSpacingSp = action.spacingSp) }
+            is TypographyAction.SetIndentChars -> updateSlider(SliderCommitGroup.Typography) { copy(indentChars = action.chars) }
             TypographyAction.CommitTypographyChanges -> commitPendingTypography()
 
-            is TypographyAction.ToggleOverrideBookFont -> {
-                _settings.update { it.copy(overrideBookFont = action.enabled) }
-                viewModelScope.launch { settingsStore.updateOverrideBookFont(action.enabled) }
-            }
-            is TypographyAction.ToggleOverrideBookLayout -> {
-                _settings.update { it.copy(overrideBookLayout = action.enabled) }
-                viewModelScope.launch { settingsStore.updateOverrideBookLayout(action.enabled) }
-            }
-            is TypographyAction.SetTextAlign -> {
-                _settings.update { it.copy(textAlign = action.align) }
-                viewModelScope.launch { settingsStore.updateTextAlign(action.align) }
-            }
-            is TypographyAction.ToggleHyphenation -> {
-                _settings.update { it.copy(isHyphenationEnabled = action.enabled) }
-                viewModelScope.launch { settingsStore.updateHyphenationEnabled(action.enabled) }
-            }
+            is TypographyAction.ToggleOverrideBookFont -> updateAndPersist(
+                transform = { copy(overrideBookFont = action.enabled) },
+                persist = { updateOverrideBookFont(action.enabled) }
+            )
+            is TypographyAction.ToggleOverrideBookLayout -> updateAndPersist(
+                transform = { copy(overrideBookLayout = action.enabled) },
+                persist = { updateOverrideBookLayout(action.enabled) }
+            )
+            is TypographyAction.SetTextAlign -> updateAndPersist(
+                transform = { copy(textAlign = action.align) },
+                persist = { updateTextAlign(action.align) }
+            )
+            is TypographyAction.ToggleHyphenation -> updateAndPersist(
+                transform = { copy(isHyphenationEnabled = action.enabled) },
+                persist = { updateHyphenationEnabled(action.enabled) }
+            )
+            is TypographyAction.ToggleCollapseBlankLines -> updateAndPersist(
+                transform = { copy(collapseBlankLines = action.enabled) },
+                persist = { updateCollapseBlankLines(action.enabled) }
+            )
             is TypographyAction.ToggleDisabledCssFilter -> {
-                val current = _settings.value.disabledCssFilters
-                val updated = if (action.filterName in current) current - action.filterName else current + action.filterName
-                _settings.update { it.copy(disabledCssFilters = updated) }
+                var updated = emptySet<BookCssStyleFilter>()
+                _settings.update { current ->
+                    updated = if (action.filter in current.disabledCssFilters) {
+                        current.disabledCssFilters - action.filter
+                    } else {
+                        current.disabledCssFilters + action.filter
+                    }
+                    current.copy(disabledCssFilters = updated)
+                }
                 viewModelScope.launch { settingsStore.updateDisabledCssFilters(updated) }
+            }
+            TypographyAction.ResetTypographySettings -> {
+                sliderCoordinator.discard(SliderCommitGroup.Typography)
+                updateAndPersist(
+                    transform = { withResetTypography() },
+                    persist = { resetTypographySettings() }
+                )
             }
         }
     }
 
-    private fun updateTypographySlider(transform: ReadingSettings.() -> ReadingSettings) {
-        _settings.update { it.transform() }
-        typographyCommitter.schedule()
-    }
-
-    fun commitPendingTypography(): Job = typographyCommitter.commit()
+    fun commitPendingTypography(): Job = sliderCoordinator.commit(SliderCommitGroup.Typography)
 
     fun onControlsAction(action: ControlsAction) {
         when (action) {
-            is ControlsAction.SelectPageMode -> {
-                _settings.update { it.copy(pageMode = action.mode) }
-                viewModelScope.launch { settingsStore.updatePageMode(action.mode) }
-            }
-            is ControlsAction.SelectDampedPullSensitivity -> updateControlsSlider { copy(dampedPullSensitivity = action.sensitivity) }
-            is ControlsAction.SelectPageTurnAnimation -> {
-                _settings.update { it.copy(pageTurnAnimation = action.animation) }
-                viewModelScope.launch { settingsStore.updatePageTurnAnimation(action.animation) }
-            }
-            is ControlsAction.SetScrollOverlapDp -> updateControlsSlider { copy(scrollOverlapDp = action.overlapDp) }
-            is ControlsAction.ToggleEdgeFadeMask -> {
-                _settings.update { it.copy(edgeFadeMask = action.enabled) }
-                viewModelScope.launch { settingsStore.updateEdgeFadeMask(action.enabled) }
-            }
-            is ControlsAction.ToggleTapSidesToTurn -> {
-                _settings.update { it.copy(tapSidesToTurn = action.enabled) }
-                viewModelScope.launch { settingsStore.updateTapSidesToTurn(action.enabled) }
-            }
-            is ControlsAction.ToggleSwapTapZones -> {
-                _settings.update { it.copy(swapTapZones = action.enabled) }
-                viewModelScope.launch { settingsStore.updateSwapTapZones(action.enabled) }
-            }
-            is ControlsAction.ToggleOneHandedMode -> {
-                _settings.update { it.copy(oneHandedMode = action.enabled) }
-                viewModelScope.launch { settingsStore.updateOneHandedMode(action.enabled) }
-            }
-            is ControlsAction.SelectTapZoneLayout -> {
-                _settings.update { it.copy(tapZoneLayout = action.layout) }
-                viewModelScope.launch { settingsStore.updateTapZoneLayout(action.layout) }
-            }
-            is ControlsAction.SaveCustomTapGrid -> {
-                _settings.update {
-                    it.copy(
+            is ControlsAction.SelectPageMode -> updateAndPersist(
+                transform = { copy(pageMode = action.mode) },
+                persist = { updatePageMode(action.mode) }
+            )
+            is ControlsAction.SelectDampedPullSensitivity -> updateSlider(SliderCommitGroup.Controls) { copy(dampedPullSensitivity = action.sensitivity) }
+            is ControlsAction.SelectPageTurnAnimation -> updateAndPersist(
+                transform = { copy(pageTurnAnimation = action.animation) },
+                persist = { updatePageTurnAnimation(action.animation) }
+            )
+            is ControlsAction.SetScrollStepFraction -> updateSlider(SliderCommitGroup.Controls) { copy(scrollStepFraction = action.fraction) }
+            is ControlsAction.ToggleEdgeFadeMask -> updateAndPersist(
+                transform = { copy(edgeFadeMask = action.enabled) },
+                persist = { updateEdgeFadeMask(action.enabled) }
+            )
+            is ControlsAction.ToggleTapSidesToTurn -> updateAndPersist(
+                transform = { copy(tapSidesToTurn = action.enabled) },
+                persist = { updateTapSidesToTurn(action.enabled) }
+            )
+            is ControlsAction.ToggleSwapTapZones -> updateAndPersist(
+                transform = { copy(swapTapZones = action.enabled) },
+                persist = { updateSwapTapZones(action.enabled) }
+            )
+            is ControlsAction.ToggleOneHandedMode -> updateAndPersist(
+                transform = { copy(oneHandedMode = action.enabled) },
+                persist = { updateOneHandedMode(action.enabled) }
+            )
+            is ControlsAction.ToggleTapInstantTurn -> updateAndPersist(
+                transform = { copy(tapInstantTurn = action.enabled) },
+                persist = { updateTapInstantTurn(action.enabled) }
+            )
+            is ControlsAction.SelectTapZoneLayout -> updateAndPersist(
+                transform = { copy(tapZoneLayout = action.layout) },
+                persist = { updateTapZoneLayout(action.layout) }
+            )
+            is ControlsAction.SaveCustomTapGrid -> updateAndPersist(
+                transform = {
+                    copy(
                         customTapGridX1 = action.x1,
                         customTapGridX2 = action.x2,
                         customTapGridY1 = action.y1,
                         customTapGridY2 = action.y2,
                         customTapGridActions = action.actions
                     )
-                }
-                viewModelScope.launch {
-                    settingsStore.updateCustomTapGrid(
+                },
+                persist = {
+                    updateCustomTapGrid(
                         x1 = action.x1,
                         x2 = action.x2,
                         y1 = action.y1,
@@ -398,94 +517,97 @@ class ReaderSettingsViewModel internal constructor(
                         actions = action.actions
                     )
                 }
-            }
-            is ControlsAction.ToggleAutoTurnEnabled -> {
-                _settings.update { it.copy(autoTurnEnabled = action.enabled) }
-                viewModelScope.launch { settingsStore.updateAutoTurnEnabled(action.enabled) }
-            }
-            is ControlsAction.SetAutoTurnIntervalSeconds -> updateControlsSlider { copy(autoTurnIntervalSeconds = action.seconds) }
-            is ControlsAction.SelectDoubleTapAction -> {
-                _settings.update { it.copy(doubleTapAction = action.action) }
-                viewModelScope.launch { settingsStore.updateDoubleTapAction(action.action) }
-            }
-            is ControlsAction.ToggleVolumeKeyTurn -> {
-                _settings.update { it.copy(volumeKeyTurn = action.enabled) }
-                viewModelScope.launch { settingsStore.updateVolumeKeyTurn(action.enabled) }
-            }
-            is ControlsAction.ToggleReverseVolumeKeys -> {
-                _settings.update { it.copy(reverseVolumeKeys = action.enabled) }
-                viewModelScope.launch { settingsStore.updateReverseVolumeKeys(action.enabled) }
-            }
-            is ControlsAction.ToggleHapticFeedback -> {
-                _settings.update { it.copy(hapticFeedback = action.enabled) }
-                viewModelScope.launch { settingsStore.updateHapticFeedback(action.enabled) }
-            }
-            is ControlsAction.ToggleBoundaryHapticFeedback -> {
-                _settings.update { it.copy(boundaryHapticFeedback = action.enabled) }
-                viewModelScope.launch { settingsStore.updateBoundaryHapticFeedback(action.enabled) }
-            }
-            is ControlsAction.ToggleKeepScreenOn -> {
-                _settings.update { it.copy(keepScreenOn = action.enabled) }
-                viewModelScope.launch { settingsStore.updateKeepScreenOn(action.enabled) }
-            }
+            )
+            is ControlsAction.ToggleAutoTurnEnabled -> updateAndPersist(
+                transform = { copy(autoTurnEnabled = action.enabled) },
+                persist = { updateAutoTurnEnabled(action.enabled) }
+            )
+            is ControlsAction.SetAutoTurnIntervalSeconds -> updateSlider(SliderCommitGroup.Controls) { copy(autoTurnIntervalSeconds = action.seconds) }
+            is ControlsAction.SelectDoubleTapAction -> updateAndPersist(
+                transform = { copy(doubleTapAction = action.action) },
+                persist = { updateDoubleTapAction(action.action) }
+            )
+            is ControlsAction.ToggleVolumeKeyTurn -> updateAndPersist(
+                transform = { copy(volumeKeyTurn = action.enabled) },
+                persist = { updateVolumeKeyTurn(action.enabled) }
+            )
+            is ControlsAction.ToggleReverseVolumeKeys -> updateAndPersist(
+                transform = { copy(reverseVolumeKeys = action.enabled) },
+                persist = { updateReverseVolumeKeys(action.enabled) }
+            )
+            is ControlsAction.ToggleHapticFeedback -> updateAndPersist(
+                transform = { copy(hapticFeedback = action.enabled) },
+                persist = { updateHapticFeedback(action.enabled) }
+            )
+            is ControlsAction.ToggleBoundaryHapticFeedback -> updateAndPersist(
+                transform = { copy(boundaryHapticFeedback = action.enabled) },
+                persist = { updateBoundaryHapticFeedback(action.enabled) }
+            )
+            is ControlsAction.ToggleKeepScreenOn -> updateAndPersist(
+                transform = { copy(keepScreenOn = action.enabled) },
+                persist = { updateKeepScreenOn(action.enabled) }
+            )
             ControlsAction.CommitControlsChanges -> commitPendingControls()
         }
     }
 
-    private fun updateControlsSlider(transform: ReadingSettings.() -> ReadingSettings) {
-        _settings.update { it.transform() }
-        controlsCommitter.schedule()
-    }
-
-    fun commitPendingControls(): Job = controlsCommitter.commit()
+    fun commitPendingControls(): Job = sliderCoordinator.commit(SliderCommitGroup.Controls)
 
     fun onPageThemeAction(action: PageThemeAction) {
         when (action) {
-            is PageThemeAction.AddCustomTheme -> {
-                val current = _settings.value.customThemes
-                val updatedThemes = listOf(action.theme) + current
-                _settings.update { it.copy(customThemes = updatedThemes, selectedThemeId = action.theme.id) }
-                viewModelScope.launch {
-                    settingsStore.updateCustomThemes(updatedThemes, selectedThemeId = action.theme.id)
-                }
-            }
-            is PageThemeAction.SelectTheme -> {
-                _settings.update { it.copy(selectedThemeId = action.themeId) }
-                viewModelScope.launch { settingsStore.updateSelectedThemeId(action.themeId) }
-            }
-            is PageThemeAction.RenameCustomTheme -> {
-                val updatedThemes = _settings.value.customThemes.map {
-                    if (it.id == action.themeId) it.copy(name = action.newName) else it
-                }
-                _settings.update { it.copy(customThemes = updatedThemes) }
-                viewModelScope.launch { settingsStore.updateCustomThemes(updatedThemes) }
-            }
-            is PageThemeAction.DeleteCustomTheme -> {
-                val isCurrentSelected = _settings.value.selectedThemeId == action.themeId
-                val updatedThemes = _settings.value.customThemes.filterNot { it.id == action.themeId }
-                val newSelectedThemeId = if (isCurrentSelected) action.fallbackThemeId else _settings.value.selectedThemeId
-                _settings.update { it.copy(customThemes = updatedThemes, selectedThemeId = newSelectedThemeId) }
-                viewModelScope.launch {
-                    settingsStore.updateCustomThemes(
-                        themes = updatedThemes,
-                        selectedThemeId = if (isCurrentSelected) action.fallbackThemeId else null
+            is PageThemeAction.AddCustomTheme -> updateAndPersist(
+                transform = {
+                    copy(
+                        customThemes = listOf(action.theme) + customThemes.filterNot { it.id == action.theme.id },
+                        selectedThemeId = action.theme.id
                     )
-                }
-            }
-            is PageThemeAction.UpdateThemeColors -> {
-                val updatedThemes = _settings.value.customThemes.map {
-                    if (it.id == action.themeId) {
-                        it.copy(
-                            lightBgHex = action.lightBg,
-                            lightTextHex = action.lightText,
-                            darkBgHex = action.darkBg,
-                            darkTextHex = action.darkText
+                },
+                persist = { addCustomTheme(action.theme) }
+            )
+            is PageThemeAction.SelectTheme -> updateAndPersist(
+                transform = { copy(selectedThemeId = action.themeId) },
+                persist = { updateSelectedThemeId(action.themeId) }
+            )
+            is PageThemeAction.RenameCustomTheme -> {
+                val trimmed = action.newName.trim()
+                if (trimmed.isEmpty()) return
+                updateAndPersist(
+                    transform = {
+                        copy(
+                            customThemes = customThemes.map {
+                                if (it.id == action.themeId) it.copy(name = trimmed) else it
+                            }
                         )
-                    } else it
-                }
-                _settings.update { it.copy(customThemes = updatedThemes) }
-                viewModelScope.launch {
-                    settingsStore.updateThemeColors(
+                    },
+                    persist = { renameCustomTheme(action.themeId, trimmed) }
+                )
+            }
+            is PageThemeAction.DeleteCustomTheme -> updateAndPersist(
+                transform = {
+                    copy(
+                        customThemes = customThemes.filterNot { it.id == action.themeId },
+                        selectedThemeId = if (selectedThemeId == action.themeId) action.fallbackThemeId else selectedThemeId
+                    )
+                },
+                persist = { deleteCustomTheme(action.themeId, action.fallbackThemeId) }
+            )
+            is PageThemeAction.UpdateThemeColors -> updateAndPersist(
+                transform = {
+                    copy(
+                        customThemes = customThemes.map {
+                            if (it.id == action.themeId) {
+                                it.copy(
+                                    lightBgHex = action.lightBg,
+                                    lightTextHex = action.lightText,
+                                    darkBgHex = action.darkBg,
+                                    darkTextHex = action.darkText
+                                )
+                            } else it
+                        }
+                    )
+                },
+                persist = {
+                    updateThemeColors(
                         themeId = action.themeId,
                         lightBg = action.lightBg,
                         lightText = action.lightText,
@@ -493,130 +615,231 @@ class ReaderSettingsViewModel internal constructor(
                         darkText = action.darkText
                     )
                 }
+            )
+            is PageThemeAction.SelectThemeMode -> updateAndPersist(
+                transform = { copy(themeMode = action.mode) },
+                persist = { updateThemeMode(action.mode) }
+            )
+            is PageThemeAction.SelectWritingMode -> updateAndPersist(
+                transform = { copy(writingMode = action.writingMode) },
+                persist = { updateWritingMode(action.writingMode) }
+            )
+            is PageThemeAction.SelectPagedColumnMode -> updateAndPersist(
+                transform = { copy(pagedColumnMode = action.columnMode) },
+                persist = { updatePagedColumnMode(action.columnMode) }
+            )
+            is PageThemeAction.SelectScreenOrientation -> updateAndPersist(
+                transform = { copy(screenOrientation = action.orientation) },
+                persist = { updateScreenOrientation(action.orientation) }
+            )
+            is PageThemeAction.SetMarginTopDp -> updateSlider(SliderCommitGroup.Margins) { copy(pagePaddingTopDp = action.margin) }
+            is PageThemeAction.SetMarginBottomDp -> updateSlider(SliderCommitGroup.Margins) { copy(pagePaddingBottomDp = action.margin) }
+            is PageThemeAction.SetMarginLeftDp -> updateSlider(SliderCommitGroup.Margins) { copy(pagePaddingLeftDp = action.margin) }
+            is PageThemeAction.SetMarginRightDp -> updateSlider(SliderCommitGroup.Margins) { copy(pagePaddingRightDp = action.margin) }
+            is PageThemeAction.SetVerticalMarginsDp -> updateSlider(SliderCommitGroup.Margins) {
+                copy(pagePaddingTopDp = action.margin, pagePaddingBottomDp = action.margin)
             }
-            is PageThemeAction.SelectThemeMode -> {
-                _settings.update { it.copy(themeMode = action.mode) }
-                viewModelScope.launch { settingsStore.updateThemeMode(action.mode) }
+            is PageThemeAction.SetHorizontalMarginsDp -> updateSlider(SliderCommitGroup.Margins) {
+                copy(pagePaddingLeftDp = action.margin, pagePaddingRightDp = action.margin)
             }
-            is PageThemeAction.SelectWritingMode -> {
-                _settings.update { it.copy(writingMode = action.writingMode) }
-                viewModelScope.launch { settingsStore.updateWritingMode(action.writingMode) }
+            is PageThemeAction.SyncSymmetricMargins -> {
+                sliderCoordinator.discard(SliderCommitGroup.Margins)
+                updateAndPersist(
+                    transform = {
+                        copy(
+                            pagePaddingTopDp = action.vertical,
+                            pagePaddingBottomDp = action.vertical,
+                            pagePaddingLeftDp = action.horizontal,
+                            pagePaddingRightDp = action.horizontal
+                        )
+                    },
+                    persist = {
+                        updatePageMargins(
+                            top = action.vertical,
+                            bottom = action.vertical,
+                            left = action.horizontal,
+                            right = action.horizontal
+                        )
+                    }
+                )
             }
-            is PageThemeAction.SetMarginTopDp -> updateMarginsSlider { copy(pagePaddingTopDp = action.margin) }
-            is PageThemeAction.SetMarginBottomDp -> updateMarginsSlider { copy(pagePaddingBottomDp = action.margin) }
-            is PageThemeAction.SetMarginLeftDp -> updateMarginsSlider { copy(pagePaddingLeftDp = action.margin) }
-            is PageThemeAction.SetMarginRightDp -> updateMarginsSlider { copy(pagePaddingRightDp = action.margin) }
             PageThemeAction.CommitPageMarginsChanges -> commitPendingMargins()
 
-            is PageThemeAction.SetStatusBarSlot -> {
-                _settings.update {
-                    when (action.slot) {
-                        StatusBarSlot.HeaderLeft -> it.copy(headerLeftComponent = action.component)
-                        StatusBarSlot.HeaderCenter -> it.copy(headerCenterComponent = action.component)
-                        StatusBarSlot.HeaderRight -> it.copy(headerRightComponent = action.component)
-                        StatusBarSlot.FooterLeft -> it.copy(footerLeftComponent = action.component)
-                        StatusBarSlot.FooterCenter -> it.copy(footerCenterComponent = action.component)
-                        StatusBarSlot.FooterRight -> it.copy(footerRightComponent = action.component)
+            is PageThemeAction.ToggleStatusBarSlotComponent -> {
+                var updated: List<StatusBarComponent>? = null
+                _settings.update { state ->
+                    val current = state.getSlotComponents(action.slot)
+                    val next = when {
+                        action.component in current -> current - action.component
+                        current.size < ReadingSettings.MAX_COMPONENTS_PER_STATUS_BAR_SLOT -> current + action.component
+                        else -> return@update state
                     }
+                    updated = next
+                    state.withSlotComponents(action.slot, next)
                 }
-                viewModelScope.launch { settingsStore.updateStatusBarSlot(action.slot, action.component) }
+                updated?.let { next ->
+                    viewModelScope.launch { settingsStore.updateStatusBarSlot(action.slot, next) }
+                }
             }
+            is PageThemeAction.ClearStatusBarSlot -> updateAndPersist(
+                transform = { withSlotComponents(action.slot, emptyList()) },
+                persist = { updateStatusBarSlot(action.slot, emptyList()) }
+            )
+            is PageThemeAction.ApplyStatusBarPreset -> updateAndPersist(
+                transform = { withStatusBarPreset(action.preset) },
+                persist = { applyStatusBarPreset(action.preset) }
+            )
             PageThemeAction.ResetStatusBarSettings -> {
-                val default = ReadingSettings.DEFAULT
-                _settings.update {
-                    it.copy(
-                        headerLeftComponent = default.headerLeftComponent,
-                        headerCenterComponent = default.headerCenterComponent,
-                        headerRightComponent = default.headerRightComponent,
-                        footerLeftComponent = default.footerLeftComponent,
-                        footerCenterComponent = default.footerCenterComponent,
-                        footerRightComponent = default.footerRightComponent,
-                        statusBarFontSizeSp = default.statusBarFontSizeSp,
-                        statusBarDimmed = default.statusBarDimmed,
-                        timeBatteryVariant = default.timeBatteryVariant,
-                        chapterTitleVariant = default.chapterTitleVariant,
-                        progressVariant = default.progressVariant,
-                        standardPageCharCount = default.standardPageCharCount
-                    )
-                }
-                viewModelScope.launch { settingsStore.resetStatusBarSettings() }
+                sliderCoordinator.discard(SliderCommitGroup.StatusBar)
+                updateAndPersist(
+                    transform = { withResetStatusBar() },
+                    persist = { resetStatusBarSettings() }
+                )
             }
-            is PageThemeAction.SetChapterTitleVariant -> {
-                _settings.update { it.copy(chapterTitleVariant = action.variant) }
-                viewModelScope.launch { settingsStore.updateChapterTitleVariant(action.variant) }
-            }
-            is PageThemeAction.SetTimeBatteryVariant -> {
-                _settings.update { it.copy(timeBatteryVariant = action.variant) }
-                viewModelScope.launch { settingsStore.updateTimeBatteryVariant(action.variant) }
-            }
-            is PageThemeAction.SetProgressVariant -> {
-                _settings.update { it.copy(progressVariant = action.variant) }
-                viewModelScope.launch { settingsStore.updateProgressVariant(action.variant) }
-            }
-            is PageThemeAction.SetStandardPageCharCount -> updateStatusBarSlider { copy(standardPageCharCount = action.count) }
-            is PageThemeAction.SetStatusBarFontSize -> updateStatusBarSlider { copy(statusBarFontSizeSp = action.fontSize) }
-            is PageThemeAction.SetStatusBarDimmed -> {
-                _settings.update { it.copy(statusBarDimmed = action.dimmed) }
-                viewModelScope.launch { settingsStore.updateStatusBarDimmed(action.dimmed) }
-            }
+            is PageThemeAction.SetChapterPagesVariant -> updateAndPersist(
+                transform = { copy(chapterPagesVariant = action.variant) },
+                persist = { updateChapterPagesVariant(action.variant) }
+            )
+            is PageThemeAction.SetBatteryVariant -> updateAndPersist(
+                transform = { copy(batteryVariant = action.variant) },
+                persist = { updateBatteryVariant(action.variant) }
+            )
+            is PageThemeAction.SetProgressVariant -> updateAndPersist(
+                transform = { copy(progressVariant = action.variant) },
+                persist = { updateProgressVariant(action.variant) }
+            )
+            is PageThemeAction.SetStandardPageCharCount -> updateSlider(SliderCommitGroup.StatusBar) { copy(standardPageCharCount = action.count) }
+            is PageThemeAction.SetStatusBarFontSize -> updateSlider(SliderCommitGroup.StatusBar) { copy(statusBarFontSizeSp = action.fontSize) }
+            is PageThemeAction.SetStatusBarFollowBookFont -> updateAndPersist(
+                transform = { copy(statusBarFollowBookFont = action.follow) },
+                persist = { updateStatusBarFollowBookFont(action.follow) }
+            )
+            is PageThemeAction.SetStatusBarDimmed -> updateAndPersist(
+                transform = { copy(statusBarDimmed = action.dimmed) },
+                persist = { updateStatusBarDimmed(action.dimmed) }
+            )
             PageThemeAction.CommitStatusBarChanges -> commitPendingStatusBar()
         }
     }
 
-    private fun updateMarginsSlider(transform: ReadingSettings.() -> ReadingSettings) {
-        _settings.update { it.transform() }
-        marginsCommitter.schedule()
-    }
+    fun commitPendingMargins(): Job = sliderCoordinator.commit(SliderCommitGroup.Margins)
 
-    fun commitPendingMargins(): Job = marginsCommitter.commit()
-
-    private fun updateStatusBarSlider(transform: ReadingSettings.() -> ReadingSettings) {
-        _settings.update { it.transform() }
-        statusBarCommitter.schedule()
-    }
-
-    fun commitPendingStatusBar(): Job = statusBarCommitter.commit()
-
-    private fun cancelAllDebounceJobs() {
-        typographyCommitter.cancel()
-        controlsCommitter.cancel()
-        marginsCommitter.cancel()
-        statusBarCommitter.cancel()
-    }
-
-    private suspend fun flushAllInternal() {
-        typographyCommitter.flushInternal()
-        controlsCommitter.flushInternal()
-        marginsCommitter.flushInternal()
-        statusBarCommitter.flushInternal()
-    }
+    fun commitPendingStatusBar(): Job = sliderCoordinator.commit(SliderCommitGroup.StatusBar)
 
     suspend fun flushPendingChanges() = withContext(NonCancellable) {
-        cancelAllDebounceJobs()
-        flushAllInternal()
+        sliderCoordinator.cancel()
+        sliderCoordinator.flushAllInternal()
     }
 
-    fun flushPendingChangesNow(): Job {
-        cancelAllDebounceJobs()
-        return flushScope.launch(NonCancellable) {
-            flushAllInternal()
-        }
-    }
+    fun flushPendingChangesNow(): Job = sliderCoordinator.commitAll()
 
     // endregion
 
     // region 5. 独立业务方法与生命周期管理
 
     fun setFontPreset(preset: String) {
+        val trimmed = preset.trim()
+        if (trimmed.isEmpty()) return
+        _settings.update {
+            it.copy(
+                fontPreset = trimmed,
+                fallbackFontPresets = it.fallbackFontPresets.filterNot { id -> id == trimmed }
+            )
+        }
+        launchFallbackFontOp {
+            settingsStore.updateFontPreset(trimmed)
+        }
+    }
+
+    fun addFallbackFont(presetId: String) {
+        val trimmed = presetId.trim()
+        if (trimmed.isEmpty()) return
+        var updatedList: List<String>? = null
+        _settings.update { current ->
+            if (trimmed == current.fontPreset || trimmed in current.fallbackFontPresets) return@update current
+            if (current.fallbackFontPresets.size >= ReadingSettings.MAX_FALLBACK_FONTS) return@update current
+            val next = current.fallbackFontPresets + trimmed
+            updatedList = next
+            current.copy(fallbackFontPresets = next)
+        }
+        updatedList?.let { next ->
+            launchFallbackFontOp {
+                settingsStore.updateFallbackFontPresets(next)
+            }
+        }
+    }
+
+    fun removeFallbackFont(presetId: String) {
+        var updatedList: List<String>? = null
+        _settings.update { current ->
+            if (presetId !in current.fallbackFontPresets) return@update current
+            val next = current.fallbackFontPresets.filterNot { it == presetId }
+            updatedList = next
+            current.copy(fallbackFontPresets = next)
+        }
+        updatedList?.let { next ->
+            launchFallbackFontOp {
+                settingsStore.updateFallbackFontPresets(next)
+            }
+        }
+    }
+
+    fun moveFallbackFont(fromIndex: Int, toIndex: Int) {
+        var updatedList: List<String>? = null
+        _settings.update { current ->
+            val list = current.fallbackFontPresets
+            if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) return@update current
+            val next = list.toMutableList().apply {
+                val moved = removeAt(fromIndex)
+                add(toIndex, moved)
+            }
+            updatedList = next
+            current.copy(fallbackFontPresets = next)
+        }
+        updatedList?.let { next ->
+            launchFallbackFontOp {
+                settingsStore.updateFallbackFontPresets(next)
+            }
+        }
+    }
+
+    fun replaceFallbackFont(index: Int, presetId: String) {
+        val trimmed = presetId.trim()
+        if (trimmed.isEmpty()) return
+        var updatedList: List<String>? = null
+        _settings.update { current ->
+            val list = current.fallbackFontPresets
+            if (index !in list.indices) return@update current
+            if (trimmed == current.fontPreset || trimmed in list) return@update current
+            val next = list.toMutableList().apply { set(index, trimmed) }
+            updatedList = next
+            current.copy(fallbackFontPresets = next)
+        }
+        updatedList?.let { next ->
+            launchFallbackFontOp {
+                settingsStore.updateFallbackFontPresets(next)
+            }
+        }
+    }
+
+    private fun launchFallbackFontOp(block: suspend () -> Unit) {
+        pendingFallbackFontOps.incrementAndGet()
         viewModelScope.launch {
-            settingsStore.updateFontPreset(preset)
+            try {
+                fallbackFontMutex.withLock {
+                    block()
+                }
+            } finally {
+                pendingFallbackFontOps.decrementAndGet()
+            }
         }
     }
 
     fun setCustomFontSpecimenText(text: String) {
-        viewModelScope.launch {
-            settingsStore.updateCustomFontSpecimenText(text)
-        }
+        updateAndPersist(
+            transform = { copy(customFontSpecimenText = text) },
+            persist = { updateCustomFontSpecimenText(text) }
+        )
     }
 
     private val cssMutex = Mutex()
@@ -677,13 +900,11 @@ class ReaderSettingsViewModel internal constructor(
         }
     }
 
-    fun notifyCustomCssChanged() {
-        viewModelScope.launch {
-            settingsStore.updateCustomCssTimestamp(System.currentTimeMillis())
-        }
-    }
-
-    fun importCustomFont(uri: Uri) {
+    fun importCustomFont(
+        uri: Uri,
+        appendAsFallback: Boolean = false,
+        replaceFallbackIndex: Int? = null
+    ) {
         viewModelScope.launch(Dispatchers.IO) {
             fontMutex.withLock {
                 val context = getApplication<Application>()
@@ -747,7 +968,19 @@ class ReaderSettingsViewModel internal constructor(
                 )
 
                 val updatedFonts = currentFonts + item
-                settingsStore.updateCustomFonts(updatedFonts, fontPreset = fontId)
+                when {
+                    replaceFallbackIndex != null -> {
+                        settingsStore.updateCustomFonts(updatedFonts, fontPreset = null)
+                        replaceFallbackFont(replaceFallbackIndex, fontId)
+                    }
+                    appendAsFallback -> {
+                        settingsStore.updateCustomFonts(updatedFonts, fontPreset = null)
+                        addFallbackFont(fontId)
+                    }
+                    else -> {
+                        settingsStore.updateCustomFonts(updatedFonts, fontPreset = fontId)
+                    }
+                }
                 _fontImportEvent.emit(FontImportEvent.Success(fontName))
             }
         }
@@ -772,10 +1005,10 @@ class ReaderSettingsViewModel internal constructor(
 
     override fun onCleared() {
         super.onCleared()
-        cancelAllDebounceJobs()
+        sliderCoordinator.cancel()
         flushScope.launch(NonCancellable) {
             try {
-                flushAllInternal()
+                sliderCoordinator.flushAllInternal()
             } finally {
                 if (ownsFlushScope) {
                     flushScope.cancel()

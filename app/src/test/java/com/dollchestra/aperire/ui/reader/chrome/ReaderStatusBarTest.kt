@@ -3,9 +3,11 @@ package com.dollchestra.aperire.ui.reader.chrome
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.ui.reader.ReaderUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReaderStatusBarTest {
@@ -19,6 +21,7 @@ class ReaderStatusBarTest {
         val uiState = ReaderUiState()
         val metrics = buildMetrics(uiState)
 
+        assertEquals("", metrics.bookTitle)
         assertEquals("", metrics.chapterTitle)
         assertEquals(1, metrics.chapterNumber)
         assertEquals(1, metrics.totalChapters)
@@ -59,6 +62,7 @@ class ReaderStatusBarTest {
         )
         val metrics = buildMetrics(uiState, ReadingSettings(standardPageCharCount = 300))
 
+        assertEquals("Test Book", metrics.bookTitle)
         assertEquals("Chapter 2", metrics.chapterTitle)
         assertEquals(2, metrics.chapterNumber)
         assertEquals(3, metrics.totalChapters)
@@ -126,5 +130,61 @@ class ReaderStatusBarTest {
         val state = parseBatteryState(null)
         assertEquals(100, state.level)
         assertFalse(state.isCharging)
+    }
+
+    @Test
+    fun computeThreeSlotLayout_keepsCenterVisuallyCenteredWhenAsymmetric() {
+        val result = computeThreeSlotLayout(
+            totalWidth = 400,
+            gap = 10,
+            left = SlotWidthSpec(present = true, naturalWidth = 80, minWidth = 80, hasFlexible = false),
+            center = SlotWidthSpec(present = true, naturalWidth = 60, minWidth = 60, hasFlexible = false),
+            right = SlotWidthSpec.EMPTY
+        )
+
+        assertEquals(0, result.leftX)
+        assertEquals(80, result.leftWidth)
+        assertEquals(170, result.centerX)
+        assertEquals(60, result.centerWidth)
+    }
+
+    @Test
+    fun computeThreeSlotLayout_shrinksFlexibleTitleBeforeFixedShortComponent() {
+        val result = computeThreeSlotLayout(
+            totalWidth = 300,
+            gap = 10,
+            left = SlotWidthSpec(present = true, naturalWidth = 280, minWidth = 70, hasFlexible = true),
+            center = SlotWidthSpec.EMPTY,
+            right = SlotWidthSpec(present = true, naturalWidth = 60, minWidth = 60, hasFlexible = false)
+        )
+
+        assertEquals(60, result.rightWidth)
+        assertEquals(230, result.leftWidth)
+        assertEquals(240, result.rightX)
+    }
+
+    @Test
+    fun computeThreeSlotLayout_keepsCenterCenteredWhileCompressingFlexibleSide() {
+        val result = computeThreeSlotLayout(
+            totalWidth = 400,
+            gap = 10,
+            left = SlotWidthSpec(present = true, naturalWidth = 220, minWidth = 60, hasFlexible = true),
+            center = SlotWidthSpec(present = true, naturalWidth = 80, minWidth = 80, hasFlexible = false),
+            right = SlotWidthSpec(present = true, naturalWidth = 50, minWidth = 50, hasFlexible = false)
+        )
+
+        assertEquals(160, result.centerX)
+        assertEquals(80, result.centerWidth)
+        assertEquals(150, result.leftWidth)
+        assertEquals(50, result.rightWidth)
+        assertEquals(350, result.rightX)
+    }
+
+    @Test
+    fun shouldShowDotSeparator_skipsDotAdjacentToBattery() {
+        assertTrue(shouldShowDotSeparator(StatusBarComponent.ChapterTitle, StatusBarComponent.ChapterPages))
+        assertTrue(shouldShowDotSeparator(StatusBarComponent.BookTitle, StatusBarComponent.ChapterTitle))
+        assertFalse(shouldShowDotSeparator(StatusBarComponent.Time, StatusBarComponent.Battery))
+        assertFalse(shouldShowDotSeparator(StatusBarComponent.Battery, StatusBarComponent.ReadingProgress))
     }
 }

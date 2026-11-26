@@ -19,8 +19,10 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -31,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
@@ -51,22 +54,39 @@ enum class ReaderSettingsCategory(
 fun ReaderSettingsSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
+    isRtlReading: Boolean? = null,
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
     viewModel: ReaderSettingsViewModel = viewModel()
 ) {
+    LaunchedEffect(visible) {
+        if (!visible) {
+            viewModel.flushPendingChangesNow()
+        }
+    }
+
     AperireInWindowModalSheet(
         visible = visible,
         heightFraction = 0.72f,
-        onDismiss = onDismiss
+        onDismiss = {
+            viewModel.flushPendingChangesNow()
+            onDismiss()
+        }
     ) {
         var selectedCategory by rememberSaveable { mutableStateOf(ReaderSettingsCategory.Typography) }
         ReaderSettingsPanel(
             selectedCategory = selectedCategory,
             onCategorySelected = { selectedCategory = it },
             viewModel = viewModel,
-            onNavigateToCustomCss = onNavigateToCustomCss,
-            onNavigateToFontSettings = onNavigateToFontSettings,
+            isRtlReading = isRtlReading,
+            onNavigateToCustomCss = {
+                viewModel.flushPendingChangesNow()
+                onNavigateToCustomCss()
+            },
+            onNavigateToFontSettings = {
+                viewModel.flushPendingChangesNow()
+                onNavigateToFontSettings()
+            },
             modifier = Modifier.weight(1f)
         )
     }
@@ -77,6 +97,7 @@ fun ReaderSettingsPanel(
     selectedCategory: ReaderSettingsCategory,
     onCategorySelected: (ReaderSettingsCategory) -> Unit,
     viewModel: ReaderSettingsViewModel = viewModel(),
+    isRtlReading: Boolean? = null,
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
     showBottomDock: Boolean = true,
@@ -138,6 +159,7 @@ fun ReaderSettingsPanel(
                 ReaderSettingsCategory.Controls -> {
                     ReaderControlsSettings(
                         viewModel = viewModel,
+                        isRtlReading = isRtlReading,
                         contentPadding = contentPadding,
                         scrollToTopController = controlsScrollController,
                         onScrollRemainingPx = onScrollRemainingPx,
@@ -188,4 +210,18 @@ internal fun ReaderSettingsDock(
             }
         }
     }
+}
+
+/**
+ * 订阅 [ReadingSettings] 的单个派生切片，将高频滑块拖动的重组隔离在当前条目内。
+ */
+@Composable
+internal fun <T> rememberSetting(
+    settingsProvider: () -> ReadingSettings,
+    selector: (ReadingSettings) -> T
+): T {
+    val currentProvider by rememberUpdatedState(settingsProvider)
+    val currentSelector by rememberUpdatedState(selector)
+    val state = remember { derivedStateOf { currentSelector(currentProvider()) } }
+    return state.value
 }

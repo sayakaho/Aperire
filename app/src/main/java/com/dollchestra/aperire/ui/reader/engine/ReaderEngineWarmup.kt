@@ -280,7 +280,12 @@ object ReaderEngineWarmup {
         ReaderAssetCache.warmup(appContext)
         ReaderResourceStorage.warmupCustomCss(appContext)
         val settings = AppDataRegistry.readingSettingsStore(appContext).settingsState.value
-        ReaderResourceStorage.warmupActiveFont(appContext, settings.fontPreset, settings.customFonts)
+        ReaderResourceStorage.warmupActiveFont(
+            context = appContext,
+            fontPreset = settings.fontPreset,
+            customFonts = settings.customFonts,
+            fallbackFontPresets = settings.fallbackFontPresets
+        )
     }
 
     fun warmupOnIdle(context: Context) {
@@ -495,7 +500,6 @@ object ReaderEngineWarmup {
             val typographyCmd = EpubSliceMapper.createTypographyCommand(settings, READER_VIRTUAL_ORIGIN)
             val pageModeCmd = EpubSliceMapper.createPageModeCommand(
                 settings = settings,
-                scrollOverlapPx = settings.scrollOverlapDp,
                 resolvedLayout = ResolvedWritingLayout.HORIZONTAL_LTR
             )
             val gesturesCmd = EpubSliceMapper.createGesturesCommand(settings)

@@ -231,4 +231,39 @@ class ReaderGestureMathTest {
         assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.05f, 0.5f, TapZoneLayout.EdgeOnly, isRtl = true))
         assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.95f, 0.5f, TapZoneLayout.EdgeOnly, isRtl = true))
     }
+
+    @Test
+    fun testLShapeTapZonePresets() {
+        // RightHandedL: 右列与底行均为 NextPage，中心为 ToggleControls，左上区为 PrevPage
+        assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.15f, 0.15f, TapZoneLayout.RightHandedL))
+        assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.50f, 0.15f, TapZoneLayout.RightHandedL))
+        assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.15f, 0.50f, TapZoneLayout.RightHandedL))
+        assertEquals(ReaderTapAction.ToggleControls, ReaderTapZoneMath.resolveTapAction(0.50f, 0.50f, TapZoneLayout.RightHandedL))
+        assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.85f, 0.15f, TapZoneLayout.RightHandedL))
+        assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.15f, 0.85f, TapZoneLayout.RightHandedL))
+        assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.85f, 0.85f, TapZoneLayout.RightHandedL))
+
+        // LeftHandedL: 左列与底行均为 NextPage，中心为 ToggleControls，右上区为 PrevPage
+        assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.15f, 0.15f, TapZoneLayout.LeftHandedL))
+        assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.50f, 0.15f, TapZoneLayout.LeftHandedL))
+        assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.85f, 0.15f, TapZoneLayout.LeftHandedL))
+        assertEquals(ReaderTapAction.ToggleControls, ReaderTapZoneMath.resolveTapAction(0.50f, 0.50f, TapZoneLayout.LeftHandedL))
+        assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.85f, 0.50f, TapZoneLayout.LeftHandedL))
+        assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.85f, 0.85f, TapZoneLayout.LeftHandedL))
+    }
+
+    @Test
+    fun testCustomExtendedActionsBypassTurnModifiers() {
+        val actions = listOf(
+            ReaderTapAction.None, ReaderTapAction.ToggleBookmark, ReaderTapAction.ToggleTheme,
+            ReaderTapAction.PrevPage, ReaderTapAction.ToggleControls, ReaderTapAction.NextPage,
+            ReaderTapAction.ToggleTts, ReaderTapAction.ToggleAutoTurn, ReaderTapAction.NextPage
+        )
+        assertEquals(ReaderTapAction.None, ReaderTapZoneMath.resolveTapAction(0.1f, 0.1f, TapZoneLayout.Custom, oneHandedMode = true, swapTapZones = true, customGridActions = actions))
+        assertEquals(ReaderTapAction.ToggleBookmark, ReaderTapZoneMath.resolveTapAction(0.5f, 0.1f, TapZoneLayout.Custom, oneHandedMode = true, customGridActions = actions))
+        assertEquals(ReaderTapAction.ToggleTheme, ReaderTapZoneMath.resolveTapAction(0.9f, 0.1f, TapZoneLayout.Custom, swapTapZones = true, customGridActions = actions))
+        assertEquals(ReaderTapAction.ToggleTts, ReaderTapZoneMath.resolveTapAction(0.1f, 0.9f, TapZoneLayout.Custom, oneHandedMode = true, customGridActions = actions))
+        assertEquals(ReaderTapAction.ToggleAutoTurn, ReaderTapZoneMath.resolveTapAction(0.5f, 0.9f, TapZoneLayout.Custom, swapTapZones = true, customGridActions = actions))
+        assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.1f, 0.5f, TapZoneLayout.Custom, oneHandedMode = true, customGridActions = actions))
+    }
 }

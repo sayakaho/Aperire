@@ -103,20 +103,29 @@ object ReaderResourceStorage {
     }
 
     /**
-     * 仅预热当前激活的自定义字体文件进系统页缓存，避免冷启动遍历无关字体产生无效磁盘 I/O。
+     * 仅预热当前激活字体栈（主字体 + 回退字体）涉及的自定义字体文件进系统页缓存，避免冷启动遍历无关字体产生无效磁盘 I/O。
      */
     fun warmupActiveFont(
         context: Context,
         fontPreset: String,
-        customFonts: List<CustomFontItem>
+        customFonts: List<CustomFontItem>,
+        fallbackFontPresets: List<String> = emptyList()
     ) {
-        if (!fontPreset.startsWith("custom_")) return
-        val activeFont = customFonts.firstOrNull { it.id == fontPreset } ?: return
-        runCatching {
-            val file = resolveFontFile(context, activeFont.fileName)
-            if (file.exists() && file.isFile) {
-                val buf = ByteArray(FONT_WARMUP_BYTES)
-                file.inputStream().use { it.read(buf, 0, buf.size) }
+        val activeIds = buildSet {
+            if (fontPreset.startsWith("custom_")) add(fontPreset)
+            for (preset in fallbackFontPresets) {
+                if (preset.startsWith("custom_")) add(preset)
+            }
+        }
+        if (activeIds.isEmpty()) return
+        val buf = ByteArray(FONT_WARMUP_BYTES)
+        for (font in customFonts) {
+            if (font.id !in activeIds) continue
+            runCatching {
+                val file = resolveFontFile(context, font.fileName)
+                if (file.exists() && file.isFile) {
+                    file.inputStream().use { it.read(buf, 0, buf.size) }
+                }
             }
         }
     }

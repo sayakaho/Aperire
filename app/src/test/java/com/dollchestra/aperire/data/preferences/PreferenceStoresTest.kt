@@ -177,10 +177,19 @@ class PreferenceStoresTest {
         val afterCell = store.settingsFlow.first()
         assertEquals(com.dollchestra.aperire.domain.reader.ReaderTapAction.NextPage, afterCell.customTapGridActions[4])
 
+        store.applyStatusBarPreset(com.dollchestra.aperire.domain.reader.StatusBarLayoutPreset.Book)
+        store.updateStatusBarFollowBookFont(true)
+        val afterPreset = store.settingsFlow.first()
+        assertEquals(com.dollchestra.aperire.domain.reader.StatusBarLayoutPreset.Book, afterPreset.matchedStatusBarPreset())
+        assertTrue(afterPreset.statusBarFollowBookFont)
+
         store.resetStatusBarSettings()
         val afterReset = store.settingsFlow.first()
         assertEquals(default.statusBarFontSizeSp, afterReset.statusBarFontSizeSp, 0.01f)
-        assertEquals(default.headerLeftComponent, afterReset.headerLeftComponent)
+        assertEquals(default.headerLeftComponents, afterReset.headerLeftComponents)
+        assertEquals(default.footerLeftComponents, afterReset.footerLeftComponents)
+        assertEquals(default.footerRightComponents, afterReset.footerRightComponents)
+        assertFalse(afterReset.statusBarFollowBookFont)
     }
 
     @Test
@@ -197,6 +206,25 @@ class PreferenceStoresTest {
 
         store.updateSelectedThemeId("sunset")
         assertEquals("sunset", store.settingsFlow.first().selectedThemeId)
+
+        val customTheme = com.dollchestra.aperire.domain.reader.ReaderThemeItem(
+            id = "custom_atom",
+            name = "Atom",
+            isBuiltIn = false,
+            lightBgHex = "#FFFFFF",
+            lightTextHex = "#111111",
+            darkBgHex = "#000000",
+            darkTextHex = "#EEEEEE"
+        )
+        store.addCustomTheme(customTheme)
+        store.renameCustomTheme("custom_atom", "Atom Renamed")
+        val afterRename = store.settingsFlow.first()
+        assertEquals("custom_atom", afterRename.selectedThemeId)
+        assertEquals("Atom Renamed", afterRename.customThemes.first().name)
+        store.deleteCustomTheme("custom_atom", fallbackThemeId = "wheat")
+        val afterDelete = store.settingsFlow.first()
+        assertTrue(afterDelete.customThemes.none { it.id == "custom_atom" })
+        assertEquals("wheat", afterDelete.selectedThemeId)
 
         val validJson = store.serializeCustomFonts(listOf(sampleFont))
         val validParsed = store.parseCustomFontsResult(validJson)

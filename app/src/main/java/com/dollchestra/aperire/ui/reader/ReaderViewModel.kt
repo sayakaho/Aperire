@@ -31,6 +31,7 @@ import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderDockAction
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingAnchor
 import com.dollchestra.aperire.domain.reader.ReadingJumpHistory
 import com.dollchestra.aperire.domain.reader.ReadingSettings
@@ -677,6 +678,16 @@ class ReaderViewModel(
             DoubleTapAction.ToggleBookmark -> toggleBookmarkAtCurrentOffset()
             DoubleTapAction.ToggleAutoTurn -> toggleAutoTurn()
             DoubleTapAction.ToggleTheme -> cycleThemeMode()
+        }
+    }
+
+    fun handleTapAction(action: ReaderTapAction) {
+        when (action) {
+            ReaderTapAction.ToggleBookmark -> toggleBookmarkAtCurrentOffset()
+            ReaderTapAction.ToggleAutoTurn -> toggleAutoTurn()
+            ReaderTapAction.ToggleTheme -> cycleThemeMode()
+            ReaderTapAction.ToggleTts -> toggleTtsPlayPause()
+            else -> Unit
         }
     }
 

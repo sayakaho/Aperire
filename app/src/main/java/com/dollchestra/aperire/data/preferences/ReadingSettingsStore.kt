@@ -2,6 +2,7 @@ package com.dollchestra.aperire.data.preferences
 
 import android.content.Context
 import android.util.Log
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -24,18 +25,23 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.SerializationException
+import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
+import com.dollchestra.aperire.domain.reader.PagedColumnMode
+import com.dollchestra.aperire.domain.reader.ScreenOrientation
+import com.dollchestra.aperire.domain.reader.TextAlignMode
 import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
+import com.dollchestra.aperire.domain.reader.BatteryVariant
+import com.dollchestra.aperire.domain.reader.ChapterPagesVariant
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
+import com.dollchestra.aperire.domain.reader.StatusBarLayoutPreset
 import com.dollchestra.aperire.domain.reader.StatusBarSlot
-import com.dollchestra.aperire.domain.reader.TimeBatteryVariant
-import com.dollchestra.aperire.domain.reader.ChapterTitleVariant
 import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.CustomFontItem
@@ -75,17 +81,20 @@ class ReadingSettingsStore(context: Context) {
         // 翻页模式专属 (公共项)
         val DAMPED_PULL_SENSITIVITY = stringPreferencesKey("damped_pull_sensitivity")
 
-        // 水平翻页模式专属
+        // 分页模式专属
         val PAGE_TURN_ANIMATION = stringPreferencesKey("page_turn_animation")
+        val PAGED_COLUMN_MODE = stringPreferencesKey("paged_column_mode")
+        val SCREEN_ORIENTATION = stringPreferencesKey("screen_orientation")
 
-        // 垂直滚动模式专属
-        val SCROLL_OVERLAP_DP = floatPreferencesKey("scroll_overlap_dp")
+        // 连续滚动模式专属
+        val SCROLL_STEP_FRACTION = floatPreferencesKey("scroll_step_fraction")
         val EDGE_FADE_MASK = booleanPreferencesKey("edge_fade_mask")
 
         // 触控与点击翻页（通用）
         val TAP_SIDES_TO_TURN = booleanPreferencesKey("tap_sides_to_turn")
         val SWAP_TAP_ZONES = booleanPreferencesKey("swap_tap_zones")
         val ONE_HANDED_MODE = booleanPreferencesKey("one_handed_mode")
+        val TAP_INSTANT_TURN = booleanPreferencesKey("tap_instant_turn")
         val TAP_ZONE_LAYOUT = stringPreferencesKey("tap_zone_layout")
         val CUSTOM_TAP_GRID_X1 = floatPreferencesKey("custom_tap_grid_x1")
         val CUSTOM_TAP_GRID_X2 = floatPreferencesKey("custom_tap_grid_x2")
@@ -119,6 +128,7 @@ class ReadingSettingsStore(context: Context) {
         // 排版全要素 (Typography & Layout)
         val OVERRIDE_BOOK_FONT = booleanPreferencesKey("override_book_font")
         val FONT_PRESET = stringPreferencesKey("font_preset")
+        val FALLBACK_FONT_PRESETS = stringPreferencesKey("fallback_font_presets")
         val CUSTOM_FONTS_SERIALIZED = stringPreferencesKey("custom_fonts_serialized")
         val CUSTOM_FONT_SPECIMEN_TEXT = stringPreferencesKey("custom_font_specimen_text")
         val FONT_WEIGHT = intPreferencesKey("font_weight")
@@ -129,27 +139,76 @@ class ReadingSettingsStore(context: Context) {
         val INDENT_CHARS = floatPreferencesKey("indent_chars")
         val TEXT_ALIGN = stringPreferencesKey("text_align")
         val IS_HYPHENATION_ENABLED = booleanPreferencesKey("is_hyphenation_enabled")
+        val COLLAPSE_BLANK_LINES = booleanPreferencesKey("collapse_blank_lines")
         val DISABLED_CSS_FILTERS = stringSetPreferencesKey("disabled_css_filters")
 
         // 阅读状态栏 (Header & Footer Status Bar)
-        val HEADER_LEFT_COMPONENT = stringPreferencesKey("status_bar_header_left")
-        val HEADER_CENTER_COMPONENT = stringPreferencesKey("status_bar_header_center")
-        val HEADER_RIGHT_COMPONENT = stringPreferencesKey("status_bar_header_right")
-        val FOOTER_LEFT_COMPONENT = stringPreferencesKey("status_bar_footer_left")
-        val FOOTER_CENTER_COMPONENT = stringPreferencesKey("status_bar_footer_center")
-        val FOOTER_RIGHT_COMPONENT = stringPreferencesKey("status_bar_footer_right")
+        val HEADER_LEFT_COMPONENTS = stringPreferencesKey("status_bar_header_left")
+        val HEADER_CENTER_COMPONENTS = stringPreferencesKey("status_bar_header_center")
+        val HEADER_RIGHT_COMPONENTS = stringPreferencesKey("status_bar_header_right")
+        val FOOTER_LEFT_COMPONENTS = stringPreferencesKey("status_bar_footer_left")
+        val FOOTER_CENTER_COMPONENTS = stringPreferencesKey("status_bar_footer_center")
+        val FOOTER_RIGHT_COMPONENTS = stringPreferencesKey("status_bar_footer_right")
         val STATUS_BAR_FONT_SIZE = floatPreferencesKey("status_bar_font_size_sp")
+        val STATUS_BAR_FOLLOW_BOOK_FONT = booleanPreferencesKey("status_bar_follow_book_font")
         val STATUS_BAR_DIMMED = booleanPreferencesKey("status_bar_dimmed")
-        val TIME_BATTERY_VARIANT = stringPreferencesKey("status_bar_time_battery_variant")
-        val CHAPTER_TITLE_VARIANT = stringPreferencesKey("status_bar_chapter_title_variant")
+        val BATTERY_VARIANT = stringPreferencesKey("status_bar_battery_variant")
+        val CHAPTER_PAGES_VARIANT = stringPreferencesKey("status_bar_chapter_pages_variant")
         val PROGRESS_VARIANT = stringPreferencesKey("status_bar_progress_variant")
         val STANDARD_PAGE_CHAR_COUNT = intPreferencesKey("status_bar_standard_page_char_count")
     }
 
-    private fun parseStatusBarComponent(raw: String?, default: StatusBarComponent?): StatusBarComponent? {
+    private fun filterFallbackFontPresetSequence(
+        presets: Sequence<String>,
+        primaryPreset: String,
+        validCustomIds: Set<String>?
+    ): List<String> = presets
+        .map { it.trim() }
+        .filter { id ->
+            id.isNotEmpty() &&
+                id != primaryPreset &&
+                (validCustomIds == null || !id.startsWith("custom_") || id in validCustomIds)
+        }
+        .distinct()
+        .take(ReadingSettings.MAX_FALLBACK_FONTS)
+        .toList()
+
+    private fun parseFallbackFontPresets(
+        raw: String?,
+        primaryPreset: String,
+        customFonts: List<CustomFontItem>
+    ): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val validCustomIds = customFonts.mapTo(HashSet()) { it.id }
+        return filterFallbackFontPresetSequence(
+            presets = raw.splitToSequence(","),
+            primaryPreset = primaryPreset,
+            validCustomIds = validCustomIds
+        )
+    }
+
+    private fun serializeFallbackFontPresets(presets: List<String>, primaryPreset: String): String =
+        filterFallbackFontPresetSequence(
+            presets = presets.asSequence(),
+            primaryPreset = primaryPreset,
+            validCustomIds = null
+        ).joinToString(",")
+
+    private fun parseStatusBarComponents(
+        raw: String?,
+        default: List<StatusBarComponent>
+    ): List<StatusBarComponent> {
         if (raw == null) return default
-        if (raw == STATUS_BAR_NONE || raw.isBlank()) return null
-        return raw.toEnumOrNull<StatusBarComponent>()
+        if (raw == STATUS_BAR_NONE || raw.isBlank()) return emptyList()
+        return raw.split(",")
+            .mapNotNull { it.trim().toEnumOrNull<StatusBarComponent>() }
+            .distinct()
+            .take(ReadingSettings.MAX_COMPONENTS_PER_STATUS_BAR_SLOT)
+    }
+
+    private fun serializeStatusBarComponents(components: List<StatusBarComponent>): String {
+        val normalized = components.distinct().take(ReadingSettings.MAX_COMPONENTS_PER_STATUS_BAR_SLOT)
+        return if (normalized.isEmpty()) STATUS_BAR_NONE else normalized.joinToString(",") { it.name }
     }
 
     private fun parseCustomTapGridActions(raw: String?, defaultActions: List<ReaderTapAction>): List<ReaderTapAction> {
@@ -245,10 +304,15 @@ class ReadingSettingsStore(context: Context) {
                 is CustomFontsParseResult.Corrupted -> emptyList()
             }
 
+            val fontPreset = preferences[Keys.FONT_PRESET] ?: default.fontPreset
+
             ReadingSettings(
-                fontSizeSp = preferences[Keys.FONT_SIZE] ?: default.fontSizeSp,
-                lineHeightMultiplier = preferences[Keys.LINE_HEIGHT_MULTIPLIER] ?: default.lineHeightMultiplier,
-                paragraphSpacingDp = preferences[Keys.PARAGRAPH_SPACING] ?: default.paragraphSpacingDp,
+                fontSizeSp = (preferences[Keys.FONT_SIZE] ?: default.fontSizeSp)
+                    .coerceIn(ReadingSettings.MIN_FONT_SIZE_SP, ReadingSettings.MAX_FONT_SIZE_SP),
+                lineHeightMultiplier = (preferences[Keys.LINE_HEIGHT_MULTIPLIER] ?: default.lineHeightMultiplier)
+                    .coerceIn(ReadingSettings.MIN_LINE_HEIGHT_MULTIPLIER, ReadingSettings.MAX_LINE_HEIGHT_MULTIPLIER),
+                paragraphSpacingDp = (preferences[Keys.PARAGRAPH_SPACING] ?: default.paragraphSpacingDp)
+                    .coerceIn(ReadingSettings.MIN_PARAGRAPH_SPACING_DP, ReadingSettings.MAX_PARAGRAPH_SPACING_DP),
                 pagePaddingTopDp = preferences[Keys.PADDING_TOP] ?: default.pagePaddingTopDp,
                 pagePaddingBottomDp = preferences[Keys.PADDING_BOTTOM] ?: default.pagePaddingBottomDp,
                 pagePaddingLeftDp = preferences[Keys.PADDING_LEFT] ?: default.pagePaddingLeftDp,
@@ -260,11 +324,15 @@ class ReadingSettingsStore(context: Context) {
                 writingMode = preferences[Keys.WRITING_MODE].toEnumOrDefault(default.writingMode),
                 dampedPullSensitivity = preferences[Keys.DAMPED_PULL_SENSITIVITY].toEnumOrDefault(default.dampedPullSensitivity),
                 pageTurnAnimation = preferences[Keys.PAGE_TURN_ANIMATION].toEnumOrDefault(default.pageTurnAnimation),
-                scrollOverlapDp = preferences[Keys.SCROLL_OVERLAP_DP] ?: default.scrollOverlapDp,
+                pagedColumnMode = preferences[Keys.PAGED_COLUMN_MODE].toEnumOrDefault(default.pagedColumnMode),
+                screenOrientation = preferences[Keys.SCREEN_ORIENTATION].toEnumOrDefault(default.screenOrientation),
+                scrollStepFraction = (preferences[Keys.SCROLL_STEP_FRACTION] ?: default.scrollStepFraction)
+                    .coerceIn(ReadingSettings.MIN_SCROLL_STEP_FRACTION, ReadingSettings.MAX_SCROLL_STEP_FRACTION),
                 edgeFadeMask = preferences[Keys.EDGE_FADE_MASK] ?: default.edgeFadeMask,
                 tapSidesToTurn = preferences[Keys.TAP_SIDES_TO_TURN] ?: default.tapSidesToTurn,
                 swapTapZones = preferences[Keys.SWAP_TAP_ZONES] ?: default.swapTapZones,
                 oneHandedMode = preferences[Keys.ONE_HANDED_MODE] ?: default.oneHandedMode,
+                tapInstantTurn = preferences[Keys.TAP_INSTANT_TURN] ?: default.tapInstantTurn,
                 tapZoneLayout = preferences[Keys.TAP_ZONE_LAYOUT].toEnumOrDefault(default.tapZoneLayout),
                 customTapGridX1 = preferences[Keys.CUSTOM_TAP_GRID_X1] ?: default.customTapGridX1,
                 customTapGridX2 = preferences[Keys.CUSTOM_TAP_GRID_X2] ?: default.customTapGridX2,
@@ -295,28 +363,42 @@ class ReadingSettingsStore(context: Context) {
                         .mapNotNull { it.trim().toEnumOrNull<ReaderDockAction>() }
                 ),
                 overrideBookFont = preferences[Keys.OVERRIDE_BOOK_FONT] ?: default.overrideBookFont,
-                fontPreset = preferences[Keys.FONT_PRESET] ?: default.fontPreset,
+                fontPreset = fontPreset,
+                fallbackFontPresets = parseFallbackFontPresets(
+                    raw = preferences[Keys.FALLBACK_FONT_PRESETS],
+                    primaryPreset = fontPreset,
+                    customFonts = customFonts
+                ),
                 customFonts = customFonts,
                 customFontSpecimenText = preferences[Keys.CUSTOM_FONT_SPECIMEN_TEXT] ?: default.customFontSpecimenText,
-                fontWeight = preferences[Keys.FONT_WEIGHT] ?: default.fontWeight,
+                fontWeight = (preferences[Keys.FONT_WEIGHT] ?: default.fontWeight)
+                    .coerceIn(ReadingSettings.MIN_FONT_WEIGHT, ReadingSettings.MAX_FONT_WEIGHT),
                 customCssTimestamp = preferences[Keys.CUSTOM_CSS_TIMESTAMP] ?: default.customCssTimestamp,
                 overrideBookLayout = preferences[Keys.OVERRIDE_BOOK_LAYOUT] ?: default.overrideBookLayout,
-                letterSpacingSp = preferences[Keys.LETTER_SPACING] ?: default.letterSpacingSp,
-                wordSpacingSp = preferences[Keys.WORD_SPACING] ?: default.wordSpacingSp,
-                indentChars = preferences[Keys.INDENT_CHARS] ?: default.indentChars,
-                textAlign = preferences[Keys.TEXT_ALIGN] ?: default.textAlign,
+                letterSpacingSp = (preferences[Keys.LETTER_SPACING] ?: default.letterSpacingSp)
+                    .coerceIn(ReadingSettings.MIN_LETTER_SPACING_SP, ReadingSettings.MAX_LETTER_SPACING_SP),
+                wordSpacingSp = (preferences[Keys.WORD_SPACING] ?: default.wordSpacingSp)
+                    .coerceIn(ReadingSettings.MIN_WORD_SPACING_SP, ReadingSettings.MAX_WORD_SPACING_SP),
+                indentChars = (preferences[Keys.INDENT_CHARS] ?: default.indentChars)
+                    .coerceIn(ReadingSettings.MIN_INDENT_CHARS, ReadingSettings.MAX_INDENT_CHARS),
+                textAlign = preferences[Keys.TEXT_ALIGN].toEnumOrDefault(default.textAlign),
                 isHyphenationEnabled = preferences[Keys.IS_HYPHENATION_ENABLED] ?: default.isHyphenationEnabled,
-                disabledCssFilters = preferences[Keys.DISABLED_CSS_FILTERS] ?: default.disabledCssFilters,
-                headerLeftComponent = parseStatusBarComponent(preferences[Keys.HEADER_LEFT_COMPONENT], default.headerLeftComponent),
-                headerCenterComponent = parseStatusBarComponent(preferences[Keys.HEADER_CENTER_COMPONENT], default.headerCenterComponent),
-                headerRightComponent = parseStatusBarComponent(preferences[Keys.HEADER_RIGHT_COMPONENT], default.headerRightComponent),
-                footerLeftComponent = parseStatusBarComponent(preferences[Keys.FOOTER_LEFT_COMPONENT], default.footerLeftComponent),
-                footerCenterComponent = parseStatusBarComponent(preferences[Keys.FOOTER_CENTER_COMPONENT], default.footerCenterComponent),
-                footerRightComponent = parseStatusBarComponent(preferences[Keys.FOOTER_RIGHT_COMPONENT], default.footerRightComponent),
+                collapseBlankLines = preferences[Keys.COLLAPSE_BLANK_LINES] ?: default.collapseBlankLines,
+                disabledCssFilters = preferences[Keys.DISABLED_CSS_FILTERS]
+                    ?.mapNotNull { it.toEnumOrNull<BookCssStyleFilter>() }
+                    ?.toSet()
+                    ?: default.disabledCssFilters,
+                headerLeftComponents = parseStatusBarComponents(preferences[Keys.HEADER_LEFT_COMPONENTS], default.headerLeftComponents),
+                headerCenterComponents = parseStatusBarComponents(preferences[Keys.HEADER_CENTER_COMPONENTS], default.headerCenterComponents),
+                headerRightComponents = parseStatusBarComponents(preferences[Keys.HEADER_RIGHT_COMPONENTS], default.headerRightComponents),
+                footerLeftComponents = parseStatusBarComponents(preferences[Keys.FOOTER_LEFT_COMPONENTS], default.footerLeftComponents),
+                footerCenterComponents = parseStatusBarComponents(preferences[Keys.FOOTER_CENTER_COMPONENTS], default.footerCenterComponents),
+                footerRightComponents = parseStatusBarComponents(preferences[Keys.FOOTER_RIGHT_COMPONENTS], default.footerRightComponents),
                 statusBarFontSizeSp = preferences[Keys.STATUS_BAR_FONT_SIZE] ?: default.statusBarFontSizeSp,
+                statusBarFollowBookFont = preferences[Keys.STATUS_BAR_FOLLOW_BOOK_FONT] ?: default.statusBarFollowBookFont,
                 statusBarDimmed = preferences[Keys.STATUS_BAR_DIMMED] ?: default.statusBarDimmed,
-                timeBatteryVariant = preferences[Keys.TIME_BATTERY_VARIANT].toEnumOrDefault(default.timeBatteryVariant),
-                chapterTitleVariant = preferences[Keys.CHAPTER_TITLE_VARIANT].toEnumOrDefault(default.chapterTitleVariant),
+                batteryVariant = preferences[Keys.BATTERY_VARIANT].toEnumOrDefault(default.batteryVariant),
+                chapterPagesVariant = preferences[Keys.CHAPTER_PAGES_VARIANT].toEnumOrDefault(default.chapterPagesVariant),
                 progressVariant = preferences[Keys.PROGRESS_VARIANT].toEnumOrDefault(default.progressVariant),
                 standardPageCharCount = preferences[Keys.STANDARD_PAGE_CHAR_COUNT] ?: default.standardPageCharCount
             )
@@ -346,9 +428,18 @@ class ReadingSettingsStore(context: Context) {
         val customThemesSerialized = serializeCustomThemes(settings.customThemes)
         val customFontsSerialized = serializeCustomFonts(settings.customFonts)
         context.readingDataStore.edit { preferences ->
-            preferences[Keys.FONT_SIZE] = settings.fontSizeSp
-            preferences[Keys.LINE_HEIGHT_MULTIPLIER] = settings.lineHeightMultiplier
-            preferences[Keys.PARAGRAPH_SPACING] = settings.paragraphSpacingDp
+            preferences[Keys.FONT_SIZE] = settings.fontSizeSp.coerceIn(
+                ReadingSettings.MIN_FONT_SIZE_SP,
+                ReadingSettings.MAX_FONT_SIZE_SP
+            )
+            preferences[Keys.LINE_HEIGHT_MULTIPLIER] = settings.lineHeightMultiplier.coerceIn(
+                ReadingSettings.MIN_LINE_HEIGHT_MULTIPLIER,
+                ReadingSettings.MAX_LINE_HEIGHT_MULTIPLIER
+            )
+            preferences[Keys.PARAGRAPH_SPACING] = settings.paragraphSpacingDp.coerceIn(
+                ReadingSettings.MIN_PARAGRAPH_SPACING_DP,
+                ReadingSettings.MAX_PARAGRAPH_SPACING_DP
+            )
             preferences[Keys.PADDING_TOP] = settings.pagePaddingTopDp
             preferences[Keys.PADDING_BOTTOM] = settings.pagePaddingBottomDp
             preferences[Keys.PADDING_LEFT] = settings.pagePaddingLeftDp
@@ -360,11 +451,17 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.WRITING_MODE] = settings.writingMode.name
             preferences[Keys.DAMPED_PULL_SENSITIVITY] = settings.dampedPullSensitivity.name
             preferences[Keys.PAGE_TURN_ANIMATION] = settings.pageTurnAnimation.name
-            preferences[Keys.SCROLL_OVERLAP_DP] = settings.scrollOverlapDp
+            preferences[Keys.PAGED_COLUMN_MODE] = settings.pagedColumnMode.name
+            preferences[Keys.SCREEN_ORIENTATION] = settings.screenOrientation.name
+            preferences[Keys.SCROLL_STEP_FRACTION] = settings.scrollStepFraction.coerceIn(
+                ReadingSettings.MIN_SCROLL_STEP_FRACTION,
+                ReadingSettings.MAX_SCROLL_STEP_FRACTION
+            )
             preferences[Keys.EDGE_FADE_MASK] = settings.edgeFadeMask
             preferences[Keys.TAP_SIDES_TO_TURN] = settings.tapSidesToTurn
             preferences[Keys.SWAP_TAP_ZONES] = settings.swapTapZones
             preferences[Keys.ONE_HANDED_MODE] = settings.oneHandedMode
+            preferences[Keys.TAP_INSTANT_TURN] = settings.tapInstantTurn
             preferences[Keys.TAP_ZONE_LAYOUT] = settings.tapZoneLayout.name
             preferences[Keys.CUSTOM_TAP_GRID_X1] = settings.customTapGridX1
             preferences[Keys.CUSTOM_TAP_GRID_X2] = settings.customTapGridX2
@@ -398,27 +495,45 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.DOCK_ACTION_ORDER] = settings.dockActionOrder.joinToString(",") { it.name }
             preferences[Keys.OVERRIDE_BOOK_FONT] = settings.overrideBookFont
             preferences[Keys.FONT_PRESET] = settings.fontPreset
+            preferences[Keys.FALLBACK_FONT_PRESETS] = serializeFallbackFontPresets(
+                settings.fallbackFontPresets,
+                settings.fontPreset
+            )
             preferences[Keys.CUSTOM_FONTS_SERIALIZED] = customFontsSerialized
             preferences[Keys.CUSTOM_FONT_SPECIMEN_TEXT] = settings.customFontSpecimenText
-            preferences[Keys.FONT_WEIGHT] = settings.fontWeight
+            preferences[Keys.FONT_WEIGHT] = settings.fontWeight.coerceIn(
+                ReadingSettings.MIN_FONT_WEIGHT,
+                ReadingSettings.MAX_FONT_WEIGHT
+            )
             preferences[Keys.CUSTOM_CSS_TIMESTAMP] = settings.customCssTimestamp
             preferences[Keys.OVERRIDE_BOOK_LAYOUT] = settings.overrideBookLayout
-            preferences[Keys.LETTER_SPACING] = settings.letterSpacingSp
-            preferences[Keys.WORD_SPACING] = settings.wordSpacingSp
-            preferences[Keys.INDENT_CHARS] = settings.indentChars
-            preferences[Keys.TEXT_ALIGN] = settings.textAlign
+            preferences[Keys.LETTER_SPACING] = settings.letterSpacingSp.coerceIn(
+                ReadingSettings.MIN_LETTER_SPACING_SP,
+                ReadingSettings.MAX_LETTER_SPACING_SP
+            )
+            preferences[Keys.WORD_SPACING] = settings.wordSpacingSp.coerceIn(
+                ReadingSettings.MIN_WORD_SPACING_SP,
+                ReadingSettings.MAX_WORD_SPACING_SP
+            )
+            preferences[Keys.INDENT_CHARS] = settings.indentChars.coerceIn(
+                ReadingSettings.MIN_INDENT_CHARS,
+                ReadingSettings.MAX_INDENT_CHARS
+            )
+            preferences[Keys.TEXT_ALIGN] = settings.textAlign.name
             preferences[Keys.IS_HYPHENATION_ENABLED] = settings.isHyphenationEnabled
-            preferences[Keys.DISABLED_CSS_FILTERS] = settings.disabledCssFilters
-            preferences[Keys.HEADER_LEFT_COMPONENT] = settings.headerLeftComponent?.name ?: STATUS_BAR_NONE
-            preferences[Keys.HEADER_CENTER_COMPONENT] = settings.headerCenterComponent?.name ?: STATUS_BAR_NONE
-            preferences[Keys.HEADER_RIGHT_COMPONENT] = settings.headerRightComponent?.name ?: STATUS_BAR_NONE
-            preferences[Keys.FOOTER_LEFT_COMPONENT] = settings.footerLeftComponent?.name ?: STATUS_BAR_NONE
-            preferences[Keys.FOOTER_CENTER_COMPONENT] = settings.footerCenterComponent?.name ?: STATUS_BAR_NONE
-            preferences[Keys.FOOTER_RIGHT_COMPONENT] = settings.footerRightComponent?.name ?: STATUS_BAR_NONE
+            preferences[Keys.COLLAPSE_BLANK_LINES] = settings.collapseBlankLines
+            preferences[Keys.DISABLED_CSS_FILTERS] = settings.disabledCssFilters.map { it.name }.toSet()
+            preferences[Keys.HEADER_LEFT_COMPONENTS] = serializeStatusBarComponents(settings.headerLeftComponents)
+            preferences[Keys.HEADER_CENTER_COMPONENTS] = serializeStatusBarComponents(settings.headerCenterComponents)
+            preferences[Keys.HEADER_RIGHT_COMPONENTS] = serializeStatusBarComponents(settings.headerRightComponents)
+            preferences[Keys.FOOTER_LEFT_COMPONENTS] = serializeStatusBarComponents(settings.footerLeftComponents)
+            preferences[Keys.FOOTER_CENTER_COMPONENTS] = serializeStatusBarComponents(settings.footerCenterComponents)
+            preferences[Keys.FOOTER_RIGHT_COMPONENTS] = serializeStatusBarComponents(settings.footerRightComponents)
             preferences[Keys.STATUS_BAR_FONT_SIZE] = settings.statusBarFontSizeSp
+            preferences[Keys.STATUS_BAR_FOLLOW_BOOK_FONT] = settings.statusBarFollowBookFont
             preferences[Keys.STATUS_BAR_DIMMED] = settings.statusBarDimmed
-            preferences[Keys.TIME_BATTERY_VARIANT] = settings.timeBatteryVariant.name
-            preferences[Keys.CHAPTER_TITLE_VARIANT] = settings.chapterTitleVariant.name
+            preferences[Keys.BATTERY_VARIANT] = settings.batteryVariant.name
+            preferences[Keys.CHAPTER_PAGES_VARIANT] = settings.chapterPagesVariant.name
             preferences[Keys.PROGRESS_VARIANT] = settings.progressVariant.name
             preferences[Keys.STANDARD_PAGE_CHAR_COUNT] = settings.standardPageCharCount
         }
@@ -431,6 +546,12 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updatePageTurnAnimation(animation: PageTurnAnimation) =
         updateKey(Keys.PAGE_TURN_ANIMATION, animation.name)
 
+    suspend fun updatePagedColumnMode(columnMode: PagedColumnMode) =
+        updateKey(Keys.PAGED_COLUMN_MODE, columnMode.name)
+
+    suspend fun updateScreenOrientation(orientation: ScreenOrientation) =
+        updateKey(Keys.SCREEN_ORIENTATION, orientation.name)
+
     suspend fun updateEdgeFadeMask(enabled: Boolean) = updateKey(Keys.EDGE_FADE_MASK, enabled)
 
     suspend fun updateTapSidesToTurn(enabled: Boolean) = updateKey(Keys.TAP_SIDES_TO_TURN, enabled)
@@ -438,6 +559,8 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updateSwapTapZones(enabled: Boolean) = updateKey(Keys.SWAP_TAP_ZONES, enabled)
 
     suspend fun updateOneHandedMode(enabled: Boolean) = updateKey(Keys.ONE_HANDED_MODE, enabled)
+
+    suspend fun updateTapInstantTurn(enabled: Boolean) = updateKey(Keys.TAP_INSTANT_TURN, enabled)
 
     suspend fun updateTapZoneLayout(layout: TapZoneLayout) = updateKey(Keys.TAP_ZONE_LAYOUT, layout.name)
 
@@ -530,7 +653,46 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updateOverrideBookFont(enabled: Boolean) = updateKey(Keys.OVERRIDE_BOOK_FONT, enabled)
 
-    suspend fun updateFontPreset(preset: String) = updateKey(Keys.FONT_PRESET, preset)
+    private fun MutablePreferences.cleanupFallbackFontPresetsIfNeeded(
+        primaryPreset: String,
+        validCustomIds: Set<String>?
+    ): Boolean {
+        val rawFallbacks = this[Keys.FALLBACK_FONT_PRESETS]
+        if (rawFallbacks.isNullOrBlank()) return false
+        val cleaned = filterFallbackFontPresetSequence(
+            presets = rawFallbacks.splitToSequence(","),
+            primaryPreset = primaryPreset,
+            validCustomIds = validCustomIds
+        ).joinToString(",")
+        if (cleaned == rawFallbacks) return false
+        this[Keys.FALLBACK_FONT_PRESETS] = cleaned
+        return true
+    }
+
+    suspend fun updateFontPreset(preset: String) {
+        val trimmed = preset.trim()
+        if (trimmed.isEmpty()) return
+        context.readingDataStore.edit { preferences ->
+            var changed = false
+            if (preferences[Keys.FONT_PRESET] != trimmed) {
+                preferences[Keys.FONT_PRESET] = trimmed
+                changed = true
+            }
+            if (preferences.cleanupFallbackFontPresetsIfNeeded(trimmed, validCustomIds = null)) {
+                changed = true
+            }
+            if (!changed) return@edit
+        }
+    }
+
+    suspend fun updateFallbackFontPresets(presets: List<String>) {
+        context.readingDataStore.edit { preferences ->
+            val primary = preferences[Keys.FONT_PRESET] ?: ReadingSettings.DEFAULT.fontPreset
+            val serialized = serializeFallbackFontPresets(presets, primary)
+            if (preferences[Keys.FALLBACK_FONT_PRESETS] == serialized) return@edit
+            preferences[Keys.FALLBACK_FONT_PRESETS] = serialized
+        }
+    }
 
     suspend fun updateCustomFonts(
         fonts: List<CustomFontItem>,
@@ -538,6 +700,7 @@ class ReadingSettingsStore(context: Context) {
     ) {
         val serialized = serializeCustomFonts(fonts)
         val trimmedPreset = fontPreset?.trim()?.takeIf { it.isNotEmpty() }
+        val validCustomIds = fonts.mapTo(HashSet()) { it.id }
         context.readingDataStore.edit { preferences ->
             val existingRaw = preferences[Keys.CUSTOM_FONTS_SERIALIZED]
             if (parseCustomFontsResult(existingRaw) is CustomFontsParseResult.Corrupted) {
@@ -548,8 +711,12 @@ class ReadingSettingsStore(context: Context) {
                 preferences[Keys.CUSTOM_FONTS_SERIALIZED] = serialized
                 changed = true
             }
+            val effectivePrimary = trimmedPreset ?: preferences[Keys.FONT_PRESET] ?: ReadingSettings.DEFAULT.fontPreset
             if (trimmedPreset != null && preferences[Keys.FONT_PRESET] != trimmedPreset) {
                 preferences[Keys.FONT_PRESET] = trimmedPreset
+                changed = true
+            }
+            if (preferences.cleanupFallbackFontPresetsIfNeeded(effectivePrimary, validCustomIds)) {
                 changed = true
             }
             if (!changed) return@edit
@@ -568,38 +735,50 @@ class ReadingSettingsStore(context: Context) {
         wordSpacingSp: Float,
         indentChars: Float
     ) {
+        val clampedFontSize = fontSizeSp.coerceIn(ReadingSettings.MIN_FONT_SIZE_SP, ReadingSettings.MAX_FONT_SIZE_SP)
+        val clampedFontWeight = fontWeight.coerceIn(ReadingSettings.MIN_FONT_WEIGHT, ReadingSettings.MAX_FONT_WEIGHT)
+        val clampedLineHeight = lineHeightMultiplier.coerceIn(ReadingSettings.MIN_LINE_HEIGHT_MULTIPLIER, ReadingSettings.MAX_LINE_HEIGHT_MULTIPLIER)
+        val clampedParagraphSpacing = paragraphSpacingDp.coerceIn(ReadingSettings.MIN_PARAGRAPH_SPACING_DP, ReadingSettings.MAX_PARAGRAPH_SPACING_DP)
+        val clampedLetterSpacing = letterSpacingSp.coerceIn(ReadingSettings.MIN_LETTER_SPACING_SP, ReadingSettings.MAX_LETTER_SPACING_SP)
+        val clampedWordSpacing = wordSpacingSp.coerceIn(ReadingSettings.MIN_WORD_SPACING_SP, ReadingSettings.MAX_WORD_SPACING_SP)
+        val clampedIndentChars = indentChars.coerceIn(ReadingSettings.MIN_INDENT_CHARS, ReadingSettings.MAX_INDENT_CHARS)
+
         context.readingDataStore.edit { preferences ->
-            if (preferences[Keys.FONT_SIZE] == fontSizeSp &&
-                preferences[Keys.FONT_WEIGHT] == fontWeight &&
-                preferences[Keys.LINE_HEIGHT_MULTIPLIER] == lineHeightMultiplier &&
-                preferences[Keys.PARAGRAPH_SPACING] == paragraphSpacingDp &&
-                preferences[Keys.LETTER_SPACING] == letterSpacingSp &&
-                preferences[Keys.WORD_SPACING] == wordSpacingSp &&
-                preferences[Keys.INDENT_CHARS] == indentChars
+            if (preferences[Keys.FONT_SIZE] == clampedFontSize &&
+                preferences[Keys.FONT_WEIGHT] == clampedFontWeight &&
+                preferences[Keys.LINE_HEIGHT_MULTIPLIER] == clampedLineHeight &&
+                preferences[Keys.PARAGRAPH_SPACING] == clampedParagraphSpacing &&
+                preferences[Keys.LETTER_SPACING] == clampedLetterSpacing &&
+                preferences[Keys.WORD_SPACING] == clampedWordSpacing &&
+                preferences[Keys.INDENT_CHARS] == clampedIndentChars
             ) return@edit
 
-            preferences[Keys.FONT_SIZE] = fontSizeSp
-            preferences[Keys.FONT_WEIGHT] = fontWeight
-            preferences[Keys.LINE_HEIGHT_MULTIPLIER] = lineHeightMultiplier
-            preferences[Keys.PARAGRAPH_SPACING] = paragraphSpacingDp
-            preferences[Keys.LETTER_SPACING] = letterSpacingSp
-            preferences[Keys.WORD_SPACING] = wordSpacingSp
-            preferences[Keys.INDENT_CHARS] = indentChars
+            preferences[Keys.FONT_SIZE] = clampedFontSize
+            preferences[Keys.FONT_WEIGHT] = clampedFontWeight
+            preferences[Keys.LINE_HEIGHT_MULTIPLIER] = clampedLineHeight
+            preferences[Keys.PARAGRAPH_SPACING] = clampedParagraphSpacing
+            preferences[Keys.LETTER_SPACING] = clampedLetterSpacing
+            preferences[Keys.WORD_SPACING] = clampedWordSpacing
+            preferences[Keys.INDENT_CHARS] = clampedIndentChars
         }
     }
 
     suspend fun updateControlsSliderSettings(
         sensitivity: DampedPullSensitivity,
-        overlapDp: Float,
+        scrollStepFraction: Float,
         autoTurnInterval: Int
     ) {
+        val clampedFraction = scrollStepFraction.coerceIn(
+            ReadingSettings.MIN_SCROLL_STEP_FRACTION,
+            ReadingSettings.MAX_SCROLL_STEP_FRACTION
+        )
         context.readingDataStore.edit { preferences ->
             if (preferences[Keys.DAMPED_PULL_SENSITIVITY] == sensitivity.name &&
-                preferences[Keys.SCROLL_OVERLAP_DP] == overlapDp &&
+                preferences[Keys.SCROLL_STEP_FRACTION] == clampedFraction &&
                 preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] == autoTurnInterval
             ) return@edit
             preferences[Keys.DAMPED_PULL_SENSITIVITY] = sensitivity.name
-            preferences[Keys.SCROLL_OVERLAP_DP] = overlapDp
+            preferences[Keys.SCROLL_STEP_FRACTION] = clampedFraction
             preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] = autoTurnInterval
         }
     }
@@ -622,34 +801,107 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updateOverrideBookLayout(enabled: Boolean) =
         updateKey(Keys.OVERRIDE_BOOK_LAYOUT, enabled)
 
-    suspend fun updateTextAlign(align: String) = updateKey(Keys.TEXT_ALIGN, align)
+    suspend fun updateTextAlign(align: TextAlignMode) = updateKey(Keys.TEXT_ALIGN, align.name)
 
     suspend fun updateHyphenationEnabled(enabled: Boolean) =
         updateKey(Keys.IS_HYPHENATION_ENABLED, enabled)
 
-    suspend fun updateDisabledCssFilters(filters: Set<String>) =
-        updateKey(Keys.DISABLED_CSS_FILTERS, filters)
+    suspend fun updateCollapseBlankLines(enabled: Boolean) =
+        updateKey(Keys.COLLAPSE_BLANK_LINES, enabled)
 
-    suspend fun updateStatusBarSlot(slot: StatusBarSlot, component: StatusBarComponent?) {
-        val key = when (slot) {
-            StatusBarSlot.HeaderLeft -> Keys.HEADER_LEFT_COMPONENT
-            StatusBarSlot.HeaderCenter -> Keys.HEADER_CENTER_COMPONENT
-            StatusBarSlot.HeaderRight -> Keys.HEADER_RIGHT_COMPONENT
-            StatusBarSlot.FooterLeft -> Keys.FOOTER_LEFT_COMPONENT
-            StatusBarSlot.FooterCenter -> Keys.FOOTER_CENTER_COMPONENT
-            StatusBarSlot.FooterRight -> Keys.FOOTER_RIGHT_COMPONENT
+    suspend fun updateDisabledCssFilters(filters: Set<BookCssStyleFilter>) =
+        updateKey(Keys.DISABLED_CSS_FILTERS, filters.map { it.name }.toSet())
+
+    suspend fun resetTypographySettings() {
+        val default = ReadingSettings.DEFAULT
+        val defaultFilters = default.disabledCssFilters.map { it.name }.toSet()
+        context.readingDataStore.edit { preferences ->
+            preferences[Keys.OVERRIDE_BOOK_FONT] = default.overrideBookFont
+            preferences[Keys.FONT_PRESET] = default.fontPreset
+            preferences[Keys.FALLBACK_FONT_PRESETS] = ""
+            preferences[Keys.FONT_SIZE] = default.fontSizeSp
+            preferences[Keys.FONT_WEIGHT] = default.fontWeight
+            preferences[Keys.OVERRIDE_BOOK_LAYOUT] = default.overrideBookLayout
+            preferences[Keys.LINE_HEIGHT_MULTIPLIER] = default.lineHeightMultiplier
+            preferences[Keys.PARAGRAPH_SPACING] = default.paragraphSpacingDp
+            preferences[Keys.LETTER_SPACING] = default.letterSpacingSp
+            preferences[Keys.WORD_SPACING] = default.wordSpacingSp
+            preferences[Keys.INDENT_CHARS] = default.indentChars
+            preferences[Keys.TEXT_ALIGN] = default.textAlign.name
+            preferences[Keys.IS_HYPHENATION_ENABLED] = default.isHyphenationEnabled
+            preferences[Keys.COLLAPSE_BLANK_LINES] = default.collapseBlankLines
+            preferences[Keys.DISABLED_CSS_FILTERS] = defaultFilters
         }
-        updateKey(key, component?.name ?: STATUS_BAR_NONE)
     }
 
-    suspend fun updateTimeBatteryVariant(variant: TimeBatteryVariant) =
-        updateKey(Keys.TIME_BATTERY_VARIANT, variant.name)
+    suspend fun updateStatusBarSlot(slot: StatusBarSlot, components: List<StatusBarComponent>) {
+        val key = when (slot) {
+            StatusBarSlot.HeaderLeft -> Keys.HEADER_LEFT_COMPONENTS
+            StatusBarSlot.HeaderCenter -> Keys.HEADER_CENTER_COMPONENTS
+            StatusBarSlot.HeaderRight -> Keys.HEADER_RIGHT_COMPONENTS
+            StatusBarSlot.FooterLeft -> Keys.FOOTER_LEFT_COMPONENTS
+            StatusBarSlot.FooterCenter -> Keys.FOOTER_CENTER_COMPONENTS
+            StatusBarSlot.FooterRight -> Keys.FOOTER_RIGHT_COMPONENTS
+        }
+        updateKey(key, serializeStatusBarComponents(components))
+    }
 
-    suspend fun updateChapterTitleVariant(variant: ChapterTitleVariant) =
-        updateKey(Keys.CHAPTER_TITLE_VARIANT, variant.name)
+    private fun MutablePreferences.writeStatusBarSlotsIfChanged(
+        headerLeft: List<StatusBarComponent>,
+        headerCenter: List<StatusBarComponent>,
+        headerRight: List<StatusBarComponent>,
+        footerLeft: List<StatusBarComponent>,
+        footerCenter: List<StatusBarComponent>,
+        footerRight: List<StatusBarComponent>
+    ): Boolean {
+        val hl = serializeStatusBarComponents(headerLeft)
+        val hc = serializeStatusBarComponents(headerCenter)
+        val hr = serializeStatusBarComponents(headerRight)
+        val fl = serializeStatusBarComponents(footerLeft)
+        val fc = serializeStatusBarComponents(footerCenter)
+        val fr = serializeStatusBarComponents(footerRight)
+        if (this[Keys.HEADER_LEFT_COMPONENTS] == hl &&
+            this[Keys.HEADER_CENTER_COMPONENTS] == hc &&
+            this[Keys.HEADER_RIGHT_COMPONENTS] == hr &&
+            this[Keys.FOOTER_LEFT_COMPONENTS] == fl &&
+            this[Keys.FOOTER_CENTER_COMPONENTS] == fc &&
+            this[Keys.FOOTER_RIGHT_COMPONENTS] == fr
+        ) {
+            return false
+        }
+        this[Keys.HEADER_LEFT_COMPONENTS] = hl
+        this[Keys.HEADER_CENTER_COMPONENTS] = hc
+        this[Keys.HEADER_RIGHT_COMPONENTS] = hr
+        this[Keys.FOOTER_LEFT_COMPONENTS] = fl
+        this[Keys.FOOTER_CENTER_COMPONENTS] = fc
+        this[Keys.FOOTER_RIGHT_COMPONENTS] = fr
+        return true
+    }
+
+    suspend fun applyStatusBarPreset(preset: StatusBarLayoutPreset) {
+        context.readingDataStore.edit { preferences ->
+            preferences.writeStatusBarSlotsIfChanged(
+                headerLeft = preset.headerLeft,
+                headerCenter = preset.headerCenter,
+                headerRight = preset.headerRight,
+                footerLeft = preset.footerLeft,
+                footerCenter = preset.footerCenter,
+                footerRight = preset.footerRight
+            )
+        }
+    }
+
+    suspend fun updateBatteryVariant(variant: BatteryVariant) =
+        updateKey(Keys.BATTERY_VARIANT, variant.name)
+
+    suspend fun updateChapterPagesVariant(variant: ChapterPagesVariant) =
+        updateKey(Keys.CHAPTER_PAGES_VARIANT, variant.name)
 
     suspend fun updateProgressVariant(variant: ProgressVariant) =
         updateKey(Keys.PROGRESS_VARIANT, variant.name)
+
+    suspend fun updateStatusBarFollowBookFont(follow: Boolean) =
+        updateKey(Keys.STATUS_BAR_FOLLOW_BOOK_FONT, follow)
 
     suspend fun updateStatusBarDimmed(dimmed: Boolean) =
         updateKey(Keys.STATUS_BAR_DIMMED, dimmed)
@@ -657,35 +909,29 @@ class ReadingSettingsStore(context: Context) {
     suspend fun resetStatusBarSettings() {
         context.readingDataStore.edit { preferences ->
             val default = ReadingSettings.DEFAULT
-            val headerLeft = default.headerLeftComponent?.name ?: STATUS_BAR_NONE
-            val headerCenter = default.headerCenterComponent?.name ?: STATUS_BAR_NONE
-            val headerRight = default.headerRightComponent?.name ?: STATUS_BAR_NONE
-            val footerLeft = default.footerLeftComponent?.name ?: STATUS_BAR_NONE
-            val footerCenter = default.footerCenterComponent?.name ?: STATUS_BAR_NONE
-            val footerRight = default.footerRightComponent?.name ?: STATUS_BAR_NONE
-            if (preferences[Keys.HEADER_LEFT_COMPONENT] == headerLeft &&
-                preferences[Keys.HEADER_CENTER_COMPONENT] == headerCenter &&
-                preferences[Keys.HEADER_RIGHT_COMPONENT] == headerRight &&
-                preferences[Keys.FOOTER_LEFT_COMPONENT] == footerLeft &&
-                preferences[Keys.FOOTER_CENTER_COMPONENT] == footerCenter &&
-                preferences[Keys.FOOTER_RIGHT_COMPONENT] == footerRight &&
+            val slotsChanged = preferences.writeStatusBarSlotsIfChanged(
+                headerLeft = default.headerLeftComponents,
+                headerCenter = default.headerCenterComponents,
+                headerRight = default.headerRightComponents,
+                footerLeft = default.footerLeftComponents,
+                footerCenter = default.footerCenterComponents,
+                footerRight = default.footerRightComponents
+            )
+            if (!slotsChanged &&
                 preferences[Keys.STATUS_BAR_FONT_SIZE] == default.statusBarFontSizeSp &&
+                preferences[Keys.STATUS_BAR_FOLLOW_BOOK_FONT] == default.statusBarFollowBookFont &&
                 preferences[Keys.STATUS_BAR_DIMMED] == default.statusBarDimmed &&
-                preferences[Keys.TIME_BATTERY_VARIANT] == default.timeBatteryVariant.name &&
-                preferences[Keys.CHAPTER_TITLE_VARIANT] == default.chapterTitleVariant.name &&
+                preferences[Keys.BATTERY_VARIANT] == default.batteryVariant.name &&
+                preferences[Keys.CHAPTER_PAGES_VARIANT] == default.chapterPagesVariant.name &&
                 preferences[Keys.PROGRESS_VARIANT] == default.progressVariant.name &&
                 preferences[Keys.STANDARD_PAGE_CHAR_COUNT] == default.standardPageCharCount
             ) return@edit
-            preferences[Keys.HEADER_LEFT_COMPONENT] = headerLeft
-            preferences[Keys.HEADER_CENTER_COMPONENT] = headerCenter
-            preferences[Keys.HEADER_RIGHT_COMPONENT] = headerRight
-            preferences[Keys.FOOTER_LEFT_COMPONENT] = footerLeft
-            preferences[Keys.FOOTER_CENTER_COMPONENT] = footerCenter
-            preferences[Keys.FOOTER_RIGHT_COMPONENT] = footerRight
+
             preferences[Keys.STATUS_BAR_FONT_SIZE] = default.statusBarFontSizeSp
+            preferences[Keys.STATUS_BAR_FOLLOW_BOOK_FONT] = default.statusBarFollowBookFont
             preferences[Keys.STATUS_BAR_DIMMED] = default.statusBarDimmed
-            preferences[Keys.TIME_BATTERY_VARIANT] = default.timeBatteryVariant.name
-            preferences[Keys.CHAPTER_TITLE_VARIANT] = default.chapterTitleVariant.name
+            preferences[Keys.BATTERY_VARIANT] = default.batteryVariant.name
+            preferences[Keys.CHAPTER_PAGES_VARIANT] = default.chapterPagesVariant.name
             preferences[Keys.PROGRESS_VARIANT] = default.progressVariant.name
             preferences[Keys.STANDARD_PAGE_CHAR_COUNT] = default.standardPageCharCount
         }
@@ -697,23 +943,47 @@ class ReadingSettingsStore(context: Context) {
         updateKey(Keys.SELECTED_THEME_ID, trimmed)
     }
 
-    suspend fun updateCustomThemes(
-        themes: List<ReaderThemeItem>,
-        selectedThemeId: String? = null
-    ) {
-        val serialized = serializeCustomThemes(themes)
-        val trimmedSelectedId = selectedThemeId?.trim()?.takeIf { it.isNotEmpty() }
+    suspend fun addCustomTheme(theme: ReaderThemeItem) {
         context.readingDataStore.edit { preferences ->
-            var changed = false
+            val existing = parseCustomThemes(preferences[Keys.CUSTOM_THEMES_SERIALIZED])
+            val updated = listOf(theme) + existing.filterNot { it.id == theme.id }
+            val serialized = serializeCustomThemes(updated)
             if (preferences[Keys.CUSTOM_THEMES_SERIALIZED] != serialized) {
                 preferences[Keys.CUSTOM_THEMES_SERIALIZED] = serialized
-                changed = true
             }
-            if (trimmedSelectedId != null && preferences[Keys.SELECTED_THEME_ID] != trimmedSelectedId) {
-                preferences[Keys.SELECTED_THEME_ID] = trimmedSelectedId
-                changed = true
+            if (preferences[Keys.SELECTED_THEME_ID] != theme.id) {
+                preferences[Keys.SELECTED_THEME_ID] = theme.id
             }
-            if (!changed) return@edit
+        }
+    }
+
+    suspend fun renameCustomTheme(themeId: String, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        context.readingDataStore.edit { preferences ->
+            val existing = parseCustomThemes(preferences[Keys.CUSTOM_THEMES_SERIALIZED])
+            val target = existing.firstOrNull { it.id == themeId } ?: return@edit
+            if (target.name == trimmed) return@edit
+            val updated = existing.map {
+                if (it.id == themeId) it.copy(name = trimmed) else it
+            }
+            preferences[Keys.CUSTOM_THEMES_SERIALIZED] = serializeCustomThemes(updated)
+        }
+    }
+
+    suspend fun deleteCustomTheme(themeId: String, fallbackThemeId: String) {
+        val trimmedFallback = fallbackThemeId.trim().takeIf { it.isNotEmpty() }
+            ?: ReadingSettings.DEFAULT_THEME_ID
+        context.readingDataStore.edit { preferences ->
+            val existing = parseCustomThemes(preferences[Keys.CUSTOM_THEMES_SERIALIZED])
+            val updated = existing.filterNot { it.id == themeId }
+            val serialized = serializeCustomThemes(updated)
+            if (preferences[Keys.CUSTOM_THEMES_SERIALIZED] != serialized) {
+                preferences[Keys.CUSTOM_THEMES_SERIALIZED] = serialized
+            }
+            if (preferences[Keys.SELECTED_THEME_ID] == themeId) {
+                preferences[Keys.SELECTED_THEME_ID] = trimmedFallback
+            }
         }
     }
 
@@ -760,14 +1030,6 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.PADDING_RIGHT] = right
         }
     }
-
-    suspend fun updateMarginTopDp(margin: Float) = updateKey(Keys.PADDING_TOP, margin)
-
-    suspend fun updateMarginBottomDp(margin: Float) = updateKey(Keys.PADDING_BOTTOM, margin)
-
-    suspend fun updateMarginLeftDp(margin: Float) = updateKey(Keys.PADDING_LEFT, margin)
-
-    suspend fun updateMarginRightDp(margin: Float) = updateKey(Keys.PADDING_RIGHT, margin)
 
     suspend fun updateTtsSpeechRate(rate: Float) = updateKey(
         Keys.TTS_SPEECH_RATE,

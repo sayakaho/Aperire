@@ -42,6 +42,9 @@
     <string name="reader_settings_cat_typography">Typography</string>
     <string name="reader_settings_cat_page_theme">Page</string>
     <string name="reader_settings_cat_controls">Controls</string>
+    <string name="reader_settings_reset_typography">Reset typography</string>
+    <string name="reader_settings_reset_typography_message">Restore font, spacing, alignment, and style overrides to defaults? Imported fonts and custom CSS will be kept.</string>
+    <string name="reader_settings_reset_typography_confirm">Reset</string>
 
     <!-- Typography & Fonts -->
     <string name="reader_settings_section_font">Font</string>
@@ -77,6 +80,13 @@
     <string name="reader_font_settings_delete_message">Delete font \"%1$s\"? The local font file will be removed.</string>
     <string name="reader_font_settings_import_success">Imported font \"%1$s\"</string>
     <string name="reader_font_settings_import_failed">Failed to import font. Check the file format.</string>
+    <string name="reader_font_settings_fallback_section">Fallback font stack</string>
+    <string name="reader_font_settings_fallback_desc">Used in order when glyphs are missing from the primary font</string>
+    <string name="reader_font_settings_fallback_primary_tag">Primary</string>
+    <string name="reader_font_settings_fallback_add">Add fallback font</string>
+    <string name="reader_font_settings_fallback_move_up">Move up</string>
+    <string name="reader_font_settings_fallback_move_down">Move down</string>
+    <string name="reader_font_settings_fallback_remove">Remove fallback font</string>
 
     <!-- Layout & Spacing -->
     <string name="reader_settings_section_layout">Spacing &amp; alignment</string>
@@ -109,9 +119,15 @@
     <string name="reader_settings_align_left">Left</string>
     <string name="reader_settings_hyphenation">Latin hyphenation</string>
     <string name="reader_settings_hyphenation_desc">Break long Latin words across lines with hyphens</string>
+    <string name="reader_settings_collapse_blank_lines">Collapse blank lines</string>
+    <string name="reader_settings_collapse_blank_lines_desc">Fold consecutive blank lines into standard paragraph spacing</string>
 
     <!-- Page Margins -->
     <string name="reader_settings_section_page_margins">Page margins</string>
+    <string name="reader_settings_margin_symmetric">Symmetric margins</string>
+    <string name="reader_settings_margin_symmetric_desc">Adjust top/bottom and left/right together</string>
+    <string name="reader_settings_margin_vertical">Vertical margins</string>
+    <string name="reader_settings_margin_horizontal">Horizontal margins</string>
     <string name="reader_settings_margin_top">Top margin</string>
     <string name="reader_settings_margin_bottom">Bottom margin</string>
     <string name="reader_settings_margin_left">Left margin</string>
@@ -125,23 +141,35 @@
     <!-- Status Bar & Header/Footer Editor -->
     <string name="status_bar_editor_title">Header &amp; footer</string>
     <string name="status_bar_editor_reset">Reset to default</string>
-    <string name="status_bar_editor_shelf_desc">Tap slots to configure or remove components</string>
+    <string name="status_bar_editor_shelf_desc">Tap slots to combine up to 2 items</string>
     <string name="status_bar_editor_empty_slot">Empty</string>
-    <string name="status_bar_editor_clear_slot">Remove</string>
+    <string name="status_bar_editor_clear_slot">Clear slot</string>
+    <string name="status_bar_slot_header_left">Header left</string>
+    <string name="status_bar_slot_header_center">Header center</string>
+    <string name="status_bar_slot_header_right">Header right</string>
+    <string name="status_bar_slot_footer_left">Footer left</string>
+    <string name="status_bar_slot_footer_center">Footer center</string>
+    <string name="status_bar_slot_footer_right">Footer right</string>
+    <string name="status_bar_slot_picker_title">%1$s (%2$d/%3$d)</string>
+    <string name="status_bar_preset_standard">Standard</string>
+    <string name="status_bar_preset_book">Book</string>
+    <string name="status_bar_preset_minimal">Minimal</string>
+    <string name="status_bar_preset_clean">None</string>
+    <string name="status_bar_component_book_title">Book title</string>
     <string name="status_bar_component_chapter_title">Chapter title</string>
+    <string name="status_bar_component_chapter_pages">Chapter pages</string>
     <string name="status_bar_component_reading_progress">Reading progress</string>
-    <string name="status_bar_component_time_battery">Time &amp; battery</string>
-    <string name="status_bar_variant_chapter_title">Chapter title</string>
-    <string name="status_bar_chapter_title_only">Title only</string>
-    <string name="status_bar_chapter_title_with_pages">Title + chapter pages</string>
-    <string name="status_bar_chapter_title_pages_val">%1$s · %2$d / %3$d</string>
-    <string name="status_bar_variant_time_battery">Time &amp; battery</string>
-    <string name="status_bar_time_battery_time_and_icon">Time + battery icon</string>
-    <string name="status_bar_time_battery_time_and_percentage">Time + battery %</string>
-    <string name="status_bar_time_battery_time_and_icon_percentage">Time + icon + %</string>
-    <string name="status_bar_time_battery_time_only">Time only</string>
-    <string name="status_bar_time_battery_icon_only">Battery icon only</string>
-    <string name="status_bar_time_battery_percentage_only">Battery percentage only</string>
+    <string name="status_bar_component_time">Time</string>
+    <string name="status_bar_component_battery">Battery</string>
+    <string name="status_bar_variant_chapter_pages">Chapter pages</string>
+    <string name="status_bar_chapter_pages_current_total">Current / total</string>
+    <string name="status_bar_chapter_pages_remaining">Pages left</string>
+    <string name="status_bar_chapter_pages_current_total_val">%1$d / %2$d</string>
+    <string name="status_bar_chapter_pages_remaining_val">%1$d left</string>
+    <string name="status_bar_variant_battery">Battery</string>
+    <string name="status_bar_battery_icon_only">Icon</string>
+    <string name="status_bar_battery_percentage_only">Percentage</string>
+    <string name="status_bar_battery_icon_and_percentage">Icon + percentage</string>
     <string name="status_bar_battery_percentage_val">%1$d%%</string>
     <string name="status_bar_variant_progress">Progress</string>
     <string name="status_bar_progress_total_percentage">Percentage</string>
@@ -157,11 +185,15 @@
     <string name="status_bar_font_size_val">%1$d sp</string>
     <string name="status_bar_font_size_min">10 sp</string>
     <string name="status_bar_font_size_max">14 sp</string>
+    <string name="status_bar_follow_book_font">Follow book font</string>
+    <string name="status_bar_follow_book_font_desc">Use the active reading typeface for header and footer</string>
     <string name="status_bar_dimmed">Dim display</string>
     <string name="status_bar_dimmed_desc">Dim header and footer while reading</string>
+    <string name="status_bar_sample_book">The Three-Body Problem</string>
     <string name="status_bar_sample_chapter">Chapter 1: The Beginning</string>
 
     <!-- Page Mode & Scroll -->
+    <string name="reader_settings_section_page_layout">Page layout</string>
     <string name="reader_settings_page_mode">Page mode</string>
     <string name="reader_settings_page_mode_paged">Paged</string>
     <string name="reader_settings_page_mode_scroll">Scroll</string>
@@ -169,10 +201,20 @@
     <string name="reader_settings_writing_mode_auto">Follow book</string>
     <string name="reader_settings_writing_mode_horizontal">Horizontal</string>
     <string name="reader_settings_writing_mode_vertical_rtl">Vertical</string>
-    <string name="reader_settings_scroll_overlap">Scroll overlap</string>
-    <string name="reader_settings_scroll_overlap_val">%1$d dp</string>
-    <string name="reader_settings_scroll_overlap_min">0 dp</string>
-    <string name="reader_settings_scroll_overlap_max">80 dp</string>
+    <string name="reader_settings_paged_columns">Columns</string>
+    <string name="reader_settings_paged_columns_auto">Auto</string>
+    <string name="reader_settings_paged_columns_single">Single page</string>
+    <string name="reader_settings_paged_columns_double">Two pages</string>
+    <string name="reader_settings_paged_columns_disabled_scroll">Available in paged mode only</string>
+    <string name="reader_settings_paged_columns_disabled_vertical">Single page only in vertical direction</string>
+    <string name="reader_settings_screen_orientation">Screen orientation</string>
+    <string name="reader_settings_screen_orientation_system">Follow system</string>
+    <string name="reader_settings_screen_orientation_portrait">Portrait</string>
+    <string name="reader_settings_screen_orientation_landscape">Landscape</string>
+    <string name="reader_settings_scroll_step">Scroll distance</string>
+    <string name="reader_settings_scroll_step_val">%1$d%%</string>
+    <string name="reader_settings_scroll_step_min">50%</string>
+    <string name="reader_settings_scroll_step_max">100%</string>
     <string name="reader_settings_edge_fade_mask">Edge fade</string>
     <string name="reader_settings_edge_fade_mask_desc">Softly fade page edges while scrolling</string>
     <string name="reader_settings_damped_pull_sensitivity">Chapter pull sensitivity</string>
@@ -191,21 +233,35 @@
     <string name="reader_settings_section_page_turn">Tap to turn</string>
     <string name="reader_settings_tap_sides_to_turn">Tap to turn</string>
     <string name="reader_settings_tap_sides_to_turn_desc">Tap screen areas to turn pages or toggle menu</string>
-    <string name="reader_settings_swap_tap_zones">Swap tap zones</string>
+    <string name="reader_settings_swap_tap_zones">Swap left and right zones</string>
+    <string name="reader_settings_swap_tap_zones_up_down">Swap top and bottom zones</string>
+    <string name="reader_settings_swap_tap_zones_generic">Swap turn zones</string>
     <string name="reader_settings_swap_tap_zones_desc">Swap previous and next page tap areas</string>
+    <string name="reader_settings_swap_tap_zones_disabled_one_handed">Disabled while one-handed mode is active</string>
     <string name="reader_settings_one_handed_mode">One-handed mode</string>
     <string name="reader_settings_one_handed_mode_desc">Tap any turn zone for next page; swipe to go back</string>
+    <string name="reader_settings_tap_instant_turn">Instant tap turn</string>
+    <string name="reader_settings_tap_instant_turn_desc">Skip animation on tap; keep animation on swipe</string>
+    <string name="reader_settings_tap_instant_turn_desc_no_anim">Page animation is already off</string>
     <string name="reader_settings_tap_zone_left_right">Left / right</string>
     <string name="reader_settings_tap_zone_up_down">Top / bottom</string>
     <string name="reader_settings_tap_zone_edge">Edges only</string>
+    <string name="reader_settings_tap_zone_right_l">Right-hand L</string>
+    <string name="reader_settings_tap_zone_left_l">Left-hand L</string>
     <string name="reader_settings_tap_zone_custom">Custom grid</string>
     <string name="reader_settings_tap_zone_edit_grid">Edit grid</string>
     <string name="reader_settings_tap_zone_reset_grid">Reset</string>
     <string name="reader_settings_tap_zone_save">Save</string>
-    <string name="reader_settings_tap_zone_edit_hint">Drag dividers to resize; tap cells to toggle action</string>
+    <string name="reader_settings_tap_zone_edit_hint">Drag dividers to resize; select a cell and choose its action</string>
+    <string name="reader_settings_tap_zone_custom_override_hint">One-handed or swapped mode still applies to page-turn cells</string>
+    <string name="reader_settings_tap_zone_none">None</string>
     <string name="reader_settings_tap_zone_prev">Previous</string>
     <string name="reader_settings_tap_zone_menu">Menu</string>
     <string name="reader_settings_tap_zone_next">Next</string>
+    <string name="reader_settings_tap_zone_bookmark">Bookmark</string>
+    <string name="reader_settings_tap_zone_theme">Theme</string>
+    <string name="reader_settings_tap_zone_tts">Read aloud</string>
+    <string name="reader_settings_tap_zone_auto_turn">Auto-turn</string>
 
     <!-- Key Controls & Haptics -->
     <string name="reader_settings_section_general_controls">Keys &amp; feedback</string>
@@ -243,7 +299,6 @@
     <string name="theme_sample_char">A</string>
     <string name="reader_settings_reader_theme">Reading theme</string>
     <string name="reader_settings_theme_add_preset">New</string>
-    <string name="reader_settings_theme_preset_name">Name</string>
     <string name="reader_settings_theme_delete_preset">Delete theme</string>
     <string name="reader_settings_theme_custom_preset_default_name">Custom %1$d</string>
     <string name="reader_settings_color_light_bg">Light background</string>

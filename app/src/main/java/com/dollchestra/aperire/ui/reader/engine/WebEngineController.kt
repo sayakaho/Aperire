@@ -13,6 +13,7 @@ import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.ResolvedWritingLayout
 import com.dollchestra.aperire.domain.reader.TtsHighlightTarget
+import com.dollchestra.aperire.domain.reader.parseReaderTapActionToken
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -468,7 +469,7 @@ class WebEngineController : ReaderEngineHandle {
 
         lastPaletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark)
         lastTypographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualOrigin)
-        lastPageModeCommand = EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp, resolvedLayout)
+        lastPageModeCommand = EpubSliceMapper.createPageModeCommand(settings, resolvedLayout)
         lastGesturesCommand = EpubSliceMapper.createGesturesCommand(settings)
     }
 
@@ -507,7 +508,6 @@ class WebEngineController : ReaderEngineHandle {
 
         val pageModeCommand = EpubSliceMapper.createPageModeCommand(
             settings = settings,
-            scrollOverlapPx = settings.scrollOverlapDp,
             resolvedLayout = resolvedLayout
         )
         if (force || lastPageModeCommand != pageModeCommand) {
@@ -727,6 +727,11 @@ class WebEngineController : ReaderEngineHandle {
             }
             is ReaderOutboundEvent.TapCenter -> {
                 bridge?.state?.onToggleControls?.invoke()
+            }
+            is ReaderOutboundEvent.TapAction -> {
+                parseReaderTapActionToken(event.action)?.let { action ->
+                    bridge?.state?.onTapAction?.invoke(action)
+                }
             }
             is ReaderOutboundEvent.DoubleTap -> {
                 bridge?.state?.onDoubleTap?.invoke()

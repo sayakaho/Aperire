@@ -55,11 +55,13 @@ class EpubBridgeProtocolTest {
             writingMode = ReaderWritingMode.VERTICAL_RL,
             progression = ReaderProgression.RTL,
             animation = ReaderPageTurnAnimation.SLIDE,
-            scrollOverlapPx = 50f
+            columnMode = ReaderPagedColumnMode.DOUBLE,
+            scrollStepFraction = 0.75f
         )
         val modeJson = ReaderJson.encodeToString<ReaderInboundCommand>(setPageMode)
         assertTrue(modeJson.contains("\"type\":\"SET_PAGE_MODE\""))
-        assertTrue(modeJson.contains("\"scrollOverlapPx\":50.0"))
+        assertTrue(modeJson.contains("\"columnMode\":\"double\""))
+        assertTrue(modeJson.contains("\"scrollStepFraction\":0.75"))
         assertTrue(modeJson.contains("\"mode\":\"scroll\""))
         assertTrue(modeJson.contains("\"writingMode\":\"vertical-rl\""))
         assertTrue(modeJson.contains("\"progression\":\"rtl\""))
@@ -140,8 +142,39 @@ class EpubBridgeProtocolTest {
         val tapCenterEvent = WebBridgeHandler.parseEvent("TAP_CENTER", "")
         assertSame(ReaderOutboundEvent.TapCenter, tapCenterEvent)
 
+        val tapActionEvent = WebBridgeHandler.parseEvent("TAP_ACTION", """{"action":"toggle_tts"}""")
+        assertEquals(ReaderOutboundEvent.TapAction("toggle_tts"), tapActionEvent)
+        assertEquals(ReaderTapAction.ToggleTts, parseReaderTapActionToken("toggle_tts"))
+
         val doubleTapEvent = WebBridgeHandler.parseEvent("DOUBLE_TAP", "")
         assertSame(ReaderOutboundEvent.DoubleTap, doubleTapEvent)
+    }
+
+    @Test
+    fun testTapConfigExtendedLayoutsAndActionsMapping() {
+        val rightL = ReadingSettings(
+            tapZoneLayout = TapZoneLayout.RightHandedL,
+            tapInstantTurn = true
+        ).toTapConfig()
+        assertEquals("right_handed_l", rightL.tapZoneLayout)
+        assertTrue(rightL.tapInstantTurn)
+
+        val leftL = ReadingSettings(tapZoneLayout = TapZoneLayout.LeftHandedL).toTapConfig()
+        assertEquals("left_handed_l", leftL.tapZoneLayout)
+        assertFalse(leftL.tapInstantTurn)
+
+        val custom = ReadingSettings(
+            tapZoneLayout = TapZoneLayout.Custom,
+            customTapGridActions = listOf(
+                ReaderTapAction.None, ReaderTapAction.ToggleBookmark, ReaderTapAction.ToggleTheme,
+                ReaderTapAction.PrevPage, ReaderTapAction.ToggleControls, ReaderTapAction.NextPage,
+                ReaderTapAction.ToggleTts, ReaderTapAction.ToggleAutoTurn, ReaderTapAction.NextPage
+            )
+        ).toTapConfig()
+        assertEquals(
+            listOf("none", "toggle_bookmark", "toggle_theme", "prev", "toggle", "next", "toggle_tts", "toggle_auto_turn", "next"),
+            custom.customTapGridActions
+        )
     }
 
     @Test
@@ -166,13 +199,20 @@ class EpubBridgeProtocolTest {
         assertEquals("STKaiti, 'KaiTi', '楷体', cursive, serif", EpubSliceMapper.mapFontFamily("kaiti"))
         assertEquals("system-ui, -apple-system, sans-serif", EpubSliceMapper.mapFontFamily("system"))
         assertEquals("other", EpubSliceMapper.mapFontFamily("other"))
+        assertEquals(
+            "'custom_latin', 'custom_cjk', serif, sans-serif",
+            EpubSliceMapper.mapFontFamily("custom_latin", listOf("custom_cjk", "custom_latin", "custom_cjk"))
+        )
+        assertEquals(
+            "'custom_latin', serif, system-ui, -apple-system, sans-serif",
+            EpubSliceMapper.mapFontFamily("custom_latin", listOf("serif", "system"))
+        )
     }
 
     @Test
     fun testTextAlignMapping() {
-        assertEquals(ReaderTextAlign.LEFT, EpubSliceMapper.mapTextAlign("left"))
-        assertEquals(ReaderTextAlign.JUSTIFY, EpubSliceMapper.mapTextAlign("justify"))
-        assertEquals(ReaderTextAlign.JUSTIFY, EpubSliceMapper.mapTextAlign("center"))
+        assertEquals(ReaderTextAlign.LEFT, EpubSliceMapper.mapTextAlign(TextAlignMode.Left))
+        assertEquals(ReaderTextAlign.JUSTIFY, EpubSliceMapper.mapTextAlign(TextAlignMode.Justify))
     }
 
     @Test
@@ -186,7 +226,11 @@ class EpubBridgeProtocolTest {
         val classes = EpubSliceMapper.mapStyleClasses(
             overrideFont = true,
             overrideLayout = true,
-            disabledCssFilters = setOf("Colors", "Margins", "Alignment")
+            disabledCssFilters = setOf(
+                BookCssStyleFilter.Colors,
+                BookCssStyleFilter.Margins,
+                BookCssStyleFilter.Alignment
+            )
         )
         assertEquals(listOf("override-font", "override-layout", "filter-colors", "filter-margins", "filter-align"), classes)
 
@@ -214,6 +258,9 @@ class EpubBridgeProtocolTest {
         assertEquals(ReaderPageTurnAnimation.COVER, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Cover))
         assertEquals(ReaderPageTurnAnimation.FADE, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Fade))
         assertEquals(ReaderPageTurnAnimation.NONE, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.None))
+        assertEquals(ReaderPagedColumnMode.AUTO, EpubSliceMapper.mapPagedColumnMode(PagedColumnMode.Auto))
+        assertEquals(ReaderPagedColumnMode.SINGLE, EpubSliceMapper.mapPagedColumnMode(PagedColumnMode.Single))
+        assertEquals(ReaderPagedColumnMode.DOUBLE, EpubSliceMapper.mapPagedColumnMode(PagedColumnMode.Double))
     }
 
     @Test
@@ -243,14 +290,14 @@ class EpubBridgeProtocolTest {
         assertEquals("serif", typographyCmd.fontFamily)
 
         val pageModeCmd = EpubSliceMapper.createPageModeCommand(
-            settings = settings,
-            scrollOverlapPx = 48f,
+            settings = settings.copy(pagedColumnMode = PagedColumnMode.Double, scrollStepFraction = 0.65f),
             resolvedLayout = ResolvedWritingLayout.VERTICAL_RTL
         )
         assertEquals(ReaderPageMode.PAGED, pageModeCmd.mode)
         assertEquals(ReaderWritingMode.VERTICAL_RL, pageModeCmd.writingMode)
         assertEquals(ReaderProgression.RTL, pageModeCmd.progression)
-        assertEquals(48f, pageModeCmd.scrollOverlapPx, 0.001f)
+        assertEquals(ReaderPagedColumnMode.DOUBLE, pageModeCmd.columnMode)
+        assertEquals(0.65f, pageModeCmd.scrollStepFraction, 0.001f)
 
         val gesturesCmd = EpubSliceMapper.createGesturesCommand(settings)
         assertTrue(gesturesCmd.tapConfig.tapSidesToTurn)
@@ -268,9 +315,10 @@ class EpubBridgeProtocolTest {
         val overrideClasses = EpubSliceMapper.mapStyleClasses(
             overrideFont = true,
             overrideLayout = true,
-            disabledCssFilters = setOf("Colors")
+            disabledCssFilters = setOf(BookCssStyleFilter.Colors),
+            collapseBlankLines = true
         )
-        assertEquals(listOf("override-font", "override-layout", "filter-colors"), overrideClasses)
+        assertEquals(listOf("override-font", "override-layout", "collapse-blank-lines", "filter-colors"), overrideClasses)
     }
 
     @Test
@@ -294,11 +342,14 @@ class EpubBridgeProtocolTest {
 
         assertEquals(baseSig, base.copy(tapSidesToTurn = false).computeLayoutSignature())
         assertNotEquals(baseSig, base.copy(fontSizeSp = 22f).computeLayoutSignature())
-        assertNotEquals(baseSig, base.copy(scrollOverlapDp = 64f).computeLayoutSignature())
+        assertNotEquals(baseSig, base.copy(pagedColumnMode = PagedColumnMode.Double).computeLayoutSignature())
+        assertNotEquals(baseSig, base.copy(scrollStepFraction = 0.65f).computeLayoutSignature())
         assertNotEquals(baseSig, base.copy(overrideBookLayout = true).computeLayoutSignature())
         assertNotEquals(baseSig, base.copy(pagePaddingTopDp = 32f).computeLayoutSignature())
         assertNotEquals(baseSig, base.copy(pageMode = PageMode.Scroll).computeLayoutSignature())
         assertNotEquals(baseSig, base.copy(writingMode = WritingMode.VerticalRtl).computeLayoutSignature())
+        assertNotEquals(baseSig, base.copy(fallbackFontPresets = listOf("serif")).computeLayoutSignature())
+        assertNotEquals(baseSig, base.copy(collapseBlankLines = true).computeLayoutSignature())
     }
 
     @Test

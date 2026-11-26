@@ -56,6 +56,16 @@ enum class ReaderPageTurnAnimation {
 }
 
 @Serializable
+enum class ReaderPagedColumnMode {
+    @SerialName("auto")
+    AUTO,
+    @SerialName("single")
+    SINGLE,
+    @SerialName("double")
+    DOUBLE
+}
+
+@Serializable
 enum class NavigationDirection {
     @SerialName("next")
     NEXT,
@@ -106,6 +116,7 @@ data class TapConfig(
     val tapSidesToTurn: Boolean,
     val swapTapZones: Boolean,
     val oneHandedMode: Boolean,
+    val tapInstantTurn: Boolean = false,
     val tapZoneLayout: String,
     val customTapGridX1: Float = 0.33f,
     val customTapGridX2: Float = 0.67f,
@@ -196,7 +207,8 @@ sealed class ReaderInboundCommand {
         val writingMode: ReaderWritingMode = ReaderWritingMode.HORIZONTAL_TB,
         val progression: ReaderProgression = ReaderProgression.LTR,
         val animation: ReaderPageTurnAnimation,
-        val scrollOverlapPx: Float = 40f
+        val columnMode: ReaderPagedColumnMode = ReaderPagedColumnMode.AUTO,
+        val scrollStepFraction: Float = ReadingSettings.DEFAULT_SCROLL_STEP_FRACTION
     ) : ReaderInboundCommand()
 
     @Serializable
@@ -325,6 +337,12 @@ sealed class ReaderOutboundEvent {
     data object TapCenter : ReaderOutboundEvent()
 
     @Serializable
+    @SerialName("TAP_ACTION")
+    data class TapAction(
+        val action: String
+    ) : ReaderOutboundEvent()
+
+    @Serializable
     @SerialName("DOUBLE_TAP")
     data object DoubleTap : ReaderOutboundEvent()
 
@@ -385,7 +403,46 @@ object EpubSliceMapper {
     private const val DARK_MODE_IMAGE_BRIGHTNESS: Float = 0.82f
     private const val LIGHT_MODE_IMAGE_BRIGHTNESS: Float = 1.0f
 
-    fun mapFontFamily(fontPreset: String): String = when {
+    fun mapFontFamily(
+        fontPreset: String,
+        fallbackFontPresets: List<String> = emptyList()
+    ): String {
+        val primary = fontPreset.trim()
+        val normalizedFallbacks = fallbackFontPresets
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != primary }
+            .distinct()
+            .take(ReadingSettings.MAX_FALLBACK_FONTS)
+            .toList()
+
+        if (normalizedFallbacks.isEmpty()) {
+            return mapSingleFontPreset(primary)
+        }
+
+        val orderedPresets = listOf(primary) + normalizedFallbacks
+        val tokens = LinkedHashSet<String>()
+        var hasCustom = false
+        for (preset in orderedPresets) {
+            if (preset.startsWith("custom_")) {
+                hasCustom = true
+                tokens.add("'$preset'")
+            } else {
+                mapSingleFontPreset(preset)
+                    .split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .forEach { tokens.add(it) }
+            }
+        }
+        if (hasCustom) {
+            tokens.add("serif")
+            tokens.add("sans-serif")
+        }
+        return tokens.joinToString(", ")
+    }
+
+    private fun mapSingleFontPreset(fontPreset: String): String = when {
         fontPreset == "system" || fontPreset.isEmpty() -> "system-ui, -apple-system, sans-serif"
         fontPreset == "serif" -> "serif"
         fontPreset.startsWith("custom_") -> "'$fontPreset', serif, sans-serif"
@@ -395,8 +452,10 @@ object EpubSliceMapper {
         else -> fontPreset
     }
 
-    fun mapTextAlign(textAlign: String): ReaderTextAlign =
-        if (textAlign == "left") ReaderTextAlign.LEFT else ReaderTextAlign.JUSTIFY
+    fun mapTextAlign(textAlign: TextAlignMode): ReaderTextAlign = when (textAlign) {
+        TextAlignMode.Left -> ReaderTextAlign.LEFT
+        TextAlignMode.Justify -> ReaderTextAlign.JUSTIFY
+    }
 
     fun mapHyphens(isHyphenationEnabled: Boolean): ReaderHyphens =
         if (isHyphenationEnabled) ReaderHyphens.AUTO else ReaderHyphens.NONE
@@ -404,12 +463,14 @@ object EpubSliceMapper {
     fun mapStyleClasses(
         overrideFont: Boolean,
         overrideLayout: Boolean,
-        disabledCssFilters: Collection<String>
+        disabledCssFilters: Collection<BookCssStyleFilter>,
+        collapseBlankLines: Boolean = false
     ): List<String> = buildList {
         if (overrideFont) add("override-font")
         if (overrideLayout) add("override-layout")
+        if (collapseBlankLines) add("collapse-blank-lines")
         for (filter in disabledCssFilters) {
-            BookCssStyleFilter.fromNameOrNull(filter)?.let { add(it.cssClassName) }
+            add(filter.cssClassName)
         }
     }
 
@@ -427,6 +488,12 @@ object EpubSliceMapper {
         PageTurnAnimation.Cover -> ReaderPageTurnAnimation.COVER
         PageTurnAnimation.Fade -> ReaderPageTurnAnimation.FADE
         PageTurnAnimation.None -> ReaderPageTurnAnimation.NONE
+    }
+
+    fun mapPagedColumnMode(columnMode: PagedColumnMode): ReaderPagedColumnMode = when (columnMode) {
+        PagedColumnMode.Auto -> ReaderPagedColumnMode.AUTO
+        PagedColumnMode.Single -> ReaderPagedColumnMode.SINGLE
+        PagedColumnMode.Double -> ReaderPagedColumnMode.DOUBLE
     }
 
     fun mapImageBrightness(isDark: Boolean): Float =
@@ -471,7 +538,7 @@ object EpubSliceMapper {
         fontSizePx = settings.fontSizeSp,
         lineHeight = settings.lineHeightMultiplier,
         paraSpacingPx = settings.paragraphSpacingDp,
-        fontFamily = mapFontFamily(settings.fontPreset),
+        fontFamily = mapFontFamily(settings.fontPreset, settings.fallbackFontPresets),
         fontWeight = settings.fontWeight,
         letterSpacingPx = settings.letterSpacingSp,
         wordSpacingPx = settings.wordSpacingSp,
@@ -481,21 +548,25 @@ object EpubSliceMapper {
         styleClasses = mapStyleClasses(
             overrideFont = settings.overrideBookFont,
             overrideLayout = settings.overrideBookLayout,
-            disabledCssFilters = settings.disabledCssFilters
+            disabledCssFilters = settings.disabledCssFilters,
+            collapseBlankLines = settings.collapseBlankLines
         ),
         customFonts = if (virtualOrigin.isNotEmpty()) mapCustomFonts(settings.customFonts, virtualOrigin) else emptyList()
     )
 
     fun createPageModeCommand(
         settings: ReadingSettings,
-        scrollOverlapPx: Float,
         resolvedLayout: ResolvedWritingLayout = ResolvedWritingLayout.HORIZONTAL_LTR
     ): ReaderInboundCommand.SetPageMode = ReaderInboundCommand.SetPageMode(
         mode = mapPageMode(settings.pageMode),
         writingMode = mapWritingMode(resolvedLayout.writingDirection),
         progression = mapProgression(resolvedLayout.progression),
         animation = mapPageTurnAnimation(settings.pageTurnAnimation),
-        scrollOverlapPx = scrollOverlapPx
+        columnMode = mapPagedColumnMode(settings.pagedColumnMode),
+        scrollStepFraction = settings.scrollStepFraction.coerceIn(
+            ReadingSettings.MIN_SCROLL_STEP_FRACTION,
+            ReadingSettings.MAX_SCROLL_STEP_FRACTION
+        )
     )
 
     fun createGesturesCommand(settings: ReadingSettings): ReaderInboundCommand.UpdateGestures =
@@ -507,23 +578,42 @@ object EpubSliceMapper {
         settings.computeLayoutSignature()
 }
 
+fun ReaderTapAction.toBridgeToken(): String = when (this) {
+    ReaderTapAction.None -> "none"
+    ReaderTapAction.PrevPage -> "prev"
+    ReaderTapAction.NextPage -> "next"
+    ReaderTapAction.ToggleControls -> "toggle"
+    ReaderTapAction.ToggleBookmark -> "toggle_bookmark"
+    ReaderTapAction.ToggleTheme -> "toggle_theme"
+    ReaderTapAction.ToggleTts -> "toggle_tts"
+    ReaderTapAction.ToggleAutoTurn -> "toggle_auto_turn"
+}
+
+fun parseReaderTapActionToken(token: String): ReaderTapAction? = when (token.trim()) {
+    "none" -> ReaderTapAction.None
+    "prev" -> ReaderTapAction.PrevPage
+    "next" -> ReaderTapAction.NextPage
+    "toggle" -> ReaderTapAction.ToggleControls
+    "toggle_bookmark" -> ReaderTapAction.ToggleBookmark
+    "toggle_theme" -> ReaderTapAction.ToggleTheme
+    "toggle_tts" -> ReaderTapAction.ToggleTts
+    "toggle_auto_turn" -> ReaderTapAction.ToggleAutoTurn
+    else -> null
+}
+
 fun ReadingSettings.toTapConfig(): TapConfig {
     val layoutStr = when (tapZoneLayout) {
         TapZoneLayout.LeftRight -> "left_right"
         TapZoneLayout.UpDown -> "up_down"
         TapZoneLayout.EdgeOnly -> "edge_only"
+        TapZoneLayout.RightHandedL -> "right_handed_l"
+        TapZoneLayout.LeftHandedL -> "left_handed_l"
         TapZoneLayout.Custom -> "custom"
     }
     val actionsStr = if (customTapGridActions == DEFAULT_CUSTOM_TAP_GRID_ACTIONS) {
         DEFAULT_TAP_GRID_ACTIONS_STR
     } else {
-        customTapGridActions.map { action ->
-            when (action) {
-                ReaderTapAction.PrevPage -> "prev"
-                ReaderTapAction.NextPage -> "next"
-                ReaderTapAction.ToggleControls -> "toggle"
-            }
-        }
+        customTapGridActions.map(ReaderTapAction::toBridgeToken)
     }
     val doubleTapStr = when (doubleTapAction) {
         DoubleTapAction.None -> "none"
@@ -535,6 +625,7 @@ fun ReadingSettings.toTapConfig(): TapConfig {
         tapSidesToTurn = tapSidesToTurn,
         swapTapZones = swapTapZones,
         oneHandedMode = oneHandedMode,
+        tapInstantTurn = tapInstantTurn,
         tapZoneLayout = layoutStr,
         customTapGridX1 = customTapGridX1,
         customTapGridX2 = customTapGridX2,

@@ -60,6 +60,7 @@ fun ReaderCoverCanvas(
     onPeekCoverBitmaps: (() -> BookRepository.CoverBitmapBundle?)? = null,
     onResolveCoverBitmaps: (suspend (reqWidth: Int, reqHeight: Int) -> BookRepository.CoverBitmapBundle?)? = null,
     onToggleControls: () -> Unit,
+    onTapAction: ((ReaderTapAction) -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
     onLongPress: ((coverRectInRoot: Rect?, coverBitmap: ImageBitmap?) -> Unit)? = null,
     onNextChapter: () -> Unit,
@@ -219,7 +220,8 @@ fun ReaderCoverCanvas(
                     }
                 } else null,
                 onTap = { offset ->
-                    when (resolveTapAction(offset, size, settings, isRtl = isRtl)) {
+                    when (val action = resolveTapAction(offset, size, settings, isRtl = isRtl)) {
+                        ReaderTapAction.None -> Unit
                         ReaderTapAction.PrevPage -> {
                             if (settings.boundaryHapticFeedback) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -231,6 +233,12 @@ fun ReaderCoverCanvas(
                         }
                         ReaderTapAction.ToggleControls -> {
                             onToggleControls()
+                        }
+                        ReaderTapAction.ToggleBookmark,
+                        ReaderTapAction.ToggleTheme,
+                        ReaderTapAction.ToggleTts,
+                        ReaderTapAction.ToggleAutoTurn -> {
+                            onTapAction?.invoke(action)
                         }
                     }
                 }

@@ -145,7 +145,7 @@ class ReaderSettingsViewModelTest {
 
         viewModel.onTypographyAction(TypographyAction.SetFontSizeSp(25f))
         viewModel.onPageThemeAction(PageThemeAction.SetMarginTopDp(48f))
-        viewModel.onControlsAction(ControlsAction.SetScrollOverlapDp(64f))
+        viewModel.onControlsAction(ControlsAction.SetScrollStepFraction(0.65f))
         viewModel.onPageThemeAction(PageThemeAction.SetStatusBarFontSize(15f))
 
         assertTrue(viewModel.hasPendingTypographyCommit)
@@ -168,7 +168,7 @@ class ReaderSettingsViewModelTest {
         val persisted = settingsStore.settingsFlow.first()
         assertEquals(25f, persisted.fontSizeSp, 0.01f)
         assertEquals(48f, persisted.pagePaddingTopDp, 0.01f)
-        assertEquals(64f, persisted.scrollOverlapDp, 0.01f)
+        assertEquals(0.65f, persisted.scrollStepFraction, 0.01f)
         assertEquals(15f, persisted.statusBarFontSizeSp, 0.01f)
     }
 
@@ -283,5 +283,104 @@ class ReaderSettingsViewModelTest {
         persisted = settingsStore.settingsFlow.first()
         assertTrue(persisted.customFonts.isEmpty())
         assertEquals("system", persisted.fontPreset)
+    }
+
+    @Test
+    fun fallbackFontStack_addMoveRemoveAndPrimaryDedup() {
+        val (viewModel, _) = createViewModel()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val customLatin = CustomFontItem(id = "custom_latin", name = "Literata", fileName = "latin.ttf")
+        val customCjk = CustomFontItem(id = "custom_cjk", name = "LXGW", fileName = "cjk.ttf")
+        runBlocking(Dispatchers.IO) {
+            settingsStore.updateCustomFonts(listOf(customLatin, customCjk), fontPreset = "custom_latin")
+        }
+        drainMainUntil { it.fontPreset == "custom_latin" && it.customFonts.size == 2 }
+
+        viewModel.addFallbackFont("custom_cjk")
+        viewModel.addFallbackFont("serif")
+        var persisted = drainMainUntil {
+            it.fallbackFontPresets == listOf("custom_cjk", "serif") &&
+                viewModel.settings.value.fallbackFontPresets == listOf("custom_cjk", "serif")
+        }
+        assertEquals(listOf("custom_cjk", "serif"), persisted.fallbackFontPresets)
+
+        viewModel.moveFallbackFont(1, 0)
+        persisted = drainMainUntil { it.fallbackFontPresets == listOf("serif", "custom_cjk") }
+        assertEquals(listOf("serif", "custom_cjk"), persisted.fallbackFontPresets)
+
+        viewModel.setFontPreset("custom_cjk")
+        persisted = drainMainUntil {
+            it.fontPreset == "custom_cjk" && it.fallbackFontPresets == listOf("serif")
+        }
+        assertEquals("custom_cjk", persisted.fontPreset)
+        assertEquals(listOf("serif"), persisted.fallbackFontPresets)
+
+        viewModel.removeFallbackFont("serif")
+        persisted = drainMainUntil { it.fallbackFontPresets.isEmpty() }
+        assertTrue(persisted.fallbackFontPresets.isEmpty())
+    }
+
+    @Test
+    fun resetTypography_discardsPendingSliderCommitAndPreservesCustomFonts() {
+        val (viewModel, _) = createViewModel()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        val customFont = CustomFontItem(id = "custom_font_keep", name = "KeepMe", fileName = "keep.ttf")
+        runBlocking(Dispatchers.IO) {
+            settingsStore.updateCustomFonts(listOf(customFont), fontPreset = "custom_font_keep")
+        }
+        drainMainUntil { it.fontPreset == "custom_font_keep" }
+
+        viewModel.onTypographyAction(TypographyAction.SetFontSizeSp(28f))
+        viewModel.onTypographyAction(TypographyAction.ToggleCollapseBlankLines(true))
+        viewModel.addFallbackFont("serif")
+        assertTrue(viewModel.hasPendingTypographyCommit)
+
+        viewModel.onTypographyAction(TypographyAction.ResetTypographySettings)
+        assertFalse(viewModel.hasPendingTypographyCommit)
+
+        val persisted = drainMainUntil {
+            it.fontSizeSp == ReadingSettings.DEFAULT.fontSizeSp &&
+                it.fontPreset == ReadingSettings.DEFAULT.fontPreset &&
+                it.fallbackFontPresets.isEmpty() &&
+                !it.collapseBlankLines
+        }
+        assertEquals(ReadingSettings.DEFAULT.fontSizeSp, persisted.fontSizeSp, 0.01f)
+        assertEquals(ReadingSettings.DEFAULT.fontPreset, persisted.fontPreset)
+        assertTrue(persisted.fallbackFontPresets.isEmpty())
+        assertFalse(persisted.collapseBlankLines)
+        assertEquals(listOf(customFont), persisted.customFonts)
+    }
+
+    @Test
+    fun resetTypography_preservesPendingMarginsCommit() {
+        val (viewModel, _) = createViewModel()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        viewModel.onTypographyAction(TypographyAction.ToggleCollapseBlankLines(true))
+        drainMainUntil { it.collapseBlankLines }
+
+        viewModel.onTypographyAction(TypographyAction.SetFontSizeSp(26f))
+        viewModel.onPageThemeAction(PageThemeAction.SetMarginTopDp(44f))
+        assertTrue(viewModel.hasPendingTypographyCommit)
+        assertTrue(viewModel.hasPendingMarginsCommit)
+
+        viewModel.onTypographyAction(TypographyAction.ResetTypographySettings)
+        assertFalse(viewModel.hasPendingTypographyCommit)
+        assertTrue(viewModel.hasPendingMarginsCommit)
+
+        drainMainUntil { !it.collapseBlankLines }
+        assertTrue(viewModel.hasPendingMarginsCommit)
+
+        viewModel.flushPendingChangesNow()
+        val persisted = drainMainUntil {
+            !viewModel.hasPendingMarginsCommit &&
+                !it.collapseBlankLines &&
+                it.pagePaddingTopDp == 44f
+        }
+        assertFalse(viewModel.hasPendingMarginsCommit)
+        assertEquals(ReadingSettings.DEFAULT.fontSizeSp, persisted.fontSizeSp, 0.01f)
+        assertEquals(44f, persisted.pagePaddingTopDp, 0.01f)
     }
 }

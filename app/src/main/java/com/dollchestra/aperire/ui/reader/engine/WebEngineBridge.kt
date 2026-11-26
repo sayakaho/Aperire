@@ -169,6 +169,7 @@ class WebBridgeHandler(
         const val EVENT_TEXT_SELECTION_CHANGED = "TEXT_SELECTION_CHANGED"
         const val EVENT_INIT_READY = "INIT_READY"
         const val EVENT_TAP_CENTER = "TAP_CENTER"
+        const val EVENT_TAP_ACTION = "TAP_ACTION"
         const val EVENT_DOUBLE_TAP = "DOUBLE_TAP"
         const val EVENT_IMAGE_LONG_PRESS = "IMAGE_LONG_PRESS"
         const val EVENT_PREV_CHAPTER = "PREV_CHAPTER"
@@ -182,6 +183,7 @@ class WebBridgeHandler(
             EVENT_TEXT_SELECTION_CHANGED,
             EVENT_INIT_READY,
             EVENT_TAP_CENTER,
+            EVENT_TAP_ACTION,
             EVENT_DOUBLE_TAP,
             EVENT_IMAGE_LONG_PRESS,
             EVENT_PREV_CHAPTER,
@@ -214,6 +216,11 @@ class WebBridgeHandler(
                     }
                     EVENT_INIT_READY -> ReaderOutboundEvent.InitReady
                     EVENT_TAP_CENTER -> ReaderOutboundEvent.TapCenter
+                    EVENT_TAP_ACTION -> {
+                        val tapAction = ReaderJson.decodeFromString<ReaderOutboundEvent.TapAction>(safeJsonStr)
+                        require(tapAction.action.isNotEmpty()) { "TAP_ACTION action cannot be empty" }
+                        tapAction
+                    }
                     EVENT_DOUBLE_TAP -> ReaderOutboundEvent.DoubleTap
                     EVENT_IMAGE_LONG_PRESS -> {
                         val img = ReaderJson.decodeFromString<ReaderOutboundEvent.ImageLongPress>(safeJsonStr)

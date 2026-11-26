@@ -16,12 +16,17 @@ class ReadingSettingsTest {
         assertEquals(PageMode.Paged, settings.pageMode)
         assertEquals(WritingMode.Auto, settings.writingMode)
         assertEquals(PageTurnAnimation.Slide, settings.pageTurnAnimation)
-        assertEquals(40f, settings.scrollOverlapDp)
+        assertEquals(PagedColumnMode.Auto, settings.pagedColumnMode)
+        assertEquals(0.9f, settings.scrollStepFraction)
 
         assertTrue(settings.tapSidesToTurn)
         assertFalse(settings.swapTapZones)
         assertFalse(settings.oneHandedMode)
+        assertFalse(settings.tapInstantTurn)
         assertEquals(TapZoneLayout.LeftRight, settings.tapZoneLayout)
+        assertEquals(96f, DampedPullSensitivity.Low.thresholdDp, 0.001f)
+        assertEquals(72f, DampedPullSensitivity.Medium.thresholdDp, 0.001f)
+        assertEquals(56f, DampedPullSensitivity.High.thresholdDp, 0.001f)
 
         assertEquals(0.33f, settings.customTapGridX1)
         assertEquals(0.67f, settings.customTapGridX2)
@@ -42,6 +47,7 @@ class ReadingSettingsTest {
         // Typography defaults
         assertFalse(settings.overrideBookFont)
         assertEquals("system", settings.fontPreset)
+        assertTrue(settings.fallbackFontPresets.isEmpty())
         assertTrue(settings.customFonts.isEmpty())
         assertEquals("", settings.customFontSpecimenText)
         assertEquals(400, settings.fontWeight)
@@ -49,23 +55,36 @@ class ReadingSettingsTest {
         assertEquals(0f, settings.letterSpacingSp)
         assertEquals(0f, settings.wordSpacingSp)
         assertEquals(2f, settings.indentChars)
-        assertEquals("justify", settings.textAlign)
+        assertEquals(TextAlignMode.Justify, settings.textAlign)
         assertTrue(settings.isHyphenationEnabled)
+        assertFalse(settings.collapseBlankLines)
         assertTrue(settings.disabledCssFilters.isEmpty())
+        assertFalse(settings.hasCustomTypography())
 
         // Status Bar defaults
-        assertEquals(StatusBarComponent.ChapterTitle, settings.headerLeftComponent)
-        assertEquals(null, settings.headerCenterComponent)
-        assertEquals(null, settings.headerRightComponent)
-        assertEquals(StatusBarComponent.TimeAndBattery, settings.footerLeftComponent)
-        assertEquals(null, settings.footerCenterComponent)
-        assertEquals(StatusBarComponent.ReadingProgress, settings.footerRightComponent)
+        assertEquals(
+            listOf(StatusBarComponent.ChapterTitle, StatusBarComponent.ChapterPages),
+            settings.headerLeftComponents
+        )
+        assertTrue(settings.headerCenterComponents.isEmpty())
+        assertTrue(settings.headerRightComponents.isEmpty())
+        assertEquals(
+            listOf(StatusBarComponent.Time, StatusBarComponent.Battery),
+            settings.footerLeftComponents
+        )
+        assertTrue(settings.footerCenterComponents.isEmpty())
+        assertEquals(
+            listOf(StatusBarComponent.ReadingProgress),
+            settings.footerRightComponents
+        )
         assertEquals(11f, settings.statusBarFontSizeSp)
+        assertFalse(settings.statusBarFollowBookFont)
         assertTrue(settings.statusBarDimmed)
-        assertEquals(TimeBatteryVariant.TimeAndIcon, settings.timeBatteryVariant)
+        assertEquals(BatteryVariant.IconOnly, settings.batteryVariant)
+        assertEquals(ChapterPagesVariant.CurrentAndTotal, settings.chapterPagesVariant)
         assertEquals(ProgressVariant.TotalPercentage, settings.progressVariant)
-        assertEquals(ChapterTitleVariant.TitleOnly, settings.chapterTitleVariant)
         assertEquals(800, settings.standardPageCharCount)
+        assertEquals(StatusBarLayoutPreset.Standard, settings.matchedStatusBarPreset())
 
         // Page & Theme defaults
         assertEquals(24f, settings.pagePaddingTopDp)
@@ -85,14 +104,47 @@ class ReadingSettingsTest {
             listOf(PageTurnAnimation.Slide, PageTurnAnimation.Cover, PageTurnAnimation.Fade, PageTurnAnimation.None),
             PageTurnAnimation.entries
         )
-        assertEquals(listOf(TapZoneLayout.LeftRight, TapZoneLayout.UpDown, TapZoneLayout.EdgeOnly, TapZoneLayout.Custom), TapZoneLayout.entries)
-        assertEquals(listOf(ReaderTapAction.PrevPage, ReaderTapAction.NextPage, ReaderTapAction.ToggleControls), ReaderTapAction.entries)
+        assertEquals(
+            listOf(PagedColumnMode.Auto, PagedColumnMode.Single, PagedColumnMode.Double),
+            PagedColumnMode.entries
+        )
+        assertEquals(
+            listOf(
+                TapZoneLayout.LeftRight,
+                TapZoneLayout.UpDown,
+                TapZoneLayout.EdgeOnly,
+                TapZoneLayout.RightHandedL,
+                TapZoneLayout.LeftHandedL,
+                TapZoneLayout.Custom
+            ),
+            TapZoneLayout.entries
+        )
+        assertEquals(
+            listOf(
+                ReaderTapAction.None,
+                ReaderTapAction.PrevPage,
+                ReaderTapAction.NextPage,
+                ReaderTapAction.ToggleControls,
+                ReaderTapAction.ToggleBookmark,
+                ReaderTapAction.ToggleTheme,
+                ReaderTapAction.ToggleTts,
+                ReaderTapAction.ToggleAutoTurn
+            ),
+            ReaderTapAction.entries
+        )
         assertEquals(
             listOf(DoubleTapAction.None, DoubleTapAction.ToggleBookmark, DoubleTapAction.ToggleAutoTurn, DoubleTapAction.ToggleTheme),
             DoubleTapAction.entries
         )
         assertEquals(
-            listOf(StatusBarComponent.ChapterTitle, StatusBarComponent.ReadingProgress, StatusBarComponent.TimeAndBattery),
+            listOf(
+                StatusBarComponent.BookTitle,
+                StatusBarComponent.ChapterTitle,
+                StatusBarComponent.ChapterPages,
+                StatusBarComponent.ReadingProgress,
+                StatusBarComponent.Time,
+                StatusBarComponent.Battery
+            ),
             StatusBarComponent.entries
         )
         assertEquals(
@@ -103,16 +155,12 @@ class ReadingSettingsTest {
             StatusBarSlot.entries
         )
         assertEquals(
-            listOf(
-                TimeBatteryVariant.TimeAndIcon, TimeBatteryVariant.TimeAndPercentage,
-                TimeBatteryVariant.TimeAndIconAndPercentage, TimeBatteryVariant.TimeOnly,
-                TimeBatteryVariant.IconOnly, TimeBatteryVariant.PercentageOnly
-            ),
-            TimeBatteryVariant.entries
+            listOf(BatteryVariant.IconOnly, BatteryVariant.PercentageOnly, BatteryVariant.IconAndPercentage),
+            BatteryVariant.entries
         )
         assertEquals(
-            listOf(ChapterTitleVariant.TitleOnly, ChapterTitleVariant.TitleAndChapterPages),
-            ChapterTitleVariant.entries
+            listOf(ChapterPagesVariant.CurrentAndTotal, ChapterPagesVariant.Remaining),
+            ChapterPagesVariant.entries
         )
         assertEquals(
             listOf(
@@ -122,6 +170,45 @@ class ReadingSettingsTest {
             ),
             ProgressVariant.entries
         )
+        assertEquals(
+            listOf(
+                StatusBarLayoutPreset.Standard,
+                StatusBarLayoutPreset.Book,
+                StatusBarLayoutPreset.Minimal,
+                StatusBarLayoutPreset.Clean
+            ),
+            StatusBarLayoutPreset.entries
+        )
+        assertEquals(listOf(TextAlignMode.Justify, TextAlignMode.Left), TextAlignMode.entries)
+    }
+
+    @Test
+    fun statusBarPresetsAndSlotNormalization_enforcesLimitAndDedup() {
+        val base = ReadingSettings()
+        val bookPreset = base.withStatusBarPreset(StatusBarLayoutPreset.Book)
+        assertEquals(StatusBarLayoutPreset.Book, bookPreset.matchedStatusBarPreset())
+        assertTrue(bookPreset.hasStatusBarComponent(StatusBarComponent.BookTitle))
+        assertFalse(bookPreset.hasStatusBarComponent(StatusBarComponent.Battery))
+
+        val normalized = bookPreset.withSlotComponents(
+            StatusBarSlot.HeaderLeft,
+            listOf(
+                StatusBarComponent.BookTitle,
+                StatusBarComponent.BookTitle,
+                StatusBarComponent.ChapterTitle,
+                StatusBarComponent.Time
+            )
+        )
+        assertEquals(
+            listOf(StatusBarComponent.BookTitle, StatusBarComponent.ChapterTitle),
+            normalized.headerLeftComponents
+        )
+        assertEquals(null, normalized.matchedStatusBarPreset())
+
+        val clean = normalized.withStatusBarPreset(StatusBarLayoutPreset.Clean)
+        assertEquals(StatusBarLayoutPreset.Clean, clean.matchedStatusBarPreset())
+        assertFalse(clean.hasHeaderContent)
+        assertFalse(clean.hasFooterContent)
     }
 
     @Test
@@ -155,17 +242,19 @@ class ReadingSettingsTest {
 
         val scroll = initial.copy(
             pageMode = PageMode.Scroll,
-            scrollOverlapDp = 60f
+            scrollStepFraction = 0.6f
         )
         assertEquals(PageMode.Scroll, scroll.pageMode)
-        assertEquals(60f, scroll.scrollOverlapDp)
+        assertEquals(0.6f, scroll.scrollStepFraction)
 
         val paged = scroll.copy(
             pageMode = PageMode.Paged,
-            pageTurnAnimation = PageTurnAnimation.Cover
+            pageTurnAnimation = PageTurnAnimation.Cover,
+            pagedColumnMode = PagedColumnMode.Double
         )
         assertEquals(PageMode.Paged, paged.pageMode)
         assertEquals(PageTurnAnimation.Cover, paged.pageTurnAnimation)
+        assertEquals(PagedColumnMode.Double, paged.pagedColumnMode)
     }
 
     @Test
@@ -249,5 +338,79 @@ class ReadingSettingsTest {
         val customRight = initial.copy(pagePaddingRightDp = 36f)
         assertEquals(18f, customRight.pagePaddingLeftDp)
         assertEquals(36f, customRight.pagePaddingRightDp)
+    }
+
+    @Test
+    fun resetTypography_restoresDefaultsWhilePreservingAssetsAndOtherSections() {
+        val importedFont = CustomFontItem(
+            id = "custom_1",
+            name = "Literata",
+            fileName = "font_1.ttf",
+            fileSize = 2048L
+        )
+        val customized = ReadingSettings(
+            fontSizeSp = 24f,
+            fontWeight = 600,
+            overrideBookFont = true,
+            fontPreset = "custom_1",
+            fallbackFontPresets = listOf("serif"),
+            customFonts = listOf(importedFont),
+            customFontSpecimenText = "Custom preview",
+            overrideBookLayout = true,
+            lineHeightMultiplier = 2.0f,
+            paragraphSpacingDp = 20f,
+            letterSpacingSp = 1.5f,
+            wordSpacingSp = 2.0f,
+            indentChars = 0f,
+            textAlign = TextAlignMode.Left,
+            isHyphenationEnabled = false,
+            collapseBlankLines = true,
+            disabledCssFilters = setOf(BookCssStyleFilter.Colors, BookCssStyleFilter.Margins),
+            selectedThemeId = "deep_sea",
+            pagePaddingTopDp = 40f
+        )
+
+        assertTrue(customized.hasCustomTypography())
+
+        val reset = customized.withResetTypography()
+        assertFalse(reset.hasCustomTypography())
+        assertEquals(ReadingSettings.DEFAULT.fontSizeSp, reset.fontSizeSp)
+        assertEquals(ReadingSettings.DEFAULT.fontPreset, reset.fontPreset)
+        assertTrue(reset.fallbackFontPresets.isEmpty())
+        assertFalse(reset.collapseBlankLines)
+        assertTrue(reset.disabledCssFilters.isEmpty())
+        assertEquals(listOf(importedFont), reset.customFonts)
+        assertEquals("Custom preview", reset.customFontSpecimenText)
+        assertEquals("deep_sea", reset.selectedThemeId)
+        assertEquals(40f, reset.pagePaddingTopDp)
+    }
+
+    @Test
+    fun resetStatusBar_restoresStatusBarDefaultsWhilePreservingOtherSections() {
+        val customized = ReadingSettings(
+            fontSizeSp = 24f,
+            selectedThemeId = "deep_sea",
+            statusBarFontSizeSp = 14f,
+            statusBarFollowBookFont = true,
+            statusBarDimmed = false,
+            batteryVariant = BatteryVariant.IconAndPercentage,
+            chapterPagesVariant = ChapterPagesVariant.Remaining,
+            progressVariant = ProgressVariant.StandardPages,
+            standardPageCharCount = 1200
+        ).withStatusBarPreset(StatusBarLayoutPreset.Clean)
+
+        val reset = customized.withResetStatusBar()
+        assertEquals(ReadingSettings.DEFAULT.headerLeftComponents, reset.headerLeftComponents)
+        assertEquals(ReadingSettings.DEFAULT.footerLeftComponents, reset.footerLeftComponents)
+        assertEquals(ReadingSettings.DEFAULT.footerRightComponents, reset.footerRightComponents)
+        assertEquals(ReadingSettings.DEFAULT.statusBarFontSizeSp, reset.statusBarFontSizeSp, 0.001f)
+        assertFalse(reset.statusBarFollowBookFont)
+        assertTrue(reset.statusBarDimmed)
+        assertEquals(ReadingSettings.DEFAULT.batteryVariant, reset.batteryVariant)
+        assertEquals(ReadingSettings.DEFAULT.chapterPagesVariant, reset.chapterPagesVariant)
+        assertEquals(ReadingSettings.DEFAULT.progressVariant, reset.progressVariant)
+        assertEquals(ReadingSettings.DEFAULT.standardPageCharCount, reset.standardPageCharCount)
+        assertEquals(24f, reset.fontSizeSp, 0.001f)
+        assertEquals("deep_sea", reset.selectedThemeId)
     }
 }

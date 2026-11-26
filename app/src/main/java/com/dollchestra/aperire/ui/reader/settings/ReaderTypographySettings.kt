@@ -1,37 +1,50 @@
 package com.dollchestra.aperire.ui.reader.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
-import androidx.compose.material.icons.filled.FormatAlignCenter
+import androidx.compose.material.icons.filled.FormatAlignJustify
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
+import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.TextAlignMode
 import com.dollchestra.aperire.ui.components.descRes
 import com.dollchestra.aperire.ui.components.titleRes
-import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
-import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogConfirmButton
+import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
@@ -41,12 +54,35 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.settingsSections
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.reader.DefaultReaderFontOptions
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // region 1. 入口与配置契约
 
-private val TextAlignOptions = listOf("justify", "left")
+private object TypographySliderDefaults {
+    val FontSizeRange = ReadingSettings.MIN_FONT_SIZE_SP..ReadingSettings.MAX_FONT_SIZE_SP
+    const val FontSizeStep = 0.5f
+
+    val FontWeightRange = ReadingSettings.MIN_FONT_WEIGHT.toFloat()..ReadingSettings.MAX_FONT_WEIGHT.toFloat()
+    const val FontWeightStep = 10f
+
+    val LineHeightRange = ReadingSettings.MIN_LINE_HEIGHT_MULTIPLIER..ReadingSettings.MAX_LINE_HEIGHT_MULTIPLIER
+    const val LineHeightStep = 0.05f
+
+    val ParagraphSpacingRange = ReadingSettings.MIN_PARAGRAPH_SPACING_DP..ReadingSettings.MAX_PARAGRAPH_SPACING_DP
+    const val ParagraphSpacingStep = 2f
+
+    val LetterSpacingRange = ReadingSettings.MIN_LETTER_SPACING_SP..ReadingSettings.MAX_LETTER_SPACING_SP
+    const val LetterSpacingStep = 0.5f
+
+    val WordSpacingRange = ReadingSettings.MIN_WORD_SPACING_SP..ReadingSettings.MAX_WORD_SPACING_SP
+    const val WordSpacingStep = 0.5f
+
+    val IndentCharsRange = ReadingSettings.MIN_INDENT_CHARS..ReadingSettings.MAX_INDENT_CHARS
+    const val IndentCharsStep = 1f
+}
 
 @Composable
 fun ReaderTypographySettings(
@@ -58,10 +94,10 @@ fun ReaderTypographySettings(
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
 ) {
-    val settings by viewModel.settings.collectAsState()
+    val settingsState = viewModel.settings.collectAsState()
 
     TypographySettingsContent(
-        settings = settings,
+        settingsProvider = { settingsState.value },
         onAction = viewModel::onTypographyAction,
         onNavigateToCustomCss = onNavigateToCustomCss,
         onNavigateToFontSettings = onNavigateToFontSettings,
@@ -75,7 +111,7 @@ fun ReaderTypographySettings(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun TypographySettingsContent(
-    settings: ReadingSettings,
+    settingsProvider: () -> ReadingSettings,
     onAction: (TypographyAction) -> Unit,
     onNavigateToCustomCss: () -> Unit,
     onNavigateToFontSettings: () -> Unit,
@@ -91,25 +127,7 @@ internal fun TypographySettingsContent(
         onRemainingDistancePx = onScrollRemainingPx,
     )
 
-    var showDisableCssDialog by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val (fontTitle, isStaticCustomFont) = remember(settings.fontPreset, settings.customFonts) {
-        val custom = settings.customFonts.find { it.id == settings.fontPreset }
-        if (custom != null) {
-            custom.name to !custom.isVariable
-        } else {
-            val builtin = DefaultReaderFontOptions.find { it.id == settings.fontPreset }
-            val title = if (builtin != null) context.getString(builtin.titleRes) else context.getString(R.string.reader_settings_font_system)
-            title to false
-        }
-    }
-
-    val filterTotalCount = BookCssStyleFilter.entries.size
-    val cssSummaryText = when (settings.disabledCssFilters.size) {
-        0 -> stringResource(R.string.reader_settings_disable_css_summary_none)
-        filterTotalCount -> stringResource(R.string.reader_settings_disable_css_summary_all)
-        else -> pluralStringResource(R.plurals.reader_settings_disable_css_summary_count, settings.disabledCssFilters.size, settings.disabledCssFilters.size)
-    }
+    var showDisableCssSheet by remember { mutableStateOf(false) }
 
     LazyColumn(
         state = listState,
@@ -124,9 +142,10 @@ internal fun TypographySettingsContent(
             ) {
                 segmentedGroup(key = "override") {
                     item(key = "overrideBookFont") {
+                        val overrideBookFont = rememberSetting(settingsProvider) { it.overrideBookFont }
                         SegmentedSwitchItem(
                             title = stringResource(R.string.reader_settings_override_book_font),
-                            checked = settings.overrideBookFont,
+                            checked = overrideBookFont,
                             onCheckedChange = { onAction(TypographyAction.ToggleOverrideBookFont(it)) }
                         )
                     }
@@ -134,22 +153,33 @@ internal fun TypographySettingsContent(
 
                 segmentedGroup(key = "family_size") {
                     item(key = "fontFamily") {
+                        val fontSelection = rememberSetting(settingsProvider) {
+                            resolveFontSelection(it.fontPreset, it.fallbackFontPresets, it.customFonts)
+                        }
+                        val primaryLabel = fontSelection.primary.resolveLabel()
+                        val subtitle = if (fontSelection.fallbacks.isEmpty()) {
+                            primaryLabel
+                        } else {
+                            (listOf(primaryLabel) + fontSelection.fallbacks.map { it.resolveLabel() })
+                                .joinToString(" → ")
+                        }
                         SegmentedNavigationItem(
                             title = stringResource(R.string.reader_settings_font_family),
-                            subtitle = fontTitle,
+                            subtitle = subtitle,
                             onClick = onNavigateToFontSettings
                         )
                     }
 
                     item(key = "fontSize") {
+                        val fontSizeSp = rememberSetting(settingsProvider) { it.fontSizeSp }
                         SegmentedSliderItem(
                             title = stringResource(R.string.reader_settings_font_size),
-                            valueBadgeText = stringResource(R.string.reader_settings_font_size_val, String.format(Locale.US, "%.1f", settings.fontSizeSp)),
-                            value = settings.fontSizeSp,
+                            valueBadgeText = stringResource(R.string.reader_settings_font_size_val, formatOneDecimal(fontSizeSp)),
+                            value = fontSizeSp,
                             onValueChange = { onAction(TypographyAction.SetFontSizeSp(it)) },
                             onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = 12f..36f,
-                            step = 0.5f,
+                            valueRange = TypographySliderDefaults.FontSizeRange,
+                            step = TypographySliderDefaults.FontSizeStep,
                             defaultValue = ReadingSettings.DEFAULT.fontSizeSp,
                             minLabel = stringResource(R.string.reader_settings_font_size_min),
                             maxLabel = stringResource(R.string.reader_settings_font_size_max)
@@ -157,22 +187,24 @@ internal fun TypographySettingsContent(
                     }
 
                     item(key = "fontWeight") {
-                        val weightSubtitle = if (isStaticCustomFont) {
-                            stringResource(R.string.reader_settings_static_font_weight_hint)
-                        } else {
-                            null
+                        val fontWeight = rememberSetting(settingsProvider) { it.fontWeight }
+                        val isStaticCustomFont = rememberSetting(settingsProvider) {
+                            resolveFontSelection(it.fontPreset, it.fallbackFontPresets, it.customFonts).isStaticCustomFont
                         }
-
                         SegmentedSliderItem(
                             title = stringResource(R.string.reader_settings_font_weight),
-                            valueBadgeText = stringResource(R.string.reader_settings_font_weight_val, settings.fontWeight),
-                            value = settings.fontWeight.toFloat(),
-                            onValueChange = { onAction(TypographyAction.SetFontWeight(it.toInt())) },
+                            valueBadgeText = stringResource(R.string.reader_settings_font_weight_val, fontWeight),
+                            value = fontWeight.toFloat(),
+                            onValueChange = { onAction(TypographyAction.SetFontWeight(it.roundToInt())) },
                             onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = 100f..900f,
-                            step = 10f,
+                            valueRange = TypographySliderDefaults.FontWeightRange,
+                            step = TypographySliderDefaults.FontWeightStep,
                             defaultValue = ReadingSettings.DEFAULT.fontWeight.toFloat(),
-                            subtitle = weightSubtitle,
+                            subtitle = if (isStaticCustomFont) {
+                                stringResource(R.string.reader_settings_static_font_weight_hint)
+                            } else {
+                                null
+                            },
                             minLabel = stringResource(R.string.reader_settings_weight_thin),
                             maxLabel = stringResource(R.string.reader_settings_weight_black)
                         )
@@ -186,9 +218,10 @@ internal fun TypographySettingsContent(
             ) {
                 segmentedGroup(key = "override") {
                     item(key = "overrideBookLayout") {
+                        val overrideBookLayout = rememberSetting(settingsProvider) { it.overrideBookLayout }
                         SegmentedSwitchItem(
                             title = stringResource(R.string.reader_settings_override_book_layout),
-                            checked = settings.overrideBookLayout,
+                            checked = overrideBookLayout,
                             onCheckedChange = { onAction(TypographyAction.ToggleOverrideBookLayout(it)) }
                         )
                     }
@@ -196,14 +229,15 @@ internal fun TypographySettingsContent(
 
                 segmentedGroup(key = "sliders") {
                     item(key = "lineHeight") {
+                        val lineHeightMultiplier = rememberSetting(settingsProvider) { it.lineHeightMultiplier }
                         SegmentedSliderItem(
                             title = stringResource(R.string.reader_settings_line_height),
-                            valueBadgeText = stringResource(R.string.reader_settings_line_height_val, String.format(Locale.US, "%.2f", settings.lineHeightMultiplier)),
-                            value = settings.lineHeightMultiplier,
+                            valueBadgeText = stringResource(R.string.reader_settings_line_height_val, formatTwoDecimals(lineHeightMultiplier)),
+                            value = lineHeightMultiplier,
                             onValueChange = { onAction(TypographyAction.SetLineHeightMultiplier(it)) },
                             onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = 1.2f..2.4f,
-                            step = 0.05f,
+                            valueRange = TypographySliderDefaults.LineHeightRange,
+                            step = TypographySliderDefaults.LineHeightStep,
                             defaultValue = ReadingSettings.DEFAULT.lineHeightMultiplier,
                             minLabel = stringResource(R.string.reader_settings_line_height_min),
                             maxLabel = stringResource(R.string.reader_settings_line_height_max)
@@ -211,14 +245,15 @@ internal fun TypographySettingsContent(
                     }
 
                     item(key = "paragraphSpacing") {
+                        val paragraphSpacingDp = rememberSetting(settingsProvider) { it.paragraphSpacingDp }
                         SegmentedSliderItem(
                             title = stringResource(R.string.reader_settings_paragraph_spacing),
-                            valueBadgeText = stringResource(R.string.reader_settings_paragraph_spacing_val, settings.paragraphSpacingDp.toInt()),
-                            value = settings.paragraphSpacingDp,
+                            valueBadgeText = stringResource(R.string.reader_settings_paragraph_spacing_val, paragraphSpacingDp.roundToInt()),
+                            value = paragraphSpacingDp,
                             onValueChange = { onAction(TypographyAction.SetParagraphSpacingDp(it)) },
                             onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = 0f..32f,
-                            step = 2f,
+                            valueRange = TypographySliderDefaults.ParagraphSpacingRange,
+                            step = TypographySliderDefaults.ParagraphSpacingStep,
                             defaultValue = ReadingSettings.DEFAULT.paragraphSpacingDp,
                             minLabel = stringResource(R.string.reader_settings_paragraph_spacing_min),
                             maxLabel = stringResource(R.string.reader_settings_paragraph_spacing_max)
@@ -226,14 +261,15 @@ internal fun TypographySettingsContent(
                     }
 
                     item(key = "letterSpacing") {
+                        val letterSpacingSp = rememberSetting(settingsProvider) { it.letterSpacingSp }
                         SegmentedSliderItem(
                             title = stringResource(R.string.reader_settings_letter_spacing),
-                            valueBadgeText = stringResource(R.string.reader_settings_letter_spacing_val, String.format(Locale.US, "%.1f", settings.letterSpacingSp)),
-                            value = settings.letterSpacingSp,
+                            valueBadgeText = stringResource(R.string.reader_settings_letter_spacing_val, formatOneDecimal(letterSpacingSp)),
+                            value = letterSpacingSp,
                             onValueChange = { onAction(TypographyAction.SetLetterSpacingSp(it)) },
                             onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = -1f..5f,
-                            step = 0.5f,
+                            valueRange = TypographySliderDefaults.LetterSpacingRange,
+                            step = TypographySliderDefaults.LetterSpacingStep,
                             defaultValue = ReadingSettings.DEFAULT.letterSpacingSp,
                             minLabel = stringResource(R.string.reader_settings_letter_spacing_min),
                             maxLabel = stringResource(R.string.reader_settings_letter_spacing_max)
@@ -241,14 +277,15 @@ internal fun TypographySettingsContent(
                     }
 
                     item(key = "wordSpacing") {
+                        val wordSpacingSp = rememberSetting(settingsProvider) { it.wordSpacingSp }
                         SegmentedSliderItem(
                             title = stringResource(R.string.reader_settings_word_spacing),
-                            valueBadgeText = stringResource(R.string.reader_settings_word_spacing_val, String.format(Locale.US, "%.1f", settings.wordSpacingSp)),
-                            value = settings.wordSpacingSp,
+                            valueBadgeText = stringResource(R.string.reader_settings_word_spacing_val, formatOneDecimal(wordSpacingSp)),
+                            value = wordSpacingSp,
                             onValueChange = { onAction(TypographyAction.SetWordSpacingSp(it)) },
                             onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = 0f..8f,
-                            step = 0.5f,
+                            valueRange = TypographySliderDefaults.WordSpacingRange,
+                            step = TypographySliderDefaults.WordSpacingStep,
                             defaultValue = ReadingSettings.DEFAULT.wordSpacingSp,
                             minLabel = stringResource(R.string.reader_settings_word_spacing_min),
                             maxLabel = stringResource(R.string.reader_settings_word_spacing_max)
@@ -256,14 +293,16 @@ internal fun TypographySettingsContent(
                     }
 
                     item(key = "indentChars") {
+                        val indentChars = rememberSetting(settingsProvider) { it.indentChars }
+                        val indentCount = indentChars.roundToInt()
                         SegmentedSliderItem(
                             title = stringResource(R.string.reader_settings_indent_chars),
-                            valueBadgeText = pluralStringResource(R.plurals.reader_settings_indent_chars_val, settings.indentChars.toInt(), settings.indentChars.toInt()),
-                            value = settings.indentChars,
+                            valueBadgeText = pluralStringResource(R.plurals.reader_settings_indent_chars_val, indentCount, indentCount),
+                            value = indentChars,
                             onValueChange = { onAction(TypographyAction.SetIndentChars(it)) },
                             onValueChangeFinished = { onAction(TypographyAction.CommitTypographyChanges) },
-                            valueRange = 0f..4f,
-                            step = 1f,
+                            valueRange = TypographySliderDefaults.IndentCharsRange,
+                            step = TypographySliderDefaults.IndentCharsStep,
                             defaultValue = ReadingSettings.DEFAULT.indentChars,
                             minLabel = stringResource(R.string.reader_settings_indent_min),
                             maxLabel = stringResource(R.string.reader_settings_indent_max)
@@ -271,22 +310,24 @@ internal fun TypographySettingsContent(
                     }
 
                     item(key = "textAlign") {
-                        val currentAlign = if (settings.textAlign == "left") "left" else "justify"
+                        val textAlign = rememberSetting(settingsProvider) { it.textAlign }
                         SegmentedDropdownItem(
                             title = stringResource(R.string.reader_settings_text_align),
-                            selectedValue = currentAlign,
-                            options = TextAlignOptions,
+                            selectedValue = textAlign,
+                            options = TextAlignMode.entries,
                             onOptionSelected = { onAction(TypographyAction.SetTextAlign(it)) },
                             labelProvider = { align ->
-                                if (align == "left") {
-                                    stringResource(R.string.reader_settings_align_left)
-                                } else {
-                                    stringResource(R.string.reader_settings_align_justify)
+                                when (align) {
+                                    TextAlignMode.Left -> stringResource(R.string.reader_settings_align_left)
+                                    TextAlignMode.Justify -> stringResource(R.string.reader_settings_align_justify)
                                 }
                             },
                             itemLeadingContent = { align ->
                                 Icon(
-                                    imageVector = if (align == "left") Icons.AutoMirrored.Filled.FormatAlignLeft else Icons.Default.FormatAlignCenter,
+                                    imageVector = when (align) {
+                                        TextAlignMode.Left -> Icons.AutoMirrored.Filled.FormatAlignLeft
+                                        TextAlignMode.Justify -> Icons.Default.FormatAlignJustify
+                                    },
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -295,11 +336,22 @@ internal fun TypographySettingsContent(
                     }
 
                     item(key = "hyphenation") {
+                        val isHyphenationEnabled = rememberSetting(settingsProvider) { it.isHyphenationEnabled }
                         SegmentedSwitchItem(
                             title = stringResource(R.string.reader_settings_hyphenation),
                             subtitle = stringResource(R.string.reader_settings_hyphenation_desc),
-                            checked = settings.isHyphenationEnabled,
+                            checked = isHyphenationEnabled,
                             onCheckedChange = { onAction(TypographyAction.ToggleHyphenation(it)) }
+                        )
+                    }
+
+                    item(key = "collapseBlankLines") {
+                        val collapseBlankLines = rememberSetting(settingsProvider) { it.collapseBlankLines }
+                        SegmentedSwitchItem(
+                            title = stringResource(R.string.reader_settings_collapse_blank_lines),
+                            subtitle = stringResource(R.string.reader_settings_collapse_blank_lines_desc),
+                            checked = collapseBlankLines,
+                            onCheckedChange = { onAction(TypographyAction.ToggleCollapseBlankLines(it)) }
                         )
                     }
                 }
@@ -311,10 +363,16 @@ internal fun TypographySettingsContent(
             ) {
                 segmentedGroup(key = "css") {
                     item(key = "disableCss") {
+                        val disabledCount = rememberSetting(settingsProvider) { it.disabledCssFilters.size }
+                        val cssSummaryText = when (disabledCount) {
+                            0 -> stringResource(R.string.reader_settings_disable_css_summary_none)
+                            BookCssStyleFilter.entries.size -> stringResource(R.string.reader_settings_disable_css_summary_all)
+                            else -> pluralStringResource(R.plurals.reader_settings_disable_css_summary_count, disabledCount, disabledCount)
+                        }
                         SegmentedNavigationItem(
                             title = stringResource(R.string.reader_settings_disable_css_title),
                             subtitle = cssSummaryText,
-                            onClick = { showDisableCssDialog = true }
+                            onClick = { showDisableCssSheet = true }
                         )
                     }
 
@@ -330,10 +388,11 @@ internal fun TypographySettingsContent(
         }
     }
 
-    if (showDisableCssDialog) {
-        DisabledCssFiltersDialog(
-            disabledFilters = settings.disabledCssFilters,
-            onDismiss = { showDisableCssDialog = false },
+    if (showDisableCssSheet) {
+        val disabledFilters = rememberSetting(settingsProvider) { it.disabledCssFilters }
+        DisabledCssFiltersSheet(
+            disabledFilters = disabledFilters,
+            onDismiss = { showDisableCssSheet = false },
             onToggleFilter = { onAction(TypographyAction.ToggleDisabledCssFilter(it)) }
         )
     }
@@ -341,40 +400,120 @@ internal fun TypographySettingsContent(
 
 // endregion
 
-// region 2. 弹窗与高级交互
+// region 2. 弹窗与派生辅助
 
 @Composable
-private fun DisabledCssFiltersDialog(
-    disabledFilters: Set<String>,
+private fun DisabledCssFiltersSheet(
+    disabledFilters: Set<BookCssStyleFilter>,
     onDismiss: () -> Unit,
-    onToggleFilter: (String) -> Unit
+    onToggleFilter: (BookCssStyleFilter) -> Unit
 ) {
-    AperireDialog(
-        title = stringResource(R.string.reader_settings_disable_css_title),
+    AperireModalBottomSheet(
         onDismissRequest = onDismiss,
-        confirmButton = {
-            AperireDialogConfirmButton(
-                text = stringResource(R.string.action_confirm),
-                onClick = onDismiss
-            )
-        }
     ) {
-        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-            items(
-                items = BookCssStyleFilter.entries,
-                key = { it.name }
-            ) { filter ->
-                val isChecked = filter.name in disabledFilters
-                SegmentedSwitchItem(
-                    title = stringResource(filter.titleRes),
-                    subtitle = stringResource(filter.descRes),
-                    checked = isChecked,
-                    onCheckedChange = { onToggleFilter(filter.name) }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.reader_settings_disable_css_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 14.dp)
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                    items(
+                        items = BookCssStyleFilter.entries,
+                        key = { it.name }
+                    ) { filter ->
+                        SegmentedSwitchItem(
+                            title = stringResource(filter.titleRes),
+                            subtitle = stringResource(filter.descRes),
+                            checked = filter in disabledFilters,
+                            onCheckedChange = { onToggleFilter(filter) }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Button(
+                onClick = onDismiss,
+                shape = PillShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.action_confirm),
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
     }
 }
+
+@Immutable
+private data class ResolvedFontLabel(
+    val customName: String?,
+    @get:StringRes val builtinTitleRes: Int
+) {
+    @Composable
+    fun resolveLabel(): String = customName ?: stringResource(builtinTitleRes)
+}
+
+@Immutable
+private data class ResolvedFontSelection(
+    val primary: ResolvedFontLabel,
+    val fallbacks: List<ResolvedFontLabel>,
+    val isStaticCustomFont: Boolean
+)
+
+private fun resolveSingleFontLabel(
+    fontPreset: String,
+    customFonts: List<CustomFontItem>
+): ResolvedFontLabel {
+    val custom = customFonts.find { it.id == fontPreset }
+    if (custom != null) {
+        return ResolvedFontLabel(
+            customName = custom.name,
+            builtinTitleRes = R.string.reader_settings_font_system
+        )
+    }
+    val builtinTitleRes = DefaultReaderFontOptions.find { it.id == fontPreset }?.titleRes
+        ?: R.string.reader_settings_font_system
+    return ResolvedFontLabel(
+        customName = null,
+        builtinTitleRes = builtinTitleRes
+    )
+}
+
+private fun resolveFontSelection(
+    fontPreset: String,
+    fallbackFontPresets: List<String>,
+    customFonts: List<CustomFontItem>
+): ResolvedFontSelection {
+    val primaryCustom = customFonts.find { it.id == fontPreset }
+    return ResolvedFontSelection(
+        primary = resolveSingleFontLabel(fontPreset, customFonts),
+        fallbacks = fallbackFontPresets.map { resolveSingleFontLabel(it, customFonts) },
+        isStaticCustomFont = primaryCustom != null && !primaryCustom.isVariable
+    )
+}
+
+private fun formatOneDecimal(value: Float): String = String.format(Locale.US, "%.1f", value)
+
+private fun formatTwoDecimals(value: Float): String = String.format(Locale.US, "%.2f", value)
 
 // endregion
 
@@ -385,7 +524,7 @@ private fun DisabledCssFiltersDialog(
 private fun TypographySettingsContentPreview() {
     AperireTheme {
         TypographySettingsContent(
-            settings = ReadingSettings(),
+            settingsProvider = { ReadingSettings() },
             onAction = {},
             onNavigateToCustomCss = {},
             onNavigateToFontSettings = {}

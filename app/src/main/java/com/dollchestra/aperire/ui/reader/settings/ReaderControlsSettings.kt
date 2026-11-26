@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,21 +27,28 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.SwipeVertical
-import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -64,6 +75,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -78,8 +90,8 @@ import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
-import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
-import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogConfirmButton
+import com.dollchestra.aperire.domain.reader.WritingMode
+import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
@@ -93,6 +105,24 @@ import kotlin.math.roundToInt
 
 // region 1. 入口与配置契约
 
+private object ControlsDefaults {
+    val ScrollStepFractionRange = ReadingSettings.MIN_SCROLL_STEP_FRACTION..ReadingSettings.MAX_SCROLL_STEP_FRACTION
+    const val ScrollStepFractionStep = 0.05f
+
+    val AutoTurnIntervalRange =
+        ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS.toFloat()..ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS.toFloat()
+    const val AutoTurnIntervalStep = 1f
+
+    val SensitivityRange = 0f..(DampedPullSensitivity.entries.size - 1).toFloat()
+    const val SensitivityStep = 1f
+
+    const val GridMinBound = 0.12f
+    const val GridMaxBound = 0.88f
+    const val GridMinGap = 0.15f
+    const val GridMinCellWeight = 0.05f
+    const val GridCenterCellIndex = 4
+}
+
 private val PageTurnAnimationOptions = listOf(
     PageTurnAnimation.Cover,
     PageTurnAnimation.Slide,
@@ -100,19 +130,32 @@ private val PageTurnAnimationOptions = listOf(
     PageTurnAnimation.None
 )
 
+private val CustomTapActionOptions = listOf(
+    ReaderTapAction.NextPage,
+    ReaderTapAction.PrevPage,
+    ReaderTapAction.ToggleControls,
+    ReaderTapAction.None,
+    ReaderTapAction.ToggleBookmark,
+    ReaderTapAction.ToggleTheme,
+    ReaderTapAction.ToggleTts,
+    ReaderTapAction.ToggleAutoTurn
+)
+
 @Composable
 fun ReaderControlsSettings(
     viewModel: ReaderSettingsViewModel = viewModel(),
+    isRtlReading: Boolean? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier,
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
 ) {
-    val settings by viewModel.settings.collectAsState()
+    val settingsState = viewModel.settings.collectAsState()
 
     ControlsSettingsContent(
-        settings = settings,
+        settingsProvider = { settingsState.value },
         onAction = viewModel::onControlsAction,
+        isRtlReading = isRtlReading,
         contentPadding = contentPadding,
         modifier = modifier,
         scrollToTopController = scrollToTopController,
@@ -123,8 +166,9 @@ fun ReaderControlsSettings(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ControlsSettingsContent(
-    settings: ReadingSettings,
+    settingsProvider: () -> ReadingSettings,
     onAction: (ControlsAction) -> Unit,
+    isRtlReading: Boolean? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier,
     scrollToTopController: DockScrollToTopController? = null,
@@ -137,6 +181,10 @@ internal fun ControlsSettingsContent(
         onRemainingDistancePx = onScrollRemainingPx,
     )
 
+    val pageMode = rememberSetting(settingsProvider) { it.pageMode }
+    val tapSidesToTurn = rememberSetting(settingsProvider) { it.tapSidesToTurn }
+    val autoTurnEnabled = rememberSetting(settingsProvider) { it.autoTurnEnabled }
+    val volumeKeyTurn = rememberSetting(settingsProvider) { it.volumeKeyTurn }
     var showCustomGridEditor by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -154,7 +202,7 @@ internal fun ControlsSettingsContent(
                 modeSegmentedGroup(
                     key = "motion",
                     modes = PageMode.entries,
-                    selectedMode = settings.pageMode,
+                    selectedMode = pageMode,
                     onSelectMode = { onAction(ControlsAction.SelectPageMode(it)) },
                     modeLabel = { mode ->
                         when (mode) {
@@ -173,9 +221,10 @@ internal fun ControlsSettingsContent(
                         when (mode) {
                             PageMode.Paged -> {
                                 item(key = "pageTurnAnimation") {
+                                    val pageTurnAnimation = rememberSetting(settingsProvider) { it.pageTurnAnimation }
                                     SegmentedDropdownItem(
                                         title = stringResource(R.string.reader_settings_animation),
-                                        selectedValue = settings.pageTurnAnimation,
+                                        selectedValue = pageTurnAnimation,
                                         options = PageTurnAnimationOptions,
                                         onOptionSelected = { onAction(ControlsAction.SelectPageTurnAnimation(it)) },
                                         labelProvider = { anim ->
@@ -191,29 +240,31 @@ internal fun ControlsSettingsContent(
                             }
 
                             PageMode.Scroll -> {
-                                item(key = "scrollOverlap") {
+                                item(key = "scrollStepFraction") {
+                                    val scrollStepFraction = rememberSetting(settingsProvider) { it.scrollStepFraction }
                                     SegmentedSliderItem(
-                                        title = stringResource(R.string.reader_settings_scroll_overlap),
+                                        title = stringResource(R.string.reader_settings_scroll_step),
                                         valueBadgeText = stringResource(
-                                            R.string.reader_settings_scroll_overlap_val,
-                                            settings.scrollOverlapDp.toInt()
+                                            R.string.reader_settings_scroll_step_val,
+                                            (scrollStepFraction * 100f).roundToInt()
                                         ),
-                                        value = settings.scrollOverlapDp,
-                                        onValueChange = { onAction(ControlsAction.SetScrollOverlapDp(it)) },
+                                        value = scrollStepFraction,
+                                        onValueChange = { onAction(ControlsAction.SetScrollStepFraction(it)) },
                                         onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
-                                        valueRange = 0f..80f,
-                                        step = 10f,
-                                        defaultValue = ReadingSettings.DEFAULT.scrollOverlapDp,
-                                        minLabel = stringResource(R.string.reader_settings_scroll_overlap_min),
-                                        maxLabel = stringResource(R.string.reader_settings_scroll_overlap_max)
+                                        valueRange = ControlsDefaults.ScrollStepFractionRange,
+                                        step = ControlsDefaults.ScrollStepFractionStep,
+                                        defaultValue = ReadingSettings.DEFAULT.scrollStepFraction,
+                                        minLabel = stringResource(R.string.reader_settings_scroll_step_min),
+                                        maxLabel = stringResource(R.string.reader_settings_scroll_step_max)
                                     )
                                 }
 
                                 item(key = "edgeFadeMask") {
+                                    val edgeFadeMask = rememberSetting(settingsProvider) { it.edgeFadeMask }
                                     SegmentedSwitchItem(
                                         title = stringResource(R.string.reader_settings_edge_fade_mask),
                                         subtitle = stringResource(R.string.reader_settings_edge_fade_mask_desc),
-                                        checked = settings.edgeFadeMask,
+                                        checked = edgeFadeMask,
                                         onCheckedChange = { onAction(ControlsAction.ToggleEdgeFadeMask(it)) }
                                     )
                                 }
@@ -228,40 +279,82 @@ internal fun ControlsSettingsContent(
                 keyPrefix = "tap_zone",
                 titleRes = R.string.reader_settings_section_page_turn
             ) {
-                block(key = "gallery") {
-                    TapZoneCardGallery(
-                        settings = settings,
-                        onSelectLayout = { onAction(ControlsAction.SelectTapZoneLayout(it)) },
-                        onOpenCustomGridEditor = { showCustomGridEditor = true }
-                    )
-                }
-
-                segmentedGroup(key = "switches") {
+                segmentedGroup(key = "master") {
                     item(key = "tapSidesToTurn") {
                         SegmentedSwitchItem(
                             title = stringResource(R.string.reader_settings_tap_sides_to_turn),
                             subtitle = stringResource(R.string.reader_settings_tap_sides_to_turn_desc),
-                            checked = settings.tapSidesToTurn,
+                            checked = tapSidesToTurn,
                             onCheckedChange = { onAction(ControlsAction.ToggleTapSidesToTurn(it)) }
                         )
                     }
+                }
 
-                    if (settings.tapSidesToTurn) {
+                if (tapSidesToTurn) {
+                    block(key = "gallery") {
+                        val previewConfig = rememberSetting(settingsProvider) { it.toTapZonePreviewConfig() }
+                        val isRtl = isRtlReading ?: (previewConfig.writingMode == WritingMode.VerticalRtl)
+                        TapZoneCardGallery(
+                            config = previewConfig,
+                            isRtl = isRtl,
+                            onSelectLayout = { onAction(ControlsAction.SelectTapZoneLayout(it)) },
+                            onOpenCustomGridEditor = { showCustomGridEditor = true }
+                        )
+                    }
+
+                    segmentedGroup(key = "switches") {
                         item(key = "swapTapZones") {
+                            val tapZoneLayout = rememberSetting(settingsProvider) { it.tapZoneLayout }
+                            val oneHandedMode = rememberSetting(settingsProvider) { it.oneHandedMode }
+                            val swapTapZones = rememberSetting(settingsProvider) { it.swapTapZones }
+                            val swapTitleRes = when (tapZoneLayout) {
+                                TapZoneLayout.UpDown -> R.string.reader_settings_swap_tap_zones_up_down
+                                TapZoneLayout.LeftRight, TapZoneLayout.EdgeOnly -> R.string.reader_settings_swap_tap_zones
+                                TapZoneLayout.RightHandedL, TapZoneLayout.LeftHandedL, TapZoneLayout.Custom ->
+                                    R.string.reader_settings_swap_tap_zones_generic
+                            }
                             SegmentedSwitchItem(
-                                title = stringResource(R.string.reader_settings_swap_tap_zones),
-                                subtitle = stringResource(R.string.reader_settings_swap_tap_zones_desc),
-                                checked = settings.swapTapZones,
+                                title = stringResource(swapTitleRes),
+                                subtitle = stringResource(
+                                    if (oneHandedMode) {
+                                        R.string.reader_settings_swap_tap_zones_disabled_one_handed
+                                    } else {
+                                        R.string.reader_settings_swap_tap_zones_desc
+                                    }
+                                ),
+                                checked = swapTapZones,
+                                enabled = !oneHandedMode,
                                 onCheckedChange = { onAction(ControlsAction.ToggleSwapTapZones(it)) }
                             )
                         }
 
                         item(key = "oneHandedMode") {
+                            val oneHandedMode = rememberSetting(settingsProvider) { it.oneHandedMode }
                             SegmentedSwitchItem(
                                 title = stringResource(R.string.reader_settings_one_handed_mode),
                                 subtitle = stringResource(R.string.reader_settings_one_handed_mode_desc),
-                                checked = settings.oneHandedMode,
+                                checked = oneHandedMode,
                                 onCheckedChange = { onAction(ControlsAction.ToggleOneHandedMode(it)) }
+                            )
+                        }
+
+                        item(key = "tapInstantTurn") {
+                            val pageTurnAnimation = rememberSetting(settingsProvider) { it.pageTurnAnimation }
+                            val tapInstantTurn = rememberSetting(settingsProvider) { it.tapInstantTurn }
+                            val isAnimAlreadyOff = pageMode == PageMode.Paged &&
+                                pageTurnAnimation == PageTurnAnimation.None
+                            SegmentedSwitchItem(
+                                title = stringResource(R.string.reader_settings_tap_instant_turn),
+                                subtitle = stringResource(
+                                    if (isAnimAlreadyOff) {
+                                        R.string.reader_settings_tap_instant_turn_desc_no_anim
+                                    } else {
+                                        R.string.reader_settings_tap_instant_turn_desc
+                                    }
+                                ),
+                                checked = tapInstantTurn,
+                                enabled = !isAnimAlreadyOff,
+                                onCheckedChange = { onAction(ControlsAction.ToggleTapInstantTurn(it)) }
                             )
                         }
                     }
@@ -278,24 +371,25 @@ internal fun ControlsSettingsContent(
                         SegmentedSwitchItem(
                             title = stringResource(R.string.reader_settings_auto_turn),
                             subtitle = stringResource(R.string.reader_settings_auto_turn_desc),
-                            checked = settings.autoTurnEnabled,
+                            checked = autoTurnEnabled,
                             onCheckedChange = { onAction(ControlsAction.ToggleAutoTurnEnabled(it)) }
                         )
                     }
 
-                    if (settings.autoTurnEnabled) {
+                    if (autoTurnEnabled) {
                         item(key = "autoTurnInterval") {
+                            val autoTurnIntervalSeconds = rememberSetting(settingsProvider) { it.autoTurnIntervalSeconds }
                             SegmentedSliderItem(
                                 title = stringResource(R.string.reader_settings_auto_turn_interval),
                                 valueBadgeText = stringResource(
                                     R.string.reader_settings_auto_turn_interval_val,
-                                    settings.autoTurnIntervalSeconds
+                                    autoTurnIntervalSeconds
                                 ),
-                                value = settings.autoTurnIntervalSeconds.toFloat(),
+                                value = autoTurnIntervalSeconds.toFloat(),
                                 onValueChange = { onAction(ControlsAction.SetAutoTurnIntervalSeconds(it.toInt())) },
                                 onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
-                                valueRange = ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS.toFloat()..ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS.toFloat(),
-                                step = 1f,
+                                valueRange = ControlsDefaults.AutoTurnIntervalRange,
+                                step = ControlsDefaults.AutoTurnIntervalStep,
                                 defaultValue = ReadingSettings.DEFAULT.autoTurnIntervalSeconds.toFloat(),
                                 minLabel = stringResource(R.string.reader_settings_auto_turn_interval_min),
                                 maxLabel = stringResource(R.string.reader_settings_auto_turn_interval_max)
@@ -304,9 +398,10 @@ internal fun ControlsSettingsContent(
                     }
 
                     item(key = "doubleTapAction") {
+                        val doubleTapAction = rememberSetting(settingsProvider) { it.doubleTapAction }
                         SegmentedDropdownItem(
                             title = stringResource(R.string.reader_settings_double_tap_action),
-                            selectedValue = settings.doubleTapAction,
+                            selectedValue = doubleTapAction,
                             options = DoubleTapAction.entries,
                             onOptionSelected = { onAction(ControlsAction.SelectDoubleTapAction(it)) },
                             labelProvider = { action ->
@@ -332,38 +427,40 @@ internal fun ControlsSettingsContent(
                         SegmentedSwitchItem(
                             title = stringResource(R.string.reader_settings_volume_turn),
                             subtitle = stringResource(R.string.reader_settings_volume_turn_desc),
-                            checked = settings.volumeKeyTurn,
+                            checked = volumeKeyTurn,
                             onCheckedChange = { onAction(ControlsAction.ToggleVolumeKeyTurn(it)) }
                         )
                     }
 
-                    if (settings.volumeKeyTurn) {
+                    if (volumeKeyTurn) {
                         item(key = "reverseVolumeKeys") {
+                            val reverseVolumeKeys = rememberSetting(settingsProvider) { it.reverseVolumeKeys }
                             SegmentedSwitchItem(
                                 title = stringResource(R.string.reader_settings_reverse_volume_keys),
                                 subtitle = stringResource(R.string.reader_settings_reverse_volume_keys_desc),
-                                checked = settings.reverseVolumeKeys,
+                                checked = reverseVolumeKeys,
                                 onCheckedChange = { onAction(ControlsAction.ToggleReverseVolumeKeys(it)) }
                             )
                         }
                     }
 
                     item(key = "dampedPullSensitivity") {
+                        val sensitivity = rememberSetting(settingsProvider) { it.dampedPullSensitivity }
                         val sensitivityOptions = DampedPullSensitivity.entries
                         SegmentedSliderItem(
                             title = stringResource(R.string.reader_settings_damped_pull_sensitivity),
-                            valueBadgeText = when (settings.dampedPullSensitivity) {
+                            valueBadgeText = when (sensitivity) {
                                 DampedPullSensitivity.Low -> stringResource(R.string.reader_settings_damped_pull_low)
                                 DampedPullSensitivity.Medium -> stringResource(R.string.reader_settings_damped_pull_medium)
                                 DampedPullSensitivity.High -> stringResource(R.string.reader_settings_damped_pull_high)
                             },
-                            value = settings.dampedPullSensitivity.ordinal.toFloat(),
+                            value = sensitivity.ordinal.toFloat(),
                             onValueChange = {
                                 onAction(ControlsAction.SelectDampedPullSensitivity(sensitivityOptions[it.toInt().coerceIn(0, sensitivityOptions.lastIndex)]))
                             },
                             onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
-                            valueRange = 0f..2f,
-                            step = 1f,
+                            valueRange = ControlsDefaults.SensitivityRange,
+                            step = ControlsDefaults.SensitivityStep,
                             defaultValue = ReadingSettings.DEFAULT.dampedPullSensitivity.ordinal.toFloat(),
                             minLabel = stringResource(R.string.reader_settings_damped_pull_low),
                             maxLabel = stringResource(R.string.reader_settings_damped_pull_high)
@@ -371,28 +468,31 @@ internal fun ControlsSettingsContent(
                     }
 
                     item(key = "haptic") {
+                        val hapticFeedback = rememberSetting(settingsProvider) { it.hapticFeedback }
                         SegmentedSwitchItem(
                             title = stringResource(R.string.reader_settings_haptic),
                             subtitle = stringResource(R.string.reader_settings_haptic_desc),
-                            checked = settings.hapticFeedback,
+                            checked = hapticFeedback,
                             onCheckedChange = { onAction(ControlsAction.ToggleHapticFeedback(it)) }
                         )
                     }
 
                     item(key = "boundaryHaptic") {
+                        val boundaryHapticFeedback = rememberSetting(settingsProvider) { it.boundaryHapticFeedback }
                         SegmentedSwitchItem(
                             title = stringResource(R.string.reader_settings_boundary_haptic),
                             subtitle = stringResource(R.string.reader_settings_boundary_haptic_desc),
-                            checked = settings.boundaryHapticFeedback,
+                            checked = boundaryHapticFeedback,
                             onCheckedChange = { onAction(ControlsAction.ToggleBoundaryHapticFeedback(it)) }
                         )
                     }
 
                     item(key = "keepScreenOn") {
+                        val keepScreenOn = rememberSetting(settingsProvider) { it.keepScreenOn }
                         SegmentedSwitchItem(
                             title = stringResource(R.string.reader_settings_keep_screen_on),
                             subtitle = stringResource(R.string.reader_settings_keep_screen_on_desc),
-                            checked = settings.keepScreenOn,
+                            checked = keepScreenOn,
                             onCheckedChange = { onAction(ControlsAction.ToggleKeepScreenOn(it)) }
                         )
                     }
@@ -402,8 +502,9 @@ internal fun ControlsSettingsContent(
     }
 
     if (showCustomGridEditor) {
-        CustomTapGridEditorDialog(
-            settings = settings,
+        val initialSettings = remember { settingsProvider() }
+        CustomTapGridEditorSheet(
+            initialSettings = initialSettings,
             onSave = { x1, x2, y1, y2, actions ->
                 onAction(ControlsAction.SaveCustomTapGrid(x1, x2, y1, y2, actions))
                 showCustomGridEditor = false
@@ -417,9 +518,34 @@ internal fun ControlsSettingsContent(
 
 // region 2. 屏幕热区卡片画廊与自定义网格
 
+private data class TapZonePreviewConfig(
+    val tapZoneLayout: TapZoneLayout,
+    val writingMode: WritingMode,
+    val oneHandedMode: Boolean,
+    val swapTapZones: Boolean,
+    val customTapGridX1: Float,
+    val customTapGridX2: Float,
+    val customTapGridY1: Float,
+    val customTapGridY2: Float,
+    val customTapGridActions: List<ReaderTapAction>
+)
+
+private fun ReadingSettings.toTapZonePreviewConfig() = TapZonePreviewConfig(
+    tapZoneLayout = tapZoneLayout,
+    writingMode = writingMode,
+    oneHandedMode = oneHandedMode,
+    swapTapZones = swapTapZones,
+    customTapGridX1 = customTapGridX1,
+    customTapGridX2 = customTapGridX2,
+    customTapGridY1 = customTapGridY1,
+    customTapGridY2 = customTapGridY2,
+    customTapGridActions = customTapGridActions
+)
+
 @Composable
 private fun TapZoneCardGallery(
-    settings: ReadingSettings,
+    config: TapZonePreviewConfig,
+    isRtl: Boolean,
     onSelectLayout: (TapZoneLayout) -> Unit,
     onOpenCustomGridEditor: () -> Unit,
     modifier: Modifier = Modifier
@@ -435,10 +561,11 @@ private fun TapZoneCardGallery(
         ) { layout ->
             TapZonePhoneCard(
                 layout = layout,
-                settings = settings,
-                isSelected = settings.tapZoneLayout == layout,
+                config = config,
+                isRtl = isRtl,
+                isSelected = config.tapZoneLayout == layout,
                 onClick = {
-                    if (settings.tapZoneLayout == layout && layout == TapZoneLayout.Custom) {
+                    if (config.tapZoneLayout == layout && layout == TapZoneLayout.Custom) {
                         onOpenCustomGridEditor()
                     } else {
                         onSelectLayout(layout)
@@ -453,7 +580,8 @@ private fun TapZoneCardGallery(
 @Composable
 private fun TapZonePhoneCard(
     layout: TapZoneLayout,
-    settings: ReadingSettings,
+    config: TapZonePreviewConfig,
+    isRtl: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
     onEditClick: (() -> Unit)?,
@@ -475,8 +603,8 @@ private fun TapZonePhoneCard(
         color = containerColor,
         border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
         modifier = modifier
-            .width(112.dp)
-            .height(184.dp)
+            .width(116.dp)
+            .height(186.dp)
             .clip(CardShape)
             .clickable(onClick = onClick)
     ) {
@@ -524,171 +652,127 @@ private fun TapZonePhoneCard(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                if (!settings.tapSidesToTurn) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f))
-                            .padding(4.dp)
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                val baseLeft = if (isRtl) ReaderTapAction.NextPage else ReaderTapAction.PrevPage
+                val baseRight = if (isRtl) ReaderTapAction.PrevPage else ReaderTapAction.NextPage
+                val leftAction = resolveEffectiveAction(baseLeft, config.oneHandedMode, config.swapTapZones)
+                val rightAction = resolveEffectiveAction(baseRight, config.oneHandedMode, config.swapTapZones)
+                val prevAction = resolveEffectiveAction(ReaderTapAction.PrevPage, config.oneHandedMode, config.swapTapZones)
+                val nextAction = resolveEffectiveAction(ReaderTapAction.NextPage, config.oneHandedMode, config.swapTapZones)
+                val menuAction = ReaderTapAction.ToggleControls
+
+                when (layout) {
+                    TapZoneLayout.LeftRight -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                            TapZoneCell(
+                                action = leftAction,
+                                label = leftAction.displayLabel(),
+                                icon = leftAction.displayIcon(isRtl = isRtl),
+                                modifier = Modifier.weight(0.30f)
                             )
-                            Text(
-                                text = stringResource(R.string.reader_settings_tap_zone_menu),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            TapZoneCell(
+                                action = menuAction,
+                                label = menuAction.displayLabel(),
+                                icon = menuAction.displayIcon(),
+                                modifier = Modifier.weight(0.40f)
+                            )
+                            TapZoneCell(
+                                action = rightAction,
+                                label = rightAction.displayLabel(),
+                                icon = rightAction.displayIcon(isRtl = isRtl),
+                                modifier = Modifier.weight(0.30f)
                             )
                         }
                     }
-                } else {
-                    val prevAction = resolveEffectiveAction(ReaderTapAction.PrevPage, settings.oneHandedMode, settings.swapTapZones)
-                    val nextAction = resolveEffectiveAction(ReaderTapAction.NextPage, settings.oneHandedMode, settings.swapTapZones)
-                    val menuAction = ReaderTapAction.ToggleControls
 
-                    when (layout) {
-                        TapZoneLayout.LeftRight -> {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                TapZoneCell(
-                                    action = prevAction,
-                                    label = prevAction.displayLabel(),
-                                    icon = prevAction.displayIcon(),
-                                    modifier = Modifier.weight(0.32f)
-                                )
-                                TapZoneCell(
-                                    action = menuAction,
-                                    label = menuAction.displayLabel(),
-                                    icon = menuAction.displayIcon(),
-                                    modifier = Modifier.weight(0.36f)
-                                )
-                                TapZoneCell(
-                                    action = nextAction,
-                                    label = nextAction.displayLabel(),
-                                    icon = nextAction.displayIcon(),
-                                    modifier = Modifier.weight(0.32f)
-                                )
-                            }
-                        }
-
-                        TapZoneLayout.UpDown -> {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(4.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                TapZoneCell(
-                                    action = prevAction,
-                                    label = prevAction.displayLabel(),
-                                    icon = prevAction.displayIcon(isVerticalLayout = true),
-                                    modifier = Modifier.weight(0.32f)
-                                )
-                                TapZoneCell(
-                                    action = menuAction,
-                                    label = menuAction.displayLabel(),
-                                    icon = menuAction.displayIcon(isVerticalLayout = true),
-                                    modifier = Modifier.weight(0.36f)
-                                )
-                                TapZoneCell(
-                                    action = nextAction,
-                                    label = nextAction.displayLabel(),
-                                    icon = nextAction.displayIcon(isVerticalLayout = true),
-                                    modifier = Modifier.weight(0.32f)
-                                )
-                            }
-                        }
-
-                        TapZoneLayout.EdgeOnly -> {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                TapZoneCell(
-                                    action = prevAction,
-                                    label = prevAction.displayLabel(),
-                                    icon = prevAction.displayIcon(),
-                                    modifier = Modifier.weight(0.20f)
-                                )
-                                TapZoneCell(
-                                    action = menuAction,
-                                    label = menuAction.displayLabel(),
-                                    icon = menuAction.displayIcon(),
-                                    modifier = Modifier.weight(0.60f)
-                                )
-                                TapZoneCell(
-                                    action = nextAction,
-                                    label = nextAction.displayLabel(),
-                                    icon = nextAction.displayIcon(),
-                                    modifier = Modifier.weight(0.20f)
-                                )
-                            }
-                        }
-
-                        TapZoneLayout.Custom -> {
-                            val y1 = settings.customTapGridY1
-                            val y2 = settings.customTapGridY2
-                            val x1 = settings.customTapGridX1
-                            val x2 = settings.customTapGridX2
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(4.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                for (row in 0..2) {
-                                    val rowWeight = when (row) {
-                                        0 -> y1
-                                        1 -> y2 - y1
-                                        else -> 1f - y2
-                                    }.coerceAtLeast(0.05f)
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(rowWeight),
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        for (col in 0..2) {
-                                            val colWeight = when (col) {
-                                                0 -> x1
-                                                1 -> x2 - x1
-                                                else -> 1f - x2
-                                            }.coerceAtLeast(0.05f)
-
-                                            val index = row * 3 + col
-                                            val rawAction = settings.customTapGridActions.getOrElse(index) { ReaderTapAction.ToggleControls }
-                                            val effectiveAction = resolveEffectiveAction(rawAction, settings.oneHandedMode, settings.swapTapZones)
-
-                                            TapZoneCell(
-                                                action = effectiveAction,
-                                                label = effectiveAction.displayLabel(),
-                                                icon = effectiveAction.displayIcon(),
-                                                showLabel = false,
-                                                modifier = Modifier.weight(colWeight)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                    TapZoneLayout.UpDown -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            TapZoneCell(
+                                action = prevAction,
+                                label = prevAction.displayLabel(),
+                                icon = prevAction.displayIcon(isVerticalLayout = true),
+                                modifier = Modifier.weight(0.30f)
+                            )
+                            TapZoneCell(
+                                action = menuAction,
+                                label = menuAction.displayLabel(),
+                                icon = menuAction.displayIcon(isVerticalLayout = true),
+                                modifier = Modifier.weight(0.40f)
+                            )
+                            TapZoneCell(
+                                action = nextAction,
+                                label = nextAction.displayLabel(),
+                                icon = nextAction.displayIcon(isVerticalLayout = true),
+                                modifier = Modifier.weight(0.30f)
+                            )
                         }
                     }
+
+                    TapZoneLayout.EdgeOnly -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            TapZoneCell(
+                                action = leftAction,
+                                label = leftAction.displayLabel(),
+                                icon = leftAction.displayIcon(isRtl = isRtl),
+                                showLabel = false,
+                                modifier = Modifier.weight(0.15f)
+                            )
+                            TapZoneCell(
+                                action = menuAction,
+                                label = menuAction.displayLabel(),
+                                icon = menuAction.displayIcon(),
+                                modifier = Modifier.weight(0.70f)
+                            )
+                            TapZoneCell(
+                                action = rightAction,
+                                label = rightAction.displayLabel(),
+                                icon = rightAction.displayIcon(isRtl = isRtl),
+                                showLabel = false,
+                                modifier = Modifier.weight(0.15f)
+                            )
+                        }
+                    }
+
+                    TapZoneLayout.RightHandedL -> LShapeTapZonePreview(
+                        isRightHanded = true,
+                        prevAction = prevAction,
+                        nextAction = nextAction,
+                        menuAction = menuAction
+                    )
+
+                    TapZoneLayout.LeftHandedL -> LShapeTapZonePreview(
+                        isRightHanded = false,
+                        prevAction = prevAction,
+                        nextAction = nextAction,
+                        menuAction = menuAction
+                    )
+
+                    TapZoneLayout.Custom -> CustomTapGridCells(
+                        x1 = config.customTapGridX1,
+                        x2 = config.customTapGridX2,
+                        y1 = config.customTapGridY1,
+                        y2 = config.customTapGridY2,
+                        actions = config.customTapGridActions,
+                        oneHandedMode = config.oneHandedMode,
+                        swapTapZones = config.swapTapZones,
+                        resolveEffective = true,
+                        showLabels = false,
+                        isLarge = false
+                    )
                 }
             }
 
@@ -698,6 +782,8 @@ private fun TapZonePhoneCard(
                 TapZoneLayout.LeftRight -> stringResource(R.string.reader_settings_tap_zone_left_right)
                 TapZoneLayout.UpDown -> stringResource(R.string.reader_settings_tap_zone_up_down)
                 TapZoneLayout.EdgeOnly -> stringResource(R.string.reader_settings_tap_zone_edge)
+                TapZoneLayout.RightHandedL -> stringResource(R.string.reader_settings_tap_zone_right_l)
+                TapZoneLayout.LeftHandedL -> stringResource(R.string.reader_settings_tap_zone_left_l)
                 TapZoneLayout.Custom -> stringResource(R.string.reader_settings_tap_zone_custom)
             }
 
@@ -744,60 +830,231 @@ private fun TapZonePhoneCard(
 }
 
 @Composable
-private fun CustomTapGridEditorDialog(
-    settings: ReadingSettings,
+private fun LShapeTapZonePreview(
+    isRightHanded: Boolean,
+    prevAction: ReaderTapAction,
+    nextAction: ReaderTapAction,
+    menuAction: ReaderTapAction
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(2f),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            val renderSideBar: @Composable () -> Unit = {
+                TapZoneCell(
+                    action = nextAction,
+                    label = nextAction.displayLabel(),
+                    icon = nextAction.displayIcon(),
+                    showLabel = false,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .weight(1f)
+                )
+            }
+            val renderPrimaryPane: @Composable () -> Unit = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .weight(2f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    TapZoneCell(
+                        action = prevAction,
+                        label = prevAction.displayLabel(),
+                        icon = prevAction.displayIcon(),
+                        showLabel = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        val firstCell = if (isRightHanded) prevAction else menuAction
+                        val secondCell = if (isRightHanded) menuAction else prevAction
+                        TapZoneCell(
+                            action = firstCell,
+                            label = firstCell.displayLabel(),
+                            icon = firstCell.displayIcon(),
+                            showLabel = false,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TapZoneCell(
+                            action = secondCell,
+                            label = secondCell.displayLabel(),
+                            icon = secondCell.displayIcon(),
+                            showLabel = false,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            if (isRightHanded) {
+                renderPrimaryPane()
+                renderSideBar()
+            } else {
+                renderSideBar()
+                renderPrimaryPane()
+            }
+        }
+        TapZoneCell(
+            action = nextAction,
+            label = nextAction.displayLabel(),
+            icon = nextAction.displayIcon(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun CustomTapGridCells(
+    x1: Float,
+    x2: Float,
+    y1: Float,
+    y2: Float,
+    actions: List<ReaderTapAction>,
+    oneHandedMode: Boolean = false,
+    swapTapZones: Boolean = false,
+    resolveEffective: Boolean = false,
+    showLabels: Boolean = true,
+    isLarge: Boolean = false,
+    selectedIndex: Int? = null,
+    onCellClick: ((Int) -> Unit)? = null
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        for (row in 0..2) {
+            val rowWeight = when (row) {
+                0 -> y1
+                1 -> y2 - y1
+                else -> 1f - y2
+            }.coerceAtLeast(ControlsDefaults.GridMinCellWeight)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(rowWeight),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                for (col in 0..2) {
+                    val colWeight = when (col) {
+                        0 -> x1
+                        1 -> x2 - x1
+                        else -> 1f - x2
+                    }.coerceAtLeast(ControlsDefaults.GridMinCellWeight)
+
+                    val index = row * 3 + col
+                    val rawAction = actions.getOrElse(index) { ReaderTapAction.ToggleControls }
+                    val displayAction = if (resolveEffective) {
+                        resolveEffectiveAction(rawAction, oneHandedMode, swapTapZones)
+                    } else {
+                        rawAction
+                    }
+
+                    TapZoneCell(
+                        action = displayAction,
+                        label = displayAction.displayLabel(),
+                        icon = displayAction.displayIcon(),
+                        showLabel = showLabels,
+                        isLarge = isLarge,
+                        isSelected = selectedIndex == index,
+                        onClick = onCellClick?.let { callback -> { callback(index) } },
+                        modifier = Modifier.weight(colWeight)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CustomTapGridEditorSheet(
+    initialSettings: ReadingSettings,
     onSave: (x1: Float, x2: Float, y1: Float, y2: Float, actions: List<ReaderTapAction>) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var x1 by remember(settings) { mutableFloatStateOf(settings.customTapGridX1) }
-    var x2 by remember(settings) { mutableFloatStateOf(settings.customTapGridX2) }
-    var y1 by remember(settings) { mutableFloatStateOf(settings.customTapGridY1) }
-    var y2 by remember(settings) { mutableFloatStateOf(settings.customTapGridY2) }
-    var actions by remember(settings) { mutableStateOf(settings.customTapGridActions) }
+    var x1 by remember { mutableFloatStateOf(initialSettings.customTapGridX1) }
+    var x2 by remember { mutableFloatStateOf(initialSettings.customTapGridX2) }
+    var y1 by remember { mutableFloatStateOf(initialSettings.customTapGridY1) }
+    var y2 by remember { mutableFloatStateOf(initialSettings.customTapGridY2) }
+    var actions by remember { mutableStateOf(initialSettings.customTapGridActions) }
+    var selectedIndex by remember { mutableIntStateOf(ControlsDefaults.GridCenterCellIndex) }
 
     val haptic = LocalHapticFeedback.current
 
-    AperireDialog(
-        title = stringResource(R.string.reader_settings_tap_zone_custom),
-        icon = Icons.Default.TouchApp,
+    AperireModalBottomSheet(
         onDismissRequest = onDismiss,
-        confirmButton = {
-            AperireDialogConfirmButton(
-                text = stringResource(R.string.reader_settings_tap_zone_save),
-                onClick = { onSave(x1, x2, y1, y2, actions) }
-            )
-        },
-        dismissButton = {
-            TextButton(
-                onClick = {
-                    x1 = ReadingSettings.DEFAULT.customTapGridX1
-                    x2 = ReadingSettings.DEFAULT.customTapGridX2
-                    y1 = ReadingSettings.DEFAULT.customTapGridY1
-                    y2 = ReadingSettings.DEFAULT.customTapGridY2
-                    actions = DEFAULT_CUSTOM_TAP_GRID_ACTIONS
-                },
-                shape = PillShape
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = stringResource(R.string.reader_settings_tap_zone_reset_grid),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium
-                )
-            }
-        }
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
         ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.reader_settings_tap_zone_custom),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+
+                TextButton(
+                    onClick = {
+                        x1 = ReadingSettings.DEFAULT.customTapGridX1
+                        x2 = ReadingSettings.DEFAULT.customTapGridX2
+                        y1 = ReadingSettings.DEFAULT.customTapGridY1
+                        y2 = ReadingSettings.DEFAULT.customTapGridY2
+                        actions = DEFAULT_CUSTOM_TAP_GRID_ACTIONS
+                        selectedIndex = ControlsDefaults.GridCenterCellIndex
+                    },
+                    shape = PillShape
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = stringResource(R.string.reader_settings_tap_zone_reset_grid),
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Text(
                     text = stringResource(R.string.reader_settings_tap_zone_edit_hint),
                     style = MaterialTheme.typography.bodySmall,
@@ -810,69 +1067,43 @@ private fun CustomTapGridEditorDialog(
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
                     border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
-                        .width(220.dp)
-                        .height(310.dp)
+                        .width(204.dp)
+                        .height(272.dp)
                 ) {
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val widthPx = constraints.maxWidth.toFloat()
                         val heightPx = constraints.maxHeight.toFloat()
 
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(4.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            for (row in 0..2) {
-                                val rowWeight = when (row) {
-                                    0 -> y1
-                                    1 -> y2 - y1
-                                    else -> 1f - y2
-                                }.coerceAtLeast(0.05f)
+                        CustomTapGridCells(
+                            x1 = x1,
+                            x2 = x2,
+                            y1 = y1,
+                            y2 = y2,
+                            actions = actions,
+                            isLarge = true,
+                            selectedIndex = selectedIndex,
+                            onCellClick = { index ->
+                                selectedIndex = index
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        )
 
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(rowWeight),
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    for (col in 0..2) {
-                                        val colWeight = when (col) {
-                                            0 -> x1
-                                            1 -> x2 - x1
-                                            else -> 1f - x2
-                                        }.coerceAtLeast(0.05f)
-
-                                        val index = row * 3 + col
-                                        val action = actions.getOrElse(index) { ReaderTapAction.ToggleControls }
-
-                                        TapZoneCell(
-                                            action = action,
-                                            label = action.displayLabel(),
-                                            icon = action.displayIcon(),
-                                            isLarge = true,
-                                            onClick = {
-                                                actions = actions.toMutableList().also { it[index] = action.cycleNext() }
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            },
-                                            modifier = Modifier.weight(colWeight)
-                                        )
-                                    }
+                        val updateBound: (Float, Float, Float, Float, Float, (Float) -> Unit) -> Unit =
+                            { current, deltaPx, dimPx, minBound, maxBound, apply ->
+                                val next = ((current * dimPx + deltaPx) / dimPx).coerceIn(minBound, maxBound)
+                                if (next != current) {
+                                    apply(next)
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
-                        }
 
                         GridDividerHandle(
                             isVertical = true,
                             fraction = x1,
                             dimensionPx = widthPx,
                             onDrag = { deltaX ->
-                                val maxBound = (x2 - 0.15f).coerceAtLeast(0.12f)
-                                val newX = ((x1 * widthPx + deltaX) / widthPx).coerceIn(0.12f, maxBound)
-                                if (newX != x1) {
-                                    x1 = newX
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                val maxBound = (x2 - ControlsDefaults.GridMinGap).coerceAtLeast(ControlsDefaults.GridMinBound)
+                                updateBound(x1, deltaX, widthPx, ControlsDefaults.GridMinBound, maxBound) { x1 = it }
                             }
                         )
 
@@ -881,12 +1112,8 @@ private fun CustomTapGridEditorDialog(
                             fraction = x2,
                             dimensionPx = widthPx,
                             onDrag = { deltaX ->
-                                val minBound = (x1 + 0.15f).coerceAtMost(0.88f)
-                                val newX = ((x2 * widthPx + deltaX) / widthPx).coerceIn(minBound, 0.88f)
-                                if (newX != x2) {
-                                    x2 = newX
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                val minBound = (x1 + ControlsDefaults.GridMinGap).coerceAtMost(ControlsDefaults.GridMaxBound)
+                                updateBound(x2, deltaX, widthPx, minBound, ControlsDefaults.GridMaxBound) { x2 = it }
                             }
                         )
 
@@ -895,12 +1122,8 @@ private fun CustomTapGridEditorDialog(
                             fraction = y1,
                             dimensionPx = heightPx,
                             onDrag = { deltaY ->
-                                val maxBound = (y2 - 0.15f).coerceAtLeast(0.12f)
-                                val newY = ((y1 * heightPx + deltaY) / heightPx).coerceIn(0.12f, maxBound)
-                                if (newY != y1) {
-                                    y1 = newY
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                val maxBound = (y2 - ControlsDefaults.GridMinGap).coerceAtLeast(ControlsDefaults.GridMinBound)
+                                updateBound(y1, deltaY, heightPx, ControlsDefaults.GridMinBound, maxBound) { y1 = it }
                             }
                         )
 
@@ -909,17 +1132,100 @@ private fun CustomTapGridEditorDialog(
                             fraction = y2,
                             dimensionPx = heightPx,
                             onDrag = { deltaY ->
-                                val minBound = (y1 + 0.15f).coerceAtMost(0.88f)
-                                val newY = ((y2 * heightPx + deltaY) / heightPx).coerceIn(minBound, 0.88f)
-                                if (newY != y2) {
-                                    y2 = newY
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                }
+                                val minBound = (y1 + ControlsDefaults.GridMinGap).coerceAtMost(ControlsDefaults.GridMaxBound)
+                                updateBound(y2, deltaY, heightPx, minBound, ControlsDefaults.GridMaxBound) { y2 = it }
                             }
                         )
                     }
                 }
+
+                val currentSelectedAction = actions.getOrElse(selectedIndex) { ReaderTapAction.ToggleControls }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CustomTapActionOptions.forEach { option ->
+                        val isOptionSelected = option == currentSelectedAction
+                        Surface(
+                            shape = PillShape,
+                            color = if (isOptionSelected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            border = if (isOptionSelected) {
+                                BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                            } else {
+                                null
+                            },
+                            modifier = Modifier
+                                .clip(PillShape)
+                                .clickable {
+                                    actions = actions.toMutableList().also { list ->
+                                        if (selectedIndex in list.indices) {
+                                            list[selectedIndex] = option
+                                        }
+                                    }
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = option.displayIcon(),
+                                    contentDescription = null,
+                                    tint = if (isOptionSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = option.displayLabel(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isOptionSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isOptionSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (initialSettings.oneHandedMode || initialSettings.swapTapZones) {
+                    Text(
+                        text = stringResource(R.string.reader_settings_tap_zone_custom_override_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Button(
+                onClick = { onSave(x1, x2, y1, y2, actions) },
+                shape = PillShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.reader_settings_tap_zone_save),
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
     }
 }
 
@@ -935,25 +1241,50 @@ private fun TapZoneCell(
     modifier: Modifier = Modifier,
     showLabel: Boolean = true,
     isLarge: Boolean = false,
+    isSelected: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val containerColor = when (action) {
         ReaderTapAction.NextPage -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-        ReaderTapAction.ToggleControls -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
         ReaderTapAction.PrevPage -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
+        ReaderTapAction.ToggleControls -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
+        ReaderTapAction.None -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
+        ReaderTapAction.ToggleBookmark,
+        ReaderTapAction.ToggleTheme,
+        ReaderTapAction.ToggleTts,
+        ReaderTapAction.ToggleAutoTurn -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
     }
     val contentColor = when (action) {
         ReaderTapAction.NextPage -> MaterialTheme.colorScheme.onPrimaryContainer
-        ReaderTapAction.ToggleControls -> MaterialTheme.colorScheme.onSurfaceVariant
         ReaderTapAction.PrevPage -> MaterialTheme.colorScheme.onSecondaryContainer
+        ReaderTapAction.ToggleControls -> MaterialTheme.colorScheme.onSurfaceVariant
+        ReaderTapAction.None -> MaterialTheme.colorScheme.outline
+        ReaderTapAction.ToggleBookmark,
+        ReaderTapAction.ToggleTheme,
+        ReaderTapAction.ToggleTts,
+        ReaderTapAction.ToggleAutoTurn -> MaterialTheme.colorScheme.onTertiaryContainer
     }
-    val borderColor = when (action) {
-        ReaderTapAction.NextPage -> MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-        ReaderTapAction.ToggleControls -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        ReaderTapAction.PrevPage -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+    val borderColor = if (isSelected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        when (action) {
+            ReaderTapAction.NextPage -> MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+            ReaderTapAction.PrevPage -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+            ReaderTapAction.ToggleControls -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            ReaderTapAction.None -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            ReaderTapAction.ToggleBookmark,
+            ReaderTapAction.ToggleTheme,
+            ReaderTapAction.ToggleTts,
+            ReaderTapAction.ToggleAutoTurn -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
+        }
     }
 
     val shape = if (isLarge) RoundedCornerShape(8.dp) else RoundedCornerShape(6.dp)
+    val borderWidth = when {
+        isSelected -> 2.dp
+        isLarge -> 1.dp
+        else -> 0.5.dp
+    }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -961,7 +1292,7 @@ private fun TapZoneCell(
             .fillMaxSize()
             .clip(shape)
             .background(containerColor)
-            .border(if (isLarge) 1.dp else 0.5.dp, borderColor, shape)
+            .border(borderWidth, borderColor, shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(if (isLarge) 2.dp else 1.dp)
     ) {
@@ -973,17 +1304,19 @@ private fun TapZoneCell(
                 imageVector = icon,
                 contentDescription = null,
                 tint = contentColor,
-                modifier = Modifier.size(if (isLarge) 18.dp else if (showLabel) 12.dp else 10.dp)
+                modifier = Modifier.size(if (isLarge) 16.dp else if (showLabel) 12.dp else 10.dp)
             )
             if (showLabel) {
                 Spacer(modifier = Modifier.height(if (isLarge) 2.dp else 1.dp))
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = if (isLarge) 10.sp else 9.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = if (isLarge) 9.sp else 8.5.sp),
                     fontWeight = FontWeight.Bold,
                     color = contentColor,
                     textAlign = TextAlign.Center,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip
                 )
             }
         }
@@ -1041,18 +1374,12 @@ private fun GridDividerHandle(
     }
 }
 
-private fun ReaderTapAction.cycleNext(): ReaderTapAction = when (this) {
-    ReaderTapAction.NextPage -> ReaderTapAction.PrevPage
-    ReaderTapAction.PrevPage -> ReaderTapAction.ToggleControls
-    ReaderTapAction.ToggleControls -> ReaderTapAction.NextPage
-}
-
 private fun resolveEffectiveAction(
     action: ReaderTapAction,
     oneHandedMode: Boolean,
     swapTapZones: Boolean
 ): ReaderTapAction = when {
-    action == ReaderTapAction.ToggleControls -> ReaderTapAction.ToggleControls
+    !action.isTurnAction -> action
     oneHandedMode -> ReaderTapAction.NextPage
     swapTapZones -> if (action == ReaderTapAction.PrevPage) ReaderTapAction.NextPage else ReaderTapAction.PrevPage
     else -> action
@@ -1060,15 +1387,36 @@ private fun resolveEffectiveAction(
 
 @Composable
 private fun ReaderTapAction.displayLabel(): String = when (this) {
+    ReaderTapAction.None -> stringResource(R.string.reader_settings_tap_zone_none)
     ReaderTapAction.NextPage -> stringResource(R.string.reader_settings_tap_zone_next)
     ReaderTapAction.PrevPage -> stringResource(R.string.reader_settings_tap_zone_prev)
     ReaderTapAction.ToggleControls -> stringResource(R.string.reader_settings_tap_zone_menu)
+    ReaderTapAction.ToggleBookmark -> stringResource(R.string.reader_settings_tap_zone_bookmark)
+    ReaderTapAction.ToggleTheme -> stringResource(R.string.reader_settings_tap_zone_theme)
+    ReaderTapAction.ToggleTts -> stringResource(R.string.reader_settings_tap_zone_tts)
+    ReaderTapAction.ToggleAutoTurn -> stringResource(R.string.reader_settings_tap_zone_auto_turn)
 }
 
-private fun ReaderTapAction.displayIcon(isVerticalLayout: Boolean = false): ImageVector = when (this) {
-    ReaderTapAction.NextPage -> if (isVerticalLayout) Icons.Default.ArrowDownward else Icons.AutoMirrored.Filled.ArrowForward
-    ReaderTapAction.PrevPage -> if (isVerticalLayout) Icons.Default.ArrowUpward else Icons.AutoMirrored.Filled.ArrowBack
+private fun ReaderTapAction.displayIcon(
+    isVerticalLayout: Boolean = false,
+    isRtl: Boolean = false
+): ImageVector = when (this) {
+    ReaderTapAction.None -> Icons.Default.Block
+    ReaderTapAction.NextPage -> when {
+        isVerticalLayout -> Icons.Default.ArrowDownward
+        isRtl -> Icons.AutoMirrored.Filled.ArrowBack
+        else -> Icons.AutoMirrored.Filled.ArrowForward
+    }
+    ReaderTapAction.PrevPage -> when {
+        isVerticalLayout -> Icons.Default.ArrowUpward
+        isRtl -> Icons.AutoMirrored.Filled.ArrowForward
+        else -> Icons.AutoMirrored.Filled.ArrowBack
+    }
     ReaderTapAction.ToggleControls -> Icons.Default.Menu
+    ReaderTapAction.ToggleBookmark -> Icons.Default.Bookmark
+    ReaderTapAction.ToggleTheme -> Icons.Default.Contrast
+    ReaderTapAction.ToggleTts -> Icons.Default.RecordVoiceOver
+    ReaderTapAction.ToggleAutoTurn -> Icons.Default.PlayArrow
 }
 
 @Preview(name = "Controls Settings Content Preview", showBackground = true)
@@ -1076,7 +1424,7 @@ private fun ReaderTapAction.displayIcon(isVerticalLayout: Boolean = false): Imag
 private fun ControlsSettingsContentPreview() {
     AperireTheme {
         ControlsSettingsContent(
-            settings = ReadingSettings(),
+            settingsProvider = { ReadingSettings() },
             onAction = {}
         )
     }

@@ -297,6 +297,16 @@ object ReaderTapZoneMath {
                 clampedX > (1f - EDGE_ZONE_MARGIN) -> rightAction
                 else -> ReaderTapAction.ToggleControls
             }
+            TapZoneLayout.RightHandedL -> when {
+                clampedX >= DEFAULT_GRID_DIVIDER_2 || clampedY >= DEFAULT_GRID_DIVIDER_2 -> ReaderTapAction.NextPage
+                clampedX >= DEFAULT_GRID_DIVIDER_1 && clampedY >= DEFAULT_GRID_DIVIDER_1 -> ReaderTapAction.ToggleControls
+                else -> ReaderTapAction.PrevPage
+            }
+            TapZoneLayout.LeftHandedL -> when {
+                clampedX < DEFAULT_GRID_DIVIDER_1 || clampedY >= DEFAULT_GRID_DIVIDER_2 -> ReaderTapAction.NextPage
+                clampedX < DEFAULT_GRID_DIVIDER_2 && clampedY >= DEFAULT_GRID_DIVIDER_1 -> ReaderTapAction.ToggleControls
+                else -> ReaderTapAction.PrevPage
+            }
             TapZoneLayout.Custom -> {
                 val x1 = if (customGridX1.isFinite()) customGridX1.coerceIn(0f, 1f) else DEFAULT_GRID_DIVIDER_1
                 val x2 = if (customGridX2.isFinite()) customGridX2.coerceIn(0f, 1f) else DEFAULT_GRID_DIVIDER_2
@@ -318,15 +328,16 @@ object ReaderTapZoneMath {
             }
         }
 
-        if (baseAction == ReaderTapAction.ToggleControls) {
-            return ReaderTapAction.ToggleControls
+        if (!baseAction.isTurnAction) {
+            return baseAction
         }
 
         return when {
             oneHandedMode -> ReaderTapAction.NextPage
-            swapTapZones -> when (baseAction) {
-                ReaderTapAction.PrevPage -> ReaderTapAction.NextPage
-                ReaderTapAction.NextPage -> ReaderTapAction.PrevPage
+            swapTapZones -> if (baseAction == ReaderTapAction.PrevPage) {
+                ReaderTapAction.NextPage
+            } else {
+                ReaderTapAction.PrevPage
             }
             else -> baseAction
         }

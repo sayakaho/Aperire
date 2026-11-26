@@ -101,13 +101,33 @@ enum class PageTurnAnimation {
 }
 
 /**
- * 边界过冲阻尼拉动灵敏度预设。
+ * 分页模式下的分栏布局策略（横排生效，竖排始终单栏）。
+ */
+@Serializable
+enum class PagedColumnMode {
+    Auto,
+    Single,
+    Double
+}
+
+/**
+ * 阅读界面屏幕方向锁定策略。
+ */
+@Serializable
+enum class ScreenOrientation {
+    System,
+    Portrait,
+    Landscape
+}
+
+/**
+ * 边界过冲阻尼拉动灵敏度预设（灵敏度越高，触发换章所需的物理拉动距离越短）。
  */
 @Serializable
 enum class DampedPullSensitivity(val thresholdDp: Float) {
-    Low(56f),
+    Low(96f),
     Medium(72f),
-    High(96f)
+    High(56f)
 }
 
 /**
@@ -115,9 +135,17 @@ enum class DampedPullSensitivity(val thresholdDp: Float) {
  */
 @Serializable
 enum class ReaderTapAction {
+    None,
     PrevPage,
     NextPage,
-    ToggleControls
+    ToggleControls,
+    ToggleBookmark,
+    ToggleTheme,
+    ToggleTts,
+    ToggleAutoTurn;
+
+    val isTurnAction: Boolean
+        get() = this == PrevPage || this == NextPage
 }
 
 /** 默认自定义九宫格点击映射预设 */
@@ -135,6 +163,8 @@ enum class TapZoneLayout {
     LeftRight,
     UpDown,
     EdgeOnly,
+    RightHandedL,
+    LeftHandedL,
     Custom
 }
 
@@ -150,30 +180,41 @@ enum class DoubleTapAction {
 }
 
 /**
+ * 正文段落水平对齐偏好。
+ */
+@Serializable
+enum class TextAlignMode {
+    Justify,
+    Left
+}
+
+/**
  * 电子书内部 CSS 样式禁用选项 (6 大精细维度)。
  */
+@Serializable
 enum class BookCssStyleFilter(val cssClassName: String) {
     Colors("filter-colors"),
     Fonts("filter-fonts"),
     Sizes("filter-sizes"),
     Margins("filter-margins"),
     Alignment("filter-align"),
-    Decorations("filter-decorations");
-
-    companion object {
-        fun fromNameOrNull(name: String): BookCssStyleFilter? =
-            entries.firstOrNull { it.name.equals(name, ignoreCase = true) }
-    }
+    Decorations("filter-decorations")
 }
 
 /**
- * 状态栏展示组件类型。
+ * 状态栏原子组件类型。
  */
 @Serializable
 enum class StatusBarComponent {
+    BookTitle,
     ChapterTitle,
+    ChapterPages,
     ReadingProgress,
-    TimeAndBattery
+    Time,
+    Battery;
+
+    val isFlexibleTitle: Boolean
+        get() = this == BookTitle || this == ChapterTitle
 }
 
 /**
@@ -186,35 +227,85 @@ enum class StatusBarSlot {
 }
 
 /**
- * 时间与电量指示器的展示形态细分枚举。
+ * 电量指示器的展示形态。
  */
 @Serializable
-enum class TimeBatteryVariant {
-    TimeAndIcon,
-    TimeAndPercentage,
-    TimeAndIconAndPercentage,
-    TimeOnly,
+enum class BatteryVariant {
     IconOnly,
-    PercentageOnly
+    PercentageOnly,
+    IconAndPercentage
 }
 
 /**
- * 章节标题形态细分枚举。
+ * 本章页码的展示形态。
  */
 @Serializable
-enum class ChapterTitleVariant {
-    TitleOnly,
-    TitleAndChapterPages
+enum class ChapterPagesVariant {
+    CurrentAndTotal,
+    Remaining
 }
 
 /**
- * 阅读进度形态细分枚举。
+ * 全书阅读进度的展示形态。
  */
 @Serializable
 enum class ProgressVariant {
     TotalPercentage,
     TotalChapters,
     StandardPages
+}
+
+/**
+ * 页眉与页脚快捷布局预设。
+ */
+enum class StatusBarLayoutPreset(
+    val headerLeft: List<StatusBarComponent>,
+    val headerCenter: List<StatusBarComponent>,
+    val headerRight: List<StatusBarComponent>,
+    val footerLeft: List<StatusBarComponent>,
+    val footerCenter: List<StatusBarComponent>,
+    val footerRight: List<StatusBarComponent>
+) {
+    Standard(
+        headerLeft = listOf(StatusBarComponent.ChapterTitle, StatusBarComponent.ChapterPages),
+        headerCenter = emptyList(),
+        headerRight = emptyList(),
+        footerLeft = listOf(StatusBarComponent.Time, StatusBarComponent.Battery),
+        footerCenter = emptyList(),
+        footerRight = listOf(StatusBarComponent.ReadingProgress)
+    ),
+    Book(
+        headerLeft = listOf(StatusBarComponent.BookTitle),
+        headerCenter = emptyList(),
+        headerRight = listOf(StatusBarComponent.ChapterTitle),
+        footerLeft = listOf(StatusBarComponent.ChapterPages),
+        footerCenter = emptyList(),
+        footerRight = listOf(StatusBarComponent.ReadingProgress)
+    ),
+    Minimal(
+        headerLeft = emptyList(),
+        headerCenter = emptyList(),
+        headerRight = emptyList(),
+        footerLeft = emptyList(),
+        footerCenter = emptyList(),
+        footerRight = listOf(StatusBarComponent.ReadingProgress)
+    ),
+    Clean(
+        headerLeft = emptyList(),
+        headerCenter = emptyList(),
+        headerRight = emptyList(),
+        footerLeft = emptyList(),
+        footerCenter = emptyList(),
+        footerRight = emptyList()
+    );
+
+    fun matches(settings: ReadingSettings): Boolean =
+        settings.headerLeftComponents == headerLeft &&
+            settings.headerCenterComponents == headerCenter &&
+            settings.headerRightComponents == headerRight &&
+            settings.footerLeftComponents == footerLeft &&
+            settings.footerCenterComponents == footerCenter &&
+            settings.footerRightComponents == footerRight
 }
 
 /**
@@ -277,12 +368,15 @@ data class ReadingSettings(
 
     val dampedPullSensitivity: DampedPullSensitivity = DampedPullSensitivity.Medium,
     val pageTurnAnimation: PageTurnAnimation = PageTurnAnimation.Slide,
-    val scrollOverlapDp: Float = 40f,
+    val pagedColumnMode: PagedColumnMode = PagedColumnMode.Auto,
+    val screenOrientation: ScreenOrientation = ScreenOrientation.System,
+    val scrollStepFraction: Float = DEFAULT_SCROLL_STEP_FRACTION,
     val edgeFadeMask: Boolean = false,
 
     val tapSidesToTurn: Boolean = true,
     val swapTapZones: Boolean = false,
     val oneHandedMode: Boolean = false,
+    val tapInstantTurn: Boolean = false,
     val tapZoneLayout: TapZoneLayout = TapZoneLayout.LeftRight,
     val customTapGridX1: Float = 0.33f,
     val customTapGridX2: Float = 0.67f,
@@ -312,6 +406,7 @@ data class ReadingSettings(
 
     val overrideBookFont: Boolean = false,
     val fontPreset: String = "system",
+    val fallbackFontPresets: List<String> = emptyList(),
     val customFonts: List<CustomFontItem> = emptyList(),
     val customFontSpecimenText: String = "",
     val fontWeight: Int = 400,
@@ -320,30 +415,142 @@ data class ReadingSettings(
     val letterSpacingSp: Float = 0f,
     val wordSpacingSp: Float = 0f,
     val indentChars: Float = 2f,
-    val textAlign: String = "justify",
+    val textAlign: TextAlignMode = TextAlignMode.Justify,
     val isHyphenationEnabled: Boolean = true,
-    val disabledCssFilters: Set<String> = emptySet(),
+    val collapseBlankLines: Boolean = false,
+    val disabledCssFilters: Set<BookCssStyleFilter> = emptySet(),
 
-    val headerLeftComponent: StatusBarComponent? = StatusBarComponent.ChapterTitle,
-    val headerCenterComponent: StatusBarComponent? = null,
-    val headerRightComponent: StatusBarComponent? = null,
-    val footerLeftComponent: StatusBarComponent? = StatusBarComponent.TimeAndBattery,
-    val footerCenterComponent: StatusBarComponent? = null,
-    val footerRightComponent: StatusBarComponent? = StatusBarComponent.ReadingProgress,
+    val headerLeftComponents: List<StatusBarComponent> = StatusBarLayoutPreset.Standard.headerLeft,
+    val headerCenterComponents: List<StatusBarComponent> = StatusBarLayoutPreset.Standard.headerCenter,
+    val headerRightComponents: List<StatusBarComponent> = StatusBarLayoutPreset.Standard.headerRight,
+    val footerLeftComponents: List<StatusBarComponent> = StatusBarLayoutPreset.Standard.footerLeft,
+    val footerCenterComponents: List<StatusBarComponent> = StatusBarLayoutPreset.Standard.footerCenter,
+    val footerRightComponents: List<StatusBarComponent> = StatusBarLayoutPreset.Standard.footerRight,
     val statusBarFontSizeSp: Float = 11f,
+    val statusBarFollowBookFont: Boolean = false,
     val statusBarDimmed: Boolean = true,
-    val timeBatteryVariant: TimeBatteryVariant = TimeBatteryVariant.TimeAndIcon,
-    val chapterTitleVariant: ChapterTitleVariant = ChapterTitleVariant.TitleOnly,
+    val batteryVariant: BatteryVariant = BatteryVariant.IconOnly,
+    val chapterPagesVariant: ChapterPagesVariant = ChapterPagesVariant.CurrentAndTotal,
     val progressVariant: ProgressVariant = ProgressVariant.TotalPercentage,
     val standardPageCharCount: Int = 800
 ) {
-    fun getSlotComponent(slot: StatusBarSlot): StatusBarComponent? = when (slot) {
-        StatusBarSlot.HeaderLeft -> headerLeftComponent
-        StatusBarSlot.HeaderCenter -> headerCenterComponent
-        StatusBarSlot.HeaderRight -> headerRightComponent
-        StatusBarSlot.FooterLeft -> footerLeftComponent
-        StatusBarSlot.FooterCenter -> footerCenterComponent
-        StatusBarSlot.FooterRight -> footerRightComponent
+    fun getSlotComponents(slot: StatusBarSlot): List<StatusBarComponent> = when (slot) {
+        StatusBarSlot.HeaderLeft -> headerLeftComponents
+        StatusBarSlot.HeaderCenter -> headerCenterComponents
+        StatusBarSlot.HeaderRight -> headerRightComponents
+        StatusBarSlot.FooterLeft -> footerLeftComponents
+        StatusBarSlot.FooterCenter -> footerCenterComponents
+        StatusBarSlot.FooterRight -> footerRightComponents
+    }
+
+    fun withSlotComponents(slot: StatusBarSlot, components: List<StatusBarComponent>): ReadingSettings {
+        val normalized = components.distinct().take(MAX_COMPONENTS_PER_STATUS_BAR_SLOT)
+        return when (slot) {
+            StatusBarSlot.HeaderLeft -> copy(headerLeftComponents = normalized)
+            StatusBarSlot.HeaderCenter -> copy(headerCenterComponents = normalized)
+            StatusBarSlot.HeaderRight -> copy(headerRightComponents = normalized)
+            StatusBarSlot.FooterLeft -> copy(footerLeftComponents = normalized)
+            StatusBarSlot.FooterCenter -> copy(footerCenterComponents = normalized)
+            StatusBarSlot.FooterRight -> copy(footerRightComponents = normalized)
+        }
+    }
+
+    fun withStatusBarPreset(preset: StatusBarLayoutPreset): ReadingSettings = copy(
+        headerLeftComponents = preset.headerLeft,
+        headerCenterComponents = preset.headerCenter,
+        headerRightComponents = preset.headerRight,
+        footerLeftComponents = preset.footerLeft,
+        footerCenterComponents = preset.footerCenter,
+        footerRightComponents = preset.footerRight
+    )
+
+    fun activeStatusBarComponents(): Set<StatusBarComponent> = buildSet {
+        addAll(headerLeftComponents)
+        addAll(headerCenterComponents)
+        addAll(headerRightComponents)
+        addAll(footerLeftComponents)
+        addAll(footerCenterComponents)
+        addAll(footerRightComponents)
+    }
+
+    fun hasStatusBarComponent(component: StatusBarComponent): Boolean =
+        component in headerLeftComponents ||
+            component in headerCenterComponents ||
+            component in headerRightComponents ||
+            component in footerLeftComponents ||
+            component in footerCenterComponents ||
+            component in footerRightComponents
+
+    fun matchedStatusBarPreset(): StatusBarLayoutPreset? =
+        StatusBarLayoutPreset.entries.firstOrNull { it.matches(this) }
+
+    val hasHeaderContent: Boolean
+        get() = headerLeftComponents.isNotEmpty() ||
+            headerCenterComponents.isNotEmpty() ||
+            headerRightComponents.isNotEmpty()
+
+    val hasFooterContent: Boolean
+        get() = footerLeftComponents.isNotEmpty() ||
+            footerCenterComponents.isNotEmpty() ||
+            footerRightComponents.isNotEmpty()
+
+    fun hasCustomTypography(): Boolean {
+        val default = DEFAULT
+        return overrideBookFont != default.overrideBookFont ||
+            fontPreset != default.fontPreset ||
+            fallbackFontPresets != default.fallbackFontPresets ||
+            fontSizeSp != default.fontSizeSp ||
+            fontWeight != default.fontWeight ||
+            overrideBookLayout != default.overrideBookLayout ||
+            lineHeightMultiplier != default.lineHeightMultiplier ||
+            paragraphSpacingDp != default.paragraphSpacingDp ||
+            letterSpacingSp != default.letterSpacingSp ||
+            wordSpacingSp != default.wordSpacingSp ||
+            indentChars != default.indentChars ||
+            textAlign != default.textAlign ||
+            isHyphenationEnabled != default.isHyphenationEnabled ||
+            collapseBlankLines != default.collapseBlankLines ||
+            disabledCssFilters != default.disabledCssFilters
+    }
+
+    fun withResetTypography(): ReadingSettings {
+        val default = DEFAULT
+        return copy(
+            overrideBookFont = default.overrideBookFont,
+            fontPreset = default.fontPreset,
+            fallbackFontPresets = default.fallbackFontPresets,
+            fontSizeSp = default.fontSizeSp,
+            fontWeight = default.fontWeight,
+            overrideBookLayout = default.overrideBookLayout,
+            lineHeightMultiplier = default.lineHeightMultiplier,
+            paragraphSpacingDp = default.paragraphSpacingDp,
+            letterSpacingSp = default.letterSpacingSp,
+            wordSpacingSp = default.wordSpacingSp,
+            indentChars = default.indentChars,
+            textAlign = default.textAlign,
+            isHyphenationEnabled = default.isHyphenationEnabled,
+            collapseBlankLines = default.collapseBlankLines,
+            disabledCssFilters = default.disabledCssFilters
+        )
+    }
+
+    fun withResetStatusBar(): ReadingSettings {
+        val default = DEFAULT
+        return copy(
+            headerLeftComponents = default.headerLeftComponents,
+            headerCenterComponents = default.headerCenterComponents,
+            headerRightComponents = default.headerRightComponents,
+            footerLeftComponents = default.footerLeftComponents,
+            footerCenterComponents = default.footerCenterComponents,
+            footerRightComponents = default.footerRightComponents,
+            statusBarFontSizeSp = default.statusBarFontSizeSp,
+            statusBarFollowBookFont = default.statusBarFollowBookFont,
+            statusBarDimmed = default.statusBarDimmed,
+            batteryVariant = default.batteryVariant,
+            chapterPagesVariant = default.chapterPagesVariant,
+            progressVariant = default.progressVariant,
+            standardPageCharCount = default.standardPageCharCount
+        )
     }
 
     /**
@@ -354,6 +561,7 @@ data class ReadingSettings(
         result = 31 * result + lineHeightMultiplier.hashCode()
         result = 31 * result + paragraphSpacingDp.hashCode()
         result = 31 * result + fontPreset.hashCode()
+        result = 31 * result + fallbackFontPresets.hashCode()
         result = 31 * result + customFonts.hashCode()
         result = 31 * result + fontWeight.hashCode()
         result = 31 * result + customCssTimestamp.hashCode()
@@ -362,12 +570,14 @@ data class ReadingSettings(
         result = 31 * result + indentChars.hashCode()
         result = 31 * result + textAlign.hashCode()
         result = 31 * result + isHyphenationEnabled.hashCode()
+        result = 31 * result + collapseBlankLines.hashCode()
         result = 31 * result + overrideBookFont.hashCode()
         result = 31 * result + overrideBookLayout.hashCode()
         result = 31 * result + disabledCssFilters.hashCode()
         result = 31 * result + pageMode.hashCode()
         result = 31 * result + writingMode.hashCode()
-        result = 31 * result + scrollOverlapDp.hashCode()
+        result = 31 * result + pagedColumnMode.hashCode()
+        result = 31 * result + scrollStepFraction.hashCode()
         result = 31 * result + pagePaddingTopDp.hashCode()
         result = 31 * result + pagePaddingBottomDp.hashCode()
         result = 31 * result + pagePaddingLeftDp.hashCode()
@@ -377,6 +587,8 @@ data class ReadingSettings(
 
     companion object {
         const val DEFAULT_THEME_ID = "wheat"
+        const val MAX_COMPONENTS_PER_STATUS_BAR_SLOT = 2
+        const val MAX_FALLBACK_FONTS = 4
         const val MIN_CUSTOM_BRIGHTNESS = 0.01f
         const val MAX_CUSTOM_BRIGHTNESS = 1.0f
         const val DEFAULT_CUSTOM_BRIGHTNESS = 0.5f
@@ -389,6 +601,31 @@ data class ReadingSettings(
         const val MIN_TTS_PITCH = 0.5f
         const val MAX_TTS_PITCH = 2.0f
         const val DEFAULT_TTS_PITCH = 1.0f
+        const val MIN_FONT_SIZE_SP = 12f
+        const val MAX_FONT_SIZE_SP = 36f
+        const val MIN_FONT_WEIGHT = 100
+        const val MAX_FONT_WEIGHT = 900
+        const val MIN_LINE_HEIGHT_MULTIPLIER = 1.2f
+        const val MAX_LINE_HEIGHT_MULTIPLIER = 2.4f
+        const val MIN_PARAGRAPH_SPACING_DP = 0f
+        const val MAX_PARAGRAPH_SPACING_DP = 32f
+        const val MIN_LETTER_SPACING_SP = -1f
+        const val MAX_LETTER_SPACING_SP = 5f
+        const val MIN_WORD_SPACING_SP = 0f
+        const val MAX_WORD_SPACING_SP = 8f
+        const val MIN_INDENT_CHARS = 0f
+        const val MAX_INDENT_CHARS = 4f
+        const val MIN_PAGE_PADDING_VERTICAL_DP = 12f
+        const val MAX_PAGE_PADDING_VERTICAL_DP = 64f
+        const val MIN_PAGE_PADDING_HORIZONTAL_DP = 8f
+        const val MAX_PAGE_PADDING_HORIZONTAL_DP = 48f
+        const val MIN_SCROLL_STEP_FRACTION = 0.5f
+        const val MAX_SCROLL_STEP_FRACTION = 1.0f
+        const val DEFAULT_SCROLL_STEP_FRACTION = 0.9f
+        const val MIN_STATUS_BAR_FONT_SIZE_SP = 10f
+        const val MAX_STATUS_BAR_FONT_SIZE_SP = 14f
+        const val MIN_STANDARD_PAGE_CHAR_COUNT = 300
+        const val MAX_STANDARD_PAGE_CHAR_COUNT = 2000
         val DEFAULT = ReadingSettings()
     }
 }

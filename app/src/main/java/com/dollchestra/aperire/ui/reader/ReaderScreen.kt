@@ -1,8 +1,10 @@
 package com.dollchestra.aperire.ui.reader
 
+import android.content.pm.ActivityInfo
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.Toast
+import com.dollchestra.aperire.domain.reader.ScreenOrientation
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -500,9 +502,32 @@ fun ReaderScreen(
     }
 
     val currentView = LocalView.current
-    val window = remember(currentView) { currentView.context.findActivity()?.window }
+    val activity = remember(currentView) { currentView.context.findActivity() }
+    val window = remember(activity) { activity?.window }
     val insetsController = remember(window, currentView) {
         window?.let { WindowCompat.getInsetsController(it, currentView) }
+    }
+
+    LaunchedEffect(activity, settings.screenOrientation) {
+        val host = activity ?: return@LaunchedEffect
+        val targetOrientation = when (settings.screenOrientation) {
+            ScreenOrientation.System -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            ScreenOrientation.Portrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            ScreenOrientation.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        if (host.requestedOrientation != targetOrientation) {
+            host.requestedOrientation = targetOrientation
+        }
+    }
+
+    DisposableEffect(activity) {
+        onDispose {
+            // 配置变更触发 Activity 重建时不重置方向，避免锁定状态反复横跳
+            val host = activity
+            if (host != null && !host.isChangingConfigurations) {
+                host.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
     }
 
     DisposableEffect(settings.keepScreenOn) {
@@ -759,6 +784,14 @@ fun ReaderScreen(
                                         engineController?.clearSelection()
                                     }
                                     chromeMode = chromeMode.reduce(ChromeEvent.ToggleControls)
+                                }
+                            },
+                            onTapAction = { action ->
+                                if (uiState.contentState is BookContentState.Ready) {
+                                    if (settings.hapticFeedback) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    viewModel.handleTapAction(action)
                                 }
                             },
                             onDoubleTap = {
@@ -1105,9 +1138,17 @@ fun ReaderScreen(
             )
 
             if (isContentReady) {
+                val isRtlReading = remember(
+                    uiState.book?.primaryWritingMode,
+                    uiState.book?.pageProgressionDirection,
+                    settings.writingMode
+                ) {
+                    uiState.book?.resolveWritingLayout(settings.writingMode)?.isRtl
+                }
                 ReaderSettingsSheet(
                     visible = chromeMode is ReaderChromeMode.Modal.Settings,
                     onDismiss = { chromeMode = chromeMode.reduce(ChromeEvent.DismissModal) },
+                    isRtlReading = isRtlReading,
                     onNavigateToCustomCss = {
                         chromeMode = chromeMode.reduce(ChromeEvent.DismissModal)
                         onNavigateToCustomCss()

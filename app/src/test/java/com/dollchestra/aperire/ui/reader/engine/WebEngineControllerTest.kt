@@ -722,7 +722,7 @@ class WebEngineControllerTest {
             controller.lastTypographyCommand
         )
         assertEquals(
-            EpubSliceMapper.createPageModeCommand(settings, settings.scrollOverlapDp),
+            EpubSliceMapper.createPageModeCommand(settings),
             controller.lastPageModeCommand
         )
         assertEquals(
