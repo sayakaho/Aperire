@@ -62,6 +62,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.WeeklyActivityBar
 import com.dollchestra.aperire.ui.components.formatReadingDuration
+import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
@@ -96,6 +97,7 @@ fun HistoryStatsHeroCard(
     scrollParallaxPx: () -> Float,
     onOpenStats: () -> Unit,
     modifier: Modifier = Modifier,
+    onPrewarmStats: (() -> Unit)? = null,
     isAmbientActive: Boolean = true,
 ) {
     val isInspection = LocalInspectionMode.current
@@ -158,6 +160,7 @@ fun HistoryStatsHeroCard(
                 shape = ExpressiveShapes.extraLarge,
                 level = AperireShadowLevel.Subtle
             )
+            .onPressDownPrewarm(onPrewarmStats, guardScroll = true)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

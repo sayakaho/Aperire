@@ -15,15 +15,19 @@ import com.dollchestra.aperire.domain.stats.stepStatsAnchorDate
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Immutable
 data class HistoryUiState(
@@ -118,6 +122,27 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
             initialValue = ReadingStatisticsSummary(),
         )
 
+    private var timelineWarmupJob: Job? = null
+    private var statsWarmupJob: Job? = null
+
+    fun warmupTimeline() {
+        if (timelineWarmupJob?.isActive == true) return
+        timelineWarmupJob = viewModelScope.launch {
+            withTimeoutOrNull(WARMUP_TIMEOUT_MS) {
+                uiState.drop(1).first()
+            }
+        }
+    }
+
+    fun warmupStatsSummary() {
+        if (statsWarmupJob?.isActive == true) return
+        statsWarmupJob = viewModelScope.launch {
+            withTimeoutOrNull(WARMUP_TIMEOUT_MS) {
+                statsSummary.drop(1).first()
+            }
+        }
+    }
+
     fun setStatsAnchorDate(date: LocalDate) {
         val today = LocalDate.now()
         _statsAnchorDate.value = date.coerceAtMost(today)
@@ -147,5 +172,6 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
 
     private companion object {
         const val SUBSCRIPTION_STOP_TIMEOUT_MS = 5_000L
+        const val WARMUP_TIMEOUT_MS = 4_000L
     }
 }

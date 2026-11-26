@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -40,6 +41,8 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.ReadingDayCluster
 import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
+import com.dollchestra.aperire.ui.components.book.preloadBookCovers
+import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import com.dollchestra.aperire.ui.components.history.HistoryBotanicalBackdrop
 import com.dollchestra.aperire.ui.components.history.HistoryBotanicalForeground
 import com.dollchestra.aperire.ui.components.history.HistoryCalendarSheet
@@ -63,6 +66,7 @@ import kotlinx.coroutines.launch
 
 private const val FALLBACK_ZINE_ITEM_HEIGHT_PX = 280f
 private const val HERO_CARD_ITEM_COUNT = 1
+private const val HISTORY_COVER_LOOKAHEAD_CLUSTERS = 4
 private const val SMOOTH_JUMP_MAX_DISTANCE = 12
 private const val PRE_SNAP_ITEM_OFFSET = 4
 private const val ZINE_SPREAD_KEY_PREFIX = "zine_spread_"
@@ -90,6 +94,7 @@ fun HistoryScreen(
         onPrewarmBook = onPrewarmBook,
         onOpenBookDetail = onOpenBookDetail,
         onOpenStats = onOpenStats,
+        onPrewarmStats = viewModel::warmupStatsSummary,
         onPurgeBook = viewModel::purgeBook,
         actions = actions,
         isAmbientActive = isAmbientActive,
@@ -109,6 +114,7 @@ fun HistoryContent(
     onPrewarmBook: ((Long, Boolean) -> Unit)? = null,
     onOpenBookDetail: (Long) -> Unit = {},
     onOpenStats: () -> Unit = {},
+    onPrewarmStats: (() -> Unit)? = null,
     onPurgeBook: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
@@ -144,6 +150,32 @@ fun HistoryContent(
         ?: ReadingTimeOfDay.Day
     var showCalendarSheet by remember { mutableStateOf(false) }
     var calendarFocusedEpochDay by remember { mutableStateOf<Long?>(null) }
+
+    val context = LocalContext.current
+
+    LaunchedEffect(listState, timeline) {
+        if (timeline.isEmpty()) return@LaunchedEffect
+        var highestPrefetchedCluster = -1
+        snapshotFlow {
+            val lastVisibleItemIdx = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 2
+            (lastVisibleItemIdx - HERO_CARD_ITEM_COUNT).coerceAtLeast(0)
+        }.collect { visibleClusterIdx ->
+            val endExclusive = (visibleClusterIdx + HISTORY_COVER_LOOKAHEAD_CLUSTERS).coerceAtMost(timeline.size)
+            if (endExclusive <= highestPrefetchedCluster + 1) return@collect
+            val startCluster = (highestPrefetchedCluster + 1).coerceAtLeast(0)
+            val coverFiles = buildList {
+                for (clusterIdx in startCluster until endExclusive) {
+                    timeline[clusterIdx].nodes.forEach { node ->
+                        resolveCoverFileHandle(context, node.book.coverPath)?.let(::add)
+                    }
+                }
+            }
+            highestPrefetchedCluster = endExclusive - 1
+            if (coverFiles.isNotEmpty()) {
+                preloadBookCovers(context, coverFiles, targetSizePx = null)
+            }
+        }
+    }
 
     // 缓存已滚过条目的实测像素高度，确保变高 Zine 跨栏滚动视差连续平滑且不触发重组。
     LaunchedEffect(listState, timeline) {
@@ -205,6 +237,7 @@ fun HistoryContent(
                         summary = statistics,
                         scrollParallaxPx = { scrollParallaxState.floatValue },
                         onOpenStats = onOpenStats,
+                        onPrewarmStats = onPrewarmStats,
                         isAmbientActive = isAmbientActive,
                         modifier = Modifier
                             .padding(horizontal = horizontalSafePadding)

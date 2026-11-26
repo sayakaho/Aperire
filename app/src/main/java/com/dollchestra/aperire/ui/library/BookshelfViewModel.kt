@@ -45,6 +45,9 @@ import com.dollchestra.aperire.domain.library.tokenizeSearchQuery
 import com.dollchestra.aperire.domain.library.withEntityFilter
 import com.dollchestra.aperire.domain.library.withoutEntityFilter
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.unit.IntSize
+import com.dollchestra.aperire.ui.components.book.preloadBookCovers
+import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -432,6 +435,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 if (!launchSyncTriggered) {
                     launchSyncTriggered = true
+                    prewarmInitialCovers(snapshot.displayItems)
                     triggerLaunchSyncIfEnabled()
                 }
             }
@@ -597,6 +601,36 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
         startBookshelfSync(silent = false)
+    }
+
+    private fun prewarmInitialCovers(items: List<BookshelfDisplayItem>) {
+        if (items.isEmpty()) return
+        val appContext = getApplication<Application>()
+        val singleFiles = mutableListOf<java.io.File>()
+        val collageFiles = mutableListOf<java.io.File>()
+        for (item in items.take(INITIAL_COVER_PREWARM_ITEM_COUNT)) {
+            when (item) {
+                is BookshelfDisplayItem.SingleBook -> {
+                    resolveCoverFileHandle(appContext, item.book.coverPath)?.let(singleFiles::add)
+                }
+                is BookshelfDisplayItem.Group -> {
+                    val previewBooks = item.group.books.take(4)
+                    if (previewBooks.size == 1) {
+                        resolveCoverFileHandle(appContext, previewBooks[0].coverPath)?.let(singleFiles::add)
+                    } else {
+                        previewBooks.forEach { groupBook ->
+                            resolveCoverFileHandle(appContext, groupBook.coverPath)?.let(collageFiles::add)
+                        }
+                    }
+                }
+            }
+        }
+        if (singleFiles.isNotEmpty()) {
+            preloadBookCovers(appContext, singleFiles, targetSizePx = null)
+        }
+        if (collageFiles.isNotEmpty()) {
+            preloadBookCovers(appContext, collageFiles, targetSizePx = INITIAL_COLLAGE_TILE_HINT_PX)
+        }
     }
 
     private fun triggerLaunchSyncIfEnabled() {
@@ -863,5 +897,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     private companion object {
         const val REFRESH_MIN_VISIBLE_MS = 600L
+        const val INITIAL_COVER_PREWARM_ITEM_COUNT = 12
+        val INITIAL_COLLAGE_TILE_HINT_PX = IntSize(120, 170)
     }
 }

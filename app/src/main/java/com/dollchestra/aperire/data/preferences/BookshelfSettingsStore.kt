@@ -40,6 +40,7 @@ private const val DATA_STORE_NAME = "bookshelf_settings"
 private const val STARTUP_MIRROR_PREFS_NAME = "bookshelf_startup_mirror"
 private const val MIRROR_KEY_RESUME_ON_LAUNCH = "resume_reader_on_launch"
 private const val MIRROR_KEY_ACTIVE_READER_BOOK_ID = "active_reader_book_id"
+private const val MIRROR_KEY_SETTINGS_JSON = "settings_json"
 private const val NO_ACTIVE_READER_BOOK_ID = -1L
 private val Context.bookshelfDataStore by preferencesDataStore(name = DATA_STORE_NAME)
 private val recentSearchJson = Json {
@@ -118,15 +119,32 @@ class BookshelfSettingsStore(context: Context) {
         }
         .distinctUntilChanged()
 
-    private val _persistedSettings = MutableStateFlow<BookshelfSettings?>(null)
+    private val initialMirroredSettings: BookshelfSettings? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        readSettingsMirrorOrNull(context)
+    }
+
+    @Volatile
+    private var lastMirroredSettings: BookshelfSettings? = null
+
+    private val _persistedSettings: MutableStateFlow<BookshelfSettings?> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        MutableStateFlow(initialMirroredSettings)
+    }
 
     val settingsState: StateFlow<BookshelfSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val initial = initialMirroredSettings?.also { lastMirroredSettings = it }
+            ?: BookshelfSettings.DEFAULT
         settingsFlow
-            .onEach { _persistedSettings.value = it }
+            .onEach { settings ->
+                _persistedSettings.value = settings
+                if (lastMirroredSettings != settings) {
+                    lastMirroredSettings = settings
+                    saveSettingsMirror(context, settings)
+                }
+            }
             .stateIn(
                 scope = cacheScope,
                 started = SharingStarted.Eagerly,
-                initialValue = BookshelfSettings.DEFAULT
+                initialValue = initial
             )
     }
 
@@ -340,6 +358,24 @@ class BookshelfSettingsStore(context: Context) {
 
         fun preloadStartupMirror(context: Context) {
             startupMirrorPrefs(context)
+        }
+
+        private fun readSettingsMirrorOrNull(context: Context): BookshelfSettings? {
+            val raw = startupMirrorPrefs(context)
+                .getString(MIRROR_KEY_SETTINGS_JSON, null)
+                ?.takeIf { it.isNotBlank() }
+                ?: return null
+            return runCatching { recentSearchJson.decodeFromString<BookshelfSettings>(raw) }.getOrNull()
+        }
+
+        private fun saveSettingsMirror(context: Context, settings: BookshelfSettings) {
+            val serialized = runCatching { recentSearchJson.encodeToString(settings) }.getOrNull()
+            startupMirrorPrefs(context).edit().apply {
+                putBoolean(MIRROR_KEY_RESUME_ON_LAUNCH, settings.resumeReaderOnLaunch)
+                if (serialized != null) {
+                    putString(MIRROR_KEY_SETTINGS_JSON, serialized)
+                }
+            }.apply()
         }
 
         private fun saveResumeOnLaunchMirror(context: Context, enabled: Boolean) {

@@ -1,9 +1,12 @@
 import type { ChapterBundlePayload } from '../types';
 import { getMetadata } from '../store';
+import { annotateBlankLines } from './blank-lines';
 
 const IMG_SRC_GLOBAL_REGEX = /<img\b[^>]*?\bsrc=["']([^"']+)["']/gi;
 const MAX_CACHED_CHAPTERS = 10;
 const MAX_PREWARM_IMAGES_PER_CHAPTER = 3;
+const MAX_PREPARED_IMAGES_PER_CHAPTER = 8;
+const MAX_PREPARED_SECTIONS = 2;
 
 interface IdleDeadlineLike {
     didTimeout: boolean;
@@ -43,10 +46,12 @@ function cancelIdleTask(handle: { id: number; isIdle: boolean } | null): void {
 export class ChapterCache {
     private bundleCache = new Map<number, ChapterBundlePayload>();
     private loadingPromises = new Map<number, Promise<ChapterBundlePayload | null>>();
+    private preparedSections = new Map<number, HTMLElement>();
     private warmedResourceUrls = new Set<string>();
     private lastAnchorIndex = 0;
     private preloadGeneration = 0;
     private pendingIdleHandle: { id: number; isIdle: boolean } | null = null;
+    private pendingPrepareHandle: { id: number; isIdle: boolean } | null = null;
 
     has(chapterIndex: number): boolean {
         return this.bundleCache.has(chapterIndex);
@@ -199,10 +204,78 @@ export class ChapterCache {
         this.pendingIdleHandle = scheduleIdleTask(runNext);
     }
 
+    takePreparedSection(chapterIndex: number): HTMLElement | null {
+        const section = this.preparedSections.get(chapterIndex) ?? null;
+        if (section) {
+            this.preparedSections.delete(chapterIndex);
+        }
+        return section;
+    }
+
+    schedulePrepareNextChapter(chapterIndex: number): void {
+        if (this.preparedSections.has(chapterIndex)) return;
+        const meta = getMetadata();
+        if (chapterIndex < meta.minChapterIndex || chapterIndex >= meta.totalChapters) return;
+
+        cancelIdleTask(this.pendingPrepareHandle);
+        const generation = this.preloadGeneration;
+        this.pendingPrepareHandle = scheduleIdleTask(() => {
+            this.pendingPrepareHandle = null;
+            if (generation !== this.preloadGeneration) return;
+            const cached = this.bundleCache.get(chapterIndex);
+            if (cached) {
+                this.buildPreparedSection(chapterIndex, cached);
+                return;
+            }
+            this.loadChapter(chapterIndex)
+                .then((bundle) => {
+                    if (!bundle || generation !== this.preloadGeneration) return;
+                    this.buildPreparedSection(chapterIndex, bundle);
+                })
+                .catch(() => {});
+        });
+    }
+
+    private buildPreparedSection(chapterIndex: number, bundle: ChapterBundlePayload): void {
+        if (this.preparedSections.has(chapterIndex)) return;
+        this.prewarmBundleAssets(bundle, MAX_PREPARED_IMAGES_PER_CHAPTER);
+        if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+
+        let section: HTMLElement | null = null;
+        const template = document.createElement('template') as HTMLTemplateElement;
+        if (template && 'content' in template && template.content) {
+            template.innerHTML = bundle.sectionHtml;
+            section = template.content.firstElementChild as HTMLElement | null;
+        } else {
+            const temp = document.createElement('div');
+            temp.innerHTML = bundle.sectionHtml;
+            section = temp.firstElementChild as HTMLElement | null;
+        }
+        if (!section) return;
+
+        if (!section.getAttribute('data-chapter-index')) {
+            section.setAttribute('data-chapter-index', `${chapterIndex}`);
+        }
+        annotateBlankLines(section);
+        this.preparedSections.set(chapterIndex, section);
+
+        while (this.preparedSections.size > MAX_PREPARED_SECTIONS) {
+            const oldestKey = this.preparedSections.keys().next().value;
+            if (oldestKey === undefined || oldestKey === chapterIndex) break;
+            this.preparedSections.delete(oldestKey);
+        }
+    }
+
+    cancelPendingWork(): void {
+        this.cancelScheduledPreload();
+    }
+
     private cancelScheduledPreload(): void {
         this.preloadGeneration += 1;
         cancelIdleTask(this.pendingIdleHandle);
         this.pendingIdleHandle = null;
+        cancelIdleTask(this.pendingPrepareHandle);
+        this.pendingPrepareHandle = null;
     }
 
     private evictFarthestIfNeeded(protectedIndex: number): void {
@@ -219,23 +292,33 @@ export class ChapterCache {
             }
             if (victimKey === null) break;
             this.bundleCache.delete(victimKey);
+            this.preparedSections.delete(victimKey);
         }
     }
 
-    private prewarmBundleAssets(bundle: ChapterBundlePayload): void {
+    private prewarmBundleAssets(
+        bundle: ChapterBundlePayload,
+        maxImages: number = MAX_PREWARM_IMAGES_PER_CHAPTER
+    ): void {
         if (typeof fetch !== 'function') return;
         for (let i = 0; i < bundle.externalCssUrls.length; i++) {
             const cssUrl = bundle.externalCssUrls[i];
             if (cssUrl && !this.warmedResourceUrls.has(cssUrl)) {
                 this.warmedResourceUrls.add(cssUrl);
-                fetch(cssUrl).catch(() => {});
+                fetch(cssUrl)
+                    .then((res) => {
+                        if (!res.ok) this.warmedResourceUrls.delete(cssUrl);
+                    })
+                    .catch(() => {
+                        this.warmedResourceUrls.delete(cssUrl);
+                    });
             }
         }
 
         IMG_SRC_GLOBAL_REGEX.lastIndex = 0;
         let warmedImages = 0;
         let match: RegExpExecArray | null;
-        while (warmedImages < MAX_PREWARM_IMAGES_PER_CHAPTER && (match = IMG_SRC_GLOBAL_REGEX.exec(bundle.sectionHtml)) !== null) {
+        while (warmedImages < maxImages && (match = IMG_SRC_GLOBAL_REGEX.exec(bundle.sectionHtml)) !== null) {
             const imgSrc = match[1];
             if (!imgSrc || imgSrc.startsWith('data:')) continue;
             warmedImages += 1;
@@ -243,12 +326,23 @@ export class ChapterCache {
             this.warmedResourceUrls.add(imgSrc);
             if (typeof Image === 'function') {
                 const img = new Image();
+                img.onerror = () => {
+                    this.warmedResourceUrls.delete(imgSrc);
+                };
                 img.src = imgSrc;
                 if (typeof img.decode === 'function') {
-                    img.decode().catch(() => {});
+                    img.decode().catch(() => {
+                        this.warmedResourceUrls.delete(imgSrc);
+                    });
                 }
             } else {
-                fetch(imgSrc).catch(() => {});
+                fetch(imgSrc)
+                    .then((res) => {
+                        if (!res.ok) this.warmedResourceUrls.delete(imgSrc);
+                    })
+                    .catch(() => {
+                        this.warmedResourceUrls.delete(imgSrc);
+                    });
             }
         }
     }
@@ -256,6 +350,7 @@ export class ChapterCache {
     clear(): void {
         this.cancelScheduledPreload();
         this.bundleCache.clear();
+        this.preparedSections.clear();
         this.loadingPromises.clear();
         this.warmedResourceUrls.clear();
     }

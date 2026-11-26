@@ -33,7 +33,7 @@ class EpubBridgeProtocolTest {
         assertTrue(configureJson.contains("\"bookUuid\":\"uuid-42\""))
         assertTrue(configureJson.contains("\"totalChapters\":12"))
 
-        val resetJson = ReaderJson.encodeToString<ReaderInboundCommand>(ReaderInboundCommand.ResetStage)
+        val resetJson = ReaderJson.encodeToString<ReaderInboundCommand>(ReaderInboundCommand.ResetStage())
         assertTrue(resetJson.contains("\"type\":\"RESET_STAGE\""))
 
         val navigate = ReaderInboundCommand.Navigate(

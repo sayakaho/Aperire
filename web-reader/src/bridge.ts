@@ -84,6 +84,7 @@ export interface InboundConfigureBookCommand {
 
 export interface InboundResetStageCommand {
     type: 'RESET_STAGE';
+    preserveCache?: boolean;
 }
 
 export interface InboundApplyPaletteCommand {

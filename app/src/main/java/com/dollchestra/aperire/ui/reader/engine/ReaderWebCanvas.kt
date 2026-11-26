@@ -376,8 +376,11 @@ fun ReaderWebCanvas(
                             isPageFinished = acquired.isPageFinished,
                             isInitReady = acquired.isInitReady,
                             isShellLoading = acquired.isShellLoading,
-                            warmedStyleSnapshot = acquired.warmedStyleSnapshot
+                            warmedStyleSnapshot = acquired.warmedStyleSnapshot,
+                            prewarmedBookUuid = acquired.prewarmedBookUuid,
+                            prewarmedChapterCount = acquired.prewarmedChapterCount
                         )
+                        acquired.onClientAttached?.invoke()
                         if (acquired.isPageFinished && acquired.isInitReady) {
                             syncTouchSlopToWeb()
                         }
@@ -394,6 +397,7 @@ fun ReaderWebCanvas(
                 onRelease = { webView ->
                     val shellReadyNow = controller.isReady
                     val appliedStyleSnapshot = controller.exportAppliedStyleSnapshot()
+                    val (activeBookUuid, activeChapterCount) = controller.exportConfiguredBookInfo()
                     controller.bridgeHandler.deactivate()
                     controller.detachWebView()
                     val acquired = acquiredWebViewRef
@@ -403,7 +407,9 @@ fun ReaderWebCanvas(
                             acquired = acquired,
                             crashed = renderProcessCrashed,
                             shellReadyNow = shellReadyNow,
-                            appliedStyleSnapshot = appliedStyleSnapshot
+                            appliedStyleSnapshot = appliedStyleSnapshot,
+                            activeBookUuid = activeBookUuid,
+                            activeChapterCount = activeChapterCount
                         )
                     }
                 },

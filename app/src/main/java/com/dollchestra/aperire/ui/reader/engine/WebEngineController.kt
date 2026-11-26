@@ -238,7 +238,9 @@ class WebEngineController : ReaderEngineHandle {
         isPageFinished: Boolean = false,
         isInitReady: Boolean = false,
         isShellLoading: Boolean = false,
-        warmedStyleSnapshot: WarmedShellStyleSnapshot? = null
+        warmedStyleSnapshot: WarmedShellStyleSnapshot? = null,
+        prewarmedBookUuid: String? = null,
+        prewarmedChapterCount: Int = -1
     ) {
         if (this.webView === view && _phase.value !is WebEnginePhase.Detached) {
             return
@@ -249,7 +251,9 @@ class WebEngineController : ReaderEngineHandle {
             isPageFinished = isPageFinished,
             isInitReady = isInitReady,
             isShellLoading = isShellLoading,
-            warmedStyleSnapshot = warmedStyleSnapshot
+            warmedStyleSnapshot = warmedStyleSnapshot,
+            prewarmedBookUuid = prewarmedBookUuid,
+            prewarmedChapterCount = prewarmedChapterCount
         )
     }
 
@@ -258,7 +262,9 @@ class WebEngineController : ReaderEngineHandle {
         isPageFinished: Boolean = false,
         isInitReady: Boolean = false,
         isShellLoading: Boolean = false,
-        warmedStyleSnapshot: WarmedShellStyleSnapshot? = null
+        warmedStyleSnapshot: WarmedShellStyleSnapshot? = null,
+        prewarmedBookUuid: String? = null,
+        prewarmedChapterCount: Int = -1
     ) {
         this.webView = null
         attachTransportInternal(
@@ -266,8 +272,15 @@ class WebEngineController : ReaderEngineHandle {
             isPageFinished = isPageFinished,
             isInitReady = isInitReady,
             isShellLoading = isShellLoading,
-            warmedStyleSnapshot = warmedStyleSnapshot
+            warmedStyleSnapshot = warmedStyleSnapshot,
+            prewarmedBookUuid = prewarmedBookUuid,
+            prewarmedChapterCount = prewarmedChapterCount
         )
+    }
+
+    fun exportConfiguredBookInfo(): Pair<String?, Int> {
+        if (!isReady) return null to -1
+        return configuredBookUuid to configuredChapterCount
     }
 
     fun exportAppliedStyleSnapshot(): WarmedShellStyleSnapshot? {
@@ -299,7 +312,9 @@ class WebEngineController : ReaderEngineHandle {
         isPageFinished: Boolean,
         isInitReady: Boolean,
         isShellLoading: Boolean,
-        warmedStyleSnapshot: WarmedShellStyleSnapshot?
+        warmedStyleSnapshot: WarmedShellStyleSnapshot?,
+        prewarmedBookUuid: String? = null,
+        prewarmedChapterCount: Int = -1
     ) {
         if (!bridgeHandler.isActive) {
             bridgeHandler = WebBridgeHandler(onEvent = ::handleOutboundEvent)
@@ -325,6 +340,10 @@ class WebEngineController : ReaderEngineHandle {
 
         if (isPageFinished && isInitReady) {
             val generation = allocateGeneration()
+            if (!prewarmedBookUuid.isNullOrEmpty() && prewarmedChapterCount > 0) {
+                configuredBookUuid = prewarmedBookUuid
+                configuredChapterCount = prewarmedChapterCount
+            }
             _phase.value = WebEnginePhase.Ready(
                 generation = generation,
                 activeChapterIndex = pending?.chapter?.index ?: lastChapter ?: 0,

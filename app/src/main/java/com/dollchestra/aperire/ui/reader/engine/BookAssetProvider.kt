@@ -276,6 +276,25 @@ object BookSessionPool {
         }
     }
 
+    fun readArchiveEntryBytes(
+        context: Context,
+        book: Book,
+        entryPath: String
+    ): ByteArray? {
+        if (entryPath.isBlank() || book.isRemovedFromShelf || !BookFormat.isArchiveFormat(book.format)) {
+            return null
+        }
+        val session = acquire(context, book, EpubChapterPipeline())
+        return try {
+            val archive = session.resolveArchive() ?: return null
+            runCatching {
+                if (archive.hasEntry(entryPath)) archive.readBytes(entryPath) else null
+            }.getOrNull()
+        } finally {
+            release(session)
+        }
+    }
+
     fun evict(bookId: Long) {
         val toClose = synchronized(lock) {
             val session = sessions[bookId] ?: return

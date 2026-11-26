@@ -59,7 +59,7 @@ export interface StageEngine {
     notifyUserInteraction?(): void;
     isAnimating(): boolean;
     setAnimating(val: boolean): void;
-    resetStage(): void;
+    resetStage(preserveCache?: boolean): void;
     destroy(): void;
 }
 
@@ -141,6 +141,12 @@ export class StageManager implements StageEngine {
             onProgress: (info: ScrollProgressInfo, immediate?: boolean) => {
                 if (!this.isStageSettled()) {
                     return;
+                }
+                const nearEnd = info.percent >= 0.72 ||
+                    (typeof info.totalPages === 'number' && info.totalPages > 0 &&
+                        typeof info.currentPage === 'number' && info.currentPage >= info.totalPages - 1);
+                if (nearEnd && info.chapterIndex >= 0) {
+                    this.cache.schedulePrepareNextChapter(info.chapterIndex + 1);
                 }
                 Bridge.onProgressUpdate(
                     info.percent,
@@ -504,9 +510,13 @@ export class StageManager implements StageEngine {
     ): { section: HTMLElement; bodyClasses: string[] } {
         this.applyChapterAssets(bundle.externalCssUrls, bundle.inlineCss);
 
-        const temp = document.createElement('div');
-        temp.innerHTML = bundle.sectionHtml;
-        const newSection = temp.firstElementChild as HTMLElement;
+        let newSection = this.cache.takePreparedSection(chapterIndex);
+        const wasPrepared = newSection !== null;
+        if (!newSection) {
+            const temp = document.createElement('div');
+            temp.innerHTML = bundle.sectionHtml;
+            newSection = temp.firstElementChild as HTMLElement;
+        }
 
         const existingSections = document.body.querySelectorAll<HTMLElement>('section.mr-chapter');
         if (existingSections.length > 0) {
@@ -518,10 +528,12 @@ export class StageManager implements StageEngine {
             document.body.appendChild(newSection);
         }
 
-        if (newSection && !newSection.getAttribute('data-chapter-index')) {
-            newSection.setAttribute('data-chapter-index', `${chapterIndex}`);
+        if (!wasPrepared) {
+            if (newSection && !newSection.getAttribute('data-chapter-index')) {
+                newSection.setAttribute('data-chapter-index', `${chapterIndex}`);
+            }
+            annotateBlankLines(newSection);
         }
-        annotateBlankLines(newSection);
 
         return {
             section: newSection,
@@ -851,7 +863,7 @@ export class StageManager implements StageEngine {
         }
     }
 
-    resetStage(): void {
+    resetStage(preserveCache: boolean = false): void {
         clearSelection();
         clearSearchHighlights();
         clearTtsHighlight();
@@ -863,7 +875,11 @@ export class StageManager implements StageEngine {
         this.scrollLayout.destroy();
         this.pagedLayout.cancelDrag?.();
         this.clearChapterAssets();
-        this.cache.clear();
+        if (preserveCache) {
+            this.cache.cancelPendingWork();
+        } else {
+            this.cache.clear();
+        }
         if (typeof document !== 'undefined' && document.body) {
             document.body.querySelectorAll<HTMLElement>('section.mr-chapter').forEach((sec) => sec.remove());
             document.body.classList?.remove?.('mr-ready');

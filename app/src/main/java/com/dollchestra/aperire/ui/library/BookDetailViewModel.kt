@@ -11,8 +11,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
-import com.dollchestra.aperire.data.parser.BookArchive
-import com.dollchestra.aperire.data.parser.BookArchiveOpener
 import com.dollchestra.aperire.data.remote.CoverSearchService
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
@@ -42,6 +40,7 @@ import com.dollchestra.aperire.ui.components.book.BOOK_COVER_VIRTUAL_URL
 import com.dollchestra.aperire.ui.components.book.FlatTocItem
 import com.dollchestra.aperire.ui.components.book.filterBookGalleryIllustrations
 import com.dollchestra.aperire.ui.components.book.flattenAllNodes
+import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -234,11 +233,6 @@ class BookDetailViewModel(
     @Volatile
     private var latestSnapshot: LiveDetailSnapshot? = null
 
-    private val archiveLock = Any()
-    private var cachedArchive: BookArchive? = null
-    private var cachedArchiveSignature: String? = null
-    private var isCleared: Boolean = false
-
     init {
         loadData()
         observeLiveDetails()
@@ -419,7 +413,6 @@ class BookDetailViewModel(
 
     fun purgeBook(onPurged: () -> Unit) {
         viewModelScope.launch {
-            closeCachedArchive()
             bookRepository.purgeBook(bookId)
             onPurged()
         }
@@ -479,9 +472,14 @@ class BookDetailViewModel(
     fun peekCoverBitmap(): ImageBitmap? =
         bookRepository.peekCoverBitmaps(bookId)?.cover?.asImageBitmap()
 
-    override fun onCleared() {
-        closeCachedArchive(markCleared = true)
-        super.onCleared()
+    fun peekBackdropBitmap(): ImageBitmap? =
+        bookRepository.peekCoverBitmaps(bookId)?.backdrop?.asImageBitmap()
+
+    suspend fun loadBackdropBitmap(): ImageBitmap? {
+        val metrics = getApplication<Application>().resources.displayMetrics
+        val reqWidth = metrics.widthPixels.coerceAtLeast(720)
+        val reqHeight = metrics.heightPixels.coerceAtLeast(1280)
+        return bookRepository.loadCoverBitmaps(bookId, reqWidth, reqHeight)?.backdrop?.asImageBitmap()
     }
 
     private fun applyUpdatedBook(updatedBook: Book) {
@@ -493,36 +491,7 @@ class BookDetailViewModel(
 
     private fun readPooledArchiveEntryBytes(entryPath: String): ByteArray? {
         val readyBook = (_uiState.value.loadState as? BookDetailLoadState.Ready)?.book ?: return null
-        if (readyBook.isRemovedFromShelf || !BookFormat.isArchiveFormat(readyBook.format)) return null
-        val signature = "${readyBook.fileUri}|${readyBook.format}|${readyBook.fileLastModified}|${readyBook.fileSize}"
-        return synchronized(archiveLock) {
-            if (isCleared) return@synchronized null
-            if (cachedArchiveSignature != signature) {
-                runCatching { cachedArchive?.close() }
-                cachedArchive = null
-                cachedArchiveSignature = null
-            }
-            val archive = cachedArchive ?: runCatching {
-                BookArchiveOpener.open(getApplication(), readyBook.fileUri, readyBook.format)
-            }.getOrNull()?.also {
-                cachedArchive = it
-                cachedArchiveSignature = signature
-            } ?: return@synchronized null
-            runCatching {
-                if (archive.hasEntry(entryPath)) archive.readBytes(entryPath) else null
-            }.getOrNull()
-        }
-    }
-
-    private fun closeCachedArchive(markCleared: Boolean = false) {
-        synchronized(archiveLock) {
-            if (markCleared) {
-                isCleared = true
-            }
-            runCatching { cachedArchive?.close() }
-            cachedArchive = null
-            cachedArchiveSignature = null
-        }
+        return BookSessionPool.readArchiveEntryBytes(getApplication(), readyBook, entryPath)
     }
 }
 

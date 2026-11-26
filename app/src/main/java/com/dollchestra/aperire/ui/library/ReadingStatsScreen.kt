@@ -39,9 +39,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
@@ -49,6 +51,8 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.StatsPeriod
 import com.dollchestra.aperire.domain.stats.StatsRankDimension
+import com.dollchestra.aperire.ui.components.book.preloadBookCovers
+import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.stats.StatsDistributionCard
@@ -72,6 +76,8 @@ import kotlin.math.roundToInt
 // ============================================================================
 // Layer 1: Entry & Scaffold
 // ============================================================================
+
+private val STATS_RANK_COVER_HINT_PX = IntSize(120, 170)
 
 @Composable
 fun ReadingStatsScreen(
@@ -117,8 +123,30 @@ fun ReadingStatsContent(
     var expandedCreatorKey by rememberSaveable(contentPeriod) { mutableStateOf<String?>(null) }
     var expandedSeriesKey by rememberSaveable(contentPeriod) { mutableStateOf<String?>(null) }
     var pendingPurgeBook by remember { mutableStateOf<Book?>(null) }
+    val context = LocalContext.current
     val activeRankings = remember(summary, contentPeriod) { summary.rankingsFor(contentPeriod) }
     val activeDistribution = remember(summary, contentPeriod) { summary.distributionFor(contentPeriod) }
+
+    LaunchedEffect(activeRankings) {
+        val microFiles = buildList {
+            activeRankings.topBooks.take(10).forEach { item ->
+                resolveCoverFileHandle(context, item.book.coverPath)?.let(::add)
+            }
+            activeRankings.topCreators.take(6).forEach { group ->
+                group.books.take(4).forEach { item ->
+                    resolveCoverFileHandle(context, item.book.coverPath)?.let(::add)
+                }
+            }
+            activeRankings.topSeries.take(6).forEach { group ->
+                group.books.take(4).forEach { item ->
+                    resolveCoverFileHandle(context, item.book.coverPath)?.let(::add)
+                }
+            }
+        }.distinct()
+        if (microFiles.isNotEmpty()) {
+            preloadBookCovers(context, microFiles, targetSizePx = STATS_RANK_COVER_HINT_PX)
+        }
+    }
 
     // 按钮选中态在当帧提交，重画布与排行延后一个 VSync 帧切换，保证顶栏触控零停顿且连点自动跳帧。
     LaunchedEffect(selectedPeriod) {

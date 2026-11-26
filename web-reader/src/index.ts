@@ -169,16 +169,20 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
             });
             break;
         }
-        case 'RESET_STAGE':
+        case 'RESET_STAGE': {
+            const preserveCache = Boolean(cmd.preserveCache);
             cancelPendingReanchor();
-            stageManager.resetStage();
-            readerStore.update('metadata', {
-                bookUuid: '',
-                totalChapters: 0,
-                minChapterIndex: 0,
-                chapterUrls: [],
-            });
+            stageManager.resetStage(preserveCache);
+            if (!preserveCache) {
+                readerStore.update('metadata', {
+                    bookUuid: '',
+                    totalChapters: 0,
+                    minChapterIndex: 0,
+                    chapterUrls: [],
+                });
+            }
             break;
+        }
         case 'APPLY_PALETTE':
             readerStore.update('palette', {
                 bgHex: cmd.bgHex,

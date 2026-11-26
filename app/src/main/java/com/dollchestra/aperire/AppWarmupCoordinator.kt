@@ -9,16 +9,23 @@ import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.isOpeningAsCover
+import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.ui.designsystem.theme.warmupSeedPresetSwatches
 import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.settings.AboutSettingsViewModel
 import com.dollchestra.aperire.ui.settings.warmupCurrentAppLanguage
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -40,11 +47,15 @@ object AppWarmupCoordinator {
     private val schedulesSynced = AtomicBoolean(false)
     private val settingsHubWarmed = AtomicBoolean(false)
     private val recentBookWarmed = AtomicBoolean(false)
+    private val recentBookEngineWarmed = AtomicBoolean(false)
     private val startupRevealCompleted = AtomicBoolean(false)
     private val readerHandledStartup = AtomicBoolean(false)
+    private val inFlightDetailPrewarms = ConcurrentHashMap<Long, Job>()
 
     @Volatile
     private var deferredWarmupContext: Context? = null
+    @Volatile
+    private var recentBookCandidateId: Long = 0L
 
     fun warmupApplication(context: Context) {
         if (!appWarmed.compareAndSet(false, true)) return
@@ -57,7 +68,13 @@ object AppWarmupCoordinator {
         ioScope.launch { AppDatabase.getInstance(appContext) }
         ioScope.launch { AppDataRegistry.appearanceSettingsStore(appContext).warmup() }
         ioScope.launch { AppDataRegistry.bookshelfSettingsStore(appContext).warmup() }
-        ioScope.launch { AppDataRegistry.readingSettingsStore(appContext).warmup() }
+        ioScope.launch {
+            val readingStore = AppDataRegistry.readingSettingsStore(appContext)
+            readingStore.warmup()
+            readingStore.settingsFlow.drop(1).collect {
+                ReaderEngineWarmup.syncSettingsToPooledShell(appContext)
+            }
+        }
         ioScope.launch { ReaderEngineWarmup.warmupStaticAssets(appContext) }
 
         val startupResumeBookId = BookshelfSettingsStore.getStartupResumeReaderBookIdSync(appContext)
@@ -105,6 +122,10 @@ object AppWarmupCoordinator {
         val targetContext = deferredWarmupContext ?: appContext
         deferredWarmupContext = null
         ReaderEngineWarmup.warmupOnIdle(targetContext)
+        val recentId = recentBookCandidateId
+        if (recentId > 0L) {
+            prewarmRecentBookInEngineOnce(targetContext, recentId)
+        }
     }
 
     /** 冷启动直达阅读器时关闭书架揭幕屏障但不额外创建闲置 WebView，避免抢占首屏阅读器主线程。 */
@@ -116,15 +137,52 @@ object AppWarmupCoordinator {
 
     private fun prewarmStartupResumeBook(appContext: Context, bookId: Long) {
         if (!recentBookWarmed.compareAndSet(false, true)) return
+        recentBookEngineWarmed.set(true)
         ioScope.launch {
             runCatching {
                 val repository = AppDataRegistry.bookRepository(appContext)
-                val book = repository.getBook(bookId) ?: return@launch
-                val chapters = repository.getChapters(bookId)
-                val progress = repository.getProgress(bookId)
-                if (chapters.isNotEmpty() && BookFormat.fromExtension(book.format) != null) {
-                    val targetIdx = (progress?.resumeChapterIndex ?: 0).coerceIn(0, chapters.lastIndex)
-                    BookSessionPool.prewarmChapters(appContext, book, chapters, listOf(targetIdx))
+                val (book, chapters, progress) = coroutineScope {
+                    val bookDeferred = async { repository.getBook(bookId) }
+                    val chaptersDeferred = async { repository.getChapters(bookId) }
+                    val progressDeferred = async { repository.getProgress(bookId) }
+                    Triple(bookDeferred.await(), chaptersDeferred.await(), progressDeferred.await())
+                }
+                if (book == null) return@launch
+                val targetIdx = if (chapters.isNotEmpty()) {
+                    (progress?.resumeChapterIndex ?: 0).coerceIn(0, chapters.lastIndex)
+                } else {
+                    0
+                }
+                val isOpeningAsCover = book.isOpeningAsCover(targetIdx)
+                val minContentIdx = if (chapters.isNotEmpty()) {
+                    ReaderSeekMath.resolveMinChapterIndex(chapters)
+                } else {
+                    0
+                }
+                val targetIndices = if (chapters.isNotEmpty() && BookFormat.fromExtension(book.format) != null) {
+                    buildList {
+                        add(targetIdx)
+                        if (isOpeningAsCover && targetIdx < minContentIdx && minContentIdx in chapters.indices) {
+                            add(minContentIdx)
+                        }
+                    }
+                } else {
+                    emptyList()
+                }
+                coroutineScope {
+                    if (isOpeningAsCover) {
+                        launch {
+                            val metrics = appContext.resources.displayMetrics
+                            val reqWidth = metrics.widthPixels.coerceAtLeast(720)
+                            val reqHeight = metrics.heightPixels.coerceAtLeast(1280)
+                            repository.loadCoverBitmaps(bookId, reqWidth, reqHeight)
+                        }
+                    }
+                    if (targetIndices.isNotEmpty()) {
+                        launch {
+                            BookSessionPool.prewarmChapters(appContext, book, chapters, targetIndices)
+                        }
+                    }
                 }
             }
         }
@@ -146,14 +204,67 @@ object AppWarmupCoordinator {
 
     fun prewarmRecentBookMetadataOnce(context: Context, bookId: Long) {
         if (bookId <= 0L) return
-        if (!recentBookWarmed.compareAndSet(false, true)) return
+        recentBookCandidateId = bookId
         val appContext = context.applicationContext
-        ioScope.launch {
+        if (recentBookWarmed.compareAndSet(false, true)) {
+            ioScope.launch {
+                runCatching {
+                    val repository = AppDataRegistry.bookRepository(appContext)
+                    val book = repository.getBook(bookId)
+                    repository.getChapters(bookId)
+                    val progress = repository.getProgress(bookId)
+                    if (book != null && startupRevealCompleted.get() && !readerHandledStartup.get()) {
+                        val resumeIdx = progress?.resumeChapterIndex ?: 0
+                        prewarmRecentBookInEngineOnce(appContext, bookId, book.isOpeningAsCover(resumeIdx))
+                    }
+                }
+            }
+        } else if (startupRevealCompleted.get() && !readerHandledStartup.get()) {
+            prewarmRecentBookInEngineOnce(appContext, bookId)
+        }
+    }
+
+    /** 书架非直达模式按压卡片时，并发预热详情页所需清单、章节与预模糊底图，消除进详情闪白与 GPU 模糊卡顿。 */
+    fun prewarmBookDetail(context: Context, bookId: Long) {
+        if (bookId <= 0L) return
+        if (inFlightDetailPrewarms[bookId]?.isActive == true) return
+        val appContext = context.applicationContext
+        val job = ioScope.launch {
             runCatching {
                 val repository = AppDataRegistry.bookRepository(appContext)
-                repository.getBook(bookId)
-                repository.getChapters(bookId)
-                repository.getProgress(bookId)
+                val libraryService = AppDataRegistry.bookLibraryService(appContext)
+                coroutineScope {
+                    launch { libraryService.ensureBookMetadata(bookId) }
+                    launch { repository.getChapters(bookId) }
+                    launch { repository.getProgress(bookId) }
+                    launch {
+                        val metrics = appContext.resources.displayMetrics
+                        val reqWidth = metrics.widthPixels.coerceAtLeast(720)
+                        val reqHeight = metrics.heightPixels.coerceAtLeast(1280)
+                        repository.loadCoverBitmaps(bookId, reqWidth, reqHeight)
+                    }
+                }
+            }
+        }
+        inFlightDetailPrewarms[bookId] = job
+        job.invokeOnCompletion { inFlightDetailPrewarms.remove(bookId, job) }
+    }
+
+    private fun prewarmRecentBookInEngineOnce(
+        appContext: Context,
+        bookId: Long,
+        knownOpeningAsCover: Boolean? = null
+    ) {
+        if (!recentBookEngineWarmed.compareAndSet(false, true)) return
+        ioScope.launch {
+            runCatching {
+                val isCover = knownOpeningAsCover ?: run {
+                    val repository = AppDataRegistry.bookRepository(appContext)
+                    val book = repository.getBook(bookId) ?: return@launch
+                    val progress = repository.getProgress(bookId)
+                    book.isOpeningAsCover(progress?.resumeChapterIndex ?: 0)
+                }
+                ReaderEngineWarmup.prewarmBook(appContext, bookId, isOpeningAsCover = isCover)
             }
         }
     }

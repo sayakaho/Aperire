@@ -998,6 +998,13 @@ fun ReaderScreen(
             }
 
             if (isActionsReady) {
+                LaunchedEffect(isControlsVisible, dockActions) {
+                    if (isControlsVisible && dockActions.any { it.action == ReaderDockAction.ReadAloud }) {
+                        withFrameNanos { }
+                        viewModel.ensureTtsCatalogLoaded()
+                    }
+                }
+
                 ReaderTopBar(
                     visible = isControlsVisible,
                     title = uiState.book?.title ?: "",

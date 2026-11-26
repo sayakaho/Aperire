@@ -93,6 +93,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,6 +142,7 @@ import com.dollchestra.aperire.domain.book.CoverSearchSource
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.RemoteCoverCandidate
 import com.dollchestra.aperire.domain.book.TocNode
+import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestionKind
@@ -181,6 +183,8 @@ import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
+import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
+import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
@@ -337,6 +341,8 @@ fun BookDetailScreen(
         onOpenAccounts = onOpenAccounts,
         onLoadImageBytes = viewModel::resolveImageBytes,
         onPeekCoverBitmap = viewModel::peekCoverBitmap,
+        onPeekBackdropBitmap = viewModel::peekBackdropBitmap,
+        onResolveBackdropBitmap = viewModel::loadBackdropBitmap,
         onSearchRemoteCovers = viewModel::searchRemoteCovers,
         onLoadRemotePreviewBytes = viewModel::fetchRemoteCoverPreviewBytes,
         onApplyCoverFromUri = viewModel::applyCoverFromUri,
@@ -380,6 +386,8 @@ fun BookDetailContent(
     onOpenAccounts: () -> Unit = {},
     onLoadImageBytes: (suspend (path: String) -> ByteArray?)? = null,
     onPeekCoverBitmap: (() -> ImageBitmap?)? = null,
+    onPeekBackdropBitmap: (() -> ImageBitmap?)? = null,
+    onResolveBackdropBitmap: (suspend () -> ImageBitmap?)? = null,
     onSearchRemoteCovers: (suspend (query: String, source: CoverSearchSource) -> Result<List<RemoteCoverCandidate>>)? = null,
     onLoadRemotePreviewBytes: (suspend (url: String, referer: String?) -> ByteArray?)? = null,
     onApplyCoverFromUri: (suspend (Uri) -> Result<Book>)? = null,
@@ -538,6 +546,40 @@ fun BookDetailContent(
             val coverFile = remember(book.id, book.coverPath, book.bookUuid) {
                 resolveCoverFile(context, book.coverPath, book.bookUuid)
             }
+            val latestResolveBackdrop by rememberUpdatedState(onResolveBackdropBitmap)
+            val preBlurredBackdrop by produceState<ImageBitmap?>(
+                initialValue = remember(book.id, book.coverPath) { onPeekBackdropBitmap?.invoke() },
+                key1 = book.id,
+                key2 = book.coverPath
+            ) {
+                val resolved = latestResolveBackdrop?.invoke()
+                if (resolved != null) {
+                    value = resolved
+                }
+            }
+            val resumeChapterIndexForWarmup = loadState.progress?.resumeChapterIndex ?: 0
+            val onPrewarmChapter: (Int) -> Unit = remember(context, book.id, book.isRemovedFromShelf) {
+                { chapterIndex ->
+                    if (!book.isRemovedFromShelf) {
+                        ReaderEngineWarmup.prewarmBook(
+                            context = context,
+                            bookId = book.id,
+                            isOpeningAsCover = false,
+                            chapterIndexOverride = chapterIndex
+                        )
+                    }
+                }
+            }
+            LaunchedEffect(book.id, book.isRemovedFromShelf) {
+                if (!book.isRemovedFromShelf) {
+                    withFrameNanos { }
+                    ReaderEngineWarmup.prewarmBook(
+                        context = context,
+                        bookId = book.id,
+                        isOpeningAsCover = book.isOpeningAsCover(resumeChapterIndexForWarmup)
+                    )
+                }
+            }
 
             val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
             val density = LocalDensity.current
@@ -688,7 +730,9 @@ fun BookDetailContent(
                         .nestedScroll(nestedScrollConnection)
                 ) {
                     CoverBlurBackdrop(
-                        coverFile = coverFile,
+                        coverFile = if (preBlurredBackdrop != null) null else coverFile,
+                        coverBitmap = preBlurredBackdrop,
+                        blurRadius = if (preBlurredBackdrop != null) 0.dp else 24.dp,
                         alignment = Alignment.TopCenter,
                         scrim = CoverBlurScrim.HeroGradient(MaterialTheme.colorScheme.canvasContainer),
                         modifier = Modifier.fillMaxSize()
@@ -714,6 +758,7 @@ fun BookDetailContent(
                                 onToggleDescription = { handleToggleDescription() },
                                 onToggleBookmarks = { onAction(BookDetailAction.ToggleBookmarks) },
                                 onSelectChapter = { index -> onAction(BookDetailAction.OpenChapter(index)) },
+                                onPrewarmChapter = onPrewarmChapter,
                                 onOpenFullToc = { showFullTocSheet = true },
                                 onDeleteBookmark = { bookmarkId -> onAction(BookDetailAction.DeleteBookmark(bookmarkId)) },
                                 onOpenCategoryEditor = { showCategoryDialog = true },
@@ -860,6 +905,7 @@ fun BookDetailContent(
                             showFullTocSheet = false
                             onAction(BookDetailAction.OpenChapter(index))
                         },
+                        onPrewarmChapter = onPrewarmChapter,
                         onDismiss = { showFullTocSheet = false }
                     )
 
@@ -1327,6 +1373,7 @@ private fun BookDetailSheet(
     onToggleDescription: () -> Unit,
     onToggleBookmarks: () -> Unit,
     onSelectChapter: (Int) -> Unit,
+    onPrewarmChapter: (Int) -> Unit = {},
     onOpenFullToc: () -> Unit,
     onDeleteBookmark: (Long) -> Unit,
     onOpenCategoryEditor: () -> Unit,
@@ -1455,6 +1502,11 @@ private fun BookDetailSheet(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(50.dp)
+                                    .onPressDownPrewarm(
+                                        onPressDown = { onPrewarmChapter(resumeChapterIndex) },
+                                        key = book.id to resumeChapterIndex,
+                                        guardScroll = true
+                                    )
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.PlayArrow,
@@ -1652,6 +1704,7 @@ private fun BookDetailSheet(
                                             items = previewTocItems,
                                             currentChapterIndex = resumeChapterIndex,
                                             onSelectChapter = onSelectChapter,
+                                            onPrewarmChapter = onPrewarmChapter,
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                                         )
                                     }
@@ -2055,6 +2108,7 @@ private fun BookDetailTocSheet(
     totalChapters: Int,
     currentChapterIndex: Int,
     onSelectChapter: (Int) -> Unit,
+    onPrewarmChapter: ((Int) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     AperireInWindowModalSheet(
@@ -2109,6 +2163,7 @@ private fun BookDetailTocSheet(
                 flatItems = flatItems,
                 currentChapterIndex = currentChapterIndex,
                 onSelectChapter = onSelectChapter,
+                onPrewarmChapter = onPrewarmChapter,
                 navigationState = tocNavigationState,
                 showLocateFab = true,
                 modifier = Modifier

@@ -454,10 +454,15 @@ fun MainScreen(
 
     val currentIsRtl by rememberUpdatedState(isRtl)
     val currentFallbackSize by rememberUpdatedState(fallbackSize)
-    val onTabPrewarm: (MainNavTab) -> Unit = remember {
+    val onTabPrewarm: (MainNavTab) -> Unit = remember(historyViewModel, context) {
         { tab ->
             if (tab !in mountedTabs) {
                 mountedTabs = mountedTabs + tab
+            }
+            when (tab) {
+                MainNavTab.History -> historyViewModel.warmupTimeline()
+                MainNavTab.Settings -> AppWarmupCoordinator.warmupSettingsHub(context)
+                MainNavTab.Bookshelf -> Unit
             }
         }
     }

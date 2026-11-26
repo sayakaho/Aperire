@@ -147,6 +147,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.dollchestra.aperire.LocalStartupSplashCleared
+import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookImportOrigin
@@ -229,6 +230,7 @@ private const val BOOKSHELF_SHIMMER_BAND_RATIO = 0.42f
 sealed interface BookshelfAction {
     data class OpenBook(val bookId: Long, val chapterIndex: Int?, val isCover: Boolean) : BookshelfAction
     data class PrewarmBook(val bookId: Long, val isCover: Boolean) : BookshelfAction
+    data class PrewarmBookDetail(val bookId: Long) : BookshelfAction
     data class OpenBookDetail(val bookId: Long) : BookshelfAction
     data object Refresh : BookshelfAction
     data class SelectCategory(val category: BookshelfCategory) : BookshelfAction
@@ -562,6 +564,7 @@ fun BookshelfScreen(
             when (action) {
                 is BookshelfAction.OpenBook -> onOpenBook(action.bookId, action.chapterIndex, action.isCover)
                 is BookshelfAction.PrewarmBook -> onPrewarmBook(action.bookId, action.isCover)
+                is BookshelfAction.PrewarmBookDetail -> AppWarmupCoordinator.prewarmBookDetail(context, action.bookId)
                 is BookshelfAction.OpenBookDetail -> onOpenBookDetail(action.bookId)
                 BookshelfAction.Refresh -> viewModel.refreshBookshelf()
                 is BookshelfAction.SelectCategory -> viewModel.selectCategory(action.category)
@@ -1084,8 +1087,12 @@ fun BookshelfContent(
                                             }
                                         },
                                         onBookPrewarm = { book, isOpeningAsCover ->
-                                            if (!isInSelectionMode && settings.directReading) {
-                                                onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
+                                            if (!isInSelectionMode) {
+                                                if (settings.directReading) {
+                                                    onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
+                                                } else {
+                                                    onAction(BookshelfAction.PrewarmBookDetail(book.id))
+                                                }
                                             }
                                         },
                                         onBookLongClick = onBookLongClick,
@@ -1290,8 +1297,12 @@ fun BookshelfContent(
                                                 }
                                             },
                                             onBookPrewarm = { book, isOpeningAsCover ->
-                                                if (!isInSelectionMode && settings.directReading) {
-                                                    onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
+                                                if (!isInSelectionMode) {
+                                                    if (settings.directReading) {
+                                                        onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
+                                                    } else {
+                                                        onAction(BookshelfAction.PrewarmBookDetail(book.id))
+                                                    }
                                                 }
                                             },
                                             onBookLongClick = onBookLongClick,
@@ -2422,23 +2433,35 @@ private fun BookshelfItemCanvas(
             val endExclusive = (lastVisible + 1 + lookaheadCount).coerceAtMost(items.size)
             if (endExclusive <= highestPrefetched + 1) return@collect
             val startIndex = (highestPrefetched + 1).coerceAtLeast(0)
-            val coverFiles = buildList {
-                for (index in startIndex until endExclusive) {
-                    when (val displayItem = items[index]) {
-                        is BookshelfDisplayItem.SingleBook -> {
-                            resolveCoverFileHandle(context, displayItem.book.coverPath)?.let(::add)
-                        }
-                        is BookshelfDisplayItem.Group -> {
-                            displayItem.group.books.take(4).forEach { groupBook ->
-                                resolveCoverFileHandle(context, groupBook.coverPath)?.let(::add)
+            val singleCoverFiles = mutableListOf<java.io.File>()
+            val collageTileFiles = mutableListOf<java.io.File>()
+            for (index in startIndex until endExclusive) {
+                when (val displayItem = items[index]) {
+                    is BookshelfDisplayItem.SingleBook -> {
+                        resolveCoverFileHandle(context, displayItem.book.coverPath)?.let(singleCoverFiles::add)
+                    }
+                    is BookshelfDisplayItem.Group -> {
+                        val previewBooks = displayItem.group.books.take(4)
+                        if (previewBooks.size == 1) {
+                            resolveCoverFileHandle(context, previewBooks[0].coverPath)?.let(singleCoverFiles::add)
+                        } else {
+                            previewBooks.forEach { groupBook ->
+                                resolveCoverFileHandle(context, groupBook.coverPath)?.let(collageTileFiles::add)
                             }
                         }
                     }
                 }
             }
             highestPrefetched = endExclusive - 1
-            if (coverFiles.isNotEmpty()) {
-                preloadBookCovers(context, coverFiles, targetSize)
+            if (singleCoverFiles.isNotEmpty()) {
+                preloadBookCovers(context, singleCoverFiles, targetSize)
+            }
+            if (collageTileFiles.isNotEmpty()) {
+                val tileTargetSize = IntSize(
+                    (targetSize.width / 2).coerceAtLeast(32),
+                    (targetSize.height / 2).coerceAtLeast(45)
+                )
+                preloadBookCovers(context, collageTileFiles, tileTargetSize)
             }
         }
     }

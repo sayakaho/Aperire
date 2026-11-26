@@ -65,6 +65,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.TocNode
+import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.icons.MyLocationIcon
@@ -210,6 +211,7 @@ fun TocPane(
     currentChapterIndex: Int,
     onSelectChapter: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onPrewarmChapter: ((Int) -> Unit)? = null,
     navigationState: TocNavigationState = rememberTocNavigationState(
         flatItems = flatItems,
         topNodes = emptyList(),
@@ -249,7 +251,8 @@ fun TocPane(
                     item = item,
                     currentChapterIndex = currentChapterIndex,
                     visualSpec = visualSpec,
-                    onSelectChapter = onSelectChapter
+                    onSelectChapter = onSelectChapter,
+                    onPrewarmChapter = onPrewarmChapter
                 )
             }
         }
@@ -290,6 +293,7 @@ fun TocPreviewList(
     currentChapterIndex: Int,
     onSelectChapter: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onPrewarmChapter: ((Int) -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val visualSpec = rememberTocRowVisualSpec()
@@ -305,7 +309,8 @@ fun TocPreviewList(
                     item = item,
                     currentChapterIndex = currentChapterIndex,
                     visualSpec = visualSpec,
-                    onSelectChapter = onSelectChapter
+                    onSelectChapter = onSelectChapter,
+                    onPrewarmChapter = onPrewarmChapter
                 )
             }
         }
@@ -406,7 +411,8 @@ private fun TocFlatRow(
     item: FlatTocItem,
     currentChapterIndex: Int,
     visualSpec: TocRowVisualSpec,
-    onSelectChapter: (Int) -> Unit
+    onSelectChapter: (Int) -> Unit,
+    onPrewarmChapter: ((Int) -> Unit)? = null
 ) {
     val node = item.node
     val targetIndex = node.targetChapterIndex
@@ -423,6 +429,8 @@ private fun TocFlatRow(
             isCurrent = targetIndex == currentChapterIndex,
             textStyle = visualSpec.chapterTextStyle,
             guideLineColor = visualSpec.guideLineColor,
+            onPressDown = onPrewarmChapter?.let { prewarm -> { prewarm(targetIndex) } },
+            prewarmKey = targetIndex,
             onClick = { onSelectChapter(targetIndex) }
         )
     }
@@ -466,7 +474,9 @@ private fun TocChapterRow(
     isCurrent: Boolean,
     textStyle: TextStyle,
     guideLineColor: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onPressDown: (() -> Unit)? = null,
+    prewarmKey: Any? = null
 ) {
     val baseIndentDp = (visualDepth * TocPaneDefaults.INDENT_STEP_DP).dp
     val guideLineModifier = if (visualDepth > 0) {
@@ -504,6 +514,7 @@ private fun TocChapterRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = baseIndentDp)
+                .onPressDownPrewarm(onPressDown, key = prewarmKey, guardScroll = true)
         ) {
             Box(
                 contentAlignment = Alignment.CenterStart,

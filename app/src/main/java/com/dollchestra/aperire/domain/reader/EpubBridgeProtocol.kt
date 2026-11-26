@@ -166,7 +166,9 @@ sealed class ReaderInboundCommand {
 
     @Serializable
     @SerialName("RESET_STAGE")
-    data object ResetStage : ReaderInboundCommand()
+    data class ResetStage(
+        val preserveCache: Boolean = false
+    ) : ReaderInboundCommand()
 
     @Serializable
     @SerialName("APPLY_PALETTE")
