@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 进程级分层预热编排器：
@@ -37,8 +38,8 @@ import kotlinx.coroutines.launch
  */
 object AppWarmupCoordinator {
 
-    private const val BACKGROUND_SCHEDULE_SYNC_DELAY_MS = 1_500L
-    private const val STARTUP_REVEAL_WARMUP_FALLBACK_MS = 1_500L
+    private val BACKGROUND_SCHEDULE_SYNC_DELAY = 1_500.milliseconds
+    private val STARTUP_REVEAL_WARMUP_FALLBACK = 1_500.milliseconds
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val defaultScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -52,8 +53,6 @@ object AppWarmupCoordinator {
     private val readerHandledStartup = AtomicBoolean(false)
     private val inFlightDetailPrewarms = ConcurrentHashMap<Long, Job>()
 
-    @Volatile
-    private var deferredWarmupContext: Context? = null
     @Volatile
     private var recentBookCandidateId: Long = 0L
 
@@ -101,8 +100,6 @@ object AppWarmupCoordinator {
         val appContext = context.applicationContext
         if (startupRevealCompleted.get()) {
             ReaderEngineWarmup.ensurePoolWarmedOnIdle(appContext)
-        } else {
-            deferredWarmupContext = appContext
         }
 
         ioScope.launch {
@@ -119,12 +116,10 @@ object AppWarmupCoordinator {
     fun onStartupRevealCompleted(context: Context) {
         val appContext = context.applicationContext
         if (!startupRevealCompleted.compareAndSet(false, true)) return
-        val targetContext = deferredWarmupContext ?: appContext
-        deferredWarmupContext = null
-        ReaderEngineWarmup.warmupOnIdle(targetContext)
+        ReaderEngineWarmup.warmupOnIdle(appContext)
         val recentId = recentBookCandidateId
         if (recentId > 0L) {
-            prewarmRecentBookInEngineOnce(targetContext, recentId)
+            prewarmRecentBookInEngineOnce(appContext, recentId)
         }
     }
 
@@ -132,7 +127,6 @@ object AppWarmupCoordinator {
     fun markStartupRevealHandledByReader() {
         readerHandledStartup.set(true)
         startupRevealCompleted.set(true)
-        deferredWarmupContext = null
     }
 
     private fun prewarmStartupResumeBook(appContext: Context, bookId: Long) {
@@ -275,16 +269,15 @@ object AppWarmupCoordinator {
         } else if (startupRevealCompleted.get()) {
             ReaderEngineWarmup.warmupOnIdle(appContext)
         } else {
-            deferredWarmupContext = appContext
             ioScope.launch {
-                delay(STARTUP_REVEAL_WARMUP_FALLBACK_MS)
+                delay(STARTUP_REVEAL_WARMUP_FALLBACK)
                 onStartupRevealCompleted(appContext)
             }
         }
 
         if (schedulesSynced.compareAndSet(false, true)) {
             ioScope.launch {
-                delay(BACKGROUND_SCHEDULE_SYNC_DELAY_MS)
+                delay(BACKGROUND_SCHEDULE_SYNC_DELAY)
                 runCatching {
                     AppDataRegistry.cloudAutoSyncManager(appContext).syncWorkSchedule()
                 }

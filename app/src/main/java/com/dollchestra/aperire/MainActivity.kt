@@ -3,7 +3,6 @@ package com.dollchestra.aperire
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -22,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -65,17 +65,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (volumeKeyManager.handleKeyEvent(keyCode, isDown = true)) {
-            return true
-        }
-        return super.onKeyDown(keyCode, event)
+        return volumeKeyManager.handleKeyEvent(keyCode, isDown = true) || super.onKeyDown(keyCode, event)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
-        if (volumeKeyManager.handleKeyEvent(keyCode, isDown = false)) {
-            return true
-        }
-        return super.onKeyUp(keyCode, event)
+        return volumeKeyManager.handleKeyEvent(keyCode, isDown = false) || super.onKeyUp(keyCode, event)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,7 +91,7 @@ class MainActivity : ComponentActivity() {
                 Configuration.UI_MODE_NIGHT_YES
             val initialReadingColors = ReadingSettingsStore.getInitialSettingsSync(applicationContext)
                 .resolveColors(systemIsDark)
-            window.setBackgroundDrawable(ColorDrawable(initialReadingColors.background.toArgb()))
+            window.setBackgroundDrawable(initialReadingColors.background.toArgb().toDrawable())
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
                 hide(WindowInsetsCompat.Type.systemBars())
@@ -147,7 +141,7 @@ class MainActivity : ComponentActivity() {
                             ) { isDark },
                         )
                         window.isNavigationBarContrastEnforced = false
-                        window.setBackgroundDrawable(ColorDrawable(windowBackgroundColor.toArgb()))
+                        window.setBackgroundDrawable(windowBackgroundColor.toArgb().toDrawable())
                     }
                     onDispose {}
                 }
