@@ -9,13 +9,17 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -155,5 +159,57 @@ class SegmentedSliderPeekUiTest {
         composeRule.onNodeWithContentDescription(resetDesc).performClick()
         composeRule.waitForIdle()
         assertEquals(19f, currentValue, 0.001f)
+    }
+
+    @Test
+    fun resetSplitPillVisibility_doesNotChangeSliderItemHeight() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val resetDesc = context.getString(R.string.action_reset)
+        var currentValue by mutableFloatStateOf(19f)
+
+        composeRule.setContent {
+            AperireTheme {
+                SegmentedSliderItem(
+                    title = "Font size",
+                    valueBadgeText = "${currentValue} sp",
+                    value = currentValue,
+                    onValueChange = { currentValue = it },
+                    valueRange = 12f..36f,
+                    step = 0.5f,
+                    defaultValue = 19f,
+                    modifier = Modifier.testTag("slider_item")
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val defaultHeight = composeRule.onNodeWithTag("slider_item").getUnclippedBoundsInRoot().height
+
+        val sliderNode = composeRule.onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+        )
+        sliderNode.performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertTrue("Expected value to move away from default", currentValue > 19f)
+
+        val modifiedHeight = composeRule.onNodeWithTag("slider_item").getUnclippedBoundsInRoot().height
+        assertEquals(
+            "Reset split pill should not change SegmentedSliderItem height",
+            defaultHeight.value,
+            modifiedHeight.value,
+            0.01f
+        )
+
+        composeRule.onNodeWithContentDescription(resetDesc).performClick()
+        composeRule.waitForIdle()
+        assertEquals(19f, currentValue, 0.001f)
+
+        val resetHeight = composeRule.onNodeWithTag("slider_item").getUnclippedBoundsInRoot().height
+        assertEquals(
+            "Resetting slider back to default should preserve height",
+            defaultHeight.value,
+            resetHeight.value,
+            0.01f
+        )
     }
 }

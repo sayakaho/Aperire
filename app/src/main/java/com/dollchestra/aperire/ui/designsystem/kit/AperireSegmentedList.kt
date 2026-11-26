@@ -8,6 +8,7 @@ package com.dollchestra.aperire.ui.designsystem.kit
 import android.content.res.Configuration
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -17,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -59,8 +61,8 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSliderState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -73,11 +75,16 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -85,6 +92,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -96,6 +104,8 @@ import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -103,6 +113,29 @@ private const val DisabledAlpha = 0.38f
 private const val LeadingIconPressScaleDelta = 0.08f
 private const val DropdownPillPressScaleDelta = 0.05f
 private const val RadioPressScaleDelta = 0.06f
+private const val SliderResetPressScaleDelta = 0.08f
+private const val SliderValueEpsilon = 0.001f
+private const val SliderDefaultAnchorFadeWindow = 0.06f
+private val SliderPillHeight = 24.dp
+private val SliderPillOuterCorner = 12.dp
+private val SliderPillInnerCorner = 4.dp
+private val SliderPillSplitGap = 2.dp
+private val SliderResetPillWidth = 34.dp
+private val SliderResetIconSize = 15.dp
+private val SliderHeaderTopPadding = 8.dp
+private val SliderHeaderBottomPadding = 4.dp
+private val SliderDefaultNotchWidth = 3.dp
+private val SliderDefaultNotchHeight = 22.dp
+private val SliderDefaultNotchGap = 1.5.dp
+private val SliderResetPillShape = RoundedCornerShape(
+    topStart = SliderPillOuterCorner,
+    bottomStart = SliderPillOuterCorner,
+    topEnd = SliderPillInnerCorner,
+    bottomEnd = SliderPillInnerCorner
+)
+private const val SliderHomingStiffness = 520f
+private const val SliderHomingThresholdFraction = 0.0005f
+private const val SliderHomingMinThreshold = 0.0001f
 private val NavigationArrowPressNudge = 2.5.dp
 private val PressedInnerCorner = 12.dp
 private val PressedOuterCornerDelta = 2.dp
@@ -542,49 +575,111 @@ fun SegmentedSliderItem(
     val isPeekOwner = peekController != null && peekController.activeSliderToken === peekToken
     val effectiveShape = if (isPeekOwner) StandaloneShape else shape
 
-    val computedSteps = remember(valueRange, step, steps) {
-        if (step != null && step > 0f) {
-            (((valueRange.endInclusive - valueRange.start) / step).roundToInt() - 1).coerceAtLeast(0)
-        } else {
-            steps.coerceAtLeast(0)
-        }
-    }
-
-    val snapValue: (Float) -> Float = remember(valueRange, step) {
+    val rangeSpan = valueRange.endInclusive - valueRange.start
+    val snapValue: (Float) -> Float = remember(valueRange, step, steps) {
         { raw ->
-            if (step != null && step > 0f) {
-                val count = ((raw - valueRange.start) / step).roundToInt()
-                (valueRange.start + count * step).coerceIn(valueRange.start, valueRange.endInclusive)
+            val effectiveStep = when {
+                step != null && step > 0f -> step
+                steps > 0 && rangeSpan > 0f -> rangeSpan / (steps + 1)
+                else -> null
+            }
+            if (effectiveStep != null && effectiveStep > 0f) {
+                val count = ((raw - valueRange.start) / effectiveStep).roundToInt()
+                (valueRange.start + count * effectiveStep).coerceIn(valueRange.start, valueRange.endInclusive)
             } else {
                 raw.coerceIn(valueRange.start, valueRange.endInclusive)
             }
         }
     }
 
+    // 使用连续轨道避免离散 steps 导致的归巢跳帧与大量 tick 重绘，步进吸附由 snapValue 统一保证
     val sliderState = rememberSliderState(
         value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-        steps = computedSteps,
+        steps = 0,
         trackRange = valueRange
     )
+    val coroutineScope = rememberCoroutineScope()
+    val tracker = remember { SliderHomingTracker(value.coerceIn(valueRange.start, valueRange.endInclusive)) }
+    val latestOnValueChangeFinished = rememberUpdatedState(onValueChangeFinished)
+    val latestOnValueChange = rememberUpdatedState(onValueChange)
+    val latestOnResetToDefault = rememberUpdatedState(onResetToDefault)
+
+    DisposableEffect(tracker) {
+        onDispose {
+            tracker.job?.cancel()
+            tracker.job = null
+            tracker.target = null
+            if (tracker.pendingResetFinish) {
+                tracker.pendingResetFinish = false
+                latestOnValueChangeFinished.value?.invoke()
+            }
+        }
+    }
+
     LaunchedEffect(value, valueRange) {
         val coerced = value.coerceIn(valueRange.start, valueRange.endInclusive)
+        tracker.lastSnapped = coerced
+        val activeTarget = tracker.target
+        if (activeTarget != null && abs(coerced - activeTarget) <= SliderValueEpsilon) {
+            return@LaunchedEffect
+        }
+        tracker.job?.cancel()
+        tracker.job = null
+        tracker.target = null
+        tracker.pendingResetFinish = false
         if (sliderState.value != coerced) {
             sliderState.value = coerced
         }
     }
 
-    val isModified = abs(value - defaultValue) > 0.001f
+    val clampedDefault = defaultValue.coerceIn(valueRange.start, valueRange.endInclusive)
+    val isModified = abs(value - defaultValue) > SliderValueEpsilon
+    val showReset = enabled && isModified
 
-    val handleReset: () -> Unit = {
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        if (onResetToDefault != null) {
-            onResetToDefault()
-        } else {
-            val snapped = snapValue(defaultValue)
-            sliderState.value = snapped
-            onValueChange(snapped)
+    val handleReset: () -> Unit = remember(defaultValue, valueRange, snapValue, sliderState) {
+        {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            val snappedDefault = snapValue(defaultValue)
+            val visualStart = sliderState.value
+            tracker.lastSnapped = snappedDefault
+            tracker.job?.cancel()
+            tracker.target = snappedDefault
+            tracker.pendingResetFinish = true
+            val span = valueRange.endInclusive - valueRange.start
+            val threshold = (span * SliderHomingThresholdFraction).coerceAtLeast(SliderHomingMinThreshold)
+            val homingSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = SliderHomingStiffness,
+                visibilityThreshold = threshold
+            )
+            tracker.job = coroutineScope.launch {
+                var completed = false
+                try {
+                    val animatable = Animatable(visualStart, visibilityThreshold = threshold)
+                    animatable.animateTo(
+                        targetValue = snappedDefault,
+                        animationSpec = homingSpec
+                    ) {
+                        sliderState.value = this.value.coerceIn(valueRange.start, valueRange.endInclusive)
+                    }
+                    sliderState.value = snappedDefault
+                    completed = true
+                } finally {
+                    tracker.target = null
+                    tracker.job = null
+                    if (completed && tracker.pendingResetFinish) {
+                        tracker.pendingResetFinish = false
+                        latestOnValueChangeFinished.value?.invoke()
+                    }
+                }
+            }
+            val customReset = latestOnResetToDefault.value
+            if (customReset != null) {
+                customReset()
+            } else {
+                latestOnValueChange.value(snappedDefault)
+            }
         }
-        onValueChangeFinished?.invoke()
     }
 
     val peekModifier = if (peekController == null) {
@@ -600,20 +695,35 @@ fun SegmentedSliderItem(
         }
     }
 
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = MaterialTheme.colorScheme.primary,
+        activeTrackColor = MaterialTheme.colorScheme.primary,
+        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    )
+    val defaultFraction = if (rangeSpan > 0f) {
+        ((clampedDefault - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
     Column(
         modifier = modifier
             .then(peekModifier)
             .fillMaxWidth()
             .clip(effectiveShape)
             .background(containerColor)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.weight(1f, fill = false)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(top = SliderHeaderTopPadding, bottom = SliderHeaderBottomPadding)
+            ) {
                 SegmentedItemTitle(title, enabled)
                 if (subtitle != null) {
                     SegmentedItemSubtitle(subtitle, enabled)
@@ -621,72 +731,87 @@ fun SegmentedSliderItem(
             }
             Spacer(modifier = Modifier.width(8.dp))
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                AnimatedVisibility(
-                    visible = enabled && isModified,
-                    enter = fadeIn(MotionTokens.SmoothPlacementFloat) + expandHorizontally(
-                        animationSpec = MotionTokens.SmoothPlacementIntSize,
-                        expandFrom = Alignment.End
-                    ),
-                    exit = fadeOut(MotionTokens.SmoothPlacementFloat) + shrinkHorizontally(
-                        animationSpec = MotionTokens.SmoothPlacementIntSize,
-                        shrinkTowards = Alignment.End
-                    )
-                ) {
-                    Surface(
-                        onClick = handleReset,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .minimumInteractiveComponentSize()
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.RestartAlt,
-                                contentDescription = stringResource(R.string.action_reset),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = PillShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = valueBadgeText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                    )
-                }
-            }
+            SegmentedSliderValuePillCluster(
+                valueBadgeText = valueBadgeText,
+                showReset = showReset,
+                enabled = enabled,
+                onReset = handleReset
+            )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        val notchColor = MaterialTheme.colorScheme.tertiary
 
         Slider(
             state = sliderState,
             interactionSource = sliderInteractionSource,
             onValueChange = { raw ->
+                if (tracker.job != null) {
+                    tracker.job?.cancel()
+                    tracker.job = null
+                    tracker.target = null
+                    tracker.pendingResetFinish = false
+                }
                 val snapped = snapValue(raw)
+                val crossedIntoDefault =
+                    abs(tracker.lastSnapped - clampedDefault) > SliderValueEpsilon &&
+                        abs(snapped - clampedDefault) <= SliderValueEpsilon
+                tracker.lastSnapped = snapped
                 sliderState.value = snapped
+                if (crossedIntoDefault) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
                 onValueChange(snapped)
             },
             onValueChangeFinished = onValueChangeFinished,
             enabled = enabled,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-            ),
+            colors = sliderColors,
+            track = { state ->
+                SliderDefaults.Track(
+                    sliderState = state,
+                    enabled = enabled,
+                    colors = sliderColors,
+                    modifier = Modifier.drawWithContent {
+                        drawContent()
+                        if (rangeSpan <= 0f) return@drawWithContent
+                        val currentFraction = ((state.value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
+                        val distanceToDefault = abs(currentFraction - defaultFraction)
+                        val visibilityProgress = (distanceToDefault / SliderDefaultAnchorFadeWindow).coerceIn(0f, 1f)
+                        if (visibilityProgress <= 0f) return@drawWithContent
+
+                        val isRtl = layoutDirection == LayoutDirection.Rtl
+                        val inset = (size.height / 2f).coerceAtMost(size.width / 2f)
+                        val usableWidth = (size.width - inset * 2f).coerceAtLeast(0f)
+                        val anchorX = if (isRtl) {
+                            size.width - inset - usableWidth * defaultFraction
+                        } else {
+                            inset + usableWidth * defaultFraction
+                        }
+
+                        val widthScale = 0.6f + 0.4f * visibilityProgress
+                        val heightScale = 0.55f + 0.45f * visibilityProgress
+                        val notchWidthPx = SliderDefaultNotchWidth.toPx() * widthScale
+                        val notchHeightPx = SliderDefaultNotchHeight.toPx() * heightScale
+                        val gapPx = SliderDefaultNotchGap.toPx() * visibilityProgress
+                        val enabledFactor = if (enabled) 1f else DisabledAlpha
+                        val centerY = size.height / 2f
+
+                        val cutoutWidth = notchWidthPx + gapPx * 2f
+                        val cutoutHeight = notchHeightPx + gapPx * 2f
+                        drawRoundRect(
+                            color = containerColor.copy(alpha = visibilityProgress),
+                            topLeft = Offset(anchorX - cutoutWidth / 2f, centerY - cutoutHeight / 2f),
+                            size = Size(cutoutWidth, cutoutHeight),
+                            cornerRadius = CornerRadius(cutoutWidth / 2f, cutoutWidth / 2f)
+                        )
+                        drawRoundRect(
+                            color = notchColor.copy(alpha = 0.92f * visibilityProgress * enabledFactor),
+                            topLeft = Offset(anchorX - notchWidthPx / 2f, centerY - notchHeightPx / 2f),
+                            size = Size(notchWidthPx, notchHeightPx),
+                            cornerRadius = CornerRadius(notchWidthPx / 2f, notchWidthPx / 2f)
+                        )
+                    }
+                )
+            },
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -708,6 +833,130 @@ fun SegmentedSliderItem(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+    }
+}
+
+private class SliderHomingTracker(initialValue: Float) {
+    var job: Job? = null
+    var target: Float? = null
+    var lastSnapped: Float = initialValue
+    var pendingResetFinish: Boolean = false
+}
+
+/** 固定 24dp 视觉胶囊高度，并把 Header 上下 12dp 留白吸收进重置按钮点击热区以消除布局高度跳动。 */
+@Composable
+private fun SegmentedSliderValuePillCluster(
+    valueBadgeText: String,
+    showReset: Boolean,
+    enabled: Boolean,
+    onReset: () -> Unit,
+) {
+    val valueStartCornerState = animateDpAsState(
+        targetValue = if (showReset) SliderPillInnerCorner else SliderPillOuterCorner,
+        animationSpec = MotionTokens.snappyToggle(),
+        label = "slider_value_pill_corner"
+    )
+    val iconRotationState = animateFloatAsState(
+        targetValue = if (showReset) 0f else -180f,
+        animationSpec = MotionTokens.SnappyToggleFloat,
+        label = "slider_reset_icon_rotation"
+    )
+    val resetInteractionSource = remember { MutableInteractionSource() }
+    val isResetPressed by resetInteractionSource.collectIsPressedAsState()
+    val resetPressProgressState = animateFloatAsState(
+        targetValue = if (isResetPressed) 1f else 0f,
+        animationSpec = MotionTokens.SnappyPlacementFloat,
+        label = "slider_reset_press_scale"
+    )
+    val resetContentDescription = stringResource(R.string.action_reset)
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AnimatedVisibility(
+            visible = showReset,
+            enter = fadeIn(MotionTokens.SnappyPlacementFloat) + expandHorizontally(
+                animationSpec = MotionTokens.SnappyNoBounceIntSize,
+                expandFrom = Alignment.End
+            ),
+            exit = fadeOut(MotionTokens.SnappyPlacementFloat) + shrinkHorizontally(
+                animationSpec = MotionTokens.SnappyNoBounceIntSize,
+                shrinkTowards = Alignment.End
+            )
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .clickable(
+                            interactionSource = resetInteractionSource,
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel = resetContentDescription,
+                            onClick = onReset
+                        )
+                        .padding(top = SliderHeaderTopPadding, bottom = SliderHeaderBottomPadding)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                val scale = 1f - SliderResetPressScaleDelta * resetPressProgressState.value
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            .width(SliderResetPillWidth)
+                            .height(SliderPillHeight)
+                            .clip(SliderResetPillShape)
+                            .background(MaterialTheme.colorScheme.tertiaryContainer)
+                            .indication(
+                                interactionSource = resetInteractionSource,
+                                indication = ripple(color = MaterialTheme.colorScheme.onTertiaryContainer)
+                            )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RestartAlt,
+                            contentDescription = resetContentDescription,
+                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier
+                                .size(SliderResetIconSize)
+                                .graphicsLayer { rotationZ = iconRotationState.value }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(SliderPillSplitGap))
+            }
+        }
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .padding(top = SliderHeaderTopPadding, bottom = SliderHeaderBottomPadding)
+                .height(SliderPillHeight)
+                .graphicsLayer {
+                    val startCorner = valueStartCornerState.value
+                    shape = RoundedCornerShape(
+                        topStart = startCorner,
+                        bottomStart = startCorner,
+                        topEnd = SliderPillOuterCorner,
+                        bottomEnd = SliderPillOuterCorner
+                    )
+                    clip = true
+                }
+                .background(
+                    MaterialTheme.colorScheme.secondaryContainer.copy(
+                        alpha = if (enabled) 1f else DisabledAlpha
+                    )
+                )
+                .padding(horizontal = 10.dp)
+        ) {
+            Text(
+                text = valueBadgeText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(
+                    alpha = if (enabled) 1f else DisabledAlpha
+                )
+            )
         }
     }
 }
