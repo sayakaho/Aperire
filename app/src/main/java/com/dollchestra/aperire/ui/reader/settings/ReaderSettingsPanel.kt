@@ -39,6 +39,8 @@ import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
+import com.dollchestra.aperire.ui.designsystem.kit.SliderPeekController
+import com.dollchestra.aperire.ui.designsystem.kit.fadeDuringSliderPeek
 import com.dollchestra.aperire.ui.designsystem.kit.rememberDockScrollToTopController
 
 enum class ReaderSettingsCategory(
@@ -59,8 +61,11 @@ fun ReaderSettingsSheet(
     onNavigateToFontSettings: () -> Unit = {},
     viewModel: ReaderSettingsViewModel = viewModel()
 ) {
+    val peekController = remember { SliderPeekController() }
+
     LaunchedEffect(visible) {
         if (!visible) {
+            peekController.clear()
             viewModel.flushPendingChangesNow()
         }
     }
@@ -68,7 +73,9 @@ fun ReaderSettingsSheet(
     AperireInWindowModalSheet(
         visible = visible,
         heightFraction = 0.72f,
+        peekController = peekController,
         onDismiss = {
+            peekController.clear()
             viewModel.flushPendingChangesNow()
             onDismiss()
         }
@@ -193,7 +200,7 @@ internal fun ReaderSettingsDock(
     onCategorySelected: (ReaderSettingsCategory) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    FloatingDockSurface(modifier = modifier) {
+    FloatingDockSurface(modifier = modifier.fadeDuringSliderPeek()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),

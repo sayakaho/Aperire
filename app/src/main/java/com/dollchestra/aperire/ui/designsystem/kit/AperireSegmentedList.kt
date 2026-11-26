@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -62,6 +63,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -107,7 +109,15 @@ private val PressedOuterCornerDelta = 2.dp
 private val PressedStandaloneCornerDelta = 4.dp
 private val PressedCornerMax = 22.dp
 private val SegmentedItemSpacing = AperireListSpacing.SegmentedItemGap
-private val StandaloneShape: CornerBasedShape = segmentedShape(0, 1)
+private val DefaultSingleSegmentShape: CornerBasedShape = RoundedCornerShape(16.dp)
+private val DefaultTopSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
+private val DefaultBottomSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
+private val DefaultMiddleSegmentShape: CornerBasedShape = RoundedCornerShape(4.dp)
+private val DefaultPressedSingleSegmentShape: CornerBasedShape = RoundedCornerShape(20.dp)
+private val DefaultPressedTopSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
+private val DefaultPressedBottomSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+private val DefaultPressedMiddleSegmentShape: CornerBasedShape = RoundedCornerShape(12.dp)
+private val StandaloneShape: CornerBasedShape = DefaultSingleSegmentShape
 
 object AperireListSpacing {
     val SegmentedItemGap: Dp = 2.dp
@@ -136,7 +146,9 @@ fun SectionHeader(
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.padding(start = 6.dp, top = 8.dp, bottom = 4.dp),
+        modifier = modifier
+            .fadeDuringSliderPeek()
+            .padding(start = 6.dp, top = 8.dp, bottom = 4.dp),
     )
 }
 
@@ -198,6 +210,7 @@ fun SegmentedNavigationItem(
                 )
             },
             modifier = modifier
+                .fadeDuringSliderPeek()
                 .fillMaxWidth()
                 .indication(interactionSource, pressFeedback.ripple)
                 .onPressDownPrewarm(onPressDown, guardScroll = guardScroll),
@@ -257,6 +270,7 @@ fun SegmentedSwitchItem(
                 )
             },
             modifier = modifier
+                .fadeDuringSliderPeek()
                 .fillMaxWidth()
                 .indication(interactionSource, pressFeedback.ripple),
             enabled = enabled
@@ -380,6 +394,7 @@ fun <T> SegmentedDropdownItem(
                 }
             },
             modifier = modifier
+                .fadeDuringSliderPeek()
                 .fillMaxWidth()
                 .indication(interactionSource, pressFeedback.ripple),
             enabled = enabled
@@ -472,6 +487,7 @@ fun SegmentedRadioItem(
                 )
             },
             modifier = modifier
+                .fadeDuringSliderPeek()
                 .fillMaxWidth()
                 .indication(interactionSource, pressFeedback.ripple),
             enabled = enabled
@@ -500,6 +516,31 @@ fun SegmentedSliderItem(
     val shape = LocalSegmentedShape.current ?: StandaloneShape
     val containerColor = defaultSegmentedContainerColor()
     val haptic = LocalHapticFeedback.current
+    val peekController = LocalSliderPeekController.current
+    val peekProgress = LocalSliderPeekProgress.current
+    val peekToken = remember { Any() }
+    val sliderInteractionSource = remember { MutableInteractionSource() }
+    val isSliderDragged by sliderInteractionSource.collectIsDraggedAsState()
+    val isSliderPressed by sliderInteractionSource.collectIsPressedAsState()
+    val isInteractingWithSlider = enabled && (isSliderDragged || isSliderPressed)
+
+    LaunchedEffect(peekController, isInteractingWithSlider) {
+        if (peekController != null) {
+            if (isInteractingWithSlider) {
+                peekController.beginPeek(peekToken)
+            } else {
+                peekController.endPeek(peekToken)
+            }
+        }
+    }
+    DisposableEffect(peekController) {
+        onDispose {
+            peekController?.endPeek(peekToken)
+        }
+    }
+
+    val isPeekOwner = peekController != null && peekController.activeSliderToken === peekToken
+    val effectiveShape = if (isPeekOwner) StandaloneShape else shape
 
     val computedSteps = remember(valueRange, step, steps) {
         if (step != null && step > 0f) {
@@ -546,10 +587,24 @@ fun SegmentedSliderItem(
         onValueChangeFinished?.invoke()
     }
 
+    val peekModifier = if (peekController == null) {
+        Modifier
+    } else {
+        Modifier.graphicsLayer {
+            val p = peekProgress()
+            alpha = if (isPeekOwner) {
+                (1f - 0.08f * p).coerceIn(0f, 1f)
+            } else {
+                (1f - p).coerceIn(0f, 1f)
+            }
+        }
+    }
+
     Column(
         modifier = modifier
+            .then(peekModifier)
             .fillMaxWidth()
-            .clip(shape)
+            .clip(effectiveShape)
             .background(containerColor)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
@@ -619,6 +674,7 @@ fun SegmentedSliderItem(
 
         Slider(
             state = sliderState,
+            interactionSource = sliderInteractionSource,
             onValueChange = { raw ->
                 val snapped = snapValue(raw)
                 sliderState.value = snapped
@@ -701,6 +757,7 @@ fun ExpressiveSegmentedListItem(
             },
             interactionSource = interactionSource,
             modifier = modifier
+                .fadeDuringSliderPeek()
                 .fillMaxWidth()
                 .indication(interactionSource, pressFeedback.ripple)
                 .onPressDownPrewarm(onPressDown, guardScroll = guardScroll)
@@ -915,7 +972,12 @@ fun LazyListScope.settingsSections(
                 key = "${section.keyPrefix}_header",
                 contentType = "settings_section_header",
             ) {
-                Box(modifier = Modifier.fillMaxWidth().padding(bottom = headerBottom)) {
+                Box(
+                    modifier = Modifier
+                        .fadeDuringSliderPeek()
+                        .fillMaxWidth()
+                        .padding(bottom = headerBottom)
+                ) {
                     headerContent()
                 }
             }
@@ -1102,7 +1164,9 @@ class SettingsSectionScope {
                 itemIcon = modeIcon,
                 customIcon = customModeIcon,
                 itemLabel = modeLabel,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fadeDuringSliderPeek()
+                    .fillMaxWidth(),
             )
         }
         block(key = "${key}_content", contentType = "mode_segmented_group") {
@@ -1551,16 +1615,6 @@ fun SegmentedLeadingIcon(
         }
     }
 }
-
-private val DefaultSingleSegmentShape = RoundedCornerShape(16.dp)
-private val DefaultTopSegmentShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
-private val DefaultBottomSegmentShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
-private val DefaultMiddleSegmentShape = RoundedCornerShape(4.dp)
-
-private val DefaultPressedSingleSegmentShape = RoundedCornerShape(20.dp)
-private val DefaultPressedTopSegmentShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
-private val DefaultPressedBottomSegmentShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
-private val DefaultPressedMiddleSegmentShape = RoundedCornerShape(12.dp)
 
 private fun pressedSegmentedItemShape(
     isTop: Boolean,

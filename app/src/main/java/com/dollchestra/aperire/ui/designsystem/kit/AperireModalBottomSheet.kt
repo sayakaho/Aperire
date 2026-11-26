@@ -3,6 +3,7 @@ package com.dollchestra.aperire.ui.designsystem.kit
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,21 +24,27 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Surface
+import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -58,6 +65,44 @@ private const val SHEET_PREDICTIVE_BACK_SHIFT_DP = 48
 private const val SHEET_ENTER_DURATION_MS = 220
 private const val SHEET_EXIT_DURATION_MS = 180
 private const val SHEET_DISMISS_VELOCITY_THRESHOLD = 900f
+
+/**
+ * 协调模态抽屉内的滑块拖动透视预览状态：拖动滑块时淡出遮罩、背景与无关控件，仅保留当前滑块悬浮。
+ */
+@Stable
+class SliderPeekController {
+    var activeSliderToken: Any? by mutableStateOf(null)
+        private set
+
+    val isPeeking: Boolean
+        get() = activeSliderToken != null
+
+    fun beginPeek(token: Any) {
+        activeSliderToken = token
+    }
+
+    fun endPeek(token: Any) {
+        if (activeSliderToken === token) {
+            activeSliderToken = null
+        }
+    }
+
+    fun clear() {
+        activeSliderToken = null
+    }
+}
+
+val LocalSliderPeekController = staticCompositionLocalOf<SliderPeekController?> { null }
+val LocalSliderPeekProgress = compositionLocalOf<() -> Float> { { 0f } }
+
+@Composable
+fun Modifier.fadeDuringSliderPeek(isActive: Boolean = false): Modifier {
+    if (isActive || LocalSliderPeekController.current == null) return this
+    val peekProgress = LocalSliderPeekProgress.current
+    return this.graphicsLayer {
+        alpha = (1f - peekProgress()).coerceIn(0f, 1f)
+    }
+}
 
 /**
  * 创建并记忆适配 Aperire 设计规范的底部抽屉状态（基于 Material 3 1.5 统一 API）。
@@ -129,6 +174,7 @@ fun AperireInWindowModalSheet(
     heightFraction: Float,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    peekController: SliderPeekController? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val focusManager = LocalFocusManager.current
@@ -140,8 +186,14 @@ fun AperireInWindowModalSheet(
 
     val dragOffsetPx = remember { Animatable(0f) }
     var backProgress by remember { mutableFloatStateOf(0f) }
+    val peekProgressState = animateFloatAsState(
+        targetValue = if (peekController?.isPeeking == true) 1f else 0f,
+        animationSpec = MotionTokens.SmoothPlacementFloat,
+        label = "in_window_sheet_slider_peek"
+    )
 
     val dismissSheet: () -> Unit = {
+        peekController?.clear()
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
         onDismiss()
@@ -177,86 +229,108 @@ fun AperireInWindowModalSheet(
         DisposableEffect(Unit) {
             scope.launch { dragOffsetPx.snapTo(0f) }
             onDispose {
+                peekController?.clear()
                 focusManager.clearFocus(force = true)
                 keyboardController?.hide()
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(BottomSheetDefaults.ScrimColor)
-                    .graphicsLayer {
-                        alpha = (1f - backProgress * 0.5f).coerceIn(0f, 1f)
-                    }
-                    .pointerInput(Unit) {
-                        detectTapGestures { dismissSheet() }
-                    }
-            )
+        val peekProgressProvider = remember(peekProgressState) { { peekProgressState.value } }
+        CompositionLocalProvider(
+            LocalSliderPeekController provides peekController,
+            LocalSliderPeekProgress provides peekProgressProvider
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(BottomSheetDefaults.ScrimColor)
+                        .graphicsLayer {
+                            alpha = ((1f - backProgress * 0.5f) * (1f - peekProgressState.value)).coerceIn(0f, 1f)
+                        }
+                        .pointerInput(Unit) {
+                            detectTapGestures { dismissSheet() }
+                        }
+                )
 
-            Surface(
-                shape = SheetShape,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 1.dp,
-                shadowElevation = 8.dp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .imePadding()
-                    .fillMaxWidth()
-                    .fillMaxHeight(heightFraction)
-                    .animateEnterExit(
-                        enter = slideInVertically(
-                            animationSpec = MotionTokens.SmoothPlacementIntOffset,
-                            initialOffsetY = { it }
-                        ),
-                        exit = slideOutVertically(
-                            animationSpec = tween(
-                                durationMillis = SHEET_EXIT_DURATION_MS,
-                                easing = MotionTokens.M3AccelerateEasing
+                val sheetContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                val sheetContentColor = contentColorFor(sheetContainerColor)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .imePadding()
+                        .fillMaxWidth()
+                        .fillMaxHeight(heightFraction)
+                        .animateEnterExit(
+                            enter = slideInVertically(
+                                animationSpec = MotionTokens.SmoothPlacementIntOffset,
+                                initialOffsetY = { it }
                             ),
-                            targetOffsetY = { it }
-                        )
-                    )
-                    .offset {
-                        IntOffset(
-                            x = 0,
-                            y = (dragOffsetPx.value + backProgress * backShiftMaxPx).roundToInt()
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        // 拦截抽屉表面空白处点击，避免穿透到底层遮罩触发关闭
-                        detectTapGestures { }
-                    }
-            ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .draggable(
-                                orientation = Orientation.Vertical,
-                                state = rememberDraggableState { delta ->
-                                    val next = (dragOffsetPx.value + delta).coerceAtLeast(0f)
-                                    scope.launch { dragOffsetPx.snapTo(next) }
-                                },
-                                onDragStopped = { velocity ->
-                                    if (dragOffsetPx.value > dismissThresholdPx ||
-                                        velocity > SHEET_DISMISS_VELOCITY_THRESHOLD
-                                    ) {
-                                        dismissSheet()
-                                    } else {
-                                        scope.launch {
-                                            dragOffsetPx.animateTo(0f, MotionTokens.SmoothPlacementFloat)
-                                        }
-                                    }
-                                }
+                            exit = slideOutVertically(
+                                animationSpec = tween(
+                                    durationMillis = SHEET_EXIT_DURATION_MS,
+                                    easing = MotionTokens.M3AccelerateEasing
+                                ),
+                                targetOffsetY = { it }
                             )
-                    ) {
-                        BottomSheetDefaults.DragHandle()
-                    }
+                        )
+                        .offset {
+                            IntOffset(
+                                x = 0,
+                                y = (dragOffsetPx.value + backProgress * backShiftMaxPx).roundToInt()
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            // 拦截抽屉表面空白处点击，避免穿透到底层遮罩触发关闭
+                            detectTapGestures { }
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                alpha = (1f - peekProgressState.value).coerceIn(0f, 1f)
+                                shadowElevation = 8.dp.toPx()
+                                shape = SheetShape
+                                clip = true
+                            }
+                            .background(sheetContainerColor)
+                    )
 
-                    content()
+                    CompositionLocalProvider(LocalContentColor provides sheetContentColor) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        alpha = (1f - peekProgressState.value).coerceIn(0f, 1f)
+                                    }
+                                    .draggable(
+                                        orientation = Orientation.Vertical,
+                                        state = rememberDraggableState { delta ->
+                                            val next = (dragOffsetPx.value + delta).coerceAtLeast(0f)
+                                            scope.launch { dragOffsetPx.snapTo(next) }
+                                        },
+                                        onDragStopped = { velocity ->
+                                            if (dragOffsetPx.value > dismissThresholdPx ||
+                                                velocity > SHEET_DISMISS_VELOCITY_THRESHOLD
+                                            ) {
+                                                dismissSheet()
+                                            } else {
+                                                scope.launch {
+                                                    dragOffsetPx.animateTo(0f, MotionTokens.SmoothPlacementFloat)
+                                                }
+                                            }
+                                        }
+                                    )
+                            ) {
+                                BottomSheetDefaults.DragHandle()
+                            }
+
+                            content()
+                        }
+                    }
                 }
             }
         }
