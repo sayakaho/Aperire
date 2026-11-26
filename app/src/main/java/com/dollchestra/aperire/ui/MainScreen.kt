@@ -199,6 +199,9 @@ private val DOCK_SEARCH_LEADING_BUTTON_SIZE = 40.dp
 private val DOCK_SEARCH_TRAILING_PADDING = 16.dp
 private val DOCK_SEARCH_ACCESSORY_GAP = 6.dp
 private val DOCK_SEARCH_ACCESSORY_SLIDE = 10.dp
+private val DOCK_SELECTION_HIDE_SLIDE = 20.dp
+private const val DOCK_SELECTION_HIDE_SCALE = 0.92f
+private const val DOCK_SELECTION_UNPLACE_THRESHOLD = 0.99f
 
 @Immutable
 data class DockSearchActions(
@@ -601,6 +604,11 @@ fun MainScreen(
     val isBookshelfTopActiveProvider: () -> Boolean = remember {
         { currentIsTopActiveProvider() && selectedTab == MainNavTab.Bookshelf }
     }
+    var isBookshelfSelectionMode by remember { mutableStateOf(false) }
+    val onBookshelfSelectionModeChange: (Boolean) -> Unit = remember {
+        { inSelection -> isBookshelfSelectionMode = inSelection }
+    }
+    val isDockHiddenBySelection = selectedTab == MainNavTab.Bookshelf && isBookshelfSelectionMode
 
     MainScreenContent(
         selectedTab = selectedTab,
@@ -611,6 +619,7 @@ fun MainScreen(
         onTabSelected = onTabSelected,
         onTabPrewarm = onTabPrewarm,
         searchBackProgressProvider = { searchBackProgress },
+        isDockHiddenBySelection = isDockHiddenBySelection,
         modifier = Modifier.onSizeChanged { containerSize = it },
         mainScreenAlphaProvider = mainScreenAlphaProvider,
         navBarHideProgressProvider = navBarHideProgressProvider,
@@ -683,6 +692,7 @@ fun MainScreen(
                                         actions = themeToggleAction,
                                         isTopActiveProvider = isBookshelfTopActiveProvider,
                                         onInitialRevealComplete = onBookshelfInitialRevealComplete,
+                                        onSelectionModeChange = onBookshelfSelectionModeChange,
                                         scrollToTopController = bookshelfScrollToTopController,
                                     )
                                     MainNavTab.History -> HistoryScreen(
@@ -728,10 +738,21 @@ fun MainScreenContent(
     onTabPrewarm: (MainNavTab) -> Unit = {},
     autoFocusSearchOnOpen: Boolean = true,
     searchBackProgressProvider: () -> Float = { 0f },
+    isDockHiddenBySelection: Boolean = false,
     mainScreenAlphaProvider: () -> Float = { 1f },
     navBarHideProgressProvider: () -> Float = { 0f },
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val selectionHideProgressState = animateFloatAsState(
+        targetValue = if (isDockHiddenBySelection) 1f else 0f,
+        animationSpec = if (isDockHiddenBySelection) {
+            MotionTokens.SnappyNoBounceFloat
+        } else {
+            MotionTokens.SmoothPlacementFloat
+        },
+        label = "main_dock_selection_hide",
+    )
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -742,14 +763,35 @@ fun MainScreenContent(
     ) {
         content()
 
+        // 多选态由书架上下文悬浮栏接管底部槽位：隐藏完成时跳过 place 释放命中区域，同时保留组合树避免搜索态重建弹键盘。
         val navBarModifier = Modifier
             .align(Alignment.BottomCenter)
             .zIndex(10f)
-            .graphicsLayer {
-                val p = navBarHideProgressProvider().coerceIn(0f, 1f)
-                alpha = 1f - p
-                translationY = (size.height / 3f) * p
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    if (selectionHideProgressState.value < DOCK_SELECTION_UNPLACE_THRESHOLD) {
+                        placeable.place(0, 0)
+                    }
+                }
             }
+            .graphicsLayer {
+                val navHide = navBarHideProgressProvider().coerceIn(0f, 1f)
+                val selectionHide = selectionHideProgressState.value.coerceIn(0f, 1f)
+                alpha = (1f - navHide) * (1f - selectionHide)
+                val scale = lerp(1f, DOCK_SELECTION_HIDE_SCALE, selectionHide)
+                scaleX = scale
+                scaleY = scale
+                translationY = (size.height / 3f) * navHide + DOCK_SELECTION_HIDE_SLIDE.toPx() * selectionHide
+                transformOrigin = TransformOrigin(0.5f, 1f)
+            }
+            .then(
+                if (isDockHiddenBySelection) {
+                    Modifier.clearAndSetSemantics {}
+                } else {
+                    Modifier
+                }
+            )
 
         MainFloatingNavBar(
             selectedTab = selectedTab,

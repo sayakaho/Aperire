@@ -25,8 +25,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +38,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -41,7 +46,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +64,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -93,8 +102,10 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberTooltipState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -112,6 +123,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -122,14 +134,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -140,9 +155,11 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -177,8 +194,10 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireHeaderFeatherOverlay
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
+import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
+import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
 import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
 import com.dollchestra.aperire.ui.designsystem.kit.scrollToTopSmoothly
 import com.dollchestra.aperire.ui.components.book.BookCard
@@ -190,8 +209,10 @@ import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import kotlin.math.roundToInt
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.ACTIVITY_OFFSET_DP
 import com.dollchestra.aperire.ui.navigation.ACTIVITY_TRANSITION_MILLIS
@@ -226,6 +247,10 @@ private const val BOOKSHELF_REVEAL_BEAM_TRAIL_RATIO = 0.06f
 private const val BOOKSHELF_REVEAL_BEAM_LEAD_RATIO = 0.05f
 private const val BOOKSHELF_SHIMMER_DURATION_MS = 1100
 private const val BOOKSHELF_SHIMMER_BAND_RATIO = 0.42f
+private val SELECTION_DOCK_ITEM_GAP = 10.dp
+private val SELECTION_DOCK_ACTION_WIDTH = 48.dp
+private val SELECTION_DOCK_ACTION_HEIGHT = 44.dp
+private val SELECTION_DOCK_BACK_SLIDE = 18.dp
 
 sealed interface BookshelfAction {
     data class OpenBook(val bookId: Long, val chapterIndex: Int?, val isCover: Boolean) : BookshelfAction
@@ -515,6 +540,7 @@ fun BookshelfScreen(
     actions: @Composable RowScope.() -> Unit = {},
     isTopActiveProvider: () -> Boolean = { true },
     onInitialRevealComplete: () -> Unit = {},
+    onSelectionModeChange: (Boolean) -> Unit = {},
     scrollToTopController: DockScrollToTopController? = null,
 ) {
     val context = LocalContext.current
@@ -638,6 +664,7 @@ fun BookshelfScreen(
         onOpenCloudTransfers = onOpenCloudTransfers,
         onOpenAccounts = onOpenAccounts,
         onInitialRevealComplete = onInitialRevealComplete,
+        onSelectionModeChange = onSelectionModeChange,
         scrollToTopController = scrollToTopController,
     )
 }
@@ -667,6 +694,7 @@ fun BookshelfContent(
     getCategoriesForBook: (Long) -> Flow<List<Category>> = { emptyFlow() },
     onNavigateToCategoryManagement: () -> Unit = {},
     onInitialRevealComplete: () -> Unit = {},
+    onSelectionModeChange: (Boolean) -> Unit = {},
     scrollToTopController: DockScrollToTopController? = null,
 ) {
     val books = uiState.books
@@ -713,6 +741,21 @@ fun BookshelfContent(
     val selectedBookIds = reconciledState.selectedBookIds
     val isInSelectionMode = reconciledState.isInSelectionMode
     val activeModal = reconciledState.activeModal
+
+    val currentOnSelectionModeChange by rememberUpdatedState(onSelectionModeChange)
+    LaunchedEffect(isInSelectionMode) {
+        currentOnSelectionModeChange(isInSelectionMode)
+    }
+    DisposableEffect(Unit) {
+        onDispose { currentOnSelectionModeChange(false) }
+    }
+
+    val selectedLocalBooks = remember(books, selectedBookIds) {
+        if (selectedBookIds.isEmpty()) emptyList()
+        else books.filter {
+            it.id in selectedBookIds && it.resolveImportOrigin() == BookImportOrigin.Local
+        }
+    }
 
     val selectedMergeableGroups = remember(uiState.displayItems, selectedBookIds, currentActiveGroup, settings.groupBy) {
         if (currentActiveGroup != null || selectedBookIds.isEmpty()) return@remember emptyList()
@@ -840,12 +883,6 @@ fun BookshelfContent(
             )
         },
         actions = {
-            val selectedLocalBooks = remember(books, selectedBookIds) {
-                if (selectedBookIds.isEmpty()) emptyList()
-                else books.filter {
-                    it.id in selectedBookIds && it.resolveImportOrigin() == BookImportOrigin.Local
-                }
-            }
             BookshelfTopBarActions(
                 isInSelectionMode = isInSelectionMode,
                 selectedBookIds = selectedBookIds,
@@ -853,26 +890,6 @@ fun BookshelfContent(
                 targetSelectableBooks = targetSelectableBooks,
                 onSelectAllToggle = { targetBooks ->
                     interactionState = currentInteractionState.toggleSelectAll(targetBooks)
-                },
-                onOpenBookDetail = { bookId -> onAction(BookshelfAction.OpenBookDetail(bookId)) },
-                canMergeGroups = selectedMergeableGroups.size >= 2,
-                onOpenMergeGroups = {
-                    val scope = settings.groupBy.toAliasScope()
-                    if (scope != null && selectedMergeableGroups.size >= 2) {
-                        interactionState = currentInteractionState.openMergeGroups(scope, selectedMergeableGroups)
-                    }
-                },
-                canUploadToCloud = selectedLocalBooks.isNotEmpty(),
-                onOpenUploadToCloud = {
-                    if (selectedLocalBooks.isNotEmpty()) {
-                        uploadTargetBooks = selectedLocalBooks
-                    }
-                },
-                onOpenCategoryAssignment = {
-                    interactionState = currentInteractionState.openCategoryAssignment(currentValidBookIds)
-                },
-                onOpenDeleteConfirm = {
-                    interactionState = currentInteractionState.openDeleteConfirm(currentValidBookIds)
                 },
                 onOpenViewOptions = {
                     focusManager.clearFocus()
@@ -1321,6 +1338,33 @@ fun BookshelfContent(
                         }
                     }
             )
+
+            BookshelfSelectionDock(
+                visible = isInSelectionMode,
+                singleSelectedBookId = selectedBookIds.singleOrNull(),
+                canMergeGroups = selectedMergeableGroups.size >= 2,
+                canUploadToCloud = selectedLocalBooks.isNotEmpty(),
+                selectionBackProgressProvider = { selectionBackProgress },
+                onOpenCategoryAssignment = {
+                    interactionState = currentInteractionState.openCategoryAssignment(currentValidBookIds)
+                },
+                onOpenUploadToCloud = {
+                    if (selectedLocalBooks.isNotEmpty()) {
+                        uploadTargetBooks = selectedLocalBooks
+                    }
+                },
+                onOpenMergeGroups = {
+                    val scope = settings.groupBy.toAliasScope()
+                    if (scope != null && selectedMergeableGroups.size >= 2) {
+                        interactionState = currentInteractionState.openMergeGroups(scope, selectedMergeableGroups)
+                    }
+                },
+                onOpenBookDetail = { bookId -> onAction(BookshelfAction.OpenBookDetail(bookId)) },
+                onOpenDeleteConfirm = {
+                    interactionState = currentInteractionState.openDeleteConfirm(currentValidBookIds)
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 
@@ -1578,8 +1622,10 @@ private fun BookshelfTopBarTitle(
             1 -> {
                 Text(
                     text = stringResource(R.string.bookshelf_selection_count, selectedCount),
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.graphicsLayer {
                         if (selectionBackProgress > 0f) {
                             alpha = (1f - selectionBackProgress * 0.75f).coerceIn(0f, 1f)
@@ -1633,13 +1679,6 @@ private fun BookshelfTopBarActions(
     selectionBackProgress: Float,
     targetSelectableBooks: List<Book>,
     onSelectAllToggle: (targetBooks: List<Book>) -> Unit,
-    onOpenBookDetail: (Long) -> Unit,
-    canMergeGroups: Boolean,
-    onOpenMergeGroups: () -> Unit,
-    canUploadToCloud: Boolean,
-    onOpenUploadToCloud: () -> Unit,
-    onOpenCategoryAssignment: () -> Unit,
-    onOpenDeleteConfirm: () -> Unit,
     onOpenViewOptions: () -> Unit,
     onNavigateToImport: () -> Unit,
     actions: @Composable RowScope.() -> Unit,
@@ -1702,108 +1741,6 @@ private fun BookshelfTopBarActions(
                         )
                     }
                 }
-
-                if (selectedBookIds.size == 1) {
-                    val singleBookId = selectedBookIds.first()
-                    TooltipBox(
-                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                        tooltip = {
-                            PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
-                                Text(stringResource(R.string.bookshelf_action_detail))
-                            }
-                        },
-                        state = rememberTooltipState()
-                    ) {
-                        IconButton(onClick = { onOpenBookDetail(singleBookId) }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Info,
-                                contentDescription = stringResource(R.string.bookshelf_action_detail)
-                            )
-                        }
-                    }
-                }
-
-                if (canMergeGroups) {
-                    TooltipBox(
-                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                        tooltip = {
-                            PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
-                                Text(stringResource(R.string.bookshelf_action_merge_groups))
-                            }
-                        },
-                        state = rememberTooltipState()
-                    ) {
-                        IconButton(onClick = onOpenMergeGroups) {
-                            Icon(
-                                imageVector = Icons.Default.Merge,
-                                contentDescription = stringResource(R.string.bookshelf_action_merge_groups),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-
-                if (canUploadToCloud) {
-                    TooltipBox(
-                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                        tooltip = {
-                            PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
-                                Text(stringResource(R.string.bookshelf_book_action_upload_to_cloud))
-                            }
-                        },
-                        state = rememberTooltipState()
-                    ) {
-                        IconButton(onClick = onOpenUploadToCloud) {
-                            Icon(
-                                imageVector = Icons.Rounded.CloudUpload,
-                                contentDescription = stringResource(R.string.bookshelf_book_action_upload_to_cloud),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                    tooltip = {
-                        PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
-                            Text(stringResource(R.string.bookshelf_book_action_set_category))
-                        }
-                    },
-                    state = rememberTooltipState()
-                ) {
-                    IconButton(
-                        onClick = onOpenCategoryAssignment,
-                        enabled = selectedBookIds.isNotEmpty()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Category,
-                            contentDescription = stringResource(R.string.bookshelf_book_action_set_category),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-
-                TooltipBox(
-                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
-                    tooltip = {
-                        PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
-                            Text(stringResource(R.string.bookshelf_book_action_delete))
-                        }
-                    },
-                    state = rememberTooltipState()
-                ) {
-                    IconButton(
-                        onClick = onOpenDeleteConfirm,
-                        enabled = selectedBookIds.isNotEmpty()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = stringResource(R.string.bookshelf_book_action_delete),
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
             } else {
                 TooltipBox(
                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
@@ -1840,6 +1777,263 @@ private fun BookshelfTopBarActions(
                 }
                 actions()
             }
+        }
+    }
+}
+
+/**
+ * 书架多选态底部上下文悬浮操作栏：与主界面悬浮导航条共享相同底距与「左主药丸 + 右独立圆钮」几何语言，
+ * 将批量对象操作下沉至拇指区并将删除动作独立隔离。
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun BookshelfSelectionDock(
+    visible: Boolean,
+    singleSelectedBookId: Long?,
+    canMergeGroups: Boolean,
+    canUploadToCloud: Boolean,
+    selectionBackProgressProvider: () -> Float,
+    onOpenCategoryAssignment: () -> Unit,
+    onOpenUploadToCloud: () -> Unit,
+    onOpenMergeGroups: () -> Unit,
+    onOpenBookDetail: (Long) -> Unit,
+    onOpenDeleteConfirm: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val navBars = WindowInsets.navigationBars
+    val mandatoryGestures = WindowInsets.mandatorySystemGestures
+    val ime = WindowInsets.ime
+    val haptic = LocalHapticFeedback.current
+    val colors = MaterialTheme.colorScheme
+    val shadowLevel = AperireShadowLevel.Floating
+
+    // 退场过渡帧保留最后一次有效的单选 ID 与预测返回进度，避免按钮收缩或松手提交瞬间闪回跳变。
+    var cachedSingleBookId by remember { mutableStateOf(singleSelectedBookId) }
+    if (singleSelectedBookId != null) {
+        cachedSingleBookId = singleSelectedBookId
+    }
+    val latchedBackProgress = remember { floatArrayOf(0f) }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) +
+            scaleIn(
+                initialScale = 0.90f,
+                transformOrigin = TransformOrigin(0.5f, 1f),
+                animationSpec = MotionTokens.BouncyInteractiveFloat,
+            ) +
+            slideInVertically(
+                animationSpec = MotionTokens.bouncyInteractive<IntOffset>(),
+                initialOffsetY = { it / 2 },
+            ),
+        exit = fadeOut(animationSpec = MotionTokens.SnappyNoBounceFloat) +
+            scaleOut(
+                targetScale = 0.90f,
+                transformOrigin = TransformOrigin(0.5f, 1f),
+                animationSpec = MotionTokens.SnappyNoBounceFloat,
+            ) +
+            slideOutVertically(
+                animationSpec = MotionTokens.SmoothPlacementIntOffset,
+                targetOffsetY = { it / 2 },
+            ),
+        modifier = modifier
+            .layout { measurable, constraints ->
+                val rawBottom = maxOf(
+                    navBars.getBottom(this),
+                    mandatoryGestures.getBottom(this),
+                    ime.getBottom(this),
+                ) + DockMetrics.BottomMargin.roundToPx()
+                val bleedBottomPx = shadowLevel.bleedBottom.roundToPx()
+                val extraBottom = (rawBottom - bleedBottomPx).coerceAtLeast(0)
+                val overflowOffsetY = (bleedBottomPx - rawBottom).coerceAtLeast(0)
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height + extraBottom) {
+                    placeable.place(0, overflowOffsetY)
+                }
+            }
+            .padding(
+                top = (DockMetrics.ContentGap - shadowLevel.bleedTop).coerceAtLeast(0.dp),
+                start = (DockMetrics.HorizontalMargin - shadowLevel.bleedHorizontal).coerceAtLeast(0.dp),
+                end = (DockMetrics.HorizontalMargin - shadowLevel.bleedHorizontal).coerceAtLeast(0.dp),
+            ),
+    ) {
+        // 离屏层（alpha < 1）外包阴影安全留白，防止预测返回与进出场淡变裁切 2D 双层软阴影。
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    val p = if (visible) {
+                        selectionBackProgressProvider().coerceIn(0f, 1f).also { latchedBackProgress[0] = it }
+                    } else {
+                        latchedBackProgress[0]
+                    }
+                    if (p > 0f) {
+                        val scale = 1f - p * 0.08f
+                        scaleX = scale
+                        scaleY = scale
+                        translationY = SELECTION_DOCK_BACK_SLIDE.toPx() * p
+                        alpha = (1f - p * 0.85f).coerceIn(0f, 1f)
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
+                }
+                .padding(shadowLevel.bleedInsets),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SELECTION_DOCK_ITEM_GAP),
+            ) {
+                FloatingDockSurface {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .height(DockMetrics.Height)
+                            .padding(horizontal = 8.dp),
+                    ) {
+                        SelectionDockActionButton(
+                            icon = Icons.Default.Category,
+                            label = stringResource(R.string.bookshelf_book_action_set_category),
+                            tint = colors.primary,
+                            onClick = onOpenCategoryAssignment,
+                        )
+
+                        SelectionDockConditionalSlot(visible = canUploadToCloud) {
+                            SelectionDockActionButton(
+                                icon = Icons.Rounded.CloudUpload,
+                                label = stringResource(R.string.bookshelf_book_action_upload_to_cloud),
+                                tint = colors.primary,
+                                onClick = onOpenUploadToCloud,
+                            )
+                        }
+
+                        SelectionDockConditionalSlot(visible = canMergeGroups) {
+                            SelectionDockActionButton(
+                                icon = Icons.Default.Merge,
+                                label = stringResource(R.string.bookshelf_action_merge_groups),
+                                tint = colors.onSecondaryContainer,
+                                containerColor = colors.secondaryContainer,
+                                onClick = onOpenMergeGroups,
+                            )
+                        }
+
+                        SelectionDockConditionalSlot(visible = singleSelectedBookId != null) {
+                            SelectionDockActionButton(
+                                icon = Icons.Outlined.Info,
+                                label = stringResource(R.string.bookshelf_action_detail),
+                                tint = colors.onSurfaceVariant,
+                                onClick = {
+                                    val targetId = singleSelectedBookId ?: cachedSingleBookId
+                                    if (targetId != null) {
+                                        onOpenBookDetail(targetId)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+
+                val deleteLabel = stringResource(R.string.bookshelf_book_action_delete)
+                TooltipBox(
+                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                    tooltip = {
+                        PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
+                            Text(deleteLabel)
+                        }
+                    },
+                    state = rememberTooltipState(),
+                ) {
+                    FloatingDockSurface(
+                        shape = CircleShape,
+                        color = colors.errorContainer,
+                        modifier = Modifier.size(DockMetrics.Height),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(CircleShape)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = ripple(color = colors.onErrorContainer),
+                                    role = Role.Button,
+                                    onClickLabel = deleteLabel,
+                                ) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onOpenDeleteConfirm()
+                                },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = deleteLabel,
+                                tint = colors.onErrorContainer,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectionDockConditionalSlot(
+    visible: Boolean,
+    content: @Composable () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) +
+            scaleIn(initialScale = 0.78f, animationSpec = MotionTokens.SnappyToggleFloat) +
+            expandHorizontally(animationSpec = MotionTokens.SmoothPlacementIntSize),
+        exit = fadeOut(animationSpec = MotionTokens.SnappyNoBounceFloat) +
+            scaleOut(targetScale = 0.78f, animationSpec = MotionTokens.SnappyNoBounceFloat) +
+            shrinkHorizontally(animationSpec = MotionTokens.SnappyNoBounceIntSize),
+    ) {
+        content()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SelectionDockActionButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    containerColor: Color = Color.Transparent,
+) {
+    val haptic = LocalHapticFeedback.current
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = {
+            PlainTooltip(caretShape = TooltipDefaults.caretShape()) {
+                Text(label)
+            }
+        },
+        state = rememberTooltipState(),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(width = SELECTION_DOCK_ACTION_WIDTH, height = SELECTION_DOCK_ACTION_HEIGHT)
+                .clip(PillShape)
+                .background(containerColor)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(color = tint),
+                    role = Role.Button,
+                    onClickLabel = label,
+                ) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
