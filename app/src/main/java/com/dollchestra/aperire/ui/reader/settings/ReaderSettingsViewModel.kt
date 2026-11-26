@@ -13,11 +13,13 @@ import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.reader.BatteryVariant
 import com.dollchestra.aperire.domain.reader.ChapterPagesVariant
+import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PagedColumnMode
+import com.dollchestra.aperire.domain.reader.PunctuationTrimMode
 import com.dollchestra.aperire.domain.reader.ScreenOrientation
 import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
@@ -68,6 +70,10 @@ sealed interface TypographyAction {
     data class SetIndentChars(val chars: Float) : TypographyAction
     data class SetTextAlign(val align: TextAlignMode) : TypographyAction
     data class ToggleHyphenation(val enabled: Boolean) : TypographyAction
+    data class ToggleAutoSpaceCjkLatin(val enabled: Boolean) : TypographyAction
+    data class SetPunctuationTrim(val mode: PunctuationTrimMode) : TypographyAction
+    data class ToggleStripLeadingParagraphSpaces(val enabled: Boolean) : TypographyAction
+    data class SetChineseConversion(val mode: ChineseConversionMode) : TypographyAction
     data class ToggleCollapseBlankLines(val enabled: Boolean) : TypographyAction
     data class ToggleDisabledCssFilter(val filter: BookCssStyleFilter) : TypographyAction
     data object ResetTypographySettings : TypographyAction
@@ -433,6 +439,22 @@ class ReaderSettingsViewModel internal constructor(
             is TypographyAction.ToggleHyphenation -> updateAndPersist(
                 transform = { copy(isHyphenationEnabled = action.enabled) },
                 persist = { updateHyphenationEnabled(action.enabled) }
+            )
+            is TypographyAction.ToggleAutoSpaceCjkLatin -> updateAndPersist(
+                transform = { copy(autoSpaceCjkLatin = action.enabled) },
+                persist = { updateAutoSpaceCjkLatin(action.enabled) }
+            )
+            is TypographyAction.SetPunctuationTrim -> updateAndPersist(
+                transform = { copy(punctuationTrim = action.mode) },
+                persist = { updatePunctuationTrim(action.mode) }
+            )
+            is TypographyAction.ToggleStripLeadingParagraphSpaces -> updateAndPersist(
+                transform = { copy(stripLeadingParagraphSpaces = action.enabled) },
+                persist = { updateStripLeadingParagraphSpaces(action.enabled) }
+            )
+            is TypographyAction.SetChineseConversion -> updateAndPersist(
+                transform = { copy(chineseConversion = action.mode) },
+                persist = { updateChineseConversion(action.mode) }
             )
             is TypographyAction.ToggleCollapseBlankLines -> updateAndPersist(
                 transform = { copy(collapseBlankLines = action.enabled) },

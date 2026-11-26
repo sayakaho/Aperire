@@ -9,6 +9,7 @@ import android.webkit.WebResourceResponse
 import androidx.collection.LruCache
 import com.dollchestra.aperire.data.parser.BookArchive
 import com.dollchestra.aperire.data.parser.BookArchiveOpener
+import com.dollchestra.aperire.data.parser.ChineseScriptConverter
 import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
 import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.data.storage.BookStorageHelper
@@ -16,6 +17,7 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.READER_CHAPTER_QUERY_PARAM
 import com.dollchestra.aperire.domain.reader.READER_FONTS_PREFIX
 import com.dollchestra.aperire.domain.reader.READER_INTERNAL_PREFIX
@@ -355,7 +357,8 @@ class BookAssetProvider(
     private val chaptersProvider: () -> List<Chapter>,
     pipeline: EpubChapterPipeline = EpubChapterPipeline(),
     archiveFactory: (() -> BookArchive)? = null,
-    txtChannelFactory: (() -> FileChannel)? = null
+    txtChannelFactory: (() -> FileChannel)? = null,
+    private val chineseConversionProvider: () -> ChineseConversionMode = { ChineseConversionMode.None }
 ) : AutoCloseable {
     private val isPooledSession = archiveFactory == null && txtChannelFactory == null
     private val session: BookSession = if (isPooledSession) {
@@ -658,7 +661,8 @@ class BookAssetProvider(
     }
 
     private fun buildJsonResponse(json: String): WebResourceResponse {
-        val bytes = json.toByteArray(Charsets.UTF_8)
+        val converted = ChineseScriptConverter.convertBundleJson(json, chineseConversionProvider())
+        val bytes = converted.toByteArray(Charsets.UTF_8)
         return WebResourceResponse("application/json", "UTF-8", ByteArrayInputStream(bytes)).apply {
             setStatusCodeAndReasonPhrase(200, "OK")
             responseHeaders = mapOf(

@@ -1,6 +1,6 @@
 import type { ChapterBundlePayload } from '../types';
 import { getMetadata } from '../store';
-import { annotateBlankLines } from './blank-lines';
+import { annotateBlankLines, annotateLeadingSpaces } from './blank-lines';
 
 const IMG_SRC_GLOBAL_REGEX = /<img\b[^>]*?\bsrc=["']([^"']+)["']/gi;
 const MAX_CACHED_CHAPTERS = 10;
@@ -257,6 +257,7 @@ export class ChapterCache {
             section.setAttribute('data-chapter-index', `${chapterIndex}`);
         }
         annotateBlankLines(section);
+        annotateLeadingSpaces(section);
         this.preparedSections.set(chapterIndex, section);
 
         while (this.preparedSections.size > MAX_PREPARED_SECTIONS) {

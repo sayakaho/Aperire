@@ -34,6 +34,8 @@
     --reader-indent: 2em;
     --reader-text-align: justify;
     --reader-hyphens: auto;
+    --reader-text-spacing-trim: space-all;
+    --reader-text-autospace: no-autospace;
 
     /* Viewport Metrics (synced via ResizeObserver in theme.ts) */
     --reader-viewport-width: 100vw;
@@ -123,7 +125,8 @@
         word-break: normal;
         overflow-wrap: break-word;
         font-kerning: normal;
-        text-spacing-trim: space-all;
+        text-spacing-trim: var(--reader-text-spacing-trim);
+        text-autospace: var(--reader-text-autospace);
         text-emphasis-position: under right;
         hyphens: var(--reader-hyphens);
         -webkit-hyphens: var(--reader-hyphens);
@@ -362,6 +365,8 @@
         font-variant-numeric: tabular-nums slashed-zero;
         hyphens: none;
         -webkit-hyphens: none;
+        text-spacing-trim: normal;
+        text-autospace: no-autospace;
     }
 
     :not(pre) > code,
@@ -386,6 +391,8 @@
         overflow-wrap: anywhere;
         overflow-x: auto;
         tab-size: 2;
+        text-spacing-trim: normal;
+        text-autospace: no-autospace;
         background-color: rgba(127, 127, 127, 0.08);
         padding: 0.75em 1em;
         border-radius: 6px;
@@ -962,10 +969,15 @@ body.override-layout :is(p:not(.mr-image-container), div:not([class^="mr-"]):not
     margin-block-start: 0 !important;
     margin-block-end: var(--reader-para-spacing) !important;
     text-indent: var(--reader-indent) !important;
-    text-align: var(--reader-text-align) !important;
     letter-spacing: var(--reader-letter-spacing) !important;
     word-spacing: var(--reader-word-spacing) !important;
     hyphens: var(--reader-hyphens) !important;
+    text-spacing-trim: var(--reader-text-spacing-trim) !important;
+    text-autospace: var(--reader-text-autospace) !important;
+}
+
+body.override-layout:not(.align-auto) :is(p:not(.mr-image-container), div:not([class^="mr-"]):not(:has(p, div, h1, h2, h3, h4, h5, h6, ul, ol, table, blockquote, pre, figure, section, article, img))) {
+    text-align: var(--reader-text-align) !important;
 }
 
 body.override-layout :is(p, div):has(> img:only-child),
@@ -1019,6 +1031,11 @@ body.collapse-blank-lines :is(p, div):not(.mr-blank-line):has(+ p:has(> br:only-
     margin-block-end: var(--reader-para-spacing) !important;
 }
 
+/* Strip redundant hard-coded leading whitespace inside paragraphs */
+body.strip-leading-spaces .mr-leading-space {
+    display: none !important;
+}
+
 /* BookCssStyleFilter: 6 independent switches */
 body.filter-colors :is(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote):not(.mr-search-hit, .mr-tts-active) {
     color: inherit !important;
@@ -1048,8 +1065,12 @@ body.filter-margins :is(p, div:not([class^="mr-"])) {
     padding-inline: 0 !important;
 }
 
-body.filter-align :is(p, div:not([class^="mr-"])):not(:has(> img:only-child, > a:only-child > img:only-child)) {
+body.filter-align:not(.align-auto) :is(p, div:not([class^="mr-"])):not(:has(> img:only-child, > a:only-child > img:only-child)) {
     text-align: var(--reader-text-align) !important;
+}
+
+body.filter-align.align-auto :is(p, div:not([class^="mr-"])):not(:has(> img:only-child, > a:only-child > img:only-child)) {
+    text-align: start !important;
 }
 
 body.filter-decorations :is(p, div, span, h1, h2, h3, h4, h5, h6, a):not(.mr-search-hit, .mr-tts-active) {

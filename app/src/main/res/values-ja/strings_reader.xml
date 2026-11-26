@@ -114,10 +114,23 @@
     <string name="reader_settings_indent_min">0</string>
     <string name="reader_settings_indent_max">4 文字</string>
     <string name="reader_settings_text_align">テキスト配置</string>
+    <string name="reader_settings_align_auto">書籍に合わせる</string>
     <string name="reader_settings_align_justify">両端揃え</string>
     <string name="reader_settings_align_left">左揃え</string>
+    <string name="reader_settings_punctuation_trim">約物の詰め</string>
+    <string name="reader_settings_punctuation_trim_all">すべて詰める</string>
+    <string name="reader_settings_punctuation_trim_start">行頭のみ</string>
+    <string name="reader_settings_punctuation_trim_none">オフ</string>
+    <string name="reader_settings_cjk_latin_spacing">和欧文間スペース</string>
+    <string name="reader_settings_cjk_latin_spacing_desc">日本語・中国語と英数字の間に自動で余白を空けます</string>
     <string name="reader_settings_hyphenation">欧文ハイフネーション</string>
     <string name="reader_settings_hyphenation_desc">行末の欧文単語をハイフンで自動分割します</string>
+    <string name="reader_settings_chinese_conversion">簡体字・繁体字</string>
+    <string name="reader_settings_chinese_conversion_none">原文のまま</string>
+    <string name="reader_settings_chinese_conversion_simplified">簡体字に変換</string>
+    <string name="reader_settings_chinese_conversion_traditional">繁体字に変換</string>
+    <string name="reader_settings_strip_leading_spaces">行頭の空白を除去</string>
+    <string name="reader_settings_strip_leading_spaces_desc">段落先頭に埋め込まれた全角・半角スペースを非表示にします</string>
     <string name="reader_settings_collapse_blank_lines">空行を圧縮</string>
     <string name="reader_settings_collapse_blank_lines_desc">連続した空行を標準の段落間隔にまとめます</string>
 

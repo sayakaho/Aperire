@@ -134,7 +134,8 @@ fun ReaderWebCanvas(
         BookAssetProvider(
             context = context,
             book = book,
-            chaptersProvider = { latestState.uiState.chapters }
+            chaptersProvider = { latestState.uiState.chapters },
+            chineseConversionProvider = { latestState.settings.chineseConversion }
         )
     }
 

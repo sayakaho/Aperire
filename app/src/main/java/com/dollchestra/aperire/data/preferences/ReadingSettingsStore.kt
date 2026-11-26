@@ -27,9 +27,11 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.SerializationException
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
+import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PagedColumnMode
+import com.dollchestra.aperire.domain.reader.PunctuationTrimMode
 import com.dollchestra.aperire.domain.reader.ScreenOrientation
 import com.dollchestra.aperire.domain.reader.TextAlignMode
 import com.dollchestra.aperire.domain.reader.WritingMode
@@ -140,6 +142,10 @@ class ReadingSettingsStore(context: Context) {
         val INDENT_CHARS = floatPreferencesKey("indent_chars")
         val TEXT_ALIGN = stringPreferencesKey("text_align")
         val IS_HYPHENATION_ENABLED = booleanPreferencesKey("is_hyphenation_enabled")
+        val AUTO_SPACE_CJK_LATIN = booleanPreferencesKey("auto_space_cjk_latin")
+        val PUNCTUATION_TRIM = stringPreferencesKey("punctuation_trim")
+        val STRIP_LEADING_PARAGRAPH_SPACES = booleanPreferencesKey("strip_leading_paragraph_spaces")
+        val CHINESE_CONVERSION = stringPreferencesKey("chinese_conversion")
         val COLLAPSE_BLANK_LINES = booleanPreferencesKey("collapse_blank_lines")
         val DISABLED_CSS_FILTERS = stringSetPreferencesKey("disabled_css_filters")
 
@@ -384,6 +390,10 @@ class ReadingSettingsStore(context: Context) {
                     .coerceIn(ReadingSettings.MIN_INDENT_CHARS, ReadingSettings.MAX_INDENT_CHARS),
                 textAlign = preferences[Keys.TEXT_ALIGN].toEnumOrDefault(default.textAlign),
                 isHyphenationEnabled = preferences[Keys.IS_HYPHENATION_ENABLED] ?: default.isHyphenationEnabled,
+                autoSpaceCjkLatin = preferences[Keys.AUTO_SPACE_CJK_LATIN] ?: default.autoSpaceCjkLatin,
+                punctuationTrim = preferences[Keys.PUNCTUATION_TRIM].toEnumOrDefault(default.punctuationTrim),
+                stripLeadingParagraphSpaces = preferences[Keys.STRIP_LEADING_PARAGRAPH_SPACES] ?: default.stripLeadingParagraphSpaces,
+                chineseConversion = preferences[Keys.CHINESE_CONVERSION].toEnumOrDefault(default.chineseConversion),
                 collapseBlankLines = preferences[Keys.COLLAPSE_BLANK_LINES] ?: default.collapseBlankLines,
                 disabledCssFilters = preferences[Keys.DISABLED_CSS_FILTERS]
                     ?.mapNotNull { it.toEnumOrNull<BookCssStyleFilter>() }
@@ -534,6 +544,10 @@ class ReadingSettingsStore(context: Context) {
             )
             preferences[Keys.TEXT_ALIGN] = settings.textAlign.name
             preferences[Keys.IS_HYPHENATION_ENABLED] = settings.isHyphenationEnabled
+            preferences[Keys.AUTO_SPACE_CJK_LATIN] = settings.autoSpaceCjkLatin
+            preferences[Keys.PUNCTUATION_TRIM] = settings.punctuationTrim.name
+            preferences[Keys.STRIP_LEADING_PARAGRAPH_SPACES] = settings.stripLeadingParagraphSpaces
+            preferences[Keys.CHINESE_CONVERSION] = settings.chineseConversion.name
             preferences[Keys.COLLAPSE_BLANK_LINES] = settings.collapseBlankLines
             preferences[Keys.DISABLED_CSS_FILTERS] = settings.disabledCssFilters.map { it.name }.toSet()
             preferences[Keys.HEADER_LEFT_COMPONENTS] = serializeStatusBarComponents(settings.headerLeftComponents)
@@ -819,6 +833,18 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updateHyphenationEnabled(enabled: Boolean) =
         updateKey(Keys.IS_HYPHENATION_ENABLED, enabled)
 
+    suspend fun updateAutoSpaceCjkLatin(enabled: Boolean) =
+        updateKey(Keys.AUTO_SPACE_CJK_LATIN, enabled)
+
+    suspend fun updatePunctuationTrim(mode: PunctuationTrimMode) =
+        updateKey(Keys.PUNCTUATION_TRIM, mode.name)
+
+    suspend fun updateStripLeadingParagraphSpaces(enabled: Boolean) =
+        updateKey(Keys.STRIP_LEADING_PARAGRAPH_SPACES, enabled)
+
+    suspend fun updateChineseConversion(mode: ChineseConversionMode) =
+        updateKey(Keys.CHINESE_CONVERSION, mode.name)
+
     suspend fun updateCollapseBlankLines(enabled: Boolean) =
         updateKey(Keys.COLLAPSE_BLANK_LINES, enabled)
 
@@ -842,6 +868,10 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.INDENT_CHARS] = default.indentChars
             preferences[Keys.TEXT_ALIGN] = default.textAlign.name
             preferences[Keys.IS_HYPHENATION_ENABLED] = default.isHyphenationEnabled
+            preferences[Keys.AUTO_SPACE_CJK_LATIN] = default.autoSpaceCjkLatin
+            preferences[Keys.PUNCTUATION_TRIM] = default.punctuationTrim.name
+            preferences[Keys.STRIP_LEADING_PARAGRAPH_SPACES] = default.stripLeadingParagraphSpaces
+            preferences[Keys.CHINESE_CONVERSION] = default.chineseConversion.name
             preferences[Keys.COLLAPSE_BLANK_LINES] = default.collapseBlankLines
             preferences[Keys.DISABLED_CSS_FILTERS] = defaultFilters
         }

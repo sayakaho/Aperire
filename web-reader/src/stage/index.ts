@@ -4,7 +4,7 @@ import type { StageEntry, LayoutEngine, ScrollProgressInfo } from './types';
 import { PagedLayout } from './paged-layout';
 import { ScrollLayout } from './scroll-layout';
 import { ChapterCache } from './cache';
-import { annotateBlankLines } from './blank-lines';
+import { annotateBlankLines, annotateLeadingSpaces } from './blank-lines';
 import { Bridge } from '../bridge';
 import { readerStore, getMetadata, isPaged, isVerticalWriting, isRtlProgression, getScrollStepFraction } from '../store';
 import { ensureImagesLoaded, revealStageOnce, getViewportWidth } from '../utils';
@@ -59,6 +59,7 @@ export interface StageEngine {
     notifyUserInteraction?(): void;
     isAnimating(): boolean;
     setAnimating(val: boolean): void;
+    reloadCurrentChapter(): Promise<void>;
     resetStage(preserveCache?: boolean): void;
     destroy(): void;
 }
@@ -533,6 +534,7 @@ export class StageManager implements StageEngine {
                 newSection.setAttribute('data-chapter-index', `${chapterIndex}`);
             }
             annotateBlankLines(newSection);
+            annotateLeadingSpaces(newSection);
         }
 
         return {
@@ -659,6 +661,72 @@ export class StageManager implements StageEngine {
                 this.notifyNavigationComplete(requestId, resolvedChapter, false, errMsg);
             }
             throw err;
+        }
+    }
+
+    async reloadCurrentChapter(): Promise<void> {
+        this.cache.clear();
+        if (!this.hasMountedStage() || this.currentChapterIndex < 0) {
+            return;
+        }
+        clearSelection();
+        const targetChapter = this.currentChapterIndex;
+        const anchorBlockIndex = Math.max(0, this.getVisibleBlockIndex());
+        const meta = getMetadata();
+        const effectiveUrl = (targetChapter >= 0 && targetChapter < meta.chapterUrls.length)
+            ? (meta.chapterUrls[targetChapter] || undefined)
+            : undefined;
+
+        const epoch = this.beginTransition(undefined, true);
+        try {
+            const bundle = await this.cache.loadChapter(targetChapter, effectiveUrl);
+            if (epoch !== this.stageEpoch) {
+                return;
+            }
+            if (!bundle) {
+                this.abortTransition(epoch, true);
+                return;
+            }
+
+            const { section, bodyClasses } = this.mountChapterBundle(bundle, targetChapter);
+            const engine = this.getActiveLayoutEngine();
+            engine.mount({
+                chapterIndex: targetChapter,
+                section,
+                newBodyClasses: bodyClasses,
+                url: effectiveUrl || ''
+            });
+            this.markStageMounted(epoch);
+            const activeSearchAnchor = this.syncHighlightsForSection(section, targetChapter);
+            engine.scrollToChapter(section, false, 0, anchorBlockIndex, undefined, activeSearchAnchor);
+
+            if (hasUnsizedMedia(section)) {
+                await ensureImagesLoaded(section);
+                if (epoch !== this.stageEpoch || this.currentChapterIndex !== targetChapter) {
+                    return;
+                }
+            } else {
+                warmSizedImagesAsync(section);
+            }
+
+            const activeEngine = this.getActiveLayoutEngine();
+            activeEngine.updateMetrics(section);
+            activeEngine.scrollToChapter(section, false, 0, anchorBlockIndex, undefined, this.activeSearchAnchor);
+
+            const frameActive = await this.waitForTransitionFrame(epoch);
+            if (!frameActive || epoch !== this.stageEpoch) {
+                return;
+            }
+
+            this.completeTransition(epoch, true);
+            this.cache.scheduleWindowPreload(targetChapter);
+            this.checkScrollState();
+        } catch (err) {
+            if (epoch !== this.stageEpoch) {
+                return;
+            }
+            this.abortTransition(epoch, true);
+            console.warn(`[StageManager] reloadCurrentChapter failed for index: ${targetChapter}`, err);
         }
     }
 

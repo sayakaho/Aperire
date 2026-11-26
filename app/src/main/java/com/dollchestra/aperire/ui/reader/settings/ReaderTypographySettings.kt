@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.FormatAlignJustify
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -39,7 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
+import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.CustomFontItem
+import com.dollchestra.aperire.domain.reader.PunctuationTrimMode
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TextAlignMode
 import com.dollchestra.aperire.ui.components.descRes
@@ -318,6 +321,7 @@ internal fun TypographySettingsContent(
                             onOptionSelected = { onAction(TypographyAction.SetTextAlign(it)) },
                             labelProvider = { align ->
                                 when (align) {
+                                    TextAlignMode.Auto -> stringResource(R.string.reader_settings_align_auto)
                                     TextAlignMode.Left -> stringResource(R.string.reader_settings_align_left)
                                     TextAlignMode.Justify -> stringResource(R.string.reader_settings_align_justify)
                                 }
@@ -325,6 +329,7 @@ internal fun TypographySettingsContent(
                             itemLeadingContent = { align ->
                                 Icon(
                                     imageVector = when (align) {
+                                        TextAlignMode.Auto -> Icons.AutoMirrored.Filled.MenuBook
                                         TextAlignMode.Left -> Icons.AutoMirrored.Filled.FormatAlignLeft
                                         TextAlignMode.Justify -> Icons.Default.FormatAlignJustify
                                     },
@@ -335,6 +340,33 @@ internal fun TypographySettingsContent(
                         )
                     }
 
+                    item(key = "punctuationTrim") {
+                        val punctuationTrim = rememberSetting(settingsProvider) { it.punctuationTrim }
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.reader_settings_punctuation_trim),
+                            selectedValue = punctuationTrim,
+                            options = PunctuationTrimMode.entries,
+                            onOptionSelected = { onAction(TypographyAction.SetPunctuationTrim(it)) },
+                            labelProvider = { mode ->
+                                when (mode) {
+                                    PunctuationTrimMode.All -> stringResource(R.string.reader_settings_punctuation_trim_all)
+                                    PunctuationTrimMode.StartOnly -> stringResource(R.string.reader_settings_punctuation_trim_start)
+                                    PunctuationTrimMode.None -> stringResource(R.string.reader_settings_punctuation_trim_none)
+                                }
+                            }
+                        )
+                    }
+
+                    item(key = "autoSpaceCjkLatin") {
+                        val autoSpaceCjkLatin = rememberSetting(settingsProvider) { it.autoSpaceCjkLatin }
+                        SegmentedSwitchItem(
+                            title = stringResource(R.string.reader_settings_cjk_latin_spacing),
+                            subtitle = stringResource(R.string.reader_settings_cjk_latin_spacing_desc),
+                            checked = autoSpaceCjkLatin,
+                            onCheckedChange = { onAction(TypographyAction.ToggleAutoSpaceCjkLatin(it)) }
+                        )
+                    }
+
                     item(key = "hyphenation") {
                         val isHyphenationEnabled = rememberSetting(settingsProvider) { it.isHyphenationEnabled }
                         SegmentedSwitchItem(
@@ -342,6 +374,35 @@ internal fun TypographySettingsContent(
                             subtitle = stringResource(R.string.reader_settings_hyphenation_desc),
                             checked = isHyphenationEnabled,
                             onCheckedChange = { onAction(TypographyAction.ToggleHyphenation(it)) }
+                        )
+                    }
+                }
+
+                segmentedGroup(key = "text_processing") {
+                    item(key = "chineseConversion") {
+                        val chineseConversion = rememberSetting(settingsProvider) { it.chineseConversion }
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.reader_settings_chinese_conversion),
+                            selectedValue = chineseConversion,
+                            options = ChineseConversionMode.entries,
+                            onOptionSelected = { onAction(TypographyAction.SetChineseConversion(it)) },
+                            labelProvider = { mode ->
+                                when (mode) {
+                                    ChineseConversionMode.None -> stringResource(R.string.reader_settings_chinese_conversion_none)
+                                    ChineseConversionMode.ToSimplified -> stringResource(R.string.reader_settings_chinese_conversion_simplified)
+                                    ChineseConversionMode.ToTraditional -> stringResource(R.string.reader_settings_chinese_conversion_traditional)
+                                }
+                            }
+                        )
+                    }
+
+                    item(key = "stripLeadingSpaces") {
+                        val stripLeadingSpaces = rememberSetting(settingsProvider) { it.stripLeadingParagraphSpaces }
+                        SegmentedSwitchItem(
+                            title = stringResource(R.string.reader_settings_strip_leading_spaces),
+                            subtitle = stringResource(R.string.reader_settings_strip_leading_spaces_desc),
+                            checked = stripLeadingSpaces,
+                            onCheckedChange = { onAction(TypographyAction.ToggleStripLeadingParagraphSpaces(it)) }
                         )
                     }
 

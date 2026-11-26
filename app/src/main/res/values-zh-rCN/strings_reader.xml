@@ -114,10 +114,23 @@
     <string name="reader_settings_indent_min">0</string>
     <string name="reader_settings_indent_max">4 格</string>
     <string name="reader_settings_text_align">对齐方式</string>
+    <string name="reader_settings_align_auto">遵循原书</string>
     <string name="reader_settings_align_justify">两端对齐</string>
     <string name="reader_settings_align_left">左对齐</string>
+    <string name="reader_settings_punctuation_trim">标点挤压</string>
+    <string name="reader_settings_punctuation_trim_all">全部挤压</string>
+    <string name="reader_settings_punctuation_trim_start">仅行首挤压</string>
+    <string name="reader_settings_punctuation_trim_none">关闭</string>
+    <string name="reader_settings_cjk_latin_spacing">中西文自动留白</string>
+    <string name="reader_settings_cjk_latin_spacing_desc">在中日韩文字与西文或数字之间自动添加细空隙</string>
     <string name="reader_settings_hyphenation">西文断词连字符</string>
     <string name="reader_settings_hyphenation_desc">西文单词跨行时自动断词</string>
+    <string name="reader_settings_chinese_conversion">简繁转换</string>
+    <string name="reader_settings_chinese_conversion_none">保持原样</string>
+    <string name="reader_settings_chinese_conversion_simplified">转为简体</string>
+    <string name="reader_settings_chinese_conversion_traditional">转为繁体</string>
+    <string name="reader_settings_strip_leading_spaces">清理段首空白</string>
+    <string name="reader_settings_strip_leading_spaces_desc">隐藏原书段落开头硬编码的全角或半角空格</string>
     <string name="reader_settings_collapse_blank_lines">空行压缩</string>
     <string name="reader_settings_collapse_blank_lines_desc">将连续空行折叠为标准段距</string>
 

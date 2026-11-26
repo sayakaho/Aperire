@@ -85,6 +85,8 @@ enum class HapticFeedbackType {
 
 @Serializable
 enum class ReaderTextAlign {
+    @SerialName("auto")
+    AUTO,
     @SerialName("left")
     LEFT,
     @SerialName("justify")
@@ -97,6 +99,24 @@ enum class ReaderHyphens {
     AUTO,
     @SerialName("none")
     NONE
+}
+
+@Serializable
+enum class ReaderTextAutospace {
+    @SerialName("normal")
+    NORMAL,
+    @SerialName("no-autospace")
+    NO_AUTOSPACE
+}
+
+@Serializable
+enum class ReaderPunctuationTrim {
+    @SerialName("space-all")
+    SPACE_ALL,
+    @SerialName("trim-start")
+    TRIM_START,
+    @SerialName("normal")
+    NORMAL
 }
 
 /**
@@ -192,9 +212,15 @@ sealed class ReaderInboundCommand {
         val indentEm: Float,
         val textAlign: ReaderTextAlign,
         val hyphens: ReaderHyphens,
+        val textAutospace: ReaderTextAutospace = ReaderTextAutospace.NO_AUTOSPACE,
+        val textSpacingTrim: ReaderPunctuationTrim = ReaderPunctuationTrim.SPACE_ALL,
         val styleClasses: List<String>,
         val customFonts: List<CustomFontDto> = emptyList()
     ) : ReaderInboundCommand()
+
+    @Serializable
+    @SerialName("RELOAD_CHAPTER")
+    data object ReloadChapter : ReaderInboundCommand()
 
     @Serializable
     @SerialName("UPDATE_GESTURES")
@@ -455,6 +481,7 @@ object EpubSliceMapper {
     }
 
     fun mapTextAlign(textAlign: TextAlignMode): ReaderTextAlign = when (textAlign) {
+        TextAlignMode.Auto -> ReaderTextAlign.AUTO
         TextAlignMode.Left -> ReaderTextAlign.LEFT
         TextAlignMode.Justify -> ReaderTextAlign.JUSTIFY
     }
@@ -462,15 +489,28 @@ object EpubSliceMapper {
     fun mapHyphens(isHyphenationEnabled: Boolean): ReaderHyphens =
         if (isHyphenationEnabled) ReaderHyphens.AUTO else ReaderHyphens.NONE
 
+    fun mapTextAutospace(autoSpaceCjkLatin: Boolean): ReaderTextAutospace =
+        if (autoSpaceCjkLatin) ReaderTextAutospace.NORMAL else ReaderTextAutospace.NO_AUTOSPACE
+
+    fun mapPunctuationTrim(mode: PunctuationTrimMode): ReaderPunctuationTrim = when (mode) {
+        PunctuationTrimMode.All -> ReaderPunctuationTrim.SPACE_ALL
+        PunctuationTrimMode.StartOnly -> ReaderPunctuationTrim.TRIM_START
+        PunctuationTrimMode.None -> ReaderPunctuationTrim.NORMAL
+    }
+
     fun mapStyleClasses(
         overrideFont: Boolean,
         overrideLayout: Boolean,
         disabledCssFilters: Collection<BookCssStyleFilter>,
-        collapseBlankLines: Boolean = false
+        collapseBlankLines: Boolean = false,
+        stripLeadingParagraphSpaces: Boolean = false,
+        textAlign: TextAlignMode = TextAlignMode.Justify
     ): List<String> = buildList {
         if (overrideFont) add("override-font")
         if (overrideLayout) add("override-layout")
         if (collapseBlankLines) add("collapse-blank-lines")
+        if (stripLeadingParagraphSpaces) add("strip-leading-spaces")
+        if (textAlign == TextAlignMode.Auto) add("align-auto")
         for (filter in disabledCssFilters) {
             add(filter.cssClassName)
         }
@@ -547,11 +587,15 @@ object EpubSliceMapper {
         indentEm = settings.indentChars,
         textAlign = mapTextAlign(settings.textAlign),
         hyphens = mapHyphens(settings.isHyphenationEnabled),
+        textAutospace = mapTextAutospace(settings.autoSpaceCjkLatin),
+        textSpacingTrim = mapPunctuationTrim(settings.punctuationTrim),
         styleClasses = mapStyleClasses(
             overrideFont = settings.overrideBookFont,
             overrideLayout = settings.overrideBookLayout,
             disabledCssFilters = settings.disabledCssFilters,
-            collapseBlankLines = settings.collapseBlankLines
+            collapseBlankLines = settings.collapseBlankLines,
+            stripLeadingParagraphSpaces = settings.stripLeadingParagraphSpaces,
+            textAlign = settings.textAlign
         ),
         customFonts = if (virtualOrigin.isNotEmpty()) mapCustomFonts(settings.customFonts, virtualOrigin) else emptyList()
     )

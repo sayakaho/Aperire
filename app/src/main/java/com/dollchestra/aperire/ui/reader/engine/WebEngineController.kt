@@ -3,6 +3,7 @@ package com.dollchestra.aperire.ui.reader.engine
 import android.util.Log
 import android.webkit.WebView
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.HapticFeedbackType
 import com.dollchestra.aperire.domain.reader.NavigationDirection
@@ -220,6 +221,7 @@ class WebEngineController : ReaderEngineHandle {
     internal var lastTtsHighlightCommand: ReaderInboundCommand.SetTtsHighlight? = null
         private set
     private var lastCustomCssTimestamp: Long = 0L
+    private var lastChineseConversion: ChineseConversionMode = ChineseConversionMode.None
 
     private var lastSettings: ReadingSettings? = null
     private var lastBgHex: String? = null
@@ -287,6 +289,7 @@ class WebEngineController : ReaderEngineHandle {
         if (!isReady) return null
         return WarmedShellStyleSnapshot(
             customCssTimestamp = lastCustomCssTimestamp,
+            chineseConversion = lastChineseConversion,
             paletteCommand = lastPaletteCommand,
             typographyCommand = lastTypographyCommand,
             pageModeCommand = lastPageModeCommand,
@@ -301,6 +304,7 @@ class WebEngineController : ReaderEngineHandle {
             return
         }
         lastCustomCssTimestamp = snapshot.customCssTimestamp
+        lastChineseConversion = snapshot.chineseConversion
         lastPaletteCommand = snapshot.paletteCommand
         lastTypographyCommand = snapshot.typographyCommand
         lastPageModeCommand = snapshot.pageModeCommand
@@ -485,6 +489,7 @@ class WebEngineController : ReaderEngineHandle {
         lastIsDark = isDark
         lastResolvedLayout = resolvedLayout
         lastCustomCssTimestamp = settings.customCssTimestamp
+        lastChineseConversion = settings.chineseConversion
 
         lastPaletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark)
         lastTypographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualOrigin)
@@ -538,6 +543,13 @@ class WebEngineController : ReaderEngineHandle {
         if (force || lastGesturesCommand != gesturesCommand) {
             lastGesturesCommand = gesturesCommand
             sendCommandOrQueue(gesturesCommand)
+        }
+
+        if (lastChineseConversion != settings.chineseConversion) {
+            lastChineseConversion = settings.chineseConversion
+            if (!force) {
+                sendCommandOrQueue(ReaderInboundCommand.ReloadChapter)
+            }
         }
     }
 
@@ -902,6 +914,7 @@ class WebEngineController : ReaderEngineHandle {
     ): List<ReaderInboundCommand> {
         return existing.filterNot {
             it is ReaderInboundCommand.Navigate ||
+                it is ReaderInboundCommand.ReloadChapter ||
                 it is ReaderInboundCommand.TurnPage ||
                 it is ReaderInboundCommand.ClearSelection
         }
@@ -925,6 +938,7 @@ class WebEngineController : ReaderEngineHandle {
         lastPageModeCommand = null
         lastGesturesCommand = null
         lastCustomCssTimestamp = 0L
+        lastChineseConversion = ChineseConversionMode.None
     }
 
     private fun commandTopologicalOrder(command: ReaderInboundCommand): Int = when (command) {
@@ -936,7 +950,8 @@ class WebEngineController : ReaderEngineHandle {
         is ReaderInboundCommand.SetPageMode,
         is ReaderInboundCommand.UpdateGestures,
         is ReaderInboundCommand.SetSearchHighlights,
-        is ReaderInboundCommand.SetTtsHighlight -> 2
+        is ReaderInboundCommand.SetTtsHighlight,
+        is ReaderInboundCommand.ReloadChapter -> 2
         is ReaderInboundCommand.Navigate -> 3
         is ReaderInboundCommand.PrewarmChapter,
         is ReaderInboundCommand.TurnPage,

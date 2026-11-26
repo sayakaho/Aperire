@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { annotateBlankLines, isEffectivelyBlankText } from './blank-lines';
+import { annotateBlankLines, annotateLeadingSpaces, isEffectivelyBlankText } from './blank-lines';
 
 interface FakeNode {
     nodeType: number;
@@ -150,5 +150,142 @@ describe('annotateBlankLines', () => {
         expect(brSingle.classes.has('mr-redundant-br')).toBe(false);
         expect(brTrailing.classes.has('mr-redundant-br')).toBe(true);
         expect(brInsidePre2.classes.has('mr-redundant-br')).toBe(false);
+    });
+});
+
+describe('annotateLeadingSpaces', () => {
+    function createDomTree() {
+        interface MiniNode {
+            nodeType: number;
+            tagName?: string;
+            className?: string;
+            nodeValue?: string;
+            parentNode: MiniNode | null;
+            childNodes: MiniNode[];
+            ownerDocument: any;
+            classes: Set<string>;
+            classList: { contains: (c: string) => boolean; add: (c: string) => void };
+            textContent: string;
+            querySelector: (s: string) => MiniNode | null;
+            closest: (s: string) => MiniNode | null;
+            appendChild: (c: MiniNode) => MiniNode;
+            insertBefore: (c: MiniNode, ref: MiniNode | null) => MiniNode;
+            splitText?: (offset: number) => MiniNode;
+        }
+
+        const doc: any = {
+            createElement: (tag: string) => createEl(tag)
+        };
+
+        function attach(parent: MiniNode, child: MiniNode, ref: MiniNode | null = null): MiniNode {
+            if (child.parentNode) {
+                const idx = child.parentNode.childNodes.indexOf(child);
+                if (idx >= 0) child.parentNode.childNodes.splice(idx, 1);
+            }
+            child.parentNode = parent;
+            if (ref) {
+                const idx = parent.childNodes.indexOf(ref);
+                if (idx >= 0) {
+                    parent.childNodes.splice(idx, 0, child);
+                    return child;
+                }
+            }
+            parent.childNodes.push(child);
+            return child;
+        }
+
+        function createEl(tag: string, closestMatches: string[] = []): MiniNode {
+            const classes = new Set<string>();
+            const el: MiniNode = {
+                nodeType: 1,
+                tagName: tag.toUpperCase(),
+                parentNode: null,
+                childNodes: [],
+                ownerDocument: doc,
+                classes,
+                get className() {
+                    return Array.from(classes).join(' ');
+                },
+                set className(val: string) {
+                    classes.clear();
+                    val.split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+                },
+                classList: {
+                    contains: (c: string) => classes.has(c),
+                    add: (c: string) => { classes.add(c); }
+                },
+                get textContent() {
+                    return el.childNodes.map((c) => c.textContent).join('');
+                },
+                querySelector: () => null,
+                closest: (sel: string) => closestMatches.some((m) => sel.includes(m)) ? el : null,
+                appendChild: (c: MiniNode) => attach(el, c, null),
+                insertBefore: (c: MiniNode, ref: MiniNode | null) => attach(el, c, ref)
+            };
+            return el;
+        }
+
+        function createText(value: string): MiniNode {
+            const node: MiniNode = {
+                nodeType: 3,
+                nodeValue: value,
+                parentNode: null,
+                childNodes: [],
+                ownerDocument: doc,
+                classes: new Set<string>(),
+                classList: { contains: () => false, add: () => {} },
+                get textContent() {
+                    return node.nodeValue ?? '';
+                },
+                querySelector: () => null,
+                closest: () => null,
+                appendChild: (c) => c,
+                insertBefore: (c) => c,
+                splitText(offset: number) {
+                    const tail = createText((node.nodeValue ?? '').slice(offset));
+                    node.nodeValue = (node.nodeValue ?? '').slice(0, offset);
+                    if (node.parentNode) {
+                        const idx = node.parentNode.childNodes.indexOf(node);
+                        node.parentNode.childNodes.splice(idx + 1, 0, tail);
+                        tail.parentNode = node.parentNode;
+                    }
+                    return tail;
+                }
+            };
+            return node;
+        }
+
+        return { createEl, createText };
+    }
+
+    it('wraps leading full-width and NBSP spaces into span.mr-leading-space without altering body text', () => {
+        const { createEl, createText } = createDomTree();
+        const p = createEl('p');
+        p.appendChild(createText('\u3000\u3000\u00A0正文内容'));
+
+        const cleanP = createEl('p');
+        cleanP.appendChild(createText('没有缩进空格'));
+
+        const preP = createEl('p', ['pre']);
+        preP.appendChild(createText('    indented code'));
+
+        const section: any = {
+            querySelectorAll: (sel: string) => (sel === 'p, div' ? [p, cleanP, preP] : [])
+        };
+
+        annotateLeadingSpaces(section);
+
+        expect(p.childNodes.length).toBe(2);
+        expect(p.childNodes[0].tagName).toBe('SPAN');
+        expect(p.childNodes[0].classList.contains('mr-leading-space')).toBe(true);
+        expect(p.childNodes[0].textContent).toBe('\u3000\u3000\u00A0');
+        expect(p.childNodes[1].textContent).toBe('正文内容');
+        expect(p.textContent).toBe('\u3000\u3000\u00A0正文内容');
+
+        expect(cleanP.childNodes.length).toBe(1);
+        expect(cleanP.childNodes[0].textContent).toBe('没有缩进空格');
+
+        expect(preP.childNodes.length).toBe(1);
+        expect(preP.childNodes[0].textContent).toBe('    indented code');
     });
 });

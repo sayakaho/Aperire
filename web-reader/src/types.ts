@@ -43,6 +43,7 @@ export interface TapConfig {
 /** 主题样式管理的 body 类名集合，章节切换与 DOM 清洗时强制受白名单保护 */
 export const THEME_MANAGED_CLASSES: ReadonlySet<string> = new Set([
     'override-font', 'override-layout', 'collapse-blank-lines',
+    'strip-leading-spaces', 'align-auto',
     'filter-colors', 'filter-fonts', 'filter-sizes',
     'filter-margins', 'filter-align', 'filter-decorations'
 ]);
@@ -75,6 +76,8 @@ export interface TypographyState {
     indentEm?: number;
     textAlign?: string;
     hyphens?: string;
+    textAutospace?: string;
+    textSpacingTrim?: string;
     styleClasses?: string[];
     customFonts?: CustomFontDto[];
 }

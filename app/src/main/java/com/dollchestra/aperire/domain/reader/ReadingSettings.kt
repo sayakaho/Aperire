@@ -184,8 +184,29 @@ enum class DoubleTapAction {
  */
 @Serializable
 enum class TextAlignMode {
+    Auto,
     Justify,
     Left
+}
+
+/**
+ * CJK 全角标点挤压策略（映射至 CSS `text-spacing-trim`）。
+ */
+@Serializable
+enum class PunctuationTrimMode {
+    All,
+    StartOnly,
+    None
+}
+
+/**
+ * 正文中文简繁转换模式。
+ */
+@Serializable
+enum class ChineseConversionMode {
+    None,
+    ToSimplified,
+    ToTraditional
 }
 
 /**
@@ -417,6 +438,10 @@ data class ReadingSettings(
     val indentChars: Float = 2f,
     val textAlign: TextAlignMode = TextAlignMode.Justify,
     val isHyphenationEnabled: Boolean = true,
+    val autoSpaceCjkLatin: Boolean = false,
+    val punctuationTrim: PunctuationTrimMode = PunctuationTrimMode.All,
+    val stripLeadingParagraphSpaces: Boolean = false,
+    val chineseConversion: ChineseConversionMode = ChineseConversionMode.None,
     val collapseBlankLines: Boolean = false,
     val disabledCssFilters: Set<BookCssStyleFilter> = emptySet(),
 
@@ -509,6 +534,10 @@ data class ReadingSettings(
             indentChars != default.indentChars ||
             textAlign != default.textAlign ||
             isHyphenationEnabled != default.isHyphenationEnabled ||
+            autoSpaceCjkLatin != default.autoSpaceCjkLatin ||
+            punctuationTrim != default.punctuationTrim ||
+            stripLeadingParagraphSpaces != default.stripLeadingParagraphSpaces ||
+            chineseConversion != default.chineseConversion ||
             collapseBlankLines != default.collapseBlankLines ||
             disabledCssFilters != default.disabledCssFilters
     }
@@ -529,6 +558,10 @@ data class ReadingSettings(
             indentChars = default.indentChars,
             textAlign = default.textAlign,
             isHyphenationEnabled = default.isHyphenationEnabled,
+            autoSpaceCjkLatin = default.autoSpaceCjkLatin,
+            punctuationTrim = default.punctuationTrim,
+            stripLeadingParagraphSpaces = default.stripLeadingParagraphSpaces,
+            chineseConversion = default.chineseConversion,
             collapseBlankLines = default.collapseBlankLines,
             disabledCssFilters = default.disabledCssFilters
         )
@@ -570,6 +603,10 @@ data class ReadingSettings(
         result = 31 * result + indentChars.hashCode()
         result = 31 * result + textAlign.hashCode()
         result = 31 * result + isHyphenationEnabled.hashCode()
+        result = 31 * result + autoSpaceCjkLatin.hashCode()
+        result = 31 * result + punctuationTrim.hashCode()
+        result = 31 * result + stripLeadingParagraphSpaces.hashCode()
+        result = 31 * result + chineseConversion.hashCode()
         result = 31 * result + collapseBlankLines.hashCode()
         result = 31 * result + overrideBookFont.hashCode()
         result = 31 * result + overrideBookLayout.hashCode()

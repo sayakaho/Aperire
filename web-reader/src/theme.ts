@@ -7,7 +7,7 @@ import type {
 import { THEME_MANAGED_CLASSES } from './types';
 import { readerStore, resolvePagedColumnCount } from './store';
 import { purgeInitialTheme, getViewportWidth, getViewportHeight } from './utils';
-import { annotateBlankLines } from './stage/blank-lines';
+import { annotateBlankLines, annotateLeadingSpaces } from './stage/blank-lines';
 
 export function applyPaletteToDom(palette: PaletteState): void {
     if (typeof document === 'undefined' || !document.documentElement) return;
@@ -46,16 +46,24 @@ export function applyTypographyToDom(typography: TypographyState): void {
         if (typography.letterSpacingPx !== undefined) root.style.setProperty('--reader-letter-spacing', `${typography.letterSpacingPx}px`, 'important');
         if (typography.wordSpacingPx !== undefined) root.style.setProperty('--reader-word-spacing', `${typography.wordSpacingPx}px`, 'important');
         if (typography.indentEm !== undefined) root.style.setProperty('--reader-indent', `${typography.indentEm}em`, 'important');
-        if (typography.textAlign) root.style.setProperty('--reader-text-align', typography.textAlign, 'important');
+        if (typography.textAlign) {
+            const cssAlign = typography.textAlign === 'auto' ? 'initial' : typography.textAlign;
+            root.style.setProperty('--reader-text-align', cssAlign, 'important');
+        }
         if (typography.hyphens) root.style.setProperty('--reader-hyphens', typography.hyphens, 'important');
+        if (typography.textAutospace) root.style.setProperty('--reader-text-autospace', typography.textAutospace, 'important');
+        if (typography.textSpacingTrim) root.style.setProperty('--reader-text-spacing-trim', typography.textSpacingTrim, 'important');
     }
 
     if (typography.styleClasses) {
         setStyleClasses(typography.styleClasses);
-        if (typography.styleClasses.includes('collapse-blank-lines') && typeof document.querySelectorAll === 'function') {
+        const shouldAnnotateBlank = typography.styleClasses.includes('collapse-blank-lines');
+        const shouldAnnotateLeading = typography.styleClasses.includes('strip-leading-spaces');
+        if ((shouldAnnotateBlank || shouldAnnotateLeading) && typeof document.querySelectorAll === 'function') {
             const sections = document.querySelectorAll<HTMLElement>('section.mr-chapter');
             for (let i = 0; i < sections.length; i++) {
-                annotateBlankLines(sections[i]);
+                if (shouldAnnotateBlank) annotateBlankLines(sections[i]);
+                if (shouldAnnotateLeading) annotateLeadingSpaces(sections[i]);
             }
         }
     }

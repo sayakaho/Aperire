@@ -207,6 +207,8 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 indentEm: cmd.indentEm,
                 textAlign: cmd.textAlign,
                 hyphens: cmd.hyphens,
+                textAutospace: cmd.textAutospace,
+                textSpacingTrim: cmd.textSpacingTrim,
                 styleClasses: cmd.styleClasses,
                 customFonts: cmd.customFonts,
             });
@@ -215,6 +217,14 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
             } else {
                 cancelPendingReanchor();
             }
+            break;
+        }
+        case 'RELOAD_CHAPTER': {
+            cancelPendingReanchor();
+            stageManager.reloadCurrentChapter().catch((err: any) => {
+                console.error('[WebReader] RELOAD_CHAPTER failed:', err);
+                Bridge.reportError(err?.message || String(err), err?.stack);
+            });
             break;
         }
         case 'APPLY_CUSTOM_CSS': {

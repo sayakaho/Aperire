@@ -26,6 +26,7 @@ import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.READER_FONTS_PREFIX
 import com.dollchestra.aperire.domain.reader.READER_INTERNAL_PREFIX
@@ -236,6 +237,7 @@ class ReaderBridgeRouter(
  */
 data class WarmedShellStyleSnapshot(
     val customCssTimestamp: Long = -1L,
+    val chineseConversion: ChineseConversionMode = ChineseConversionMode.None,
     val paletteCommand: ReaderInboundCommand.ApplyPalette? = null,
     val typographyCommand: ReaderInboundCommand.ApplyTypography? = null,
     val pageModeCommand: ReaderInboundCommand.SetPageMode? = null,
@@ -554,6 +556,7 @@ object ReaderEngineWarmup {
             val gesturesCmd = EpubSliceMapper.createGesturesCommand(settings)
             val targetSnapshot = WarmedShellStyleSnapshot(
                 customCssTimestamp = settings.customCssTimestamp,
+                chineseConversion = settings.chineseConversion,
                 paletteCommand = paletteCmd,
                 typographyCommand = typographyCmd,
                 pageModeCommand = pageModeCmd,
@@ -577,6 +580,9 @@ object ReaderEngineWarmup {
                 }
                 if (prev == null || prev.gesturesCommand != gesturesCmd) {
                     WebBridgeCommander.sendCommand(entry.webView, gesturesCmd)
+                }
+                if (prev != null && prev.chineseConversion != targetSnapshot.chineseConversion) {
+                    WebBridgeCommander.sendCommand(entry.webView, ReaderInboundCommand.ReloadChapter)
                 }
                 entry.warmedStyleSnapshot = targetSnapshot
             }
@@ -629,7 +635,10 @@ object ReaderEngineWarmup {
                         activeEntry.prewarmedAssetProvider = BookAssetProvider(
                             context = appContext,
                             book = book,
-                            chaptersProvider = { chapters }
+                            chaptersProvider = { chapters },
+                            chineseConversionProvider = {
+                                AppDataRegistry.readingSettingsStore(appContext).settingsState.value.chineseConversion
+                            }
                         )
                     }
                     if (needsBookConfigure) {

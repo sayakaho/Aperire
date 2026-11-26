@@ -115,10 +115,23 @@
     <string name="reader_settings_indent_min">0</string>
     <string name="reader_settings_indent_max">4 chars</string>
     <string name="reader_settings_text_align">Alignment</string>
+    <string name="reader_settings_align_auto">Book default</string>
     <string name="reader_settings_align_justify">Justify</string>
     <string name="reader_settings_align_left">Left</string>
+    <string name="reader_settings_punctuation_trim">Punctuation compression</string>
+    <string name="reader_settings_punctuation_trim_all">All</string>
+    <string name="reader_settings_punctuation_trim_start">Line start</string>
+    <string name="reader_settings_punctuation_trim_none">Off</string>
+    <string name="reader_settings_cjk_latin_spacing">CJK–Latin spacing</string>
+    <string name="reader_settings_cjk_latin_spacing_desc">Add subtle spacing between CJK and Latin or numbers</string>
     <string name="reader_settings_hyphenation">Latin hyphenation</string>
     <string name="reader_settings_hyphenation_desc">Break long Latin words across lines with hyphens</string>
+    <string name="reader_settings_chinese_conversion">Chinese script</string>
+    <string name="reader_settings_chinese_conversion_none">Original</string>
+    <string name="reader_settings_chinese_conversion_simplified">Simplified</string>
+    <string name="reader_settings_chinese_conversion_traditional">Traditional</string>
+    <string name="reader_settings_strip_leading_spaces">Strip leading spaces</string>
+    <string name="reader_settings_strip_leading_spaces_desc">Hide hard-coded spaces at the start of paragraphs</string>
     <string name="reader_settings_collapse_blank_lines">Collapse blank lines</string>
     <string name="reader_settings_collapse_blank_lines_desc">Fold consecutive blank lines into standard paragraph spacing</string>
 

@@ -107,8 +107,14 @@ export interface InboundApplyTypographyCommand {
     indentEm?: number;
     textAlign?: string;
     hyphens?: string;
+    textAutospace?: string;
+    textSpacingTrim?: string;
     styleClasses?: string[];
     customFonts?: CustomFontDto[];
+}
+
+export interface InboundReloadChapterCommand {
+    type: 'RELOAD_CHAPTER';
 }
 
 export interface InboundApplyCustomCssCommand {
@@ -181,6 +187,7 @@ export type ReaderInboundCommand =
     | InboundResetStageCommand
     | InboundApplyPaletteCommand
     | InboundApplyTypographyCommand
+    | InboundReloadChapterCommand
     | InboundApplyCustomCssCommand
     | InboundSetPageModeCommand
     | InboundUpdateGesturesCommand
@@ -418,6 +425,8 @@ export function validateInboundCommand(cmd: any): boolean {
             return typeof cmd.bgHex === 'string' && typeof cmd.fgHex === 'string';
         case 'APPLY_TYPOGRAPHY':
             return typeof cmd.fontSizePx === 'number' && typeof cmd.lineHeight === 'number';
+        case 'RELOAD_CHAPTER':
+            return true;
         case 'APPLY_CUSTOM_CSS':
             return typeof cmd.cssText === 'string';
         case 'SET_PAGE_MODE':
