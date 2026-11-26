@@ -60,11 +60,11 @@ fun ReaderVolumeKeyEffect(
                 if (isDown) {
                     when (keyCode) {
                         KeyEvent.KEYCODE_VOLUME_UP -> {
-                            currentOnTurnPage(!reverse)
+                            currentOnTurnPage(reverse)
                             true
                         }
                         KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                            currentOnTurnPage(reverse)
+                            currentOnTurnPage(!reverse)
                             true
                         }
                         else -> false

@@ -168,7 +168,8 @@ fun CustomCssEditorScreen(
             IconButton(
                 onClick = {
                     viewModel.resetCustomCss()
-                }
+                },
+                enabled = !isLoading
             ) {
                 Icon(
                     imageVector = Icons.Default.RestartAlt,
@@ -181,6 +182,7 @@ fun CustomCssEditorScreen(
                     currentDraft = textToSave
                     viewModel.saveCustomCss(textToSave)
                 },
+                enabled = !isLoading,
                 modifier = Modifier.padding(end = 8.dp)
             ) {
                 Icon(
