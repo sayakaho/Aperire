@@ -21,10 +21,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
@@ -33,16 +35,13 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
 sealed interface BookshelfSettingsAction {
     data class SelectViewMode(val mode: BookshelfViewMode) : BookshelfSettingsAction
+    data class SelectGridTitleDisplay(val display: BookshelfGridTitleDisplay) : BookshelfSettingsAction
     data class ToggleDirectReading(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleResumeReaderOnLaunch(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleSkeuomorphicCover(val enabled: Boolean) : BookshelfSettingsAction
-    data class ToggleCoverOnly(val enabled: Boolean) : BookshelfSettingsAction
-    data class ToggleTwoLineTitle(val enabled: Boolean) : BookshelfSettingsAction
     data class SetGridColumns(val columns: Int) : BookshelfSettingsAction
     data class ToggleShowProgressIndicator(val enabled: Boolean) : BookshelfSettingsAction
-    data class ToggleShowCardShadow(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleShowCategoryCount(val enabled: Boolean) : BookshelfSettingsAction
-    data class ToggleMergeCjkVariants(val enabled: Boolean) : BookshelfSettingsAction
     data object NavigateToCategoryManagement : BookshelfSettingsAction
     data object NavigateToGroupAliasManagement : BookshelfSettingsAction
     data object NavigateBack : BookshelfSettingsAction
@@ -65,16 +64,13 @@ fun BookshelfSettingsScreen(
                 BookshelfSettingsAction.NavigateToCategoryManagement -> onNavigateToCategoryManagement()
                 BookshelfSettingsAction.NavigateToGroupAliasManagement -> onNavigateToGroupAliasManagement()
                 is BookshelfSettingsAction.SelectViewMode -> viewModel.setViewMode(action.mode)
+                is BookshelfSettingsAction.SelectGridTitleDisplay -> viewModel.setGridTitleDisplay(action.display)
                 is BookshelfSettingsAction.ToggleDirectReading -> viewModel.setDirectReading(action.enabled)
                 is BookshelfSettingsAction.ToggleResumeReaderOnLaunch -> viewModel.setResumeReaderOnLaunch(action.enabled)
                 is BookshelfSettingsAction.ToggleSkeuomorphicCover -> viewModel.setSkeuomorphicCover(action.enabled)
-                is BookshelfSettingsAction.ToggleCoverOnly -> viewModel.setCoverOnly(action.enabled)
-                is BookshelfSettingsAction.ToggleTwoLineTitle -> viewModel.setTwoLineTitle(action.enabled)
                 is BookshelfSettingsAction.SetGridColumns -> viewModel.setGridColumns(action.columns)
                 is BookshelfSettingsAction.ToggleShowProgressIndicator -> viewModel.setShowProgressIndicator(action.enabled)
-                is BookshelfSettingsAction.ToggleShowCardShadow -> viewModel.setShowCardShadow(action.enabled)
                 is BookshelfSettingsAction.ToggleShowCategoryCount -> viewModel.setShowCategoryCount(action.enabled)
-                is BookshelfSettingsAction.ToggleMergeCjkVariants -> viewModel.setMergeCjkVariants(action.enabled)
             }
         }
     )
@@ -142,23 +138,24 @@ fun BookshelfSettingsContent(
                             )
                         }
 
+                        item(key = "showProgress") {
+                            SegmentedSwitchItem(
+                                title = stringResource(R.string.bookshelf_settings_show_progress_indicator),
+                                checked = settings.showProgressIndicator,
+                                onCheckedChange = { onAction(BookshelfSettingsAction.ToggleShowProgressIndicator(it)) }
+                            )
+                        }
+
                         modeItems { mode ->
                             when (mode) {
                                 BookshelfViewMode.Grid -> {
-                                    item(key = "coverOnly") {
-                                        SegmentedSwitchItem(
-                                            title = stringResource(R.string.bookshelf_settings_cover_only),
-                                            checked = settings.coverOnly,
-                                            onCheckedChange = { onAction(BookshelfSettingsAction.ToggleCoverOnly(it)) }
-                                        )
-                                    }
-
-                                    item(key = "twoLineTitle") {
-                                        SegmentedSwitchItem(
-                                            title = stringResource(R.string.bookshelf_settings_two_line_title),
-                                            subtitle = stringResource(R.string.bookshelf_settings_two_line_title_desc),
-                                            checked = settings.twoLineTitle,
-                                            onCheckedChange = { onAction(BookshelfSettingsAction.ToggleTwoLineTitle(it)) }
+                                    item(key = "gridTitleDisplay") {
+                                        SegmentedDropdownItem(
+                                            title = stringResource(R.string.bookshelf_settings_grid_title),
+                                            selectedValue = settings.gridTitleDisplay,
+                                            options = BookshelfGridTitleDisplay.entries,
+                                            onOptionSelected = { onAction(BookshelfSettingsAction.SelectGridTitleDisplay(it)) },
+                                            labelProvider = { stringResource(it.labelRes) }
                                         )
                                     }
 
@@ -170,23 +167,7 @@ fun BookshelfSettingsContent(
                                     }
                                 }
 
-                                BookshelfViewMode.List -> {
-                                    item(key = "showProgress") {
-                                        SegmentedSwitchItem(
-                                            title = stringResource(R.string.bookshelf_settings_show_progress_indicator),
-                                            checked = settings.showProgressIndicator,
-                                            onCheckedChange = { onAction(BookshelfSettingsAction.ToggleShowProgressIndicator(it)) }
-                                        )
-                                    }
-
-                                    item(key = "showShadow") {
-                                        SegmentedSwitchItem(
-                                            title = stringResource(R.string.bookshelf_settings_show_card_shadow),
-                                            checked = settings.showCardShadow,
-                                            onCheckedChange = { onAction(BookshelfSettingsAction.ToggleShowCardShadow(it)) }
-                                        )
-                                    }
-                                }
+                                BookshelfViewMode.List -> Unit
                             }
                         }
                     }
@@ -224,15 +205,6 @@ fun BookshelfSettingsContent(
                     titleRes = R.string.bookshelf_settings_grouping_title,
                 ) {
                     segmentedGroup {
-                        item(key = "mergeCjkVariants") {
-                            SegmentedSwitchItem(
-                                title = stringResource(R.string.bookshelf_settings_merge_cjk_variants),
-                                subtitle = stringResource(R.string.bookshelf_settings_merge_cjk_variants_desc),
-                                checked = settings.mergeCjkVariants,
-                                onCheckedChange = { onAction(BookshelfSettingsAction.ToggleMergeCjkVariants(it)) }
-                            )
-                        }
-
                         item(key = "manageGroupAliases") {
                             SegmentedNavigationItem(
                                 title = stringResource(R.string.bookshelf_settings_group_aliases),

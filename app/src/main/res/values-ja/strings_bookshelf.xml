@@ -17,6 +17,9 @@
     <string name="bookshelf_group_by_author">作者別</string>
     <string name="bookshelf_group_by_series">シリーズ別</string>
     <string name="bookshelf_group_by_directory">フォルダ別</string>
+    <string name="bookshelf_view_options_remember_per_category">カテゴリ別に表示と並び替えを記憶</string>
+    <string name="bookshelf_view_options_remember_per_category_desc">表示、グループ化、並び替えをカテゴリごとに保存します</string>
+    <string name="bookshelf_view_options_remember_per_category_active">適用対象：%1$s</string>
     <plurals name="bookshelf_group_book_count">
         <item quantity="other">全 %1$d 冊</item>
     </plurals>
@@ -180,16 +183,16 @@
     <string name="bookshelf_settings_grid_columns">グリッド列数</string>
     <string name="bookshelf_settings_columns_adaptive">自動</string>
     <string name="bookshelf_settings_columns_count_format">%1$d 列</string>
-    <string name="bookshelf_settings_cover_only">カバーのみ表示</string>
-    <string name="bookshelf_settings_two_line_title">タイトルを2行で表示</string>
-    <string name="bookshelf_settings_two_line_title_desc">グリッド表示でタイトルを最大2行表示します</string>
+    <string name="bookshelf_settings_grid_title">グリッドのタイトル</string>
+    <string name="bookshelf_settings_grid_title_cover_only">カバーのみ</string>
+    <string name="bookshelf_settings_grid_title_single_line">1行</string>
+    <string name="bookshelf_settings_grid_title_two_lines">2行</string>
     <string name="bookshelf_settings_skeuomorphic_cover">立体表紙</string>
     <string name="bookshelf_settings_direct_reading">タップで直接読書</string>
     <string name="bookshelf_settings_direct_reading_desc">オフ時は書籍の詳細画面を開きます</string>
     <string name="bookshelf_settings_resume_reader_on_launch">起動時に前回の読書を再開</string>
     <string name="bookshelf_settings_resume_reader_on_launch_desc">前回リーダー画面で終了した場合、起動時に自動で開きます</string>
     <string name="bookshelf_settings_show_progress_indicator">読書進捗を表示</string>
-    <string name="bookshelf_settings_show_card_shadow">カードの影</string>
     <string name="bookshelf_settings_sort_book_title">タイトル</string>
     <string name="bookshelf_settings_sort_author">作者</string>
     <string name="bookshelf_settings_sort_series">シリーズ</string>
@@ -209,8 +212,6 @@
     <string name="bookshelf_settings_category_delete_confirm">カテゴリ「%1$s」を削除しますか？本棚の書籍は削除されません。</string>
     <string name="bookshelf_settings_category_drag_handle">ドラッグして並べ替え</string>
     <string name="bookshelf_settings_grouping_title">グループ化と検索</string>
-    <string name="bookshelf_settings_merge_cjk_variants">簡体字・繁体字・異体字を統合</string>
-    <string name="bookshelf_settings_merge_cjk_variants_desc">作者・シリーズのグループ化や検索で簡体字・繁体字・新旧字体を同一視します</string>
     <string name="bookshelf_settings_group_aliases">グループエイリアス</string>
     <string name="bookshelf_settings_group_aliases_desc">表記や訳名の異なる作者・シリーズを手動で統合します</string>
     <plurals name="bookshelf_settings_group_aliases_count">

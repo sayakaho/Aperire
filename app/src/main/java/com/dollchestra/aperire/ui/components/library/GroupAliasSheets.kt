@@ -78,7 +78,6 @@ fun GroupAliasEditorSheet(
     scope: GroupAliasScope,
     books: List<Book>,
     existingRules: List<GroupAliasRule>,
-    mergeCjkVariants: Boolean,
     editingRule: GroupAliasRule? = null,
     onDismissRequest: () -> Unit,
     onConfirm: (GroupAliasRule) -> Unit
@@ -96,13 +95,12 @@ fun GroupAliasEditorSheet(
         mutableStateOf("")
     }
 
-    val librarySuggestions = remember(books, scope, existingRules, editingRule?.id, mergeCjkVariants) {
+    val librarySuggestions = remember(books, scope, existingRules, editingRule?.id) {
         extractGroupAliasSuggestions(
             books = books,
             scope = scope,
             existingRules = existingRules,
-            editingRuleId = editingRule?.id,
-            mergeCjkVariants = mergeCjkVariants
+            editingRuleId = editingRule?.id
         )
     }
 
@@ -113,27 +111,25 @@ fun GroupAliasEditorSheet(
         if (cleanPendingAlias.isNotEmpty()) aliases + cleanPendingAlias else aliases
     }
 
-    val canonicalKey = remember(cleanCanonical, scope, mergeCjkVariants) {
+    val canonicalKey = remember(cleanCanonical, scope) {
         normalizeBookshelfGroupKey(
             raw = cleanCanonical,
-            mergeCjkVariants = mergeCjkVariants,
             stripCreatorRoles = scope.stripCreatorRoles
         )
     }
-    val addedAliasKeys = remember(aliases, scope, mergeCjkVariants) {
+    val addedAliasKeys = remember(aliases, scope) {
         aliases.mapTo(HashSet()) { alias ->
             normalizeBookshelfGroupKey(
                 raw = alias,
-                mergeCjkVariants = mergeCjkVariants,
                 stripCreatorRoles = scope.stripCreatorRoles
             )
         }
     }
 
-    val canonicalSuggestions = remember(librarySuggestions, cleanCanonical, addedAliasKeys, scope, mergeCjkVariants) {
+    val canonicalSuggestions = remember(librarySuggestions, cleanCanonical, addedAliasKeys, scope) {
         librarySuggestions
             .filter { suggestion ->
-                val key = normalizeBookshelfGroupKey(suggestion, mergeCjkVariants, scope.stripCreatorRoles)
+                val key = normalizeBookshelfGroupKey(suggestion, stripCreatorRoles = scope.stripCreatorRoles)
                 key !in addedAliasKeys &&
                     !suggestion.equals(cleanCanonical, ignoreCase = true) &&
                     (cleanCanonical.isEmpty() || suggestion.contains(cleanCanonical, ignoreCase = true))
@@ -141,10 +137,10 @@ fun GroupAliasEditorSheet(
             .take(MAX_VISIBLE_SUGGESTIONS)
     }
 
-    val aliasSuggestions = remember(librarySuggestions, cleanPendingAlias, canonicalKey, addedAliasKeys, scope, mergeCjkVariants) {
+    val aliasSuggestions = remember(librarySuggestions, cleanPendingAlias, canonicalKey, addedAliasKeys, scope) {
         librarySuggestions
             .filter { suggestion ->
-                val key = normalizeBookshelfGroupKey(suggestion, mergeCjkVariants, scope.stripCreatorRoles)
+                val key = normalizeBookshelfGroupKey(suggestion, stripCreatorRoles = scope.stripCreatorRoles)
                 key != canonicalKey &&
                     key !in addedAliasKeys &&
                     (cleanPendingAlias.isEmpty() || suggestion.contains(cleanPendingAlias, ignoreCase = true))
@@ -155,7 +151,7 @@ fun GroupAliasEditorSheet(
     fun appendAlias(raw: String) {
         val clean = GroupAliasRule.sanitizeName(raw)
         if (clean.isEmpty()) return
-        val key = normalizeBookshelfGroupKey(clean, mergeCjkVariants, scope.stripCreatorRoles)
+        val key = normalizeBookshelfGroupKey(clean, stripCreatorRoles = scope.stripCreatorRoles)
         if (key.isEmpty() || key == canonicalKey || key in addedAliasKeys) {
             aliasInput = ""
             return
@@ -164,28 +160,27 @@ fun GroupAliasEditorSheet(
         aliasInput = ""
     }
 
-    val normalizedCandidate = remember(stableRuleId, scope, cleanCanonical, effectiveAliases, mergeCjkVariants) {
+    val normalizedCandidate = remember(stableRuleId, scope, cleanCanonical, effectiveAliases) {
         GroupAliasRule(
             id = stableRuleId,
             scope = scope,
             canonicalName = cleanCanonical,
             aliases = effectiveAliases
-        ).normalized(mergeCjkVariants)
+        ).normalized()
     }
 
-    val conflictingRule = remember(normalizedCandidate, existingRules, mergeCjkVariants) {
+    val conflictingRule = remember(normalizedCandidate, existingRules) {
         normalizedCandidate?.let { candidate ->
             findConflictingGroupAliasRule(
                 candidate = candidate,
-                existingRules = existingRules,
-                mergeCjkVariants = mergeCjkVariants
+                existingRules = existingRules
             )
         }
     }
 
-    val matchedBookCount = remember(normalizedCandidate, books, mergeCjkVariants) {
+    val matchedBookCount = remember(normalizedCandidate, books) {
         if (normalizedCandidate == null) 0
-        else countBooksMatchingAliasRule(normalizedCandidate, books, mergeCjkVariants)
+        else countBooksMatchingAliasRule(normalizedCandidate, books)
     }
 
     val canSubmit = normalizedCandidate != null && conflictingRule == null

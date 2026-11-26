@@ -57,17 +57,46 @@ class BookshelfTest {
         val defaultSettings = BookshelfSettings()
         assertEquals(BookshelfViewMode.Grid, defaultSettings.viewMode)
         assertEquals(BookshelfGroupBy.None, defaultSettings.groupBy)
-        assertFalse(defaultSettings.coverOnly)
+        assertEquals(BookshelfGridTitleDisplay.SingleLine, defaultSettings.gridTitleDisplay)
         assertTrue(defaultSettings.directReading)
+        assertFalse(defaultSettings.resumeReaderOnLaunch)
         assertTrue(defaultSettings.skeuomorphicCover)
         assertTrue(defaultSettings.showProgressIndicator)
-        assertFalse(defaultSettings.showCardShadow)
         assertEquals(0, defaultSettings.gridColumns)
-        assertFalse(defaultSettings.twoLineTitle)
         assertEquals(BookshelfSortBy.DateAdded, defaultSettings.sortBy)
         assertEquals(BookshelfSortOrder.Descending, defaultSettings.sortOrder)
         assertFalse(defaultSettings.showCategoryCount)
-        assertTrue(defaultSettings.mergeCjkVariants)
+        assertFalse(defaultSettings.rememberCategoryView)
+        assertTrue(defaultSettings.categoryViewConfigs.isEmpty())
+    }
+
+    @Test
+    fun resolveForCategory_appliesOverrideOnlyWhenPerCategoryMemoryEnabled() {
+        val customCat = BookshelfCategory.Custom(id = 7L, name = "轻小说")
+        val otherCat = BookshelfCategory.Custom(id = 9L, name = "技术")
+        val override = BookshelfCategoryViewConfig(
+            viewMode = BookshelfViewMode.List,
+            groupBy = BookshelfGroupBy.Series,
+            sortBy = BookshelfSortBy.Title,
+            sortOrder = BookshelfSortOrder.Ascending
+        )
+        val disabled = BookshelfSettings(
+            rememberCategoryView = false,
+            categoryViewConfigs = mapOf(customCat.key to override)
+        )
+        assertEquals(BookshelfViewMode.Grid, disabled.resolveForCategory(customCat).viewMode)
+        assertEquals(BookshelfGroupBy.None, disabled.resolveForCategory(customCat).groupBy)
+
+        val enabled = disabled.copy(rememberCategoryView = true)
+        val resolvedCustom = enabled.resolveForCategory(customCat)
+        assertEquals(BookshelfViewMode.List, resolvedCustom.viewMode)
+        assertEquals(BookshelfGroupBy.Series, resolvedCustom.groupBy)
+        assertEquals(BookshelfSortBy.Title, resolvedCustom.sortBy)
+        assertEquals(BookshelfSortOrder.Ascending, resolvedCustom.sortOrder)
+
+        val resolvedOther = enabled.resolveForCategory(otherCat)
+        assertEquals(BookshelfViewMode.Grid, resolvedOther.viewMode)
+        assertEquals(BookshelfGroupBy.None, resolvedOther.groupBy)
     }
 
     @Test
@@ -461,7 +490,7 @@ class BookshelfTest {
 
         val mergedAuthorItems = buildBookshelfDisplayItems(
             books = books,
-            settings = BookshelfSettings(groupBy = BookshelfGroupBy.Author, mergeCjkVariants = true),
+            settings = BookshelfSettings(groupBy = BookshelfGroupBy.Author),
             preferSimplifiedDisplay = true
         ).filterIsInstance<BookshelfDisplayItem.Group>()
 
@@ -476,16 +505,9 @@ class BookshelfTest {
         // 组内均为非简体写法时，展示名必须来自原书真实写法而非折叠键
         assertTrue(marutoGroup.name == "丸戸史明" || marutoGroup.name == "丸戶史明")
 
-        val splitAuthorItems = buildBookshelfDisplayItems(
-            books = books,
-            settings = BookshelfSettings(groupBy = BookshelfGroupBy.Author, mergeCjkVariants = false),
-            preferSimplifiedDisplay = true
-        ).filterIsInstance<BookshelfDisplayItem.Group>()
-        assertEquals(4, splitAuthorItems.size)
-
         val mergedSeriesItems = buildBookshelfDisplayItems(
             books = books,
-            settings = BookshelfSettings(groupBy = BookshelfGroupBy.Series, mergeCjkVariants = true),
+            settings = BookshelfSettings(groupBy = BookshelfGroupBy.Series),
             preferSimplifiedDisplay = true
         ).filterIsInstance<BookshelfDisplayItem.Group>()
         assertEquals(2, mergedSeriesItems.size)
@@ -559,7 +581,6 @@ class BookshelfTest {
 
         val settings = BookshelfSettings(
             groupBy = BookshelfGroupBy.Author,
-            mergeCjkVariants = true,
             groupAliasRules = listOf(authorRule, seriesRule)
         )
         val authorGroups = buildBookshelfDisplayItems(books, settings)

@@ -655,6 +655,16 @@ enum class BookshelfViewMode {
 }
 
 /**
+ * 书架网格卡片标题区展示方式。
+ */
+@Serializable
+enum class BookshelfGridTitleDisplay {
+    CoverOnly,
+    SingleLine,
+    TwoLines
+}
+
+/**
  * 默认排序依据。
  */
 @Serializable
@@ -676,26 +686,57 @@ enum class BookshelfSortOrder {
 }
 
 /**
+ * 单个书架分类独立记忆的视图与排序配置。
+ */
+@Serializable
+data class BookshelfCategoryViewConfig(
+    val viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
+    val groupBy: BookshelfGroupBy = BookshelfGroupBy.None,
+    val sortBy: BookshelfSortBy = BookshelfSortBy.DateAdded,
+    val sortOrder: BookshelfSortOrder = BookshelfSortOrder.Descending
+)
+
+/**
  * 书架全局配置模型。
  */
 @Serializable
 data class BookshelfSettings(
     val viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
     val groupBy: BookshelfGroupBy = BookshelfGroupBy.None,
-    val coverOnly: Boolean = false,
+    val gridTitleDisplay: BookshelfGridTitleDisplay = BookshelfGridTitleDisplay.SingleLine,
     val directReading: Boolean = true,
     val resumeReaderOnLaunch: Boolean = false,
     val skeuomorphicCover: Boolean = true,
     val showProgressIndicator: Boolean = true,
-    val showCardShadow: Boolean = false,
     val gridColumns: Int = 0,
-    val twoLineTitle: Boolean = false,
     val sortBy: BookshelfSortBy = BookshelfSortBy.DateAdded,
     val sortOrder: BookshelfSortOrder = BookshelfSortOrder.Descending,
     val showCategoryCount: Boolean = false,
-    val mergeCjkVariants: Boolean = true,
+    val rememberCategoryView: Boolean = false,
+    val categoryViewConfigs: Map<String, BookshelfCategoryViewConfig> = emptyMap(),
     val groupAliasRules: List<GroupAliasRule> = emptyList()
 ) {
+    fun currentViewConfig(): BookshelfCategoryViewConfig = BookshelfCategoryViewConfig(
+        viewMode = viewMode,
+        groupBy = groupBy,
+        sortBy = sortBy,
+        sortOrder = sortOrder
+    )
+
+    /**
+     * 解析指定分类当前实际生效的配置：开启按分类记忆且命中该分类记录时应用覆盖，否则沿用全局配置。
+     */
+    fun resolveForCategory(category: BookshelfCategory): BookshelfSettings {
+        if (!rememberCategoryView) return this
+        val override = categoryViewConfigs[category.key] ?: return this
+        return copy(
+            viewMode = override.viewMode,
+            groupBy = override.groupBy,
+            sortBy = override.sortBy,
+            sortOrder = override.sortOrder
+        )
+    }
+
     companion object {
         val DEFAULT = BookshelfSettings()
         const val MIN_GRID_COLUMNS = 2
@@ -743,7 +784,7 @@ fun buildBookshelfDisplayItems(
     books: List<Book>,
     settings: BookshelfSettings,
     preferSimplifiedDisplay: Boolean = isDefaultLocaleSimplifiedChinese(),
-    aliasIndex: GroupAliasIndex = GroupAliasIndex.build(settings.groupAliasRules, settings.mergeCjkVariants),
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.build(settings.groupAliasRules),
     unwrapSingleBookGroups: Boolean = false,
     relevanceScores: Map<Long, Int> = emptyMap()
 ): List<BookshelfDisplayItem> {

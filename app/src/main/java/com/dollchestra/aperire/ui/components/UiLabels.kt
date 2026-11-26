@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfOriginFilter
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
@@ -61,6 +62,14 @@ val BookshelfViewMode.labelRes: Int
     get() = when (this) {
         BookshelfViewMode.Grid -> R.string.bookshelf_settings_view_grid
         BookshelfViewMode.List -> R.string.bookshelf_settings_view_list
+    }
+
+@get:StringRes
+val BookshelfGridTitleDisplay.labelRes: Int
+    get() = when (this) {
+        BookshelfGridTitleDisplay.CoverOnly -> R.string.bookshelf_settings_grid_title_cover_only
+        BookshelfGridTitleDisplay.SingleLine -> R.string.bookshelf_settings_grid_title_single_line
+        BookshelfGridTitleDisplay.TwoLines -> R.string.bookshelf_settings_grid_title_two_lines
     }
 
 @get:StringRes

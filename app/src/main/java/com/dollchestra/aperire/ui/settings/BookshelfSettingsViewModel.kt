@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,9 +53,9 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
         persist = { settingsStore.updateViewMode(mode) },
     )
 
-    fun setCoverOnly(coverOnly: Boolean) = updateOptimistic(
-        transform = { copy(coverOnly = coverOnly) },
-        persist = { settingsStore.updateCoverOnly(coverOnly) },
+    fun setGridTitleDisplay(display: BookshelfGridTitleDisplay) = updateOptimistic(
+        transform = { copy(gridTitleDisplay = display) },
+        persist = { settingsStore.updateGridTitleDisplay(display) },
     )
 
     fun setDirectReading(enabled: Boolean) = updateOptimistic(
@@ -77,28 +78,13 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
         persist = { settingsStore.updateShowProgressIndicator(enabled) },
     )
 
-    fun setShowCardShadow(enabled: Boolean) = updateOptimistic(
-        transform = { copy(showCardShadow = enabled) },
-        persist = { settingsStore.updateShowCardShadow(enabled) },
-    )
-
     fun setGridColumns(columns: Int) = updateOptimistic(
         transform = { copy(gridColumns = columns) },
         persist = { settingsStore.updateGridColumns(columns) },
     )
 
-    fun setTwoLineTitle(enabled: Boolean) = updateOptimistic(
-        transform = { copy(twoLineTitle = enabled) },
-        persist = { settingsStore.updateTwoLineTitle(enabled) },
-    )
-
     fun setShowCategoryCount(showCount: Boolean) = updateOptimistic(
         transform = { copy(showCategoryCount = showCount) },
         persist = { settingsStore.updateShowCategoryCount(showCount) },
-    )
-
-    fun setMergeCjkVariants(enabled: Boolean) = updateOptimistic(
-        transform = { copy(mergeCjkVariants = enabled) },
-        persist = { settingsStore.updateMergeCjkVariants(enabled) },
     )
 }

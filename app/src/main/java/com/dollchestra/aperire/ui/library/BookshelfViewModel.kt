@@ -27,6 +27,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestion
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
+import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
@@ -199,15 +200,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun addSearchEntityFilter(entity: BookshelfSearchEntityFilter) {
-        val currentSettings = settings.value
-        val aliasIndex = GroupAliasIndex.build(
-            rules = currentSettings.groupAliasRules,
-            mergeCjkVariants = currentSettings.mergeCjkVariants
-        )
+        val aliasIndex = GroupAliasIndex.build(rules = settings.value.groupAliasRules)
         _searchFilter.update { current ->
             current.withEntityFilter(
                 entity = entity,
-                mergeCjkVariants = currentSettings.mergeCjkVariants,
                 aliasIndex = aliasIndex
             )
         }
@@ -215,15 +211,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun removeSearchEntityFilter(entity: BookshelfSearchEntityFilter) {
-        val currentSettings = settings.value
-        val aliasIndex = GroupAliasIndex.build(
-            rules = currentSettings.groupAliasRules,
-            mergeCjkVariants = currentSettings.mergeCjkVariants
-        )
+        val aliasIndex = GroupAliasIndex.build(rules = settings.value.groupAliasRules)
         _searchFilter.update { current ->
             current.withoutEntityFilter(
                 entity = entity,
-                mergeCjkVariants = currentSettings.mergeCjkVariants,
                 aliasIndex = aliasIndex
             )
         }
@@ -235,16 +226,11 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     fun openSearchWithEntity(entity: BookshelfSearchEntityFilter) {
         val cleaned = entity.value.trim()
         if (cleaned.isEmpty()) return
-        val currentSettings = settings.value
-        val aliasIndex = GroupAliasIndex.build(
-            rules = currentSettings.groupAliasRules,
-            mergeCjkVariants = currentSettings.mergeCjkVariants
-        )
+        val aliasIndex = GroupAliasIndex.build(rules = settings.value.groupAliasRules)
         _activeGroupKey.value = null
         _searchQuery.value = ""
         _searchFilter.value = BookshelfSearchFilter.EMPTY.withEntityFilter(
             entity = entity.copy(value = cleaned),
-            mergeCjkVariants = currentSettings.mergeCjkVariants,
             aliasIndex = aliasIndex
         )
         if (_snapshot.value.selectedCategory != BookshelfCategory.All) {
@@ -334,12 +320,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         ?.let { BookshelfCategory.Custom(it.id, it.name) }
                         ?: BookshelfCategory.All
                 }
-                val mergeCjkVariants = currentSettings.mergeCjkVariants
-                val aliasIndex = GroupAliasIndex.build(
-                    rules = currentSettings.groupAliasRules,
-                    mergeCjkVariants = mergeCjkVariants
-                )
-                val normalizedTerms = tokenizeSearchQuery(criteria.query, mergeCjkVariants)
+                val aliasIndex = GroupAliasIndex.build(rules = currentSettings.groupAliasRules)
+                val normalizedTerms = tokenizeSearchQuery(criteria.query)
                 val isSearchFiltering = normalizedTerms.isNotEmpty() || criteria.filter.hasFacetFilter
 
                 val scoreMap = if (normalizedTerms.isNotEmpty()) HashMap<Long, Int>() else emptyMap()
@@ -350,7 +332,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         if (!book.matchesSearchFilter(
                                 filter = criteria.filter,
                                 progress = null,
-                                mergeCjkVariants = mergeCjkVariants,
                                 aliasIndex = aliasIndex,
                                 resolvedReadingStatus = readingStatusMap[book.id]
                             )
@@ -360,7 +341,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         if (normalizedTerms.isEmpty()) return@filter true
                         val score = book.bookshelfSearchScore(
                             normalizedTerms = normalizedTerms,
-                            mergeCjkVariants = mergeCjkVariants,
                             aliasIndex = aliasIndex,
                             scope = criteria.filter.scope
                         )
@@ -380,16 +360,18 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     readingStatusByBookId = readingStatusMap
                 )
 
+                val effectiveSettings = currentSettings.resolveForCategory(selectedCat)
+
                 val fullList = filterAndSortBooks(
                     books = searchMatchedBooks,
                     categoryBookMap = effectiveCategoryBookMap,
                     selectedCat = selectedCat,
-                    currentSettings = currentSettings,
+                    currentSettings = effectiveSettings,
                     relevanceScores = scoreMap
                 )
                 val displayItems = buildBookshelfDisplayItems(
                     books = fullList,
-                    settings = currentSettings,
+                    settings = effectiveSettings,
                     aliasIndex = aliasIndex,
                     unwrapSingleBookGroups = isSearchFiltering,
                     relevanceScores = scoreMap
@@ -405,7 +387,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     normalizedTerms.isNotEmpty() -> buildBookshelfSearchSuggestions(
                         matchedBooks = searchMatchedBooks,
                         query = criteria.query,
-                        mergeCjkVariants = mergeCjkVariants,
                         aliasIndex = aliasIndex,
                         scope = criteria.filter.scope,
                         excludedEntities = criteria.filter.entities
@@ -414,7 +395,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         buildBookshelfSearchSuggestions(
                             matchedBooks = fullList,
                             query = "",
-                            mergeCjkVariants = mergeCjkVariants,
                             aliasIndex = aliasIndex,
                             scope = criteria.filter.scope,
                             excludedEntities = criteria.filter.entities
@@ -430,7 +410,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     roomCategories = categories,
                     allCategories = BookshelfCategory.BUILT_IN + categories.map { BookshelfCategory.Custom(it.id, it.name) },
                     selectedCategory = selectedCat,
-                    settings = currentSettings,
+                    settings = effectiveSettings,
                     isInitialDataLoaded = true,
                     availableScopes = availableScopes,
                     availableFormats = availableFormats,
@@ -720,40 +700,52 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /**
-     * 更新书架视图分组模式。
-     */
+    fun setViewMode(mode: BookshelfViewMode) {
+        updateActiveViewOption(
+            updateGlobal = { settingsStore.updateViewMode(mode) },
+            updateCategory = { it.copy(viewMode = mode) }
+        )
+    }
+
     fun setGroupBy(groupBy: BookshelfGroupBy) {
         _activeGroupKey.value = null
-        viewModelScope.launch {
-            settingsStore.updateGroupBy(groupBy)
-        }
+        updateActiveViewOption(
+            updateGlobal = { settingsStore.updateGroupBy(groupBy) },
+            updateCategory = { it.copy(groupBy = groupBy) }
+        )
     }
 
-    /**
-     * 更新书架排序依据维度。
-     */
     fun setSortBy(sortBy: BookshelfSortBy) {
-        viewModelScope.launch {
-            settingsStore.updateSortBy(sortBy)
-        }
+        updateActiveViewOption(
+            updateGlobal = { settingsStore.updateSortBy(sortBy) },
+            updateCategory = { it.copy(sortBy = sortBy) }
+        )
     }
 
-    /**
-     * 更新书架排序顺逆方向。
-     */
     fun setSortOrder(order: BookshelfSortOrder) {
+        updateActiveViewOption(
+            updateGlobal = { settingsStore.updateSortOrder(order) },
+            updateCategory = { it.copy(sortOrder = order) }
+        )
+    }
+
+    fun setRememberCategoryView(enabled: Boolean) {
         viewModelScope.launch {
-            settingsStore.updateSortOrder(order)
+            settingsStore.updateRememberCategoryView(enabled)
         }
     }
 
-    /**
-     * 更新网格模式下列数布局。
-     */
-    fun setGridColumns(columns: Int) {
+    private fun updateActiveViewOption(
+        updateGlobal: suspend () -> Unit,
+        updateCategory: (com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig) -> com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
+    ) {
+        val currentSnapshot = _snapshot.value
         viewModelScope.launch {
-            settingsStore.updateGridColumns(columns)
+            if (currentSnapshot.settings.rememberCategoryView) {
+                settingsStore.updateCategoryViewConfig(currentSnapshot.selectedCategory.key, updateCategory)
+            } else {
+                updateGlobal()
+            }
         }
     }
 

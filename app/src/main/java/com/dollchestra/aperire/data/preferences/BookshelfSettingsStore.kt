@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
+import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
@@ -55,18 +57,17 @@ class BookshelfSettingsStore(context: Context) {
     private object Keys {
         val VIEW_MODE = stringPreferencesKey("view_mode")
         val GROUP_BY = stringPreferencesKey("group_by")
-        val COVER_ONLY = booleanPreferencesKey("cover_only")
+        val GRID_TITLE_DISPLAY = stringPreferencesKey("grid_title_display")
         val DIRECT_READING = booleanPreferencesKey("direct_reading")
         val RESUME_READER_ON_LAUNCH = booleanPreferencesKey("resume_reader_on_launch")
         val SKEUOMORPHIC_COVER = booleanPreferencesKey("skeuomorphic_cover")
         val SHOW_PROGRESS_INDICATOR = booleanPreferencesKey("show_progress_indicator")
-        val SHOW_CARD_SHADOW = booleanPreferencesKey("show_card_shadow")
         val GRID_COLUMNS = intPreferencesKey("grid_columns")
-        val TWO_LINE_TITLE = booleanPreferencesKey("two_line_title")
         val SORT_BY = stringPreferencesKey("sort_by")
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val SHOW_CATEGORY_COUNT = booleanPreferencesKey("show_category_count")
-        val MERGE_CJK_VARIANTS = booleanPreferencesKey("merge_cjk_variants")
+        val REMEMBER_CATEGORY_VIEW = booleanPreferencesKey("remember_category_view")
+        val CATEGORY_VIEW_CONFIGS = stringPreferencesKey("category_view_configs")
         val GROUP_ALIAS_RULES = stringPreferencesKey("group_alias_rules")
         val RECENT_SEARCH_QUERIES = stringPreferencesKey("recent_search_queries")
     }
@@ -85,35 +86,33 @@ class BookshelfSettingsStore(context: Context) {
         .map { preferences ->
             val viewMode = preferences[Keys.VIEW_MODE].toEnumOrDefault(BookshelfSettings.DEFAULT.viewMode)
             val groupBy = preferences[Keys.GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.groupBy)
-            val coverOnly = preferences[Keys.COVER_ONLY] ?: BookshelfSettings.DEFAULT.coverOnly
+            val gridTitleDisplay = preferences[Keys.GRID_TITLE_DISPLAY].toEnumOrDefault(BookshelfSettings.DEFAULT.gridTitleDisplay)
             val directReading = preferences[Keys.DIRECT_READING] ?: BookshelfSettings.DEFAULT.directReading
             val resumeReaderOnLaunch = preferences[Keys.RESUME_READER_ON_LAUNCH] ?: BookshelfSettings.DEFAULT.resumeReaderOnLaunch
             val skeuomorphicCover = preferences[Keys.SKEUOMORPHIC_COVER] ?: BookshelfSettings.DEFAULT.skeuomorphicCover
             val showProgressIndicator = preferences[Keys.SHOW_PROGRESS_INDICATOR] ?: BookshelfSettings.DEFAULT.showProgressIndicator
-            val showCardShadow = preferences[Keys.SHOW_CARD_SHADOW] ?: BookshelfSettings.DEFAULT.showCardShadow
             val gridColumns = preferences[Keys.GRID_COLUMNS] ?: BookshelfSettings.DEFAULT.gridColumns
-            val twoLineTitle = preferences[Keys.TWO_LINE_TITLE] ?: BookshelfSettings.DEFAULT.twoLineTitle
             val sortBy = preferences[Keys.SORT_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.sortBy)
             val sortOrder = preferences[Keys.SORT_ORDER].toEnumOrDefault(BookshelfSettings.DEFAULT.sortOrder)
             val showCount = preferences[Keys.SHOW_CATEGORY_COUNT] ?: BookshelfSettings.DEFAULT.showCategoryCount
-            val mergeCjkVariants = preferences[Keys.MERGE_CJK_VARIANTS] ?: BookshelfSettings.DEFAULT.mergeCjkVariants
+            val rememberCategoryView = preferences[Keys.REMEMBER_CATEGORY_VIEW] ?: BookshelfSettings.DEFAULT.rememberCategoryView
+            val categoryViewConfigs = decodeCategoryViewConfigs(preferences[Keys.CATEGORY_VIEW_CONFIGS])
             val groupAliasRules = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
 
             BookshelfSettings(
                 viewMode = viewMode,
                 groupBy = groupBy,
-                coverOnly = coverOnly,
+                gridTitleDisplay = gridTitleDisplay,
                 directReading = directReading,
                 resumeReaderOnLaunch = resumeReaderOnLaunch,
                 skeuomorphicCover = skeuomorphicCover,
                 showProgressIndicator = showProgressIndicator,
-                showCardShadow = showCardShadow,
                 gridColumns = gridColumns,
-                twoLineTitle = twoLineTitle,
                 sortBy = sortBy,
                 sortOrder = sortOrder,
                 showCategoryCount = showCount,
-                mergeCjkVariants = mergeCjkVariants,
+                rememberCategoryView = rememberCategoryView,
+                categoryViewConfigs = categoryViewConfigs,
                 groupAliasRules = groupAliasRules
             )
         }
@@ -149,44 +148,44 @@ class BookshelfSettingsStore(context: Context) {
     suspend fun updateSettings(settings: BookshelfSettings) {
         context.bookshelfDataStore.edit { preferences ->
             val encodedAliases = recentSearchJson.encodeToString(settings.groupAliasRules)
+            val encodedCategoryViews = recentSearchJson.encodeToString(settings.categoryViewConfigs)
             if (preferences[Keys.VIEW_MODE] == settings.viewMode.name &&
                 preferences[Keys.GROUP_BY] == settings.groupBy.name &&
-                preferences[Keys.COVER_ONLY] == settings.coverOnly &&
+                preferences[Keys.GRID_TITLE_DISPLAY] == settings.gridTitleDisplay.name &&
                 preferences[Keys.DIRECT_READING] == settings.directReading &&
                 preferences[Keys.RESUME_READER_ON_LAUNCH] == settings.resumeReaderOnLaunch &&
                 preferences[Keys.SKEUOMORPHIC_COVER] == settings.skeuomorphicCover &&
                 preferences[Keys.SHOW_PROGRESS_INDICATOR] == settings.showProgressIndicator &&
-                preferences[Keys.SHOW_CARD_SHADOW] == settings.showCardShadow &&
                 preferences[Keys.GRID_COLUMNS] == settings.gridColumns &&
-                preferences[Keys.TWO_LINE_TITLE] == settings.twoLineTitle &&
                 preferences[Keys.SORT_BY] == settings.sortBy.name &&
                 preferences[Keys.SORT_ORDER] == settings.sortOrder.name &&
                 preferences[Keys.SHOW_CATEGORY_COUNT] == settings.showCategoryCount &&
-                preferences[Keys.MERGE_CJK_VARIANTS] == settings.mergeCjkVariants &&
+                preferences[Keys.REMEMBER_CATEGORY_VIEW] == settings.rememberCategoryView &&
+                preferences[Keys.CATEGORY_VIEW_CONFIGS] == encodedCategoryViews &&
                 preferences[Keys.GROUP_ALIAS_RULES] == encodedAliases
             ) {
                 return@edit
             }
             preferences[Keys.VIEW_MODE] = settings.viewMode.name
             preferences[Keys.GROUP_BY] = settings.groupBy.name
-            preferences[Keys.COVER_ONLY] = settings.coverOnly
+            preferences[Keys.GRID_TITLE_DISPLAY] = settings.gridTitleDisplay.name
             preferences[Keys.DIRECT_READING] = settings.directReading
             preferences[Keys.RESUME_READER_ON_LAUNCH] = settings.resumeReaderOnLaunch
             preferences[Keys.SKEUOMORPHIC_COVER] = settings.skeuomorphicCover
             preferences[Keys.SHOW_PROGRESS_INDICATOR] = settings.showProgressIndicator
-            preferences[Keys.SHOW_CARD_SHADOW] = settings.showCardShadow
             preferences[Keys.GRID_COLUMNS] = settings.gridColumns
-            preferences[Keys.TWO_LINE_TITLE] = settings.twoLineTitle
             preferences[Keys.SORT_BY] = settings.sortBy.name
             preferences[Keys.SORT_ORDER] = settings.sortOrder.name
             preferences[Keys.SHOW_CATEGORY_COUNT] = settings.showCategoryCount
-            preferences[Keys.MERGE_CJK_VARIANTS] = settings.mergeCjkVariants
+            preferences[Keys.REMEMBER_CATEGORY_VIEW] = settings.rememberCategoryView
+            preferences[Keys.CATEGORY_VIEW_CONFIGS] = encodedCategoryViews
             preferences[Keys.GROUP_ALIAS_RULES] = encodedAliases
         }
         saveResumeOnLaunchMirror(context, settings.resumeReaderOnLaunch)
     }
 
-    suspend fun updateCoverOnly(coverOnly: Boolean) = updateKey(Keys.COVER_ONLY, coverOnly)
+    suspend fun updateGridTitleDisplay(display: BookshelfGridTitleDisplay) =
+        updateKey(Keys.GRID_TITLE_DISPLAY, display.name)
 
     suspend fun updateDirectReading(enabled: Boolean) = updateKey(Keys.DIRECT_READING, enabled)
 
@@ -199,11 +198,7 @@ class BookshelfSettingsStore(context: Context) {
 
     suspend fun updateShowProgressIndicator(enabled: Boolean) = updateKey(Keys.SHOW_PROGRESS_INDICATOR, enabled)
 
-    suspend fun updateShowCardShadow(enabled: Boolean) = updateKey(Keys.SHOW_CARD_SHADOW, enabled)
-
     suspend fun updateGridColumns(columns: Int) = updateKey(Keys.GRID_COLUMNS, columns.coerceAtLeast(0))
-
-    suspend fun updateTwoLineTitle(enabled: Boolean) = updateKey(Keys.TWO_LINE_TITLE, enabled)
 
     suspend fun updateSortBy(sortBy: BookshelfSortBy) = updateKey(Keys.SORT_BY, sortBy.name)
 
@@ -211,7 +206,28 @@ class BookshelfSettingsStore(context: Context) {
 
     suspend fun updateShowCategoryCount(showCount: Boolean) = updateKey(Keys.SHOW_CATEGORY_COUNT, showCount)
 
-    suspend fun updateMergeCjkVariants(enabled: Boolean) = updateKey(Keys.MERGE_CJK_VARIANTS, enabled)
+    suspend fun updateRememberCategoryView(enabled: Boolean) = updateKey(Keys.REMEMBER_CATEGORY_VIEW, enabled)
+
+    suspend fun updateCategoryViewConfig(
+        categoryKey: String,
+        transform: (BookshelfCategoryViewConfig) -> BookshelfCategoryViewConfig
+    ) {
+        context.bookshelfDataStore.edit { preferences ->
+            val currentMap = decodeCategoryViewConfigs(preferences[Keys.CATEGORY_VIEW_CONFIGS])
+            val baseConfig = currentMap[categoryKey] ?: BookshelfCategoryViewConfig(
+                viewMode = preferences[Keys.VIEW_MODE].toEnumOrDefault(BookshelfSettings.DEFAULT.viewMode),
+                groupBy = preferences[Keys.GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.groupBy),
+                sortBy = preferences[Keys.SORT_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.sortBy),
+                sortOrder = preferences[Keys.SORT_ORDER].toEnumOrDefault(BookshelfSettings.DEFAULT.sortOrder)
+            )
+            val updatedConfig = transform(baseConfig)
+            if (currentMap[categoryKey] == updatedConfig) return@edit
+            val updatedMap = currentMap.toMutableMap().apply {
+                put(categoryKey, updatedConfig)
+            }
+            preferences[Keys.CATEGORY_VIEW_CONFIGS] = recentSearchJson.encodeToString(updatedMap)
+        }
+    }
 
     suspend fun updateGroupAliasRules(rules: List<GroupAliasRule>) {
         context.bookshelfDataStore.edit { preferences ->
@@ -254,13 +270,11 @@ class BookshelfSettingsStore(context: Context) {
         context.bookshelfDataStore.edit { preferences ->
             val current = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
             previousSnapshot = current
-            val mergeCjkVariants = preferences[Keys.MERGE_CJK_VARIANTS] ?: BookshelfSettings.DEFAULT.mergeCjkVariants
             val updated = mergeGroupsIntoAliasRules(
                 existingRules = current,
                 scope = scope,
                 canonicalName = canonicalName,
-                sourceNames = sourceNames,
-                mergeCjkVariants = mergeCjkVariants
+                sourceNames = sourceNames
             )
             if (updated != current) {
                 preferences[Keys.GROUP_ALIAS_RULES] = recentSearchJson.encodeToString(updated)
@@ -312,6 +326,12 @@ class BookshelfSettingsStore(context: Context) {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { recentSearchJson.decodeFromString<List<GroupAliasRule>>(raw) }
             .getOrDefault(emptyList())
+    }
+
+    private fun decodeCategoryViewConfigs(raw: String?): Map<String, BookshelfCategoryViewConfig> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching { recentSearchJson.decodeFromString<Map<String, BookshelfCategoryViewConfig>>(raw) }
+            .getOrDefault(emptyMap())
     }
 
     companion object {

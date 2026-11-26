@@ -184,8 +184,8 @@ fun GroupAliasManagementContent(
                             items = scopedRules,
                             key = { _, rule -> rule.id }
                         ) { index, rule ->
-                            val matchedCount = remember(rule, books, settings.mergeCjkVariants) {
-                                countBooksMatchingAliasRule(rule, books, settings.mergeCjkVariants)
+                            val matchedCount = remember(rule, books) {
+                                countBooksMatchingAliasRule(rule, books)
                             }
                             val shapes = ListItemDefaults.expressiveSegmentedShapes(
                                 index = index,
@@ -260,7 +260,6 @@ fun GroupAliasManagementContent(
                 scope = selectedScope,
                 books = books,
                 existingRules = settings.groupAliasRules,
-                mergeCjkVariants = settings.mergeCjkVariants,
                 editingRule = null,
                 onDismissRequest = { activeDialog = null },
                 onConfirm = { rule ->
@@ -274,7 +273,6 @@ fun GroupAliasManagementContent(
                 scope = dialog.rule.scope,
                 books = books,
                 existingRules = settings.groupAliasRules,
-                mergeCjkVariants = settings.mergeCjkVariants,
                 editingRule = dialog.rule,
                 onDismissRequest = { activeDialog = null },
                 onConfirm = { rule ->

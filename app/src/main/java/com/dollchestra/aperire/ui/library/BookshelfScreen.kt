@@ -27,9 +27,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -160,6 +157,7 @@ import com.dollchestra.aperire.ui.components.import.CloudUploadDestinationSheet
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
+import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
@@ -246,10 +244,11 @@ sealed interface BookshelfAction {
         val sourceNames: List<String>
     ) : BookshelfAction
     data class DeleteBooks(val bookIds: Set<Long>) : BookshelfAction
+    data class SetViewMode(val viewMode: BookshelfViewMode) : BookshelfAction
     data class SetGroupBy(val groupBy: BookshelfGroupBy) : BookshelfAction
     data class SetSortBy(val sortBy: BookshelfSortBy) : BookshelfAction
     data class SetSortOrder(val order: BookshelfSortOrder) : BookshelfAction
-    data class SetGridColumns(val columns: Int) : BookshelfAction
+    data class SetRememberCategoryView(val enabled: Boolean) : BookshelfAction
     data class SetActiveGroup(val group: BookGroup?) : BookshelfAction
     data object ClearSearchFilters : BookshelfAction
     data object NavigateToBookManagement : BookshelfAction
@@ -609,10 +608,11 @@ fun BookshelfScreen(
                         )
                     }
                 }
+                is BookshelfAction.SetViewMode -> viewModel.setViewMode(action.viewMode)
                 is BookshelfAction.SetGroupBy -> viewModel.setGroupBy(action.groupBy)
                 is BookshelfAction.SetSortBy -> viewModel.setSortBy(action.sortBy)
                 is BookshelfAction.SetSortOrder -> viewModel.setSortOrder(action.order)
-                is BookshelfAction.SetGridColumns -> viewModel.setGridColumns(action.columns)
+                is BookshelfAction.SetRememberCategoryView -> viewModel.setRememberCategoryView(action.enabled)
                 is BookshelfAction.SetActiveGroup -> viewModel.setActiveGroup(action.group)
                 BookshelfAction.ClearSearchFilters -> viewModel.clearSearchFilters()
                 BookshelfAction.NavigateToBookManagement -> onNavigateToBookManagement()
@@ -679,7 +679,6 @@ fun BookshelfContent(
     val masterPullRefreshState = rememberPullToRefreshState()
 
     var interactionState by remember { mutableStateOf(BookshelfInteractionState()) }
-    var isPinchingGrid by remember { mutableStateOf(false) }
     var uploadTargetBooks by remember { mutableStateOf<List<Book>?>(null) }
     val bookshelfScope = rememberCoroutineScope()
     val bookshelfContext = LocalContext.current
@@ -911,16 +910,12 @@ fun BookshelfContent(
             val cardStyle = remember(
                 settings.skeuomorphicCover,
                 settings.showProgressIndicator,
-                settings.showCardShadow,
-                settings.twoLineTitle,
-                settings.coverOnly
+                settings.gridTitleDisplay
             ) {
                 BookCardStyle(
                     skeuomorphicCover = settings.skeuomorphicCover,
                     showProgressIndicator = settings.showProgressIndicator,
-                    showCardShadow = settings.showCardShadow,
-                    twoLineTitle = settings.twoLineTitle,
-                    coverOnly = settings.coverOnly
+                    gridTitleDisplay = settings.gridTitleDisplay
                 )
             }
 
@@ -1055,7 +1050,6 @@ fun BookshelfContent(
                                     enabled = currentActiveGroup == null &&
                                         !isInSelectionMode &&
                                         activeModal == BookshelfModal.None &&
-                                        !isPinchingGrid &&
                                         !isSearchFiltering,
                                     indicator = {
                                         PullToRefreshDefaults.LoadingIndicator(
@@ -1100,8 +1094,6 @@ fun BookshelfContent(
                                             onAction(BookshelfAction.SetActiveGroup(group))
                                         },
                                         onGroupLongClick = onGroupLongClick,
-                                        onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
-                                        onPinchingChange = { isPinchingGrid = it },
                                         modifier = Modifier.nestedScroll(dismissKeyboardOnScroll)
                                     )
 
@@ -1264,7 +1256,6 @@ fun BookshelfContent(
                                         enabled = currentActiveGroup != null &&
                                             !isInSelectionMode &&
                                             activeModal == BookshelfModal.None &&
-                                            !isPinchingGrid &&
                                             !isSearchFiltering,
                                         indicator = {
                                             PullToRefreshDefaults.LoadingIndicator(
@@ -1306,8 +1297,6 @@ fun BookshelfContent(
                                             onBookLongClick = onBookLongClick,
                                             onGroupClick = null,
                                             onGroupLongClick = null,
-                                            onColumnsChange = { cols -> onAction(BookshelfAction.SetGridColumns(cols)) },
-                                            onPinchingChange = { isPinchingGrid = it },
                                             modifier = Modifier.nestedScroll(dismissKeyboardOnScroll)
                                         )
                                     }
@@ -1414,13 +1403,24 @@ fun BookshelfContent(
             )
         }
         BookshelfModal.ViewOptionsBottomSheet -> {
+            val currentCategoryLabel = when (selectedCategory) {
+                BookshelfCategory.All -> stringResource(R.string.bookshelf_category_all)
+                is BookshelfCategory.Custom -> selectedCategory.name
+            }
             ViewOptionsBottomSheet(
+                viewMode = settings.viewMode,
                 groupBy = settings.groupBy,
                 sortBy = settings.sortBy,
                 sortOrder = settings.sortOrder,
+                rememberCategoryView = settings.rememberCategoryView,
+                currentCategoryLabel = currentCategoryLabel,
+                onViewModeChange = { newMode -> onAction(BookshelfAction.SetViewMode(newMode)) },
                 onGroupByChange = { newGroupBy -> onAction(BookshelfAction.SetGroupBy(newGroupBy)) },
                 onSortByChange = { newSortBy -> onAction(BookshelfAction.SetSortBy(newSortBy)) },
                 onSortOrderChange = { newSortOrder -> onAction(BookshelfAction.SetSortOrder(newSortOrder)) },
+                onRememberCategoryViewChange = { enabled ->
+                    onAction(BookshelfAction.SetRememberCategoryView(enabled))
+                },
                 onDismissRequest = {
                     interactionState = currentInteractionState.dismissModal(currentValidBookIds)
                 }
@@ -2358,7 +2358,7 @@ private fun BookshelfDrillDownContainer(
 // ============================================================================
 
 /**
- * 纯粹的图书陈列画布，合并网格/列表渲染管线、双指捏合缩放（Pinch-to-zoom）与骨架屏，供 Master 与 Detail 双层复用。
+ * 纯粹的图书陈列画布，合并网格/列表渲染管线与封面预热，供 Master 与 Detail 双层复用。
  */
 @Composable
 private fun BookshelfItemCanvas(
@@ -2378,18 +2378,12 @@ private fun BookshelfItemCanvas(
     onBookLongClick: (Long) -> Unit,
     onGroupClick: ((BookGroup) -> Unit)? = null,
     onGroupLongClick: ((BookGroup) -> Unit)? = null,
-    onColumnsChange: (Int) -> Unit,
-    onPinchingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val containerWidthPx = LocalWindowInfo.current.containerSize.width
-    val haptic = LocalHapticFeedback.current
-    val currentColumnCount by rememberUpdatedState(gridColumns)
-    val currentOnColumnsChange by rememberUpdatedState(onColumnsChange)
-    val currentOnPinchingChange by rememberUpdatedState(onPinchingChange)
     val currentOnBookClick by rememberUpdatedState(onBookClick)
     val currentOnBookPrewarm by rememberUpdatedState(onBookPrewarm)
     val currentOnBookLongClick by rememberUpdatedState(onBookLongClick)
@@ -2449,53 +2443,6 @@ private fun BookshelfItemCanvas(
         }
     }
 
-    val pinchToZoomModifier = Modifier.pointerInput(Unit) {
-        awaitEachGesture {
-            var zoomAccumulator = 1f
-            var isPinching = false
-            try {
-                awaitFirstDown(requireUnconsumed = false)
-                do {
-                    val event = awaitPointerEvent()
-                    val canceled = event.changes.any { it.isConsumed }
-                    if (canceled) break
-
-                    val pressedCount = event.changes.count { it.pressed }
-                    if (pressedCount >= 2) {
-                        val zoom = event.calculateZoom()
-                        if (zoom != 1f) {
-                            if (!isPinching) {
-                                isPinching = true
-                                currentOnPinchingChange(true)
-                            }
-                            zoomAccumulator *= zoom
-                            if (zoomAccumulator > 1.28f) {
-                                val cols = currentColumnCount
-                                if (cols > 2) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    currentOnColumnsChange(cols - 1)
-                                    zoomAccumulator = 1f
-                                }
-                            } else if (zoomAccumulator < 0.78f) {
-                                val cols = currentColumnCount
-                                if (cols < 8) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    currentOnColumnsChange(cols + 1)
-                                    zoomAccumulator = 1f
-                                }
-                            }
-                            event.changes.forEach { it.consume() }
-                        }
-                    }
-                } while (event.changes.any { it.pressed })
-            } finally {
-                if (isPinching) {
-                    currentOnPinchingChange(false)
-                }
-            }
-        }
-    }
-
     val anchoredGridPadding = remember(contentPadding, layoutDirection) {
         PaddingValues(
             start = contentPadding.calculateStartPadding(layoutDirection),
@@ -2520,9 +2467,7 @@ private fun BookshelfItemCanvas(
             contentPadding = anchoredGridPadding,
             horizontalArrangement = Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING),
             verticalArrangement = Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING),
-            modifier = modifier
-                .fillMaxSize()
-                .then(pinchToZoomModifier)
+            modifier = modifier.fillMaxSize()
         ) {
             // 零高度稳定顶部锚点，防止排序/搜索导致首项移位时 LazyGrid 追随旧首项 key 瞬移滚动位置，确保重排动画完整播放。
             item(
@@ -2863,11 +2808,13 @@ private fun BookshelfRevealCurtain(
                             val titleH = 14.dp.toPx()
                             val subH = 11.dp.toPx()
                             val textInset = 2.dp.toPx()
-                            val rowHeight = if (cardStyle.coverOnly) {
+                            val isCoverOnly = cardStyle.gridTitleDisplay == BookshelfGridTitleDisplay.CoverOnly
+                            val isTwoLines = cardStyle.gridTitleDisplay == BookshelfGridTitleDisplay.TwoLines
+                            val rowHeight = if (isCoverOnly) {
                                 coverHeight
                             } else {
                                 coverHeight + titleGap + titleH +
-                                    (if (cardStyle.twoLineTitle) lineGap + titleH else 0f) +
+                                    (if (isTwoLines) lineGap + titleH else 0f) +
                                     lineGap + subH
                             }
 
@@ -2883,7 +2830,7 @@ private fun BookshelfRevealCurtain(
                                             boneStrong,
                                         )
                                     )
-                                    if (!cardStyle.coverOnly) {
+                                    if (!isCoverOnly) {
                                         var textY = rowTop + coverHeight + titleGap
                                         val innerW = (cellWidth - textInset * 2f).coerceAtLeast(0f)
                                         add(
@@ -2895,7 +2842,7 @@ private fun BookshelfRevealCurtain(
                                             )
                                         )
                                         textY += titleH + lineGap
-                                        if (cardStyle.twoLineTitle) {
+                                        if (isTwoLines) {
                                             add(
                                                 CurtainRoundedRect(
                                                     Offset(left + textInset, textY),

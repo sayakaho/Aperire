@@ -17,6 +17,9 @@
     <string name="bookshelf_group_by_author">按作者</string>
     <string name="bookshelf_group_by_series">按系列</string>
     <string name="bookshelf_group_by_directory">按目录</string>
+    <string name="bookshelf_view_options_remember_per_category">按分类记住视图与排序</string>
+    <string name="bookshelf_view_options_remember_per_category_desc">为每个分类独立保存视图、分组与排序</string>
+    <string name="bookshelf_view_options_remember_per_category_active">当前应用于「%1$s」</string>
     <plurals name="bookshelf_group_book_count">
         <item quantity="other">共 %1$d 本</item>
     </plurals>
@@ -180,16 +183,16 @@
     <string name="bookshelf_settings_grid_columns">网格列数</string>
     <string name="bookshelf_settings_columns_adaptive">自适应</string>
     <string name="bookshelf_settings_columns_count_format">%1$d 列</string>
-    <string name="bookshelf_settings_cover_only">只显示封面</string>
-    <string name="bookshelf_settings_two_line_title">允许书名两行显示</string>
-    <string name="bookshelf_settings_two_line_title_desc">网格视图下最多显示两行书名</string>
+    <string name="bookshelf_settings_grid_title">网格书名</string>
+    <string name="bookshelf_settings_grid_title_cover_only">仅封面</string>
+    <string name="bookshelf_settings_grid_title_single_line">单行</string>
+    <string name="bookshelf_settings_grid_title_two_lines">两行</string>
     <string name="bookshelf_settings_skeuomorphic_cover">立体书封</string>
     <string name="bookshelf_settings_direct_reading">点击直接阅读</string>
     <string name="bookshelf_settings_direct_reading_desc">关闭后点击书籍先进入详情页</string>
     <string name="bookshelf_settings_resume_reader_on_launch">启动时继续上次阅读</string>
     <string name="bookshelf_settings_resume_reader_on_launch_desc">上次在阅读器中退出时，启动后自动回到该书</string>
     <string name="bookshelf_settings_show_progress_indicator">显示阅读进度</string>
-    <string name="bookshelf_settings_show_card_shadow">卡片阴影</string>
     <string name="bookshelf_settings_sort_book_title">书名</string>
     <string name="bookshelf_settings_sort_author">作者</string>
     <string name="bookshelf_settings_sort_series">系列</string>
@@ -209,8 +212,6 @@
     <string name="bookshelf_settings_category_delete_confirm">确定删除分类「%1$s」吗？分类下的书籍不会被移除。</string>
     <string name="bookshelf_settings_category_drag_handle">长按拖动排序</string>
     <string name="bookshelf_settings_grouping_title">分组与搜索</string>
-    <string name="bookshelf_settings_merge_cjk_variants">合并简繁与日文汉字</string>
-    <string name="bookshelf_settings_merge_cjk_variants_desc">在作者、系列分组与搜索中归并简繁体与日文汉字，如「川原砾」与「川原礫」</string>
     <string name="bookshelf_settings_group_aliases">分组别名</string>
     <string name="bookshelf_settings_group_aliases_desc">手动合并跨语种或不同译名的作者与系列</string>
     <plurals name="bookshelf_settings_group_aliases_count">

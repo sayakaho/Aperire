@@ -70,7 +70,7 @@ data class GroupAliasRule(
         )
     }
 
-    fun matchesBook(book: Book, mergeCjkVariants: Boolean): Boolean {
+    fun matchesBook(book: Book, mergeCjkVariants: Boolean = true): Boolean {
         val raw = when (scope) {
             GroupAliasScope.Author -> book.author
             GroupAliasScope.Series -> book.series
@@ -86,7 +86,7 @@ data class GroupAliasRule(
         return bookKey in normalizedKeys(mergeCjkVariants)
     }
 
-    fun normalizedKeys(mergeCjkVariants: Boolean): Set<String> {
+    fun normalizedKeys(mergeCjkVariants: Boolean = true): Set<String> {
         val keys = LinkedHashSet<String>(aliases.size + 1)
         val canonicalKey = normalizeBookshelfGroupKey(
             raw = canonicalName,
@@ -203,7 +203,7 @@ class GroupAliasIndex private constructor(
 
         fun build(
             rules: List<GroupAliasRule>,
-            mergeCjkVariants: Boolean
+            mergeCjkVariants: Boolean = true
         ): GroupAliasIndex {
             if (rules.isEmpty()) {
                 return GroupAliasIndex(
@@ -260,7 +260,7 @@ class GroupAliasIndex private constructor(
 fun findConflictingGroupAliasRule(
     candidate: GroupAliasRule,
     existingRules: List<GroupAliasRule>,
-    mergeCjkVariants: Boolean
+    mergeCjkVariants: Boolean = true
 ): GroupAliasRule? {
     val candidateKeys = candidate.normalizedKeys(mergeCjkVariants)
     if (candidateKeys.isEmpty()) return null
@@ -285,7 +285,7 @@ fun mergeGroupsIntoAliasRules(
     scope: GroupAliasScope,
     canonicalName: String,
     sourceNames: List<String>,
-    mergeCjkVariants: Boolean,
+    mergeCjkVariants: Boolean = true,
     newRuleId: String = UUID.randomUUID().toString()
 ): List<GroupAliasRule> {
     val cleanCanonical = GroupAliasRule.sanitizeName(canonicalName)
@@ -350,7 +350,7 @@ fun mergeGroupsIntoAliasRules(
 fun countBooksMatchingAliasRule(
     rule: GroupAliasRule,
     books: List<Book>,
-    mergeCjkVariants: Boolean
+    mergeCjkVariants: Boolean = true
 ): Int {
     if (books.isEmpty()) return 0
     val keys = rule.normalizedKeys(mergeCjkVariants)

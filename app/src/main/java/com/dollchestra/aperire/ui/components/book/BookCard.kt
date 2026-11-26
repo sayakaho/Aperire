@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookGroup
+import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -129,9 +130,7 @@ object BookCardDefaults {
 data class BookCardStyle(
     val skeuomorphicCover: Boolean = true,
     val showProgressIndicator: Boolean = true,
-    val showCardShadow: Boolean = false,
-    val twoLineTitle: Boolean = false,
-    val coverOnly: Boolean = false
+    val gridTitleDisplay: BookshelfGridTitleDisplay = BookshelfGridTitleDisplay.SingleLine
 ) {
     companion object {
         val Default = BookCardStyle()
@@ -395,7 +394,6 @@ private fun ListBookCard(
         onLongClick = onLongClick,
         selectionState = selectionState,
         isInSelectionMode = isInSelectionMode,
-        showCardShadow = style.showCardShadow,
         modifier = modifier,
         cardModifier = Modifier.height(BookCardDefaults.ListCardHeight),
         onPressDown = onPressDown,
@@ -624,7 +622,6 @@ private fun ListBookGroupCard(
         onLongClick = onLongClick,
         selectionState = selectionState,
         isInSelectionMode = isInSelectionMode,
-        showCardShadow = style.showCardShadow,
         modifier = modifier
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -774,7 +771,7 @@ private fun GridCardShell(
             onLongClick = onLongClick
         )
 
-    if (style.coverOnly) {
+    if (style.gridTitleDisplay == BookshelfGridTitleDisplay.CoverOnly) {
         Box(modifier = cardModifier) {
             GridCardCoverSlot(
                 skeuomorphicCover = style.skeuomorphicCover,
@@ -801,7 +798,7 @@ private fun GridCardShell(
                     text = title,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = titleFontWeight,
-                    maxLines = if (style.twoLineTitle) 2 else 1,
+                    maxLines = if (style.gridTitleDisplay == BookshelfGridTitleDisplay.TwoLines) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(
@@ -850,7 +847,6 @@ private fun ListCardShell(
     onLongClick: (() -> Unit)?,
     selectionState: CardSelectionState,
     isInSelectionMode: Boolean,
-    showCardShadow: Boolean,
     modifier: Modifier = Modifier,
     cardModifier: Modifier = Modifier,
     onPressDown: (() -> Unit)? = null,
@@ -864,21 +860,10 @@ private fun ListCardShell(
         label = "list_card_select_scale"
     )
 
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val cutEdgeColor = BookCardDefaults.rememberCutEdgeColor()
     val containerColorState = rememberAnimatedListContainerColorState(selectionState)
-    val shadowModifier = remember(showCardShadow, isDark) {
-        if (showCardShadow) {
-            Modifier.aperireDropShadow(shape = cardShape, level = AperireShadowLevel.Card, isDark = isDark)
-        } else {
-            Modifier
-        }
-    }
-    val borderModifier = remember(showCardShadow, cutEdgeColor) {
-        if (showCardShadow) Modifier else Modifier.border(BorderStroke(0.5.dp, cutEdgeColor), cardShape)
-    }
 
-    // 外层承载 animateItem 等布局动画修饰符并预留阴影留白，避免离屏 alpha 合成裁切外扩阴影。
+    // 外层承载 animateItem 等布局动画修饰符并维持列表卡片统一外边距。
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -892,10 +877,9 @@ private fun ListCardShell(
                     scaleX = scale
                     scaleY = scale
                 }
-                .then(shadowModifier)
                 .clip(cardShape)
                 .drawBehind { drawRect(containerColorState.value) }
-                .then(borderModifier)
+                .border(BorderStroke(0.5.dp, cutEdgeColor), cardShape)
                 .onPressDownPrewarm(onPressDown, key = prewarmKey, guardScroll = true)
                 .combinedClickable(
                     onClick = onClick,
