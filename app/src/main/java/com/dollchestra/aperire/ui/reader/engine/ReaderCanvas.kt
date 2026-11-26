@@ -74,6 +74,7 @@ fun ReaderCanvas(
     isOpeningAsCover: Boolean = false,
     coverBlurAlphaProvider: () -> Float = { 1f },
     isCoverFlightActive: Boolean = false,
+    onWebEngineReady: () -> Unit = {},
     modifier: Modifier = Modifier,
     pageWrapper: @Composable (@Composable () -> Unit) -> Unit = { it() }
 ) {
@@ -130,6 +131,7 @@ fun ReaderCanvas(
                 ReaderWebCanvas(
                     state = state,
                     dampedPullController = webDampedPullController,
+                    onEngineReady = onWebEngineReady,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {

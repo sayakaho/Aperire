@@ -1020,4 +1020,25 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
             'Unsupported ReaderInboundCommand type: UNKNOWN_CMD'
         );
     });
+
+    it('should keep shell background transparent during bootstrap until APPLY_PALETTE arrives', () => {
+        bootstrap();
+
+        const rootStyle = (globalThis as any).document.documentElement.style;
+        const bodyStyle = (globalThis as any).document.body.style;
+        expect(rootStyle.getPropertyValue('--reader-bg')).toBe('');
+        expect(bodyStyle.getPropertyValue('background-color')).toBe('');
+
+        handleReaderCommand({
+            type: 'APPLY_PALETTE',
+            bgHex: '#000000',
+            fgHex: '#ADADAD',
+            imgBrightness: 0.82,
+            isDark: true
+        });
+        expect(rootStyle.getPropertyValue('--reader-bg')).toBe('#000000');
+        expect(bodyStyle.getPropertyValue('background-color')).toBe('#000000');
+        expect(rootStyle.getPropertyValue('color-scheme')).toBe('dark');
+        expect((globalThis as any).document.documentElement.classList.contains('dark-mode')).toBe(true);
+    });
 });

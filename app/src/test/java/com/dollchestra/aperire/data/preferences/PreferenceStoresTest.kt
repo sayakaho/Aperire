@@ -260,4 +260,26 @@ class PreferenceStoresTest {
             }
         }
     }
+
+    @Test
+    fun readingSettingsStore_coldBootMirrorPreservesThemeAndDarkModeImmediately() = runBlocking {
+        val store = ReadingSettingsStore(context)
+        store.warmup()
+        store.updateSelectedThemeId("paper")
+        store.updateThemeMode(DarkModePreference.Dark)
+
+        val persisted = store.settingsState.first {
+            it.selectedThemeId == "paper" && it.themeMode == DarkModePreference.Dark
+        }
+        assertEquals("paper", persisted.selectedThemeId)
+        assertEquals(DarkModePreference.Dark, persisted.themeMode)
+
+        val mirrored = ReadingSettingsStore.getInitialSettingsSync(context)
+        assertEquals("paper", mirrored.selectedThemeId)
+        assertEquals(DarkModePreference.Dark, mirrored.themeMode)
+
+        val freshStore = ReadingSettingsStore(context)
+        assertEquals("paper", freshStore.settingsState.value.selectedThemeId)
+        assertEquals(DarkModePreference.Dark, freshStore.settingsState.value.themeMode)
+    }
 }

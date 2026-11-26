@@ -34,6 +34,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 sealed interface BookshelfSettingsAction {
     data class SelectViewMode(val mode: BookshelfViewMode) : BookshelfSettingsAction
     data class ToggleDirectReading(val enabled: Boolean) : BookshelfSettingsAction
+    data class ToggleResumeReaderOnLaunch(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleSkeuomorphicCover(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleCoverOnly(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleTwoLineTitle(val enabled: Boolean) : BookshelfSettingsAction
@@ -65,6 +66,7 @@ fun BookshelfSettingsScreen(
                 BookshelfSettingsAction.NavigateToGroupAliasManagement -> onNavigateToGroupAliasManagement()
                 is BookshelfSettingsAction.SelectViewMode -> viewModel.setViewMode(action.mode)
                 is BookshelfSettingsAction.ToggleDirectReading -> viewModel.setDirectReading(action.enabled)
+                is BookshelfSettingsAction.ToggleResumeReaderOnLaunch -> viewModel.setResumeReaderOnLaunch(action.enabled)
                 is BookshelfSettingsAction.ToggleSkeuomorphicCover -> viewModel.setSkeuomorphicCover(action.enabled)
                 is BookshelfSettingsAction.ToggleCoverOnly -> viewModel.setCoverOnly(action.enabled)
                 is BookshelfSettingsAction.ToggleTwoLineTitle -> viewModel.setTwoLineTitle(action.enabled)
@@ -120,6 +122,15 @@ fun BookshelfSettingsContent(
                                 subtitle = stringResource(R.string.bookshelf_settings_direct_reading_desc),
                                 checked = settings.directReading,
                                 onCheckedChange = { onAction(BookshelfSettingsAction.ToggleDirectReading(it)) }
+                            )
+                        }
+
+                        item(key = "resumeReaderOnLaunch") {
+                            SegmentedSwitchItem(
+                                title = stringResource(R.string.bookshelf_settings_resume_reader_on_launch),
+                                subtitle = stringResource(R.string.bookshelf_settings_resume_reader_on_launch_desc),
+                                checked = settings.resumeReaderOnLaunch,
+                                onCheckedChange = { onAction(BookshelfSettingsAction.ToggleResumeReaderOnLaunch(it)) }
                             )
                         }
 

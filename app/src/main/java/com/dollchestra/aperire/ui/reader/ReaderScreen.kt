@@ -158,6 +158,8 @@ fun ReaderScreen(
     isTransitionTargetVisible: Boolean = true,
     isParentTransitioning: Boolean = false,
     onCoverChapterChanged: (Boolean) -> Unit = {},
+    appDarkTheme: Boolean? = null,
+    onInitialContentReady: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val settings by viewModel.settings.collectAsState()
@@ -615,11 +617,18 @@ fun ReaderScreen(
             onCoverChapterChanged(isCoverChapter)
         }
 
-        val prevLightStatusBars = remember(insetsController) {
-            insetsController?.isAppearanceLightStatusBars ?: true
+        val latestOnInitialContentReady by rememberUpdatedState(onInitialContentReady)
+        LaunchedEffect(isTerminalFailure, isContentReady, isCoverChapter) {
+            if (isTerminalFailure || (isContentReady && isCoverChapter)) {
+                latestOnInitialContentReady()
+            }
         }
-        val prevLightNavBars = remember(insetsController) {
-            insetsController?.isAppearanceLightNavigationBars ?: true
+
+        val prevLightStatusBars = remember(insetsController, appDarkTheme) {
+            appDarkTheme?.let { !it } ?: (insetsController?.isAppearanceLightStatusBars ?: true)
+        }
+        val prevLightNavBars = remember(insetsController, appDarkTheme) {
+            appDarkTheme?.let { !it } ?: (insetsController?.isAppearanceLightNavigationBars ?: true)
         }
 
         var windowSyncState by remember(lifecycleOwner, currentView) {
@@ -903,6 +912,7 @@ fun ReaderScreen(
                         isOpeningAsCover = isOpeningAsCover,
                         coverBlurAlphaProvider = coverBlurAlphaProvider,
                         isCoverFlightActive = isCoverFlightActive,
+                        onWebEngineReady = latestOnInitialContentReady,
                     ) { pageContent ->
                         ReaderStatusBarOverlay(
                             visible = !isControlsVisible && isContentReady && !isCoverChapter,

@@ -40,6 +40,7 @@ import com.dollchestra.aperire.ui.reader.ReaderVolumeKeyEffect
 fun ReaderWebCanvas(
     state: ReaderCanvasState,
     dampedPullController: DampedPullController,
+    onEngineReady: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val book = state.uiState.book ?: return
@@ -165,6 +166,12 @@ fun ReaderWebCanvas(
 
     var lastDispatchedSeekId by remember(controller) { mutableLongStateOf(0L) }
     val enginePhase by controller.phase.collectAsState()
+    val latestOnEngineReady by rememberUpdatedState(onEngineReady)
+    LaunchedEffect(enginePhase) {
+        if (enginePhase is WebEnginePhase.Ready) {
+            latestOnEngineReady()
+        }
+    }
 
     LaunchedEffect(webViewRecreateEpoch, controller) {
         val currentPhase = controller.currentPhase

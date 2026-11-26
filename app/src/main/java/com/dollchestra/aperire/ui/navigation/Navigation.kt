@@ -67,7 +67,9 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.compose.LocalSavedStateRegistryOwner
+import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -218,6 +220,7 @@ internal class NavigationState(
     private val onSaveReaderRouteString: (String?) -> Unit,
     private val onSaveReaderSuspendedByDetail: (Boolean) -> Unit,
     private val onSaveReaderAnchoredToSubRoute: (Boolean) -> Unit = {},
+    private val onActiveReaderBookIdChanged: (Long?) -> Unit = {},
 ) {
     var readerStageState: ReaderStageState by mutableStateOf(ReaderStageState.Closed)
         private set
@@ -412,6 +415,7 @@ internal class NavigationState(
             ReaderStageState.ActiveContent(current.entry)
         }
         onSaveReaderSuspendedByDetail(false)
+        onActiveReaderBookIdChanged(current.entry.route.bookId)
     }
 
     fun cleanupReaderEntry(readerEntry: AperireNavEntry<ReaderRoute>) {
@@ -424,6 +428,7 @@ internal class NavigationState(
         onSaveReaderRouteString(null)
         onSaveReaderSuspendedByDetail(false)
         onSaveReaderAnchoredToSubRoute(false)
+        onActiveReaderBookIdChanged(null)
         saveableStateHolder.removeState(readerEntry.key)
         readerEntry.clear()
     }
@@ -465,6 +470,7 @@ internal class NavigationState(
         onSaveReaderRouteString(route.serialize())
         onSaveReaderSuspendedByDetail(false)
         onSaveReaderAnchoredToSubRoute(anchoredToSubRoute)
+        onActiveReaderBookIdChanged(route.bookId)
 
         if (useCoverHost) {
             readerStageState = ReaderStageState.OpeningCover(entry)
@@ -503,6 +509,7 @@ internal class NavigationState(
             is ReaderStageState.ActiveCover -> {
                 val readerEntry = current.entry
                 readerStageState = ReaderStageState.ClosingCover(readerEntry)
+                onActiveReaderBookIdChanged(null)
                 coverController.startClosing {
                     if (readerStageState == ReaderStageState.ClosingCover(readerEntry)) {
                         cleanupReaderEntry(readerEntry)
@@ -514,6 +521,7 @@ internal class NavigationState(
                 val readerEntry = current.entry
                 val enteringBottom = regularStack.lastOrNull() ?: return
                 readerStageState = ReaderStageState.ClosingContent(readerEntry)
+                onActiveReaderBookIdChanged(null)
                 stageController.startBackwardClose(
                     enteringBottomKey = enteringBottom.key,
                     exitingTopKey = readerEntry.key,
@@ -592,10 +600,12 @@ internal class NavigationState(
                 coverController.snapOpen()
                 readerStageState = ReaderStageState.SuspendedUnderRegular(current.entry, isCover = true)
                 onSaveReaderSuspendedByDetail(true)
+                onActiveReaderBookIdChanged(null)
             }
             is ReaderStageState.ActiveContent -> {
                 readerStageState = ReaderStageState.SuspendedUnderRegular(current.entry, isCover = false)
                 onSaveReaderSuspendedByDetail(true)
+                onActiveReaderBookIdChanged(null)
             }
             is ReaderStageState.SuspendedUnderRegular -> Unit
             is ReaderStageState.CoverPredictiveBack -> return
@@ -731,6 +741,7 @@ internal class NavigationState(
                         return
                     }
                     readerStageState = ReaderStageState.ClosingCover(readerEntry)
+                    onActiveReaderBookIdChanged(null)
                     coverController.commitPredictiveBack {
                         if (readerStageState == ReaderStageState.ClosingCover(readerEntry)) {
                             cleanupReaderEntry(readerEntry)
@@ -768,6 +779,7 @@ internal class NavigationState(
                 )
                 if (readerStageState == ReaderStageState.ActiveContent(readerEntry) && stageController.isClosing) {
                     readerStageState = ReaderStageState.ClosingContent(readerEntry)
+                    onActiveReaderBookIdChanged(null)
                 }
             }
         }
@@ -836,6 +848,8 @@ fun AperireNavigation(
     historyViewModel: HistoryViewModel = viewModel(),
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
     openCloudTransfersTrigger: Int = 0,
+    onReaderFullscreenChanged: (Boolean) -> Unit = {},
+    onStartupResumeReady: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val application = context.applicationContext as Application
@@ -843,7 +857,14 @@ fun AperireNavigation(
     val stageController = rememberAospStageTransitionController()
 
     var nextEntryId by rememberSaveable { mutableIntStateOf(1) }
-    var savedReaderRouteString by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedReaderRouteString by rememberSaveable {
+        val resumeBookId = if (openCloudTransfersTrigger == 0) {
+            BookshelfSettingsStore.getStartupResumeReaderBookIdSync(application)
+        } else {
+            null
+        }
+        mutableStateOf(resumeBookId?.let { ReaderRoute(bookId = it).serialize() })
+    }
     var savedReaderSuspendedByDetail by rememberSaveable { mutableStateOf(false) }
     var savedReaderAnchoredToSubRoute by rememberSaveable { mutableStateOf(false) }
 
@@ -905,7 +926,34 @@ fun AperireNavigation(
             onSaveReaderRouteString = { savedReaderRouteString = it },
             onSaveReaderSuspendedByDetail = { savedReaderSuspendedByDetail = it },
             onSaveReaderAnchoredToSubRoute = { savedReaderAnchoredToSubRoute = it },
+            onActiveReaderBookIdChanged = { bookId ->
+                BookshelfSettingsStore.recordActiveReaderBookId(application, bookId)
+            },
         )
+    }
+
+    val latestOnReaderFullscreenChanged by rememberUpdatedState(onReaderFullscreenChanged)
+    val latestOnStartupResumeReady by rememberUpdatedState(onStartupResumeReady)
+
+    val isReaderFullscreen = navigator.activeEntry != null &&
+        !navigator.isSuspendedUnderRegular &&
+        !navigator.isReaderTransitioningOut
+    LaunchedEffect(isReaderFullscreen) {
+        latestOnReaderFullscreenChanged(isReaderFullscreen)
+    }
+
+    val initialResumedBookId = remember { initialReaderRoute?.bookId }
+    LaunchedEffect(initialResumedBookId) {
+        val bookId = initialResumedBookId ?: return@LaunchedEffect
+        AppWarmupCoordinator.markStartupRevealHandledByReader()
+        val existing = AppDataRegistry.bookRepository(application).getBook(bookId)
+        if (existing == null) {
+            BookshelfSettingsStore.recordActiveReaderBookId(application, null)
+            navigator.visibleEntry
+                ?.takeIf { it.route.bookId == bookId }
+                ?.let(navigator::cleanupReaderEntry)
+            latestOnStartupResumeReady()
+        }
     }
 
     var stageSize by remember { mutableStateOf(IntSize.Zero) }
@@ -1183,6 +1231,8 @@ fun AperireNavigation(
                                 },
                                 isCoverFlightActive = navigator.isCoverFlightActive,
                                 isTransitionTargetVisible = !navigator.isReaderTransitioningOut && !navigator.isSuspendedUnderRegular,
+                                appDarkTheme = isDarkTheme,
+                                onInitialContentReady = latestOnStartupResumeReady,
                             )
                         }
                     }
@@ -1339,6 +1389,8 @@ fun AperireNavigation(
                                 },
                                 onCoverChapterChanged = navigator::onCoverChapterChanged,
                                 isTransitionTargetVisible = !navigator.isReaderTransitioningOut && !navigator.isSuspendedUnderRegular,
+                                appDarkTheme = isDarkTheme,
+                                onInitialContentReady = latestOnStartupResumeReady,
                             )
                         }
                     }
@@ -1610,6 +1662,8 @@ private fun RenderReaderDestination(
     coverBlurAlphaProvider: () -> Float = { 1f },
     isCoverFlightActive: Boolean = false,
     isTransitionTargetVisible: Boolean = true,
+    appDarkTheme: Boolean? = null,
+    onInitialContentReady: () -> Unit = {},
 ) {
     CompositionLocalProvider(
         LocalViewModelStoreOwner provides readerEntry,
@@ -1640,6 +1694,8 @@ private fun RenderReaderDestination(
                 isTransitionTargetVisible = isTransitionTargetVisible,
                 isParentTransitioning = isParentTransitioning,
                 onCoverChapterChanged = onCoverChapterChanged,
+                appDarkTheme = appDarkTheme,
+                onInitialContentReady = onInitialContentReady,
             )
         }
     }

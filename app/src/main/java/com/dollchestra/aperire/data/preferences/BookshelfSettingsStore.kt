@@ -35,6 +35,10 @@ import kotlinx.serialization.json.Json
 import java.io.IOException
 
 private const val DATA_STORE_NAME = "bookshelf_settings"
+private const val STARTUP_MIRROR_PREFS_NAME = "bookshelf_startup_mirror"
+private const val MIRROR_KEY_RESUME_ON_LAUNCH = "resume_reader_on_launch"
+private const val MIRROR_KEY_ACTIVE_READER_BOOK_ID = "active_reader_book_id"
+private const val NO_ACTIVE_READER_BOOK_ID = -1L
 private val Context.bookshelfDataStore by preferencesDataStore(name = DATA_STORE_NAME)
 private val recentSearchJson = Json {
     ignoreUnknownKeys = true
@@ -53,6 +57,7 @@ class BookshelfSettingsStore(context: Context) {
         val GROUP_BY = stringPreferencesKey("group_by")
         val COVER_ONLY = booleanPreferencesKey("cover_only")
         val DIRECT_READING = booleanPreferencesKey("direct_reading")
+        val RESUME_READER_ON_LAUNCH = booleanPreferencesKey("resume_reader_on_launch")
         val SKEUOMORPHIC_COVER = booleanPreferencesKey("skeuomorphic_cover")
         val SHOW_PROGRESS_INDICATOR = booleanPreferencesKey("show_progress_indicator")
         val SHOW_CARD_SHADOW = booleanPreferencesKey("show_card_shadow")
@@ -82,6 +87,7 @@ class BookshelfSettingsStore(context: Context) {
             val groupBy = preferences[Keys.GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.groupBy)
             val coverOnly = preferences[Keys.COVER_ONLY] ?: BookshelfSettings.DEFAULT.coverOnly
             val directReading = preferences[Keys.DIRECT_READING] ?: BookshelfSettings.DEFAULT.directReading
+            val resumeReaderOnLaunch = preferences[Keys.RESUME_READER_ON_LAUNCH] ?: BookshelfSettings.DEFAULT.resumeReaderOnLaunch
             val skeuomorphicCover = preferences[Keys.SKEUOMORPHIC_COVER] ?: BookshelfSettings.DEFAULT.skeuomorphicCover
             val showProgressIndicator = preferences[Keys.SHOW_PROGRESS_INDICATOR] ?: BookshelfSettings.DEFAULT.showProgressIndicator
             val showCardShadow = preferences[Keys.SHOW_CARD_SHADOW] ?: BookshelfSettings.DEFAULT.showCardShadow
@@ -98,6 +104,7 @@ class BookshelfSettingsStore(context: Context) {
                 groupBy = groupBy,
                 coverOnly = coverOnly,
                 directReading = directReading,
+                resumeReaderOnLaunch = resumeReaderOnLaunch,
                 skeuomorphicCover = skeuomorphicCover,
                 showProgressIndicator = showProgressIndicator,
                 showCardShadow = showCardShadow,
@@ -146,6 +153,7 @@ class BookshelfSettingsStore(context: Context) {
                 preferences[Keys.GROUP_BY] == settings.groupBy.name &&
                 preferences[Keys.COVER_ONLY] == settings.coverOnly &&
                 preferences[Keys.DIRECT_READING] == settings.directReading &&
+                preferences[Keys.RESUME_READER_ON_LAUNCH] == settings.resumeReaderOnLaunch &&
                 preferences[Keys.SKEUOMORPHIC_COVER] == settings.skeuomorphicCover &&
                 preferences[Keys.SHOW_PROGRESS_INDICATOR] == settings.showProgressIndicator &&
                 preferences[Keys.SHOW_CARD_SHADOW] == settings.showCardShadow &&
@@ -163,6 +171,7 @@ class BookshelfSettingsStore(context: Context) {
             preferences[Keys.GROUP_BY] = settings.groupBy.name
             preferences[Keys.COVER_ONLY] = settings.coverOnly
             preferences[Keys.DIRECT_READING] = settings.directReading
+            preferences[Keys.RESUME_READER_ON_LAUNCH] = settings.resumeReaderOnLaunch
             preferences[Keys.SKEUOMORPHIC_COVER] = settings.skeuomorphicCover
             preferences[Keys.SHOW_PROGRESS_INDICATOR] = settings.showProgressIndicator
             preferences[Keys.SHOW_CARD_SHADOW] = settings.showCardShadow
@@ -174,11 +183,17 @@ class BookshelfSettingsStore(context: Context) {
             preferences[Keys.MERGE_CJK_VARIANTS] = settings.mergeCjkVariants
             preferences[Keys.GROUP_ALIAS_RULES] = encodedAliases
         }
+        saveResumeOnLaunchMirror(context, settings.resumeReaderOnLaunch)
     }
 
     suspend fun updateCoverOnly(coverOnly: Boolean) = updateKey(Keys.COVER_ONLY, coverOnly)
 
     suspend fun updateDirectReading(enabled: Boolean) = updateKey(Keys.DIRECT_READING, enabled)
+
+    suspend fun updateResumeReaderOnLaunch(enabled: Boolean) {
+        updateKey(Keys.RESUME_READER_ON_LAUNCH, enabled)
+        saveResumeOnLaunchMirror(context, enabled)
+    }
 
     suspend fun updateSkeuomorphicCover(enabled: Boolean) = updateKey(Keys.SKEUOMORPHIC_COVER, enabled)
 
@@ -297,5 +312,42 @@ class BookshelfSettingsStore(context: Context) {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { recentSearchJson.decodeFromString<List<GroupAliasRule>>(raw) }
             .getOrDefault(emptyList())
+    }
+
+    companion object {
+        private fun startupMirrorPrefs(context: Context) =
+            context.applicationContext.getSharedPreferences(STARTUP_MIRROR_PREFS_NAME, Context.MODE_PRIVATE)
+
+        fun preloadStartupMirror(context: Context) {
+            startupMirrorPrefs(context)
+        }
+
+        private fun saveResumeOnLaunchMirror(context: Context, enabled: Boolean) {
+            startupMirrorPrefs(context).edit()
+                .putBoolean(MIRROR_KEY_RESUME_ON_LAUNCH, enabled)
+                .apply()
+        }
+
+        /**
+         * 记录用户当前是否正停留在阅读器及对应书籍 ID（`null` 表示已主动离开阅读器）。
+         * 仅在主动导航切换时调用，不随进程回收清空，用于冷启动判断退出前停留界面。
+         */
+        fun recordActiveReaderBookId(context: Context, bookId: Long?) {
+            startupMirrorPrefs(context).edit()
+                .putLong(MIRROR_KEY_ACTIVE_READER_BOOK_ID, bookId ?: NO_ACTIVE_READER_BOOK_ID)
+                .apply()
+        }
+
+        /**
+         * 冷启动同步读取：当开启自动续读且上次退出时停留在阅读器，返回待恢复的 `bookId`，否则返回 `null`。
+         */
+        fun getStartupResumeReaderBookIdSync(context: Context): Long? {
+            val prefs = startupMirrorPrefs(context)
+            if (!prefs.getBoolean(MIRROR_KEY_RESUME_ON_LAUNCH, BookshelfSettings.DEFAULT.resumeReaderOnLaunch)) {
+                return null
+            }
+            val bookId = prefs.getLong(MIRROR_KEY_ACTIVE_READER_BOOK_ID, NO_ACTIVE_READER_BOOK_ID)
+            return bookId.takeIf { it > 0L }
+        }
     }
 }

@@ -673,6 +673,7 @@ data class BookshelfSettings(
     val groupBy: BookshelfGroupBy = BookshelfGroupBy.None,
     val coverOnly: Boolean = false,
     val directReading: Boolean = true,
+    val resumeReaderOnLaunch: Boolean = false,
     val skeuomorphicCover: Boolean = true,
     val showProgressIndicator: Boolean = true,
     val showCardShadow: Boolean = false,

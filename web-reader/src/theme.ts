@@ -11,21 +11,23 @@ import { annotateBlankLines } from './stage/blank-lines';
 
 export function applyPaletteToDom(palette: PaletteState): void {
     if (typeof document === 'undefined' || !document.documentElement) return;
+    if (!palette.bgHex && !palette.fgHex) return;
     const root = document.documentElement;
+    const isDark = Boolean(palette.isDark ?? (palette.imgBrightness < 0.9));
     if (typeof root.style?.setProperty === 'function') {
-        root.style.setProperty('--reader-bg', palette.bgHex, 'important');
-        root.style.setProperty('--reader-fg', palette.fgHex, 'important');
+        if (palette.bgHex) root.style.setProperty('--reader-bg', palette.bgHex, 'important');
+        if (palette.fgHex) root.style.setProperty('--reader-fg', palette.fgHex, 'important');
         root.style.setProperty('--reader-img-brightness', `${palette.imgBrightness ?? 1.0}`, 'important');
+        root.style.setProperty('color-scheme', isDark ? 'dark' : 'light');
     }
 
-    const isDark = Boolean(palette.isDark ?? (palette.imgBrightness < 0.9));
     root.classList?.toggle?.('dark-mode', isDark);
 
     if (document.body) {
         document.body.classList?.toggle?.('dark-mode', isDark);
         if (typeof document.body.style?.setProperty === 'function') {
-            document.body.style.setProperty('background-color', palette.bgHex, 'important');
-            document.body.style.setProperty('color', palette.fgHex, 'important');
+            if (palette.bgHex) document.body.style.setProperty('background-color', palette.bgHex, 'important');
+            if (palette.fgHex) document.body.style.setProperty('color', palette.fgHex, 'important');
         }
     }
 }

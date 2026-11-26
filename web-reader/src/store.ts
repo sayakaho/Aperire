@@ -32,8 +32,8 @@ const DEFAULT_TAP_CONFIG: Readonly<TapConfig> = Object.freeze({
 
 export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
     palette: Object.freeze({
-        bgHex: '#ffffff',
-        fgHex: '#000000',
+        bgHex: '',
+        fgHex: '',
         imgBrightness: 1.0,
         isDark: false,
     }),

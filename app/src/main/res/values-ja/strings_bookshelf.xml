@@ -184,6 +184,8 @@
     <string name="bookshelf_settings_skeuomorphic_cover">立体表紙</string>
     <string name="bookshelf_settings_direct_reading">タップで直接読書</string>
     <string name="bookshelf_settings_direct_reading_desc">オフ時は書籍の詳細画面を開きます</string>
+    <string name="bookshelf_settings_resume_reader_on_launch">起動時に前回の読書を再開</string>
+    <string name="bookshelf_settings_resume_reader_on_launch_desc">前回リーダー画面で終了した場合、起動時に自動で開きます</string>
     <string name="bookshelf_settings_show_progress_indicator">読書進捗を表示</string>
     <string name="bookshelf_settings_show_card_shadow">カードの影</string>
     <string name="bookshelf_settings_sort_book_title">タイトル</string>

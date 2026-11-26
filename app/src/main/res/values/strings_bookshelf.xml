@@ -198,6 +198,8 @@
     <string name="bookshelf_settings_skeuomorphic_cover">3D book cover</string>
     <string name="bookshelf_settings_direct_reading">Tap to read directly</string>
     <string name="bookshelf_settings_direct_reading_desc">Open book details first when off</string>
+    <string name="bookshelf_settings_resume_reader_on_launch">Resume reading on launch</string>
+    <string name="bookshelf_settings_resume_reader_on_launch_desc">Reopen your last book if the app closed in the reader</string>
     <string name="bookshelf_settings_show_progress_indicator">Show reading progress</string>
     <string name="bookshelf_settings_show_card_shadow">Card shadow</string>
     <string name="bookshelf_settings_sort_book_title">Title</string>

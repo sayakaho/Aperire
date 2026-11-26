@@ -188,6 +188,7 @@ object ReaderAssetCache {
             <head>
             <meta charset="utf-8"/>
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+            <style>html,body{background-color:transparent;}</style>
             <style id="mr-custom-fonts"></style>
             <link rel="stylesheet" type="text/css" href="/${READER_INTERNAL_PREFIX}v$version/theme.css"/>
             <style id="mr-chapter-style"></style>

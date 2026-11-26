@@ -1,6 +1,7 @@
 package com.dollchestra.aperire
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
@@ -18,15 +19,22 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
+import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.remote.CloudTransferForegroundService
 import com.dollchestra.aperire.ui.navigation.AperireNavigation
 import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
 import com.dollchestra.aperire.ui.reader.VolumeKeyManager
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
+import com.dollchestra.aperire.ui.reader.resolveColors
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 
@@ -39,6 +47,9 @@ class MainActivity : ComponentActivity() {
     private var isSplashCleared by mutableStateOf(false)
     private var openCloudTransfersTrigger by mutableIntStateOf(0)
     private var splashWatchdog: Runnable? = null
+    private var startupResumeWatchdog: Runnable? = null
+    @Volatile
+    private var isStartupResumeReady: Boolean = true
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -73,6 +84,31 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
 
+        handleLaunchIntent(intent)
+
+        val startupResumeBookId = if (savedInstanceState == null && openCloudTransfersTrigger == 0) {
+            BookshelfSettingsStore.getStartupResumeReaderBookIdSync(applicationContext)
+        } else {
+            null
+        }
+
+        if (startupResumeBookId != null) {
+            val systemIsDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+            val initialReadingColors = ReadingSettingsStore.getInitialSettingsSync(applicationContext)
+                .resolveColors(systemIsDark)
+            window.setBackgroundDrawable(ColorDrawable(initialReadingColors.background.toArgb()))
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                hide(WindowInsetsCompat.Type.systemBars())
+                val lightIcons = !initialReadingColors.isDark
+                isAppearanceLightStatusBars = lightIcons
+                isAppearanceLightNavigationBars = lightIcons
+            }
+            isStartupResumeReady = false
+            splashScreen.setKeepOnScreenCondition { !isStartupResumeReady }
+        }
+
         isSplashCleared = savedInstanceState != null
         if (savedInstanceState == null) {
             splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
@@ -88,30 +124,31 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        handleLaunchIntent(intent)
-
         val appearanceStore = AppDataRegistry.appearanceSettingsStore(applicationContext)
 
         setContent {
             val appearanceSettings by appearanceStore.settingsState.collectAsState()
+            var isReaderFullscreen by remember { mutableStateOf(startupResumeBookId != null) }
 
             AperireTheme(appearanceSettings = appearanceSettings) {
                 val isDark = appearanceSettings.isDark(isSystemInDarkTheme())
                 val windowBackgroundColor = MaterialTheme.colorScheme.canvasContainer
 
-                DisposableEffect(isDark, windowBackgroundColor) {
-                    enableEdgeToEdge(
-                        statusBarStyle = SystemBarStyle.auto(
-                            lightScrim = AndroidColor.TRANSPARENT,
-                            darkScrim = AndroidColor.TRANSPARENT,
-                        ) { isDark },
-                        navigationBarStyle = SystemBarStyle.auto(
-                            lightScrim = AndroidColor.TRANSPARENT,
-                            darkScrim = AndroidColor.TRANSPARENT,
-                        ) { isDark },
-                    )
-                    window.isNavigationBarContrastEnforced = false
-                    window.setBackgroundDrawable(ColorDrawable(windowBackgroundColor.toArgb()))
+                DisposableEffect(isDark, windowBackgroundColor, isReaderFullscreen) {
+                    if (!isReaderFullscreen) {
+                        enableEdgeToEdge(
+                            statusBarStyle = SystemBarStyle.auto(
+                                lightScrim = AndroidColor.TRANSPARENT,
+                                darkScrim = AndroidColor.TRANSPARENT,
+                            ) { isDark },
+                            navigationBarStyle = SystemBarStyle.auto(
+                                lightScrim = AndroidColor.TRANSPARENT,
+                                darkScrim = AndroidColor.TRANSPARENT,
+                            ) { isDark },
+                        )
+                        window.isNavigationBarContrastEnforced = false
+                        window.setBackgroundDrawable(ColorDrawable(windowBackgroundColor.toArgb()))
+                    }
                     onDispose {}
                 }
 
@@ -122,9 +159,20 @@ class MainActivity : ComponentActivity() {
                     AperireNavigation(
                         appearanceSettings = appearanceSettings,
                         openCloudTransfersTrigger = openCloudTransfersTrigger,
+                        onReaderFullscreenChanged = { active -> isReaderFullscreen = active },
+                        onStartupResumeReady = ::markStartupResumeReady,
                     )
                 }
             }
+        }
+
+        if (startupResumeBookId != null && !isStartupResumeReady) {
+            val resumeWatchdog = Runnable {
+                startupResumeWatchdog = null
+                markStartupResumeReady()
+            }
+            startupResumeWatchdog = resumeWatchdog
+            window.decorView.postDelayed(resumeWatchdog, STARTUP_RESUME_SPLASH_TIMEOUT_MS)
         }
 
         if (savedInstanceState == null && !isSplashCleared) {
@@ -133,7 +181,12 @@ class MainActivity : ComponentActivity() {
                 isSplashCleared = true
             }
             splashWatchdog = watchdog
-            window.decorView.postDelayed(watchdog, SPLASH_EXIT_WATCHDOG_MS)
+            val delayMs = if (startupResumeBookId != null) {
+                STARTUP_RESUME_SPLASH_TIMEOUT_MS + SPLASH_EXIT_WATCHDOG_MS
+            } else {
+                SPLASH_EXIT_WATCHDOG_MS
+            }
+            window.decorView.postDelayed(watchdog, delayMs)
         }
 
         AppWarmupCoordinator.schedulePostFirstFrameWarmup(this)
@@ -141,7 +194,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         cancelSplashWatchdog()
+        cancelStartupResumeWatchdog()
         super.onDestroy()
+    }
+
+    private fun markStartupResumeReady() {
+        cancelStartupResumeWatchdog()
+        isStartupResumeReady = true
     }
 
     private fun cancelSplashWatchdog() {
@@ -149,9 +208,15 @@ class MainActivity : ComponentActivity() {
         splashWatchdog = null
     }
 
+    private fun cancelStartupResumeWatchdog() {
+        startupResumeWatchdog?.let { window?.decorView?.removeCallbacks(it) }
+        startupResumeWatchdog = null
+    }
+
     private companion object {
         const val SPLASH_EXIT_FADE_MS = 120L
         const val SPLASH_EXIT_WATCHDOG_MS = 350L
+        const val STARTUP_RESUME_SPLASH_TIMEOUT_MS = 400L
     }
 
     override fun onStart() {

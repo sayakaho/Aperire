@@ -16,11 +16,11 @@
    1. Design Tokens & Runtime Variables
    ========================================================================== */
 :root {
-    color-scheme: light;
+    color-scheme: light dark;
 
-    /* Theme Palette (updated dynamically by theme.ts) */
-    --reader-bg: #FAF8F5;
-    --reader-fg: #2D241E;
+    /* Keep shell transparent until APPLY_PALETTE arrives to prevent light-flash in dark mode */
+    --reader-bg: transparent;
+    --reader-fg: inherit;
     --reader-img-brightness: 1.0;
 
     /* Typography (updated dynamically by theme.ts) */

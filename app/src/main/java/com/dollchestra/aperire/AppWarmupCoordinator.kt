@@ -6,7 +6,11 @@ import android.view.Choreographer
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
+import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
+import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
+import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.ui.designsystem.theme.warmupSeedPresetSwatches
+import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.settings.AboutSettingsViewModel
 import com.dollchestra.aperire.ui.settings.warmupCurrentAppLanguage
@@ -37,6 +41,7 @@ object AppWarmupCoordinator {
     private val settingsHubWarmed = AtomicBoolean(false)
     private val recentBookWarmed = AtomicBoolean(false)
     private val startupRevealCompleted = AtomicBoolean(false)
+    private val readerHandledStartup = AtomicBoolean(false)
 
     @Volatile
     private var deferredWarmupContext: Context? = null
@@ -46,12 +51,19 @@ object AppWarmupCoordinator {
         val appContext = context.applicationContext
 
         AppearanceSettingsStore.preloadSyncMirror(appContext)
+        BookshelfSettingsStore.preloadStartupMirror(appContext)
+        ReadingSettingsStore.preloadSyncMirror(appContext)
 
         ioScope.launch { AppDatabase.getInstance(appContext) }
         ioScope.launch { AppDataRegistry.appearanceSettingsStore(appContext).warmup() }
         ioScope.launch { AppDataRegistry.bookshelfSettingsStore(appContext).warmup() }
         ioScope.launch { AppDataRegistry.readingSettingsStore(appContext).warmup() }
         ioScope.launch { ReaderEngineWarmup.warmupStaticAssets(appContext) }
+
+        val startupResumeBookId = BookshelfSettingsStore.getStartupResumeReaderBookIdSync(appContext)
+        if (startupResumeBookId != null) {
+            prewarmStartupResumeBook(appContext, startupResumeBookId)
+        }
     }
 
     fun schedulePostFirstFrameWarmup(activity: Activity) {
@@ -95,6 +107,29 @@ object AppWarmupCoordinator {
         ReaderEngineWarmup.warmupOnIdle(targetContext)
     }
 
+    /** 冷启动直达阅读器时关闭书架揭幕屏障但不额外创建闲置 WebView，避免抢占首屏阅读器主线程。 */
+    fun markStartupRevealHandledByReader() {
+        readerHandledStartup.set(true)
+        startupRevealCompleted.set(true)
+        deferredWarmupContext = null
+    }
+
+    private fun prewarmStartupResumeBook(appContext: Context, bookId: Long) {
+        if (!recentBookWarmed.compareAndSet(false, true)) return
+        ioScope.launch {
+            runCatching {
+                val repository = AppDataRegistry.bookRepository(appContext)
+                val book = repository.getBook(bookId) ?: return@launch
+                val chapters = repository.getChapters(bookId)
+                val progress = repository.getProgress(bookId)
+                if (chapters.isNotEmpty() && BookFormat.fromExtension(book.format) != null) {
+                    val targetIdx = (progress?.resumeChapterIndex ?: 0).coerceIn(0, chapters.lastIndex)
+                    BookSessionPool.prewarmChapters(appContext, book, chapters, listOf(targetIdx))
+                }
+            }
+        }
+    }
+
     fun warmupSettingsHub(context: Context) {
         if (!settingsHubWarmed.compareAndSet(false, true)) return
         val appContext = context.applicationContext
@@ -124,7 +159,9 @@ object AppWarmupCoordinator {
     }
 
     private fun onFirstFrameCommitted(appContext: Context) {
-        if (startupRevealCompleted.get()) {
+        if (readerHandledStartup.get()) {
+            // 冷启动直达阅读器时由阅读器独占首个 WebView，退出时自动回收到池中，避免额外冷建第二实例。
+        } else if (startupRevealCompleted.get()) {
             ReaderEngineWarmup.warmupOnIdle(appContext)
         } else {
             deferredWarmupContext = appContext

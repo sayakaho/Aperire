@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.SerializationException
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
@@ -405,12 +406,24 @@ class ReadingSettingsStore(context: Context) {
         }
         .distinctUntilChanged()
 
+    @Volatile
+    private var lastMirroredSettings: ReadingSettings? = null
+
     val settingsState: StateFlow<ReadingSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        settingsFlow.stateIn(
-            scope = cacheScope,
-            started = SharingStarted.Eagerly,
-            initialValue = ReadingSettings.DEFAULT
-        )
+        val initial = readStartupMirrorOrNull(context)?.also { lastMirroredSettings = it }
+            ?: ReadingSettings.DEFAULT
+        settingsFlow
+            .onEach { settings ->
+                if (lastMirroredSettings != settings) {
+                    lastMirroredSettings = settings
+                    saveStartupMirrorSync(context, settings)
+                }
+            }
+            .stateIn(
+                scope = cacheScope,
+                started = SharingStarted.Eagerly,
+                initialValue = initial
+            )
     }
 
     fun warmup() {
@@ -1047,7 +1060,42 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updateTtsAutoFollow(autoFollow: Boolean) = updateKey(Keys.TTS_AUTO_FOLLOW, autoFollow)
 
-    private companion object {
-        const val TAG = "ReadingSettingsStore"
+    companion object {
+        private const val TAG = "ReadingSettingsStore"
+        private const val SYNC_PREFS_NAME = "reading_settings_sync"
+        private const val KEY_SETTINGS_JSON = "settings_json"
+
+        fun preloadSyncMirror(context: Context) {
+            context.applicationContext.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
+        }
+
+        fun getInitialSettingsSync(context: Context): ReadingSettings =
+            readStartupMirrorOrNull(context) ?: ReadingSettings.DEFAULT
+
+        private fun readStartupMirrorOrNull(context: Context): ReadingSettings? {
+            val raw = context.applicationContext
+                .getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_SETTINGS_JSON, null)
+                ?.takeIf { it.isNotBlank() }
+                ?: return null
+            return runCatching { ReaderJson.decodeFromString<ReadingSettings>(raw) }
+                .onFailure { Log.w(TAG, "Failed to deserialize reading cold-boot mirror", it) }
+                .getOrNull()
+        }
+
+        private fun saveStartupMirrorSync(context: Context, settings: ReadingSettings) {
+            val serialized = runCatching { ReaderJson.encodeToString(settings) }
+                .onFailure { Log.w(TAG, "Failed to serialize reading cold-boot mirror", it) }
+                .getOrNull()
+                ?: return
+            val committed = context.applicationContext
+                .getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_SETTINGS_JSON, serialized)
+                .commit()
+            if (!committed) {
+                Log.w(TAG, "Failed to commit reading cold-boot mirror synchronously")
+            }
+        }
     }
 }

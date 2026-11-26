@@ -62,6 +62,11 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
         persist = { settingsStore.updateDirectReading(enabled) },
     )
 
+    fun setResumeReaderOnLaunch(enabled: Boolean) = updateOptimistic(
+        transform = { copy(resumeReaderOnLaunch = enabled) },
+        persist = { settingsStore.updateResumeReaderOnLaunch(enabled) },
+    )
+
     fun setSkeuomorphicCover(enabled: Boolean) = updateOptimistic(
         transform = { copy(skeuomorphicCover = enabled) },
         persist = { settingsStore.updateSkeuomorphicCover(enabled) },
