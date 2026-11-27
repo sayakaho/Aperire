@@ -26,12 +26,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
+import com.dollchestra.aperire.ui.designsystem.theme.parseOptionalHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.toHex
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -86,15 +88,13 @@ fun ColorPickerDialog(
     var saturation by rememberSaveable { mutableFloatStateOf(initialHsv[1]) }
     var value by rememberSaveable { mutableFloatStateOf(initialHsv[2]) }
     var hexInput by rememberSaveable { mutableStateOf(initialColor.toHex()) }
-    var currentColor by remember { mutableStateOf(initialColor) }
+    val currentColor = remember(hue, saturation, value) { hsvToColor(hue, saturation, value) }
 
     val updateHsv: (Float, Float, Float) -> Unit = { h, s, v ->
         hue = h
         saturation = s
         value = v
-        val c = hsvToColor(h, s, v)
-        currentColor = c
-        hexInput = c.toHex()
+        hexInput = hsvToColor(h, s, v).toHex()
     }
 
     Dialog(
@@ -138,12 +138,12 @@ fun ColorPickerDialog(
                         hexInput = newHexText
                         val clean = newHexText.trim().removePrefix("#")
                         if (clean.length == 6) {
-                            val parsed = parseHexColor(clean)
-                            val hsv = colorToHsv(parsed)
-                            hue = hsv[0]
-                            saturation = hsv[1]
-                            value = hsv[2]
-                            currentColor = parsed
+                            parseOptionalHexColor(clean)?.let { parsed ->
+                                val hsv = colorToHsv(parsed)
+                                hue = hsv[0]
+                                saturation = hsv[1]
+                                value = hsv[2]
+                            }
                         }
                     }
                 )
@@ -203,33 +203,9 @@ fun ColorPickerContent(
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnSaturationAndValueChange by rememberUpdatedState(onSaturationAndValueChange)
     val hueThumbInteractionSource = remember { MutableInteractionSource() }
-    val hueSliderState = rememberSliderState(
-        value = hue,
-        trackRange = 0f..360f
-    )
-    LaunchedEffect(hue) {
-        if (hueSliderState.value != hue) {
-            hueSliderState.value = hue
-        }
-    }
-    val saturationSliderState = rememberSliderState(
-        value = saturation,
-        trackRange = 0f..1f
-    )
-    LaunchedEffect(saturation) {
-        if (saturationSliderState.value != saturation) {
-            saturationSliderState.value = saturation
-        }
-    }
-    val valueSliderState = rememberSliderState(
-        value = value,
-        trackRange = 0f..1f
-    )
-    LaunchedEffect(value) {
-        if (valueSliderState.value != value) {
-            valueSliderState.value = value
-        }
-    }
+    val hueSliderState = rememberSyncedSliderState(value = hue, trackRange = 0f..360f)
+    val saturationSliderState = rememberSyncedSliderState(value = saturation, trackRange = 0f..1f)
+    val valueSliderState = rememberSyncedSliderState(value = value, trackRange = 0f..1f)
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -321,7 +297,7 @@ fun ColorPickerContent(
             }
             Slider(
                 state = hueSliderState,
-                onValueChange = {   newHue ->
+                onValueChange = { newHue ->
                     hueSliderState.value = newHue
                     onHueChange(newHue)
                 },
@@ -428,6 +404,21 @@ fun ColorPickerContent(
             modifier = Modifier.fillMaxWidth()
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun rememberSyncedSliderState(
+    value: Float,
+    trackRange: ClosedFloatingPointRange<Float>,
+): SliderState {
+    val state = rememberSliderState(value = value, trackRange = trackRange)
+    SideEffect {
+        if (state.value != value) {
+            state.value = value
+        }
+    }
+    return state
 }
 
 @Composable

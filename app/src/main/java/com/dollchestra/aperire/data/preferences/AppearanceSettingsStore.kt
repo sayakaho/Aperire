@@ -165,10 +165,12 @@ class AppearanceSettingsStore(context: Context) {
 
     suspend fun updatePaletteStyle(style: PaletteStylePreference) {
         editAndMirror { preferences ->
-            val currentStyle = preferences[Keys.PALETTE_STYLE].toEnumOrDefault(AppearanceSettings.DEFAULT.paletteStyle)
-            val currentSpec = preferences[Keys.SPEC_VERSION].toEnumOrDefault(AppearanceSettings.DEFAULT.specVersion)
-            val resolvedSpec = style.resolveSpecVersion(currentSpec)
-            if (currentStyle == style && preferences[Keys.SPEC_VERSION] == resolvedSpec.name) {
+            val current = preferences.toAppearanceSettings()
+            val resolvedSpec = style.resolveSpecVersion(current.specVersion)
+            if (
+                preferences[Keys.PALETTE_STYLE] == style.name &&
+                preferences[Keys.SPEC_VERSION] == resolvedSpec.name
+            ) {
                 return@editAndMirror false
             }
             preferences[Keys.PALETTE_STYLE] = style.name
@@ -179,10 +181,12 @@ class AppearanceSettingsStore(context: Context) {
 
     suspend fun updateSpecVersion(version: ColorSpecVersion) {
         editAndMirror { preferences ->
-            val currentSpec = preferences[Keys.SPEC_VERSION].toEnumOrDefault(AppearanceSettings.DEFAULT.specVersion)
-            val currentStyle = preferences[Keys.PALETTE_STYLE].toEnumOrDefault(AppearanceSettings.DEFAULT.paletteStyle)
-            val resolvedStyle = version.resolvePaletteStyle(currentStyle)
-            if (currentSpec == version && preferences[Keys.PALETTE_STYLE] == resolvedStyle.name) {
+            val current = preferences.toAppearanceSettings()
+            val resolvedStyle = version.resolvePaletteStyle(current.paletteStyle)
+            if (
+                preferences[Keys.SPEC_VERSION] == version.name &&
+                preferences[Keys.PALETTE_STYLE] == resolvedStyle.name
+            ) {
                 return@editAndMirror false
             }
             preferences[Keys.SPEC_VERSION] = version.name

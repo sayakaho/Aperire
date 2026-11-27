@@ -57,7 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -97,6 +96,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.getSystemDynamicSwatch
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.parseOptionalHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.previewColorsForStyle
+import com.dollchestra.aperire.ui.designsystem.theme.resolveSeedColor
 import com.dollchestra.aperire.ui.designsystem.theme.toHex
 import java.util.Locale
 
@@ -160,12 +160,8 @@ fun AppearanceSettingsContent(
     var showCustomColorDialog by remember { mutableStateOf(false) }
     var showTertiaryColorDialog by remember { mutableStateOf(false) }
 
-    val currentSeedColor = remember(settings.seedColorHex) {
-        if (settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
-            getSystemDynamicSwatch(context).primary
-        } else {
-            parseHexColor(settings.seedColorHex)
-        }
+    val currentSeedColor = remember(settings.seedColorHex, context) {
+        resolveSeedColor(context, settings.seedColorHex)
     }
     val currentTertiarySeedColor = remember(settings.tertiarySeedColorHex) {
         parseOptionalHexColor(settings.tertiarySeedColorHex)
@@ -173,25 +169,8 @@ fun AppearanceSettingsContent(
     val normalizedSettings = remember(settings) { settings.normalized() }
     val effectiveSpec = normalizedSettings.specVersion
     val effectiveStyle = normalizedSettings.paletteStyle
-    val supportedStyles = remember(effectiveSpec) { effectiveSpec.supportedPaletteStyles() }
     val isCmfStyle = effectiveStyle == PaletteStylePreference.Cmf
     val effectiveTertiarySeed = if (isCmfStyle) currentTertiarySeedColor else null
-
-    val styleFourZone = remember(
-        currentSeedColor,
-        effectiveStyle,
-        effectiveSpec,
-        settings.contrastLevel,
-        effectiveTertiarySeed,
-    ) {
-        previewColorsForStyle(
-            seed = currentSeedColor,
-            style = effectiveStyle,
-            specVersion = effectiveSpec,
-            contrastLevel = settings.contrastLevel,
-            tertiarySeedColor = effectiveTertiarySeed,
-        )
-    }
 
     val isAmoledAvailable = settings.darkMode != DarkModePreference.Light
 
@@ -298,11 +277,25 @@ fun AppearanceSettingsContent(
                 onStyleSelected = { onAction(AppearanceAction.SelectPaletteStyle(it)) },
                 onContrastSelected = { onAction(AppearanceAction.SelectContrastLevel(it)) },
                 extraItemsAfterStyle = if (isCmfStyle) {
-                    { styleZone ->
+                    {
                         item(key = "cmfTertiarySeed") {
+                            val displayColor = remember(
+                                currentTertiarySeedColor,
+                                currentSeedColor,
+                                effectiveStyle,
+                                effectiveSpec,
+                                settings.contrastLevel,
+                            ) {
+                                currentTertiarySeedColor ?: previewColorsForStyle(
+                                    seed = currentSeedColor,
+                                    style = effectiveStyle,
+                                    specVersion = effectiveSpec,
+                                    contrastLevel = settings.contrastLevel,
+                                ).tertiary
+                            }
                             CmfTertiarySeedItem(
                                 tertiarySeedHex = settings.tertiarySeedColorHex,
-                                displayColor = currentTertiarySeedColor ?: styleZone.tertiary,
+                                displayColor = displayColor,
                                 onPickColor = { showTertiaryColorDialog = true },
                                 onClearColor = { onAction(AppearanceAction.SelectTertiarySeedColor(null)) },
                             )
@@ -330,15 +323,9 @@ fun AppearanceSettingsContent(
     }
 
     if (showCustomColorDialog) {
-        val initialInput = if (settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
-            val dynamicPrimary = getSystemDynamicSwatch(context).primary
-            String.format(Locale.US, "#%06X", 0xFFFFFF and dynamicPrimary.toArgb())
-        } else {
-            settings.seedColorHex
-        }
         ColorPickerDialog(
             title = stringResource(R.string.appearance_seed_color_dialog_title),
-            initialColorHex = initialInput,
+            initialColorHex = currentSeedColor.toHex(),
             onConfirm = { hex ->
                 onAction(AppearanceAction.SelectSeedColor(hex))
                 showCustomColorDialog = false
@@ -348,9 +335,25 @@ fun AppearanceSettingsContent(
     }
 
     if (showTertiaryColorDialog) {
+        val initialTertiaryHex = remember(
+            settings.tertiarySeedColorHex,
+            currentSeedColor,
+            effectiveStyle,
+            effectiveSpec,
+            settings.contrastLevel,
+            effectiveTertiarySeed,
+        ) {
+            settings.tertiarySeedColorHex ?: previewColorsForStyle(
+                seed = currentSeedColor,
+                style = effectiveStyle,
+                specVersion = effectiveSpec,
+                contrastLevel = settings.contrastLevel,
+                tertiarySeedColor = effectiveTertiarySeed,
+            ).tertiary.toHex()
+        }
         ColorPickerDialog(
             title = stringResource(R.string.appearance_cmf_tertiary_seed_dialog_title),
-            initialColorHex = settings.tertiarySeedColorHex ?: styleFourZone.tertiary.toHex(),
+            initialColorHex = initialTertiaryHex,
             onConfirm = { hex ->
                 onAction(AppearanceAction.SelectTertiarySeedColor(hex))
                 showTertiaryColorDialog = false
@@ -371,7 +374,7 @@ internal fun LazyListScope.colorStyleSegmentedGroup(
     onSpecSelected: (ColorSpecVersion) -> Unit,
     onStyleSelected: (PaletteStylePreference) -> Unit,
     onContrastSelected: (ContrastLevelPreference) -> Unit,
-    extraItemsAfterStyle: (com.dollchestra.aperire.ui.designsystem.kit.SegmentedLazyGroupScope.(FourZoneColors) -> Unit)? = null,
+    extraItemsAfterStyle: (com.dollchestra.aperire.ui.designsystem.kit.SegmentedLazyGroupScope.() -> Unit)? = null,
 ) {
     segmentedGroup(
         keyPrefix = keyPrefix,
@@ -454,15 +457,7 @@ internal fun LazyListScope.colorStyleSegmentedGroup(
         }
 
         if (extraItemsAfterStyle != null) {
-            val effectiveTertiarySeed = if (selectedStyle == PaletteStylePreference.Cmf) tertiarySeedColor else null
-            val styleFourZone = previewColorsForStyle(
-                seed = seedColor,
-                style = selectedStyle,
-                specVersion = selectedSpec,
-                contrastLevel = selectedContrast,
-                tertiarySeedColor = effectiveTertiarySeed,
-            )
-            extraItemsAfterStyle(styleFourZone)
+            extraItemsAfterStyle()
         }
 
         item(key = "contrastLevel") {
@@ -637,7 +632,7 @@ private fun SeedColorFourZoneRow(
             ) {
                 Icon(
                     imageVector = Icons.Default.Colorize,
-                    contentDescription = stringResource(R.string.appearance_seed_color_custom),
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(26.dp)
                 )

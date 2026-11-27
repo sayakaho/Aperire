@@ -8,7 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -158,7 +157,7 @@ fun Modifier.aperireDropShadow(
     level: AperireShadowLevel,
     alpha: Float = 1f,
 ): Modifier {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = MaterialTheme.colorScheme.isDark
     val shadowModifier = remember(shape, level, isDark, alpha) {
         Modifier.aperireDropShadow(shape = shape, level = level, isDark = isDark, alpha = alpha)
     }

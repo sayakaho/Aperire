@@ -10,7 +10,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -36,7 +35,7 @@ import com.dollchestra.aperire.ui.reader.VolumeKeyManager
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.reader.resolveColors
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
-import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
+import com.dollchestra.aperire.ui.designsystem.theme.LocalTargetCanvasContainer
 
 /** 指示冷启动系统 Splash 退场动画是否已完成；默认 true 以确保预览与测试环境无需宿主注入。 */
 val LocalStartupSplashCleared = compositionLocalOf { true }
@@ -126,9 +125,9 @@ class MainActivity : ComponentActivity() {
 
             AperireTheme(appearanceSettings = appearanceSettings) {
                 val isDark = appearanceSettings.isDark(isSystemInDarkTheme())
-                val windowBackgroundColor = MaterialTheme.colorScheme.canvasContainer
+                val targetWindowBackgroundColor = LocalTargetCanvasContainer.current
 
-                DisposableEffect(isDark, windowBackgroundColor, isReaderFullscreen) {
+                DisposableEffect(isDark, isReaderFullscreen) {
                     if (!isReaderFullscreen) {
                         enableEdgeToEdge(
                             statusBarStyle = SystemBarStyle.auto(
@@ -141,7 +140,13 @@ class MainActivity : ComponentActivity() {
                             ) { isDark },
                         )
                         window.isNavigationBarContrastEnforced = false
-                        window.setBackgroundDrawable(windowBackgroundColor.toArgb().toDrawable())
+                    }
+                    onDispose {}
+                }
+
+                DisposableEffect(targetWindowBackgroundColor, isReaderFullscreen) {
+                    if (!isReaderFullscreen) {
+                        window.setBackgroundDrawable(targetWindowBackgroundColor.toArgb().toDrawable())
                     }
                     onDispose {}
                 }

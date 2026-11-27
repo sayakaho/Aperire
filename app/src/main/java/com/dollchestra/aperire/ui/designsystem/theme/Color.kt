@@ -32,7 +32,6 @@ import com.materialkolor.material3.dynamicColorScheme
 import com.materialkolor.palettes.TonalPalette
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.roundToInt
 
 data class SeedColorPreset(
     @get:StringRes val nameRes: Int,
@@ -183,34 +182,33 @@ val MaterialTheme.accentColors: ExpressiveAccentColors
     @ReadOnlyComposable
     get() = LocalExpressiveAccentColors.current
 
-@Composable
-fun ExpressiveAccent.color(seedColor: Color? = null): ExpressiveAccentPair {
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    return remember(this, isDark, seedColor) {
-        resolve(isDark = isDark, seedColor = seedColor)
-    }
-}
+fun Int.toRgbHex(): String = String.format(Locale.US, "#%06X", 0xFFFFFF and this)
 
-fun Color.toHex(): String {
-    val r = (red * 255).roundToInt().coerceIn(0, 255)
-    val g = (green * 255).roundToInt().coerceIn(0, 255)
-    val b = (blue * 255).roundToInt().coerceIn(0, 255)
-    return String.format(Locale.US, "#%02X%02X%02X", r, g, b)
-}
+fun Color.toHex(): String = toArgb().toRgbHex()
 
 /**
  * 解析 6 位（#RRGGBB）或 8 位（#AARRGGBB）十六进制颜色字符串，失败时返回 fallback。
  */
-fun parseHexColor(hex: String, fallback: Color = Color(0xFF2E6B47)): Color {
-    val cleanHex = hex.trim().removePrefix("#")
-    if (cleanHex.length != 6 && cleanHex.length != 8) return fallback
-    val colorLong = cleanHex.toLongOrNull(16) ?: return fallback
+fun parseHexColor(hex: String, fallback: Color = Color(0xFF2E6B47)): Color =
+    parseOptionalHexColor(hex) ?: fallback
+
+internal fun parseOptionalHexColor(hex: String?): Color? {
+    val cleanHex = hex?.trim()?.removePrefix("#").orEmpty()
+    if (cleanHex.length != 6 && cleanHex.length != 8) return null
+    val colorLong = cleanHex.toLongOrNull(16) ?: return null
     return if (cleanHex.length == 6) {
         Color(colorLong or 0xFF000000L)
     } else {
         Color(colorLong)
     }
 }
+
+fun resolveSeedColor(context: Context, seedColorHex: String): Color =
+    if (seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
+        getSystemDynamicSwatch(context).primary
+    } else {
+        parseHexColor(seedColorHex)
+    }
 
 /**
  * 色盘 Swatch 预览模型：上半 180° 为 Primary，左下 90° 为 Secondary，右下 90° 为 Tertiary，外层容器为 Container。
@@ -372,21 +370,7 @@ fun buildAppColorScheme(
     specVersion: ColorSpecVersion,
     contrastLevel: ContrastLevelPreference = ContrastLevelPreference.Default,
     tertiarySeedColor: Color? = null,
-    primaryOverride: Color? = null,
-    secondaryOverride: Color? = null,
-    tertiaryOverride: Color? = null,
-    neutralOverride: Color? = null,
-    neutralVariantOverride: Color? = null,
-    errorOverride: Color? = null,
-    dynamicScheme: DynamicScheme = resolveDynamicScheme(
-        seedColor = seedColor,
-        isDark = isDark,
-        style = style,
-        specVersion = specVersion,
-        contrastLevel = contrastLevel,
-        tertiarySeedColor = tertiarySeedColor,
-    ),
-    modifyColorScheme: ((ColorScheme) -> ColorScheme)? = null,
+    dynamicScheme: DynamicScheme? = null,
 ): ColorScheme {
     val effectiveSpec = style.resolveSpecVersion(specVersion)
     val effectiveTertiarySeed = if (style == PaletteStylePreference.Cmf) tertiarySeedColor else null
@@ -395,22 +379,23 @@ fun buildAppColorScheme(
         seedColor = seedColor,
         isDark = isDark,
         isAmoled = pureDarkEnabled,
-        primary = primaryOverride,
-        secondary = secondaryOverride,
-        tertiary = tertiaryOverride,
-        neutral = neutralOverride,
-        neutralVariant = neutralVariantOverride,
-        error = errorOverride,
         style = style.toMaterialKolorStyle(tertiarySeedColor = effectiveTertiarySeed),
         contrastLevel = contrastLevel.toMaterialKolorContrast().value,
         specVersion = effectiveSpec.toMaterialKolorSpecVersion(),
-        modifyColorScheme = { generated ->
-            val adjusted = if (pureDarkEnabled) {
-                generated.withPureDarkOledSurfaces(dynamicScheme.neutralPalette)
-            } else {
-                generated
+        modifyColorScheme = if (pureDarkEnabled) {
+            { generated ->
+                val resolvedScheme = dynamicScheme ?: resolveDynamicScheme(
+                    seedColor = seedColor,
+                    isDark = true,
+                    style = style,
+                    specVersion = effectiveSpec,
+                    contrastLevel = contrastLevel,
+                    tertiarySeedColor = effectiveTertiarySeed,
+                )
+                generated.withPureDarkOledSurfaces(resolvedScheme.neutralPalette)
             }
-            modifyColorScheme?.invoke(adjusted) ?: adjusted
+        } else {
+            null
         },
     )
 }
@@ -427,17 +412,6 @@ private fun ColorScheme.withPureDarkOledSurfaces(neutral: TonalPalette): ColorSc
     surfaceContainerHighest = Color(neutral.tone(PURE_DARK_CONTAINER_HIGHEST_TONE)),
 )
 
-internal fun parseOptionalHexColor(hex: String?): Color? {
-    val cleanHex = hex?.trim()?.removePrefix("#").orEmpty()
-    if (cleanHex.length != 6 && cleanHex.length != 8) return null
-    val colorLong = cleanHex.toLongOrNull(16) ?: return null
-    return if (cleanHex.length == 6) {
-        Color(colorLong or 0xFF000000L)
-    } else {
-        Color(colorLong)
-    }
-}
-
 @Composable
 fun rememberAppColorScheme(
     settings: AppearanceSettings,
@@ -445,24 +419,28 @@ fun rememberAppColorScheme(
 ): ColorScheme {
     val context = LocalContext.current
     val isDark = settings.isDark(systemInDark)
-
-    return remember(settings, isDark, context) {
-        val normalized = settings.normalized()
-        val seedColor = if (normalized.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
-            getSystemDynamicSwatch(context).primary
-        } else {
-            parseHexColor(normalized.seedColorHex)
-        }
-        buildAppColorScheme(
-            seedColor = seedColor,
-            isDark = isDark,
-            isAmoled = normalized.amoledDark,
-            style = normalized.paletteStyle,
-            specVersion = normalized.specVersion,
-            contrastLevel = normalized.contrastLevel,
-            tertiarySeedColor = parseOptionalHexColor(normalized.tertiarySeedColorHex),
-        )
+    val seedColor = remember(settings.seedColorHex, context) {
+        resolveSeedColor(context, settings.seedColorHex)
     }
+    return rememberAppColorScheme(settings = settings, isDark = isDark, seedColor = seedColor)
+}
+
+@Composable
+internal fun rememberAppColorScheme(
+    settings: AppearanceSettings,
+    isDark: Boolean,
+    seedColor: Color,
+): ColorScheme = remember(settings, isDark, seedColor) {
+    val normalized = settings.normalized()
+    buildAppColorScheme(
+        seedColor = seedColor,
+        isDark = isDark,
+        isAmoled = normalized.amoledDark,
+        style = normalized.paletteStyle,
+        specVersion = normalized.specVersion,
+        contrastLevel = normalized.contrastLevel,
+        tertiarySeedColor = parseOptionalHexColor(normalized.tertiarySeedColorHex),
+    )
 }
 
 @Composable
@@ -472,13 +450,16 @@ fun rememberAppAccentColors(
 ): ExpressiveAccentColors {
     val context = LocalContext.current
     val isDark = settings.isDark(systemInDark)
-
-    return remember(settings, isDark, context) {
-        val seedColor = if (settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
-            getSystemDynamicSwatch(context).primary
-        } else {
-            parseHexColor(settings.seedColorHex)
-        }
-        ExpressiveAccentColors.from(isDark = isDark, seedColor = seedColor)
+    val seedColor = remember(settings.seedColorHex, context) {
+        resolveSeedColor(context, settings.seedColorHex)
     }
+    return rememberAppAccentColors(isDark = isDark, seedColor = seedColor)
+}
+
+@Composable
+internal fun rememberAppAccentColors(
+    isDark: Boolean,
+    seedColor: Color,
+): ExpressiveAccentColors = remember(isDark, seedColor) {
+    ExpressiveAccentColors.from(isDark = isDark, seedColor = seedColor)
 }

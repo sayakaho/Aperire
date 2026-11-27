@@ -214,7 +214,7 @@ class DynamicColorEngineTest {
     }
 
     @Test
-    fun testCmfDualSeedAndContrastAndModifyHook() {
+    fun testCmfDualSeedAndContrast() {
         val seed = Color(0xFF2E6B47)
         val cmfSingle = buildAppColorScheme(
             seedColor = seed,
@@ -253,16 +253,14 @@ class DynamicColorEngineTest {
             highContrast.primary.contrastRatio(highContrast.surface) >=
                 defaultContrast.primary.contrastRatio(defaultContrast.surface)
         )
+    }
 
-        val customError = Color(0xFFB00020)
-        val modified = buildAppColorScheme(
-            seedColor = seed,
-            isDark = false,
-            isAmoled = false,
-            style = PaletteStylePreference.TonalSpot,
-            specVersion = ColorSpecVersion.Spec2025,
-            modifyColorScheme = { it.copy(error = customError) },
-        )
-        assertEquals(customError, modified.error)
+    @Test
+    fun testHexFormattingAndOptionalParsing() {
+        assertEquals("#2E6B47", 0xFF2E6B47.toInt().toRgbHex())
+        assertEquals("#00677F", Color(0xFF00677F).toHex())
+        assertEquals(Color(0xFF6750A4), parseOptionalHexColor(" #6750a4 "))
+        assertEquals(null, parseOptionalHexColor("ZZZZZZ"))
+        assertEquals(null, parseOptionalHexColor(null))
     }
 }
