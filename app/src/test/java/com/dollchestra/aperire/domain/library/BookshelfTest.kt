@@ -60,7 +60,7 @@ class BookshelfTest {
         assertEquals(BookshelfGroupBy.None, defaultSettings.groupBy)
         assertEquals(BookshelfGridTitleDisplay.SingleLine, defaultSettings.gridTitleDisplay)
         assertTrue(defaultSettings.directReading)
-        assertFalse(defaultSettings.resumeReaderOnLaunch)
+        assertTrue(defaultSettings.resumeReaderOnLaunch)
         assertTrue(defaultSettings.skeuomorphicCover)
         assertTrue(defaultSettings.showProgressIndicator)
         assertEquals(0, defaultSettings.gridColumns)

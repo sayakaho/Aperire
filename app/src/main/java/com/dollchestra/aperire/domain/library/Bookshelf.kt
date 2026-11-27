@@ -730,7 +730,7 @@ data class BookshelfSettings(
     val subGroupStyle: BookshelfSubGroupStyle = BookshelfSubGroupStyle.Section,
     val gridTitleDisplay: BookshelfGridTitleDisplay = BookshelfGridTitleDisplay.SingleLine,
     val directReading: Boolean = true,
-    val resumeReaderOnLaunch: Boolean = false,
+    val resumeReaderOnLaunch: Boolean = true,
     val skeuomorphicCover: Boolean = true,
     val showProgressIndicator: Boolean = true,
     val gridColumns: Int = 0,

@@ -860,10 +860,9 @@ private fun ListCardShell(
         label = "list_card_select_scale"
     )
 
-    val cutEdgeColor = BookCardDefaults.rememberCutEdgeColor()
     val containerColorState = rememberAnimatedListContainerColorState(selectionState)
 
-    // 外层承载 animateItem 等布局动画修饰符并维持列表卡片统一外边距。
+    // 外层承载 animateItem 等布局动画修饰符并预留阴影留白，避免离屏 alpha 合成裁切外扩阴影。
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -877,9 +876,9 @@ private fun ListCardShell(
                     scaleX = scale
                     scaleY = scale
                 }
+                .aperireDropShadow(shape = cardShape, level = AperireShadowLevel.Card)
                 .clip(cardShape)
                 .drawBehind { drawRect(containerColorState.value) }
-                .border(BorderStroke(0.5.dp, cutEdgeColor), cardShape)
                 .onPressDownPrewarm(onPressDown, key = prewarmKey, guardScroll = true)
                 .combinedClickable(
                     onClick = onClick,
