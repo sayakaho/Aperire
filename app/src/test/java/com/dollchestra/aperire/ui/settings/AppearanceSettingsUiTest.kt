@@ -5,11 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -114,7 +116,7 @@ class AppearanceSettingsUiTest {
     }
 
     @Test
-    fun palettePreview_specButtonsRemainEnabledAndFilterCmfPerSpec() {
+    fun palettePreview_topMenuListAndScrolledTopBarIconButtonMenuUpdateSpecAndStyle() {
         val context = ApplicationProvider.getApplicationContext<Context>()
 
         composeRule.setContent {
@@ -126,28 +128,48 @@ class AppearanceSettingsUiTest {
             }
         }
 
+        val specTitle = context.getString(R.string.appearance_color_spec)
+        val paletteTitle = context.getString(R.string.appearance_palette_style)
+        val contrastTitle = context.getString(R.string.appearance_contrast_level)
+        val controlsMenuCd = context.getString(R.string.appearance_color_system_title)
         val spec2021Label = context.getString(R.string.palette_preview_spec_2021)
         val spec2025Label = context.getString(R.string.palette_preview_spec_2025)
         val spec2026Label = context.getString(R.string.palette_preview_spec_2026)
         val cmfLabel = context.getString(R.string.appearance_palette_cmf)
         val tonalSpotLabel = context.getString(R.string.appearance_palette_tonal_spot)
+        val semanticSurfacesTitle = context.getString(R.string.palette_preview_surfaces_containers)
 
-        composeRule.onNodeWithText(spec2021Label).assertIsEnabled()
-        composeRule.onNodeWithText(spec2025Label).assertIsEnabled()
-        composeRule.onNodeWithText(spec2026Label).assertIsEnabled()
-        composeRule.onNodeWithText(cmfLabel).assertDoesNotExist()
+        // At top: segmented menu list is shown, top bar icon button menu is hidden
+        composeRule.onNodeWithText(specTitle).assertExists()
+        composeRule.onNodeWithText(paletteTitle).assertExists()
+        composeRule.onNodeWithText(contrastTitle).assertExists()
+        composeRule.onNodeWithContentDescription(controlsMenuCd).assertDoesNotExist()
 
+        composeRule.onNodeWithText(specTitle).performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText(spec2026Label).performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText(spec2021Label).assertIsEnabled()
-        composeRule.onNodeWithText(spec2025Label).assertIsEnabled()
         composeRule.onNodeWithText(cmfLabel).assertExists()
         composeRule.onNodeWithText(tonalSpotLabel).assertDoesNotExist()
 
+        // Scroll past the top menu list: top bar icon button menu appears
+        val listNode = composeRule.onNode(hasScrollToNodeAction())
+        listNode.performScrollToNode(hasText(semanticSurfacesTitle))
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription(controlsMenuCd).assertExists().performClick()
+        composeRule.waitForIdle()
+
+        // Drill into Color specification inside the top bar popover menu and switch back to Spec 2021
+        composeRule.onNodeWithText(specTitle).performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText(spec2021Label).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(cmfLabel).assertDoesNotExist()
+        composeRule.onNode(
+            hasContentDescription(context.getString(R.string.action_back)) and hasText(specTitle)
+        ).performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText(tonalSpotLabel).assertExists()
     }
 }

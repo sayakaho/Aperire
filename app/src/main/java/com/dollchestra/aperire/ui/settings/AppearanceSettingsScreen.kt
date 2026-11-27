@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -285,91 +286,32 @@ fun AppearanceSettingsContent(
                 SectionHeader(title = stringResource(R.string.appearance_color_system_title))
             }
 
-            segmentedGroup(
+            colorStyleSegmentedGroup(
                 keyPrefix = "appearance_color_system",
                 bottomSpacing = 10.dp,
-            ) {
-                item(key = "colorSpecVersion") {
-                    SegmentedDropdownItem(
-                        title = stringResource(R.string.appearance_color_spec),
-                        selectedValue = effectiveSpec,
-                        options = ColorSpecVersion.entries,
-                        onOptionSelected = { onAction(AppearanceAction.SelectSpecVersion(it)) },
-                        icon = Icons.Default.AutoAwesome,
-                        labelProvider = { spec -> stringResource(spec.labelRes) }
-                    )
-                }
-
-                item(key = "paletteStyle") {
-                    SegmentedDropdownItem(
-                        title = stringResource(R.string.appearance_palette_style),
-                        selectedValue = effectiveStyle,
-                        options = supportedStyles,
-                        onOptionSelected = { onAction(AppearanceAction.SelectPaletteStyle(it)) },
-                        icon = Icons.Default.Palette,
-                        labelProvider = { stringResource(it.labelRes) },
-                        pillLeadingContent = {
-                            FourZoneSquareSwatch(
-                                colors = styleFourZone,
-                                isSelected = false,
-                                size = 32.dp,
-                                discSize = 24.dp,
-                                coreSize = 9.dp
-                            )
-                        },
-                        itemLeadingContent = { style ->
-                            val optionZone = remember(
-                                currentSeedColor,
-                                style,
-                                effectiveSpec,
-                                settings.contrastLevel,
-                                currentTertiarySeedColor,
-                            ) {
-                                previewColorsForStyle(
-                                    seed = currentSeedColor,
-                                    style = style,
-                                    specVersion = effectiveSpec,
-                                    contrastLevel = settings.contrastLevel,
-                                    tertiarySeedColor = if (style == PaletteStylePreference.Cmf) {
-                                        currentTertiarySeedColor
-                                    } else {
-                                        null
-                                    },
-                                )
-                            }
-                            FourZoneSquareSwatch(
-                                colors = optionZone,
-                                isSelected = false,
-                                size = 24.dp,
-                                discSize = 18.dp,
-                                coreSize = 7.dp
+                seedColor = currentSeedColor,
+                selectedSpec = effectiveSpec,
+                selectedStyle = effectiveStyle,
+                selectedContrast = settings.contrastLevel,
+                tertiarySeedColor = currentTertiarySeedColor,
+                onSpecSelected = { onAction(AppearanceAction.SelectSpecVersion(it)) },
+                onStyleSelected = { onAction(AppearanceAction.SelectPaletteStyle(it)) },
+                onContrastSelected = { onAction(AppearanceAction.SelectContrastLevel(it)) },
+                extraItemsAfterStyle = if (isCmfStyle) {
+                    { styleZone ->
+                        item(key = "cmfTertiarySeed") {
+                            CmfTertiarySeedItem(
+                                tertiarySeedHex = settings.tertiarySeedColorHex,
+                                displayColor = currentTertiarySeedColor ?: styleZone.tertiary,
+                                onPickColor = { showTertiaryColorDialog = true },
+                                onClearColor = { onAction(AppearanceAction.SelectTertiarySeedColor(null)) },
                             )
                         }
-                    )
-                }
-
-                if (isCmfStyle) {
-                    item(key = "cmfTertiarySeed") {
-                        CmfTertiarySeedItem(
-                            tertiarySeedHex = settings.tertiarySeedColorHex,
-                            displayColor = currentTertiarySeedColor ?: styleFourZone.tertiary,
-                            onPickColor = { showTertiaryColorDialog = true },
-                            onClearColor = { onAction(AppearanceAction.SelectTertiarySeedColor(null)) },
-                        )
                     }
-                }
-
-                item(key = "contrastLevel") {
-                    SegmentedDropdownItem(
-                        title = stringResource(R.string.appearance_contrast_level),
-                        selectedValue = settings.contrastLevel,
-                        options = ContrastLevelPreference.entries,
-                        onOptionSelected = { onAction(AppearanceAction.SelectContrastLevel(it)) },
-                        icon = Icons.Default.Contrast,
-                        labelProvider = { level -> stringResource(level.labelRes) }
-                    )
-                }
-            }
+                } else {
+                    null
+                },
+            )
 
             item(key = "palette_preview_header") {
                 SectionHeader(title = stringResource(R.string.palette_preview_title))
@@ -415,6 +357,124 @@ fun AppearanceSettingsContent(
             },
             onDismiss = { showTertiaryColorDialog = false }
         )
+    }
+}
+
+internal fun LazyListScope.colorStyleSegmentedGroup(
+    keyPrefix: String,
+    bottomSpacing: Dp,
+    seedColor: Color,
+    selectedSpec: ColorSpecVersion,
+    selectedStyle: PaletteStylePreference,
+    selectedContrast: ContrastLevelPreference,
+    tertiarySeedColor: Color?,
+    onSpecSelected: (ColorSpecVersion) -> Unit,
+    onStyleSelected: (PaletteStylePreference) -> Unit,
+    onContrastSelected: (ContrastLevelPreference) -> Unit,
+    extraItemsAfterStyle: (com.dollchestra.aperire.ui.designsystem.kit.SegmentedLazyGroupScope.(FourZoneColors) -> Unit)? = null,
+) {
+    segmentedGroup(
+        keyPrefix = keyPrefix,
+        bottomSpacing = bottomSpacing,
+    ) {
+        item(key = "colorSpecVersion") {
+            SegmentedDropdownItem(
+                title = stringResource(R.string.appearance_color_spec),
+                selectedValue = selectedSpec,
+                options = ColorSpecVersion.entries,
+                onOptionSelected = onSpecSelected,
+                icon = Icons.Default.AutoAwesome,
+                labelProvider = { spec -> stringResource(spec.labelRes) }
+            )
+        }
+
+        item(key = "paletteStyle") {
+            val supportedStyles = remember(selectedSpec) { selectedSpec.supportedPaletteStyles() }
+            val effectiveTertiarySeed = if (selectedStyle == PaletteStylePreference.Cmf) tertiarySeedColor else null
+            val styleFourZone = remember(
+                seedColor,
+                selectedStyle,
+                selectedSpec,
+                selectedContrast,
+                effectiveTertiarySeed,
+            ) {
+                previewColorsForStyle(
+                    seed = seedColor,
+                    style = selectedStyle,
+                    specVersion = selectedSpec,
+                    contrastLevel = selectedContrast,
+                    tertiarySeedColor = effectiveTertiarySeed,
+                )
+            }
+            SegmentedDropdownItem(
+                title = stringResource(R.string.appearance_palette_style),
+                selectedValue = selectedStyle,
+                options = supportedStyles,
+                onOptionSelected = onStyleSelected,
+                icon = Icons.Default.Palette,
+                labelProvider = { stringResource(it.labelRes) },
+                pillLeadingContent = {
+                    FourZoneSquareSwatch(
+                        colors = styleFourZone,
+                        isSelected = false,
+                        size = 32.dp,
+                        discSize = 24.dp,
+                        coreSize = 9.dp
+                    )
+                },
+                itemLeadingContent = { style ->
+                    val optionZone = remember(
+                        seedColor,
+                        style,
+                        selectedSpec,
+                        selectedContrast,
+                        tertiarySeedColor,
+                    ) {
+                        previewColorsForStyle(
+                            seed = seedColor,
+                            style = style,
+                            specVersion = selectedSpec,
+                            contrastLevel = selectedContrast,
+                            tertiarySeedColor = if (style == PaletteStylePreference.Cmf) {
+                                tertiarySeedColor
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                    FourZoneSquareSwatch(
+                        colors = optionZone,
+                        isSelected = false,
+                        size = 24.dp,
+                        discSize = 18.dp,
+                        coreSize = 7.dp
+                    )
+                }
+            )
+        }
+
+        if (extraItemsAfterStyle != null) {
+            val effectiveTertiarySeed = if (selectedStyle == PaletteStylePreference.Cmf) tertiarySeedColor else null
+            val styleFourZone = previewColorsForStyle(
+                seed = seedColor,
+                style = selectedStyle,
+                specVersion = selectedSpec,
+                contrastLevel = selectedContrast,
+                tertiarySeedColor = effectiveTertiarySeed,
+            )
+            extraItemsAfterStyle(styleFourZone)
+        }
+
+        item(key = "contrastLevel") {
+            SegmentedDropdownItem(
+                title = stringResource(R.string.appearance_contrast_level),
+                selectedValue = selectedContrast,
+                options = ContrastLevelPreference.entries,
+                onOptionSelected = onContrastSelected,
+                icon = Icons.Default.Contrast,
+                labelProvider = { level -> stringResource(level.labelRes) }
+            )
+        }
     }
 }
 
@@ -631,7 +691,7 @@ private fun SquareSwatchContainer(
 }
 
 @Composable
-private fun FourZoneSquareSwatch(
+internal fun FourZoneSquareSwatch(
     colors: FourZoneColors,
     isSelected: Boolean,
     modifier: Modifier = Modifier,
