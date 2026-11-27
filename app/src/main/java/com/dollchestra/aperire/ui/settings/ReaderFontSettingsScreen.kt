@@ -4,8 +4,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -184,10 +184,10 @@ fun ReaderFontSettingsScreen(
     }
 
     val pickTargetBackState = rememberNavigationEventState(NavigationEventInfo.None)
-    NavigationBackHandler(
+    ScopedNavigationBackHandler(
         state = pickTargetBackState,
         isBackEnabled = pickTarget !is FontPickTarget.Primary,
-        onBackCompleted = { pickTarget = FontPickTarget.Primary },
+        onBackComplete = { pickTarget = FontPickTarget.Primary },
     )
 
     fun handleFontSelect(fontId: String) {

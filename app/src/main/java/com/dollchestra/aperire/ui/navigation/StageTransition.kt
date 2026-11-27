@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
@@ -52,7 +51,7 @@ import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventHandler
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import com.dollchestra.aperire.ui.designsystem.kit.isNavigationBackScopeEnabled
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -681,21 +680,6 @@ internal fun StageScrim(
     )
 }
 
-/**
- * 为舞台槽位或标签页建立子级 [NavigationEventDispatcher] 作用域；[enabled] 为 `false` 时自动级联禁用子树返回拦截器。
- */
-@Composable
-internal fun NavigationBackScope(
-    enabled: Boolean,
-    content: @Composable () -> Unit,
-) {
-    val childOwner = rememberNavigationEventDispatcherOwner(enabled = enabled)
-    CompositionLocalProvider(
-        LocalNavigationEventDispatcherOwner provides childOwner,
-        content = content,
-    )
-}
-
 private class PredictiveBackSessionRef(
     var current: AospStageTransitionController.PredictiveBackGestureSession? = null,
 )
@@ -744,6 +728,7 @@ internal fun NavigationBackGestureHandler(
     onBackComplete: () -> Unit,
 ) {
     val dispatcherOwner = LocalNavigationEventDispatcherOwner.current ?: return
+    val effectiveEnabled = enabled && isNavigationBackScopeEnabled()
     val currentOnBackStart by rememberUpdatedState(onBackStart)
     val currentOnBackProgress by rememberUpdatedState(onBackProgress)
     val currentOnBackCancel by rememberUpdatedState(onBackCancel)
@@ -752,7 +737,7 @@ internal fun NavigationBackGestureHandler(
     val handler = remember {
         object : NavigationEventHandler<NavigationEventInfo>(
             initialInfo = NavigationEventInfo.None,
-            isBackEnabled = enabled,
+            isBackEnabled = effectiveEnabled,
         ) {
             override fun onBackStarted(event: NavigationEvent) {
                 currentOnBackStart(event)
@@ -773,7 +758,7 @@ internal fun NavigationBackGestureHandler(
     }
 
     SideEffect {
-        handler.isBackEnabled = enabled
+        handler.isBackEnabled = effectiveEnabled
     }
 
     DisposableEffect(dispatcherOwner, handler) {

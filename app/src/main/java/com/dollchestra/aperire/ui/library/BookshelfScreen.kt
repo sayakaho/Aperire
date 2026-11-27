@@ -224,8 +224,8 @@ import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
-import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.ACTIVITY_OFFSET_DP
 import com.dollchestra.aperire.ui.navigation.ACTIVITY_TRANSITION_MILLIS
@@ -871,10 +871,10 @@ fun BookshelfContent(
     val selectionBackState = rememberNavigationEventState(NavigationEventInfo.None)
     val selectionBackProgress = (selectionBackState.transitionState as? NavigationEventTransitionState.InProgress)
         ?.latestEvent?.progress ?: 0f
-    NavigationBackHandler(
+    ScopedNavigationBackHandler(
         state = selectionBackState,
         isBackEnabled = isSelectionBackEnabled,
-        onBackCompleted = { interactionState = currentInteractionState.clearSelection() },
+        onBackComplete = { interactionState = currentInteractionState.clearSelection() },
     )
 
     val toggleBookSelection: (Long) -> Unit = remember {

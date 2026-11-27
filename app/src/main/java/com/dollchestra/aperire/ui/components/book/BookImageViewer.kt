@@ -594,7 +594,8 @@ fun BookImageViewer(
     }
 
     NavigationBackGestureHandler(
-        enabled = phase == ViewerTransitionPhase.Open || phase == ViewerTransitionPhase.Entering,
+        enabled = (phase == ViewerTransitionPhase.Open || phase == ViewerTransitionPhase.Entering) &&
+            !showCoverCustomizer,
         onBackStart = { event ->
             predictiveBackProgress = event.progress
             predictiveSwipeEdge = event.swipeEdge

@@ -19,8 +19,9 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.dollchestra.aperire.ui.designsystem.kit.NavigationBackScope
+import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -159,10 +160,10 @@ class Navigation3RuntimeUiTest {
             )
             NavigationBackScope(enabled = isChildScopeActive) {
                 val childState = rememberNavigationEventState(NavigationEventInfo.None)
-                NavigationBackHandler(
+                ScopedNavigationBackHandler(
                     state = childState,
                     isBackEnabled = true,
-                    onBackCompleted = { handledBy.add("child") },
+                    onBackComplete = { handledBy.add("child") },
                 )
             }
         }

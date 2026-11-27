@@ -117,7 +117,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
-import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.LocalStartupSplashCleared
@@ -161,7 +160,8 @@ import com.dollchestra.aperire.ui.library.HistoryViewModel
 import com.dollchestra.aperire.ui.navigation.AospStageTransitionController
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.MainNavAction
-import com.dollchestra.aperire.ui.navigation.NavigationBackScope
+import com.dollchestra.aperire.ui.designsystem.kit.NavigationBackScope
+import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
 import com.dollchestra.aperire.ui.navigation.PageLayerTransform
 import com.dollchestra.aperire.ui.navigation.PredictiveBackSessionHandler
 import com.dollchestra.aperire.ui.navigation.StageScrim
@@ -351,10 +351,10 @@ fun MainScreen(
     }
 
     val searchBackState = rememberNavigationEventState(NavigationEventInfo.None)
-    NavigationBackHandler(
+    ScopedNavigationBackHandler(
         state = searchBackState,
         isBackEnabled = backPolicy.isSearchBackEnabled,
-        onBackCompleted = onSearchClose,
+        onBackComplete = onSearchClose,
     )
 
     PredictiveBackSessionHandler(

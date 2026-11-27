@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
-import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
@@ -203,10 +202,10 @@ fun AperireInWindowModalSheet(
         onDismiss()
     }
 
-    NavigationBackHandler(
+    ScopedNavigationBackHandler(
         state = backState,
         isBackEnabled = visible,
-        onBackCompleted = dismissSheet,
+        onBackComplete = dismissSheet,
     )
 
     AnimatedVisibility(

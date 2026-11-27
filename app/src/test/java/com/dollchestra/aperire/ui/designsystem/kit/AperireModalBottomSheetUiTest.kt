@@ -1,0 +1,186 @@
+package com.dollchestra.aperire.ui.designsystem.kit
+
+import androidx.activity.ComponentDialog
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventState
+import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h915dp-xxhdpi")
+class AperireModalBottomSheetUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun `AperireModalBottomSheet inside NavigationBackScope binds to dialog owner and dismisses on back gesture`() {
+        var visible by mutableStateOf(true)
+        var dismissCount = 0
+        var localOwnerInSheet: NavigationEventDispatcherOwner? = null
+        var viewTreeOwnerInSheet: NavigationEventDispatcherOwner? = null
+
+        composeRule.setContent {
+            NavigationBackScope(enabled = true) {
+                if (visible) {
+                    AperireModalBottomSheet(
+                        onDismissRequest = {
+                            dismissCount += 1
+                            visible = false
+                        },
+                    ) {
+                        localOwnerInSheet = LocalNavigationEventDispatcherOwner.current
+                        viewTreeOwnerInSheet = LocalView.current.findViewTreeNavigationEventDispatcherOwner()
+                        Text("Custom Cover Sheet")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val dialog = ShadowDialog.getLatestDialog() as? ComponentDialog
+        assertNotNull("Expected ModalBottomSheet to show a ComponentDialog", dialog)
+        assertSame(
+            "ModalBottomSheet must resolve LocalNavigationEventDispatcherOwner to its own dialog window",
+            viewTreeOwnerInSheet,
+            localOwnerInSheet,
+        )
+
+        val dialogInput = DirectNavigationEventInput()
+        composeRule.runOnIdle {
+            dialog!!.navigationEventDispatcher.addInput(dialogInput)
+            dialogInput.backCompleted()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, dismissCount)
+    }
+
+    @Test
+    fun `AperireModalBottomSheet respects dismissible toggle on back gesture inside NavigationBackScope`() {
+        var visible by mutableStateOf(true)
+        var dismissible by mutableStateOf(false)
+        var dismissCount = 0
+
+        composeRule.setContent {
+            NavigationBackScope(enabled = true) {
+                if (visible) {
+                    AperireModalBottomSheet(
+                        onDismissRequest = {
+                            dismissCount += 1
+                            visible = false
+                        },
+                        dismissible = dismissible,
+                    ) {
+                        Text("Busy Cover Sheet")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+        val dialogInput = DirectNavigationEventInput()
+        composeRule.runOnIdle {
+            dialog.navigationEventDispatcher.addInput(dialogInput)
+            dialogInput.backCompleted()
+        }
+        composeRule.waitForIdle()
+        assertEquals("Non-dismissible sheet should ignore back gesture", 0, dismissCount)
+
+        composeRule.runOnIdle { dismissible = true }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { dialogInput.backCompleted() }
+        composeRule.waitForIdle()
+        assertEquals("Dismissible sheet should close on back gesture", 1, dismissCount)
+    }
+
+    @Test
+    fun `AperireDialog inside NavigationBackScope dismisses on dialog back press`() {
+        var visible by mutableStateOf(true)
+        var dismissCount = 0
+
+        composeRule.setContent {
+            NavigationBackScope(enabled = true) {
+                if (visible) {
+                    AperireDialog(
+                        title = "Confirm",
+                        onDismissRequest = {
+                            dismissCount += 1
+                            visible = false
+                        },
+                        confirmButton = {
+                            AperireDialogConfirmButton(text = "OK", onClick = {})
+                        },
+                    ) {
+                        Text("Body")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+        val dialogInput = DirectNavigationEventInput()
+        composeRule.runOnIdle {
+            dialog.navigationEventDispatcher.addInput(dialogInput)
+            dialogInput.backCompleted()
+        }
+        composeRule.waitForIdle()
+        if (dismissCount == 0) {
+            composeRule.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+            composeRule.waitForIdle()
+        }
+
+        assertEquals(1, dismissCount)
+    }
+
+    @Test
+    fun `ScopedNavigationBackHandler inside modal dialog ignores disabled parent window scope`() {
+        var dialogBackCount = 0
+
+        composeRule.setContent {
+            NavigationBackScope(enabled = false) {
+                AperireModalBottomSheet(
+                    onDismissRequest = {},
+                ) {
+                    val state = rememberNavigationEventState(NavigationEventInfo.None)
+                    ScopedNavigationBackHandler(
+                        state = state,
+                        isBackEnabled = true,
+                        onBackComplete = { dialogBackCount += 1 },
+                    )
+                    Text("Scoped Dialog Content")
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+        val dialogInput = DirectNavigationEventInput()
+        composeRule.runOnIdle {
+            dialog.navigationEventDispatcher.addInput(dialogInput)
+            dialogInput.backCompleted()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, dialogBackCount)
+    }
+}

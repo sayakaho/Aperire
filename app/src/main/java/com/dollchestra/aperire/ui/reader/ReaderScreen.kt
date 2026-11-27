@@ -7,8 +7,8 @@ import android.widget.Toast
 import com.dollchestra.aperire.domain.reader.ScreenOrientation
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
-import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -587,10 +587,10 @@ fun ReaderScreen(
     }
 
     val chromeBackState = rememberNavigationEventState(NavigationEventInfo.None)
-    NavigationBackHandler(
+    ScopedNavigationBackHandler(
         state = chromeBackState,
         isBackEnabled = chromeMode !is ReaderChromeMode.Immersive,
-        onBackCompleted = {
+        onBackComplete = {
             val shouldClearSelection = chromeMode is ReaderChromeMode.TextSelection
             chromeMode = chromeMode.reduce(ChromeEvent.HandleBack)
             if (shouldClearSelection) {

@@ -55,7 +55,6 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
@@ -168,10 +167,10 @@ fun AperirePopoverMenu(
     }
 
     val dismissBackState = rememberNavigationEventState(NavigationEventInfo.None)
-    NavigationBackHandler(
+    ScopedNavigationBackHandler(
         state = dismissBackState,
         isBackEnabled = expanded && !focusable,
-        onBackCompleted = { currentOnDismissRequest() },
+        onBackComplete = { currentOnDismissRequest() },
     )
 
     Popup(
