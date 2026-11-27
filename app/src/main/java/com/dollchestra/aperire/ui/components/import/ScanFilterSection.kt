@@ -43,6 +43,7 @@ import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.domain.book.decodePercentUtf8
 
@@ -64,8 +65,8 @@ fun DirectoryListSection(
     ) {
         if (directories.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(16.dp),
+                color = defaultSegmentedContainerColor(),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -83,11 +84,7 @@ fun DirectoryListSection(
                 ) { path ->
                     val isRevoked = !isExcluded && path !in persistedUris
                     ExpressiveSegmentedListItem(
-                        onClick = {
-                            if (isRevoked) {
-                                onAddClick()
-                            }
-                        },
+                        onClick = if (isRevoked) onAddClick else null,
                         leadingContent = {
                             Surface(
                                 shape = CircleShape,
@@ -179,8 +176,8 @@ fun CloudDirectoryListSection(
     ) {
         if (directories.isEmpty()) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(16.dp),
+                color = defaultSegmentedContainerColor(),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(

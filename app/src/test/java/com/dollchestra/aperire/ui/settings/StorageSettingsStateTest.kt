@@ -170,28 +170,20 @@ class StorageSettingsStateTest {
     }
 
     @Test
-    fun refreshStorage_nonCancellationException_resetsToIdleInFinally() = runBlocking {
-        val capturedError = CompletableDeferred<Throwable>()
-        val bgScope = CoroutineScope(
-            SupervisorJob() + CoroutineExceptionHandler { _, throwable ->
-                capturedError.complete(throwable)
-            }
+    fun refreshStorage_nonCancellationException_emitsErrorAndResetsToIdle() = runBlocking {
+        val fixture = createCoordinatorFixture(
+            scope = this,
+            queryStorageBreakdown = { error("disk read failed") }
         )
-        try {
-            val fixture = createCoordinatorFixture(
-                scope = bgScope,
-                queryStorageBreakdown = { error("disk read failed") }
-            )
 
-            val job = fixture.coordinator.refreshStorage()
-            assertNotNull(job)
-            job?.join()
+        val job = fixture.coordinator.refreshStorage()
+        assertNotNull(job)
+        job?.join()
 
-            assertTrue(withTimeout(2_000L) { capturedError.await() } is IllegalStateException)
-            assertEquals(StorageOperationState.Idle, fixture.coordinator.uiState.value.operation)
-        } finally {
-            bgScope.cancel()
-        }
+        val errorEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_storage_operation_failed, errorEvent?.messageRes)
+        assertEquals("disk read failed", errorEvent?.arg)
+        assertEquals(StorageOperationState.Idle, fixture.coordinator.uiState.value.operation)
     }
 
     @Test
@@ -734,23 +726,15 @@ class StorageSettingsStateTest {
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
         assertEquals(updatedBreakdown, coordinator.uiState.value.storageBreakdown)
 
-        val capturedError = CompletableDeferred<Throwable>()
-        val bgScope = CoroutineScope(
-            SupervisorJob() + CoroutineExceptionHandler { _, throwable ->
-                capturedError.complete(throwable)
-            }
+        val failingFixture = createCoordinatorFixture(
+            scope = this,
+            clearTemporaryCache = { error("io error") }
         )
-        try {
-            val failingFixture = createCoordinatorFixture(
-                scope = bgScope,
-                clearTemporaryCache = { error("io error") }
-            )
-            failingFixture.coordinator.clearCache()!!.join()
-            assertTrue(withTimeout(2_000L) { capturedError.await() } is IllegalStateException)
-            assertEquals(StorageOperationState.Idle, failingFixture.coordinator.uiState.value.operation)
-        } finally {
-            bgScope.cancel()
-        }
+        failingFixture.coordinator.clearCache()!!.join()
+        val errorEvent = failingFixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_storage_operation_failed, errorEvent?.messageRes)
+        assertEquals("io error", errorEvent?.arg)
+        assertEquals(StorageOperationState.Idle, failingFixture.coordinator.uiState.value.operation)
     }
 
     @Test

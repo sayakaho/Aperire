@@ -2,12 +2,15 @@ package com.dollchestra.aperire.ui.settings
 
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
+import android.util.Log
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,11 +31,11 @@ class BookManagementSettingsViewModel(application: Application) : AndroidViewMod
 
     val isWebDavConfigured: StateFlow<Boolean> = webDavConfigStore.configFlow
         .map { it.isValid }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SETTINGS_FLOW_STOP_TIMEOUT_MS), false)
 
     val isGoogleConfigured: StateFlow<Boolean> = googleAccountStore.profileFlow
         .map { it.isConfigured }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SETTINGS_FLOW_STOP_TIMEOUT_MS), false)
 
     private val _persistedUris = MutableStateFlow<Set<String>>(emptySet())
     val persistedUris: StateFlow<Set<String>> = _persistedUris.asStateFlow()
@@ -43,113 +46,108 @@ class BookManagementSettingsViewModel(application: Application) : AndroidViewMod
 
     fun refreshPersistedUris() {
         viewModelScope.launch {
-            val uris = withContext(Dispatchers.IO) {
-                runCatching {
-                    getApplication<Application>().contentResolver.persistedUriPermissions
-                        .filter { it.isReadPermission }
-                        .map { it.uri.toString() }
-                        .toSet()
-                }.getOrNull() ?: emptySet()
-            }
-            _persistedUris.value = uris
+            _persistedUris.value = loadPersistedUris()
         }
     }
 
-    fun addScanDirectory(path: String) {
-        refreshPersistedUris()
+    fun addScanDirectory(uri: Uri, onPermissionRevoked: () -> Unit = {}) {
         viewModelScope.launch {
-            runCatching {
-                settingsStore.addScanDirectory(path)
-                refreshPersistedUris()
+            val granted = withContext(Dispatchers.IO) {
+                try {
+                    getApplication<Application>().contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                    true
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "Failed to persist read permission for scan directory", e)
+                    false
+                }
             }
+            if (!granted) {
+                onPermissionRevoked()
+                return@launch
+            }
+            try {
+                settingsStore.addScanDirectory(uri.toString())
+            } catch (e: IOException) {
+                Log.w(TAG, "Failed to save scan directory", e)
+            }
+            _persistedUris.value = loadPersistedUris()
         }
     }
 
     fun removeScanDirectory(path: String) {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                val uri = path.toUri()
-                getApplication<Application>().contentResolver.releasePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                try {
+                    getApplication<Application>().contentResolver.releasePersistableUriPermission(
+                        path.toUri(),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "Failed to release persisted URI permission", e)
+                }
             }
-            runCatching {
+            try {
                 settingsStore.removeScanDirectory(path)
-                refreshPersistedUris()
+            } catch (e: IOException) {
+                Log.w(TAG, "Failed to remove scan directory", e)
+            }
+            _persistedUris.value = loadPersistedUris()
+        }
+    }
+
+    fun addCloudScanDirectory(directory: CloudScanDirectory) =
+        launchStoreWrite("addCloudScanDirectory") { settingsStore.addCloudScanDirectory(directory) }
+
+    fun removeCloudScanDirectory(directoryId: String) =
+        launchStoreWrite("removeCloudScanDirectory") { settingsStore.removeCloudScanDirectory(directoryId) }
+
+    fun addExcludedDirectory(path: String) =
+        launchStoreWrite("addExcludedDirectory") { settingsStore.addExcludedDirectory(path) }
+
+    fun removeExcludedDirectory(path: String) =
+        launchStoreWrite("removeExcludedDirectory") { settingsStore.removeExcludedDirectory(path) }
+
+    fun toggleExtension(ext: String) =
+        launchStoreWrite("toggleExtension") { settingsStore.toggleSupportedExtension(ext) }
+
+    fun setMinFileSizeKb(sizeKb: Int) =
+        launchStoreWrite("setMinFileSizeKb") { settingsStore.updateMinFileSizeKb(sizeKb) }
+
+    fun setAutoSyncOnLaunch(enabled: Boolean) =
+        launchStoreWrite("setAutoSyncOnLaunch") { settingsStore.updateAutoSyncOnLaunch(enabled) }
+
+    fun setSyncCloudOnRefresh(enabled: Boolean) =
+        launchStoreWrite("setSyncCloudOnRefresh") { settingsStore.updateSyncCloudOnRefresh(enabled) }
+
+    fun setSingleFileDirectImport(enabled: Boolean) =
+        launchStoreWrite("setSingleFileDirectImport") { settingsStore.updateSingleFileDirectImport(enabled) }
+
+    private suspend fun loadPersistedUris(): Set<String> = withContext(Dispatchers.IO) {
+        try {
+            getApplication<Application>().contentResolver.persistedUriPermissions
+                .filter { it.isReadPermission }
+                .map { it.uri.toString() }
+                .toSet()
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Failed to query persisted URI permissions", e)
+            emptySet()
+        }
+    }
+
+    private fun launchStoreWrite(action: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: IOException) {
+                Log.w(TAG, "Failed to update book management setting: $action", e)
             }
         }
     }
 
-    fun addCloudScanDirectory(directory: CloudScanDirectory) {
-        viewModelScope.launch {
-            runCatching {
-                settingsStore.addCloudScanDirectory(directory)
-            }
-        }
-    }
-
-    fun removeCloudScanDirectory(directoryId: String) {
-        viewModelScope.launch {
-            runCatching {
-                settingsStore.removeCloudScanDirectory(directoryId)
-            }
-        }
-    }
-
-    fun addExcludedDirectory(path: String) {
-        viewModelScope.launch {
-            runCatching {
-                settingsStore.addExcludedDirectory(path)
-            }
-        }
-    }
-
-    fun removeExcludedDirectory(path: String) {
-        viewModelScope.launch {
-            runCatching {
-                settingsStore.removeExcludedDirectory(path)
-            }
-        }
-    }
-
-    fun toggleExtension(ext: String) {
-        viewModelScope.launch {
-            runCatching {
-                settingsStore.toggleSupportedExtension(ext)
-            }
-        }
-    }
-
-    fun setMinFileSizeKb(sizeKb: Int) {
-        viewModelScope.launch {
-            runCatching {
-                settingsStore.updateMinFileSizeKb(sizeKb)
-            }
-        }
-    }
-
-    fun setAutoSyncOnLaunch(enabled: Boolean) {
-        viewModelScope.launch {
-            runCatching {
-                settingsStore.updateAutoSyncOnLaunch(enabled)
-            }
-        }
-    }
-
-    fun setSyncCloudOnRefresh(enabled: Boolean) {
-        viewModelScope.launch {
-            runCatching {
-                settingsStore.updateSyncCloudOnRefresh(enabled)
-            }
-        }
-    }
-
-    fun setSingleFileDirectImport(enabled: Boolean) {
-        viewModelScope.launch {
-            runCatching {
-                settingsStore.updateSingleFileDirectImport(enabled)
-            }
-        }
+    private companion object {
+        const val TAG = "BookManagementVM"
     }
 }

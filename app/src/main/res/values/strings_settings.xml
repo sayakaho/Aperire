@@ -225,6 +225,7 @@
     <string name="data_backup_restore_success">Backup restored successfully</string>
     <string name="data_backup_restore_failed">Backup restore failed: %1$s</string>
     <string name="data_backup_invalid_file">Invalid or corrupted backup file</string>
+    <string name="data_backup_storage_operation_failed">Storage operation failed: %1$s</string>
 
     <!-- Cloud Sync & Accounts -->
     <string name="accounts_title">Cloud sync</string>
@@ -255,6 +256,8 @@
     <string name="accounts_username_hint">Login email or username</string>
     <string name="accounts_password">Password</string>
     <string name="accounts_password_hint">WebDAV application password</string>
+    <string name="accounts_password_show">Show password</string>
+    <string name="accounts_password_hide">Hide password</string>
     <string name="accounts_root_dir">Remote folder</string>
     <string name="accounts_test_connection">Test connection</string>
     <string name="accounts_save_config">Save configuration</string>

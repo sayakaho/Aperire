@@ -1,11 +1,7 @@
 package com.dollchestra.aperire.ui.settings
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +15,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Merge
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -32,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +43,6 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.GroupAliasRule
 import com.dollchestra.aperire.domain.library.GroupAliasScope
-import com.dollchestra.aperire.domain.library.countBooksMatchingAliasRule
 import com.dollchestra.aperire.ui.components.library.GroupAliasEditorSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
@@ -58,6 +53,14 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedColors
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+
+private object GroupAliasDefaults {
+    val HeaderHorizontalPadding = 16.dp
+    val HeaderVerticalPadding = 8.dp
+    val FabBottomClearance = 96.dp
+    val EmptyHorizontalPadding = 24.dp
+}
 
 sealed interface GroupAliasManagementAction {
     data class SaveRule(val rule: GroupAliasRule) : GroupAliasManagementAction
@@ -74,14 +77,17 @@ private sealed interface GroupAliasDialog {
 @Composable
 fun GroupAliasManagementScreen(
     viewModel: GroupAliasManagementViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val books by viewModel.books.collectAsStateWithLifecycle()
+    val ruleMatchCounts by viewModel.ruleMatchCounts.collectAsStateWithLifecycle()
 
     GroupAliasManagementContent(
         settings = settings,
-        books = books,
+        ruleMatchCounts = ruleMatchCounts,
+        booksProvider = { viewModel.books.collectAsStateWithLifecycle().value },
+        modifier = modifier,
         onAction = { action ->
             when (action) {
                 GroupAliasManagementAction.NavigateBack -> onBack()
@@ -92,39 +98,23 @@ fun GroupAliasManagementScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun GroupAliasManagementContent(
     settings: BookshelfSettings,
-    books: List<Book>,
+    ruleMatchCounts: Map<String, Int>,
     onAction: (GroupAliasManagementAction) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    booksProvider: @Composable () -> List<Book> = { emptyList() },
 ) {
-    var selectedScope by remember { mutableStateOf(GroupAliasScope.Author) }
+    var selectedScope by rememberSaveable { mutableStateOf(GroupAliasScope.Author) }
     var activeDialog by remember { mutableStateOf<GroupAliasDialog?>(null) }
 
     AperireScaffold(
         title = stringResource(R.string.bookshelf_settings_group_aliases),
         onBack = { onAction(GroupAliasManagementAction.NavigateBack) },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { activeDialog = GroupAliasDialog.Add },
-                icon = {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = stringResource(R.string.bookshelf_alias_add_action)
-                    )
-                },
-                text = { Text(stringResource(R.string.bookshelf_alias_add_action)) }
-            )
-        },
-        modifier = modifier
-    ) { contentPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(contentPadding)
-        ) {
+        contentBottomSpacing = GroupAliasDefaults.FabBottomClearance,
+        extendedHeader = {
             ButtonGroup(
                 items = GroupAliasScope.entries,
                 selectedItem = selectedScope,
@@ -146,107 +136,120 @@ fun GroupAliasManagementContent(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(
+                        horizontal = GroupAliasDefaults.HeaderHorizontalPadding,
+                        vertical = GroupAliasDefaults.HeaderVerticalPadding,
+                    )
             )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { activeDialog = GroupAliasDialog.Add },
+                icon = {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.bookshelf_alias_add_action)
+                    )
+                },
+                text = { Text(stringResource(R.string.bookshelf_alias_add_action)) }
+            )
+        },
+        modifier = modifier
+    ) { contentPadding ->
+        DirectionalSwitchContent(
+            targetState = selectedScope,
+            orderedItems = GroupAliasScope.entries,
+            label = "group_alias_scope_switch",
+            modifier = Modifier.fillMaxSize()
+        ) { scope ->
+            val scopedRules = remember(settings.groupAliasRules, scope) {
+                settings.groupAliasRules.filter { it.scope == scope }
+            }
 
-            DirectionalSwitchContent(
-                targetState = selectedScope,
-                orderedItems = GroupAliasScope.entries,
-                label = "group_alias_scope_switch",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) { scope ->
-                val scopedRules = remember(settings.groupAliasRules, scope) {
-                    settings.groupAliasRules.filter { it.scope == scope }
+            if (scopedRules.isEmpty()) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(contentPadding)
+                        .padding(horizontal = GroupAliasDefaults.EmptyHorizontalPadding)
+                ) {
+                    ExpressiveEmptyState(
+                        icon = Icons.Default.Merge,
+                        title = stringResource(R.string.bookshelf_alias_empty_title),
+                        description = stringResource(R.string.bookshelf_alias_empty_desc)
+                    )
                 }
-
-                if (scopedRules.isEmpty()) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 24.dp)
-                    ) {
-                        ExpressiveEmptyState(
-                            icon = Icons.Default.Merge,
-                            title = stringResource(R.string.bookshelf_alias_empty_title),
-                            description = stringResource(R.string.bookshelf_alias_empty_desc)
+            } else {
+                LazyColumn(
+                    contentPadding = contentPadding,
+                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    itemsIndexed(
+                        items = scopedRules,
+                        key = { _, rule -> rule.id }
+                    ) { index, rule ->
+                        val matchedCount = ruleMatchCounts[rule.id] ?: 0
+                        val shapes = ListItemDefaults.expressiveSegmentedShapes(
+                            index = index,
+                            count = scopedRules.size
                         )
-                    }
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
-                        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        itemsIndexed(
-                            items = scopedRules,
-                            key = { _, rule -> rule.id }
-                        ) { index, rule ->
-                            val matchedCount = remember(rule, books) {
-                                countBooksMatchingAliasRule(rule, books)
-                            }
-                            val shapes = ListItemDefaults.expressiveSegmentedShapes(
-                                index = index,
-                                count = scopedRules.size
-                            )
-                            val aliasSummary = rule.aliases.joinToString(" · ")
-                            val countLabel = pluralStringResource(
-                                R.plurals.bookshelf_alias_matched_count_short,
-                                matchedCount,
-                                matchedCount
-                            )
-
-                            SegmentedListItem(
-                                onClick = { activeDialog = GroupAliasDialog.Edit(rule) },
-                                shapes = shapes,
-                                colors = ListItemDefaults.expressiveSegmentedColors(),
-                                content = {
-                                    Text(
-                                        text = rule.canonicalName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                supportingContent = {
-                                    Text(
-                                        text = "$aliasSummary · $countLabel",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                trailingContent = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(onClick = { activeDialog = GroupAliasDialog.Edit(rule) }) {
-                                            Icon(
-                                                imageVector = Icons.Default.Edit,
-                                                contentDescription = stringResource(R.string.bookshelf_alias_edit_title)
-                                            )
-                                        }
-                                        IconButton(onClick = { activeDialog = GroupAliasDialog.Delete(rule) }) {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = stringResource(R.string.action_delete),
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .animateItem(
-                                        placementSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    )
-                            )
+                        val aliasSummary = remember(rule.aliases) { rule.aliases.joinToString(" · ") }
+                        val countLabel = pluralStringResource(
+                            R.plurals.bookshelf_alias_matched_count_short,
+                            matchedCount,
+                            matchedCount
+                        )
+                        val supportingText = if (aliasSummary.isNotEmpty()) {
+                            "$aliasSummary · $countLabel"
+                        } else {
+                            countLabel
                         }
+
+                        SegmentedListItem(
+                            onClick = { activeDialog = GroupAliasDialog.Edit(rule) },
+                            shapes = shapes,
+                            colors = ListItemDefaults.expressiveSegmentedColors(),
+                            content = {
+                                Text(
+                                    text = rule.canonicalName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            supportingContent = {
+                                Text(
+                                    text = supportingText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            trailingContent = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = { activeDialog = GroupAliasDialog.Edit(rule) }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = stringResource(R.string.bookshelf_alias_edit_title)
+                                        )
+                                    }
+                                    IconButton(onClick = { activeDialog = GroupAliasDialog.Delete(rule) }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = stringResource(R.string.action_delete),
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem(placementSpec = MotionTokens.ItemReorderPlacement)
+                        )
                     }
                 }
             }
@@ -258,7 +261,7 @@ fun GroupAliasManagementContent(
         GroupAliasDialog.Add -> {
             GroupAliasEditorSheet(
                 scope = selectedScope,
-                books = books,
+                books = booksProvider(),
                 existingRules = settings.groupAliasRules,
                 editingRule = null,
                 onDismissRequest = { activeDialog = null },
@@ -271,7 +274,7 @@ fun GroupAliasManagementContent(
         is GroupAliasDialog.Edit -> {
             GroupAliasEditorSheet(
                 scope = dialog.rule.scope,
-                books = books,
+                books = booksProvider(),
                 existingRules = settings.groupAliasRules,
                 editingRule = dialog.rule,
                 onDismissRequest = { activeDialog = null },
@@ -313,7 +316,7 @@ private fun GroupAliasManagementPreview() {
                     )
                 )
             ),
-            books = emptyList(),
+            ruleMatchCounts = mapOf("1" to 4),
             onAction = {}
         )
     }

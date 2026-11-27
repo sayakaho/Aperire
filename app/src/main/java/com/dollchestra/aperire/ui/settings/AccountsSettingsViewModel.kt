@@ -1,9 +1,12 @@
 package com.dollchestra.aperire.ui.settings
 
+import android.app.Activity
 import android.app.Application
 import android.app.PendingIntent
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.StringRes
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
@@ -25,12 +28,11 @@ import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.SyncSettings
-import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
-import com.dollchestra.aperire.domain.system.copyFromDataScope
 import com.dollchestra.aperire.domain.system.resolveUserProfile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,14 +42,21 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+
+// region 1. Contracts & UI State
 
 sealed interface SyncServiceState {
     data object Disconnected : SyncServiceState
     data object Connecting : SyncServiceState
-    data class Connected(val lastVerifiedTime: Long = 0L) : SyncServiceState
-    data class Error(val message: String, val timestamp: Long = 0L) : SyncServiceState
+    data object Connected : SyncServiceState
+    data class Error(val message: String) : SyncServiceState
 }
 
 sealed interface AccountsUiEvent {
@@ -82,7 +91,17 @@ data class AccountsUiState(
             CloudServiceType.WebDAV -> webDavState
             CloudServiceType.GoogleDrive -> googleDriveState
         }
+
+    val isCurrentServiceConfigured: Boolean
+        get() = when (selectedService) {
+            CloudServiceType.WebDAV -> savedConfig.isValid
+            CloudServiceType.GoogleDrive -> googleProfile.isConfigured
+        }
 }
+
+// endregion
+
+// region 2. ViewModel & State Pipeline
 
 class AccountsSettingsViewModel(
     application: Application,
@@ -105,33 +124,21 @@ class AccountsSettingsViewModel(
         repository = AppDataRegistry.cloudSyncRepository(application)
     )
 
-    private val stateJson = Json { ignoreUnknownKeys = true }
-
     private val _selectedService = MutableStateFlow(CloudServiceType.WebDAV)
     private val _draftConfig = MutableStateFlow(WebDavConfig())
     private val _taskState = MutableStateFlow<AccountTaskState>(AccountTaskState.Idle)
     private val _events = Channel<AccountsUiEvent>(Channel.BUFFERED)
     val events: Flow<AccountsUiEvent> = _events.receiveAsFlow()
 
-    private fun emitMessage(@StringRes resId: Int, arg: String? = null) {
-        _events.trySend(AccountsUiEvent.ShowSnackbar(resId, arg))
-    }
-
     private val _webDavManualState = MutableStateFlow<SyncServiceState?>(null)
-    private val _googleDriveState = MutableStateFlow<SyncServiceState>(SyncServiceState.Disconnected)
+    private val _googleDriveManualState = MutableStateFlow<SyncServiceState?>(null)
     private val _pendingAuthIntent = MutableStateFlow<PendingIntent?>(null)
     private val _isUpdatingAvatar = MutableStateFlow(false)
 
-    private val webDavStateFlow: Flow<SyncServiceState> = combine(
-        webDavConfigStore.configFlow,
-        _webDavManualState
-    ) { config, manual ->
-        when {
-            manual != null -> manual
-            config.isValid -> SyncServiceState.Connected()
-            else -> SyncServiceState.Disconnected
-        }
-    }
+    private val configMutationMutex = Mutex()
+
+    @Volatile
+    private var hasUserEditedDraft = false
 
     private var pendingGoogleProfile: GoogleAccountProfile?
         get() = savedStateHandle.get<String>(KEY_PENDING_GOOGLE_PROFILE)?.let { raw ->
@@ -148,19 +155,13 @@ class AccountsSettingsViewModel(
 
     init {
         viewModelScope.launch {
-            _draftConfig.value = webDavConfigStore.configFlow.first()
+            val saved = webDavConfigStore.configFlow.first()
+            if (!hasUserEditedDraft) {
+                _draftConfig.value = saved
+            }
         }
         viewModelScope.launch {
             userAvatarRepository.syncGoogleAvatarIfNeeded()
-        }
-        viewModelScope.launch {
-            googleAccountStore.profileFlow.collect { profile ->
-                if (!profile.isConfigured && _googleDriveState.value is SyncServiceState.Connected) {
-                    _googleDriveState.value = SyncServiceState.Disconnected
-                } else if (profile.isConfigured && _googleDriveState.value is SyncServiceState.Disconnected) {
-                    _googleDriveState.value = SyncServiceState.Connected()
-                }
-            }
         }
     }
 
@@ -172,9 +173,9 @@ class AccountsSettingsViewModel(
         val syncSettings: SyncSettings
     )
 
-    private data class CloudStatus(
-        val webDavState: SyncServiceState,
-        val googleDriveState: SyncServiceState,
+    private data class CloudManualStatus(
+        val webDavManualState: SyncServiceState?,
+        val googleDriveManualState: SyncServiceState?,
         val taskState: AccountTaskState,
         val isUpdatingAvatar: Boolean,
         val pendingAuthIntent: PendingIntent?
@@ -197,14 +198,14 @@ class AccountsSettingsViewModel(
         CloudConfigs(service, draft, savedWebDav, googleProfile, syncSettings)
     }
 
-    private val cloudStatusFlow: Flow<CloudStatus> = combine(
-        webDavStateFlow,
-        _googleDriveState,
+    private val cloudManualStatusFlow: Flow<CloudManualStatus> = combine(
+        _webDavManualState,
+        _googleDriveManualState,
         _taskState,
         _isUpdatingAvatar,
         _pendingAuthIntent
     ) { webDav, google, task, updatingAvatar, authIntent ->
-        CloudStatus(webDav, google, task, updatingAvatar, authIntent)
+        CloudManualStatus(webDav, google, task, updatingAvatar, authIntent)
     }
 
     private val cloudTimesFlow: Flow<CloudTimes> = combine(
@@ -218,11 +219,19 @@ class AccountsSettingsViewModel(
 
     val uiState: StateFlow<AccountsUiState> = combine(
         cloudConfigsFlow,
-        cloudStatusFlow,
+        cloudManualStatusFlow,
         cloudTimesFlow,
         userAvatarRepository.avatarFlow
     ) { configs, status, times, avatar ->
         val isGoogleSelected = configs.service == CloudServiceType.GoogleDrive
+        val webDavState = resolveServiceState(
+            isConfigured = configs.savedConfig.isValid,
+            manualState = status.webDavManualState,
+        )
+        val googleDriveState = resolveServiceState(
+            isConfigured = configs.googleProfile.isConfigured,
+            manualState = status.googleDriveManualState,
+        )
         AccountsUiState(
             userProfile = resolveUserProfile(
                 googleProfile = configs.googleProfile,
@@ -234,8 +243,8 @@ class AccountsSettingsViewModel(
             savedConfig = configs.savedConfig,
             googleProfile = configs.googleProfile,
             syncSettings = configs.syncSettings,
-            webDavState = status.webDavState,
-            googleDriveState = status.googleDriveState,
+            webDavState = webDavState,
+            googleDriveState = googleDriveState,
             lastUploadTime = if (isGoogleSelected) times.googleUp else times.webDavUp,
             lastSyncTime = if (isGoogleSelected) times.googleSync else times.webDavSync,
             taskState = status.taskState,
@@ -244,9 +253,13 @@ class AccountsSettingsViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
+        started = SharingStarted.WhileSubscribed(SETTINGS_FLOW_STOP_TIMEOUT_MS),
         initialValue = AccountsUiState()
     )
+
+    // endregion
+
+    // region 3. Avatar, Draft & Sync Preference Actions
 
     fun updateCustomAvatar(sourceUri: Uri) {
         if (!_isUpdatingAvatar.compareAndSet(false, true)) return
@@ -293,26 +306,17 @@ class AccountsSettingsViewModel(
         _selectedService.value = service
     }
 
-    fun onServerUrlChange(url: String) {
-        _draftConfig.value = _draftConfig.value.copy(serverUrl = url)
-    }
+    fun onServerUrlChange(url: String) = updateDraft { copy(serverUrl = url) }
 
-    fun onUsernameChange(username: String) {
-        _draftConfig.value = _draftConfig.value.copy(username = username)
-    }
+    fun onUsernameChange(username: String) = updateDraft { copy(username = username) }
 
-    fun onPasswordChange(password: String) {
-        _draftConfig.value = _draftConfig.value.copy(password = password)
-    }
+    fun onPasswordChange(password: String) = updateDraft { copy(password = password) }
 
-    fun onRootDirChange(dir: String) {
-        _draftConfig.value = _draftConfig.value.copy(rootDirectory = dir)
-    }
+    fun onRootDirChange(dir: String) = updateDraft { copy(rootDirectory = dir) }
 
     fun updateSyncScope(scope: DataScopeOptions) {
         viewModelScope.launch {
-            val current = uiState.value.syncSettings
-            syncSettingsStore.updateSettings(current.copyFromDataScope(scope))
+            syncSettingsStore.updateManualSyncScope(scope)
         }
     }
 
@@ -325,7 +329,7 @@ class AccountsSettingsViewModel(
     fun setAutoSyncEnabled(enabled: Boolean) {
         viewModelScope.launch {
             syncSettingsStore.updateAutoSyncEnabled(enabled)
-            cloudAutoSyncManager.syncWorkSchedule()
+            syncAutoSyncSchedule()
         }
     }
 
@@ -344,65 +348,72 @@ class AccountsSettingsViewModel(
     fun setAutoSyncWifiOnly(enabled: Boolean) {
         viewModelScope.launch {
             syncSettingsStore.updateAutoSyncWifiOnly(enabled)
-            cloudAutoSyncManager.syncWorkSchedule()
+            syncAutoSyncSchedule()
         }
     }
 
     fun setAutoSyncInterval(interval: AutoSyncInterval) {
         viewModelScope.launch {
             syncSettingsStore.updateAutoSyncInterval(interval)
-            cloudAutoSyncManager.syncWorkSchedule()
+            syncAutoSyncSchedule()
         }
     }
 
+    // endregion
+
+    // region 4. Account Auth & Cloud Transfer Operations
+
     fun saveConfig() {
+        if (_taskState.value != AccountTaskState.Idle) return
         viewModelScope.launch {
-            val draft = _draftConfig.value
-            webDavConfigStore.updateConfig(draft)
-            _webDavManualState.value = null
-            emitMessage(R.string.accounts_msg_config_saved)
-            cloudAutoSyncManager.syncWorkSchedule()
+            configMutationMutex.withLock {
+                if (_taskState.value != AccountTaskState.Idle) return@withLock
+                val draft = _draftConfig.value
+                webDavConfigStore.updateConfig(draft)
+                _webDavManualState.value = null
+                emitMessage(R.string.accounts_msg_config_saved)
+                syncAutoSyncSchedule()
+            }
         }
     }
 
     fun clearConfig() {
+        if (_taskState.value != AccountTaskState.Idle) return
         viewModelScope.launch {
-            webDavConfigStore.clearConfig()
-            _draftConfig.value = WebDavConfig()
-            _webDavManualState.value = null
-            emitMessage(R.string.accounts_msg_config_cleared)
-            cloudAutoSyncManager.syncWorkSchedule()
+            configMutationMutex.withLock {
+                if (_taskState.value != AccountTaskState.Idle) return@withLock
+                webDavConfigStore.clearConfig()
+                hasUserEditedDraft = false
+                _draftConfig.value = WebDavConfig()
+                _webDavManualState.value = null
+                emitMessage(R.string.accounts_msg_config_cleared)
+                syncAutoSyncSchedule()
+            }
         }
     }
 
     fun testConnection() {
-        if (_taskState.value != AccountTaskState.Idle) return
         val draft = _draftConfig.value
         if (!draft.isValid) {
-            emitMessage(R.string.accounts_msg_config_incomplete)
+            if (_taskState.value == AccountTaskState.Idle) {
+                emitMessage(R.string.accounts_msg_config_incomplete)
+            }
             return
         }
         if (!_taskState.compareAndSet(AccountTaskState.Idle, AccountTaskState.TestingConnection)) return
 
         viewModelScope.launch {
-            val currentDraft = _draftConfig.value
-            if (!currentDraft.isValid) {
-                _taskState.value = AccountTaskState.Idle
-                emitMessage(R.string.accounts_msg_config_incomplete)
-                return@launch
-            }
             _webDavManualState.value = SyncServiceState.Connecting
             try {
-                val result = repository.testWebDavConnection(currentDraft)
+                val result = repository.testWebDavConnection(draft)
                 result.onSuccess {
-                    _webDavManualState.value = SyncServiceState.Connected(System.currentTimeMillis())
+                    _webDavManualState.value = SyncServiceState.Connected
                     emitMessage(R.string.accounts_msg_connection_ok)
-                    webDavConfigStore.updateConfig(currentDraft)
+                    webDavConfigStore.updateConfig(draft)
+                    syncAutoSyncSchedule()
                 }.onFailure { err ->
                     if (err is CancellationException) throw err
-                    val errorMsg = err.localizedMessage?.takeIf { it.isNotBlank() }
-                        ?: err.message?.takeIf { it.isNotBlank() }
-                        ?: runCatching { getApplication<Application>().getString(R.string.accounts_error_unknown) }.getOrDefault("Unknown error")
+                    val errorMsg = resolveErrorMessage(err)
                     _webDavManualState.value = SyncServiceState.Error(errorMsg)
                     emitMessage(R.string.accounts_msg_connection_failed, errorMsg)
                 }
@@ -415,44 +426,26 @@ class AccountsSettingsViewModel(
         }
     }
 
-    fun onGoogleSignInStarted() {
+    fun signInGoogle(activity: Activity) {
         if (!_taskState.compareAndSet(AccountTaskState.Idle, AccountTaskState.GoogleSigningIn)) return
-        _googleDriveState.value = SyncServiceState.Connecting
-    }
-
-    fun onGoogleSignInResult(result: Result<GoogleSignInResult>) {
+        _googleDriveManualState.value = SyncServiceState.Connecting
         viewModelScope.launch {
             try {
-                result.onSuccess { signInResult ->
-                    when (signInResult) {
-                        is GoogleSignInResult.Success -> {
-                            pendingGoogleProfile = null
-                            googleAccountStore.saveProfile(signInResult.profile)
-                            _googleDriveState.value = SyncServiceState.Connected()
-                            emitMessage(R.string.accounts_msg_google_signed_in)
-                            cloudAutoSyncManager.syncWorkSchedule()
-                        }
-                        is GoogleSignInResult.NeedsResolution -> {
-                            pendingGoogleProfile = signInResult.profile
-                            _pendingAuthIntent.value = signInResult.pendingIntent
-                        }
-                    }
-                }.onFailure { err ->
-                    if (err is CancellationException) throw err
-                    if (err !is androidx.credentials.exceptions.GetCredentialCancellationException) {
-                        val errorMsg = err.localizedMessage?.takeIf { it.isNotBlank() }
-                            ?: err.message?.takeIf { it.isNotBlank() }
-                            ?: runCatching { getApplication<Application>().getString(R.string.accounts_error_unknown) }.getOrDefault("Unknown error")
-                        _googleDriveState.value = SyncServiceState.Error(errorMsg)
-                        emitMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
-                    } else {
-                        _googleDriveState.value = SyncServiceState.Disconnected
-                    }
-                }
+                val result = googleAuthManager.signIn(activity)
+                handleGoogleSignInResult(result)
+            } catch (e: CancellationException) {
+                _googleDriveManualState.value = null
+                throw e
             } finally {
                 _taskState.value = AccountTaskState.Idle
             }
         }
+    }
+
+    fun reportGoogleSignInUnavailable() {
+        val errorMsg = getStringRes(R.string.accounts_error_unknown)
+        _googleDriveManualState.value = SyncServiceState.Error(errorMsg)
+        emitMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
     }
 
     fun onDriveAuthorizationResult(isSuccess: Boolean) {
@@ -465,14 +458,12 @@ class AccountsSettingsViewModel(
                 if (profile != null) {
                     googleAccountStore.saveProfile(profile)
                 }
-                _googleDriveState.value = SyncServiceState.Connected()
+                _googleDriveManualState.value = null
                 emitMessage(R.string.accounts_msg_google_signed_in)
-                cloudAutoSyncManager.syncWorkSchedule()
+                syncAutoSyncSchedule()
             } else {
-                val errorMsg = runCatching {
-                    getApplication<Application>().getString(R.string.accounts_error_google_auth_incomplete)
-                }.getOrDefault("Google Drive authorization was not completed")
-                _googleDriveState.value = SyncServiceState.Error(errorMsg)
+                val errorMsg = getStringRes(R.string.accounts_error_google_auth_incomplete)
+                _googleDriveManualState.value = SyncServiceState.Error(errorMsg)
                 emitMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
             }
         }
@@ -483,106 +474,185 @@ class AccountsSettingsViewModel(
     }
 
     fun signOutGoogle() {
-        pendingGoogleProfile = null
+        if (_taskState.value != AccountTaskState.Idle) return
         viewModelScope.launch {
-            googleAuthManager.signOut()
-            googleAccountStore.clearProfile()
-            _googleDriveState.value = SyncServiceState.Disconnected
-            emitMessage(R.string.accounts_msg_google_signed_out)
+            configMutationMutex.withLock {
+                if (_taskState.value != AccountTaskState.Idle) return@withLock
+                pendingGoogleProfile = null
+                googleAccountStore.clearProfile()
+                _googleDriveManualState.value = null
+                emitMessage(R.string.accounts_msg_google_signed_out)
+                syncAutoSyncSchedule()
+            }
+            // Release local state and lock before external CredentialManager IPC; run timeout on IO so it is independent of Main Looper.
+            withContext(Dispatchers.IO) {
+                withTimeoutOrNull(CREDENTIAL_SIGN_OUT_TIMEOUT_MS) {
+                    googleAuthManager.signOut()
+                }
+            }
+        }
+    }
+
+    fun uploadSnapshot() = runCloudTransferTask(AccountTaskState.Uploading) { service ->
+        repository.upload(service)
+            .onSuccess {
+                val messageRes = if (service == CloudServiceType.GoogleDrive) {
+                    R.string.accounts_msg_upload_google_ok
+                } else {
+                    R.string.accounts_msg_upload_ok
+                }
+                emitMessage(messageRes)
+            }
+            .onFailure { err ->
+                if (handleTransferAuthResolution(err)) return@onFailure
+                emitMessage(R.string.accounts_msg_upload_failed, err.describeRemote())
+            }
+    }
+
+    fun syncSnapshot() = runCloudTransferTask(AccountTaskState.Syncing) { service ->
+        repository.pull(service)
+            .onSuccess { content ->
+                val messageRes = if (service == CloudServiceType.GoogleDrive) {
+                    if (content.isNullOrBlank()) {
+                        R.string.accounts_msg_sync_google_empty
+                    } else {
+                        R.string.accounts_msg_sync_google_ok
+                    }
+                } else {
+                    R.string.accounts_msg_sync_ok
+                }
+                emitMessage(messageRes)
+            }
+            .onFailure { err ->
+                if (handleTransferAuthResolution(err)) return@onFailure
+                val messageRes = if (service == CloudServiceType.GoogleDrive) {
+                    R.string.accounts_msg_sync_google_failed
+                } else {
+                    R.string.accounts_msg_sync_failed
+                }
+                emitMessage(messageRes, err.describeRemote())
+            }
+    }
+
+    // endregion
+
+    // region 5. Private Helpers
+
+    private fun updateDraft(transform: WebDavConfig.() -> WebDavConfig) {
+        hasUserEditedDraft = true
+        _draftConfig.update(transform)
+    }
+
+    private fun emitMessage(@StringRes resId: Int, arg: String? = null) {
+        _events.trySend(AccountsUiEvent.ShowSnackbar(resId, arg))
+    }
+
+    private suspend fun handleGoogleSignInResult(result: Result<GoogleSignInResult>) {
+        result.onSuccess { signInResult ->
+            when (signInResult) {
+                is GoogleSignInResult.Success -> {
+                    pendingGoogleProfile = null
+                    googleAccountStore.saveProfile(signInResult.profile)
+                    _googleDriveManualState.value = null
+                    emitMessage(R.string.accounts_msg_google_signed_in)
+                    syncAutoSyncSchedule()
+                }
+                is GoogleSignInResult.NeedsResolution -> {
+                    pendingGoogleProfile = signInResult.profile
+                    _pendingAuthIntent.value = signInResult.pendingIntent
+                }
+            }
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            if (err !is GetCredentialCancellationException) {
+                val errorMsg = resolveErrorMessage(err)
+                _googleDriveManualState.value = SyncServiceState.Error(errorMsg)
+                emitMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
+            } else {
+                _googleDriveManualState.value = null
+            }
+        }
+    }
+
+    private fun runCloudTransferTask(
+        targetState: AccountTaskState,
+        block: suspend (CloudServiceType) -> Unit,
+    ) {
+        if (!_taskState.compareAndSet(AccountTaskState.Idle, targetState)) return
+        viewModelScope.launch {
+            try {
+                val service = _selectedService.value
+                if (!hasValidCredentialsFor(service)) return@launch
+                block(service)
+            } finally {
+                _taskState.value = AccountTaskState.Idle
+            }
+        }
+    }
+
+    private suspend fun hasValidCredentialsFor(service: CloudServiceType): Boolean {
+        return when (service) {
+            CloudServiceType.GoogleDrive -> {
+                val configured = googleAccountStore.profileFlow.first().isConfigured
+                if (!configured) emitMessage(R.string.accounts_msg_google_required)
+                configured
+            }
+            CloudServiceType.WebDAV -> {
+                val valid = webDavConfigStore.configFlow.first().isValid
+                if (!valid) emitMessage(R.string.accounts_msg_config_incomplete)
+                valid
+            }
+        }
+    }
+
+    private fun handleTransferAuthResolution(err: Throwable): Boolean {
+        if (err is CancellationException) throw err
+        if (err is GoogleAuthResolutionRequiredException) {
+            _pendingAuthIntent.value = err.pendingIntent
+            return true
+        }
+        return false
+    }
+
+    private fun resolveErrorMessage(err: Throwable): String =
+        err.localizedMessage?.takeIf { it.isNotBlank() }
+            ?: err.message?.takeIf { it.isNotBlank() }
+            ?: getStringRes(R.string.accounts_error_unknown)
+
+    private suspend fun syncAutoSyncSchedule() {
+        try {
             cloudAutoSyncManager.syncWorkSchedule()
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "Skipped auto-sync schedule update: WorkManager unavailable", e)
         }
     }
 
-    fun uploadSnapshot() {
-        if (!_taskState.compareAndSet(AccountTaskState.Idle, AccountTaskState.Uploading)) return
-        viewModelScope.launch {
-            try {
-                val service = _selectedService.value
-                if (service == CloudServiceType.GoogleDrive && !googleAccountStore.profileFlow.first().isConfigured) {
-                    emitMessage(R.string.accounts_msg_google_required)
-                    return@launch
-                }
-                if (service == CloudServiceType.WebDAV && !webDavConfigStore.configFlow.first().isValid) {
-                    emitMessage(R.string.accounts_msg_config_incomplete)
-                    return@launch
-                }
-                val result = repository.upload(service)
-                result.onSuccess {
-                    val messageRes = if (service == CloudServiceType.GoogleDrive) {
-                        R.string.accounts_msg_upload_google_ok
-                    } else {
-                        R.string.accounts_msg_upload_ok
-                    }
-                    emitMessage(messageRes)
-                }.onFailure { err ->
-                    if (err is CancellationException) throw err
-                    if (err is GoogleAuthResolutionRequiredException) {
-                        _pendingAuthIntent.value = err.pendingIntent
-                        return@launch
-                    }
-                    emitMessage(R.string.accounts_msg_upload_failed, err.describe())
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                _taskState.value = AccountTaskState.Idle
-            }
-        }
-    }
-
-    fun syncSnapshot() {
-        if (!_taskState.compareAndSet(AccountTaskState.Idle, AccountTaskState.Syncing)) return
-        viewModelScope.launch {
-            try {
-                val service = _selectedService.value
-                if (service == CloudServiceType.GoogleDrive && !googleAccountStore.profileFlow.first().isConfigured) {
-                    emitMessage(R.string.accounts_msg_google_required)
-                    return@launch
-                }
-                if (service == CloudServiceType.WebDAV && !webDavConfigStore.configFlow.first().isValid) {
-                    emitMessage(R.string.accounts_msg_config_incomplete)
-                    return@launch
-                }
-                val result = repository.pull(service)
-                result.onSuccess { content ->
-                    val messageRes = if (service == CloudServiceType.GoogleDrive) {
-                        if (content.isNullOrBlank()) {
-                            R.string.accounts_msg_sync_google_empty
-                        } else {
-                            R.string.accounts_msg_sync_google_ok
-                        }
-                    } else {
-                        R.string.accounts_msg_sync_ok
-                    }
-                    emitMessage(messageRes)
-                }.onFailure { err ->
-                    if (err is CancellationException) throw err
-                    if (err is GoogleAuthResolutionRequiredException) {
-                        _pendingAuthIntent.value = err.pendingIntent
-                        return@launch
-                    }
-                    val messageRes = if (service == CloudServiceType.GoogleDrive) {
-                        R.string.accounts_msg_sync_google_failed
-                    } else {
-                        R.string.accounts_msg_sync_failed
-                    }
-                    emitMessage(messageRes, err.describe())
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                _taskState.value = AccountTaskState.Idle
-            }
-        }
-    }
+    private fun getStringRes(@StringRes resId: Int): String =
+        getApplication<Application>().getString(resId)
 
     private companion object {
+        const val TAG = "AccountsSettingsVM"
         const val KEY_PENDING_GOOGLE_PROFILE = "pending_google_profile"
+        const val CREDENTIAL_SIGN_OUT_TIMEOUT_MS = 2_000L
+        val stateJson = Json { ignoreUnknownKeys = true }
+
+        fun resolveServiceState(
+            isConfigured: Boolean,
+            manualState: SyncServiceState?,
+        ): SyncServiceState = when {
+            manualState is SyncServiceState.Connecting -> manualState
+            isConfigured && manualState is SyncServiceState.Error -> SyncServiceState.Connected
+            manualState != null -> manualState
+            isConfigured -> SyncServiceState.Connected
+            else -> SyncServiceState.Disconnected
+        }
     }
 }
 
-private fun Throwable.describe(): String = when (this) {
+private fun Throwable.describeRemote(): String = when (this) {
     is RemoteHttpException -> "HTTP $statusCode ${statusMessage.ifBlank { message.orEmpty() }}".trim()
     is RemoteSyncException -> message ?: javaClass.simpleName
-    else -> localizedMessage?.takeIf { it.isNotBlank() } ?: message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
+    else -> localizedMessage?.takeIf { it.isNotBlank() } ?: describe()
 }
+
+// endregion

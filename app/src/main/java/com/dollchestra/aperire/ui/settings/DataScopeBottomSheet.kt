@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.settings
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,8 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Category
@@ -17,16 +19,13 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -39,12 +38,63 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
+private enum class DataScopeField(
+    val key: String,
+    @get:StringRes val titleRes: Int,
+    @get:StringRes val subtitleRes: Int,
+    val icon: ImageVector,
+    val isSelected: (DataScopeOptions) -> Boolean,
+    val toggle: (DataScopeOptions, Boolean) -> DataScopeOptions,
+) {
+    ReadingProgress(
+        key = "scope_progress",
+        titleRes = R.string.accounts_sync_progress,
+        subtitleRes = R.string.accounts_sync_progress_desc,
+        icon = Icons.Default.QueryStats,
+        isSelected = { it.readingProgress },
+        toggle = { scope, checked -> scope.copy(readingProgress = checked) },
+    ),
+    Annotations(
+        key = "scope_annotations",
+        titleRes = R.string.accounts_sync_annotations,
+        subtitleRes = R.string.accounts_sync_annotations_desc,
+        icon = Icons.Default.Bookmark,
+        isSelected = { it.annotations },
+        toggle = { scope, checked -> scope.copy(annotations = checked) },
+    ),
+    Categories(
+        key = "scope_categories",
+        titleRes = R.string.accounts_sync_categories,
+        subtitleRes = R.string.accounts_sync_categories_desc,
+        icon = Icons.Default.Category,
+        isSelected = { it.categories },
+        toggle = { scope, checked -> scope.copy(categories = checked) },
+    ),
+    ReadingHistory(
+        key = "scope_history",
+        titleRes = R.string.accounts_sync_history,
+        subtitleRes = R.string.accounts_sync_history_desc,
+        icon = Icons.Default.History,
+        isSelected = { it.readingHistory },
+        toggle = { scope, checked -> scope.copy(readingHistory = checked) },
+    ),
+    Settings(
+        key = "scope_settings",
+        titleRes = R.string.accounts_sync_settings,
+        subtitleRes = R.string.accounts_sync_settings_desc,
+        icon = Icons.Default.Tune,
+        isSelected = { it.settings },
+        toggle = { scope, checked -> scope.copy(settings = checked) },
+    ),
+}
+
 @Composable
 fun DataScopeBottomSheet(
     scope: DataScopeOptions,
     onScopeChange: (DataScopeOptions) -> Unit,
     onDismissRequest: () -> Unit,
     title: String = stringResource(R.string.backup_scope_title),
+    subtitle: String? = null,
     confirmText: String? = null,
     onConfirm: (() -> Unit)? = null,
     isBusy: Boolean = false
@@ -56,6 +106,7 @@ fun DataScopeBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
@@ -63,14 +114,24 @@ fun DataScopeBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
 
                 TextButton(
                     onClick = {
@@ -94,62 +155,18 @@ fun DataScopeBottomSheet(
                 }
             }
 
-            SegmentedGroup(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                item(key = "scope_progress") {
-                    SegmentedSwitchItem(
-                        title = stringResource(R.string.accounts_sync_progress),
-                        subtitle = stringResource(R.string.accounts_sync_progress_desc),
-                        icon = Icons.Default.QueryStats,
-                        checked = scope.readingProgress,
-                        enabled = !isBusy,
-                        onCheckedChange = { onScopeChange(scope.copy(readingProgress = it)) }
-                    )
-                }
-
-                item(key = "scope_annotations") {
-                    SegmentedSwitchItem(
-                        title = stringResource(R.string.accounts_sync_annotations),
-                        subtitle = stringResource(R.string.accounts_sync_annotations_desc),
-                        icon = Icons.Default.Bookmark,
-                        checked = scope.annotations,
-                        enabled = !isBusy,
-                        onCheckedChange = { onScopeChange(scope.copy(annotations = it)) }
-                    )
-                }
-
-                item(key = "scope_categories") {
-                    SegmentedSwitchItem(
-                        title = stringResource(R.string.accounts_sync_categories),
-                        subtitle = stringResource(R.string.accounts_sync_categories_desc),
-                        icon = Icons.Default.Category,
-                        checked = scope.categories,
-                        enabled = !isBusy,
-                        onCheckedChange = { onScopeChange(scope.copy(categories = it)) }
-                    )
-                }
-
-                item(key = "scope_history") {
-                    SegmentedSwitchItem(
-                        title = stringResource(R.string.accounts_sync_history),
-                        subtitle = stringResource(R.string.accounts_sync_history_desc),
-                        icon = Icons.Default.History,
-                        checked = scope.readingHistory,
-                        enabled = !isBusy,
-                        onCheckedChange = { onScopeChange(scope.copy(readingHistory = it)) }
-                    )
-                }
-
-                item(key = "scope_settings") {
-                    SegmentedSwitchItem(
-                        title = stringResource(R.string.accounts_sync_settings),
-                        subtitle = stringResource(R.string.accounts_sync_settings_desc),
-                        icon = Icons.Default.Tune,
-                        checked = scope.settings,
-                        enabled = !isBusy,
-                        onCheckedChange = { onScopeChange(scope.copy(settings = it)) }
-                    )
+            SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                DataScopeField.entries.forEach { field ->
+                    item(key = field.key) {
+                        SegmentedSwitchItem(
+                            title = stringResource(field.titleRes),
+                            subtitle = stringResource(field.subtitleRes),
+                            icon = field.icon,
+                            checked = field.isSelected(scope),
+                            enabled = !isBusy,
+                            onCheckedChange = { checked -> onScopeChange(field.toggle(scope, checked)) }
+                        )
+                    }
                 }
             }
 
@@ -162,13 +179,7 @@ fun DataScopeBottomSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (isBusy) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = LocalContentColor.current,
-                            trackColor = Color.Transparent,
-                            strokeCap = StrokeCap.Round,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        BusyButtonIndicator(size = 16.dp)
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Text(text = confirmText)
@@ -184,13 +195,9 @@ fun DataScopeBottomSheet(
 internal fun formatDataScopeSummary(scope: DataScopeOptions): String {
     if (scope.isAllSelected) return stringResource(R.string.backup_scope_summary_all)
     if (!scope.hasAnySelected) return stringResource(R.string.backup_scope_summary_none)
-    val labels = buildList {
-        if (scope.readingProgress) add(stringResource(R.string.accounts_sync_progress))
-        if (scope.annotations) add(stringResource(R.string.accounts_sync_annotations))
-        if (scope.categories) add(stringResource(R.string.accounts_sync_categories))
-        if (scope.readingHistory) add(stringResource(R.string.accounts_sync_history))
-        if (scope.settings) add(stringResource(R.string.accounts_sync_settings))
-    }
+    val labels = DataScopeField.entries
+        .filter { it.isSelected(scope) }
+        .map { stringResource(it.titleRes) }
     return labels.joinToString(separator = stringResource(R.string.backup_scope_summary_separator))
 }
 
@@ -202,7 +209,8 @@ private fun DataScopeBottomSheetPreview() {
             scope = DataScopeOptions.ALL,
             onScopeChange = {},
             onDismissRequest = {},
-            confirmText = stringResource(R.string.data_backup_action_export)
+            confirmText = stringResource(R.string.data_backup_action_export),
+            onConfirm = {}
         )
     }
 }

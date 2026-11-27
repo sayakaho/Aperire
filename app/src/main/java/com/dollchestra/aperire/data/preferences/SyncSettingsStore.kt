@@ -129,6 +129,24 @@ class SyncSettingsStore(context: Context) {
 
     suspend fun updateAutoSyncInterval(interval: AutoSyncInterval) = updateKey(Keys.AUTO_SYNC_INTERVAL, interval.name)
 
+    suspend fun updateManualSyncScope(scope: DataScopeOptions) {
+        context.syncSettingsDataStore.edit { prefs ->
+            val current = DataScopeOptions(
+                readingProgress = prefs[Keys.SYNC_READING_PROGRESS] ?: SyncSettings.DEFAULT.syncReadingProgress,
+                annotations = prefs[Keys.SYNC_ANNOTATIONS] ?: SyncSettings.DEFAULT.syncAnnotations,
+                categories = prefs[Keys.SYNC_CATEGORIES] ?: SyncSettings.DEFAULT.syncCategories,
+                readingHistory = prefs[Keys.SYNC_HISTORY] ?: SyncSettings.DEFAULT.syncHistory,
+                settings = prefs[Keys.SYNC_SETTINGS] ?: SyncSettings.DEFAULT.syncSettings,
+            )
+            if (current == scope) return@edit
+            prefs[Keys.SYNC_READING_PROGRESS] = scope.readingProgress
+            prefs[Keys.SYNC_ANNOTATIONS] = scope.annotations
+            prefs[Keys.SYNC_CATEGORIES] = scope.categories
+            prefs[Keys.SYNC_HISTORY] = scope.readingHistory
+            prefs[Keys.SYNC_SETTINGS] = scope.settings
+        }
+    }
+
     suspend fun updateAutoSyncScope(scope: DataScopeOptions) {
         context.syncSettingsDataStore.edit { prefs ->
             if (prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] == scope.readingProgress &&

@@ -1,18 +1,17 @@
 package com.dollchestra.aperire.ui.settings
 
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.util.Log
 import android.widget.Toast
-import androidx.core.net.toUri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -29,10 +28,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,6 +57,20 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 
+private object AboutSettingsDefaults {
+    const val TAG = "AboutSettingsScreen"
+    val HeroTopPadding = 16.dp
+    val HeroBottomPadding = 24.dp
+    val HeroIconSize = 240.dp
+    val HeroTitleGap = 14.dp
+    val HeroVersionGap = 4.dp
+    val SectionSpacing = 16.dp
+    val LegalBottomSpacing = 24.dp
+    val TaglineHorizontalPadding = 16.dp
+    val VersionHorizontalPadding = 8.dp
+    val VersionVerticalPadding = 4.dp
+}
+
 sealed interface AboutAction {
     data object CheckForUpdates : AboutAction
     data class OpenUrl(val url: String) : AboutAction
@@ -69,10 +79,10 @@ sealed interface AboutAction {
     data object NavigateBack : AboutAction
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AboutSettingsScreen(
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     onNavigateToLicenses: () -> Unit = {},
     viewModel: AboutSettingsViewModel = viewModel()
 ) {
@@ -88,17 +98,7 @@ fun AboutSettingsScreen(
         val intent = Intent(Intent.ACTION_VIEW, uri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val launched = try {
-            context.startActivity(intent)
-            true
-        } catch (_: ActivityNotFoundException) {
-            false
-        } catch (_: SecurityException) {
-            false
-        } catch (_: Exception) {
-            false
-        }
-
+        val launched = runCatching { context.startActivity(intent) }.isSuccess
         if (!launched) {
             Toast.makeText(context, R.string.about_error_open_browser, Toast.LENGTH_SHORT).show()
         }
@@ -121,6 +121,7 @@ fun AboutSettingsScreen(
     AboutSettingsContent(
         uiState = uiState,
         fullVersionText = fullVersionText,
+        modifier = modifier,
         onAction = { action ->
             when (action) {
                 AboutAction.NavigateBack -> onBack()
@@ -129,11 +130,13 @@ fun AboutSettingsScreen(
                 is AboutAction.OpenUrl -> openBrowser(action.url)
                 AboutAction.CopyVersion -> {
                     runCatching {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val clipboard = context.getSystemService(ClipboardManager::class.java)
                         clipboard?.setPrimaryClip(ClipData.newPlainText(versionLabel, fullVersionText))
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                             Toast.makeText(context, R.string.about_version_copied, Toast.LENGTH_SHORT).show()
                         }
+                    }.onFailure { e ->
+                        Log.w(AboutSettingsDefaults.TAG, "Failed to copy version info", e)
                     }
                 }
             }
@@ -156,17 +159,19 @@ fun AboutSettingsContent(
     ) { contentPadding ->
         LazyColumn(
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.Top
+            verticalArrangement = Arrangement.Top,
+            modifier = Modifier.fillMaxSize()
         ) {
             item(key = "about_hero") {
                 AboutAppHero(
-                    versionName = uiState.versionName,
-                    versionCode = uiState.versionCode,
                     fullVersionText = fullVersionText,
                     onCopyVersion = { onAction(AboutAction.CopyVersion) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 16.dp, bottom = 24.dp)
+                        .padding(
+                            top = AboutSettingsDefaults.HeroTopPadding,
+                            bottom = AboutSettingsDefaults.HeroBottomPadding
+                        )
                 )
             }
 
@@ -175,36 +180,24 @@ fun AboutSettingsContent(
             }
             segmentedGroup(
                 keyPrefix = "about_version",
-                bottomSpacing = 16.dp,
+                bottomSpacing = AboutSettingsDefaults.SectionSpacing,
             ) {
                 item(key = "check_update") {
-                    val title: String
-                    val subtitle: String
                     val trailingIcon = when (uiState.updateState) {
                         is UpdateCheckState.Available -> Icons.AutoMirrored.Filled.OpenInNew
                         is UpdateCheckState.Checking -> Icons.Default.Sync
                         else -> Icons.AutoMirrored.Filled.KeyboardArrowRight
                     }
-
-                    when (val state = uiState.updateState) {
-                        is UpdateCheckState.Checking -> {
-                            title = stringResource(R.string.about_check_update)
-                            subtitle = stringResource(R.string.about_checking_update)
-                        }
-                        is UpdateCheckState.Available -> {
-                            title = stringResource(R.string.about_check_update)
-                            subtitle = stringResource(R.string.about_update_available, state.version)
-                        }
+                    val subtitle = when (val state = uiState.updateState) {
+                        is UpdateCheckState.Checking -> stringResource(R.string.about_checking_update)
+                        is UpdateCheckState.Available -> stringResource(R.string.about_update_available, state.version)
                         is UpdateCheckState.UpToDate,
                         UpdateCheckState.Idle,
-                        UpdateCheckState.Failed -> {
-                            title = stringResource(R.string.about_check_update)
-                            subtitle = stringResource(R.string.about_check_update_desc)
-                        }
+                        UpdateCheckState.Failed -> stringResource(R.string.about_check_update_desc)
                     }
 
                     SegmentedNavigationItem(
-                        title = title,
+                        title = stringResource(R.string.about_check_update),
                         subtitle = subtitle,
                         icon = Icons.Default.SystemUpdate,
                         trailingIcon = trailingIcon,
@@ -228,7 +221,7 @@ fun AboutSettingsContent(
             }
             segmentedGroup(
                 keyPrefix = "about_project",
-                bottomSpacing = 16.dp,
+                bottomSpacing = AboutSettingsDefaults.SectionSpacing,
             ) {
                 item(key = "source_code") {
                     SegmentedNavigationItem(
@@ -255,7 +248,7 @@ fun AboutSettingsContent(
             }
             segmentedGroup(
                 keyPrefix = "about_legal",
-                bottomSpacing = 24.dp,
+                bottomSpacing = AboutSettingsDefaults.LegalBottomSpacing,
             ) {
                 item(key = "project_license") {
                     SegmentedNavigationItem(
@@ -285,7 +278,7 @@ fun AboutSettingsContent(
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                        .padding(horizontal = AboutSettingsDefaults.TaglineHorizontalPadding)
                 )
             }
         }
@@ -294,8 +287,6 @@ fun AboutSettingsContent(
 
 @Composable
 private fun AboutAppHero(
-    versionName: String,
-    versionCode: Long,
     fullVersionText: String,
     onCopyVersion: () -> Unit,
     modifier: Modifier = Modifier
@@ -308,11 +299,11 @@ private fun AboutAppHero(
             painter = painterResource(R.drawable.ic_launcher_foreground),
             contentDescription = null,
             modifier = Modifier
-                .size(240.dp)
+                .size(AboutSettingsDefaults.HeroIconSize)
                 .clip(CircleShape)
         )
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(AboutSettingsDefaults.HeroTitleGap))
 
         Text(
             text = stringResource(R.string.app_name),
@@ -321,11 +312,12 @@ private fun AboutAppHero(
             color = MaterialTheme.colorScheme.onSurface
         )
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(AboutSettingsDefaults.HeroVersionGap))
 
-        Surface(
-            shape = MaterialTheme.shapes.small,
-            color = Color.Transparent,
+        Text(
+            text = fullVersionText,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .clip(MaterialTheme.shapes.small)
                 .clickable(
@@ -333,14 +325,11 @@ private fun AboutAppHero(
                     onClickLabel = stringResource(R.string.about_version_label),
                     onClick = onCopyVersion
                 )
-        ) {
-            Text(
-                text = fullVersionText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-        }
+                .padding(
+                    horizontal = AboutSettingsDefaults.VersionHorizontalPadding,
+                    vertical = AboutSettingsDefaults.VersionVerticalPadding
+                )
+        )
     }
 }
 
@@ -350,7 +339,7 @@ private fun AboutSettingsContentPreview() {
     AperireTheme {
         AboutSettingsContent(
             uiState = AboutUiState(),
-            fullVersionText = "1.0.0 (1)",
+            fullVersionText = "1.0 (1)",
             onAction = {}
         )
     }

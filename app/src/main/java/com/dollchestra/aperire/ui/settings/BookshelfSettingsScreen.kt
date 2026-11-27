@@ -1,14 +1,13 @@
 package com.dollchestra.aperire.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Merge
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -19,7 +18,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.math.roundToInt
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfSettings
@@ -32,6 +30,10 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.settingsSections
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import kotlin.math.roundToInt
+
+private val GRID_COLUMN_OPTIONS =
+    listOf(0) + (BookshelfSettings.MIN_GRID_COLUMNS..BookshelfSettings.MAX_GRID_COLUMNS).toList()
 
 sealed interface BookshelfSettingsAction {
     data class SelectViewMode(val mode: BookshelfViewMode) : BookshelfSettingsAction
@@ -52,12 +54,14 @@ fun BookshelfSettingsScreen(
     viewModel: BookshelfSettingsViewModel,
     onBack: () -> Unit,
     onNavigateToCategoryManagement: () -> Unit,
+    modifier: Modifier = Modifier,
     onNavigateToGroupAliasManagement: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
     BookshelfSettingsContent(
         settings = settings,
+        modifier = modifier,
         onAction = { action ->
             when (action) {
                 BookshelfSettingsAction.NavigateBack -> onBack()
@@ -76,7 +80,6 @@ fun BookshelfSettingsScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BookshelfSettingsContent(
     settings: BookshelfSettings,
@@ -91,10 +94,10 @@ fun BookshelfSettingsContent(
     ) { contentPadding ->
         LazyColumn(
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.Top
+            verticalArrangement = Arrangement.Top,
+            modifier = Modifier.fillMaxSize()
         ) {
             settingsSections {
-                // 1. 视图与布局
                 section(
                     keyPrefix = "bookshelf_layout",
                     titleRes = R.string.bookshelf_settings_layout_title,
@@ -173,7 +176,6 @@ fun BookshelfSettingsContent(
                     }
                 }
 
-                // 2. 分类管理与显示
                 section(
                     keyPrefix = "bookshelf_category",
                     titleRes = R.string.bookshelf_settings_category_title,
@@ -199,7 +201,6 @@ fun BookshelfSettingsContent(
                     }
                 }
 
-                // 3. 分组与搜索
                 section(
                     keyPrefix = "bookshelf_grouping",
                     titleRes = R.string.bookshelf_settings_grouping_title,
@@ -233,10 +234,17 @@ private fun GridColumnsSliderItem(
     gridColumns: Int,
     onColumnsCommitted: (Int) -> Unit
 ) {
-    var sliderValue by remember(gridColumns) {
-        mutableFloatStateOf(gridColumns.toFloat())
+    val initialIndex = remember(gridColumns) {
+        GRID_COLUMN_OPTIONS.indexOf(gridColumns).coerceAtLeast(0).toFloat()
     }
-    val columnsInt = sliderValue.roundToInt()
+    var sliderIndex by remember(gridColumns) {
+        mutableFloatStateOf(initialIndex)
+    }
+    val selectedIndex = sliderIndex.roundToInt().coerceIn(0, GRID_COLUMN_OPTIONS.lastIndex)
+    val columnsInt = GRID_COLUMN_OPTIONS[selectedIndex]
+    val defaultIndex = remember {
+        GRID_COLUMN_OPTIONS.indexOf(BookshelfSettings.DEFAULT.gridColumns).coerceAtLeast(0).toFloat()
+    }
 
     SegmentedSliderItem(
         title = stringResource(R.string.bookshelf_settings_grid_columns),
@@ -245,25 +253,18 @@ private fun GridColumnsSliderItem(
         } else {
             pluralStringResource(R.plurals.bookshelf_settings_columns_count_format, columnsInt, columnsInt)
         },
-        value = sliderValue,
+        value = sliderIndex,
         onValueChange = { raw ->
-            val rounded = raw.roundToInt()
-            val snapped = if (rounded == 1) {
-                if (raw > 1f) 2f else 0f
-            } else {
-                rounded.toFloat()
-            }
-            sliderValue = snapped
+            sliderIndex = raw.roundToInt().coerceIn(0, GRID_COLUMN_OPTIONS.lastIndex).toFloat()
         },
         onValueChangeFinished = {
-            val target = sliderValue.roundToInt()
-            if (gridColumns != target) {
-                onColumnsCommitted(target)
+            if (gridColumns != columnsInt) {
+                onColumnsCommitted(columnsInt)
             }
         },
-        valueRange = 0f..BookshelfSettings.MAX_GRID_COLUMNS.toFloat(),
-        defaultValue = BookshelfSettings.DEFAULT.gridColumns.toFloat(),
-        steps = BookshelfSettings.MAX_GRID_COLUMNS - 1,
+        valueRange = 0f..GRID_COLUMN_OPTIONS.lastIndex.toFloat(),
+        defaultValue = defaultIndex,
+        steps = (GRID_COLUMN_OPTIONS.size - 2).coerceAtLeast(0),
         minLabel = stringResource(R.string.bookshelf_settings_columns_adaptive),
         maxLabel = pluralStringResource(
             R.plurals.bookshelf_settings_columns_count_format,

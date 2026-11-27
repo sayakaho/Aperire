@@ -16,7 +16,6 @@ import com.dollchestra.aperire.ui.designsystem.theme.warmupSeedPresetSwatches
 import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.settings.AboutSettingsViewModel
-import com.dollchestra.aperire.ui.settings.warmupCurrentAppLanguage
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
@@ -187,7 +186,7 @@ object AppWarmupCoordinator {
         if (!settingsHubWarmed.compareAndSet(false, true)) return
         val appContext = context.applicationContext
 
-        ioScope.launch { warmupCurrentAppLanguage(appContext) }
+        ioScope.launch { AppDataRegistry.appLanguageStore(appContext).warmup() }
         ioScope.launch { AboutSettingsViewModel.warmupVersionInfo(appContext) }
         ioScope.launch { AppDataRegistry.bookManagementSettingsStore(appContext).warmup() }
         ioScope.launch { AppDataRegistry.localBackupSettingsStore(appContext).warmup() }

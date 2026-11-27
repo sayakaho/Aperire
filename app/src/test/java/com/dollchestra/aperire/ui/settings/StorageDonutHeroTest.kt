@@ -1,6 +1,9 @@
 package com.dollchestra.aperire.ui.settings
 
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.roundToInt
@@ -8,29 +11,28 @@ import kotlin.math.roundToInt
 class StorageDonutHeroTest {
 
     @Test
-    fun testDefaultStorageCategoriesTotalAndPercentages() {
-        val categories = defaultStorageCategories()
+    fun testSampleStorageCategoriesTotalAndPercentages() {
+        val categories = SAMPLE_STORAGE_BREAKDOWN.toThemedStorageCategories(lightColorScheme())
         assertEquals(4, categories.size)
 
         val totalBytes = categories.sumOf { it.bytes }
-        val totalMb = (totalBytes / (1024 * 1024)).toInt()
+        val totalMb = (totalBytes / BYTES_PER_MIB).toInt()
 
-        // 验证总容量为 436 MB
         assertEquals(436, totalMb)
 
-        // 验证各扇区百分比 (书籍 46%, 封面 28%, 记录 16%, 应用数据 10%)
         val percentages = categories.map {
             ((it.bytes.toFloat() / totalBytes) * 100f).roundToInt()
         }
         assertEquals(listOf(46, 28, 16, 10), percentages)
         assertEquals(100, percentages.sum())
 
-        // 验证 4 大核心 ID
         val ids = categories.map { it.id }
         assertEquals(listOf("books", "covers", "records", "app_data"), ids)
 
         categories.forEach {
             assertTrue(it.nameRes != 0)
+            assertNotEquals(Color.Unspecified, it.color)
+            assertNotEquals(Color.Unspecified, it.onColor)
         }
     }
 }

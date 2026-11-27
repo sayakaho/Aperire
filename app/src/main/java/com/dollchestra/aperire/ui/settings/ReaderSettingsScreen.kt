@@ -1,5 +1,7 @@
 package com.dollchestra.aperire.ui.settings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -11,19 +13,20 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
@@ -39,6 +42,7 @@ import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsPanel
 import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsViewModel
 import com.dollchestra.aperire.ui.reader.settings.TypographyAction
 
+@Suppress("ViewModelForwarding")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReaderSettingsScreen(
@@ -55,72 +59,62 @@ fun ReaderSettingsScreen(
     val scrollToTopController = rememberDockScrollToTopController()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
+    val latestSelectedCategory by rememberUpdatedState(selectedCategory)
+    val latestOnNavigateToCustomCss by rememberUpdatedState(onNavigateToCustomCss)
+    val latestOnNavigateToFontSettings by rememberUpdatedState(onNavigateToFontSettings)
+
     DisposableEffect(viewModel) {
         onDispose {
             viewModel.flushPendingChangesNow()
         }
     }
 
-    val handleCategorySelected: (ReaderSettingsCategory) -> Unit = { category ->
-        if (category == selectedCategory) {
-            scrollToTopController.scrollToTop()
-        } else {
-            selectedCategory = category
-            scrollBehavior.state.contentOffset = 0f
+    val handleCategorySelected = remember(scrollToTopController, scrollBehavior) {
+        { category: ReaderSettingsCategory ->
+            if (category == latestSelectedCategory) {
+                scrollToTopController.scrollToTop()
+            } else {
+                selectedCategory = category
+                scrollBehavior.state.contentOffset = 0f
+            }
+        }
+    }
+    val onScrollRemainingPx = remember(scrollBehavior) {
+        { remainingPx: Float ->
+            scrollBehavior.state.contentOffset = -remainingPx.coerceAtLeast(0f)
+        }
+    }
+    val handleNavigateToCustomCss = remember(viewModel) {
+        {
+            viewModel.flushPendingChangesNow()
+            latestOnNavigateToCustomCss()
+        }
+    }
+    val handleNavigateToFontSettings = remember(viewModel) {
+        {
+            viewModel.flushPendingChangesNow()
+            latestOnNavigateToFontSettings()
         }
     }
 
-    AperireScaffold(
-        title = stringResource(R.string.reader_settings_title),
-        onBack = onBack,
-        actions = {
-            if (selectedCategory == ReaderSettingsCategory.Typography) {
-                IconButton(
-                    onClick = { showResetTypographyDialog = true },
-                    enabled = hasCustomTypography
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.RestartAlt,
-                        contentDescription = stringResource(R.string.reader_settings_reset_typography)
-                    )
-                }
-            }
-        },
+    ReaderSettingsContent(
+        selectedCategory = selectedCategory,
+        hasCustomTypography = hasCustomTypography,
         scrollBehavior = scrollBehavior,
-        bottomBar = {
-            ReaderSettingsDock(
-                selectedCategory = selectedCategory,
-                onCategorySelected = handleCategorySelected,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentWidth(Alignment.CenterHorizontally)
-                    .navigationBarsPadding()
-                    .padding(bottom = DockMetrics.BottomMargin)
-            )
-        },
-        bottomInset = AperireBottomInset.MainFloatingBar,
-        contentHorizontalPadding = 16.dp,
-        contentTopSpacing = 8.dp,
-        contentBottomSpacing = 16.dp,
-        modifier = modifier
+        onBack = onBack,
+        onSelectCategory = handleCategorySelected,
+        onRequestResetTypography = { showResetTypographyDialog = true },
+        modifier = modifier,
     ) { contentPadding ->
         ReaderSettingsPanel(
             selectedCategory = selectedCategory,
             onCategorySelected = handleCategorySelected,
             viewModel = viewModel,
-            onNavigateToCustomCss = {
-                viewModel.flushPendingChangesNow()
-                onNavigateToCustomCss()
-            },
-            onNavigateToFontSettings = {
-                viewModel.flushPendingChangesNow()
-                onNavigateToFontSettings()
-            },
+            onNavigateToCustomCss = handleNavigateToCustomCss,
+            onNavigateToFontSettings = handleNavigateToFontSettings,
             showBottomDock = false,
             scrollToTopController = scrollToTopController,
-            onScrollRemainingPx = { remainingPx ->
-                scrollBehavior.state.contentOffset = -remainingPx.coerceAtLeast(0f)
-            },
+            onScrollRemainingPx = onScrollRemainingPx,
             contentPadding = contentPadding,
             modifier = Modifier.fillMaxSize()
         )
@@ -141,10 +135,70 @@ fun ReaderSettingsScreen(
     }
 }
 
-@Preview(name = "Reader Settings Screen Preview", showBackground = true)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReaderSettingsScreenPreview() {
+fun ReaderSettingsContent(
+    selectedCategory: ReaderSettingsCategory,
+    hasCustomTypography: Boolean,
+    scrollBehavior: TopAppBarScrollBehavior,
+    onBack: () -> Unit,
+    onSelectCategory: (ReaderSettingsCategory) -> Unit,
+    onRequestResetTypography: () -> Unit,
+    modifier: Modifier = Modifier,
+    panelContent: @Composable (PaddingValues) -> Unit,
+) {
+    AperireScaffold(
+        title = stringResource(R.string.reader_settings_title),
+        onBack = onBack,
+        actions = {
+            if (selectedCategory == ReaderSettingsCategory.Typography) {
+                IconButton(
+                    onClick = onRequestResetTypography,
+                    enabled = hasCustomTypography
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.RestartAlt,
+                        contentDescription = stringResource(R.string.reader_settings_reset_typography)
+                    )
+                }
+            }
+        },
+        scrollBehavior = scrollBehavior,
+        bottomBar = {
+            ReaderSettingsDock(
+                selectedCategory = selectedCategory,
+                onCategorySelected = onSelectCategory,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentWidth(Alignment.CenterHorizontally)
+                    .navigationBarsPadding()
+                    .padding(bottom = DockMetrics.BottomMargin)
+            )
+        },
+        bottomInset = AperireBottomInset.MainFloatingBar,
+        modifier = modifier,
+        content = panelContent,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Preview(name = "Reader Settings Content Preview", showBackground = true)
+@Composable
+private fun ReaderSettingsContentPreview() {
     AperireTheme {
-        ReaderSettingsScreen(onBack = {})
+        ReaderSettingsContent(
+            selectedCategory = ReaderSettingsCategory.Typography,
+            hasCustomTypography = true,
+            scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(),
+            onBack = {},
+            onSelectCategory = {},
+            onRequestResetTypography = {},
+        ) { contentPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(contentPadding)
+            )
+        }
     }
 }

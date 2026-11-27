@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data
 
 import android.content.Context
+import com.dollchestra.aperire.data.preferences.AppLanguageStore
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.data.preferences.BookManagementSettingsStore
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
@@ -55,6 +56,7 @@ object AppDataRegistry {
         val readingSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { ReadingSettingsStore(context) }
         val bookshelfSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookshelfSettingsStore(context) }
         val appearanceSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AppearanceSettingsStore(context) }
+        val appLanguageStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AppLanguageStore(context) }
         val bookManagementSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookManagementSettingsStore(context) }
         val webDavConfigStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { WebDavConfigStore(context) }
         val googleAccountStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { GoogleAccountStore(context) }
@@ -160,6 +162,8 @@ object AppDataRegistry {
     fun bookshelfSettingsStore(context: Context): BookshelfSettingsStore = holder(context).bookshelfSettingsStore
 
     fun appearanceSettingsStore(context: Context): AppearanceSettingsStore = holder(context).appearanceSettingsStore
+
+    fun appLanguageStore(context: Context): AppLanguageStore = holder(context).appLanguageStore
 
     fun bookManagementSettingsStore(context: Context): BookManagementSettingsStore = holder(context).bookManagementSettingsStore
 

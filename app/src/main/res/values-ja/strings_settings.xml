@@ -219,6 +219,7 @@
     <string name="data_backup_restore_success">データの復元が完了しました</string>
     <string name="data_backup_restore_failed">データの復元に失敗しました：%1$s</string>
     <string name="data_backup_invalid_file">無効または破損したバックアップファイルです</string>
+    <string name="data_backup_storage_operation_failed">ストレージ操作に失敗しました：%1$s</string>
 
     <!-- アカウントとクラウド同期 (Cloud Sync & Accounts) -->
     <string name="accounts_title">クラウド同期</string>
@@ -249,6 +250,8 @@
     <string name="accounts_username_hint">ログインメールまたはユーザー名</string>
     <string name="accounts_password">パスワード</string>
     <string name="accounts_password_hint">WebDAV 専用パスワード</string>
+    <string name="accounts_password_show">パスワードを表示</string>
+    <string name="accounts_password_hide">パスワードを隠す</string>
     <string name="accounts_root_dir">リモートフォルダ</string>
     <string name="accounts_test_connection">接続テスト</string>
     <string name="accounts_save_config">設定を保存</string>

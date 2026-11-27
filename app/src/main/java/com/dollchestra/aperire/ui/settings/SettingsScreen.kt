@@ -18,7 +18,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -56,6 +55,17 @@ import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+
+private object SettingsDefaults {
+    val AccountSectionSpacing = 16.dp
+    val AvatarSize = 44.dp
+    val BadgeRowGap = 6.dp
+    val BadgeRowTopPadding = 2.dp
+    val BadgeContentGap = 4.dp
+    val BadgePaddingHorizontal = 8.dp
+    val BadgePaddingVertical = 2.dp
+    val BadgeIconSize = 12.dp
+}
 
 enum class SettingsCategory(
     @get:StringRes val titleRes: Int,
@@ -101,6 +111,7 @@ sealed interface SettingsAction {
 
 @Composable
 fun SettingsScreen(
+    modifier: Modifier = Modifier,
     googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
     webDavConfig: WebDavConfig = WebDavConfig(),
     userAvatar: UserAvatar = UserAvatar.DEFAULT,
@@ -130,10 +141,10 @@ fun SettingsScreen(
         onAction = handleAction,
         actions = actions,
         scrollToTopController = scrollToTopController,
+        modifier = modifier,
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsContent(
     onAction: (SettingsAction) -> Unit,
@@ -170,7 +181,7 @@ fun SettingsContent(
         ) {
             segmentedGroup(
                 keyPrefix = "account_section",
-                bottomSpacing = 16.dp,
+                bottomSpacing = SettingsDefaults.AccountSectionSpacing,
             ) {
                 item(key = "account_card", contentType = "account_card") {
                     SettingsAccountCard(
@@ -226,7 +237,7 @@ private fun SettingsAccountCard(
         leadingContent = {
             ExpressiveUserAvatar(
                 avatar = userProfile.avatar,
-                size = 44.dp,
+                size = SettingsDefaults.AvatarSize,
                 isConfigured = userProfile.isConfigured
             )
         },
@@ -244,33 +255,23 @@ private fun SettingsAccountCard(
             if (hasLoggedInService) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(top = 2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(SettingsDefaults.BadgeRowGap),
+                    modifier = Modifier.padding(top = SettingsDefaults.BadgeRowTopPadding)
                 ) {
                     if (googleProfile.isConfigured) {
-                        Surface(
-                            shape = PillShape,
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
+                        ServiceStatusBadge(
+                            text = stringResource(R.string.accounts_service_google_drive),
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            icon = {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_google_drive),
                                     contentDescription = null,
                                     tint = Color.Unspecified,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.accounts_service_google_drive),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    modifier = Modifier.size(SettingsDefaults.BadgeIconSize)
                                 )
                             }
-                        }
+                        )
                     }
                     if (webDavConfig.isValid) {
                         val isDual = googleProfile.isConfigured
@@ -284,29 +285,19 @@ private fun SettingsAccountCard(
                         } else {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         }
-                        Surface(
-                            shape = PillShape,
-                            color = containerColor
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
+                        ServiceStatusBadge(
+                            text = stringResource(R.string.accounts_service_webdav),
+                            containerColor = containerColor,
+                            contentColor = contentColor,
+                            icon = {
                                 Icon(
                                     imageVector = Icons.Rounded.Cloud,
                                     contentDescription = null,
                                     tint = contentColor,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.accounts_service_webdav),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = contentColor
+                                    modifier = Modifier.size(SettingsDefaults.BadgeIconSize)
                                 )
                             }
-                        }
+                        )
                     }
                 }
             } else {
@@ -325,6 +316,36 @@ private fun SettingsAccountCard(
             )
         }
     )
+}
+
+@Composable
+private fun ServiceStatusBadge(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    icon: @Composable () -> Unit,
+) {
+    Surface(
+        shape = PillShape,
+        color = containerColor
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(SettingsDefaults.BadgeContentGap),
+            modifier = Modifier.padding(
+                horizontal = SettingsDefaults.BadgePaddingHorizontal,
+                vertical = SettingsDefaults.BadgePaddingVertical,
+            )
+        ) {
+            icon()
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = contentColor
+            )
+        }
+    }
 }
 
 @Preview(name = "Settings Screen Preview", showBackground = true)

@@ -2,6 +2,7 @@ package com.dollchestra.aperire.ui.settings
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
@@ -27,12 +28,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-private const val BYTES_PER_MIB = 1024L * 1024L
 
 sealed interface StorageUiEvent {
     data class ShowSnackbar(@param:StringRes val messageRes: Int, val arg: String? = null) : StorageUiEvent
@@ -83,13 +85,11 @@ class StorageSettingsViewModel(
 
     constructor(application: Application) : this(
         application = application,
-        storageInspector = AppDataRegistry.storageInspector(application),
-        cloudSyncRepository = AppDataRegistry.cloudSyncRepository(application),
-        localBackupSettingsStore = AppDataRegistry.localBackupSettingsStore(application),
-        localAutoBackupManager = AppDataRegistry.localAutoBackupManager(application)
+        autoRefresh = true
     )
 
     private val scope: CoroutineScope = coroutineScope ?: viewModelScope
+    private val autoBackupDirMutex = Mutex()
 
     private val _uiState = MutableStateFlow(StorageSettingsUiState())
     val uiState: StateFlow<StorageSettingsUiState> = _uiState.asStateFlow()
@@ -116,11 +116,7 @@ class StorageSettingsViewModel(
     fun refreshStorage(): Job? {
         tryTransitionFromIdle(StorageOperationState.CalculatingStorage) ?: return null
         return scope.launch {
-            try {
-                executeStorageCalculation()
-            } finally {
-                resetCalculatingToIdle()
-            }
+            executeStorageCalculation()
         }
     }
 
@@ -144,25 +140,15 @@ class StorageSettingsViewModel(
         return scope.launch {
             try {
                 cloudSyncRepository.exportBackup(uri, startState.exportScope)
-                _uiState.update { current ->
-                    current.copy(operation = StorageOperationState.Idle)
-                }
+                resetOperationIf<StorageOperationState.Exporting>()
                 emitMessage(R.string.data_backup_export_success)
             } catch (e: CancellationException) {
                 throw e
             } catch (err: Exception) {
-                _uiState.update { current ->
-                    current.copy(operation = StorageOperationState.Idle)
-                }
+                resetOperationIf<StorageOperationState.Exporting>()
                 emitMessage(R.string.data_backup_export_failed, err.describe())
             } finally {
-                _uiState.update { current ->
-                    if (current.operation is StorageOperationState.Exporting) {
-                        current.copy(operation = StorageOperationState.Idle)
-                    } else {
-                        current
-                    }
-                }
+                resetOperationIf<StorageOperationState.Exporting>()
             }
         }
     }
@@ -173,9 +159,7 @@ class StorageSettingsViewModel(
             try {
                 val snapshot = cloudSyncRepository.readSnapshot(uri)
                 if (snapshot == null) {
-                    _uiState.update { current ->
-                        current.copy(operation = StorageOperationState.Idle)
-                    }
+                    resetOperationIf<StorageOperationState.PreparingRestore>()
                     emitMessage(R.string.data_backup_invalid_file)
                 } else {
                     val (json, summary) = snapshot
@@ -192,18 +176,10 @@ class StorageSettingsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _uiState.update { current ->
-                    current.copy(operation = StorageOperationState.Idle)
-                }
+                resetOperationIf<StorageOperationState.PreparingRestore>()
                 emitMessage(R.string.data_backup_invalid_file)
             } finally {
-                _uiState.update { current ->
-                    if (current.operation is StorageOperationState.PreparingRestore) {
-                        current.copy(operation = StorageOperationState.Idle)
-                    } else {
-                        current
-                    }
-                }
+                resetOperationIf<StorageOperationState.PreparingRestore>()
             }
         }
     }
@@ -222,19 +198,11 @@ class StorageSettingsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (err: Exception) {
-                _uiState.update { current ->
-                    current.copy(operation = awaiting)
-                }
+                resetOperationIf<StorageOperationState.Restoring>(target = awaiting)
                 emitMessage(R.string.data_backup_restore_failed, err.describe())
             } finally {
                 if (!restoreSucceeded) {
-                    _uiState.update { current ->
-                        if (current.operation is StorageOperationState.Restoring) {
-                            current.copy(operation = awaiting)
-                        } else {
-                            current
-                        }
-                    }
+                    resetOperationIf<StorageOperationState.Restoring>(target = awaiting)
                 }
             }
             if (restoreSucceeded) {
@@ -244,13 +212,7 @@ class StorageSettingsViewModel(
     }
 
     fun cancelRestore() {
-        _uiState.update { current ->
-            if (current.operation is StorageOperationState.AwaitingRestoreConfirmation) {
-                current.copy(operation = StorageOperationState.Idle)
-            } else {
-                current
-            }
-        }
+        resetOperationIf<StorageOperationState.AwaitingRestoreConfirmation>()
     }
 
     fun clearCache(): Job? {
@@ -265,15 +227,15 @@ class StorageSettingsViewModel(
                 }
                 emitMessage(R.string.data_backup_cache_cleared, freedMb.toString())
                 cleared = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                Log.w(TAG, "Failed to clear temporary cache", err)
+                resetOperationIf<StorageOperationState.CleaningCache>()
+                emitMessage(R.string.data_backup_storage_operation_failed, err.describe())
             } finally {
                 if (!cleared) {
-                    _uiState.update { current ->
-                        if (current.operation is StorageOperationState.CleaningCache) {
-                            current.copy(operation = StorageOperationState.Idle)
-                        } else {
-                            current
-                        }
-                    }
+                    resetOperationIf<StorageOperationState.CleaningCache>()
                 }
             }
             if (cleared) {
@@ -297,15 +259,15 @@ class StorageSettingsViewModel(
                     emitMessage(R.string.data_backup_no_orphan_covers)
                 }
                 cleaned = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                Log.w(TAG, "Failed to clean orphan covers", err)
+                resetOperationIf<StorageOperationState.CleaningCovers>()
+                emitMessage(R.string.data_backup_storage_operation_failed, err.describe())
             } finally {
                 if (!cleaned) {
-                    _uiState.update { current ->
-                        if (current.operation is StorageOperationState.CleaningCovers) {
-                            current.copy(operation = StorageOperationState.Idle)
-                        } else {
-                            current
-                        }
-                    }
+                    resetOperationIf<StorageOperationState.CleaningCovers>()
                 }
             }
             if (cleaned) {
@@ -323,22 +285,28 @@ class StorageSettingsViewModel(
 
     fun setAutoBackupDirectory(uri: Uri) {
         scope.launch {
-            val granted = localAutoBackupManager.takePersistableDirectoryPermission(uri)
-            if (!granted) {
-                emitMessage(R.string.data_backup_auto_folder_permission_error)
-                return@launch
-            }
-            val previousUriString = localBackupSettingsStore.settingsState.value.directoryUri
-            if (previousUriString.isNotBlank() && previousUriString != uri.toString()) {
-                runCatching {
-                    localAutoBackupManager.releasePersistableDirectoryPermission(previousUriString.toUri())
+            autoBackupDirMutex.withLock {
+                val granted = withContext(Dispatchers.IO) {
+                    localAutoBackupManager.takePersistableDirectoryPermission(uri)
                 }
+                if (!granted) {
+                    emitMessage(R.string.data_backup_auto_folder_permission_error)
+                    return@withLock
+                }
+                val previousUriString = localBackupSettingsStore.settingsFlow.first().directoryUri
+                val displayName = withContext(Dispatchers.IO) {
+                    if (previousUriString.isNotBlank() && previousUriString != uri.toString()) {
+                        try {
+                            localAutoBackupManager.releasePersistableDirectoryPermission(previousUriString.toUri())
+                        } catch (e: SecurityException) {
+                            Log.w(TAG, "Failed to release previous auto-backup directory permission", e)
+                        }
+                    }
+                    localAutoBackupManager.resolveDirectoryDisplayName(uri)
+                }
+                localBackupSettingsStore.updateDirectory(uri.toString(), displayName)
+                localAutoBackupManager.syncWorkSchedule()
             }
-            val displayName = withContext(Dispatchers.IO) {
-                localAutoBackupManager.resolveDirectoryDisplayName(uri)
-            }
-            localBackupSettingsStore.updateDirectory(uri.toString(), displayName)
-            localAutoBackupManager.syncWorkSchedule()
         }
     }
 
@@ -374,13 +342,7 @@ class StorageSettingsViewModel(
                         emitMessage(R.string.data_backup_auto_run_failed, err.describe())
                     }
             } finally {
-                _uiState.update { current ->
-                    if (current.operation is StorageOperationState.AutoBackupRunning) {
-                        current.copy(operation = StorageOperationState.Idle)
-                    } else {
-                        current
-                    }
-                }
+                resetOperationIf<StorageOperationState.AutoBackupRunning>()
             }
         }
     }
@@ -398,15 +360,23 @@ class StorageSettingsViewModel(
                     }
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (err: Exception) {
+            Log.w(TAG, "Failed to query storage breakdown", err)
+            resetOperationIf<StorageOperationState.CalculatingStorage>()
+            emitMessage(R.string.data_backup_storage_operation_failed, err.describe())
         } finally {
-            resetCalculatingToIdle()
+            resetOperationIf<StorageOperationState.CalculatingStorage>()
         }
     }
 
-    private fun resetCalculatingToIdle() {
+    private inline fun <reified T : StorageOperationState> resetOperationIf(
+        target: StorageOperationState = StorageOperationState.Idle
+    ) {
         _uiState.update { current ->
-            if (current.operation is StorageOperationState.CalculatingStorage) {
-                current.copy(operation = StorageOperationState.Idle)
+            if (current.operation is T) {
+                current.copy(operation = target)
             } else {
                 current
             }
@@ -432,9 +402,8 @@ class StorageSettingsViewModel(
         )
         return if (_uiState.compareAndSet(current, next)) awaiting else null
     }
-}
 
-private fun Throwable.describe(): String =
-    localizedMessage?.takeIf { it.isNotBlank() }
-        ?: message?.takeIf { it.isNotBlank() }
-        ?: javaClass.simpleName
+    private companion object {
+        const val TAG = "StorageSettingsVM"
+    }
+}

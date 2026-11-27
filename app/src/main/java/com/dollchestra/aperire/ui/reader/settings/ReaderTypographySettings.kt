@@ -595,18 +595,10 @@ private fun resolveSingleFontLabel(
     fontPreset: String,
     customFonts: List<CustomFontItem>
 ): ResolvedFontLabel {
-    val custom = customFonts.find { it.id == fontPreset }
-    if (custom != null) {
-        return ResolvedFontLabel(
-            customName = custom.name,
-            builtinTitleRes = R.string.reader_settings_font_system
-        )
-    }
-    val builtinTitleRes = DefaultReaderFontOptions.find { it.id == fontPreset }?.titleRes
-        ?: R.string.reader_settings_font_system
+    val resolved = com.dollchestra.aperire.ui.reader.resolveReaderFontLabel(fontPreset, customFonts)
     return ResolvedFontLabel(
-        customName = null,
-        builtinTitleRes = builtinTitleRes
+        customName = resolved.customName,
+        builtinTitleRes = resolved.builtinTitleRes
     )
 }
 

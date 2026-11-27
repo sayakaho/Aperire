@@ -14,10 +14,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.reader.CustomFontItem
+import com.dollchestra.aperire.domain.reader.FontClassification
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
@@ -68,13 +70,67 @@ data class ReaderFontOption(
     val id: String,
     @get:StringRes val titleRes: Int,
     @get:StringRes val descRes: Int? = null,
-    val fontFamily: FontFamily
+    val fontFamily: FontFamily,
+    val classification: FontClassification = FontClassification.SansSerif
 )
 
 val DefaultReaderFontOptions: List<ReaderFontOption> = listOf(
-    ReaderFontOption("system", R.string.reader_settings_font_system, R.string.reader_font_settings_font_sans_desc, FontFamily.Default),
-    ReaderFontOption("serif", R.string.reader_font_settings_font_serif, R.string.reader_font_settings_font_serif_desc, FontFamily.Serif)
+    ReaderFontOption(
+        id = "system",
+        titleRes = R.string.reader_settings_font_system,
+        descRes = R.string.reader_font_settings_font_sans_desc,
+        fontFamily = FontFamily.Default,
+        classification = FontClassification.SansSerif
+    ),
+    ReaderFontOption(
+        id = "serif",
+        titleRes = R.string.reader_font_settings_font_serif,
+        descRes = R.string.reader_font_settings_font_serif_desc,
+        fontFamily = FontFamily.Serif,
+        classification = FontClassification.Serif
+    )
 )
+
+@Immutable
+data class ResolvedReaderFontLabel(
+    val customName: String?,
+    @get:StringRes val builtinTitleRes: Int
+)
+
+fun resolveReaderFontLabel(
+    fontPreset: String,
+    customFonts: List<CustomFontItem>
+): ResolvedReaderFontLabel {
+    val custom = customFonts.find { it.id == fontPreset }
+    if (custom != null) {
+        return ResolvedReaderFontLabel(
+            customName = custom.name,
+            builtinTitleRes = R.string.reader_settings_font_system
+        )
+    }
+    val builtinTitleRes = DefaultReaderFontOptions.find { it.id == fontPreset }?.titleRes
+        ?: R.string.reader_settings_font_system
+    return ResolvedReaderFontLabel(
+        customName = null,
+        builtinTitleRes = builtinTitleRes
+    )
+}
+
+@Composable
+fun resolveReaderFontDisplayName(
+    fontPreset: String,
+    customFonts: List<CustomFontItem>
+): String {
+    val resolved = resolveReaderFontLabel(fontPreset, customFonts)
+    return resolved.customName ?: stringResource(resolved.builtinTitleRes)
+}
+
+@StringRes
+fun FontClassification.labelRes(): Int = when (this) {
+    FontClassification.Serif -> R.string.reader_font_settings_tag_serif
+    FontClassification.SansSerif -> R.string.reader_font_settings_tag_sans
+    FontClassification.Script -> R.string.reader_font_settings_tag_script
+}
 
 @Composable
 fun rememberBuiltInReaderThemes(): List<ReaderThemeItem> {

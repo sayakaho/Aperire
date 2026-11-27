@@ -9,10 +9,10 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -42,7 +41,6 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +55,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,14 +75,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.launch
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.system.AutoSyncInterval
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
-import com.dollchestra.aperire.domain.system.SyncSettings
+import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.toDataScopeOptions
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
@@ -98,17 +93,35 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
-import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.SwitchSizeMode
 import com.dollchestra.aperire.ui.designsystem.kit.SwitchTransition
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.navigation.findActivity
 
 // region 1. 入口与交互契约
+
+private object AccountsDefaults {
+    val SectionSpacing = 16.dp
+    val SectionHeaderBottomPadding = 6.dp
+    val AvatarHeroSize = 92.dp
+    val ServiceIconSize = 18.dp
+    val BadgeIndicatorSize = 14.dp
+    val ButtonSpinnerSize = 16.dp
+}
+
+private enum class AccountsModal {
+    None,
+    AvatarActions,
+    UploadScope,
+    RestoreScope,
+    AutoSyncScope,
+}
 
 sealed interface AccountsAction {
     data class UpdateCustomAvatar(val uri: Uri) : AccountsAction
@@ -140,13 +153,12 @@ sealed interface AccountsAction {
 @Composable
 fun AccountsSettingsScreen(
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     viewModel: AccountsSettingsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val currentResources by rememberUpdatedState(LocalResources.current)
-    val coroutineScope = rememberCoroutineScope()
-    val googleAuthManager = remember(context) { AppDataRegistry.googleAuthManager(context) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel) {
@@ -167,6 +179,7 @@ fun AccountsSettingsScreen(
     AccountsSettingsContent(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
+        modifier = modifier,
         onAction = { action ->
             when (action) {
                 AccountsAction.NavigateBack -> onBack()
@@ -183,15 +196,9 @@ fun AccountsSettingsScreen(
                 AccountsAction.SignInGoogle -> {
                     val activity = context.findActivity()
                     if (activity == null) {
-                        viewModel.onGoogleSignInResult(
-                            Result.failure(IllegalStateException("Activity context is not available for Google Sign-In"))
-                        )
+                        viewModel.reportGoogleSignInUnavailable()
                     } else {
-                        viewModel.onGoogleSignInStarted()
-                        coroutineScope.launch {
-                            val result = googleAuthManager.signIn(activity)
-                            viewModel.onGoogleSignInResult(result)
-                        }
+                        viewModel.signInGoogle(activity)
                     }
                 }
                 AccountsAction.SignOutGoogle -> viewModel.signOutGoogle()
@@ -211,7 +218,6 @@ fun AccountsSettingsScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AccountsSettingsContent(
     uiState: AccountsUiState,
@@ -219,11 +225,7 @@ fun AccountsSettingsContent(
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
-    val context = LocalContext.current
-    var showAvatarActionsSheet by remember { mutableStateOf(false) }
-    var showUploadScopeSheet by remember { mutableStateOf(false) }
-    var showRestoreScopeSheet by remember { mutableStateOf(false) }
-    var showAutoSyncScopeSheet by remember { mutableStateOf(false) }
+    var activeModal by remember { mutableStateOf(AccountsModal.None) }
 
     val avatarPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -251,6 +253,8 @@ fun AccountsSettingsContent(
         }
     }
 
+    val isTaskIdle = uiState.taskState == AccountTaskState.Idle
+
     AperireScaffold(
         title = stringResource(R.string.accounts_title),
         collapsingTitle = true,
@@ -260,28 +264,35 @@ fun AccountsSettingsContent(
     ) { contentPadding ->
         LazyColumn(
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.Top
+            verticalArrangement = Arrangement.Top,
+            modifier = Modifier.fillMaxSize()
         ) {
             item(key = "account_hero", contentType = "hero") {
                 AccountProfileHero(
-                    uiState = uiState,
+                    userProfile = uiState.userProfile,
+                    taskState = uiState.taskState,
+                    selectedService = uiState.selectedService,
+                    currentServiceState = uiState.currentServiceState,
+                    isCurrentServiceConfigured = uiState.isCurrentServiceConfigured,
+                    lastSyncTime = uiState.lastSyncTime,
+                    lastUploadTime = uiState.lastUploadTime,
                     onAvatarClick = {
                         if (!uiState.isUpdatingAvatar) {
                             if (uiState.userProfile.avatar.isCustom) {
-                                showAvatarActionsSheet = true
+                                activeModal = AccountsModal.AvatarActions
                             } else {
                                 launchAvatarPicker()
                             }
                         }
                     },
-                    modifier = Modifier.padding(bottom = 16.dp)
+                    modifier = Modifier.padding(bottom = AccountsDefaults.SectionSpacing)
                 )
             }
 
             item(key = "service_type_selector", contentType = "service_selector") {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(bottom = 16.dp)
+                    verticalArrangement = Arrangement.spacedBy(AccountsDefaults.SectionHeaderBottomPadding),
+                    modifier = Modifier.padding(bottom = AccountsDefaults.SectionSpacing)
                 ) {
                     SectionHeader(title = stringResource(R.string.accounts_section_services))
                     ButtonGroup(
@@ -295,7 +306,7 @@ fun AccountsSettingsContent(
                                     Icon(
                                         imageVector = Icons.Rounded.Cloud,
                                         contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(AccountsDefaults.ServiceIconSize)
                                     )
                                 }
                                 CloudServiceType.GoogleDrive -> {
@@ -303,7 +314,7 @@ fun AccountsSettingsContent(
                                         painter = painterResource(R.drawable.ic_google_drive),
                                         contentDescription = null,
                                         tint = Color.Unspecified,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(AccountsDefaults.ServiceIconSize)
                                     )
                                 }
                             }
@@ -320,39 +331,44 @@ fun AccountsSettingsContent(
             }
 
             item(key = "service_config_card", contentType = "config_card") {
-                Box(modifier = Modifier.padding(bottom = 16.dp)) {
-                    CloudServiceConfigurationCard(
-                        uiState = uiState,
-                        onServerUrlChange = { onAction(AccountsAction.UpdateServerUrl(it)) },
-                        onUsernameChange = { onAction(AccountsAction.UpdateUsername(it)) },
-                        onPasswordChange = { onAction(AccountsAction.UpdatePassword(it)) },
-                        onRootDirChange = { onAction(AccountsAction.UpdateRootDir(it)) },
-                        onTestConnection = { onAction(AccountsAction.TestConnection) },
-                        onSaveConfig = { onAction(AccountsAction.SaveConfig) },
-                        onClearConfig = { onAction(AccountsAction.ClearConfig) },
-                        onSignInGoogle = { onAction(AccountsAction.SignInGoogle) },
-                        onSignOutGoogle = { onAction(AccountsAction.SignOutGoogle) }
-                    )
-                }
+                CloudServiceConfigurationCard(
+                    selectedService = uiState.selectedService,
+                    draftConfig = uiState.draftConfig,
+                    savedConfig = uiState.savedConfig,
+                    googleProfile = uiState.googleProfile,
+                    webDavError = (uiState.webDavState as? SyncServiceState.Error)?.message,
+                    googleDriveError = (uiState.googleDriveState as? SyncServiceState.Error)?.message,
+                    taskState = uiState.taskState,
+                    onServerUrlChange = { onAction(AccountsAction.UpdateServerUrl(it)) },
+                    onUsernameChange = { onAction(AccountsAction.UpdateUsername(it)) },
+                    onPasswordChange = { onAction(AccountsAction.UpdatePassword(it)) },
+                    onRootDirChange = { onAction(AccountsAction.UpdateRootDir(it)) },
+                    onTestConnection = { onAction(AccountsAction.TestConnection) },
+                    onSaveConfig = { onAction(AccountsAction.SaveConfig) },
+                    onClearConfig = { onAction(AccountsAction.ClearConfig) },
+                    onSignInGoogle = { onAction(AccountsAction.SignInGoogle) },
+                    onSignOutGoogle = { onAction(AccountsAction.SignOutGoogle) },
+                    modifier = Modifier.padding(bottom = AccountsDefaults.SectionSpacing)
+                )
             }
 
             item(key = "cloud_actions_header") {
                 SectionHeader(
                     title = stringResource(R.string.accounts_section_actions),
-                    modifier = Modifier.padding(bottom = 6.dp)
+                    modifier = Modifier.padding(bottom = AccountsDefaults.SectionHeaderBottomPadding)
                 )
             }
             segmentedGroup(
                 keyPrefix = "accounts_cloud_actions",
-                bottomSpacing = 16.dp
+                bottomSpacing = AccountsDefaults.SectionSpacing
             ) {
                 item(key = "cloud_action_upload") {
                     SegmentedNavigationItem(
                         title = stringResource(R.string.accounts_action_upload_title),
                         subtitle = stringResource(R.string.accounts_action_upload_desc),
                         icon = Icons.Default.CloudUpload,
-                        enabled = uiState.taskState == AccountTaskState.Idle,
-                        onClick = { showUploadScopeSheet = true }
+                        enabled = isTaskIdle,
+                        onClick = { activeModal = AccountsModal.UploadScope }
                     )
                 }
                 item(key = "cloud_action_sync") {
@@ -360,8 +376,8 @@ fun AccountsSettingsContent(
                         title = stringResource(R.string.accounts_action_sync_title),
                         subtitle = stringResource(R.string.accounts_action_sync_desc),
                         icon = Icons.Default.CloudDownload,
-                        enabled = uiState.taskState == AccountTaskState.Idle,
-                        onClick = { showRestoreScopeSheet = true }
+                        enabled = isTaskIdle,
+                        onClick = { activeModal = AccountsModal.RestoreScope }
                     )
                 }
             }
@@ -369,12 +385,12 @@ fun AccountsSettingsContent(
             item(key = "auto_sync_header") {
                 SectionHeader(
                     title = stringResource(R.string.accounts_auto_sync_title),
-                    modifier = Modifier.padding(bottom = 6.dp)
+                    modifier = Modifier.padding(bottom = AccountsDefaults.SectionHeaderBottomPadding)
                 )
             }
             segmentedGroup(
                 keyPrefix = "accounts_auto_sync",
-                bottomSpacing = 16.dp
+                bottomSpacing = AccountsDefaults.SectionSpacing
             ) {
                 item(key = "auto_sync_enabled") {
                     SegmentedSwitchItem(
@@ -390,7 +406,7 @@ fun AccountsSettingsContent(
                         title = stringResource(R.string.accounts_auto_sync_scope),
                         subtitle = formatDataScopeSummary(uiState.syncSettings.autoSyncScope),
                         icon = Icons.Default.Tune,
-                        onClick = { showAutoSyncScopeSheet = true }
+                        onClick = { activeModal = AccountsModal.AutoSyncScope }
                     )
                 }
                 item(key = "auto_sync_on_start") {
@@ -434,56 +450,56 @@ fun AccountsSettingsContent(
         }
     }
 
-    if (showAvatarActionsSheet) {
-        AvatarActionsBottomSheet(
-            hasGoogleAccount = uiState.googleProfile.isConfigured,
-            onChoosePhoto = {
-                showAvatarActionsSheet = false
-                launchAvatarPicker()
-            },
-            onResetAvatar = {
-                showAvatarActionsSheet = false
-                onAction(AccountsAction.ClearCustomAvatar)
-            },
-            onDismissRequest = { showAvatarActionsSheet = false }
-        )
-    }
-
-    if (showUploadScopeSheet) {
-        DataScopeBottomSheet(
-            scope = uiState.syncSettings.toDataScopeOptions(),
-            onScopeChange = { onAction(AccountsAction.UpdateSyncScope(it)) },
-            onDismissRequest = { showUploadScopeSheet = false },
-            title = stringResource(R.string.accounts_action_upload_title),
-            confirmText = stringResource(R.string.accounts_action_upload_title),
-            onConfirm = {
-                showUploadScopeSheet = false
-                onAction(AccountsAction.UploadSnapshot)
-            }
-        )
-    }
-
-    if (showRestoreScopeSheet) {
-        DataScopeBottomSheet(
-            scope = uiState.syncSettings.toDataScopeOptions(),
-            onScopeChange = { onAction(AccountsAction.UpdateSyncScope(it)) },
-            onDismissRequest = { showRestoreScopeSheet = false },
-            title = stringResource(R.string.accounts_action_sync_title),
-            confirmText = stringResource(R.string.accounts_action_sync_title),
-            onConfirm = {
-                showRestoreScopeSheet = false
-                onAction(AccountsAction.SyncSnapshot)
-            }
-        )
-    }
-
-    if (showAutoSyncScopeSheet) {
-        DataScopeBottomSheet(
-            scope = uiState.syncSettings.autoSyncScope,
-            onScopeChange = { onAction(AccountsAction.UpdateAutoSyncScope(it)) },
-            onDismissRequest = { showAutoSyncScopeSheet = false },
-            title = stringResource(R.string.accounts_auto_sync_scope)
-        )
+    when (activeModal) {
+        AccountsModal.None -> Unit
+        AccountsModal.AvatarActions -> {
+            AvatarActionsBottomSheet(
+                hasGoogleAccount = uiState.googleProfile.isConfigured,
+                onChoosePhoto = {
+                    activeModal = AccountsModal.None
+                    launchAvatarPicker()
+                },
+                onResetAvatar = {
+                    activeModal = AccountsModal.None
+                    onAction(AccountsAction.ClearCustomAvatar)
+                },
+                onDismissRequest = { activeModal = AccountsModal.None }
+            )
+        }
+        AccountsModal.UploadScope -> {
+            DataScopeBottomSheet(
+                scope = uiState.syncSettings.toDataScopeOptions(),
+                onScopeChange = { onAction(AccountsAction.UpdateSyncScope(it)) },
+                onDismissRequest = { activeModal = AccountsModal.None },
+                title = stringResource(R.string.accounts_action_upload_title),
+                confirmText = stringResource(R.string.accounts_action_upload_title),
+                onConfirm = {
+                    activeModal = AccountsModal.None
+                    onAction(AccountsAction.UploadSnapshot)
+                }
+            )
+        }
+        AccountsModal.RestoreScope -> {
+            DataScopeBottomSheet(
+                scope = uiState.syncSettings.toDataScopeOptions(),
+                onScopeChange = { onAction(AccountsAction.UpdateSyncScope(it)) },
+                onDismissRequest = { activeModal = AccountsModal.None },
+                title = stringResource(R.string.accounts_action_sync_title),
+                confirmText = stringResource(R.string.accounts_action_sync_title),
+                onConfirm = {
+                    activeModal = AccountsModal.None
+                    onAction(AccountsAction.SyncSnapshot)
+                }
+            )
+        }
+        AccountsModal.AutoSyncScope -> {
+            DataScopeBottomSheet(
+                scope = uiState.syncSettings.autoSyncScope,
+                onScopeChange = { onAction(AccountsAction.UpdateAutoSyncScope(it)) },
+                onDismissRequest = { activeModal = AccountsModal.None },
+                title = stringResource(R.string.accounts_auto_sync_scope)
+            )
+        }
     }
 }
 
@@ -493,60 +509,52 @@ fun AccountsSettingsContent(
 
 @Composable
 private fun AccountProfileHero(
-    uiState: AccountsUiState,
+    userProfile: UserProfile,
+    taskState: AccountTaskState,
+    selectedService: CloudServiceType,
+    currentServiceState: SyncServiceState,
+    isCurrentServiceConfigured: Boolean,
+    lastSyncTime: Long,
+    lastUploadTime: Long,
     onAvatarClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val resources = LocalResources.current
-    val username = uiState.userProfile.displayName.ifBlank {
+    val username = userProfile.displayName.ifBlank {
         stringResource(R.string.accounts_user_guest)
     }
-
-    val isSystemBusy = uiState.taskState != AccountTaskState.Idle
-    val isHeartbeating = when (uiState.taskState) {
-        AccountTaskState.Idle -> false
-        AccountTaskState.TestingConnection,
-        AccountTaskState.Uploading,
-        AccountTaskState.Syncing,
-        AccountTaskState.GoogleSigningIn -> true
-    }
-
-    val currentServiceState = uiState.currentServiceState
-    val isCurrentServiceConfigured = when (uiState.selectedService) {
-        CloudServiceType.WebDAV -> uiState.savedConfig.isValid
-        CloudServiceType.GoogleDrive -> uiState.googleProfile.isConfigured
-    }
+    val isSystemBusy = taskState != AccountTaskState.Idle
 
     val badge = when {
-        uiState.taskState == AccountTaskState.Uploading -> AccountStatusBadge(
+        taskState == AccountTaskState.Uploading -> AccountStatusBadge(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             text = stringResource(R.string.accounts_uploading),
             icon = Icons.Default.CloudUpload
         )
-        uiState.taskState == AccountTaskState.Syncing -> AccountStatusBadge(
+        taskState == AccountTaskState.Syncing -> AccountStatusBadge(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             text = stringResource(R.string.accounts_syncing),
             icon = Icons.Default.CloudDownload
         )
-        uiState.taskState == AccountTaskState.TestingConnection && uiState.selectedService == CloudServiceType.WebDAV -> AccountStatusBadge(
+        taskState == AccountTaskState.TestingConnection && selectedService == CloudServiceType.WebDAV -> AccountStatusBadge(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             text = stringResource(R.string.accounts_status_connecting),
             icon = Icons.Rounded.Cloud
         )
-        uiState.taskState == AccountTaskState.GoogleSigningIn && uiState.selectedService == CloudServiceType.GoogleDrive -> AccountStatusBadge(
+        taskState == AccountTaskState.GoogleSigningIn && selectedService == CloudServiceType.GoogleDrive -> AccountStatusBadge(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             text = stringResource(R.string.accounts_google_signing_in)
         )
-        uiState.taskState == AccountTaskState.Idle -> when {
+        taskState == AccountTaskState.Idle -> when {
             currentServiceState is SyncServiceState.Error -> AccountStatusBadge(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 text = currentServiceState.message,
-                icon = if (uiState.selectedService == CloudServiceType.WebDAV) Icons.Rounded.Cloud else null
+                icon = if (selectedService == CloudServiceType.WebDAV) Icons.Rounded.Cloud else null
             )
             !isCurrentServiceConfigured -> AccountStatusBadge(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -565,10 +573,10 @@ private fun AccountProfileHero(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         ExpressiveUserAvatar(
-            avatar = uiState.userProfile.avatar,
-            size = 92.dp,
-            isHeartbeating = isHeartbeating,
-            isConfigured = uiState.userProfile.isConfigured,
+            avatar = userProfile.avatar,
+            size = AccountsDefaults.AvatarHeroSize,
+            isHeartbeating = isSystemBusy,
+            isConfigured = userProfile.isConfigured,
             showEditBadge = true,
             contentDescription = stringResource(R.string.accounts_avatar_edit),
             onClick = onAvatarClick
@@ -584,8 +592,6 @@ private fun AccountProfileHero(
             textAlign = TextAlign.Center
         )
 
-        val lastSyncTime = uiState.lastSyncTime
-        val lastUploadTime = uiState.lastUploadTime
         val syncSubtext = remember(lastSyncTime, lastUploadTime, resources) {
             when {
                 lastSyncTime > 0 && lastSyncTime >= lastUploadTime -> {
@@ -623,14 +629,14 @@ private fun AccountProfileHero(
                                 color = badge.contentColor,
                                 trackColor = Color.Transparent,
                                 strokeCap = StrokeCap.Round,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(AccountsDefaults.BadgeIndicatorSize)
                             )
                         } else if (badge.icon != null) {
                             Icon(
                                 imageVector = badge.icon,
                                 contentDescription = null,
                                 tint = badge.contentColor,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(AccountsDefaults.BadgeIndicatorSize)
                             )
                         }
 
@@ -664,9 +670,7 @@ private fun AvatarActionsBottomSheet(
     onResetAvatar: () -> Unit,
     onDismissRequest: () -> Unit
 ) {
-    AperireModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-    ) {
+    AperireModalBottomSheet(onDismissRequest = onDismissRequest) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -719,7 +723,13 @@ private fun AvatarActionsBottomSheet(
 
 @Composable
 private fun CloudServiceConfigurationCard(
-    uiState: AccountsUiState,
+    selectedService: CloudServiceType,
+    draftConfig: WebDavConfig,
+    savedConfig: WebDavConfig,
+    googleProfile: GoogleAccountProfile,
+    webDavError: String?,
+    googleDriveError: String?,
+    taskState: AccountTaskState,
     onServerUrlChange: (String) -> Unit,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
@@ -728,21 +738,20 @@ private fun CloudServiceConfigurationCard(
     onSaveConfig: () -> Unit,
     onClearConfig: () -> Unit,
     onSignInGoogle: () -> Unit,
-    onSignOutGoogle: () -> Unit
+    onSignOutGoogle: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val isTaskIdle = uiState.taskState == AccountTaskState.Idle
-    val isTestingConnection = uiState.taskState == AccountTaskState.TestingConnection
-    val isGoogleSigningIn = uiState.taskState == AccountTaskState.GoogleSigningIn
-    val webDavError = (uiState.webDavState as? SyncServiceState.Error)?.message
-    val googleDriveError = (uiState.googleDriveState as? SyncServiceState.Error)?.message
+    val isTaskIdle = taskState == AccountTaskState.Idle
+    val isTestingConnection = taskState == AccountTaskState.TestingConnection
+    val isGoogleSigningIn = taskState == AccountTaskState.GoogleSigningIn
 
     Surface(
         shape = CardShape,
         color = MaterialTheme.colorScheme.surfaceBright,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         DirectionalSwitchContent(
-            targetState = uiState.selectedService,
+            targetState = selectedService,
             orderedItems = CloudServiceType.entries,
             transition = SwitchTransition.Crossfade(
                 sizeMode = SwitchSizeMode.Snappy,
@@ -755,8 +764,8 @@ private fun CloudServiceConfigurationCard(
             when (targetService) {
                 CloudServiceType.WebDAV -> {
                     WebDavConfigurationContent(
-                        draftConfig = uiState.draftConfig,
-                        savedConfig = uiState.savedConfig,
+                        draftConfig = draftConfig,
+                        savedConfig = savedConfig,
                         errorMessage = webDavError,
                         isTaskIdle = isTaskIdle,
                         isTestingConnection = isTestingConnection,
@@ -771,7 +780,7 @@ private fun CloudServiceConfigurationCard(
                 }
                 CloudServiceType.GoogleDrive -> {
                     GoogleDriveConfigurationContent(
-                        googleProfile = uiState.googleProfile,
+                        googleProfile = googleProfile,
                         errorMessage = googleDriveError,
                         isTaskIdle = isTaskIdle,
                         isSigningIn = isGoogleSigningIn,
@@ -783,8 +792,6 @@ private fun CloudServiceConfigurationCard(
         }
     }
 }
-
-
 
 // endregion
 
@@ -819,9 +826,7 @@ private fun WebDavConfigurationContent(
                 showClearConfirmDialog = false
                 onClearConfig()
             },
-            onDismiss = {
-                showClearConfirmDialog = false
-            }
+            onDismiss = { showClearConfirmDialog = false }
         )
     }
 
@@ -862,7 +867,9 @@ private fun WebDavConfigurationContent(
                 IconButton(onClick = { passwordVisible = !passwordVisible }) {
                     Icon(
                         imageVector = if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                        contentDescription = null
+                        contentDescription = stringResource(
+                            if (passwordVisible) R.string.accounts_password_hide else R.string.accounts_password_show
+                        )
                     )
                 }
             },
@@ -906,12 +913,7 @@ private fun WebDavConfigurationContent(
                     shape = PillShape
                 ) {
                     if (isTestingConnection) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp),
-                            trackColor = Color.Transparent,
-                            strokeCap = StrokeCap.Round
-                        )
+                        BusyButtonIndicator(size = AccountsDefaults.ButtonSpinnerSize)
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Text(stringResource(R.string.accounts_test_connection))
@@ -920,6 +922,7 @@ private fun WebDavConfigurationContent(
                 if (savedConfig.isValid) {
                     OutlinedButton(
                         onClick = { showClearConfirmDialog = true },
+                        enabled = isTaskIdle,
                         shape = PillShape,
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error
@@ -932,7 +935,7 @@ private fun WebDavConfigurationContent(
 
             Button(
                 onClick = onSaveConfig,
-                enabled = draftConfig.isValid && draftConfig != savedConfig,
+                enabled = isTaskIdle && draftConfig.isValid && draftConfig != savedConfig,
                 shape = PillShape
             ) {
                 Text(stringResource(R.string.accounts_save_config))
@@ -993,6 +996,7 @@ private fun GoogleDriveConfigurationContent(
             ) {
                 OutlinedButton(
                     onClick = onSignOut,
+                    enabled = isTaskIdle,
                     shape = PillShape,
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = MaterialTheme.colorScheme.error
@@ -1026,13 +1030,7 @@ private fun GoogleDriveConfigurationContent(
                     shape = PillShape
                 ) {
                     if (isSigningIn) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            trackColor = Color.Transparent,
-                            strokeCap = StrokeCap.Round
-                        )
+                        BusyButtonIndicator(size = AccountsDefaults.ButtonSpinnerSize)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.accounts_google_signing_in))
                     } else {
@@ -1040,7 +1038,7 @@ private fun GoogleDriveConfigurationContent(
                             painter = painterResource(R.drawable.ic_google),
                             contentDescription = null,
                             tint = Color.Unspecified,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(AccountsDefaults.ServiceIconSize)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.accounts_google_sign_in))
@@ -1068,12 +1066,6 @@ private fun AutoSyncInterval.label(): String = when (this) {
     AutoSyncInterval.EVERY_12_HOURS -> stringResource(R.string.accounts_auto_sync_interval_12h)
     AutoSyncInterval.DAILY -> stringResource(R.string.accounts_auto_sync_interval_daily)
     AutoSyncInterval.WEEKLY -> stringResource(R.string.accounts_auto_sync_interval_weekly)
-}
-
-private tailrec fun android.content.Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is android.content.ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 @Preview(name = "Accounts Settings Preview", showBackground = true)

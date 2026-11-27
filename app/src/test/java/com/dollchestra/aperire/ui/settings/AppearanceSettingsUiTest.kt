@@ -133,7 +133,6 @@ class AppearanceSettingsUiTest {
         val contrastTitle = context.getString(R.string.appearance_contrast_level)
         val controlsMenuCd = context.getString(R.string.appearance_color_system_title)
         val spec2021Label = context.getString(R.string.palette_preview_spec_2021)
-        val spec2025Label = context.getString(R.string.palette_preview_spec_2025)
         val spec2026Label = context.getString(R.string.palette_preview_spec_2026)
         val cmfLabel = context.getString(R.string.appearance_palette_cmf)
         val tonalSpotLabel = context.getString(R.string.appearance_palette_tonal_spot)

@@ -1,8 +1,6 @@
 package com.dollchestra.aperire.ui.settings
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,13 +13,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -36,6 +34,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,11 +43,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
@@ -59,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.math.roundToInt
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.ReadingProgress
@@ -75,6 +71,16 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
+
+private object CategoryManagementDefaults {
+    const val DRAG_Z_INDEX = 10f
+    const val REST_Z_INDEX = 1f
+    const val ELEVATION_THRESHOLD = 0.01f
+    const val DRAG_SCALE_MAX = 1.02f
+    val FabClearanceHeight = 72.dp
+    val RowControlTouchSize = 40.dp
+    val RowActionIconSize = 20.dp
+}
 
 sealed interface CategoryManagementAction {
     data class AddCategory(
@@ -102,15 +108,14 @@ private sealed interface CategoryManagementDialog {
 @Composable
 fun CategoryManagementScreen(
     viewModel: CategoryManagementViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val categories by viewModel.categories.collectAsStateWithLifecycle()
-    val books by viewModel.books.collectAsStateWithLifecycle()
-    val readingProgressMap by viewModel.readingProgressMap.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val currentResources by rememberUpdatedState(LocalResources.current)
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(viewModel) {
         viewModel.uiEvent.collect { event ->
             when (event) {
                 is CategoryUiEvent.ShowMessage -> {
@@ -122,9 +127,10 @@ fun CategoryManagementScreen(
 
     CategoryManagementContent(
         categories = categories,
-        books = books,
-        readingProgressMap = readingProgressMap,
         snackbarHostState = snackbarHostState,
+        modifier = modifier,
+        booksProvider = { viewModel.books.collectAsStateWithLifecycle().value },
+        readingProgressProvider = { viewModel.readingProgressMap.collectAsStateWithLifecycle().value },
         onAction = { action ->
             when (action) {
                 CategoryManagementAction.NavigateBack -> onBack()
@@ -144,25 +150,33 @@ fun CategoryManagementScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CategoryManagementContent(
     categories: List<Category>,
     onAction: (CategoryManagementAction) -> Unit,
     modifier: Modifier = Modifier,
-    books: List<Book> = emptyList(),
-    readingProgressMap: Map<Long, ReadingProgress> = emptyMap(),
+    booksProvider: @Composable () -> List<Book> = { emptyList() },
+    readingProgressProvider: @Composable () -> Map<Long, ReadingProgress> = { emptyMap() },
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
+    val listState = rememberLazyListState()
 
-    var displayCategories by remember(categories) { mutableStateOf(categories) }
+    var displayCategories by remember { mutableStateOf(categories) }
     var activeDialog by remember { mutableStateOf<CategoryManagementDialog?>(null) }
     var draggedCategoryId by remember { mutableStateOf<Long?>(null) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var didReorderInDrag by remember { mutableStateOf(false) }
 
-    val slotHeightPx = with(density) { 56.dp.toPx() + ListItemDefaults.SegmentedGap.toPx() }
+    val latestCategories by rememberUpdatedState(categories)
+    val latestOnAction by rememberUpdatedState(onAction)
+
+    LaunchedEffect(categories) {
+        if (draggedCategoryId == null) {
+            displayCategories = categories
+        }
+    }
 
     AperireScaffold(
         title = stringResource(R.string.bookshelf_settings_manage_categories),
@@ -198,6 +212,7 @@ fun CategoryManagementContent(
             }
         } else {
             LazyColumn(
+                state = listState,
                 contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
                 modifier = Modifier.fillMaxSize()
@@ -207,37 +222,52 @@ fun CategoryManagementContent(
                     key = { _, category -> category.id }
                 ) { index, category ->
                     val isBeingDragged = category.id == draggedCategoryId
-                    val dragLift by animateFloatAsState(
+                    val dragLiftState = animateFloatAsState(
                         targetValue = if (isBeingDragged) 1f else 0f,
                         animationSpec = MotionTokens.SmoothPlacementFloat,
                         label = "category_drag_lift"
                     )
-                    val shapes = ListItemDefaults.expressiveSegmentedShapes(index = index, count = displayCategories.size)
+                    val isElevated by remember(isBeingDragged) {
+                        derivedStateOf {
+                            isBeingDragged || dragLiftState.value > CategoryManagementDefaults.ELEVATION_THRESHOLD
+                        }
+                    }
+                    val shapes = ListItemDefaults.expressiveSegmentedShapes(
+                        index = index,
+                        count = displayCategories.size
+                    )
 
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .animateItem(
-                                placementSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                )
+                            .animateItem(placementSpec = MotionTokens.ItemReorderPlacement)
+                            .zIndex(
+                                if (isElevated) {
+                                    CategoryManagementDefaults.DRAG_Z_INDEX
+                                } else {
+                                    CategoryManagementDefaults.REST_Z_INDEX
+                                }
                             )
-                            .zIndex(if (isBeingDragged || dragLift > 0.01f) 10f else 1f)
                             .graphicsLayer {
                                 if (isBeingDragged) {
                                     translationY = dragOffsetY
                                 }
-                                val scale = lerp(1f, 1.02f, dragLift)
+                                val scale = lerp(1f, CategoryManagementDefaults.DRAG_SCALE_MAX, dragLiftState.value)
                                 scaleX = scale
                                 scaleY = scale
                             }
-                            .aperireDropShadow(
-                                shape = shapes.shape,
-                                level = AperireShadowLevel.Floating,
-                                alpha = dragLift
-                            )
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer { alpha = dragLiftState.value }
+                                .aperireDropShadow(
+                                    shape = shapes.shape,
+                                    level = AperireShadowLevel.Floating,
+                                    alpha = 1f
+                                )
+                        )
+
                         CategoryItemRow(
                             category = category,
                             shapes = shapes,
@@ -248,63 +278,110 @@ fun CategoryManagementContent(
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         draggedCategoryId = category.id
                                         dragOffsetY = 0f
+                                        didReorderInDrag = false
                                     },
                                     onDrag = { change, dragAmount ->
                                         change.consume()
                                         dragOffsetY += dragAmount.y
-                                    },
-                                    onDragEnd = {
-                                        val startIdx = displayCategories.indexOfFirst { it.id == category.id }
-                                        if (startIdx != -1 && slotHeightPx > 0f) {
-                                            val slotDelta = (dragOffsetY / slotHeightPx).roundToInt()
-                                            val targetIdx = (startIdx + slotDelta).coerceIn(0, displayCategories.size - 1)
-                                            if (targetIdx != startIdx) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                val targetCategory = displayCategories[targetIdx]
-                                                val isAfter = targetIdx > startIdx
+                                        val visibleItems = listState.layoutInfo.visibleItemsInfo
+                                        val currentIdx = displayCategories.indexOfFirst { it.id == category.id }
+                                        val currentInfo = visibleItems.firstOrNull { it.key == category.id }
+                                        if (currentIdx == -1 || currentInfo == null) return@detectDragGesturesAfterLongPress
+
+                                        val draggedCenter = currentInfo.offset + currentInfo.size / 2f + dragOffsetY
+                                        val targetInfo = visibleItems.firstOrNull { info ->
+                                            val keyId = info.key as? Long ?: return@firstOrNull false
+                                            keyId != category.id &&
+                                                draggedCenter in info.offset.toFloat()..(info.offset + info.size).toFloat()
+                                        }
+                                        if (targetInfo != null) {
+                                            val targetId = targetInfo.key as Long
+                                            val targetIdx = displayCategories.indexOfFirst { it.id == targetId }
+                                            if (targetIdx != -1 && targetIdx != currentIdx) {
                                                 val updated = displayCategories.toMutableList()
-                                                val moved = updated.removeAt(startIdx)
+                                                val moved = updated.removeAt(currentIdx)
                                                 updated.add(targetIdx, moved)
                                                 displayCategories = updated
-                                                onAction(CategoryManagementAction.Reorder(category.id, targetCategory.id, isAfter))
+                                                dragOffsetY -= (targetInfo.offset - currentInfo.offset).toFloat()
+                                                didReorderInDrag = true
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (didReorderInDrag) {
+                                            val finalIdx = displayCategories.indexOfFirst { it.id == category.id }
+                                            if (finalIdx > 0) {
+                                                latestOnAction(
+                                                    CategoryManagementAction.Reorder(
+                                                        categoryId = category.id,
+                                                        targetAdjacentId = displayCategories[finalIdx - 1].id,
+                                                        isAfter = true
+                                                    )
+                                                )
+                                            } else if (finalIdx == 0 && displayCategories.size > 1) {
+                                                latestOnAction(
+                                                    CategoryManagementAction.Reorder(
+                                                        categoryId = category.id,
+                                                        targetAdjacentId = displayCategories[1].id,
+                                                        isAfter = false
+                                                    )
+                                                )
                                             }
                                         }
                                         draggedCategoryId = null
                                         dragOffsetY = 0f
+                                        didReorderInDrag = false
                                     },
                                     onDragCancel = {
+                                        displayCategories = latestCategories
                                         draggedCategoryId = null
                                         dragOffsetY = 0f
+                                        didReorderInDrag = false
                                     }
                                 )
                             },
-                            onEditClick = {
-                                activeDialog = CategoryManagementDialog.Edit(category)
-                            },
-                            onDeleteClick = {
-                                activeDialog = CategoryManagementDialog.Delete(category)
-                            },
+                            onEditClick = { activeDialog = CategoryManagementDialog.Edit(category) },
+                            onDeleteClick = { activeDialog = CategoryManagementDialog.Delete(category) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
 
                 item(key = "fab_spacer") {
-                    Spacer(modifier = Modifier.height(72.dp))
+                    Spacer(modifier = Modifier.height(CategoryManagementDefaults.FabClearanceHeight))
                 }
             }
         }
     }
 
-    val existingNames = remember(categories) { categories.map { it.name }.toSet() }
-    when (val dialog = activeDialog) {
+    CategoryManagementDialogHost(
+        activeDialog = activeDialog,
+        existingNames = remember(categories) { categories.map { it.name }.toSet() },
+        booksProvider = booksProvider,
+        readingProgressProvider = readingProgressProvider,
+        onAction = onAction,
+        onDismiss = { activeDialog = null }
+    )
+}
+
+@Composable
+private fun CategoryManagementDialogHost(
+    activeDialog: CategoryManagementDialog?,
+    existingNames: Set<String>,
+    booksProvider: @Composable () -> List<Book>,
+    readingProgressProvider: @Composable () -> Map<Long, ReadingProgress>,
+    onAction: (CategoryManagementAction) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    when (activeDialog) {
         CategoryManagementDialog.Add -> {
             CategoryEditorSheet(
-                books = books,
+                books = booksProvider(),
                 existingCategoryNames = existingNames,
-                readingProgressMap = readingProgressMap,
+                readingProgressMap = readingProgressProvider(),
                 editingCategory = null,
-                onDismissRequest = { activeDialog = null },
+                onDismissRequest = onDismiss,
                 onConfirm = { result ->
                     onAction(
                         CategoryManagementAction.AddCategory(
@@ -312,41 +389,41 @@ fun CategoryManagementContent(
                             autoRule = result.autoRule
                         )
                     )
-                    activeDialog = null
+                    onDismiss()
                 }
             )
         }
         is CategoryManagementDialog.Edit -> {
             CategoryEditorSheet(
-                books = books,
+                books = booksProvider(),
                 existingCategoryNames = existingNames,
-                readingProgressMap = readingProgressMap,
-                editingCategory = dialog.category,
-                onDismissRequest = { activeDialog = null },
+                readingProgressMap = readingProgressProvider(),
+                editingCategory = activeDialog.category,
+                onDismissRequest = onDismiss,
                 onConfirm = { result ->
                     onAction(
                         CategoryManagementAction.UpdateCategory(
-                            category = dialog.category,
+                            category = activeDialog.category,
                             newName = result.name,
                             autoRule = result.autoRule
                         )
                     )
-                    activeDialog = null
+                    onDismiss()
                 }
             )
         }
         is CategoryManagementDialog.Delete -> {
             AperireConfirmDialog(
                 title = stringResource(R.string.bookshelf_settings_category_delete_title),
-                message = stringResource(R.string.bookshelf_settings_category_delete_confirm, dialog.category.name),
+                message = stringResource(R.string.bookshelf_settings_category_delete_confirm, activeDialog.category.name),
                 icon = Icons.Default.Delete,
                 isDestructive = true,
                 confirmText = stringResource(R.string.action_delete),
                 onConfirm = {
-                    onAction(CategoryManagementAction.DeleteCategory(dialog.category))
-                    activeDialog = null
+                    onAction(CategoryManagementAction.DeleteCategory(activeDialog.category))
+                    onDismiss()
                 },
-                onDismiss = { activeDialog = null }
+                onDismiss = onDismiss
             )
         }
         null -> Unit
@@ -359,13 +436,10 @@ private fun CategoryItemRow(
     category: Category,
     shapes: ListItemShapes,
     colors: ListItemColors,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier,
-    trailingAlpha: Float = 1f,
-    handleTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     dragHandleModifier: Modifier = Modifier,
-    showActions: Boolean = true,
-    onEditClick: () -> Unit = {},
-    onDeleteClick: () -> Unit = {}
 ) {
     val activeConditionCount = category.autoRule?.takeIf { it.isActive }?.effectiveConditions?.size ?: 0
     SegmentedListItem(
@@ -376,13 +450,13 @@ private fun CategoryItemRow(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(CategoryManagementDefaults.RowControlTouchSize)
                     .then(dragHandleModifier)
             ) {
                 Icon(
                     imageVector = Icons.Default.DragHandle,
                     contentDescription = stringResource(R.string.bookshelf_settings_category_drag_handle),
-                    tint = handleTint
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
@@ -412,26 +486,24 @@ private fun CategoryItemRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = onEditClick,
-                    enabled = showActions,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(CategoryManagementDefaults.RowControlTouchSize)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = stringResource(R.string.bookshelf_category_edit_action),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = trailingAlpha),
-                        modifier = Modifier.size(20.dp)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(CategoryManagementDefaults.RowActionIconSize)
                     )
                 }
                 IconButton(
                     onClick = onDeleteClick,
-                    enabled = showActions,
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(CategoryManagementDefaults.RowControlTouchSize)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = stringResource(R.string.action_delete),
-                        tint = MaterialTheme.colorScheme.error.copy(alpha = trailingAlpha),
-                        modifier = Modifier.size(20.dp)
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(CategoryManagementDefaults.RowActionIconSize)
                     )
                 }
             }
