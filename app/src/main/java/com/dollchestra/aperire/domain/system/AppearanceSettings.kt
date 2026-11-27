@@ -18,6 +18,12 @@ enum class DarkModePreference {
         Light -> Dark
         Dark -> System
     }
+
+    fun isDark(systemDark: Boolean): Boolean = when (this) {
+        Light -> false
+        Dark -> true
+        System -> systemDark
+    }
 }
 
 /**
@@ -114,11 +120,7 @@ data class AppearanceSettings(
     val specVersion: ColorSpecVersion = ColorSpecVersion.Spec2025,
     val contrastLevel: ContrastLevelPreference = ContrastLevelPreference.Default,
 ) {
-    fun isDark(systemDark: Boolean): Boolean = when (darkMode) {
-        DarkModePreference.Light -> false
-        DarkModePreference.Dark -> true
-        DarkModePreference.System -> systemDark
-    }
+    fun isDark(systemDark: Boolean): Boolean = darkMode.isDark(systemDark)
 
     fun normalized(): AppearanceSettings {
         val resolvedSpec = paletteStyle.resolveSpecVersion(specVersion)

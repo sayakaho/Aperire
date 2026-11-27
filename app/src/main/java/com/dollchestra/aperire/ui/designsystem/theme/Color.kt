@@ -159,17 +159,34 @@ data class ExpressiveAccentColors(
     }
 
     companion object {
-        fun from(isDark: Boolean, seedColor: Color? = null): ExpressiveAccentColors = ExpressiveAccentColors(
-            blue = ExpressiveAccent.Blue.resolve(isDark, seedColor),
-            green = ExpressiveAccent.Green.resolve(isDark, seedColor),
-            amber = ExpressiveAccent.Amber.resolve(isDark, seedColor),
-            coral = ExpressiveAccent.Coral.resolve(isDark, seedColor),
-            purple = ExpressiveAccent.Purple.resolve(isDark, seedColor),
-            teal = ExpressiveAccent.Teal.resolve(isDark, seedColor),
-            cyan = ExpressiveAccent.Cyan.resolve(isDark, seedColor),
-            slate = ExpressiveAccent.Slate.resolve(isDark, seedColor),
-            neutral = ExpressiveAccent.Neutral.resolve(isDark, seedColor)
+        private data class AccentCacheKey(
+            val isDark: Boolean,
+            val seedArgb: Int?,
         )
+
+        private const val MAX_ACCENT_CACHE_SIZE = 32
+        private val accentCache = ConcurrentHashMap<AccentCacheKey, ExpressiveAccentColors>()
+
+        fun from(isDark: Boolean, seedColor: Color? = null): ExpressiveAccentColors {
+            val cacheKey = AccentCacheKey(isDark = isDark, seedArgb = seedColor?.toArgb())
+            accentCache[cacheKey]?.let { return it }
+            val resolved = ExpressiveAccentColors(
+                blue = ExpressiveAccent.Blue.resolve(isDark, seedColor),
+                green = ExpressiveAccent.Green.resolve(isDark, seedColor),
+                amber = ExpressiveAccent.Amber.resolve(isDark, seedColor),
+                coral = ExpressiveAccent.Coral.resolve(isDark, seedColor),
+                purple = ExpressiveAccent.Purple.resolve(isDark, seedColor),
+                teal = ExpressiveAccent.Teal.resolve(isDark, seedColor),
+                cyan = ExpressiveAccent.Cyan.resolve(isDark, seedColor),
+                slate = ExpressiveAccent.Slate.resolve(isDark, seedColor),
+                neutral = ExpressiveAccent.Neutral.resolve(isDark, seedColor),
+            )
+            if (accentCache.size >= MAX_ACCENT_CACHE_SIZE) {
+                accentCache.clear()
+            }
+            accentCache.putIfAbsent(cacheKey, resolved)
+            return resolved
+        }
     }
 }
 
@@ -358,6 +375,19 @@ fun resolveDynamicScheme(
     )
 }
 
+private data class AppColorSchemeCacheKey(
+    val seedArgb: Int,
+    val isDark: Boolean,
+    val pureDarkEnabled: Boolean,
+    val style: PaletteStylePreference,
+    val specVersion: ColorSpecVersion,
+    val contrastLevel: ContrastLevelPreference,
+    val tertiarySeedArgb: Int?,
+)
+
+private const val MAX_APP_COLOR_SCHEME_CACHE_SIZE = 32
+private val appColorSchemeCache = ConcurrentHashMap<AppColorSchemeCacheKey, ColorScheme>()
+
 /**
  * 全应用唯一配色引擎。Pure Dark 模式下借助 [dynamicColorScheme] 的 `modifyColorScheme` 钩子
  * 基于种子中性色盘重塑完整 OLED Surface 阶梯，避免仅置黑 `surface` 而遗留亮灰容器断层。
@@ -375,7 +405,22 @@ fun buildAppColorScheme(
     val effectiveSpec = style.resolveSpecVersion(specVersion)
     val effectiveTertiarySeed = if (style == PaletteStylePreference.Cmf) tertiarySeedColor else null
     val pureDarkEnabled = isDark && isAmoled
-    return dynamicColorScheme(
+    val cacheKey = if (dynamicScheme == null) {
+        AppColorSchemeCacheKey(
+            seedArgb = seedColor.toArgb(),
+            isDark = isDark,
+            pureDarkEnabled = pureDarkEnabled,
+            style = style,
+            specVersion = effectiveSpec,
+            contrastLevel = contrastLevel,
+            tertiarySeedArgb = effectiveTertiarySeed?.toArgb(),
+        )
+    } else {
+        null
+    }
+    cacheKey?.let { appColorSchemeCache[it]?.let { cached -> return cached } }
+
+    val scheme = dynamicColorScheme(
         seedColor = seedColor,
         isDark = isDark,
         isAmoled = pureDarkEnabled,
@@ -398,6 +443,13 @@ fun buildAppColorScheme(
             null
         },
     )
+    if (cacheKey != null) {
+        if (appColorSchemeCache.size >= MAX_APP_COLOR_SCHEME_CACHE_SIZE) {
+            appColorSchemeCache.clear()
+        }
+        appColorSchemeCache.putIfAbsent(cacheKey, scheme)
+    }
+    return scheme
 }
 
 private fun ColorScheme.withPureDarkOledSurfaces(neutral: TonalPalette): ColorScheme = copy(

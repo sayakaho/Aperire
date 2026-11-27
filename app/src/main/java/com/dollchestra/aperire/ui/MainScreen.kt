@@ -87,7 +87,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -149,6 +151,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverDirection
 import com.dollchestra.aperire.ui.designsystem.kit.rememberDockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.LocalThemeRevealController
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
@@ -174,6 +177,7 @@ import com.dollchestra.aperire.ui.settings.SettingsScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 private const val PEER_TAB_DURATION_MS = 300
@@ -387,17 +391,34 @@ fun MainScreen(
     val tabSaveableStateHolder = rememberSaveableStateHolder()
 
     val appearanceStore = remember(context) { AppDataRegistry.appearanceSettingsStore(context.applicationContext) }
+    val themeRevealController = LocalThemeRevealController.current
     val currentDarkMode by rememberUpdatedState(appearanceSettings.darkMode)
+    val systemInDark by rememberUpdatedState(isSystemInDarkTheme())
     val onOpenCloudTransfers: () -> Unit = remember(onAction, focusManager) {
         {
             focusManager.clearFocus()
             onAction(MainNavAction.OpenCloudTransfers)
         }
     }
-    val onToggleTheme: () -> Unit = remember(appearanceStore, coroutineScope) {
-        {
-            coroutineScope.launch {
-                appearanceStore.updateDarkMode(currentDarkMode.next())
+    val onToggleTheme: (Offset) -> Unit = remember(appearanceStore, coroutineScope, themeRevealController) {
+        { origin ->
+            val currentMode = currentDarkMode
+            val nextMode = currentMode.next()
+            val willChangeVisualBrightness =
+                currentMode.isDark(systemInDark) != nextMode.isDark(systemInDark)
+            val commitChange = {
+                coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    appearanceStore.updateDarkMode(nextMode)
+                }
+                Unit
+            }
+            if (willChangeVisualBrightness && themeRevealController != null) {
+                themeRevealController.triggerReveal(
+                    origin = origin,
+                    onApplyTheme = commitChange,
+                )
+            } else {
+                commitChange()
             }
         }
     }
@@ -766,7 +787,7 @@ fun MainScreenContent(
 private fun MainTopBarActions(
     darkMode: DarkModePreference,
     onOpenCloudTransfers: () -> Unit,
-    onToggleTheme: () -> Unit,
+    onToggleTheme: (Offset) -> Unit,
     cloudActionAlwaysVisible: Boolean,
 ) {
     CloudTransferTopBarAction(
@@ -782,9 +803,10 @@ private fun MainTopBarActions(
 @Composable
 private fun ThemeModeIconButton(
     darkMode: DarkModePreference,
-    onToggle: () -> Unit,
+    onToggle: (Offset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var buttonCenterInRoot by remember { mutableStateOf(Offset.Unspecified) }
     val icon = when (darkMode) {
         DarkModePreference.System -> Icons.Default.BrightnessAuto
         DarkModePreference.Light -> Icons.Default.LightMode
@@ -798,8 +820,10 @@ private fun ThemeModeIconButton(
     ExpressiveToggleIconButton(
         icon = icon,
         contentDescription = tooltipText,
-        onClick = onToggle,
-        modifier = modifier,
+        onClick = { onToggle(buttonCenterInRoot) },
+        modifier = modifier.onGloballyPositioned { coordinates ->
+            buttonCenterInRoot = coordinates.boundsInRoot().center
+        },
         tooltip = tooltipText,
     )
 }

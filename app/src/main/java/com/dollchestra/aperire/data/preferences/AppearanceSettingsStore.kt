@@ -20,16 +20,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val DATA_STORE_NAME = "appearance_settings"
 private val Context.appearanceDataStore by preferencesDataStore(name = DATA_STORE_NAME)
@@ -60,12 +63,22 @@ class AppearanceSettingsStore(context: Context) {
         }
         .distinctUntilChanged()
 
+    private val pendingLocalWrites = AtomicInteger(0)
+
+    private val _settingsState: MutableStateFlow<AppearanceSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        MutableStateFlow(getInitialSettingsSync(context)).also { state ->
+            cacheScope.launch {
+                settingsFlow.collect { persisted ->
+                    if (pendingLocalWrites.get() == 0) {
+                        state.value = persisted
+                    }
+                }
+            }
+        }
+    }
+
     val settingsState: StateFlow<AppearanceSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        settingsFlow.stateIn(
-            scope = cacheScope,
-            started = SharingStarted.Eagerly,
-            initialValue = getInitialSettingsSync(context)
-        )
+        _settingsState.asStateFlow()
     }
 
     fun warmup() {
@@ -85,19 +98,40 @@ class AppearanceSettingsStore(context: Context) {
     }
 
     /**
-     * 在互斥临界区内串行提交配置变更并同步刷新冷启动 SharedPreferences 镜像，避免并发写入失序造成首帧闪回。
+     * 先在内存热态即时生效避免 UI 等待磁盘 fsync，再在互斥临界区内串行落盘并同步冷启动镜像。
      */
-    private suspend fun editAndMirror(block: suspend (MutablePreferences) -> Boolean) {
-        writeMutex.withLock {
-            var changed = false
-            val committed = context.appearanceDataStore.edit { preferences ->
-                changed = false
-                changed = block(preferences)
-            }
-            if (changed) {
-                withContext(NonCancellable + Dispatchers.IO) {
-                    saveSettingsSync(context, committed.toAppearanceSettings())
+    private suspend fun editAndMirror(
+        optimisticTransform: (AppearanceSettings) -> AppearanceSettings,
+        block: suspend (MutablePreferences) -> Boolean,
+    ) {
+        pendingLocalWrites.incrementAndGet()
+        _settingsState.update { current -> optimisticTransform(current).normalized() }
+        var decremented = false
+        try {
+            writeMutex.withLock {
+                var parsed: AppearanceSettings? = null
+                try {
+                    var changed = false
+                    val committed = context.appearanceDataStore.edit { preferences ->
+                        changed = false
+                        changed = block(preferences)
+                    }
+                    parsed = committed.toAppearanceSettings()
+                    if (changed) {
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            saveSettingsSync(context, parsed)
+                        }
+                    }
+                } finally {
+                    decremented = true
+                    if (pendingLocalWrites.decrementAndGet() == 0 && parsed != null) {
+                        _settingsState.value = parsed
+                    }
                 }
+            }
+        } finally {
+            if (!decremented) {
+                pendingLocalWrites.decrementAndGet()
             }
         }
     }
@@ -105,7 +139,9 @@ class AppearanceSettingsStore(context: Context) {
     suspend fun updateSettings(settings: AppearanceSettings) {
         val normalizedTertiary = settings.tertiarySeedColorHex?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedSettings = settings.copy(tertiarySeedColorHex = normalizedTertiary).normalized()
-        editAndMirror { preferences ->
+        editAndMirror(
+            optimisticTransform = { normalizedSettings },
+        ) { preferences ->
             if (preferences.toAppearanceSettings() == normalizedSettings) {
                 return@editAndMirror false
             }
@@ -125,7 +161,9 @@ class AppearanceSettingsStore(context: Context) {
     }
 
     suspend fun updateDarkMode(mode: DarkModePreference) {
-        editAndMirror { preferences ->
+        editAndMirror(
+            optimisticTransform = { it.copy(darkMode = mode) },
+        ) { preferences ->
             if (preferences[Keys.DARK_MODE] == mode.name) return@editAndMirror false
             preferences[Keys.DARK_MODE] = mode.name
             true
@@ -133,7 +171,9 @@ class AppearanceSettingsStore(context: Context) {
     }
 
     suspend fun updateAmoledDark(enabled: Boolean) {
-        editAndMirror { preferences ->
+        editAndMirror(
+            optimisticTransform = { it.copy(amoledDark = enabled) },
+        ) { preferences ->
             if (preferences[Keys.AMOLED_DARK] == enabled) return@editAndMirror false
             preferences[Keys.AMOLED_DARK] = enabled
             true
@@ -143,7 +183,9 @@ class AppearanceSettingsStore(context: Context) {
     suspend fun updateSeedColor(hex: String) {
         val trimmed = hex.trim()
         if (trimmed.isEmpty()) return
-        editAndMirror { preferences ->
+        editAndMirror(
+            optimisticTransform = { it.copy(seedColorHex = trimmed) },
+        ) { preferences ->
             if (preferences[Keys.SEED_COLOR_HEX] == trimmed) return@editAndMirror false
             preferences[Keys.SEED_COLOR_HEX] = trimmed
             true
@@ -152,7 +194,9 @@ class AppearanceSettingsStore(context: Context) {
 
     suspend fun updateTertiarySeedColor(hex: String?) {
         val normalized = hex?.trim()?.takeIf { it.isNotEmpty() }
-        editAndMirror { preferences ->
+        editAndMirror(
+            optimisticTransform = { it.copy(tertiarySeedColorHex = normalized) },
+        ) { preferences ->
             if (preferences[Keys.TERTIARY_SEED_COLOR_HEX] == normalized) return@editAndMirror false
             if (normalized == null) {
                 preferences.remove(Keys.TERTIARY_SEED_COLOR_HEX)
@@ -164,7 +208,14 @@ class AppearanceSettingsStore(context: Context) {
     }
 
     suspend fun updatePaletteStyle(style: PaletteStylePreference) {
-        editAndMirror { preferences ->
+        editAndMirror(
+            optimisticTransform = {
+                it.copy(
+                    paletteStyle = style,
+                    specVersion = style.resolveSpecVersion(it.specVersion),
+                )
+            },
+        ) { preferences ->
             val current = preferences.toAppearanceSettings()
             val resolvedSpec = style.resolveSpecVersion(current.specVersion)
             if (
@@ -180,7 +231,14 @@ class AppearanceSettingsStore(context: Context) {
     }
 
     suspend fun updateSpecVersion(version: ColorSpecVersion) {
-        editAndMirror { preferences ->
+        editAndMirror(
+            optimisticTransform = {
+                it.copy(
+                    specVersion = version,
+                    paletteStyle = version.resolvePaletteStyle(it.paletteStyle),
+                )
+            },
+        ) { preferences ->
             val current = preferences.toAppearanceSettings()
             val resolvedStyle = version.resolvePaletteStyle(current.paletteStyle)
             if (
@@ -196,7 +254,9 @@ class AppearanceSettingsStore(context: Context) {
     }
 
     suspend fun updateContrastLevel(level: ContrastLevelPreference) {
-        editAndMirror { preferences ->
+        editAndMirror(
+            optimisticTransform = { it.copy(contrastLevel = level) },
+        ) { preferences ->
             if (preferences[Keys.CONTRAST_LEVEL] == level.name) return@editAndMirror false
             preferences[Keys.CONTRAST_LEVEL] = level.name
             true

@@ -10,6 +10,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -35,7 +36,10 @@ import com.dollchestra.aperire.ui.reader.VolumeKeyManager
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.reader.resolveColors
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
-import com.dollchestra.aperire.ui.designsystem.theme.LocalTargetCanvasContainer
+import com.dollchestra.aperire.ui.designsystem.theme.LocalThemeRevealController
+import com.dollchestra.aperire.ui.designsystem.theme.ThemeRevealHost
+import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
+import com.dollchestra.aperire.ui.designsystem.theme.rememberThemeRevealController
 
 /** 指示冷启动系统 Splash 退场动画是否已完成；默认 true 以确保预览与测试环境无需宿主注入。 */
 val LocalStartupSplashCleared = compositionLocalOf { true }
@@ -74,7 +78,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                lightScrim = AndroidColor.TRANSPARENT,
+                darkScrim = AndroidColor.TRANSPARENT,
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                lightScrim = AndroidColor.TRANSPARENT,
+                darkScrim = AndroidColor.TRANSPARENT,
+            ),
+        )
         window.isNavigationBarContrastEnforced = false
 
         handleLaunchIntent(intent)
@@ -122,45 +135,45 @@ class MainActivity : ComponentActivity() {
         setContent {
             val appearanceSettings by appearanceStore.settingsState.collectAsState()
             var isReaderFullscreen by remember { mutableStateOf(startupResumeBookId != null) }
+            val themeRevealController = rememberThemeRevealController()
 
-            AperireTheme(appearanceSettings = appearanceSettings) {
-                val isDark = appearanceSettings.isDark(isSystemInDarkTheme())
-                val targetWindowBackgroundColor = LocalTargetCanvasContainer.current
+            CompositionLocalProvider(
+                LocalThemeRevealController provides themeRevealController,
+            ) {
+                ThemeRevealHost(controller = themeRevealController) {
+                    AperireTheme(appearanceSettings = appearanceSettings) {
+                        val isDark = appearanceSettings.isDark(isSystemInDarkTheme())
+                        val windowBackgroundColor = MaterialTheme.colorScheme.canvasContainer
 
-                DisposableEffect(isDark, isReaderFullscreen) {
-                    if (!isReaderFullscreen) {
-                        enableEdgeToEdge(
-                            statusBarStyle = SystemBarStyle.auto(
-                                lightScrim = AndroidColor.TRANSPARENT,
-                                darkScrim = AndroidColor.TRANSPARENT,
-                            ) { isDark },
-                            navigationBarStyle = SystemBarStyle.auto(
-                                lightScrim = AndroidColor.TRANSPARENT,
-                                darkScrim = AndroidColor.TRANSPARENT,
-                            ) { isDark },
-                        )
-                        window.isNavigationBarContrastEnforced = false
+                        DisposableEffect(isDark, isReaderFullscreen) {
+                            if (!isReaderFullscreen) {
+                                val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+                                val lightIcons = !isDark
+                                insetsController.isAppearanceLightStatusBars = lightIcons
+                                insetsController.isAppearanceLightNavigationBars = lightIcons
+                            }
+                            onDispose {}
+                        }
+
+                        DisposableEffect(windowBackgroundColor, isReaderFullscreen) {
+                            if (!isReaderFullscreen) {
+                                window.setBackgroundDrawable(windowBackgroundColor.toArgb().toDrawable())
+                            }
+                            onDispose {}
+                        }
+
+                        CompositionLocalProvider(
+                            LocalVolumeKeyDispatcher provides volumeKeyManager,
+                            LocalStartupSplashCleared provides isSplashCleared,
+                        ) {
+                            AperireNavigation(
+                                appearanceSettings = appearanceSettings,
+                                openCloudTransfersTrigger = openCloudTransfersTrigger,
+                                onReaderFullscreenChanged = { active -> isReaderFullscreen = active },
+                                onStartupResumeReady = ::markStartupResumeReady,
+                            )
+                        }
                     }
-                    onDispose {}
-                }
-
-                DisposableEffect(targetWindowBackgroundColor, isReaderFullscreen) {
-                    if (!isReaderFullscreen) {
-                        window.setBackgroundDrawable(targetWindowBackgroundColor.toArgb().toDrawable())
-                    }
-                    onDispose {}
-                }
-
-                CompositionLocalProvider(
-                    LocalVolumeKeyDispatcher provides volumeKeyManager,
-                    LocalStartupSplashCleared provides isSplashCleared,
-                ) {
-                    AperireNavigation(
-                        appearanceSettings = appearanceSettings,
-                        openCloudTransfersTrigger = openCloudTransfersTrigger,
-                        onReaderFullscreenChanged = { active -> isReaderFullscreen = active },
-                        onStartupResumeReady = ::markStartupResumeReady,
-                    )
                 }
             }
         }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -91,6 +92,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.DefaultSeedColorPresets
 import com.dollchestra.aperire.ui.designsystem.theme.FourZoneColors
+import com.dollchestra.aperire.ui.designsystem.theme.LocalThemeRevealController
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.designsystem.theme.getSystemDynamicSwatch
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
@@ -123,6 +125,8 @@ fun AppearanceSettingsScreen(
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currentLanguage by viewModel.currentLanguage.collectAsStateWithLifecycle()
+    val systemInDark = isSystemInDarkTheme()
+    val themeRevealController = LocalThemeRevealController.current
 
     AppearanceSettingsContent(
         settings = settings,
@@ -133,8 +137,28 @@ fun AppearanceSettingsScreen(
                 AppearanceAction.NavigateToPalettePreview -> onNavigateToPalettePreview()
                 is AppearanceAction.SelectSeedColor -> viewModel.setSeedColor(action.hex)
                 is AppearanceAction.SelectTertiarySeedColor -> viewModel.setTertiarySeedColor(action.hex)
-                is AppearanceAction.SelectDarkMode -> viewModel.setDarkMode(action.mode)
-                is AppearanceAction.ToggleAmoledDark -> viewModel.setAmoledDark(action.enabled)
+                is AppearanceAction.SelectDarkMode -> {
+                    val willChangeBrightness =
+                        settings.isDark(systemInDark) != action.mode.isDark(systemInDark)
+                    if (willChangeBrightness && themeRevealController != null) {
+                        themeRevealController.triggerReveal {
+                            viewModel.setDarkMode(action.mode)
+                        }
+                    } else {
+                        viewModel.setDarkMode(action.mode)
+                    }
+                }
+                is AppearanceAction.ToggleAmoledDark -> {
+                    val willChangeSurface =
+                        settings.isDark(systemInDark) && settings.amoledDark != action.enabled
+                    if (willChangeSurface && themeRevealController != null) {
+                        themeRevealController.triggerReveal {
+                            viewModel.setAmoledDark(action.enabled)
+                        }
+                    } else {
+                        viewModel.setAmoledDark(action.enabled)
+                    }
+                }
                 is AppearanceAction.SelectPaletteStyle -> viewModel.setPaletteStyle(action.style)
                 is AppearanceAction.SelectSpecVersion -> viewModel.setSpecVersion(action.spec)
                 is AppearanceAction.SelectContrastLevel -> viewModel.setContrastLevel(action.level)
