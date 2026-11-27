@@ -1506,7 +1506,6 @@ private fun BookDetailSheet(
                                     .height(50.dp)
                                     .onPressDownPrewarm(
                                         onPressDown = { onPrewarmChapter(resumeChapterIndex) },
-                                        key = book.id to resumeChapterIndex,
                                         guardScroll = true
                                     )
                             ) {

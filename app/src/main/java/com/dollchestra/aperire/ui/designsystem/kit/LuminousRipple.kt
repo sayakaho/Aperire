@@ -79,12 +79,10 @@ fun rememberLuminousRipple(
 ): IndicationNodeFactory {
     val latestColor by rememberUpdatedState(color)
     val latestShape by rememberUpdatedState(shape)
-    val colorProducer = remember { ColorProducer { latestColor } }
-    val shapeProvider = remember { { latestShape } }
-    return remember(colorProducer, shapeProvider) {
+    return remember {
         LuminousRippleIndication(
-            colorProducer = colorProducer,
-            shapeProvider = shapeProvider,
+            colorProducer = ColorProducer { latestColor },
+            shapeProvider = { latestShape },
         )
     }
 }
@@ -112,12 +110,14 @@ private class MorphingCornerShape(
     private val end: CornerBasedShape,
     private val progress: State<Float>,
 ) : Shape {
+    fun currentProgress(): Float = progress.value.coerceIn(0f, 1f)
+
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
     ): Outline {
-        val p = progress.value.coerceIn(0f, 1f)
+        val p = currentProgress()
         if (p <= 0.001f) return start.createOutline(size, layoutDirection, density)
         if (p >= 0.999f) return end.createOutline(size, layoutDirection, density)
 
@@ -175,9 +175,20 @@ private class LuminousRippleNode(
     private val clipPath = Path()
     private var hoverCount = 0
     private var focusCount = 0
+    private var resetStateLayerOnAttach = false
+
+    private var cachedOutlineSize = Size.Unspecified
+    private var cachedOutlineLayoutDirection: LayoutDirection? = null
+    private var cachedOutlineShape: Shape? = null
+    private var cachedOutlineProgress = Float.NaN
+    private var cachedOutline: Outline? = null
 
     override fun onAttach() {
         coroutineScope.launch {
+            if (resetStateLayerOnAttach) {
+                stateLayerAlpha.snapTo(0f)
+                resetStateLayerOnAttach = false
+            }
             interactionSource.interactions.collect { interaction ->
                 when (interaction) {
                     is PressInteraction.Press -> startWave(interaction)
@@ -208,6 +219,10 @@ private class LuminousRippleNode(
         activeRipples.clear()
         hoverCount = 0
         focusCount = 0
+        resetStateLayerOnAttach = true
+        cachedOutline = null
+        cachedOutlineShape = null
+        cachedOutlineSize = Size.Unspecified
     }
 
     private fun startWave(press: PressInteraction.Press) {
@@ -280,7 +295,9 @@ private class LuminousRippleNode(
                 }
             } finally {
                 activeRipples.remove(wave)
-                invalidateDraw()
+                if (isAttached) {
+                    invalidateDraw()
+                }
             }
         }
     }
@@ -308,10 +325,10 @@ private class LuminousRippleNode(
     override fun ContentDrawScope.draw() {
         drawContent()
 
-        val hoverAlpha = stateLayerAlpha.value
+        val hoverAlpha = if (resetStateLayerOnAttach) 0f else stateLayerAlpha.value
         if (activeRipples.isEmpty() && hoverAlpha <= 0f) return
 
-        val outline = shapeProvider().createOutline(size, layoutDirection, this)
+        val outline = resolveCachedOutline()
         drawWithinOutline(outline) {
             if (hoverAlpha > 0f) {
                 drawRect(color = colorProducer().copy(alpha = hoverAlpha))
@@ -337,6 +354,41 @@ private class LuminousRippleNode(
         }
     }
 
+    private fun ContentDrawScope.resolveCachedOutline(): Outline {
+        val shape = shapeProvider()
+        val morphProgress = (shape as? MorphingCornerShape)?.currentProgress() ?: Float.NaN
+        val existing = cachedOutline
+        if (existing != null && isOutlineCacheValid(size, layoutDirection, shape, morphProgress)) {
+            return existing
+        }
+        val outline = shape.createOutline(size, layoutDirection, this)
+        if (outline is Outline.Rounded) {
+            clipPath.rewind()
+            clipPath.addRoundRect(outline.roundRect)
+        }
+        cachedOutlineSize = size
+        cachedOutlineLayoutDirection = layoutDirection
+        cachedOutlineShape = shape
+        cachedOutlineProgress = morphProgress
+        cachedOutline = outline
+        return outline
+    }
+
+    private fun isOutlineCacheValid(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        shape: Shape,
+        morphProgress: Float,
+    ): Boolean {
+        if (cachedOutlineSize != size || cachedOutlineLayoutDirection != layoutDirection) return false
+        if (cachedOutlineShape != shape) return false
+        return if (morphProgress.isNaN()) {
+            cachedOutlineProgress.isNaN()
+        } else {
+            morphProgress == cachedOutlineProgress
+        }
+    }
+
     private inline fun DrawScope.drawWithinOutline(
         outline: Outline,
         block: DrawScope.() -> Unit,
@@ -350,11 +402,7 @@ private class LuminousRippleNode(
                 block = block,
             )
 
-            is Outline.Rounded -> {
-                clipPath.rewind()
-                clipPath.addRoundRect(outline.roundRect)
-                clipPath(clipPath, block = block)
-            }
+            is Outline.Rounded -> clipPath(clipPath, block = block)
 
             is Outline.Generic -> clipPath(outline.path, block = block)
         }

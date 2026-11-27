@@ -5,17 +5,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material.icons.Icons
@@ -30,12 +27,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -57,23 +54,53 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
+
+// region 1. 入口与契约
+
+private const val SlotContent = 0
+private const val SlotTopBar = 1
+private const val SlotBottomBar = 2
+private const val SlotSnackbar = 3
+private const val SlotFab = 4
+private const val SlotMorphingTitle = 5
+private const val SlotExtendedHeader = 6
+
+private val TopBarFadeInset = 8.dp
+private val ExtendedHeaderFeatherBleed = 14.dp
+private val ExtendedHeaderFadeInset = 4.dp
+private val CollapsingTitleRange = 58.dp
+private const val CollapsingTitleExpandedScale = 1.30f
+private val DefaultTopBarHeight = 64.dp
+private val DefaultExtendedHeaderHeight = 56.dp
+private val CollapsingTitleExpandedSpacing = 12.dp
+private val CollapsingTitlePlaceholderHeight = 52.dp
+private val CollapsingTitleMaxHeight = 48.dp
+private val NavigationIconReservedOffset = 56.dp
+private val FabEdgeSpacing = 16.dp
+private const val OverscrollElasticDamping = 0.28f
+private const val OverscrollElasticScaleFactor = 0.0006f
+private const val OverscrollElasticScaleMax = 0.08f
+private const val ExtendedHeaderDetectionTolerancePx = 2
+private const val TopEdgeFadeMinAlpha = 0.001f
 
 enum class AperireTopBarTier {
     Primary,
@@ -85,13 +112,10 @@ enum class AperireTopBarTier {
  */
 val LocalScaffoldTopBarLeadingAction = compositionLocalOf<(@Composable RowScope.() -> Unit)?> { null }
 
-/**
- * 当前 [AperireScaffold] 实测顶栏像素高度（含状态栏），供内容区顶缘溶解遮罩对齐顶栏下沿。
- */
-val LocalAperireTopBarHeightPxProvider = compositionLocalOf<(() -> Int)?> { null }
+private val LocalAperireTopBarHeightPxProvider = compositionLocalOf<(() -> Int)?> { null }
 
 @Composable
-fun AperireTopBarTier.titleStyle(): androidx.compose.ui.text.TextStyle = when (this) {
+private fun AperireTopBarTier.titleStyle(): TextStyle = when (this) {
     AperireTopBarTier.Primary -> MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
     AperireTopBarTier.Secondary -> MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
 }
@@ -105,28 +129,12 @@ object AperireScaffoldDefaults {
     val containerColor: Color
         @Composable get() = MaterialTheme.colorScheme.canvasContainer
 
-    // 仅避让顶部状态栏，让列表与舞台画布天然通底至系统导航手势区。
-    val contentWindowInsets: WindowInsets
-        @Composable get() = WindowInsets.statusBars
-
     val ContentHorizontalPadding: Dp = 16.dp
     val TopBarContentSpacing: Dp = 8.dp
     val BottomContentSpacing: Dp = 32.dp
     val MainTabBottomContentSpacing: Dp = 16.dp
     val FeatherBleed: Dp = 20.dp
-    val TopBarFadeInset: Dp = 8.dp
-    val ExtendedHeaderFeatherBleed: Dp = 14.dp
-    val ExtendedHeaderFadeInset: Dp = 4.dp
-
-    val CollapsingTitleRange: Dp = 58.dp
-    const val CollapsingTitleExpandedScale: Float = 1.30f
-    val DefaultTopBarHeight: Dp = 64.dp
-    val DefaultExtendedHeaderHeight: Dp = 56.dp
     val FeatherThreshold: Dp = 20.dp
-    val CollapsingTitleExpandedSpacing: Dp = 12.dp
-    val CollapsingTitlePlaceholderHeight: Dp = 52.dp
-    val NavigationIconReservedOffset: Dp = 56.dp
-    val FabEdgeSpacing: Dp = 16.dp
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -144,14 +152,12 @@ fun AperireScaffold(
     featherBleed: Dp = AperireScaffoldDefaults.FeatherBleed,
     bottomInset: AperireBottomInset = AperireBottomInset.SystemBar,
     extendedHeader: (@Composable () -> Unit)? = null,
-    extendedHeaderEstimatedHeight: Dp = AperireScaffoldDefaults.DefaultExtendedHeaderHeight,
     bottomBar: @Composable () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     floatingActionButtonPosition: FabPosition = FabPosition.End,
     containerColor: Color = AperireScaffoldDefaults.containerColor,
     contentColor: Color = contentColorFor(containerColor),
-    contentWindowInsets: WindowInsets = AperireScaffoldDefaults.contentWindowInsets,
     contentHorizontalPadding: Dp = AperireScaffoldDefaults.ContentHorizontalPadding,
     contentTopSpacing: Dp = AperireScaffoldDefaults.TopBarContentSpacing,
     contentBottomSpacing: Dp? = null,
@@ -170,46 +176,17 @@ fun AperireScaffold(
         featherBleed = featherBleed,
         bottomInset = bottomInset,
         extendedHeader = extendedHeader,
-        extendedHeaderEstimatedHeight = extendedHeaderEstimatedHeight,
         bottomBar = bottomBar,
         snackbarHost = snackbarHost,
         floatingActionButton = floatingActionButton,
         floatingActionButtonPosition = floatingActionButtonPosition,
         containerColor = containerColor,
         contentColor = contentColor,
-        contentWindowInsets = contentWindowInsets,
         contentHorizontalPadding = contentHorizontalPadding,
         contentTopSpacing = contentTopSpacing,
         contentBottomSpacing = contentBottomSpacing,
         content = content
     )
-}
-
-private const val SlotContent = 0
-private const val SlotTopBar = 1
-private const val SlotBottomBar = 2
-private const val SlotSnackbar = 3
-private const val SlotFab = 4
-private const val SlotMorphingTitle = 5
-private const val SlotExtendedHeader = 6
-
-@Stable
-private class DynamicScaffoldPaddingValues(
-    horizontal: Dp,
-    top: Dp,
-    bottom: Dp,
-) : PaddingValues {
-    var horizontal: Dp by mutableStateOf(horizontal)
-        internal set
-    var top: Dp by mutableStateOf(top)
-        internal set
-    var bottom: Dp by mutableStateOf(bottom)
-        internal set
-
-    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = horizontal
-    override fun calculateTopPadding(): Dp = top
-    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = horizontal
-    override fun calculateBottomPadding(): Dp = bottom
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -228,14 +205,12 @@ fun AperireScaffold(
     featherBleed: Dp = AperireScaffoldDefaults.FeatherBleed,
     bottomInset: AperireBottomInset = AperireBottomInset.SystemBar,
     extendedHeader: (@Composable () -> Unit)? = null,
-    extendedHeaderEstimatedHeight: Dp = AperireScaffoldDefaults.DefaultExtendedHeaderHeight,
     bottomBar: @Composable () -> Unit = {},
     snackbarHost: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
     floatingActionButtonPosition: FabPosition = FabPosition.End,
     containerColor: Color = AperireScaffoldDefaults.containerColor,
     contentColor: Color = contentColorFor(containerColor),
-    contentWindowInsets: WindowInsets = AperireScaffoldDefaults.contentWindowInsets,
     contentHorizontalPadding: Dp = AperireScaffoldDefaults.ContentHorizontalPadding,
     contentTopSpacing: Dp = AperireScaffoldDefaults.TopBarContentSpacing,
     contentBottomSpacing: Dp? = null,
@@ -247,7 +222,7 @@ fun AperireScaffold(
     val navBarsBottom = navigationBarsInsets.asPaddingValues().calculateBottomPadding()
     val mandatoryGesturesBottom = WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding()
     val topBarInsetTop = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding()
-    val topBarHeightDp = topBarInsetTop + AperireScaffoldDefaults.DefaultTopBarHeight
+    val estimatedTopBarHeightDp = topBarInsetTop + DefaultTopBarHeight
     val resolvedBottomBase = when (bottomInset) {
         AperireBottomInset.SystemBar -> navBarsBottom
         AperireBottomInset.MainFloatingBar -> maxOf(navBarsBottom, mandatoryGesturesBottom) +
@@ -257,31 +232,46 @@ fun AperireScaffold(
         AperireBottomInset.SystemBar -> AperireScaffoldDefaults.BottomContentSpacing
         AperireBottomInset.MainFloatingBar -> AperireScaffoldDefaults.MainTabBottomContentSpacing
     }
+    val collapsingHeaderDp = if (collapsingTitle) CollapsingTitlePlaceholderHeight else 0.dp
 
-    val measuredTopBarHeightPx = remember(topBarHeightDp, density) {
-        mutableIntStateOf(with(density) { topBarHeightDp.roundToPx() })
+    val measuredTopBarHeightPx = remember {
+        mutableIntStateOf(with(density) { estimatedTopBarHeightDp.roundToPx() })
     }
-    val topBarHeightPxProvider = remember(measuredTopBarHeightPx) {
-        { measuredTopBarHeightPx.intValue }
-    }
-    val measuredExtendedHeaderPx = remember(extendedHeader != null, extendedHeaderEstimatedHeight) {
+    val topBarHeightPxProvider = remember { { measuredTopBarHeightPx.intValue } }
+
+    val measuredExtendedHeaderPx = remember {
         mutableIntStateOf(
-            if (extendedHeader != null) with(density) { extendedHeaderEstimatedHeight.roundToPx() } else 0
+            if (extendedHeader != null) with(density) { DefaultExtendedHeaderHeight.roundToPx() } else 0
         )
     }
+    val measuredBottomBarHeightPx = remember { mutableIntStateOf(0) }
 
-    val collapsingHeaderDp = if (collapsingTitle) AperireScaffoldDefaults.CollapsingTitlePlaceholderHeight else 0.dp
-    val initialTopPadding = topBarHeightDp + collapsingHeaderDp +
-        (if (extendedHeader != null) extendedHeaderEstimatedHeight else 0.dp) + contentTopSpacing
-    val initialBottomPadding = resolvedBottomBase + resolvedBottomSpacing
     val pageContentPadding = remember {
         DynamicScaffoldPaddingValues(
+            density = density,
             horizontal = contentHorizontalPadding,
-            top = initialTopPadding,
-            bottom = initialBottomPadding,
+            topBarHeightPxProvider = { measuredTopBarHeightPx.intValue },
+            extendedHeaderHeightPxProvider = { measuredExtendedHeaderPx.intValue },
+            bottomBarHeightPxProvider = { measuredBottomBarHeightPx.intValue },
+            collapsingHeaderDp = collapsingHeaderDp,
+            contentTopSpacing = contentTopSpacing,
+            bottomBaseDp = resolvedBottomBase,
+            bottomSpacingDp = resolvedBottomSpacing,
         )
     }
-    pageContentPadding.horizontal = contentHorizontalPadding
+    SideEffect {
+        pageContentPadding.update(
+            density = density,
+            horizontal = contentHorizontalPadding,
+            collapsingHeaderDp = collapsingHeaderDp,
+            contentTopSpacing = contentTopSpacing,
+            bottomBaseDp = resolvedBottomBase,
+            bottomSpacingDp = resolvedBottomSpacing,
+        )
+        if (extendedHeader == null && measuredExtendedHeaderPx.intValue != 0) {
+            measuredExtendedHeaderPx.intValue = 0
+        }
+    }
 
     val tracksScroll = featherEnabled || collapsingTitle || extendedHeader != null
     val scaffoldModifier = if (tracksScroll) {
@@ -305,18 +295,14 @@ fun AperireScaffold(
                 {
                     val contentModifier = if (featherEnabled) {
                         val collapseRangePx = if (collapsingTitle) {
-                            with(density) { AperireScaffoldDefaults.CollapsingTitlePlaceholderHeight.toPx() }
+                            with(density) { CollapsingTitlePlaceholderHeight.toPx() }
                         } else {
                             0f
                         }
                         val fadeScrollOffsetProvider = remember(scrollBehavior, collapseRangePx) {
                             { -(scrollBehavior.state.contentOffset) - collapseRangePx }
                         }
-                        val fadeHeaderHeightProvider = remember(
-                            extendedHeader != null,
-                            measuredTopBarHeightPx,
-                            measuredExtendedHeaderPx,
-                        ) {
+                        val fadeHeaderHeightProvider = remember(extendedHeader != null) {
                             {
                                 val baseTopPx = measuredTopBarHeightPx.intValue
                                 if (extendedHeader != null) baseTopPx + measuredExtendedHeaderPx.intValue else baseTopPx
@@ -348,10 +334,26 @@ fun AperireScaffold(
                             actions()
                         },
                         scrollBehavior = if (tracksScroll) scrollBehavior else null,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onSizeChanged { size ->
+                                if (measuredTopBarHeightPx.intValue != size.height) {
+                                    measuredTopBarHeightPx.intValue = size.height
+                                }
+                            }
                     )
                 },
-                { bottomBar() },
+                {
+                    Box(
+                        modifier = Modifier.onSizeChanged { size ->
+                            if (measuredBottomBarHeightPx.intValue != size.height) {
+                                measuredBottomBarHeightPx.intValue = size.height
+                            }
+                        }
+                    ) {
+                        bottomBar()
+                    }
+                },
                 { snackbarHost() },
                 { floatingActionButton() },
                 {
@@ -361,30 +363,37 @@ fun AperireScaffold(
                             scrollBehavior = scrollBehavior,
                             hasNavigationIcon = navigationIcon != null || onBack != null,
                             topBarInsetTop = topBarInsetTop,
+                            topBarHeightPxProvider = topBarHeightPxProvider,
                             titleStyle = tier.titleStyle(),
                         )
                     }
                 },
                 {
                     if (extendedHeader != null) {
-                        val baseTopBarDp = topBarInsetTop + AperireScaffoldDefaults.DefaultTopBarHeight
-                        val placeholderHeightPx = with(density) { AperireScaffoldDefaults.CollapsingTitlePlaceholderHeight.toPx() }
-                        val topBarHeightPx = with(density) { baseTopBarDp.toPx() }
-                        val startYPx = topBarHeightPx + (if (collapsingTitle) placeholderHeightPx else 0f)
-
+                        val placeholderHeightPx = with(density) { CollapsingTitlePlaceholderHeight.toPx() }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .onSizeChanged { size ->
+                                    if (measuredExtendedHeaderPx.intValue != size.height) {
+                                        measuredExtendedHeaderPx.intValue = size.height
+                                    }
+                                }
                                 .graphicsLayer {
+                                    val topBarHeightPx = topBarHeightPxProvider().toFloat()
+                                    val startYPx = topBarHeightPx + (if (collapsingTitle) placeholderHeightPx else 0f)
                                     val scrollOffset = -(scrollBehavior.state.contentOffset)
                                     val overScrollPx = (-scrollOffset).coerceAtLeast(0f)
-                                    val elasticTranslationY = if (scrollOffset < 0f) overScrollPx * 0.28f else 0f
-                                    val currentY = if (scrollOffset < 0f) {
+                                    val elasticTranslationY = if (scrollOffset < 0f) {
+                                        overScrollPx * OverscrollElasticDamping
+                                    } else {
+                                        0f
+                                    }
+                                    translationY = if (scrollOffset < 0f) {
                                         startYPx + elasticTranslationY
                                     } else {
                                         (startYPx - scrollOffset).coerceAtLeast(topBarHeightPx)
                                     }
-                                    translationY = currentY
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -403,32 +412,13 @@ fun AperireScaffold(
             val bottomBarMeasurables = measurables[SlotBottomBar]
             val snackbarMeasurables = measurables[SlotSnackbar]
             val fabMeasurables = measurables[SlotFab]
-            val morphingTitleMeasurables = if (measurables.size > SlotMorphingTitle) measurables[SlotMorphingTitle] else emptyList()
-            val extendedHeaderMeasurables = if (measurables.size > SlotExtendedHeader) measurables[SlotExtendedHeader] else emptyList()
+            val morphingTitleMeasurables = measurables[SlotMorphingTitle]
+            val extendedHeaderMeasurables = measurables[SlotExtendedHeader]
 
             val topBarPlaceables = topBarMeasurables.map { it.measure(looseConstraints) }
-            val topBarHeight = topBarPlaceables.maxOfOrNull { it.height } ?: 0
-            if (measuredTopBarHeightPx.intValue != topBarHeight) {
-                measuredTopBarHeightPx.intValue = topBarHeight
-            }
-
             val extendedHeaderPlaceables = extendedHeaderMeasurables.map { it.measure(looseConstraints) }
-            val extendedHeaderHeight = extendedHeaderPlaceables.maxOfOrNull { it.height } ?: 0
-            if (measuredExtendedHeaderPx.intValue != extendedHeaderHeight) {
-                measuredExtendedHeaderPx.intValue = extendedHeaderHeight
-            }
-
             val bottomBarPlaceables = bottomBarMeasurables.map { it.measure(looseConstraints) }
             val bottomBarHeight = bottomBarPlaceables.maxOfOrNull { it.height } ?: 0
-
-            val resolvedTopPadding = topBarHeight.toDp() + collapsingHeaderDp + extendedHeaderHeight.toDp() + contentTopSpacing
-            if (abs(pageContentPadding.top.value - resolvedTopPadding.value) > 0.5f) {
-                pageContentPadding.top = resolvedTopPadding
-            }
-            val resolvedBottomPadding = maxOf(bottomBarHeight.toDp(), resolvedBottomBase) + resolvedBottomSpacing
-            if (abs(pageContentPadding.bottom.value - resolvedBottomPadding.value) > 0.5f) {
-                pageContentPadding.bottom = resolvedBottomPadding
-            }
 
             val fabPlaceables = fabMeasurables.map { it.measure(looseConstraints) }
             val fabWidth = fabPlaceables.maxOfOrNull { it.width } ?: 0
@@ -436,13 +426,10 @@ fun AperireScaffold(
 
             val morphingTitlePlaceables = morphingTitleMeasurables.map { it.measure(looseConstraints) }
 
-            val leftInsetPx = contentWindowInsets.getLeft(this, layoutDirection)
-            val rightInsetPx = contentWindowInsets.getRight(this, layoutDirection)
-            val systemBottomPx = maxOf(
-                contentWindowInsets.getBottom(this),
-                navigationBarsInsets.getBottom(this),
-            )
-            val fabSpacingPx = AperireScaffoldDefaults.FabEdgeSpacing.roundToPx()
+            val leftInsetPx = navigationBarsInsets.getLeft(this, layoutDirection)
+            val rightInsetPx = navigationBarsInsets.getRight(this, layoutDirection)
+            val systemBottomPx = navigationBarsInsets.getBottom(this)
+            val fabSpacingPx = FabEdgeSpacing.roundToPx()
 
             val snackbarPlaceables = snackbarMeasurables.map {
                 it.measure(
@@ -518,26 +505,15 @@ fun AperireScaffold(
     }
 }
 
+// endregion
+
+// region 2. 顶缘溶解遮罩与滚动工具
+
 fun LazyListState.headerFeatherScrollOffsetPx(): Float =
     if (firstVisibleItemIndex > 0) Float.MAX_VALUE else firstVisibleItemScrollOffset.toFloat()
 
 fun LazyGridState.headerFeatherScrollOffsetPx(): Float =
     if (firstVisibleItemIndex > 0) Float.MAX_VALUE else firstVisibleItemScrollOffset.toFloat()
-
-private const val TOP_EDGE_FADE_MIN_ALPHA = 0.001f
-
-private fun resolveTopEdgeFadeAlpha(
-    enabled: Boolean,
-    scrollOffsetPx: Float,
-    thresholdPx: Float,
-): Float {
-    if (!enabled) return 0f
-    return when {
-        thresholdPx > 0f -> (scrollOffsetPx / thresholdPx).coerceIn(0f, 1f)
-        scrollOffsetPx > 0f -> 1f
-        else -> 0f
-    }
-}
 
 /**
  * 滚动内容顶缘 Alpha 溶解修饰符：仅对可滚动内容层执行 [BlendMode.DstOut] 顶缘渐变擦除，
@@ -566,7 +542,7 @@ fun Modifier.aperireTopEdgeFade(
                 thresholdPx = thresholdPx,
             )
             // 仅在真正执行 DstOut 擦除的帧启用离屏合成，静止顶部零 FBO 分配。
-            compositingStrategy = if (alpha > TOP_EDGE_FADE_MIN_ALPHA) {
+            compositingStrategy = if (alpha > TopEdgeFadeMinAlpha) {
                 CompositingStrategy.Offscreen
             } else {
                 CompositingStrategy.Auto
@@ -579,15 +555,15 @@ fun Modifier.aperireTopEdgeFade(
                 return@drawWithCache onDrawWithContent { drawContent() }
             }
 
-            val hasExtendedHeader = headerHeightPx > topBarHeightPx + 2
+            val hasExtendedHeader = headerHeightPx > topBarHeightPx + ExtendedHeaderDetectionTolerancePx
             val fadeInsetPx = if (hasExtendedHeader) {
-                AperireScaffoldDefaults.ExtendedHeaderFadeInset.toPx()
+                ExtendedHeaderFadeInset.toPx()
             } else {
-                AperireScaffoldDefaults.TopBarFadeInset.toPx()
+                TopBarFadeInset.toPx()
             }
             val fadeStartPx = (headerHeightPx.toFloat() - fadeInsetPx).coerceAtLeast(0f)
             val effectiveBleedPx = if (hasExtendedHeader) {
-                minOf(fadeBleed.toPx(), AperireScaffoldDefaults.ExtendedHeaderFeatherBleed.toPx())
+                minOf(fadeBleed.toPx(), ExtendedHeaderFeatherBleed.toPx())
             } else {
                 fadeBleed.toPx()
             }
@@ -614,7 +590,7 @@ fun Modifier.aperireTopEdgeFade(
                     scrollOffsetPx = currentScrollOffsetPxProvider(),
                     thresholdPx = thresholdPx,
                 )
-                if (alpha > TOP_EDGE_FADE_MIN_ALPHA) {
+                if (alpha > TopEdgeFadeMinAlpha) {
                     drawRect(
                         brush = eraseBrush,
                         size = rectSize,
@@ -626,20 +602,86 @@ fun Modifier.aperireTopEdgeFade(
         }
 }
 
+private fun resolveTopEdgeFadeAlpha(
+    enabled: Boolean,
+    scrollOffsetPx: Float,
+    thresholdPx: Float,
+): Float {
+    if (!enabled) return 0f
+    return when {
+        thresholdPx > 0f -> (scrollOffsetPx / thresholdPx).coerceIn(0f, 1f)
+        scrollOffsetPx > 0f -> 1f
+        else -> 0f
+    }
+}
+
+// endregion
+
+// region 3. 顶栏与折叠标题内部实现
+
+@Stable
+private class DynamicScaffoldPaddingValues(
+    density: Density,
+    horizontal: Dp,
+    private val topBarHeightPxProvider: () -> Int,
+    private val extendedHeaderHeightPxProvider: () -> Int,
+    private val bottomBarHeightPxProvider: () -> Int,
+    collapsingHeaderDp: Dp,
+    contentTopSpacing: Dp,
+    bottomBaseDp: Dp,
+    bottomSpacingDp: Dp,
+) : PaddingValues {
+    private var density by mutableStateOf(density)
+    private var horizontal by mutableStateOf(horizontal)
+    private var collapsingHeaderDp by mutableStateOf(collapsingHeaderDp)
+    private var contentTopSpacing by mutableStateOf(contentTopSpacing)
+    private var bottomBaseDp by mutableStateOf(bottomBaseDp)
+    private var bottomSpacingDp by mutableStateOf(bottomSpacingDp)
+
+    fun update(
+        density: Density,
+        horizontal: Dp,
+        collapsingHeaderDp: Dp,
+        contentTopSpacing: Dp,
+        bottomBaseDp: Dp,
+        bottomSpacingDp: Dp,
+    ) {
+        if (this.density != density) this.density = density
+        if (this.horizontal != horizontal) this.horizontal = horizontal
+        if (this.collapsingHeaderDp != collapsingHeaderDp) this.collapsingHeaderDp = collapsingHeaderDp
+        if (this.contentTopSpacing != contentTopSpacing) this.contentTopSpacing = contentTopSpacing
+        if (this.bottomBaseDp != bottomBaseDp) this.bottomBaseDp = bottomBaseDp
+        if (this.bottomSpacingDp != bottomSpacingDp) this.bottomSpacingDp = bottomSpacingDp
+    }
+
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = horizontal
+
+    override fun calculateTopPadding(): Dp = with(density) {
+        topBarHeightPxProvider().toDp() +
+            collapsingHeaderDp +
+            extendedHeaderHeightPxProvider().toDp() +
+            contentTopSpacing
+    }
+
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = horizontal
+
+    override fun calculateBottomPadding(): Dp = with(density) {
+        maxOf(bottomBarHeightPxProvider().toDp(), bottomBaseDp) + bottomSpacingDp
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AperireTopAppBar(
+private fun AperireTopAppBar(
     title: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     tier: AperireTopBarTier = AperireTopBarTier.Secondary,
     onBack: (() -> Unit)? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
-    windowInsets: WindowInsets = TopAppBarDefaults.windowInsets,
-    colors: TopAppBarColors? = null,
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
-    val resolvedColors = colors ?: TopAppBarDefaults.topAppBarColors(
+    val resolvedColors = TopAppBarDefaults.topAppBarColors(
         containerColor = Color.Transparent,
         scrolledContainerColor = Color.Transparent,
         navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
@@ -670,7 +712,7 @@ fun AperireTopAppBar(
         },
         navigationIcon = resolvedNavigationIcon,
         actions = actions,
-        windowInsets = windowInsets,
+        windowInsets = TopAppBarDefaults.windowInsets,
         scrollBehavior = scrollBehavior,
         colors = resolvedColors,
         modifier = modifier
@@ -684,21 +726,19 @@ private fun CollapsingMorphingTitle(
     scrollBehavior: TopAppBarScrollBehavior,
     hasNavigationIcon: Boolean,
     topBarInsetTop: Dp,
-    titleStyle: androidx.compose.ui.text.TextStyle,
+    topBarHeightPxProvider: () -> Int,
+    titleStyle: TextStyle,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val isLtr = layoutDirection == LayoutDirection.Ltr
-    val rangePx = with(density) { AperireScaffoldDefaults.CollapsingTitleRange.toPx() }
+    val rangePx = with(density) { CollapsingTitleRange.toPx() }
     val titleHorizontalPadding = AperireScaffoldDefaults.ContentHorizontalPadding
     val startXPx = with(density) { titleHorizontalPadding.toPx() }
-    val navOffsetPx = with(density) { AperireScaffoldDefaults.NavigationIconReservedOffset.toPx() }
+    val navOffsetPx = with(density) { NavigationIconReservedOffset.toPx() }
     val endXPx = if (hasNavigationIcon) navOffsetPx else startXPx
-    val startYPx = with(density) {
-        (topBarInsetTop + AperireScaffoldDefaults.DefaultTopBarHeight + AperireScaffoldDefaults.CollapsingTitleExpandedSpacing).toPx()
-    }
-    val topBarHeightPx = with(density) { AperireScaffoldDefaults.DefaultTopBarHeight.toPx() }
+    val expandedSpacingPx = with(density) { CollapsingTitleExpandedSpacing.toPx() }
     val topBarInsetTopPx = with(density) { topBarInsetTop.toPx() }
 
     Box(
@@ -708,10 +748,11 @@ private fun CollapsingMorphingTitle(
             .layout { measurable, constraints ->
                 val layoutWidth = constraints.maxWidth
                 val horizontalPaddingPx = titleHorizontalPadding.roundToPx()
-                val maxTitleWidthPx = ((layoutWidth - horizontalPaddingPx * 2) / AperireScaffoldDefaults.CollapsingTitleExpandedScale)
+                val maxTitleWidthPx = ((layoutWidth - horizontalPaddingPx * 2) / CollapsingTitleExpandedScale)
                     .toInt()
                     .coerceAtLeast(0)
-                val maxTitleHeightPx = minOf(48.dp.roundToPx(), constraints.maxHeight).coerceAtLeast(0)
+                val maxTitleHeightPx = minOf(CollapsingTitleMaxHeight.roundToPx(), constraints.maxHeight)
+                    .coerceAtLeast(0)
                 val titleConstraints = constraints.copy(
                     minWidth = 0,
                     maxWidth = maxTitleWidthPx,
@@ -725,22 +766,31 @@ private fun CollapsingMorphingTitle(
                 }
             }
             .graphicsLayer {
+                val measuredTotalTopBarPx = topBarHeightPxProvider().toFloat()
+                val barContentHeightPx = (measuredTotalTopBarPx - topBarInsetTopPx)
+                    .coerceAtLeast(DefaultTopBarHeight.toPx())
+                val startYPx = measuredTotalTopBarPx + expandedSpacingPx
+
                 val scrollOffset = -(scrollBehavior.state.contentOffset)
                 val progress = if (scrollOffset >= 0f) (scrollOffset / rangePx).coerceIn(0f, 1f) else 0f
 
-                val centeredOffsetPx = ((topBarHeightPx - size.height) / 2f).coerceAtLeast(0f)
+                val centeredOffsetPx = ((barContentHeightPx - size.height) / 2f).coerceAtLeast(0f)
                 val endYPx = topBarInsetTopPx + centeredOffsetPx
 
                 val overScrollPx = (-scrollOffset).coerceAtLeast(0f)
-                val elasticTranslationY = if (scrollOffset < 0f) overScrollPx * 0.28f else 0f
-                val elasticScale = if (scrollOffset < 0f) (overScrollPx * 0.0006f).coerceAtMost(0.08f) else 0f
+                val elasticTranslationY = if (scrollOffset < 0f) overScrollPx * OverscrollElasticDamping else 0f
+                val elasticScale = if (scrollOffset < 0f) {
+                    (overScrollPx * OverscrollElasticScaleFactor).coerceAtMost(OverscrollElasticScaleMax)
+                } else {
+                    0f
+                }
 
                 val currentStartX = if (isLtr) startXPx else -startXPx
                 val currentEndX = if (isLtr) endXPx else -endXPx
 
                 translationX = currentStartX + (currentEndX - currentStartX) * progress
                 translationY = (startYPx - (startYPx - endYPx) * progress) + elasticTranslationY
-                val scale = (1f + (AperireScaffoldDefaults.CollapsingTitleExpandedScale - 1f) * (1f - progress)) + elasticScale
+                val scale = (1f + (CollapsingTitleExpandedScale - 1f) * (1f - progress)) + elasticScale
                 scaleX = scale
                 scaleY = scale
                 transformOrigin = if (isLtr) TransformOrigin(0f, 0.5f) else TransformOrigin(1f, 0.5f)
@@ -752,7 +802,7 @@ private fun CollapsingMorphingTitle(
     }
 }
 
-
+// endregion
 
 @Preview(name = "AperireScaffold - Light", showBackground = true)
 @Composable

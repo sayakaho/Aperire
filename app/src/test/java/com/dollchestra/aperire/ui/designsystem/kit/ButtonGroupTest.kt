@@ -188,8 +188,5 @@ class ButtonGroupTest {
         val crossfade = SwitchTransition.Crossfade()
         assertEquals(SwitchSizeMode.Snappy, crossfade.sizeMode)
         assertTrue(crossfade.clip)
-
-        assertEquals(SwitchSizeMode.Instant, SwitchTransition.None.sizeMode)
-        assertFalse(SwitchTransition.None.clip)
     }
 }

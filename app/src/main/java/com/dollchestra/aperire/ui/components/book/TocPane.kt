@@ -430,7 +430,6 @@ private fun TocFlatRow(
             textStyle = visualSpec.chapterTextStyle,
             guideLineColor = visualSpec.guideLineColor,
             onPressDown = onPrewarmChapter?.let { prewarm -> { prewarm(targetIndex) } },
-            prewarmKey = targetIndex,
             onClick = { onSelectChapter(targetIndex) }
         )
     }
@@ -475,8 +474,7 @@ private fun TocChapterRow(
     textStyle: TextStyle,
     guideLineColor: Color,
     onClick: () -> Unit,
-    onPressDown: (() -> Unit)? = null,
-    prewarmKey: Any? = null
+    onPressDown: (() -> Unit)? = null
 ) {
     val baseIndentDp = (visualDepth * TocPaneDefaults.INDENT_STEP_DP).dp
     val guideLineModifier = if (visualDepth > 0) {
@@ -514,7 +512,7 @@ private fun TocChapterRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = baseIndentDp)
-                .onPressDownPrewarm(onPressDown, key = prewarmKey, guardScroll = true)
+                .onPressDownPrewarm(onPressDown, guardScroll = true)
         ) {
             Box(
                 contentAlignment = Alignment.CenterStart,

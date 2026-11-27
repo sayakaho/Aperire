@@ -227,7 +227,6 @@ private fun SettingsAccountCard(
             ExpressiveUserAvatar(
                 avatar = userProfile.avatar,
                 size = 44.dp,
-                enableCookieShape = false,
                 isConfigured = userProfile.isConfigured
             )
         },

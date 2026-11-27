@@ -200,7 +200,6 @@ fun ViewOptionsBottomSheet(
                 onSortByChange = onSortByChange,
                 sortByLabel = { stringResource(it.labelRes) },
                 orderLabel = stringResource(sortOrder.labelRes),
-                orderItemContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                 groupContainerColor = MaterialTheme.colorScheme.surfaceContainer
             )
 

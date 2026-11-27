@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -20,23 +20,23 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,18 +51,19 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 private val SHEET_DISMISS_DRAG_THRESHOLD = 72.dp
-private const val SHEET_PREDICTIVE_BACK_SHIFT_DP = 48
+private val SHEET_PREDICTIVE_BACK_SHIFT = 48.dp
+private val SHEET_SHADOW_ELEVATION = 8.dp
+private const val SHEET_BACK_SCRIM_ATTENUATION = 0.5f
 private const val SHEET_ENTER_DURATION_MS = 220
 private const val SHEET_EXIT_DURATION_MS = 180
 private const val SHEET_DISMISS_VELOCITY_THRESHOLD = 900f
@@ -97,32 +98,13 @@ val LocalSliderPeekController = staticCompositionLocalOf<SliderPeekController?> 
 val LocalSliderPeekProgress = compositionLocalOf<() -> Float> { { 0f } }
 
 @Composable
-fun Modifier.fadeDuringSliderPeek(isActive: Boolean = false): Modifier {
-    if (isActive || LocalSliderPeekController.current == null) return this
+fun Modifier.fadeDuringSliderPeek(): Modifier {
+    if (LocalSliderPeekController.current == null) return this
     val peekProgress = LocalSliderPeekProgress.current
     return this.graphicsLayer {
         alpha = (1f - peekProgress()).coerceIn(0f, 1f)
     }
 }
-
-/**
- * 创建并记忆适配 Aperire 设计规范的底部抽屉状态（基于 Material 3 1.5 统一 API）。
- * 默认跳过半展开态，直接以完全展开态呈现。
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun rememberAperireBottomSheetState(
-    skipPartiallyExpanded: Boolean = true,
-    confirmValueChange: (SheetValue) -> Boolean = { true },
-): SheetState = rememberBottomSheetState(
-    initialValue = SheetValue.Hidden,
-    enabledValues = if (skipPartiallyExpanded) {
-        setOf(SheetValue.Hidden, SheetValue.Expanded)
-    } else {
-        setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
-    },
-    confirmValueChange = confirmValueChange,
-)
 
 /**
  * Aperire 标准模态底部抽屉容器。
@@ -140,8 +122,13 @@ fun AperireModalBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val currentDismissible by rememberUpdatedState(dismissible)
-    val sheetState = rememberAperireBottomSheetState(
-        skipPartiallyExpanded = skipPartiallyExpanded,
+    val sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = if (skipPartiallyExpanded) {
+            setOf(SheetValue.Hidden, SheetValue.Expanded)
+        } else {
+            setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
+        },
         confirmValueChange = { targetValue ->
             currentDismissible || targetValue != SheetValue.Hidden
         },
@@ -183,23 +170,43 @@ fun AperireInWindowModalSheet(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dismissThresholdPx = with(density) { SHEET_DISMISS_DRAG_THRESHOLD.toPx() }
-    val backShiftMaxPx = with(density) { SHEET_PREDICTIVE_BACK_SHIFT_DP.dp.toPx() }
+    val backShiftMaxPx = with(density) { SHEET_PREDICTIVE_BACK_SHIFT.toPx() }
 
-    val dragOffsetPx = remember { Animatable(0f) }
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val currentPeekController by rememberUpdatedState(peekController)
+
+    val dragOffsetPxState = remember { mutableFloatStateOf(0f) }
+    var snapBackJob by remember { mutableStateOf<Job?>(null) }
     val backState = rememberNavigationEventState(NavigationEventInfo.None)
-    val backProgress = (backState.transitionState as? NavigationEventTransitionState.InProgress)
-        ?.latestEvent?.progress ?: 0f
+    val backProgressProvider = remember(backState) {
+        {
+            (backState.transitionState as? NavigationEventTransitionState.InProgress)
+                ?.latestEvent?.progress ?: 0f
+        }
+    }
     val peekProgressState = animateFloatAsState(
         targetValue = if (peekController?.isPeeking == true) 1f else 0f,
         animationSpec = MotionTokens.SmoothPlacementFloat,
         label = "in_window_sheet_slider_peek"
     )
 
-    val dismissSheet: () -> Unit = {
-        peekController?.clear()
-        focusManager.clearFocus(force = true)
-        keyboardController?.hide()
-        onDismiss()
+    val dismissSheet = remember(focusManager, keyboardController) {
+        {
+            currentPeekController?.clear()
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+            currentOnDismiss()
+        }
+    }
+
+    var wasVisible by remember { mutableStateOf(visible) }
+    LaunchedEffect(visible) {
+        if (wasVisible && !visible) {
+            currentPeekController?.clear()
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
+        wasVisible = visible
     }
 
     ScopedNavigationBackHandler(
@@ -225,11 +232,11 @@ fun AperireInWindowModalSheet(
         modifier = modifier.fillMaxSize()
     ) {
         DisposableEffect(Unit) {
-            scope.launch { dragOffsetPx.snapTo(0f) }
+            snapBackJob?.cancel()
+            dragOffsetPxState.floatValue = 0f
             onDispose {
-                peekController?.clear()
-                focusManager.clearFocus(force = true)
-                keyboardController?.hide()
+                snapBackJob?.cancel()
+                currentPeekController?.clear()
             }
         }
 
@@ -244,9 +251,11 @@ fun AperireInWindowModalSheet(
                         .fillMaxSize()
                         .background(BottomSheetDefaults.ScrimColor)
                         .graphicsLayer {
-                            alpha = ((1f - backProgress * 0.5f) * (1f - peekProgressState.value)).coerceIn(0f, 1f)
+                            val backProgress = backProgressProvider()
+                            alpha = ((1f - backProgress * SHEET_BACK_SCRIM_ATTENUATION) * (1f - peekProgressState.value))
+                                .coerceIn(0f, 1f)
                         }
-                        .pointerInput(Unit) {
+                        .pointerInput(dismissSheet) {
                             detectTapGestures { dismissSheet() }
                         }
                 )
@@ -272,11 +281,8 @@ fun AperireInWindowModalSheet(
                                 targetOffsetY = { it }
                             )
                         )
-                        .offset {
-                            IntOffset(
-                                x = 0,
-                                y = (dragOffsetPx.value + backProgress * backShiftMaxPx).roundToInt()
-                            )
+                        .graphicsLayer {
+                            translationY = dragOffsetPxState.floatValue + backProgressProvider() * backShiftMaxPx
                         }
                         .pointerInput(Unit) {
                             // 拦截抽屉表面空白处点击，避免穿透到底层遮罩触发关闭
@@ -288,7 +294,7 @@ fun AperireInWindowModalSheet(
                             .matchParentSize()
                             .graphicsLayer {
                                 alpha = (1f - peekProgressState.value).coerceIn(0f, 1f)
-                                shadowElevation = 8.dp.toPx()
+                                shadowElevation = SHEET_SHADOW_ELEVATION.toPx()
                                 shape = SheetShape
                                 clip = true
                             }
@@ -307,17 +313,27 @@ fun AperireInWindowModalSheet(
                                     .draggable(
                                         orientation = Orientation.Vertical,
                                         state = rememberDraggableState { delta ->
-                                            val next = (dragOffsetPx.value + delta).coerceAtLeast(0f)
-                                            scope.launch { dragOffsetPx.snapTo(next) }
+                                            dragOffsetPxState.floatValue =
+                                                (dragOffsetPxState.floatValue + delta).coerceAtLeast(0f)
+                                        },
+                                        onDragStarted = {
+                                            snapBackJob?.cancel()
                                         },
                                         onDragStopped = { velocity ->
-                                            if (dragOffsetPx.value > dismissThresholdPx ||
+                                            if (dragOffsetPxState.floatValue > dismissThresholdPx ||
                                                 velocity > SHEET_DISMISS_VELOCITY_THRESHOLD
                                             ) {
                                                 dismissSheet()
                                             } else {
-                                                scope.launch {
-                                                    dragOffsetPx.animateTo(0f, MotionTokens.SmoothPlacementFloat)
+                                                snapBackJob?.cancel()
+                                                snapBackJob = scope.launch {
+                                                    animate(
+                                                        initialValue = dragOffsetPxState.floatValue,
+                                                        targetValue = 0f,
+                                                        animationSpec = MotionTokens.SmoothPlacementFloat
+                                                    ) { value, _ ->
+                                                        dragOffsetPxState.floatValue = value
+                                                    }
                                                 }
                                             }
                                         }

@@ -388,7 +388,6 @@ private fun SpecimenCardShell(
                 }
                 .onPressDownPrewarm(
                     onPressDown = callbacks.onPressDown,
-                    key = bookId to openAsCover,
                     guardScroll = true,
                 )
                 .combinedClickable(

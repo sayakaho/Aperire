@@ -26,7 +26,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -70,6 +69,8 @@ import com.dollchestra.aperire.ui.designsystem.theme.toHex
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+// region 1. 入口与对话框容器
+
 @Composable
 fun ColorPickerDialog(
     title: String,
@@ -78,27 +79,21 @@ fun ColorPickerDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val currentOnConfirm by rememberUpdatedState(onConfirm)
-    val currentOnDismiss by rememberUpdatedState(onDismiss)
-
     val initialColor = remember(initialColorHex) { parseHexColor(initialColorHex) }
     val initialHsv = remember(initialColor) { colorToHsv(initialColor) }
 
-    var hue by rememberSaveable { mutableFloatStateOf(initialHsv[0]) }
-    var saturation by rememberSaveable { mutableFloatStateOf(initialHsv[1]) }
-    var value by rememberSaveable { mutableFloatStateOf(initialHsv[2]) }
-    var hexInput by rememberSaveable { mutableStateOf(initialColor.toHex()) }
-    val currentColor = remember(hue, saturation, value) { hsvToColor(hue, saturation, value) }
+    var hue by rememberSaveable(initialColorHex) { mutableFloatStateOf(initialHsv[0]) }
+    var saturation by rememberSaveable(initialColorHex) { mutableFloatStateOf(initialHsv[1]) }
+    var value by rememberSaveable(initialColorHex) { mutableFloatStateOf(initialHsv[2]) }
+    var hexDraft by rememberSaveable(initialColorHex) { mutableStateOf<String?>(null) }
 
-    val updateHsv: (Float, Float, Float) -> Unit = { h, s, v ->
-        hue = h
-        saturation = s
-        value = v
-        hexInput = hsvToColor(h, s, v).toHex()
-    }
+    val currentColor = remember(hue, saturation, value) { hsvToColor(hue, saturation, value) }
+    val currentHex = remember(currentColor) { currentColor.toHex() }
+    val displayedHex = hexDraft ?: currentHex
+    val isHexError = hexDraft != null
 
     Dialog(
-        onDismissRequest = currentOnDismiss,
+        onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -126,24 +121,40 @@ fun ColorPickerDialog(
 
                 ColorPickerContent(
                     hue = hue,
-                    onHueChange = { updateHsv(it, saturation, value) },
+                    onHueChange = { newHue ->
+                        hue = newHue
+                        hexDraft = null
+                    },
                     saturation = saturation,
-                    onSaturationChange = { updateHsv(hue, it, value) },
+                    onSaturationChange = { newSaturation ->
+                        saturation = newSaturation
+                        hexDraft = null
+                    },
                     value = value,
-                    onValueChange = { updateHsv(hue, saturation, it) },
-                    onSaturationAndValueChange = { s, v -> updateHsv(hue, s, v) },
+                    onValueChange = { newValue ->
+                        value = newValue
+                        hexDraft = null
+                    },
+                    onSaturationAndValueChange = { newSat, newVal ->
+                        saturation = newSat
+                        value = newVal
+                        hexDraft = null
+                    },
                     currentColor = currentColor,
-                    hexInput = hexInput,
-                    onHexInputChange = { newHexText ->
-                        hexInput = newHexText
-                        val clean = newHexText.trim().removePrefix("#")
-                        if (clean.length == 6) {
-                            parseOptionalHexColor(clean)?.let { parsed ->
-                                val hsv = colorToHsv(parsed)
-                                hue = hsv[0]
-                                saturation = hsv[1]
-                                value = hsv[2]
-                            }
+                    hexInput = displayedHex,
+                    isHexError = isHexError,
+                    onHexInputChange = { rawInput ->
+                        val sanitized = sanitizeHexInput(rawInput)
+                        val hexBody = sanitized.removePrefix("#")
+                        val parsed = if (hexBody.length == 6) parseOptionalHexColor(hexBody) else null
+                        if (parsed != null) {
+                            val hsv = colorToHsv(parsed)
+                            hue = hsv[0]
+                            saturation = hsv[1]
+                            value = hsv[2]
+                            hexDraft = null
+                        } else {
+                            hexDraft = sanitized
                         }
                     }
                 )
@@ -156,7 +167,7 @@ fun ColorPickerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     TextButton(
-                        onClick = currentOnDismiss,
+                        onClick = onDismiss,
                         shape = PillShape
                     ) {
                         Text(
@@ -166,7 +177,8 @@ fun ColorPickerDialog(
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     FilledTonalButton(
-                        onClick = { currentOnConfirm(currentColor.toHex()) },
+                        onClick = { onConfirm(currentHex) },
+                        enabled = !isHexError,
                         shape = PillShape
                     ) {
                         Text(
@@ -180,32 +192,41 @@ fun ColorPickerDialog(
     }
 }
 
+// endregion
+
+// region 2. 拾色交互面板与通道滑块
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ColorPickerContent(
+private fun ColorPickerContent(
     hue: Float,
     onHueChange: (Float) -> Unit,
     saturation: Float,
     onSaturationChange: (Float) -> Unit,
     value: Float,
     onValueChange: (Float) -> Unit,
+    onSaturationAndValueChange: (Float, Float) -> Unit,
     currentColor: Color,
     hexInput: String,
+    isHexError: Boolean,
     onHexInputChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    onSaturationAndValueChange: ((Float, Float) -> Unit)? = null
 ) {
-    val hueColor = remember(hue) {
-        hsvToColor(hue, 1f, 1f)
-    }
-
-    val currentOnSaturationChange by rememberUpdatedState(onSaturationChange)
-    val currentOnValueChange by rememberUpdatedState(onValueChange)
-    val currentOnSaturationAndValueChange by rememberUpdatedState(onSaturationAndValueChange)
+    val hueColor = remember(hue) { hsvToColor(hue, 1f, 1f) }
+    val latestSaturation = rememberUpdatedState(saturation)
+    val latestValue = rememberUpdatedState(value)
     val hueThumbInteractionSource = remember { MutableInteractionSource() }
-    val hueSliderState = rememberSyncedSliderState(value = hue, trackRange = 0f..360f)
-    val saturationSliderState = rememberSyncedSliderState(value = saturation, trackRange = 0f..1f)
-    val valueSliderState = rememberSyncedSliderState(value = value, trackRange = 0f..1f)
+    val hueSliderState = rememberSliderState(value = hue, trackRange = 0f..360f)
+    SideEffect {
+        if (hueSliderState.value != hue) {
+            hueSliderState.value = hue
+        }
+    }
+    val channelSliderColors = SliderDefaults.colors(
+        thumbColor = MaterialTheme.colorScheme.primary,
+        activeTrackColor = MaterialTheme.colorScheme.primary,
+        inactiveTrackColor = MaterialTheme.colorScheme.secondaryContainer
+    )
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -219,82 +240,17 @@ fun ColorPickerContent(
                 .background(currentColor)
         )
 
-        Spacer(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(175.dp)
-                .clip(ExpressiveShapes.large)
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        val sat = (down.position.x / size.width).coerceIn(0f, 1f)
-                        val v = (1f - (down.position.y / size.height)).coerceIn(0f, 1f)
-                        val combined = currentOnSaturationAndValueChange
-                        if (combined != null) {
-                            combined(sat, v)
-                        } else {
-                            currentOnSaturationChange(sat)
-                            currentOnValueChange(v)
-                        }
-
-                        drag(down.id) { change ->
-                            change.consume()
-                            val dragSat = (change.position.x / size.width).coerceIn(0f, 1f)
-                            val dragV = (1f - (change.position.y / size.height)).coerceIn(0f, 1f)
-                            if (combined != null) {
-                                combined(dragSat, dragV)
-                            } else {
-                                currentOnSaturationChange(dragSat)
-                                currentOnValueChange(dragV)
-                            }
-                        }
-                    }
-                }
-                .drawWithCache {
-                    val satBrush = Brush.horizontalGradient(listOf(Color.White, hueColor))
-                    val outerStroke = 3.dp.toPx()
-                    val innerStroke = 2.dp.toPx()
-                    val outerRadius = 11.dp.toPx()
-                    val innerRadius = 10.dp.toPx()
-
-                    onDrawBehind {
-                        drawRect(brush = satBrush)
-                        drawRect(brush = ValueOverlayBrush)
-
-                        val cx = saturation * size.width
-                        val cy = (1f - value) * size.height
-                        val centerOffset = Offset(cx, cy)
-
-                        drawCircle(
-                            color = CursorShadowColor,
-                            radius = outerRadius,
-                            center = centerOffset,
-                            style = Stroke(width = outerStroke)
-                        )
-                        drawCircle(
-                            color = Color.White,
-                            radius = innerRadius,
-                            center = centerOffset,
-                            style = Stroke(width = innerStroke)
-                        )
-                    }
-                }
+        SaturationValuePanel(
+            hueColor = hueColor,
+            saturationProvider = { latestSaturation.value },
+            valueProvider = { latestValue.value },
+            onSaturationAndValueChange = onSaturationAndValueChange,
         )
 
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = stringResource(R.string.color_picker_hue),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                HsvValueBadge(text = "${hue.roundToInt()}°")
-            }
+        HsvChannelSliderRow(
+            label = stringResource(R.string.color_picker_hue),
+            badgeText = "${hue.roundToInt()}°",
+        ) {
             Slider(
                 state = hueSliderState,
                 onValueChange = { newHue ->
@@ -323,72 +279,37 @@ fun ColorPickerContent(
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = stringResource(R.string.color_picker_saturation),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                HsvValueBadge(text = "${(saturation * 100).roundToInt()}%")
-            }
+        HsvChannelSliderRow(
+            label = stringResource(R.string.color_picker_saturation),
+            badgeText = "${(saturation * 100).roundToInt()}%",
+        ) {
             Slider(
-                state = saturationSliderState,
-                onValueChange = { newSaturation ->
-                    saturationSliderState.value = newSaturation
-                    onSaturationChange(newSaturation)
-                },
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.secondaryContainer
-                ),
+                value = saturation,
+                onValueChange = onSaturationChange,
+                valueRange = 0f..1f,
+                colors = channelSliderColors,
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = stringResource(R.string.color_picker_brightness),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                HsvValueBadge(text = "${(value * 100).roundToInt()}%")
-            }
+        HsvChannelSliderRow(
+            label = stringResource(R.string.color_picker_brightness),
+            badgeText = "${(value * 100).roundToInt()}%",
+        ) {
             Slider(
-                state = valueSliderState,
-                onValueChange = { newValue ->
-                    valueSliderState.value = newValue
-                    onValueChange(newValue)
-                },
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.secondaryContainer
-                ),
+                value = value,
+                onValueChange = onValueChange,
+                valueRange = 0f..1f,
+                colors = channelSliderColors,
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
         OutlinedTextField(
             value = hexInput,
-            onValueChange = { input ->
-                val filtered = input.filter { it == '#' || it in "0123456789ABCDEFabcdef" }.take(7).uppercase()
-                val formatted = if (filtered.isNotEmpty() && !filtered.startsWith("#")) "#$filtered" else filtered
-                onHexInputChange(formatted)
-            },
+            onValueChange = onHexInputChange,
             label = { Text("#RRGGBB") },
+            isError = isHexError,
             singleLine = true,
             textStyle = TextStyle(
                 fontFamily = FontFamily.Monospace,
@@ -406,19 +327,89 @@ fun ColorPickerContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun rememberSyncedSliderState(
-    value: Float,
-    trackRange: ClosedFloatingPointRange<Float>,
-): SliderState {
-    val state = rememberSliderState(value = value, trackRange = trackRange)
-    SideEffect {
-        if (state.value != value) {
-            state.value = value
+private fun SaturationValuePanel(
+    hueColor: Color,
+    saturationProvider: () -> Float,
+    valueProvider: () -> Float,
+    onSaturationAndValueChange: (Float, Float) -> Unit,
+) {
+    val currentOnChange by rememberUpdatedState(onSaturationAndValueChange)
+
+    Spacer(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(175.dp)
+            .clip(ExpressiveShapes.large)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val sat = (down.position.x / size.width).coerceIn(0f, 1f)
+                    val v = (1f - (down.position.y / size.height)).coerceIn(0f, 1f)
+                    currentOnChange(sat, v)
+
+                    drag(down.id) { change ->
+                        change.consume()
+                        val dragSat = (change.position.x / size.width).coerceIn(0f, 1f)
+                        val dragV = (1f - (change.position.y / size.height)).coerceIn(0f, 1f)
+                        currentOnChange(dragSat, dragV)
+                    }
+                }
+            }
+            .drawWithCache {
+                val satBrush = Brush.horizontalGradient(listOf(Color.White, hueColor))
+                val outerStroke = Stroke(width = 3.dp.toPx())
+                val innerStroke = Stroke(width = 2.dp.toPx())
+                val outerRadius = 11.dp.toPx()
+                val innerRadius = 10.dp.toPx()
+
+                onDrawBehind {
+                    drawRect(brush = satBrush)
+                    drawRect(brush = ValueOverlayBrush)
+
+                    val cx = saturationProvider() * size.width
+                    val cy = (1f - valueProvider()) * size.height
+                    val centerOffset = Offset(cx, cy)
+
+                    drawCircle(
+                        color = CursorShadowColor,
+                        radius = outerRadius,
+                        center = centerOffset,
+                        style = outerStroke
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = innerRadius,
+                        center = centerOffset,
+                        style = innerStroke
+                    )
+                }
+            }
+    )
+}
+
+@Composable
+private fun HsvChannelSliderRow(
+    label: String,
+    badgeText: String,
+    slider: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            HsvValueBadge(text = badgeText)
         }
+        slider()
     }
-    return state
 }
 
 @Composable
@@ -441,115 +432,10 @@ private fun HsvValueBadge(
     }
 }
 
-@Preview(name = "Color Picker Content - Normal", showBackground = true, widthDp = 360)
-@Composable
-private fun ColorPickerContentPreview() {
-    AperireTheme {
-        var hue by remember { mutableFloatStateOf(210f) }
-        var saturation by remember { mutableFloatStateOf(0.8f) }
-        var value by remember { mutableFloatStateOf(0.9f) }
-        var hexInput by remember { mutableStateOf("#2E86DE") }
-        var currentColor by remember { mutableStateOf(hsvToColor(hue, saturation, value)) }
+// endregion
 
-        Surface(
-            shape = ExpressiveShapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.padding(16.dp)
-        ) {
-            Box(modifier = Modifier.padding(16.dp)) {
-                ColorPickerContent(
-                    hue = hue,
-                    onHueChange = {
-                        hue = it
-                        val c = hsvToColor(it, saturation, value)
-                        currentColor = c
-                        hexInput = c.toHex()
-                    },
-                    saturation = saturation,
-                    onSaturationChange = {
-                        saturation = it
-                        val c = hsvToColor(hue, it, value)
-                        currentColor = c
-                        hexInput = c.toHex()
-                    },
-                    value = value,
-                    onValueChange = {
-                        value = it
-                        val c = hsvToColor(hue, saturation, it)
-                        currentColor = c
-                        hexInput = c.toHex()
-                    },
-                    onSaturationAndValueChange = { s, v ->
-                        saturation = s
-                        value = v
-                        val c = hsvToColor(hue, s, v)
-                        currentColor = c
-                        hexInput = c.toHex()
-                    },
-                    currentColor = currentColor,
-                    hexInput = hexInput,
-                    onHexInputChange = { hexInput = it }
-                )
-            }
-        }
-    }
-}
+// region 3. 色彩模型转换与渐变画笔
 
-@Preview(name = "Color Picker Content - Dark", showBackground = true, widthDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
-@Composable
-private fun ColorPickerContentDarkPreview() {
-    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
-        var hue by remember { mutableFloatStateOf(340f) }
-        var saturation by remember { mutableFloatStateOf(0.7f) }
-        var value by remember { mutableFloatStateOf(0.95f) }
-        var hexInput by remember { mutableStateOf("#F368E0") }
-        var currentColor by remember { mutableStateOf(hsvToColor(hue, saturation, value)) }
-
-        Surface(
-            shape = ExpressiveShapes.extraLarge,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.padding(16.dp)
-        ) {
-            Box(modifier = Modifier.padding(16.dp)) {
-                ColorPickerContent(
-                    hue = hue,
-                    onHueChange = {
-                        hue = it
-                        val c = hsvToColor(it, saturation, value)
-                        currentColor = c
-                        hexInput = c.toHex()
-                    },
-                    saturation = saturation,
-                    onSaturationChange = {
-                        saturation = it
-                        val c = hsvToColor(hue, it, value)
-                        currentColor = c
-                        hexInput = c.toHex()
-                    },
-                    value = value,
-                    onValueChange = {
-                        value = it
-                        val c = hsvToColor(hue, saturation, it)
-                        currentColor = c
-                        hexInput = c.toHex()
-                    },
-                    onSaturationAndValueChange = { s, v ->
-                        saturation = s
-                        value = v
-                        val c = hsvToColor(hue, s, v)
-                        currentColor = c
-                        hexInput = c.toHex()
-                    },
-                    currentColor = currentColor,
-                    hexInput = hexInput,
-                    onHexInputChange = { hexInput = it }
-                )
-            }
-        }
-    }
-}
-
-// region 4. 色彩模型转换与渐变画笔
 private val ValueOverlayBrush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black))
 
 private val RainbowBrush = Brush.horizontalGradient(
@@ -566,7 +452,14 @@ private val RainbowBrush = Brush.horizontalGradient(
 
 private val CursorShadowColor = Color.Black.copy(alpha = 0.5f)
 
-fun colorToHsv(color: Color): FloatArray {
+private fun sanitizeHexInput(raw: String): String {
+    val hexDigits = raw.filter { it in '0'..'9' || it in 'A'..'F' || it in 'a'..'f' }
+        .take(6)
+        .uppercase()
+    return if (hexDigits.isEmpty()) "" else "#$hexDigits"
+}
+
+internal fun colorToHsv(color: Color): FloatArray {
     val r = color.red
     val g = color.green
     val b = color.blue
@@ -588,7 +481,7 @@ fun colorToHsv(color: Color): FloatArray {
     return floatArrayOf(h.coerceIn(0f, 360f), s.coerceIn(0f, 1f), v.coerceIn(0f, 1f))
 }
 
-fun hsvToColor(hue: Float, saturation: Float, value: Float): Color {
+internal fun hsvToColor(hue: Float, saturation: Float, value: Float): Color {
     val h = (hue % 360f).let { if (it < 0f) it + 360f else it }
     val s = saturation.coerceIn(0f, 1f)
     val v = value.coerceIn(0f, 1f)
@@ -597,13 +490,16 @@ fun hsvToColor(hue: Float, saturation: Float, value: Float): Color {
     val x = c * (1f - abs((h / 60f) % 2f - 1f))
     val m = v - c
 
-    val (r1, g1, b1) = when {
-        h < 60f -> Triple(c, x, 0f)
-        h < 120f -> Triple(x, c, 0f)
-        h < 180f -> Triple(0f, c, x)
-        h < 240f -> Triple(0f, x, c)
-        h < 300f -> Triple(x, 0f, c)
-        else -> Triple(c, 0f, x)
+    val r1: Float
+    val g1: Float
+    val b1: Float
+    when {
+        h < 60f -> { r1 = c; g1 = x; b1 = 0f }
+        h < 120f -> { r1 = x; g1 = c; b1 = 0f }
+        h < 180f -> { r1 = 0f; g1 = c; b1 = x }
+        h < 240f -> { r1 = 0f; g1 = x; b1 = c }
+        h < 300f -> { r1 = x; g1 = 0f; b1 = c }
+        else -> { r1 = c; g1 = 0f; b1 = x }
     }
 
     return Color(
@@ -613,4 +509,58 @@ fun hsvToColor(hue: Float, saturation: Float, value: Float): Color {
         alpha = 1f
     )
 }
+
 // endregion
+
+@Composable
+private fun ColorPickerPreviewHost(
+    initialHue: Float,
+    initialSaturation: Float,
+    initialValue: Float,
+) {
+    var hue by remember { mutableFloatStateOf(initialHue) }
+    var saturation by remember { mutableFloatStateOf(initialSaturation) }
+    var value by remember { mutableFloatStateOf(initialValue) }
+    val currentColor = remember(hue, saturation, value) { hsvToColor(hue, saturation, value) }
+
+    Surface(
+        shape = ExpressiveShapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.padding(16.dp)
+    ) {
+        Box(modifier = Modifier.padding(16.dp)) {
+            ColorPickerContent(
+                hue = hue,
+                onHueChange = { hue = it },
+                saturation = saturation,
+                onSaturationChange = { saturation = it },
+                value = value,
+                onValueChange = { value = it },
+                onSaturationAndValueChange = { s, v ->
+                    saturation = s
+                    value = v
+                },
+                currentColor = currentColor,
+                hexInput = currentColor.toHex(),
+                isHexError = false,
+                onHexInputChange = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "Color Picker Content - Normal", showBackground = true, widthDp = 360)
+@Composable
+private fun ColorPickerContentPreview() {
+    AperireTheme {
+        ColorPickerPreviewHost(initialHue = 210f, initialSaturation = 0.8f, initialValue = 0.9f)
+    }
+}
+
+@Preview(name = "Color Picker Content - Dark", showBackground = true, widthDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun ColorPickerContentDarkPreview() {
+    AperireTheme(appearanceSettings = AppearanceSettings(darkMode = DarkModePreference.Dark)) {
+        ColorPickerPreviewHost(initialHue = 340f, initialSaturation = 0.7f, initialValue = 0.95f)
+    }
+}

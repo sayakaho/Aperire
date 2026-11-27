@@ -1,11 +1,6 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -28,6 +23,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,26 +36,23 @@ fun ExpressiveToggleIconButton(
     enabled: Boolean = true,
 ) {
     val haptic = LocalHapticFeedback.current
-    val buttonContent = @Composable {
+    val buttonContent: @Composable (Modifier) -> Unit = { buttonModifier ->
         IconButton(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             },
             enabled = enabled,
-            modifier = modifier
+            modifier = buttonModifier
         ) {
-            AnimatedContent(
-                targetState = icon,
-                transitionSpec = {
-                    fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
-                        fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-                },
+            Crossfade(
+                targetState = icon to contentDescription,
+                animationSpec = MotionTokens.SmoothPlacementFloat,
                 label = "expressive_toggle_icon"
-            ) { targetIcon ->
+            ) { (targetIcon, targetDescription) ->
                 Icon(
                     imageVector = targetIcon,
-                    contentDescription = contentDescription
+                    contentDescription = targetDescription
                 )
             }
         }
@@ -73,12 +66,13 @@ fun ExpressiveToggleIconButton(
                     Text(tooltip)
                 }
             },
-            state = rememberTooltipState()
+            state = rememberTooltipState(),
+            modifier = modifier
         ) {
-            buttonContent()
+            buttonContent(Modifier)
         }
     } else {
-        buttonContent()
+        buttonContent(modifier)
     }
 }
 

@@ -16,7 +16,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +36,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,31 +54,73 @@ import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import kotlin.math.PI
 import kotlin.math.sin
 
-private val LeadingIconContainerSize = 38.dp
-private val LeadingIconSize = 20.dp
+private const val SortOrderPressScaleDelta = 0.12f
+private val SortLeadingIconContainerSize = 38.dp
+private val SortLeadingIconSize = 20.dp
 private val DefaultSectionSpacing = 8.dp
 
 @Composable
-fun SegmentedSortOrderItem(
+fun <T> SortOptionsSection(
     isAscending: Boolean,
-    onClick: () -> Unit,
+    onToggleOrder: () -> Unit,
+    selectedSortBy: T,
+    sortByOptions: List<T>,
+    onSortByChange: (T) -> Unit,
     modifier: Modifier = Modifier,
-    title: String = stringResource(R.string.bookshelf_settings_sort_order),
+    sortByLabel: @Composable (T) -> String = { it.toString() },
     orderLabel: String = if (isAscending) {
         stringResource(R.string.bookshelf_settings_sort_ascending)
     } else {
         stringResource(R.string.bookshelf_settings_sort_descending)
     },
-    containerColor: Color = defaultSegmentedContainerColor(),
-    useAccentContainer: Boolean = true,
+    orderItemTitle: String = stringResource(R.string.bookshelf_settings_sort_order),
+    groupContainerColor: Color = defaultSegmentedContainerColor(),
+    spacing: Dp = DefaultSectionSpacing,
+    enabled: Boolean = true
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(spacing)
+    ) {
+        SegmentedSortOrderItem(
+            isAscending = isAscending,
+            onClick = onToggleOrder,
+            title = orderItemTitle,
+            orderLabel = orderLabel,
+            enabled = enabled
+        )
+
+        SegmentedGroup(
+            containerColor = groupContainerColor,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            items(
+                items = sortByOptions,
+                key = { it ?: Unit }
+            ) { option ->
+                SegmentedRadioItem(
+                    title = sortByLabel(option),
+                    selected = option == selectedSortBy,
+                    onClick = { onSortByChange(option) },
+                    enabled = enabled
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentedSortOrderItem(
+    isAscending: Boolean,
+    onClick: () -> Unit,
+    title: String,
+    orderLabel: String,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    onLongClick: (() -> Unit)? = null
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
-    val hapticLongClick = rememberHapticLongClick(onLongClick)
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
 
     val progressState = animateFloatAsState(
         targetValue = if (isAscending) 1f else 0f,
@@ -88,37 +128,21 @@ fun SegmentedSortOrderItem(
         label = "sortOrderProgress"
     )
 
-    val pressScaleState = animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.88f else 1f,
-        animationSpec = MotionTokens.BouncyInteractiveFloat,
-        label = "sortOrderPressScale"
-    )
-
     val leadingAlphaState = animateFloatAsState(
-        targetValue = if (enabled) 1f else 0.38f,
+        targetValue = if (enabled) 1f else SegmentedDisabledAlpha,
         animationSpec = MotionTokens.SmoothPlacementFloat,
         label = "sortOrderLeadingAlpha"
     )
 
-    val activeContainerColor = if (useAccentContainer) {
-        if (isAscending) colorScheme.primaryContainer else colorScheme.tertiaryContainer
-    } else {
-        containerColor
-    }
-
-    val activeContentColor = if (useAccentContainer) {
-        if (isAscending) colorScheme.onPrimaryContainer else colorScheme.onTertiaryContainer
-    } else {
-        if (isAscending) colorScheme.primary else colorScheme.onSurface
-    }
-
+    val activeContainerColor = if (isAscending) colorScheme.primaryContainer else colorScheme.tertiaryContainer
+    val activeContentColor = if (isAscending) colorScheme.onPrimaryContainer else colorScheme.onTertiaryContainer
     val iconContainerColor = activeContentColor.copy(alpha = if (enabled) 0.16f else 0.08f)
     val shapes = currentSegmentedShapes()
     val pressFeedback = rememberSegmentedPressFeedback(
         interactionSource = interactionSource,
         shapes = shapes,
         enabled = enabled,
-        rippleColor = if (useAccentContainer) activeContentColor else colorScheme.primary,
+        rippleColor = activeContentColor,
     )
 
     CompositionLocalProvider(LocalRippleConfiguration provides null) {
@@ -129,21 +153,21 @@ fun SegmentedSortOrderItem(
                 )
                 onClick()
             },
-            onLongClick = hapticLongClick,
             interactionSource = interactionSource,
             shapes = shapes,
             verticalAlignment = Alignment.CenterVertically,
-            colors = ListItemDefaults.segmentedColors(
-                containerColor = activeContainerColor
+            colors = ListItemDefaults.expressiveSegmentedColors(
+                containerColor = activeContainerColor,
+                contentColor = activeContentColor,
             ),
             leadingContent = {
                 Surface(
                     shape = CircleShape,
                     color = iconContainerColor,
                     modifier = Modifier
-                        .size(LeadingIconContainerSize)
+                        .size(SortLeadingIconContainerSize)
                         .graphicsLayer {
-                            val pressScale = pressScaleState.value
+                            val pressScale = 1f - SortOrderPressScaleDelta * pressFeedback.pressProgress.value
                             scaleX = pressScale
                             scaleY = pressScale
                             alpha = leadingAlphaState.value
@@ -155,7 +179,7 @@ fun SegmentedSortOrderItem(
                             contentDescription = null,
                             tint = activeContentColor,
                             modifier = Modifier
-                                .size(LeadingIconSize)
+                                .size(SortLeadingIconSize)
                                 .graphicsLayer {
                                     val p = progressState.value
                                     rotationZ = 180f * p
@@ -176,7 +200,7 @@ fun SegmentedSortOrderItem(
                         text = title,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Medium,
-                        color = activeContentColor.copy(alpha = if (enabled) 0.80f else 0.38f)
+                        color = activeContentColor.copy(alpha = if (enabled) 0.80f else SegmentedDisabledAlpha)
                     )
 
                     AnimatedContent(
@@ -202,71 +226,22 @@ fun SegmentedSortOrderItem(
                             text = label,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (enabled) activeContentColor else activeContentColor.copy(alpha = 0.38f),
+                            color = if (enabled) {
+                                activeContentColor
+                            } else {
+                                activeContentColor.copy(alpha = SegmentedDisabledAlpha)
+                            },
                             maxLines = 1
                         )
                     }
                 }
             },
             modifier = modifier
+                .fadeDuringSliderPeek()
                 .fillMaxWidth()
                 .indication(interactionSource, pressFeedback.ripple)
                 .semantics { stateDescription = orderLabel },
             enabled = enabled
         )
-    }
-}
-
-@Composable
-fun <T> SortOptionsSection(
-    isAscending: Boolean,
-    onToggleOrder: () -> Unit,
-    selectedSortBy: T,
-    sortByOptions: List<T>,
-    onSortByChange: (T) -> Unit,
-    modifier: Modifier = Modifier,
-    sortByLabel: @Composable (T) -> String = { it.toString() },
-    orderLabel: String = if (isAscending) {
-        stringResource(R.string.bookshelf_settings_sort_ascending)
-    } else {
-        stringResource(R.string.bookshelf_settings_sort_descending)
-    },
-    orderItemTitle: String = stringResource(R.string.bookshelf_settings_sort_order),
-    useAccentContainer: Boolean = true,
-    orderItemContainerColor: Color = defaultSegmentedContainerColor(),
-    groupContainerColor: Color = defaultSegmentedContainerColor(),
-    spacing: Dp = DefaultSectionSpacing,
-    enabled: Boolean = true
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(spacing)
-    ) {
-        SegmentedSortOrderItem(
-            isAscending = isAscending,
-            onClick = onToggleOrder,
-            title = orderItemTitle,
-            orderLabel = orderLabel,
-            containerColor = orderItemContainerColor,
-            useAccentContainer = useAccentContainer,
-            enabled = enabled
-        )
-
-        SegmentedGroup(
-            containerColor = groupContainerColor,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(
-                items = sortByOptions,
-                key = { it.toString() }
-            ) { option ->
-                SegmentedRadioItem(
-                    title = sortByLabel(option),
-                    selected = option == selectedSortBy,
-                    onClick = { onSortByChange(option) },
-                    enabled = enabled
-                )
-            }
-        }
     }
 }

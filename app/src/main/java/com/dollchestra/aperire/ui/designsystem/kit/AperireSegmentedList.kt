@@ -7,22 +7,11 @@ package com.dollchestra.aperire.ui.designsystem.kit
 
 import android.content.res.Configuration
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,20 +19,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -56,17 +45,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSliderState
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
@@ -75,15 +58,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -92,56 +71,30 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
-private const val DisabledAlpha = 0.38f
+internal const val SegmentedDisabledAlpha = 0.38f
 private const val LeadingIconPressScaleDelta = 0.08f
 private const val DropdownPillPressScaleDelta = 0.05f
 private const val RadioPressScaleDelta = 0.06f
-private const val SliderResetPressScaleDelta = 0.08f
-private const val SliderValueEpsilon = 0.001f
-private const val SliderDefaultAnchorFadeWindow = 0.06f
-private val SliderPillHeight = 24.dp
-private val SliderPillOuterCorner = 12.dp
-private val SliderPillInnerCorner = 4.dp
-private val SliderPillSplitGap = 2.dp
-private val SliderResetPillWidth = 34.dp
-private val SliderResetIconSize = 15.dp
-private val SliderHeaderTopPadding = 8.dp
-private val SliderHeaderBottomPadding = 4.dp
-private val SliderDefaultNotchWidth = 3.dp
-private val SliderDefaultNotchHeight = 22.dp
-private val SliderDefaultNotchGap = 1.5.dp
-private val SliderResetPillShape = RoundedCornerShape(
-    topStart = SliderPillOuterCorner,
-    bottomStart = SliderPillOuterCorner,
-    topEnd = SliderPillInnerCorner,
-    bottomEnd = SliderPillInnerCorner
-)
-private const val SliderHomingStiffness = 520f
-private const val SliderHomingThresholdFraction = 0.0005f
-private const val SliderHomingMinThreshold = 0.0001f
 private val NavigationArrowPressNudge = 2.5.dp
 private val PressedInnerCorner = 12.dp
 private val PressedOuterCornerDelta = 2.dp
 private val PressedStandaloneCornerDelta = 4.dp
 private val PressedCornerMax = 22.dp
-private val SegmentedItemSpacing = AperireListSpacing.SegmentedItemGap
+private val LeadingIconContainerSize = 38.dp
+private val LeadingIconSize = 20.dp
+private val StaticItemMinHeight = 56.dp
 private val DefaultSingleSegmentShape: CornerBasedShape = RoundedCornerShape(16.dp)
 private val DefaultTopSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 4.dp)
 private val DefaultBottomSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)
@@ -150,7 +103,7 @@ private val DefaultPressedSingleSegmentShape: CornerBasedShape = RoundedCornerSh
 private val DefaultPressedTopSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 12.dp, bottomEnd = 12.dp)
 private val DefaultPressedBottomSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
 private val DefaultPressedMiddleSegmentShape: CornerBasedShape = RoundedCornerShape(12.dp)
-private val StandaloneShape: CornerBasedShape = DefaultSingleSegmentShape
+internal val StandaloneSegmentShape: CornerBasedShape = DefaultSingleSegmentShape
 
 object AperireListSpacing {
     val SegmentedItemGap: Dp = 2.dp
@@ -161,7 +114,7 @@ object AperireListSpacing {
 
 val LocalSegmentedListItemShapes = compositionLocalOf<ListItemShapes?> { null }
 val LocalSegmentedShape = compositionLocalOf<CornerBasedShape?> { null }
-val LocalSegmentedContainerColor = compositionLocalOf<Color?> { null }
+private val LocalSegmentedContainerColor = compositionLocalOf<Color?> { null }
 
 @Composable
 fun defaultSegmentedContainerColor(): Color =
@@ -174,14 +127,25 @@ fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
 ) {
+    SectionHeaderText(
+        title = title,
+        modifier = modifier
+            .fadeDuringSliderPeek()
+            .padding(start = 6.dp, top = 8.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun SectionHeaderText(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
     Text(
         text = title,
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = modifier
-            .fadeDuringSliderPeek()
-            .padding(start = 6.dp, top = 8.dp, bottom = 4.dp),
+        modifier = modifier,
     )
 }
 
@@ -193,8 +157,6 @@ fun SegmentedNavigationItem(
     icon: ImageVector? = null,
     trailingIcon: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
     enabled: Boolean = true,
-    onPressDown: (() -> Unit)? = null,
-    guardScroll: Boolean = true,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -218,13 +180,10 @@ fun SegmentedNavigationItem(
             colors = ListItemDefaults.expressiveSegmentedColors(),
             leadingContent = icon?.let {
                 {
-                    SegmentedLeadingIcon(
+                    SegmentedPressLeadingIcon(
                         icon = it,
-                        modifier = Modifier.graphicsLayer {
-                            val scale = 1f - LeadingIconPressScaleDelta * pressFeedback.pressProgress.value
-                            scaleX = scale
-                            scaleY = scale
-                        }
+                        pressProgressProvider = { pressFeedback.pressProgress.value },
+                        enabled = enabled,
                     )
                 }
             },
@@ -235,7 +194,7 @@ fun SegmentedNavigationItem(
                     imageVector = trailingIcon,
                     contentDescription = null,
                     tint = if (enabled) MaterialTheme.colorScheme.outline
-                    else MaterialTheme.colorScheme.outline.copy(alpha = DisabledAlpha),
+                    else MaterialTheme.colorScheme.outline.copy(alpha = SegmentedDisabledAlpha),
                     modifier = Modifier.graphicsLayer {
                         val nudge = NavigationArrowPressNudge.toPx() * pressFeedback.pressProgress.value
                         translationX = if (isRtl) -nudge else nudge
@@ -245,8 +204,7 @@ fun SegmentedNavigationItem(
             modifier = modifier
                 .fadeDuringSliderPeek()
                 .fillMaxWidth()
-                .indication(interactionSource, pressFeedback.ripple)
-                .onPressDownPrewarm(onPressDown, guardScroll = guardScroll),
+                .indication(interactionSource, pressFeedback.ripple),
             enabled = enabled
         )
     }
@@ -271,24 +229,32 @@ fun SegmentedSwitchItem(
         shapes = shapes,
         enabled = enabled,
     )
+    val defaultContainer = defaultSegmentedContainerColor()
+    val defaultContent = MaterialTheme.colorScheme.onSurface
+    val switchColors = ListItemDefaults.expressiveSegmentedColors(
+        containerColor = defaultContainer,
+        contentColor = defaultContent,
+        selectedContainerColor = defaultContainer,
+        selectedContentColor = defaultContent,
+        selectedLeadingContentColor = defaultContent,
+        selectedTrailingContentColor = defaultContent,
+    )
 
     CompositionLocalProvider(LocalRippleConfiguration provides null) {
         SegmentedListItem(
-            onClick = { onCheckedChange(!checked) },
+            checked = checked,
+            onCheckedChange = onCheckedChange,
             onLongClick = hapticLongClick,
             interactionSource = interactionSource,
-            shapes = shapes,
+            shapes = remember(shapes) { shapes.copy(selectedShape = shapes.shape) },
             verticalAlignment = Alignment.CenterVertically,
-            colors = ListItemDefaults.expressiveSegmentedColors(),
+            colors = switchColors,
             leadingContent = icon?.let {
                 {
-                    SegmentedLeadingIcon(
+                    SegmentedPressLeadingIcon(
                         icon = it,
-                        modifier = Modifier.graphicsLayer {
-                            val scale = 1f - LeadingIconPressScaleDelta * pressFeedback.pressProgress.value
-                            scaleX = scale
-                            scaleY = scale
-                        }
+                        pressProgressProvider = { pressFeedback.pressProgress.value },
+                        enabled = enabled,
                     )
                 }
             },
@@ -331,7 +297,7 @@ fun <T> SegmentedDropdownItem(
 
     val arrowRotationState = animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = MotionTokens.SmoothPlacementFloat,
         label = "segmented_dropdown_arrow"
     )
 
@@ -343,6 +309,7 @@ fun <T> SegmentedDropdownItem(
         enabled = enabled,
     )
     val parentRippleConfig = LocalRippleConfiguration.current
+    val pillAlpha = if (enabled) 1f else SegmentedDisabledAlpha
 
     CompositionLocalProvider(LocalRippleConfiguration provides null) {
         SegmentedListItem(
@@ -353,13 +320,10 @@ fun <T> SegmentedDropdownItem(
             colors = ListItemDefaults.expressiveSegmentedColors(),
             leadingContent = icon?.let {
                 {
-                    SegmentedLeadingIcon(
+                    SegmentedPressLeadingIcon(
                         icon = it,
-                        modifier = Modifier.graphicsLayer {
-                            val scale = 1f - LeadingIconPressScaleDelta * pressFeedback.pressProgress.value
-                            scaleX = scale
-                            scaleY = scale
-                        }
+                        pressProgressProvider = { pressFeedback.pressProgress.value },
+                        enabled = enabled,
                     )
                 }
             },
@@ -376,8 +340,8 @@ fun <T> SegmentedDropdownItem(
                         Box {
                             Surface(
                                 shape = PillShape,
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = pillAlpha),
+                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = pillAlpha),
                                 modifier = Modifier.graphicsLayer {
                                     val scale = 1f - DropdownPillPressScaleDelta * pressFeedback.pressProgress.value
                                     scaleX = scale
@@ -472,13 +436,10 @@ fun SegmentedRadioItem(
             colors = colors,
             leadingContent = icon?.let {
                 {
-                    SegmentedLeadingIcon(
+                    SegmentedPressLeadingIcon(
                         icon = it,
-                        modifier = Modifier.graphicsLayer {
-                            val scale = 1f - LeadingIconPressScaleDelta * pressFeedback.pressProgress.value
-                            scaleX = scale
-                            scaleY = scale
-                        },
+                        pressProgressProvider = { pressFeedback.pressProgress.value },
+                        enabled = enabled,
                         containerColor = if (selected) MaterialTheme.colorScheme.surfaceBright
                         else MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = if (selected) MaterialTheme.colorScheme.onSurface
@@ -500,7 +461,9 @@ fun SegmentedRadioItem(
                         text = it,
                         enabled = enabled,
                         color = if (selected) {
-                            MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                            MaterialTheme.colorScheme.onSecondaryContainer.copy(
+                                alpha = if (enabled) 0.8f else SegmentedDisabledAlpha
+                            )
                         } else {
                             subtitleColor(enabled)
                         }
@@ -529,445 +492,11 @@ fun SegmentedRadioItem(
 }
 
 @Composable
-fun SegmentedSliderItem(
-    title: String,
-    valueBadgeText: String,
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    valueRange: ClosedFloatingPointRange<Float>,
-    defaultValue: Float,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    step: Float? = null,
-    steps: Int = 0,
-    minLabel: String = "",
-    maxLabel: String = "",
-    enabled: Boolean = true,
-    onValueChangeFinished: (() -> Unit)? = null,
-    onResetToDefault: (() -> Unit)? = null
-) {
-    val shape = LocalSegmentedShape.current ?: StandaloneShape
-    val containerColor = defaultSegmentedContainerColor()
-    val haptic = LocalHapticFeedback.current
-    val peekController = LocalSliderPeekController.current
-    val peekProgress = LocalSliderPeekProgress.current
-    val peekToken = remember { Any() }
-    val sliderInteractionSource = remember { MutableInteractionSource() }
-    val isSliderDragged by sliderInteractionSource.collectIsDraggedAsState()
-    val isSliderPressed by sliderInteractionSource.collectIsPressedAsState()
-    val isInteractingWithSlider = enabled && (isSliderDragged || isSliderPressed)
-
-    LaunchedEffect(peekController, isInteractingWithSlider) {
-        if (peekController != null) {
-            if (isInteractingWithSlider) {
-                peekController.beginPeek(peekToken)
-            } else {
-                peekController.endPeek(peekToken)
-            }
-        }
-    }
-    DisposableEffect(peekController) {
-        onDispose {
-            peekController?.endPeek(peekToken)
-        }
-    }
-
-    val isPeekOwner = peekController != null && peekController.activeSliderToken === peekToken
-    val effectiveShape = if (isPeekOwner) StandaloneShape else shape
-
-    val rangeSpan = valueRange.endInclusive - valueRange.start
-    val snapValue: (Float) -> Float = remember(valueRange, step, steps) {
-        { raw ->
-            val effectiveStep = when {
-                step != null && step > 0f -> step
-                steps > 0 && rangeSpan > 0f -> rangeSpan / (steps + 1)
-                else -> null
-            }
-            if (effectiveStep != null && effectiveStep > 0f) {
-                val count = ((raw - valueRange.start) / effectiveStep).roundToInt()
-                (valueRange.start + count * effectiveStep).coerceIn(valueRange.start, valueRange.endInclusive)
-            } else {
-                raw.coerceIn(valueRange.start, valueRange.endInclusive)
-            }
-        }
-    }
-
-    // 使用连续轨道避免离散 steps 导致的归巢跳帧与大量 tick 重绘，步进吸附由 snapValue 统一保证
-    val sliderState = rememberSliderState(
-        value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-        steps = 0,
-        trackRange = valueRange
-    )
-    val coroutineScope = rememberCoroutineScope()
-    val tracker = remember { SliderHomingTracker(value.coerceIn(valueRange.start, valueRange.endInclusive)) }
-    val latestOnValueChangeFinished = rememberUpdatedState(onValueChangeFinished)
-    val latestOnValueChange = rememberUpdatedState(onValueChange)
-    val latestOnResetToDefault = rememberUpdatedState(onResetToDefault)
-
-    DisposableEffect(tracker) {
-        onDispose {
-            tracker.job?.cancel()
-            tracker.job = null
-            tracker.target = null
-            if (tracker.pendingResetFinish) {
-                tracker.pendingResetFinish = false
-                latestOnValueChangeFinished.value?.invoke()
-            }
-        }
-    }
-
-    LaunchedEffect(value, valueRange) {
-        val coerced = value.coerceIn(valueRange.start, valueRange.endInclusive)
-        tracker.lastSnapped = coerced
-        val activeTarget = tracker.target
-        if (activeTarget != null && abs(coerced - activeTarget) <= SliderValueEpsilon) {
-            return@LaunchedEffect
-        }
-        tracker.job?.cancel()
-        tracker.job = null
-        tracker.target = null
-        tracker.pendingResetFinish = false
-        if (sliderState.value != coerced) {
-            sliderState.value = coerced
-        }
-    }
-
-    val clampedDefault = defaultValue.coerceIn(valueRange.start, valueRange.endInclusive)
-    val isModified = abs(value - defaultValue) > SliderValueEpsilon
-    val showReset = enabled && isModified
-
-    val handleReset: () -> Unit = remember(defaultValue, valueRange, snapValue, sliderState) {
-        {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            val snappedDefault = snapValue(defaultValue)
-            val visualStart = sliderState.value
-            tracker.lastSnapped = snappedDefault
-            tracker.job?.cancel()
-            tracker.target = snappedDefault
-            tracker.pendingResetFinish = true
-            val span = valueRange.endInclusive - valueRange.start
-            val threshold = (span * SliderHomingThresholdFraction).coerceAtLeast(SliderHomingMinThreshold)
-            val homingSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = SliderHomingStiffness,
-                visibilityThreshold = threshold
-            )
-            tracker.job = coroutineScope.launch {
-                var completed = false
-                try {
-                    val animatable = Animatable(visualStart, visibilityThreshold = threshold)
-                    animatable.animateTo(
-                        targetValue = snappedDefault,
-                        animationSpec = homingSpec
-                    ) {
-                        sliderState.value = this.value.coerceIn(valueRange.start, valueRange.endInclusive)
-                    }
-                    sliderState.value = snappedDefault
-                    completed = true
-                } finally {
-                    tracker.target = null
-                    tracker.job = null
-                    if (completed && tracker.pendingResetFinish) {
-                        tracker.pendingResetFinish = false
-                        latestOnValueChangeFinished.value?.invoke()
-                    }
-                }
-            }
-            val customReset = latestOnResetToDefault.value
-            if (customReset != null) {
-                customReset()
-            } else {
-                latestOnValueChange.value(snappedDefault)
-            }
-        }
-    }
-
-    val peekModifier = if (peekController == null) {
-        Modifier
-    } else {
-        Modifier.graphicsLayer {
-            val p = peekProgress()
-            alpha = if (isPeekOwner) {
-                (1f - 0.08f * p).coerceIn(0f, 1f)
-            } else {
-                (1f - p).coerceIn(0f, 1f)
-            }
-        }
-    }
-
-    val sliderColors = SliderDefaults.colors(
-        thumbColor = MaterialTheme.colorScheme.primary,
-        activeTrackColor = MaterialTheme.colorScheme.primary,
-        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    )
-    val defaultFraction = if (rangeSpan > 0f) {
-        ((clampedDefault - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-
-    Column(
-        modifier = modifier
-            .then(peekModifier)
-            .fillMaxWidth()
-            .clip(effectiveShape)
-            .background(containerColor)
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .padding(top = SliderHeaderTopPadding, bottom = SliderHeaderBottomPadding)
-            ) {
-                SegmentedItemTitle(title, enabled)
-                if (subtitle != null) {
-                    SegmentedItemSubtitle(subtitle, enabled)
-                }
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-
-            SegmentedSliderValuePillCluster(
-                valueBadgeText = valueBadgeText,
-                showReset = showReset,
-                enabled = enabled,
-                onReset = handleReset
-            )
-        }
-
-        val notchColor = MaterialTheme.colorScheme.tertiary
-
-        Slider(
-            state = sliderState,
-            interactionSource = sliderInteractionSource,
-            onValueChange = { raw ->
-                if (tracker.job != null) {
-                    tracker.job?.cancel()
-                    tracker.job = null
-                    tracker.target = null
-                    tracker.pendingResetFinish = false
-                }
-                val snapped = snapValue(raw)
-                val crossedIntoDefault =
-                    abs(tracker.lastSnapped - clampedDefault) > SliderValueEpsilon &&
-                        abs(snapped - clampedDefault) <= SliderValueEpsilon
-                tracker.lastSnapped = snapped
-                sliderState.value = snapped
-                if (crossedIntoDefault) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-                onValueChange(snapped)
-            },
-            onValueChangeFinished = onValueChangeFinished,
-            enabled = enabled,
-            colors = sliderColors,
-            track = { state ->
-                SliderDefaults.Track(
-                    sliderState = state,
-                    enabled = enabled,
-                    colors = sliderColors,
-                    modifier = Modifier.drawWithContent {
-                        drawContent()
-                        if (rangeSpan <= 0f) return@drawWithContent
-                        val currentFraction = ((state.value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
-                        val distanceToDefault = abs(currentFraction - defaultFraction)
-                        val visibilityProgress = (distanceToDefault / SliderDefaultAnchorFadeWindow).coerceIn(0f, 1f)
-                        if (visibilityProgress <= 0f) return@drawWithContent
-
-                        val isRtl = layoutDirection == LayoutDirection.Rtl
-                        val inset = (size.height / 2f).coerceAtMost(size.width / 2f)
-                        val usableWidth = (size.width - inset * 2f).coerceAtLeast(0f)
-                        val anchorX = if (isRtl) {
-                            size.width - inset - usableWidth * defaultFraction
-                        } else {
-                            inset + usableWidth * defaultFraction
-                        }
-
-                        val widthScale = 0.6f + 0.4f * visibilityProgress
-                        val heightScale = 0.55f + 0.45f * visibilityProgress
-                        val notchWidthPx = SliderDefaultNotchWidth.toPx() * widthScale
-                        val notchHeightPx = SliderDefaultNotchHeight.toPx() * heightScale
-                        val gapPx = SliderDefaultNotchGap.toPx() * visibilityProgress
-                        val enabledFactor = if (enabled) 1f else DisabledAlpha
-                        val centerY = size.height / 2f
-
-                        val cutoutWidth = notchWidthPx + gapPx * 2f
-                        val cutoutHeight = notchHeightPx + gapPx * 2f
-                        drawRoundRect(
-                            color = containerColor.copy(alpha = visibilityProgress),
-                            topLeft = Offset(anchorX - cutoutWidth / 2f, centerY - cutoutHeight / 2f),
-                            size = Size(cutoutWidth, cutoutHeight),
-                            cornerRadius = CornerRadius(cutoutWidth / 2f, cutoutWidth / 2f)
-                        )
-                        drawRoundRect(
-                            color = notchColor.copy(alpha = 0.92f * visibilityProgress * enabledFactor),
-                            topLeft = Offset(anchorX - notchWidthPx / 2f, centerY - notchHeightPx / 2f),
-                            size = Size(notchWidthPx, notchHeightPx),
-                            cornerRadius = CornerRadius(notchWidthPx / 2f, notchWidthPx / 2f)
-                        )
-                    }
-                )
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        if (minLabel.isNotEmpty() || maxLabel.isNotEmpty()) {
-            Row(
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 2.dp)
-            ) {
-                Text(
-                    text = minLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = maxLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-private class SliderHomingTracker(initialValue: Float) {
-    var job: Job? = null
-    var target: Float? = null
-    var lastSnapped: Float = initialValue
-    var pendingResetFinish: Boolean = false
-}
-
-/** 固定 24dp 视觉胶囊高度，并把 Header 上下 12dp 留白吸收进重置按钮点击热区以消除布局高度跳动。 */
-@Composable
-private fun SegmentedSliderValuePillCluster(
-    valueBadgeText: String,
-    showReset: Boolean,
-    enabled: Boolean,
-    onReset: () -> Unit,
-) {
-    val valueStartCornerState = animateDpAsState(
-        targetValue = if (showReset) SliderPillInnerCorner else SliderPillOuterCorner,
-        animationSpec = MotionTokens.snappyToggle(),
-        label = "slider_value_pill_corner"
-    )
-    val iconRotationState = animateFloatAsState(
-        targetValue = if (showReset) 0f else -180f,
-        animationSpec = MotionTokens.SnappyToggleFloat,
-        label = "slider_reset_icon_rotation"
-    )
-    val resetInteractionSource = remember { MutableInteractionSource() }
-    val isResetPressed by resetInteractionSource.collectIsPressedAsState()
-    val resetPressProgressState = animateFloatAsState(
-        targetValue = if (isResetPressed) 1f else 0f,
-        animationSpec = MotionTokens.SnappyPlacementFloat,
-        label = "slider_reset_press_scale"
-    )
-    val resetContentDescription = stringResource(R.string.action_reset)
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        AnimatedVisibility(
-            visible = showReset,
-            enter = fadeIn(MotionTokens.SnappyPlacementFloat) + expandHorizontally(
-                animationSpec = MotionTokens.SnappyNoBounceIntSize,
-                expandFrom = Alignment.End
-            ),
-            exit = fadeOut(MotionTokens.SnappyPlacementFloat) + shrinkHorizontally(
-                animationSpec = MotionTokens.SnappyNoBounceIntSize,
-                shrinkTowards = Alignment.End
-            )
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .clickable(
-                            interactionSource = resetInteractionSource,
-                            indication = null,
-                            role = Role.Button,
-                            onClickLabel = resetContentDescription,
-                            onClick = onReset
-                        )
-                        .padding(top = SliderHeaderTopPadding, bottom = SliderHeaderBottomPadding)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .graphicsLayer {
-                                val scale = 1f - SliderResetPressScaleDelta * resetPressProgressState.value
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            .width(SliderResetPillWidth)
-                            .height(SliderPillHeight)
-                            .clip(SliderResetPillShape)
-                            .background(MaterialTheme.colorScheme.tertiaryContainer)
-                            .indication(
-                                interactionSource = resetInteractionSource,
-                                indication = ripple(color = MaterialTheme.colorScheme.onTertiaryContainer)
-                            )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.RestartAlt,
-                            contentDescription = resetContentDescription,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier
-                                .size(SliderResetIconSize)
-                                .graphicsLayer { rotationZ = iconRotationState.value }
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(SliderPillSplitGap))
-            }
-        }
-
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .padding(top = SliderHeaderTopPadding, bottom = SliderHeaderBottomPadding)
-                .height(SliderPillHeight)
-                .graphicsLayer {
-                    val startCorner = valueStartCornerState.value
-                    shape = RoundedCornerShape(
-                        topStart = startCorner,
-                        bottomStart = startCorner,
-                        topEnd = SliderPillOuterCorner,
-                        bottomEnd = SliderPillOuterCorner
-                    )
-                    clip = true
-                }
-                .background(
-                    MaterialTheme.colorScheme.secondaryContainer.copy(
-                        alpha = if (enabled) 1f else DisabledAlpha
-                    )
-                )
-                .padding(horizontal = 10.dp)
-        ) {
-            Text(
-                text = valueBadgeText,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(
-                    alpha = if (enabled) 1f else DisabledAlpha
-                )
-            )
-        }
-    }
-}
-
-@Composable
 fun ExpressiveSegmentedListItem(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
-    onPressDown: (() -> Unit)? = null,
-    guardScroll: Boolean = true,
+    enabled: Boolean = true,
     shapes: ListItemShapes = currentSegmentedShapes(),
     selected: Boolean = false,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
@@ -977,6 +506,45 @@ fun ExpressiveSegmentedListItem(
     supportingContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
+    val resolvedColors = colors ?: ListItemDefaults.expressiveSegmentedColors()
+    if (onClick == null && onLongClick == null) {
+        val containerColor = when {
+            !enabled -> resolvedColors.disabledContainerColor
+            selected -> resolvedColors.selectedContainerColor
+            else -> resolvedColors.containerColor
+        }
+        val contentColor = when {
+            !enabled -> resolvedColors.disabledContentColor
+            selected -> resolvedColors.selectedContentColor
+            else -> resolvedColors.contentColor
+        }
+        Surface(
+            shape = if (selected) shapes.selectedShape else shapes.shape,
+            color = containerColor,
+            contentColor = contentColor,
+            modifier = modifier
+                .fadeDuringSliderPeek()
+                .fillMaxWidth(),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = StaticItemMinHeight)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                leadingContent?.invoke()
+                Column(modifier = Modifier.weight(1f)) {
+                    content()
+                    supportingContent?.invoke()
+                }
+                trailingContent?.invoke()
+            }
+        }
+        return
+    }
+
     val hapticLongClick = rememberHapticLongClick(onLongClick)
     val resolvedShapes = remember(shapes, selected) {
         if (selected) shapes.copy(pressedShape = shapes.selectedShape) else shapes
@@ -984,7 +552,7 @@ fun ExpressiveSegmentedListItem(
     val pressFeedback = rememberSegmentedPressFeedback(
         interactionSource = interactionSource,
         shapes = resolvedShapes,
-        enabled = true,
+        enabled = enabled,
         selected = selected,
         rippleColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
     )
@@ -995,9 +563,10 @@ fun ExpressiveSegmentedListItem(
             selected = selected,
             onClick = onClick ?: {},
             onLongClick = hapticLongClick,
+            enabled = enabled,
             shapes = resolvedShapes,
             verticalAlignment = Alignment.CenterVertically,
-            colors = colors ?: ListItemDefaults.expressiveSegmentedColors(),
+            colors = resolvedColors,
             leadingContent = restoreRippleSlot(parentRippleConfig, leadingContent),
             trailingContent = restoreRippleSlot(parentRippleConfig, trailingContent),
             supportingContent = restoreRippleSlot(parentRippleConfig, supportingContent),
@@ -1009,7 +578,6 @@ fun ExpressiveSegmentedListItem(
                 .fadeDuringSliderPeek()
                 .fillMaxWidth()
                 .indication(interactionSource, pressFeedback.ripple)
-                .onPressDownPrewarm(onPressDown, guardScroll = guardScroll)
         )
     }
 }
@@ -1036,24 +604,28 @@ fun SegmentedGroup(
     content: SegmentedGroupScope.() -> Unit
 ) {
     val scope = SegmentedGroupScope().apply(content)
-    // 动态块即便当前目标态为空也必须保持挂载，避免直接卸载丢失退场收缩动画
-    val mountedElements = scope.elements.filter { element ->
-        element is AnimatedSegmentedGroupItems<*> || element.hasVisibleItems()
+    // 动态块即便当前目标态为空也必须保持挂载，避免直接卸载丢失退场收缩动画；保留声明序索引作为无 key 项的稳定兜底键
+    val mountedElements = scope.elements.mapIndexedNotNull { originalIndex, element ->
+        if (element is AnimatedSegmentedGroupItems<*> || element.hasVisibleItems()) {
+            originalIndex to element
+        } else {
+            null
+        }
     }
     if (mountedElements.isEmpty()) return
 
-    val hasAnimatedBlocks = mountedElements.any { it is AnimatedSegmentedGroupItems<*> }
-    val activeFlags = mountedElements.map { it.hasVisibleItems() }
+    val hasAnimatedBlocks = mountedElements.any { it.second is AnimatedSegmentedGroupItems<*> }
+    val activeFlags = mountedElements.map { it.second.hasVisibleItems() }
 
     Column(modifier = modifier) {
-        mountedElements.forEachIndexed { elemIndex, element ->
+        mountedElements.forEachIndexed { elemIndex, (originalIndex, element) ->
             val hasActivePrior = (0 until elemIndex).any { activeFlags[it] }
             val hasActiveSubsequent = ((elemIndex + 1) until mountedElements.size).any { activeFlags[it] }
 
             when (element) {
-                is SingleSegmentedGroupItem -> key(element.data.key ?: elemIndex) {
+                is SingleSegmentedGroupItem -> key(element.data.key ?: originalIndex) {
                     val slotModifier = if (hasActivePrior) {
-                        Modifier.padding(top = SegmentedItemSpacing)
+                        Modifier.padding(top = AperireListSpacing.SegmentedItemGap)
                     } else {
                         Modifier
                     }
@@ -1094,22 +666,33 @@ private fun SegmentedItemHost(
     animateCorners: Boolean = false,
 ) {
     val baseShape: CornerBasedShape = if (animateCorners) {
-        val topCorner by animateDpAsState(
+        val topCornerState = animateDpAsState(
             targetValue = if (isTop) outerCorner else innerCorner,
             animationSpec = MotionTokens.smoothPlacement(),
             label = "segmented_item_top_corner",
         )
-        val bottomCorner by animateDpAsState(
+        val bottomCornerState = animateDpAsState(
             targetValue = if (isBottom) outerCorner else innerCorner,
             animationSpec = MotionTokens.smoothPlacement(),
             label = "segmented_item_bottom_corner",
         )
-        RoundedCornerShape(
-            topStart = topCorner,
-            topEnd = topCorner,
-            bottomStart = bottomCorner,
-            bottomEnd = bottomCorner,
-        )
+        // 通过 CornerSize 将动画 State 读取延迟至 Draw/Outline 阶段，避免圆角过渡期间逐帧穿透重组
+        remember(topCornerState, bottomCornerState) {
+            val topSize = object : CornerSize {
+                override fun toPx(shapeSize: Size, density: Density): Float =
+                    with(density) { topCornerState.value.toPx() }
+            }
+            val bottomSize = object : CornerSize {
+                override fun toPx(shapeSize: Size, density: Density): Float =
+                    with(density) { bottomCornerState.value.toPx() }
+            }
+            RoundedCornerShape(
+                topStart = topSize,
+                topEnd = topSize,
+                bottomStart = bottomSize,
+                bottomEnd = bottomSize,
+            )
+        }
     } else {
         remember(isTop, isBottom, outerCorner, innerCorner) {
             segmentedItemShape(isTop, isBottom, outerCorner, innerCorner)
@@ -1148,33 +731,14 @@ fun LazyListScope.segmentedGroup(
     val visibleEntries = scope.entries.filter { it.data.visible }
     if (visibleEntries.isEmpty()) return
 
-    val lastIndex = visibleEntries.lastIndex
-    visibleEntries.forEachIndexed { index, entry ->
-        val isTop = index == 0
-        val isBottom = index == lastIndex
-        val resolvedKey = entry.data.key?.let { "${keyPrefix}_$it" } ?: "${keyPrefix}_$index"
-        val itemBottomPadding = if (isBottom) bottomSpacing else SegmentedItemSpacing
-        val slotModifier = if (itemBottomPadding > 0.dp) {
-            Modifier.padding(bottom = itemBottomPadding)
-        } else {
-            Modifier
-        }
-
-        item(
-            key = resolvedKey,
-            contentType = entry.contentType,
-        ) {
-            SegmentedItemHost(
-                itemData = entry.data,
-                isTop = isTop,
-                isBottom = isBottom,
-                outerCorner = outerCorner,
-                innerCorner = innerCorner,
-                groupContainerColor = containerColor,
-                modifier = slotModifier,
-            )
-        }
-    }
+    emitSegmentedLazyEntries(
+        keyPrefix = keyPrefix,
+        entries = visibleEntries,
+        outerCorner = outerCorner,
+        innerCorner = innerCorner,
+        containerColor = containerColor,
+        bottomSpacing = bottomSpacing,
+    )
 }
 
 /**
@@ -1200,11 +764,7 @@ fun LazyListScope.settingsSections(
             }
         }
         if (section.header == null && visibleBlocks.isEmpty()) null
-        else ResolvedSettingsSection(
-            keyPrefix = section.keyPrefix,
-            header = section.header,
-            blocks = visibleBlocks,
-        )
+        else section.copy(blocks = visibleBlocks)
     }
 
     resolvedSections.forEachIndexed { sectionIndex, section ->
@@ -1254,41 +814,58 @@ fun LazyListScope.settingsSections(
                 }
 
                 is SettingsSectionBlock.Segmented -> {
-                    val lastEntryIndex = block.entries.lastIndex
                     val groupPrefix = if (block.key != null) {
                         "${section.keyPrefix}_${block.key}"
                     } else {
                         section.keyPrefix
                     }
-
-                    block.entries.forEachIndexed { entryIndex, entry ->
-                        val isTop = entryIndex == 0
-                        val isBottom = entryIndex == lastEntryIndex
-                        val resolvedKey = entry.data.key?.let { "${groupPrefix}_$it" } ?: "${groupPrefix}_$entryIndex"
-                        val itemBottom = if (isBottom) blockBottom else SegmentedItemSpacing
-                        val slotModifier = if (itemBottom > 0.dp) {
-                            Modifier.padding(bottom = itemBottom)
-                        } else {
-                            Modifier
-                        }
-
-                        item(
-                            key = resolvedKey,
-                            contentType = entry.contentType,
-                        ) {
-                            SegmentedItemHost(
-                                itemData = entry.data,
-                                isTop = isTop,
-                                isBottom = isBottom,
-                                outerCorner = block.outerCorner,
-                                innerCorner = block.innerCorner,
-                                groupContainerColor = block.containerColor,
-                                modifier = slotModifier,
-                            )
-                        }
-                    }
+                    emitSegmentedLazyEntries(
+                        keyPrefix = groupPrefix,
+                        entries = block.entries,
+                        outerCorner = block.outerCorner,
+                        innerCorner = block.innerCorner,
+                        containerColor = block.containerColor,
+                        bottomSpacing = blockBottom,
+                    )
                 }
             }
+        }
+    }
+}
+
+private fun LazyListScope.emitSegmentedLazyEntries(
+    keyPrefix: String,
+    entries: List<SegmentedLazyEntry>,
+    outerCorner: Dp,
+    innerCorner: Dp,
+    containerColor: Color?,
+    bottomSpacing: Dp,
+) {
+    val lastIndex = entries.lastIndex
+    entries.forEachIndexed { index, entry ->
+        val isTop = index == 0
+        val isBottom = index == lastIndex
+        val resolvedKey = entry.data.key?.let { "${keyPrefix}_$it" } ?: "${keyPrefix}_$index"
+        val itemBottomPadding = if (isBottom) bottomSpacing else AperireListSpacing.SegmentedItemGap
+        val slotModifier = if (itemBottomPadding > 0.dp) {
+            Modifier.padding(bottom = itemBottomPadding)
+        } else {
+            Modifier
+        }
+
+        item(
+            key = resolvedKey,
+            contentType = entry.contentType,
+        ) {
+            SegmentedItemHost(
+                itemData = entry.data,
+                isTop = isTop,
+                isBottom = isBottom,
+                outerCorner = outerCorner,
+                innerCorner = innerCorner,
+                groupContainerColor = containerColor,
+                modifier = slotModifier,
+            )
         }
     }
 }
@@ -1326,11 +903,8 @@ class SettingsSectionsScope {
     ) {
         val resolvedHeader: (@Composable () -> Unit)? = header ?: titleRes?.let { res ->
             {
-                Text(
-                    text = stringResource(res),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
+                SectionHeaderText(
+                    title = stringResource(res),
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }
@@ -1486,12 +1060,6 @@ class ModeSegmentedGroupScope<T> internal constructor(
 }
 
 internal data class SettingsSectionData(
-    val keyPrefix: String,
-    val header: (@Composable () -> Unit)?,
-    val blocks: List<SettingsSectionBlock>,
-)
-
-internal data class ResolvedSettingsSection(
     val keyPrefix: String,
     val header: (@Composable () -> Unit)?,
     val blocks: List<SettingsSectionBlock>,
@@ -1694,10 +1262,16 @@ private fun <S> RenderAnimatedSegmentedItems(
 
         if (subItems.isNotEmpty()) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(SegmentedItemSpacing),
+                verticalArrangement = Arrangement.spacedBy(AperireListSpacing.SegmentedItemGap),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (hasActivePrior) Modifier.padding(top = SegmentedItemSpacing) else Modifier),
+                    .then(
+                        if (hasActivePrior) {
+                            Modifier.padding(top = AperireListSpacing.SegmentedItemGap)
+                        } else {
+                            Modifier
+                        }
+                    ),
             ) {
                 val lastIndex = subItems.lastIndex
                 subItems.forEachIndexed { subIndex, itemData ->
@@ -1719,7 +1293,7 @@ private fun <S> RenderAnimatedSegmentedItems(
 
 // endregion
 
-// region 3. 形状与配色
+// region 3. 形状、按压反馈与配色
 
 @Composable
 internal fun rememberHapticLongClick(onLongClick: (() -> Unit)?): (() -> Unit)? {
@@ -1807,12 +1381,12 @@ private fun rememberExpressiveShapes(
 @Composable
 internal fun titleColor(enabled: Boolean): Color =
     if (enabled) MaterialTheme.colorScheme.onSurface
-    else MaterialTheme.colorScheme.onSurface.copy(alpha = DisabledAlpha)
+    else MaterialTheme.colorScheme.onSurface.copy(alpha = SegmentedDisabledAlpha)
 
 @Composable
 internal fun subtitleColor(enabled: Boolean): Color =
     if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DisabledAlpha)
+    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = SegmentedDisabledAlpha)
 
 @Composable
 internal fun SegmentedItemTitle(
@@ -1830,7 +1404,7 @@ internal fun SegmentedItemTitle(
 }
 
 @Composable
-private fun SegmentedItemSubtitle(
+internal fun SegmentedItemSubtitle(
     text: String,
     enabled: Boolean,
     color: Color = subtitleColor(enabled)
@@ -1843,23 +1417,31 @@ private fun SegmentedItemSubtitle(
 }
 
 @Composable
-fun SegmentedLeadingIcon(
+private fun SegmentedPressLeadingIcon(
     icon: ImageVector,
-    modifier: Modifier = Modifier,
+    pressProgressProvider: () -> Float,
+    enabled: Boolean,
     containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer
+    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
 ) {
+    val alpha = if (enabled) 1f else SegmentedDisabledAlpha
     Surface(
         shape = CircleShape,
-        color = containerColor,
-        modifier = modifier.size(38.dp)
+        color = containerColor.copy(alpha = containerColor.alpha * alpha),
+        modifier = Modifier
+            .size(LeadingIconContainerSize)
+            .graphicsLayer {
+                val scale = 1f - LeadingIconPressScaleDelta * pressProgressProvider()
+                scaleX = scale
+                scaleY = scale
+            }
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(20.dp)
+                tint = contentColor.copy(alpha = contentColor.alpha * alpha),
+                modifier = Modifier.size(LeadingIconSize)
             )
         }
     }
@@ -1900,7 +1482,7 @@ private fun pressedSegmentedItemShape(
     }
 }
 
-fun segmentedItemShape(
+private fun segmentedItemShape(
     isTop: Boolean,
     isBottom: Boolean,
     outerCorner: Dp = 16.dp,
@@ -1978,8 +1560,8 @@ fun ListItemDefaults.expressiveSegmentedColors(
     selectedContentColor = selectedContentColor,
     selectedLeadingContentColor = selectedLeadingContentColor,
     selectedTrailingContentColor = selectedTrailingContentColor,
-    disabledContainerColor = containerColor.copy(alpha = DisabledAlpha),
-    disabledContentColor = contentColor.copy(alpha = DisabledAlpha)
+    disabledContainerColor = containerColor.copy(alpha = SegmentedDisabledAlpha),
+    disabledContentColor = contentColor.copy(alpha = SegmentedDisabledAlpha)
 )
 
 // endregion

@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
@@ -27,22 +27,32 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.SelectableChipElevation
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,13 +62,18 @@ import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+
+// region 1. 入口与契约
 
 enum class AperireChipSurfaceStyle {
     /** 表单、弹窗、面板内的标准容器样式。 */
@@ -73,28 +88,29 @@ enum class AperireChipTone {
     Primary,
 }
 
-object AperireChipDefaults {
-    val Height: Dp = FilterChipDefaults.Height
+private object AperireChipDefaults {
     val CompactHeight: Dp = 28.dp
+    val CompactHorizontalPadding: Dp = 6.dp
+    const val CompactUnselectedAlpha: Float = 0.65f
     val IconSize: Dp = FilterChipDefaults.IconSize
     val CompactIconSize: Dp = 15.dp
     val TrailingActionHitSize: Dp = 22.dp
     val MenuDefaultWidth: Dp = 180.dp
 
-    internal val FloatingBorderWidth: Dp = 0.5.dp
-    internal const val FloatingBorderAlpha: Float = 0.55f
-    internal val FloatingElevation: Dp = 2.dp
-    internal val FloatingPressedElevation: Dp = 1.dp
+    val FloatingBorderWidth: Dp = 0.5.dp
+    const val FloatingBorderAlpha: Float = 0.55f
+    val FloatingElevation: Dp = 2.dp
+    val FloatingPressedElevation: Dp = 1.dp
 
-    internal val MorphCornerUnselected: Dp = 8.dp
-    internal val MorphCornerPressed: Dp = 12.dp
-    internal val MorphCornerSelected: Dp = 16.dp
-    internal val CompactCornerUnselected: Dp = 8.dp
-    internal val CompactCornerPressed: Dp = 11.dp
-    internal val CompactCornerSelected: Dp = 14.dp
+    val MorphCornerUnselected: Dp = 8.dp
+    val MorphCornerPressed: Dp = 12.dp
+    val MorphCornerSelected: Dp = 16.dp
+    val CompactCornerUnselected: Dp = 8.dp
+    val CompactCornerPressed: Dp = 11.dp
+    val CompactCornerSelected: Dp = 14.dp
 
     /** 非聚焦 Popup 接收 ACTION_OUTSIDE 与锚点 Chip 接收同一笔 ACTION_DOWN 的窗口期阈值（ms）。 */
-    internal const val SameTapDismissWindowMs: Long = 64L
+    const val SameTapDismissWindowMs: Long = 64L
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -195,11 +211,10 @@ fun <T> AperireMenuFilterChip(
     val haptic = LocalHapticFeedback.current
     val selected = selectedValue != null
     var expanded by remember { mutableStateOf(false) }
-    var lastOutsideDismissUptimeMs by remember { mutableLongStateOf(0L) }
-    var suppressNextToggle by remember { mutableStateOf(false) }
+    val dismissGuard = remember { MenuDismissGuard() }
 
     val activeLabel = selectedValue?.let { optionLabel(it) } ?: placeholderLabel
-    val arrowRotation by animateFloatAsState(
+    val arrowRotationState = animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = MotionTokens.SnappyNoBounceFloat,
         label = "aperire_menu_chip_arrow",
@@ -215,9 +230,9 @@ fun <T> AperireMenuFilterChip(
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     if (event.changes.any { it.changedToDownIgnoreConsumed() }) {
                         val justDismissedByOutside =
-                            SystemClock.uptimeMillis() - lastOutsideDismissUptimeMs <=
+                            SystemClock.uptimeMillis() - dismissGuard.lastOutsideDismissUptimeMs <=
                                 AperireChipDefaults.SameTapDismissWindowMs
-                        suppressNextToggle = expanded || justDismissedByOutside
+                        dismissGuard.suppressNextToggle = expanded || justDismissedByOutside
                     }
                 }
             }
@@ -229,9 +244,8 @@ fun <T> AperireMenuFilterChip(
             label = activeLabel,
             selected = selected,
             onClick = {
-                if (suppressNextToggle) {
-                    suppressNextToggle = false
-                    lastOutsideDismissUptimeMs = 0L
+                if (dismissGuard.suppressNextToggle) {
+                    dismissGuard.reset()
                     expanded = false
                 } else {
                     expanded = !expanded
@@ -250,7 +264,7 @@ fun <T> AperireMenuFilterChip(
                         contentDescription = clearContentDescription,
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            suppressNextToggle = false
+                            dismissGuard.suppressNextToggle = false
                             expanded = false
                             onSelect(null)
                         },
@@ -261,7 +275,7 @@ fun <T> AperireMenuFilterChip(
                         contentDescription = null,
                         modifier = Modifier
                             .size(AperireChipDefaults.IconSize)
-                            .graphicsLayer { rotationZ = arrowRotation },
+                            .graphicsLayer { rotationZ = arrowRotationState.value },
                     )
                 }
             },
@@ -270,7 +284,7 @@ fun <T> AperireMenuFilterChip(
         AperirePopoverMenu(
             expanded = expanded,
             onDismissRequest = {
-                lastOutsideDismissUptimeMs = SystemClock.uptimeMillis()
+                dismissGuard.lastOutsideDismissUptimeMs = SystemClock.uptimeMillis()
                 expanded = false
             },
             direction = menuDirection,
@@ -281,17 +295,7 @@ fun <T> AperireMenuFilterChip(
             AperireMenuItem(
                 text = allOptionLabel,
                 selected = selectedValue == null,
-                trailingContent = if (selectedValue == null) {
-                    {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                } else {
-                    null
-                },
+                trailingContent = if (selectedValue == null) MenuSelectedCheckIcon else null,
                 onClick = {
                     onSelect(null)
                     expanded = false
@@ -302,17 +306,7 @@ fun <T> AperireMenuFilterChip(
                 AperireMenuItem(
                     text = optionLabel(option),
                     selected = isCurrent,
-                    trailingContent = if (isCurrent) {
-                        {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    } else {
-                        null
-                    },
+                    trailingContent = if (isCurrent) MenuSelectedCheckIcon else null,
                     onClick = {
                         onSelect(option)
                         expanded = false
@@ -455,53 +449,49 @@ fun AperireCompactFilterChip(
     val haptic = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val targetCorner = when {
-        isPressed -> AperireChipDefaults.CompactCornerPressed
-        selected -> AperireChipDefaults.CompactCornerSelected
-        else -> AperireChipDefaults.CompactCornerUnselected
-    }
-    val cornerRadius by animateDpAsState(
-        targetValue = targetCorner,
-        animationSpec = MotionTokens.bouncyInteractive(),
-        label = "aperire_compact_chip_corner",
+    val shape = rememberChipMorphShape(
+        interactionSource = interactionSource,
+        selected = selected,
+        unselectedCorner = AperireChipDefaults.CompactCornerUnselected,
+        pressedCorner = AperireChipDefaults.CompactCornerPressed,
+        selectedCorner = AperireChipDefaults.CompactCornerSelected,
     )
-    val selectedContainer = when (tone) {
-        AperireChipTone.Primary -> colors.primaryContainer
-        AperireChipTone.Secondary -> colors.secondaryContainer
-    }
-    val selectedContent = when (tone) {
-        AperireChipTone.Primary -> colors.onPrimaryContainer
-        AperireChipTone.Secondary -> colors.onSecondaryContainer
-    }
-    val containerColor by animateColorAsState(
-        targetValue = if (selected) selectedContainer else colors.surfaceContainerHighest.copy(alpha = 0.65f),
+
+    val (selectedContainer, selectedContent) = selectedToneColors(tone)
+    val containerColorState = animateColorAsState(
+        targetValue = if (selected) {
+            selectedContainer
+        } else {
+            colors.surfaceContainerHighest.copy(alpha = AperireChipDefaults.CompactUnselectedAlpha)
+        },
         animationSpec = MotionTokens.smoothPlacement(),
         label = "aperire_compact_chip_container",
     )
-    val contentColor by animateColorAsState(
+    val contentColorState = animateColorAsState(
         targetValue = if (selected) selectedContent else colors.onSurfaceVariant,
         animationSpec = MotionTokens.smoothPlacement(),
         label = "aperire_compact_chip_content",
     )
 
-    Surface(
-        onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onClick()
-        },
-        enabled = enabled,
-        interactionSource = interactionSource,
-        shape = RoundedCornerShape(cornerRadius),
-        color = containerColor,
-        contentColor = contentColor,
-        modifier = modifier.height(AperireChipDefaults.CompactHeight),
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .height(AperireChipDefaults.CompactHeight)
+            .clip(shape)
+            .drawBehind { drawRect(containerColorState.value) }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(),
+                enabled = enabled,
+                role = Role.Button,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            )
+            .padding(horizontal = AperireChipDefaults.CompactHorizontalPadding),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 6.dp),
-        ) {
+        CompositionLocalProvider(LocalContentColor provides contentColorState.value) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
@@ -511,6 +501,28 @@ fun AperireCompactFilterChip(
             )
         }
     }
+}
+
+// endregion
+
+// region 2. 内部绘制、动态圆角与样式解析
+
+private class MenuDismissGuard {
+    var lastOutsideDismissUptimeMs: Long = 0L
+    var suppressNextToggle: Boolean = false
+
+    fun reset() {
+        suppressNextToggle = false
+        lastOutsideDismissUptimeMs = 0L
+    }
+}
+
+private val MenuSelectedCheckIcon: @Composable () -> Unit = {
+    Icon(
+        imageVector = Icons.Default.Check,
+        contentDescription = null,
+        modifier = Modifier.size(AperireChipDefaults.IconSize),
+    )
 }
 
 @Composable
@@ -533,24 +545,55 @@ private fun ChipRemoveActionIcon(
     }
 }
 
+@Stable
+private class DynamicCornerShape(
+    private val cornerRadiusState: State<Dp>,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val radiusPx = with(density) { cornerRadiusState.value.toPx() }
+            .coerceIn(0f, minOf(size.width, size.height) / 2f)
+        return Outline.Rounded(RoundRect(size.toRect(), CornerRadius(radiusPx)))
+    }
+}
+
 @Composable
 private fun rememberChipMorphShape(
     interactionSource: MutableInteractionSource,
     selected: Boolean,
+    unselectedCorner: Dp = AperireChipDefaults.MorphCornerUnselected,
+    pressedCorner: Dp = AperireChipDefaults.MorphCornerPressed,
+    selectedCorner: Dp = AperireChipDefaults.MorphCornerSelected,
 ): Shape {
     val isPressed by interactionSource.collectIsPressedAsState()
     val targetCorner = when {
-        isPressed -> AperireChipDefaults.MorphCornerPressed
-        selected -> AperireChipDefaults.MorphCornerSelected
-        else -> AperireChipDefaults.MorphCornerUnselected
+        isPressed -> pressedCorner
+        selected -> selectedCorner
+        else -> unselectedCorner
     }
-    val cornerRadius by animateDpAsState(
+    val cornerRadiusState = animateDpAsState(
         targetValue = targetCorner,
         animationSpec = MotionTokens.bouncyInteractive(),
         label = "aperire_chip_corner_morph",
     )
-    return RoundedCornerShape(cornerRadius)
+    return remember(cornerRadiusState) { DynamicCornerShape(cornerRadiusState) }
 }
+
+@Composable
+private fun selectedToneColors(tone: AperireChipTone): Pair<Color, Color> {
+    val colors = MaterialTheme.colorScheme
+    return when (tone) {
+        AperireChipTone.Secondary -> colors.secondaryContainer to colors.onSecondaryContainer
+        AperireChipTone.Primary -> colors.primaryContainer to colors.onPrimaryContainer
+    }
+}
+
+@Composable
+private fun floatingChipBorderColor(): Color =
+    MaterialTheme.colorScheme.outlineVariant.copy(alpha = AperireChipDefaults.FloatingBorderAlpha)
 
 @Composable
 private fun filterChipColorsFor(
@@ -558,14 +601,7 @@ private fun filterChipColorsFor(
     tone: AperireChipTone,
 ): SelectableChipColors {
     val colors = MaterialTheme.colorScheme
-    val selectedContainer = when (tone) {
-        AperireChipTone.Secondary -> colors.secondaryContainer
-        AperireChipTone.Primary -> colors.primaryContainer
-    }
-    val selectedContent = when (tone) {
-        AperireChipTone.Secondary -> colors.onSecondaryContainer
-        AperireChipTone.Primary -> colors.onPrimaryContainer
-    }
+    val (selectedContainer, selectedContent) = selectedToneColors(tone)
     return when (surfaceStyle) {
         AperireChipSurfaceStyle.Standard -> FilterChipDefaults.filterChipColors(
             selectedContainerColor = selectedContainer,
@@ -602,7 +638,7 @@ private fun filterChipBorderFor(
     surfaceStyle: AperireChipSurfaceStyle,
     enabled: Boolean,
     selected: Boolean,
-): androidx.compose.foundation.BorderStroke? =
+): BorderStroke? =
     when (surfaceStyle) {
         AperireChipSurfaceStyle.Standard -> FilterChipDefaults.filterChipBorder(
             enabled = enabled,
@@ -611,7 +647,7 @@ private fun filterChipBorderFor(
         AperireChipSurfaceStyle.Floating -> FilterChipDefaults.filterChipBorder(
             enabled = enabled,
             selected = selected,
-            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = AperireChipDefaults.FloatingBorderAlpha),
+            borderColor = floatingChipBorderColor(),
             borderWidth = AperireChipDefaults.FloatingBorderWidth,
         )
     }
@@ -647,7 +683,7 @@ private fun inputChipBorderFor(
     surfaceStyle: AperireChipSurfaceStyle,
     enabled: Boolean,
     selected: Boolean,
-): androidx.compose.foundation.BorderStroke? =
+): BorderStroke? =
     when (surfaceStyle) {
         AperireChipSurfaceStyle.Standard -> InputChipDefaults.inputChipBorder(
             enabled = enabled,
@@ -656,7 +692,7 @@ private fun inputChipBorderFor(
         AperireChipSurfaceStyle.Floating -> InputChipDefaults.inputChipBorder(
             enabled = enabled,
             selected = selected,
-            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = AperireChipDefaults.FloatingBorderAlpha),
+            borderColor = floatingChipBorderColor(),
             borderWidth = AperireChipDefaults.FloatingBorderWidth,
         )
     }
@@ -690,12 +726,14 @@ private fun suggestionChipElevationFor(surfaceStyle: AperireChipSurfaceStyle): C
 private fun suggestionChipBorderFor(
     surfaceStyle: AperireChipSurfaceStyle,
     enabled: Boolean,
-): androidx.compose.foundation.BorderStroke? =
+): BorderStroke? =
     when (surfaceStyle) {
         AperireChipSurfaceStyle.Standard -> SuggestionChipDefaults.suggestionChipBorder(enabled = enabled)
         AperireChipSurfaceStyle.Floating -> SuggestionChipDefaults.suggestionChipBorder(
             enabled = enabled,
-            borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = AperireChipDefaults.FloatingBorderAlpha),
+            borderColor = floatingChipBorderColor(),
             borderWidth = AperireChipDefaults.FloatingBorderWidth,
         )
     }
+
+// endregion

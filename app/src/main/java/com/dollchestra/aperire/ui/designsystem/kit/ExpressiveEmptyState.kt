@@ -10,7 +10,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -37,10 +36,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -54,6 +56,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -72,13 +75,15 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+// region 1. 入口与主布局
 
 enum class EmptyStateDecoration {
     Sparkles,
     Reading,
-    Thought,
     Radar,
     Stacked
 }
@@ -92,205 +97,16 @@ fun ExpressiveEmptyState(
     decoration: EmptyStateDecoration = EmptyStateDecoration.Sparkles,
     action: (@Composable () -> Unit)? = null
 ) {
-    val isInspection = LocalInspectionMode.current
-    val coroutineScope = rememberCoroutineScope()
-
-    val enterProgress = remember { Animatable(if (isInspection) 1f else 0f) }
-    val burstProgress = remember { Animatable(if (isInspection) 1f else 0f) }
-    val bounceScale = remember { Animatable(1f) }
-    val iconKickAngle = remember { Animatable(0f) }
-    val shockwavePush = remember { Animatable(0f) }
-    val clickImpulse = remember { Animatable(0f) }
-
-    LaunchedEffect(Unit) {
-        if (!isInspection) {
-            launch {
-                enterProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = MotionTokens.bouncyInteractive()
-                )
-            }
-            delay(40.milliseconds)
-            launch {
-                burstProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = MotionTokens.bouncyInteractive()
-                )
-            }
-        }
-    }
-
-    val triggerBounce = remember(coroutineScope, isInspection) {
-        {
-            if (!isInspection) {
-                coroutineScope.launch {
-                    launch {
-                        bounceScale.animateTo(0.92f, tween(durationMillis = 70, easing = EaseOutQuad))
-                        bounceScale.animateTo(1f, MotionTokens.bouncyInteractive())
-                    }
-                    launch {
-                        iconKickAngle.animateTo(12f, tween(durationMillis = 50, easing = EaseOutQuad))
-                        iconKickAngle.animateTo(0f, MotionTokens.snappyToggle())
-                    }
-                    launch {
-                        shockwavePush.animateTo(7f, tween(durationMillis = 70, easing = EaseOutQuad))
-                        shockwavePush.animateTo(0f, MotionTokens.bouncyInteractive())
-                    }
-                    launch {
-                        clickImpulse.snapTo(1f)
-                        clickImpulse.animateTo(
-                            targetValue = 0f,
-                            animationSpec = tween(durationMillis = 650, easing = EaseOutQuad)
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    val ambientTransition = rememberInfiniteTransition(label = "EmptyStateAmbient")
-
-    val needsRise = decoration == EmptyStateDecoration.Reading || decoration == EmptyStateDecoration.Thought
-    val needsRadar = decoration == EmptyStateDecoration.Radar
-    val needsSine = decoration != EmptyStateDecoration.Radar
-    val needsSpin = decoration == EmptyStateDecoration.Sparkles ||
-            decoration == EmptyStateDecoration.Reading ||
-            decoration == EmptyStateDecoration.Thought
-
-    val riseLoop by if (isInspection || !needsRise) remember { mutableFloatStateOf(0.4f) } else {
-        ambientTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3600, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "riseLoop"
-        )
-    }
-
-    val radarLoop by if (isInspection || !needsRadar) remember { mutableFloatStateOf(0.45f) } else {
-        ambientTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2800, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "radarLoop"
-        )
-    }
-
-    val sinePhase by if (isInspection || !needsSine) remember { mutableFloatStateOf(0f) } else {
-        ambientTransition.animateFloat(
-            initialValue = -1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3600, easing = EaseInOutSine),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "sinePhase"
-        )
-    }
-
-    val slowSpinAngle by if (isInspection || !needsSpin) remember { mutableFloatStateOf(0f) } else {
-        ambientTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 14000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "slowSpinAngle"
-        )
-    }
-
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = modifier.padding(32.dp)
     ) {
         if (icon != null) {
-            val colors = MaterialTheme.colorScheme
-            val palette = remember(colors) {
-                DecorPalette(
-                    primary = colors.primary,
-                    secondary = colors.secondary,
-                    tertiary = colors.tertiary,
-                    primaryContainer = colors.primaryContainer,
-                    tertiaryContainer = colors.tertiaryContainer,
-                    onPrimaryContainer = colors.onPrimaryContainer,
-                    surface = colors.surface
-                )
-            }
-            val heroColor = colors.secondaryContainer
-            val heroShape = heroShapeFor(decoration)
-            val reusableFrame = remember { DecorFrame() }
-            val reusablePaths = remember { DecorPaths() }
-
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(124.dp)
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val enter = enterProgress.value
-                    val frame = reusableFrame.update(
-                        scale = enter.coerceAtLeast(0f),
-                        alpha = ((enter - 0.2f) / 0.8f).coerceIn(0f, 1f),
-                        burst = burstProgress.value,
-                        push = shockwavePush.value.dp.toPx(),
-                        sine = sinePhase,
-                        spin = slowSpinAngle,
-                        riseLoop = riseLoop,
-                        radarLoop = radarLoop,
-                        impulse = clickImpulse.value
-                    )
-                    when (decoration) {
-                        EmptyStateDecoration.Sparkles -> drawSparklesDecoration(palette, frame, reusablePaths)
-                        EmptyStateDecoration.Reading -> drawReadingDecoration(palette, frame, reusablePaths)
-                        EmptyStateDecoration.Thought -> drawThoughtDecoration(palette, frame, reusablePaths)
-                        EmptyStateDecoration.Radar -> drawRadarDecoration(palette, frame)
-                        EmptyStateDecoration.Stacked -> drawStackedDecoration(palette, frame, reusablePaths)
-                    }
-                }
-
-                Surface(
-                    shape = heroShape,
-                    color = heroColor,
-                    modifier = Modifier
-                        .size(80.dp)
-                        .graphicsLayer {
-                            val enter = enterProgress.value
-                            val base = 0.6f + 0.4f * enter
-                            val currentScale = base * bounceScale.value
-                            scaleX = currentScale
-                            scaleY = currentScale
-                            alpha = enter.coerceIn(0f, 1f)
-                            translationY = sinePhase * 1.5.dp.toPx()
-                        }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = triggerBounce
-                        )
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(38.dp)
-                                .graphicsLayer {
-                                    rotationZ = iconKickAngle.value
-                                },
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                }
-            }
+            EmptyStateHero(
+                icon = icon,
+                decoration = decoration,
+            )
             Spacer(modifier = Modifier.height(18.dp))
         }
 
@@ -318,6 +134,230 @@ fun ExpressiveEmptyState(
     }
 }
 
+// endregion
+
+// region 2. Hero 动效与绘制宿主
+
+@Composable
+private fun EmptyStateHero(
+    icon: ImageVector,
+    decoration: EmptyStateDecoration,
+) {
+    val isInspection = LocalInspectionMode.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val enterProgress = remember { Animatable(if (isInspection) 1f else 0f) }
+    val burstProgress = remember { Animatable(if (isInspection) 1f else 0f) }
+    val bounceScale = remember { Animatable(1f) }
+    val iconKickAngle = remember { Animatable(0f) }
+    val shockwavePush = remember { Animatable(0f) }
+    val clickImpulse = remember { Animatable(0f) }
+    var bounceJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(Unit) {
+        if (!isInspection) {
+            launch {
+                enterProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = MotionTokens.bouncyInteractive()
+                )
+            }
+            delay(40.milliseconds)
+            launch {
+                burstProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = MotionTokens.bouncyInteractive()
+                )
+            }
+        }
+    }
+
+    val triggerBounce = remember(coroutineScope, isInspection) {
+        {
+            if (!isInspection) {
+                bounceJob?.cancel()
+                bounceJob = coroutineScope.launch {
+                    launch {
+                        bounceScale.animateTo(0.92f, tween(durationMillis = 70, easing = EaseOutQuad))
+                        bounceScale.animateTo(1f, MotionTokens.bouncyInteractive())
+                    }
+                    launch {
+                        iconKickAngle.animateTo(12f, tween(durationMillis = 50, easing = EaseOutQuad))
+                        iconKickAngle.animateTo(0f, MotionTokens.snappyToggle())
+                    }
+                    launch {
+                        shockwavePush.animateTo(7f, tween(durationMillis = 70, easing = EaseOutQuad))
+                        shockwavePush.animateTo(0f, MotionTokens.bouncyInteractive())
+                    }
+                    launch {
+                        clickImpulse.snapTo(1f)
+                        clickImpulse.animateTo(
+                            targetValue = 0f,
+                            animationSpec = tween(durationMillis = 650, easing = EaseOutQuad)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val ambientTransition = rememberInfiniteTransition(label = "EmptyStateAmbient")
+
+    val needsRise = decoration == EmptyStateDecoration.Reading
+    val needsRadar = decoration == EmptyStateDecoration.Radar
+    val needsSine = decoration != EmptyStateDecoration.Radar
+    val needsSpin = decoration == EmptyStateDecoration.Sparkles || decoration == EmptyStateDecoration.Reading
+
+    val riseLoopState = if (isInspection || !needsRise) {
+        remember { mutableFloatStateOf(0.4f) }
+    } else {
+        ambientTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "riseLoop"
+        )
+    }
+
+    val radarLoopState = if (isInspection || !needsRadar) {
+        remember { mutableFloatStateOf(0.45f) }
+    } else {
+        ambientTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "radarLoop"
+        )
+    }
+
+    val sinePhaseState = if (isInspection || !needsSine) {
+        remember { mutableFloatStateOf(0f) }
+    } else {
+        ambientTransition.animateFloat(
+            initialValue = -1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3600, easing = EaseInOutSine),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "sinePhase"
+        )
+    }
+
+    val slowSpinAngleState = if (isInspection || !needsSpin) {
+        remember { mutableFloatStateOf(0f) }
+    } else {
+        ambientTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 14000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "slowSpinAngle"
+        )
+    }
+
+    val colors = MaterialTheme.colorScheme
+    val palette = remember(colors) {
+        DecorPalette(
+            primary = colors.primary,
+            secondary = colors.secondary,
+            tertiary = colors.tertiary,
+            primaryContainer = colors.primaryContainer,
+            tertiaryContainer = colors.tertiaryContainer,
+            onPrimaryContainer = colors.onPrimaryContainer,
+            surface = colors.surface
+        )
+    }
+    val heroColor = colors.secondaryContainer
+    val heroShape = heroShapeFor(decoration)
+    val reusableFrame = remember { DecorFrame() }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(124.dp)
+    ) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val d = 1.dp.toPx()
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val cache = DecorDrawCache(
+                        center = center,
+                        d = d,
+                        palette = palette,
+                        decoration = decoration,
+                    )
+                    onDrawBehind {
+                        val enter = enterProgress.value
+                        val frame = reusableFrame.update(
+                            scale = enter.coerceAtLeast(0f),
+                            alpha = ((enter - 0.2f) / 0.8f).coerceIn(0f, 1f),
+                            burst = burstProgress.value,
+                            push = shockwavePush.value * d,
+                            sine = sinePhaseState.value,
+                            spin = slowSpinAngleState.value,
+                            riseLoop = riseLoopState.value,
+                            radarLoop = radarLoopState.value,
+                            impulse = clickImpulse.value
+                        )
+                        when (decoration) {
+                            EmptyStateDecoration.Sparkles -> drawSparklesDecoration(palette, frame, cache)
+                            EmptyStateDecoration.Reading -> drawReadingDecoration(palette, frame, cache)
+                            EmptyStateDecoration.Radar -> drawRadarDecoration(palette, frame, cache)
+                            EmptyStateDecoration.Stacked -> drawStackedDecoration(palette, frame, cache)
+                        }
+                    }
+                }
+        )
+
+        Surface(
+            shape = heroShape,
+            color = heroColor,
+            modifier = Modifier
+                .size(80.dp)
+                .graphicsLayer {
+                    val enter = enterProgress.value
+                    val base = 0.6f + 0.4f * enter
+                    val currentScale = base * bounceScale.value
+                    scaleX = currentScale
+                    scaleY = currentScale
+                    alpha = enter.coerceIn(0f, 1f)
+                    translationY = sinePhaseState.value * 1.5.dp.toPx()
+                }
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = triggerBounce
+                )
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .graphicsLayer {
+                            rotationZ = iconKickAngle.value
+                        },
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+        }
+    }
+}
+
 private class DecorPalette(
     val primary: Color,
     val secondary: Color,
@@ -328,14 +368,48 @@ private class DecorPalette(
     val surface: Color
 )
 
-private class DecorPaths {
-    val sparkle = Path()
-    val quoteMark1 = Path()
-    val quoteMark2 = Path()
-    val ribbon = Path()
-    val note = Path()
-    val flap = Path()
-    val clip = Path()
+private class DecorDrawCache(
+    val center: Offset,
+    val d: Float,
+    palette: DecorPalette,
+    decoration: EmptyStateDecoration,
+) {
+    val scratchPath = Path()
+    val haloRadiusPx: Float = when (decoration) {
+        EmptyStateDecoration.Stacked -> 46f * d
+        else -> 60f * d
+    }
+    val haloBrush: Brush? = if (decoration == EmptyStateDecoration.Sparkles) {
+        null
+    } else {
+        Brush.radialGradient(
+            colors = listOf(palette.primaryContainer.copy(alpha = 0.75f), palette.primaryContainer.copy(alpha = 0f)),
+            center = center,
+            radius = haloRadiusPx
+        )
+    }
+    val radarSweepBrush: Brush? = if (decoration == EmptyStateDecoration.Radar) {
+        Brush.sweepGradient(
+            0f to palette.primary.copy(alpha = 0f),
+            0.78f to palette.primary.copy(alpha = 0f),
+            1f to palette.primary.copy(alpha = 0.34f),
+            center = center
+        )
+    } else {
+        null
+    }
+    val stroke09dp = Stroke(width = 0.9f * d)
+    val stroke10dp = Stroke(width = 1f * d)
+    val stroke11dpRound = Stroke(width = 1.1f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val stroke16dp = Stroke(width = 1.6f * d)
+    val clockFullScaleDashStroke: Stroke? = if (decoration == EmptyStateDecoration.Reading) {
+        Stroke(
+            width = 0.9f * d,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.5f * d, 3f * d))
+        )
+    } else {
+        null
+    }
 }
 
 private class DecorFrame(
@@ -378,17 +452,17 @@ private class DecorFrame(
 private fun heroShapeFor(decoration: EmptyStateDecoration): Shape = when (decoration) {
     EmptyStateDecoration.Sparkles -> MaterialShapes.Sunny.toShape()
     EmptyStateDecoration.Reading -> MaterialShapes.Arch.toShape()
-    EmptyStateDecoration.Thought -> MaterialShapes.Puffy.toShape()
     EmptyStateDecoration.Radar -> MaterialShapes.Circle.toShape()
     EmptyStateDecoration.Stacked -> CardShape
 }
 
-// region 4. 装饰几何与粒子绘制
+// endregion
+
+// region 3. 装饰几何与粒子绘制
 
 private val DEG_TO_RAD = (PI / 180.0).toFloat()
 private val TWO_PI = (2.0 * PI).toFloat()
 private val SupernovaSparkAngles = floatArrayOf(20f, 80f, 140f, 200f, 260f, 320f)
-private val SparkAngles = floatArrayOf(-42f, 0f, 42f)
 
 private class FallingPage(
     val phase: Float,
@@ -403,12 +477,6 @@ private class FallingPage(
 private val ReadingPages = listOf(
     FallingPage(0f, 0.87f, 0.24f, 0.92f, 12f, 16f, true),
     FallingPage(0.5f, 0.13f, 0.34f, 0.92f, 10f, 13f, false)
-)
-
-private val ThoughtBubbles = listOf(
-    Triple(0f, 0.15f, 4.5f),
-    Triple(0.34f, 0.11f, 6.5f),
-    Triple(0.67f, 0.17f, 8f)
 )
 
 private fun stagger(burst: Float, index: Int): Float {
@@ -436,17 +504,17 @@ private fun particlePos(
     return boxCenter + dir * (0.25f + 0.75f * burst) + norm * shockwavePush
 }
 
-private fun DrawScope.drawHalo(center: Offset, color: Color, radius: Float, alpha: Float) {
-    if (radius <= 0f || alpha <= 0f) return
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(color.copy(alpha = 0.75f * alpha), color.copy(alpha = 0f)),
-            center = center,
-            radius = radius
-        ),
-        radius = radius,
-        center = center
-    )
+private fun DrawScope.drawCachedHalo(cache: DecorDrawCache, scaleFactor: Float, alpha: Float) {
+    val brush = cache.haloBrush ?: return
+    if (scaleFactor <= 0f || alpha <= 0f) return
+    scale(scaleFactor, pivot = cache.center) {
+        drawCircle(
+            brush = brush,
+            radius = cache.haloRadiusPx,
+            center = cache.center,
+            alpha = alpha.coerceIn(0f, 1f)
+        )
+    }
 }
 
 private fun DrawScope.drawSparkle(
@@ -476,25 +544,13 @@ private fun updateSparklePath(path: Path, cx: Float, cy: Float, radius: Float): 
     return path
 }
 
-private fun updateQuoteMarkPath(path: Path, cx: Float, cy: Float, radius: Float, tailLen: Float): Path {
-    val headY = cy - tailLen * 0.28f
-    path.rewind()
-    path.moveTo(cx, headY - radius)
-    path.quadraticTo(cx + radius, headY - radius, cx + radius, headY)
-    path.quadraticTo(cx + radius * 0.7f, headY + tailLen * 0.5f, cx - radius * 0.3f, headY + tailLen)
-    path.quadraticTo(cx - radius * 0.7f, headY + tailLen * 0.4f, cx - radius, headY + radius * 0.2f)
-    path.quadraticTo(cx - radius, headY - radius, cx, headY - radius)
-    path.close()
-    return path
-}
-
-private fun DrawScope.drawSparklesDecoration(p: DecorPalette, f: DecorFrame, paths: DecorPaths) {
+private fun DrawScope.drawSparklesDecoration(p: DecorPalette, f: DecorFrame, cache: DecorDrawCache) {
     if (f.alpha <= 0f || f.scale <= 0f) return
 
-    val d = 1.dp.toPx()
+    val d = cache.d
     val w = size.width
     val h = size.height
-    val center = Offset(w / 2, h / 2)
+    val center = cache.center
 
     fun star(
         index: Int, fx: Float, fy: Float, radiusDp: Float, color: Color,
@@ -504,7 +560,7 @@ private fun DrawScope.drawSparklesDecoration(p: DecorPalette, f: DecorFrame, pat
         val pos = particlePos(center, Offset(w * fx, h * fy + f.sine * 2f * d * drift), b, f.push)
         val pulse = twinkle(f.spin, cycles, phase)
         val r = radiusDp * d * (0.78f + 0.22f * pulse) * f.scale * b.coerceAtMost(1.2f)
-        drawSparkle(pos, r, rotation + f.impulse * 120f, color.copy(alpha = (0.8f + 0.2f * pulse) * f.alpha), paths.sparkle)
+        drawSparkle(pos, r, rotation + f.impulse * 120f, color.copy(alpha = (0.8f + 0.2f * pulse) * f.alpha), cache.scratchPath)
     }
 
     star(0, 0.86f, 0.15f, 13f, p.tertiary, f.spin * 0.5f, 4, 0f, 1f)
@@ -521,7 +577,7 @@ private fun DrawScope.drawSparklesDecoration(p: DecorPalette, f: DecorFrame, pat
             val sparkPos = center + Offset(cos(angRad) * burstDist, sin(angRad) * burstDist)
             val sparkColor = if (i % 2 == 0) p.tertiary else p.primary
             if (i % 2 == 0) {
-                drawSparkle(sparkPos, sparkR, st * 90f + i * 30f, sparkColor.copy(alpha = sparkAlpha), paths.sparkle)
+                drawSparkle(sparkPos, sparkR, st * 90f + i * 30f, sparkColor.copy(alpha = sparkAlpha), cache.scratchPath)
             } else {
                 drawCircle(color = sparkColor.copy(alpha = sparkAlpha), radius = sparkR * 0.65f, center = sparkPos)
             }
@@ -564,7 +620,7 @@ private fun DrawScope.drawSparklesDecoration(p: DecorPalette, f: DecorFrame, pat
         radius = star1R,
         rotationDeg = -f.spin * 0.8f,
         color = p.primary.copy(alpha = (0.75f + 0.25f * twinPulse) * f.alpha),
-        path = paths.sparkle
+        path = cache.scratchPath
     )
 
     val star2Pos = twinPos + Offset(-2.2f * d * twinS, 2.5f * d * twinS)
@@ -576,15 +632,15 @@ private fun DrawScope.drawSparklesDecoration(p: DecorPalette, f: DecorFrame, pat
     )
 }
 
-private fun DrawScope.drawReadingDecoration(p: DecorPalette, f: DecorFrame, paths: DecorPaths) {
+private fun DrawScope.drawReadingDecoration(p: DecorPalette, f: DecorFrame, cache: DecorDrawCache) {
     if (f.alpha <= 0f || f.scale <= 0f) return
 
-    val d = 1.dp.toPx()
+    val d = cache.d
     val w = size.width
     val h = size.height
-    val center = Offset(w / 2, h / 2)
+    val center = cache.center
 
-    drawHalo(center, p.primaryContainer, 60 * d * f.scale, f.alpha)
+    drawCachedHalo(cache, f.scale, f.alpha)
 
     ReadingPages.forEachIndexed { i, page ->
         val t = (f.riseLoop + page.phase) % 1f
@@ -640,7 +696,7 @@ private fun DrawScope.drawReadingDecoration(p: DecorPalette, f: DecorFrame, path
         val right = ribbonPos.x + ribbonW / 2
         val top = ribbonPos.y - ribbonH / 2
         val bottom = ribbonPos.y + ribbonH / 2
-        val ribbonPath = paths.ribbon.apply {
+        val ribbonPath = cache.scratchPath.apply {
             rewind()
             moveTo(left, top)
             lineTo(right, top)
@@ -659,14 +715,19 @@ private fun DrawScope.drawReadingDecoration(p: DecorPalette, f: DecorFrame, path
     val pulse = twinkle(f.spin, 4, 90f)
     val clockAlpha = (0.75f + 0.25f * pulse) * f.alpha
 
+    val dashStroke = if (abs(cs - 1f) < 0.01f && cache.clockFullScaleDashStroke != null) {
+        cache.clockFullScaleDashStroke
+    } else {
+        Stroke(
+            width = 0.9f * d,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.5f * d * cs, 3f * d * cs))
+        )
+    }
     drawCircle(
         color = p.secondary.copy(alpha = 0.28f * clockAlpha),
         radius = dialR,
         center = clockPos,
-        style = Stroke(
-            width = 0.9f * d,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.5f * d * cs, 3f * d * cs))
-        )
+        style = dashStroke
     )
 
     val timeSpin = (1f - f.impulse) * 360f
@@ -704,154 +765,26 @@ private fun DrawScope.drawReadingDecoration(p: DecorPalette, f: DecorFrame, path
     )
 }
 
-private fun DrawScope.drawThoughtDecoration(p: DecorPalette, f: DecorFrame, paths: DecorPaths) {
+private fun DrawScope.drawRadarDecoration(p: DecorPalette, f: DecorFrame, cache: DecorDrawCache) {
     if (f.alpha <= 0f || f.scale <= 0f) return
 
-    val d = 1.dp.toPx()
+    val d = cache.d
     val w = size.width
     val h = size.height
-    val center = Offset(w / 2, h / 2)
+    val center = cache.center
 
-    drawHalo(center, p.primaryContainer, 60 * d * f.scale, f.alpha)
-
-    ThoughtBubbles.forEachIndexed { index, (offset, lane, maxR) ->
-        val t = (f.riseLoop + offset) % 1f
-        val wobble = sin((t * 1.4f + offset) * TWO_PI) * 3f * d
-        val b = stagger(f.burst, index)
-        val pos = particlePos(
-            center,
-            Offset(w * lane + wobble, h * (0.70f - 0.60f * t)),
-            b,
-            f.push
-        )
-        val popScale = b.coerceAtMost(1.2f)
-        val r = maxR * d * (0.45f + 0.55f * easeOutCubic((t / 0.8f).coerceAtMost(1f))) *
-                f.scale * popScale
-
-        if (t < 0.82f) {
-            val life = if (t < 0.15f) (t / 0.15f) else 1f
-            val a = life * f.alpha
-
-            if (a > 0.03f) {
-                val puff = if (t > 0.76f) 1f + 0.08f * ((t - 0.76f) / 0.06f) else 1f
-                val bubbleR = r * puff
-
-                drawCircle(color = p.primary.copy(alpha = 0.20f * a), radius = bubbleR, center = pos)
-                drawCircle(
-                    color = p.primary.copy(alpha = 0.82f * a),
-                    radius = bubbleR,
-                    center = pos,
-                    style = Stroke(width = 1.4f * d)
-                )
-                drawCircle(
-                    color = p.surface.copy(alpha = 0.75f * a),
-                    radius = bubbleR * 0.22f,
-                    center = pos + Offset(-bubbleR * 0.35f, -bubbleR * 0.35f)
-                )
-            }
-        } else {
-            val pt = (t - 0.82f) / 0.18f
-
-            if (pt < 0.30f) {
-                val ringQ = pt / 0.30f
-                val ringAlpha = (1f - ringQ) * 0.45f * f.alpha
-                drawCircle(
-                    color = p.primary.copy(alpha = ringAlpha),
-                    radius = r * (1f + 0.35f * ringQ),
-                    center = pos,
-                    style = Stroke(width = 0.9f * d)
-                )
-            }
-
-            val starScale = sin(pt * PI.toFloat()) * 1.15f
-            if (starScale > 0.05f) {
-                val starPos = pos + Offset(
-                    x = sin(pt * PI.toFloat() * 1.5f) * 2.5f * d,
-                    y = -9f * d * pt
-                )
-                val starR = 3.5f * d * starScale * f.scale * popScale
-                val starAlpha = (1f - pt * pt) * f.alpha * 0.92f
-                drawSparkle(
-                    center = starPos,
-                    radius = starR,
-                    rotationDeg = pt * 60f + index * 30f,
-                    color = p.tertiary.copy(alpha = starAlpha),
-                    path = paths.sparkle
-                )
-            }
-
-            val driftPos = pos + Offset(-3.5f * d * pt, -6f * d * pt)
-            val driftAlpha = (1f - pt) * 0.60f * f.alpha
-            if (driftAlpha > 0.03f) {
-                drawCircle(
-                    color = p.primary.copy(alpha = driftAlpha),
-                    radius = 1.2f * d * (1f - pt * 0.4f) * f.scale * popScale,
-                    center = driftPos
-                )
-            }
-        }
-    }
-
-    val sparkB = stagger(f.burst, 3)
-    val sparkPivot = particlePos(center, Offset(w * 0.80f, h * 0.22f), sparkB, f.push)
-    val sparkScale = f.scale * sparkB.coerceAtMost(1.2f)
-    for (i in SparkAngles.indices) {
-        val ang = (-45f + SparkAngles[i]) * DEG_TO_RAD
-        val dirX = cos(ang)
-        val dirY = sin(ang)
-        val pulse = twinkle(f.spin, 5, i * 120f)
-        val inner = (3f + 1.5f * pulse) * d * sparkScale
-        val len = (5f + 4f * pulse + 4.5f * f.impulse) * d * sparkScale
-        val rayAlpha = ((0.7f + 0.3f * pulse) * f.alpha + 0.3f * f.impulse).coerceIn(0f, 1f)
-        drawLine(
-            color = p.tertiary.copy(alpha = rayAlpha),
-            start = Offset(sparkPivot.x + dirX * inner, sparkPivot.y + dirY * inner),
-            end = Offset(sparkPivot.x + dirX * (inner + len), sparkPivot.y + dirY * (inner + len)),
-            strokeWidth = (2f + 0.6f * f.impulse) * d,
-            cap = StrokeCap.Round
-        )
-    }
-
-    val quoteB = stagger(f.burst, 4)
-    val quotePos = particlePos(center, Offset(w * 0.84f, h * 0.82f), quoteB, f.push)
-    val qs = f.scale * quoteB.coerceAtMost(1.2f)
-    val quotePop = sin(f.impulse * PI.toFloat()) * 0.40f
-    val quoteR = 1.6f * d * qs * (1f + quotePop)
-    val tailLen = 3.8f * d * qs * (1f + quotePop)
-    val spacing = 4.4f * d * qs * (1f + quotePop * 0.6f)
-    val pulse = twinkle(f.spin, 3, 40f)
-    val quoteAlpha = ((0.75f + 0.25f * pulse) * f.alpha + 0.25f * f.impulse).coerceIn(0f, 1f)
-
-    rotate(8f + f.sine * 3f, pivot = quotePos) {
-        val q1 = updateQuoteMarkPath(paths.quoteMark1, quotePos.x - spacing / 2, quotePos.y, quoteR, tailLen)
-        val q2 = updateQuoteMarkPath(paths.quoteMark2, quotePos.x + spacing / 2, quotePos.y, quoteR, tailLen)
-        drawPath(q1, color = p.secondary.copy(alpha = quoteAlpha))
-        drawPath(q2, color = p.secondary.copy(alpha = quoteAlpha))
-    }
-}
-
-private fun DrawScope.drawRadarDecoration(p: DecorPalette, f: DecorFrame) {
-    if (f.alpha <= 0f || f.scale <= 0f) return
-
-    val d = 1.dp.toPx()
-    val w = size.width
-    val h = size.height
-    val center = Offset(w / 2, h / 2)
-
-    drawHalo(center, p.primaryContainer, 60 * d * f.scale, f.alpha)
+    drawCachedHalo(cache, f.scale, f.alpha)
 
     val sweepAngle = f.radarLoop * 360f
-    rotate(sweepAngle, pivot = center) {
-        drawCircle(
-            brush = Brush.sweepGradient(
-                0f to p.primary.copy(alpha = 0f),
-                0.78f to p.primary.copy(alpha = 0f),
-                1f to p.primary.copy(alpha = 0.34f * f.alpha),
-                center = center
-            ),
-            radius = 62f * d * f.scale,
-            center = center
-        )
+    cache.radarSweepBrush?.let { sweepBrush ->
+        rotate(sweepAngle, pivot = center) {
+            drawCircle(
+                brush = sweepBrush,
+                radius = 62f * d * f.scale,
+                center = center,
+                alpha = f.alpha
+            )
+        }
     }
 
     val minR = 41f * d
@@ -866,7 +799,7 @@ private fun DrawScope.drawRadarDecoration(p: DecorPalette, f: DecorFrame) {
             color = p.primary.copy(alpha = 0.55f * a),
             radius = r,
             center = center,
-            style = Stroke(width = 1.6f * d)
+            style = cache.stroke16dp
         )
     }
 
@@ -922,15 +855,15 @@ private fun DrawScope.drawRadarDecoration(p: DecorPalette, f: DecorFrame) {
     }
 }
 
-private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame, paths: DecorPaths) {
+private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame, cache: DecorDrawCache) {
     if (f.alpha <= 0f || f.scale <= 0f) return
 
-    val d = 1.dp.toPx()
+    val d = cache.d
     val w = size.width
     val h = size.height
-    val center = Offset(w / 2, h / 2)
+    val center = cache.center
 
-    drawHalo(center, p.primaryContainer, 46f * d * f.scale, f.alpha * 0.7f)
+    drawCachedHalo(cache, f.scale, f.alpha * 0.7f)
 
     val booksB = stagger(f.burst, 0)
     val clusterTarget = Offset(w * 0.78f, h * 0.22f)
@@ -965,7 +898,7 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame, path
         topLeft = Offset(b1X, b1Y),
         size = Size(b1W, b1H),
         cornerRadius = CornerRadius(cornerR),
-        style = Stroke(width = 1f * d)
+        style = cache.stroke10dp
     )
     for (i in 0..1) {
         val ribY = b1Y + (5f + i * 4f) * d * s
@@ -995,7 +928,7 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame, path
         topLeft = Offset(b2X, b2Y),
         size = Size(b2W, b2H),
         cornerRadius = CornerRadius(cornerR),
-        style = Stroke(width = 1f * d)
+        style = cache.stroke10dp
     )
     val ribbonX = b2X + b2W * 0.45f
     drawLine(
@@ -1026,7 +959,7 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame, path
             topLeft = b3TopLeft,
             size = Size(b3W, b3H),
             cornerRadius = CornerRadius(cornerR),
-            style = Stroke(width = 1f * d)
+            style = cache.stroke10dp
         )
     }
 
@@ -1048,7 +981,7 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame, path
             topLeft = tabTopLeft,
             size = Size(tabW, tabH),
             cornerRadius = CornerRadius(2f * d),
-            style = Stroke(width = 1f * d)
+            style = cache.stroke10dp
         )
         val lineW = tabW * 0.55f
         for (k in 0..1) {
@@ -1074,7 +1007,7 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame, path
         val nR = notePos.x + nSize / 2
         val nB = notePos.y + nSize / 2
 
-        val notePath = paths.note.apply {
+        val notePath = cache.scratchPath.apply {
             rewind()
             moveTo(nL, nT)
             lineTo(nR, nT)
@@ -1087,10 +1020,10 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame, path
         drawPath(
             notePath,
             color = p.tertiary.copy(alpha = 0.55f * f.alpha),
-            style = Stroke(width = 0.9f * d)
+            style = cache.stroke09dp
         )
 
-        val flapPath = paths.flap.apply {
+        val flapPath = cache.scratchPath.apply {
             rewind()
             moveTo(nR - fold, nB)
             lineTo(nR - fold, nB - fold)
@@ -1101,7 +1034,7 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame, path
         drawPath(
             flapPath,
             color = p.tertiary.copy(alpha = 0.70f * f.alpha),
-            style = Stroke(width = 0.9f * d)
+            style = cache.stroke09dp
         )
 
         drawLine(
@@ -1130,7 +1063,7 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame, path
         val xR_in = clipPos.x + 0.6f * d * cs
         val xL_in = clipPos.x - cr2
 
-        val clipPath = paths.clip.apply {
+        val clipPath = cache.scratchPath.apply {
             rewind()
             moveTo(xR_in, clipPos.y + 1f * d * cs)
             lineTo(xR_in, yB - 1f * d * cs)
@@ -1148,7 +1081,7 @@ private fun DrawScope.drawStackedDecoration(p: DecorPalette, f: DecorFrame, path
         drawPath(
             path = clipPath,
             color = p.secondary.copy(alpha = 0.85f * f.alpha),
-            style = Stroke(width = 1.1f * d, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            style = cache.stroke11dpRound
         )
     }
 }

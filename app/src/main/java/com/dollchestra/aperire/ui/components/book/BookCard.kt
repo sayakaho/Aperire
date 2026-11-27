@@ -335,7 +335,6 @@ private fun GridBookCard(
         title = book.title,
         modifier = modifier,
         onPressDown = onPressDown,
-        prewarmKey = if (onPressDown != null) book.id to isOpeningAsCover else null,
         titleFontWeight = FontWeight.Medium,
         coverContent = {
             BookCover(
@@ -396,8 +395,7 @@ private fun ListBookCard(
         isInSelectionMode = isInSelectionMode,
         modifier = modifier,
         cardModifier = Modifier.height(BookCardDefaults.ListCardHeight),
-        onPressDown = onPressDown,
-        prewarmKey = if (onPressDown != null) book.id to isOpeningAsCover else null
+        onPressDown = onPressDown
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -746,7 +744,6 @@ private fun GridCardShell(
     title: String,
     modifier: Modifier = Modifier,
     onPressDown: (() -> Unit)? = null,
-    prewarmKey: Any? = onPressDown,
     titleFontWeight: FontWeight = FontWeight.Medium,
     coverContent: @Composable BoxScope.() -> Unit,
     subtitleContent: @Composable RowScope.() -> Unit
@@ -765,7 +762,7 @@ private fun GridCardShell(
             scaleX = scale
             scaleY = scale
         }
-        .onPressDownPrewarm(onPressDown, key = prewarmKey, guardScroll = true)
+        .onPressDownPrewarm(onPressDown, guardScroll = true)
         .combinedClickable(
             onClick = onClick,
             onLongClick = onLongClick
@@ -850,7 +847,6 @@ private fun ListCardShell(
     modifier: Modifier = Modifier,
     cardModifier: Modifier = Modifier,
     onPressDown: (() -> Unit)? = null,
-    prewarmKey: Any? = onPressDown,
     content: @Composable BoxScope.() -> Unit
 ) {
     val cardShape = BookCardTokens.CardShape
@@ -879,7 +875,7 @@ private fun ListCardShell(
                 .aperireDropShadow(shape = cardShape, level = AperireShadowLevel.Card)
                 .clip(cardShape)
                 .drawBehind { drawRect(containerColorState.value) }
-                .onPressDownPrewarm(onPressDown, key = prewarmKey, guardScroll = true)
+                .onPressDownPrewarm(onPressDown, guardScroll = true)
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick
@@ -945,7 +941,6 @@ private fun GalleryBookItem(
             .clip(coverShape)
             .onPressDownPrewarm(
                 onPressDown = onPressDown,
-                key = book.id to isOpeningAsCover,
                 guardScroll = true
             )
             .combinedClickable(

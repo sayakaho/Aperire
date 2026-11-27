@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -63,11 +65,19 @@ import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 
 private const val PopoverClosedScale = 0.72f
 private const val PopoverAlphaFullProgress = 0.45f
+private const val PopoverBorderAlpha = 0.35f
+private const val PopoverDividerAlpha = 0.25f
+private const val DisabledContentAlpha = 0.38f
 private val PopoverSlideOffset = 10.dp
+private val PopoverTonalElevation = 6.dp
+private val PopoverTitleMinHeight = 38.dp
+private val PopoverActionHeight = 38.dp
 private val PopoverExitSpring = spring<Float>(
     dampingRatio = Spring.DampingRatioNoBouncy,
     stiffness = 700f
 )
+
+private val LocalPopoverInteractive = compositionLocalOf { true }
 
 enum class AperireMenuItemVariant {
     Default,
@@ -80,7 +90,7 @@ enum class PopoverDirection {
     Below
 }
 
-enum class ResolvedPopoverPlacement {
+private enum class ResolvedPopoverPlacement {
     Above,
     Below
 }
@@ -107,24 +117,23 @@ fun AperirePopoverMenu(
     footer: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    if (LocalInspectionMode.current && !expanded) return
+    val inspectionMode = LocalInspectionMode.current
+    if (inspectionMode && !expanded) return
 
     val density = LocalDensity.current
-    var resolvedPlacement by remember {
-        mutableStateOf(
-            if (direction == PopoverDirection.Above) ResolvedPopoverPlacement.Above else ResolvedPopoverPlacement.Below
-        )
-    }
+    val layoutDirection = LocalLayoutDirection.current
 
     var isMounted by remember { mutableStateOf(expanded) }
-    val progressAnim = remember { Animatable(if (expanded) 1f else 0f) }
+    var hasAnimatedEntrance by remember { mutableStateOf(inspectionMode && expanded) }
+    val progressAnim = remember { Animatable(if (inspectionMode && expanded) 1f else 0f) }
 
     LaunchedEffect(expanded) {
         if (expanded) {
-            val newlyMounted = !isMounted
+            val needsFirstFrame = !isMounted || !hasAnimatedEntrance
             isMounted = true
+            hasAnimatedEntrance = true
             // 仅在全新挂载 PopupWindow 时等待首帧完成布局，避免开场动效在窗口上屏前被吞掉。
-            if (newlyMounted) {
+            if (needsFirstFrame) {
                 withFrameNanos {}
             }
             progressAnim.animateTo(
@@ -143,12 +152,6 @@ fun AperirePopoverMenu(
     if (!expanded && !isMounted) return
 
     val currentOnDismissRequest by rememberUpdatedState(onDismissRequest)
-    val currentPlacementResolved by rememberUpdatedState { p: ResolvedPopoverPlacement ->
-        if (p != resolvedPlacement) {
-            resolvedPlacement = p
-        }
-    }
-
     val shadowLevel = AperireShadowLevel.Panel
     val positionProvider = remember(direction, alignment, gap, density) {
         val gapPx = with(density) { gap.roundToPx() }
@@ -161,8 +164,7 @@ fun AperirePopoverMenu(
             gapPx = gapPx,
             bleedHorizontalPx = bleedHorizontalPx,
             bleedTopPx = bleedTopPx,
-            bleedBottomPx = bleedBottomPx,
-            onPlacementResolved = { currentPlacementResolved(it) }
+            bleedBottomPx = bleedBottomPx
         )
     }
 
@@ -183,10 +185,11 @@ fun AperirePopoverMenu(
     ) {
         // 外层承接缩放、位移与透明度离屏层并预留阴影安全留白，避免 Popup 窗口与 alpha 离屏层裁切 2D 阴影。
         val slideOffsetPx = with(density) { PopoverSlideOffset.toPx() }
+        val isRtl = layoutDirection == LayoutDirection.Rtl
         val pivotX = when (alignment) {
-            PopoverAlignment.Start -> 0.2f
+            PopoverAlignment.Start -> if (isRtl) 0.8f else 0.2f
             PopoverAlignment.Center -> 0.5f
-            PopoverAlignment.End -> 0.8f
+            PopoverAlignment.End -> if (isRtl) 0.2f else 0.8f
         }
         Box(
             modifier = Modifier
@@ -194,84 +197,87 @@ fun AperirePopoverMenu(
                     val progress = progressAnim.value
                     val currentScale = lerp(PopoverClosedScale, 1f, progress)
                         .coerceAtLeast(PopoverClosedScale)
-                    val directionSign = if (resolvedPlacement == ResolvedPopoverPlacement.Above) 1f else -1f
+                    val isAbove = positionProvider.resolvedPlacement == ResolvedPopoverPlacement.Above
+                    val directionSign = if (isAbove) 1f else -1f
                     scaleX = currentScale
                     scaleY = currentScale
                     translationY = (1f - progress) * slideOffsetPx * directionSign
                     alpha = (progress / PopoverAlphaFullProgress).coerceIn(0f, 1f)
                     transformOrigin = TransformOrigin(
                         pivotFractionX = pivotX,
-                        pivotFractionY = if (resolvedPlacement == ResolvedPopoverPlacement.Above) 1f else 0f
+                        pivotFractionY = if (isAbove) 1f else 0f
                     )
                 }
                 .padding(shadowLevel.bleedInsets)
         ) {
-            Surface(
-                shape = ExpressiveShapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-                border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                ),
-                modifier = modifier
-                    .width(width)
-                    .aperireDropShadow(shape = ExpressiveShapes.large, level = shadowLevel)
-            ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp)
-            ) {
-                if (title != null) {
-                    Box(
+            CompositionLocalProvider(LocalPopoverInteractive provides expanded) {
+                Surface(
+                    shape = ExpressiveShapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = PopoverTonalElevation,
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = PopoverBorderAlpha)
+                    ),
+                    modifier = modifier
+                        .width(width)
+                        .aperireDropShadow(shape = ExpressiveShapes.large, level = shadowLevel)
+                ) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 38.dp)
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.CenterStart
+                            .padding(vertical = 8.dp)
                     ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                        if (title != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = PopoverTitleMinHeight)
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = PopoverDividerAlpha),
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp)
+                                    .padding(top = 4.dp, bottom = 6.dp)
+                            )
+                        } else if (header != null) {
+                            header()
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = maxHeight)
+                                .verticalScroll(rememberScrollState()),
+                            content = content
                         )
-                    }
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                        modifier = Modifier
-                            .padding(horizontal = 12.dp)
-                            .padding(top = 4.dp, bottom = 6.dp)
-                    )
-                } else if (header != null) {
-                    header()
-                }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = maxHeight)
-                        .verticalScroll(rememberScrollState()),
-                    content = content
-                )
-
-                if (footer != null) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                        modifier = Modifier
-                            .padding(horizontal = 12.dp)
-                            .padding(top = 6.dp, bottom = 4.dp)
-                    )
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        footer()
+                        if (footer != null) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = PopoverDividerAlpha),
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp)
+                                    .padding(top = 6.dp, bottom = 4.dp)
+                            )
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                footer()
+                            }
+                        }
                     }
                 }
             }
-        }
         }
     }
 }
@@ -288,10 +294,10 @@ fun AperireMenuItem(
     enabled: Boolean = true
 ) {
     val haptic = LocalHapticFeedback.current
-    val currentOnClick by rememberUpdatedState(onClick)
+    val interactive = LocalPopoverInteractive.current
     val containerColor = if (selected) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent
     val contentColor = when {
-        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+        !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = DisabledContentAlpha)
         selected -> MaterialTheme.colorScheme.onTertiaryContainer
         variant == AperireMenuItemVariant.Destructive -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurface
@@ -306,9 +312,9 @@ fun AperireMenuItem(
             .padding(horizontal = 6.dp, vertical = 2.dp)
             .clip(ExpressiveShapes.medium)
             .background(containerColor)
-            .clickable(enabled = enabled) {
+            .clickable(enabled = enabled && interactive) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                currentOnClick()
+                onClick()
             }
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
@@ -345,20 +351,20 @@ fun AperireMenuAction(
     enabled: Boolean = true
 ) {
     val haptic = LocalHapticFeedback.current
-    val currentOnClick by rememberUpdatedState(onClick)
-    val contentColor = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val interactive = LocalPopoverInteractive.current
+    val contentColor = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = DisabledContentAlpha)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .height(PopoverActionHeight)
             .padding(horizontal = 6.dp)
             .clip(ExpressiveShapes.small)
-            .clickable(enabled = enabled) {
+            .clickable(enabled = enabled && interactive) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                currentOnClick()
+                onClick()
             }
             .padding(horizontal = 10.dp)
     ) {
@@ -384,16 +390,19 @@ fun AperireMenuAction(
     }
 }
 
-// region 4. 几何计算与落点裁决算法
 private class AperireAnchorPositionProvider(
     private val direction: PopoverDirection,
     private val alignment: PopoverAlignment,
     private val gapPx: Int,
     private val bleedHorizontalPx: Int,
     private val bleedTopPx: Int,
-    private val bleedBottomPx: Int,
-    private val onPlacementResolved: (ResolvedPopoverPlacement) -> Unit
+    private val bleedBottomPx: Int
 ) : PopupPositionProvider {
+    @Volatile
+    var resolvedPlacement: ResolvedPopoverPlacement =
+        if (direction == PopoverDirection.Above) ResolvedPopoverPlacement.Above else ResolvedPopoverPlacement.Below
+        private set
+
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
@@ -402,11 +411,12 @@ private class AperireAnchorPositionProvider(
     ): IntOffset {
         val cardWidth = (popupContentSize.width - bleedHorizontalPx * 2).coerceAtLeast(0)
         val cardHeight = (popupContentSize.height - bleedTopPx - bleedBottomPx).coerceAtLeast(0)
+        val isRtl = layoutDirection == LayoutDirection.Rtl
 
         val desiredCardX = when (alignment) {
-            PopoverAlignment.Start -> anchorBounds.left
+            PopoverAlignment.Start -> if (isRtl) anchorBounds.right - cardWidth else anchorBounds.left
             PopoverAlignment.Center -> anchorBounds.left + (anchorBounds.width - cardWidth) / 2
-            PopoverAlignment.End -> anchorBounds.right - cardWidth
+            PopoverAlignment.End -> if (isRtl) anchorBounds.left else anchorBounds.right - cardWidth
         }
         val x = (desiredCardX - bleedHorizontalPx)
             .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
@@ -445,7 +455,7 @@ private class AperireAnchorPositionProvider(
             }
         }
 
-        onPlacementResolved(placement)
+        resolvedPlacement = placement
 
         val desiredCardY = when (placement) {
             ResolvedPopoverPlacement.Above -> anchorBounds.top - cardHeight - gapPx
@@ -457,4 +467,3 @@ private class AperireAnchorPositionProvider(
         return IntOffset(x, y)
     }
 }
-// endregion

@@ -568,7 +568,6 @@ private fun AccountProfileHero(
             avatar = uiState.userProfile.avatar,
             size = 92.dp,
             isHeartbeating = isHeartbeating,
-            enableCookieShape = true,
             isConfigured = uiState.userProfile.isConfigured,
             showEditBadge = true,
             contentDescription = stringResource(R.string.accounts_avatar_edit),

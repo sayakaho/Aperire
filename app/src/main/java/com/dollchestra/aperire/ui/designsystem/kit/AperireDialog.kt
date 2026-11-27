@@ -15,21 +15,14 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -47,7 +40,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
-object AperireDialogDefaults {
+private object AperireDialogDefaults {
     val IconContainerSize = 56.dp
     val IconSize = 28.dp
     const val IconInitialScale = 0.72f
@@ -65,10 +58,8 @@ fun AperireDialog(
     dismissButton: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val currentOnDismiss by rememberUpdatedState(onDismissRequest)
-
     AlertDialog(
-        onDismissRequest = currentOnDismiss,
+        onDismissRequest = onDismissRequest,
         icon = if (icon != null) {
             { DialogIconContainer(icon = icon, isDestructive = isDestructive) }
         } else {
@@ -101,40 +92,28 @@ fun AperireDialogConfirmButton(
     isDestructive: Boolean = false,
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding
 ) {
-    if (isDestructive) {
-        Button(
-            onClick = onClick,
-            enabled = enabled,
-            shape = PillShape,
-            contentPadding = contentPadding,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError
-            ),
-            modifier = modifier
-        ) {
-            Text(
-                text = text,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
+    val colors = if (isDestructive) {
+        ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError
+        )
     } else {
-        FilledTonalButton(
-            onClick = onClick,
-            enabled = enabled,
-            shape = PillShape,
-            contentPadding = contentPadding,
-            modifier = modifier
-        ) {
-            Text(
-                text = text,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
+        ButtonDefaults.filledTonalButtonColors()
+    }
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = PillShape,
+        contentPadding = contentPadding,
+        colors = colors,
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -174,25 +153,22 @@ fun AperireConfirmDialog(
     dismissText: String = stringResource(R.string.action_cancel),
     content: (@Composable () -> Unit)? = null
 ) {
-    val currentOnConfirm by rememberUpdatedState(onConfirm)
-    val currentOnDismiss by rememberUpdatedState(onDismiss)
-
     AperireDialog(
         title = title,
-        onDismissRequest = currentOnDismiss,
+        onDismissRequest = onDismiss,
         icon = icon,
         isDestructive = isDestructive,
         confirmButton = {
             AperireDialogConfirmButton(
                 text = confirmText,
-                onClick = currentOnConfirm,
+                onClick = onConfirm,
                 isDestructive = isDestructive
             )
         },
         dismissButton = {
             AperireDialogDismissButton(
                 text = dismissText,
-                onClick = currentOnDismiss
+                onClick = onDismiss
             )
         },
         modifier = modifier
@@ -212,57 +188,6 @@ fun AperireConfirmDialog(
                 content()
             }
         }
-    }
-}
-
-@Composable
-fun AperireInputDialog(
-    title: String,
-    onConfirm: (text: String) -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    initialValue: String = "",
-    label: String? = null,
-    confirmText: String = stringResource(R.string.action_confirm),
-    dismissText: String = stringResource(R.string.action_cancel),
-    allowEmpty: Boolean = false
-) {
-    var textValue by rememberSaveable { mutableStateOf(initialValue) }
-    val trimmed = textValue.trim()
-    val canConfirm = allowEmpty || trimmed.isNotEmpty()
-
-    val currentOnConfirm by rememberUpdatedState(onConfirm)
-    val currentOnDismiss by rememberUpdatedState(onDismiss)
-
-    AperireDialog(
-        title = title,
-        onDismissRequest = currentOnDismiss,
-        confirmButton = {
-            AperireDialogConfirmButton(
-                text = confirmText,
-                onClick = {
-                    currentOnConfirm(trimmed)
-                    currentOnDismiss()
-                },
-                enabled = canConfirm
-            )
-        },
-        dismissButton = {
-            AperireDialogDismissButton(
-                text = dismissText,
-                onClick = currentOnDismiss
-            )
-        },
-        modifier = modifier
-    ) {
-        OutlinedTextField(
-            value = textValue,
-            onValueChange = { textValue = it },
-            label = label?.let { { Text(it) } },
-            singleLine = true,
-            shape = ExpressiveShapes.medium,
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
 

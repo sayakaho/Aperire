@@ -209,7 +209,6 @@ private fun ImportSortSettingsTabContent(
         onSortByChange = onSortByChange,
         sortByLabel = { stringResource(it.labelRes) },
         orderLabel = stringResource(sortOrder.labelRes),
-        orderItemContainerColor = MaterialTheme.colorScheme.surfaceBright,
         groupContainerColor = MaterialTheme.colorScheme.surfaceBright
     )
 }
