@@ -173,7 +173,6 @@ class DynamicColorEngineTest {
         assertEquals(Color.Black, pureDark.surfaceDim)
         assertEquals(Color.Black, pureDark.surfaceContainerLowest)
         assertEquals(Color.Black, pureDark.canvasContainer)
-        assertEquals(Color.Black, pureDark.headerFeatherContainer)
 
         assertTrue(pureDark.surfaceContainerLow.luminance() < standardDark.surfaceContainerLow.luminance())
         assertTrue(pureDark.surfaceContainer.luminance() < standardDark.surfaceContainer.luminance())
@@ -189,7 +188,7 @@ class DynamicColorEngineTest {
     }
 
     @Test
-    fun testCanvasAndFeatherRolesAcrossLightStandardDarkAndPureDark() {
+    fun testCanvasContainerRoleAcrossLightStandardDarkAndPureDark() {
         val seed = Color(0xFF2E6B47)
         val light = buildAppColorScheme(
             seedColor = seed,
@@ -209,11 +208,9 @@ class DynamicColorEngineTest {
         assertFalse(light.isDark)
         assertFalse(light.isPureDark)
         assertEquals(light.surfaceContainer, light.canvasContainer)
-        assertEquals(light.surfaceContainerHigh, light.headerFeatherContainer)
 
         assertTrue(standardDark.isDark)
         assertEquals(standardDark.surface, standardDark.canvasContainer)
-        assertEquals(standardDark.surfaceContainer, standardDark.headerFeatherContainer)
     }
 
     @Test

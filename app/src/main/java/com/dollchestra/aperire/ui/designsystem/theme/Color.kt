@@ -342,16 +342,6 @@ val ColorScheme.isPureDark: Boolean
 val ColorScheme.canvasContainer: Color
     get() = if (isDark) surface else surfaceContainer
 
-/**
- * 顶栏滚动羽化遮罩色：纯黑模式直融纯黑状态栏，常规深色平齐卡片层，浅色略深于画布。
- */
-val ColorScheme.headerFeatherContainer: Color
-    get() = when {
-        isPureDark -> surface
-        isDark -> surfaceContainer
-        else -> surfaceContainerHigh
-    }
-
 fun resolveDynamicScheme(
     seedColor: Color,
     isDark: Boolean,

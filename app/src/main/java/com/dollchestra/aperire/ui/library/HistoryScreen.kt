@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.LocalFlorist
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,6 +59,8 @@ import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.aperireTopEdgeFade
+import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -122,14 +123,10 @@ fun HistoryContent(
     scrollToTopController: DockScrollToTopController? = null,
 ) {
     val listState = rememberLazyListState()
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val coroutineScope = rememberCoroutineScope()
     DockScrollToTopEffect(
         controller = scrollToTopController,
         listState = listState,
-        onRemainingDistancePx = { remainingPx ->
-            scrollBehavior.state.contentOffset = -remainingPx.coerceAtLeast(0f)
-        },
     )
     val formatters = rememberZineDateFormatters()
     var pendingPurgeBook by remember { mutableStateOf<Book?>(null) }
@@ -199,7 +196,6 @@ fun HistoryContent(
     AperireScaffold(
         title = stringResource(R.string.history_title),
         tier = AperireTopBarTier.Primary,
-        scrollBehavior = scrollBehavior,
         actions = {
             IconButton(
                 onClick = {
@@ -214,7 +210,7 @@ fun HistoryContent(
             }
             actions()
         },
-        featherEnabled = true,
+        featherEnabled = false,
         bottomInset = AperireBottomInset.MainFloatingBar,
         contentHorizontalPadding = 0.dp,
         modifier = modifier,
@@ -230,7 +226,11 @@ fun HistoryContent(
                 state = listState,
                 contentPadding = contentPadding,
                 verticalArrangement = Arrangement.spacedBy(0.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .aperireTopEdgeFade(
+                        scrollOffsetPxProvider = { listState.headerFeatherScrollOffsetPx() },
+                    )
             ) {
                 item(key = "history_stats_hero_card", contentType = "history_stats_hero_card") {
                     HistoryStatsHeroCard(

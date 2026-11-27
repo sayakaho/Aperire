@@ -23,7 +23,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -52,6 +51,8 @@ import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
+import com.dollchestra.aperire.ui.designsystem.kit.aperireTopEdgeFade
+import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -144,20 +145,16 @@ fun SettingsContent(
     scrollToTopController: DockScrollToTopController? = null,
 ) {
     val listState = rememberLazyListState()
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     DockScrollToTopEffect(
         controller = scrollToTopController,
         listState = listState,
-        onRemainingDistancePx = { remainingPx ->
-            scrollBehavior.state.contentOffset = -remainingPx.coerceAtLeast(0f)
-        },
     )
 
     AperireScaffold(
         title = stringResource(R.string.settings_global_title),
         tier = AperireTopBarTier.Primary,
-        scrollBehavior = scrollBehavior,
         actions = actions,
+        featherEnabled = false,
         bottomInset = AperireBottomInset.MainFloatingBar,
         modifier = modifier,
     ) { contentPadding ->
@@ -165,7 +162,11 @@ fun SettingsContent(
             state = listState,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.Top,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .aperireTopEdgeFade(
+                    scrollOffsetPxProvider = { listState.headerFeatherScrollOffsetPx() },
+                )
         ) {
             segmentedGroup(
                 keyPrefix = "account_section",

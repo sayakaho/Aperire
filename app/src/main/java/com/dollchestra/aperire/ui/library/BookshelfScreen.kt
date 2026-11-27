@@ -198,7 +198,6 @@ import com.dollchestra.aperire.domain.library.buildSubGroupDisplayItems
 import com.dollchestra.aperire.domain.library.toAliasScope
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
-import com.dollchestra.aperire.ui.designsystem.kit.AperireHeaderFeatherOverlay
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
@@ -206,6 +205,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
+import com.dollchestra.aperire.ui.designsystem.kit.aperireTopEdgeFade
 import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
 import com.dollchestra.aperire.ui.designsystem.kit.scrollToTopSmoothly
 import com.dollchestra.aperire.ui.components.book.BookCard
@@ -975,7 +975,7 @@ fun BookshelfContent(
                 actions = actions,
             )
         },
-        // 外层仅固定纯顶栏，羽化由 Master/Detail 各自绑定自身真实滚动偏移绘制，避免跨层高度耦合。
+        // 外层仅固定纯顶栏，Master/Detail 各自按真实滚动偏移执行内容顶缘溶解，避免跨层高度耦合。
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         featherEnabled = false,
         bottomInset = AperireBottomInset.MainFloatingBar,
@@ -1193,7 +1193,15 @@ fun BookshelfContent(
                                             onAction(BookshelfAction.OpenPrimaryGroup(group))
                                         },
                                         onGroupLongClick = onGroupLongClick,
-                                        modifier = Modifier.nestedScroll(dismissKeyboardOnScroll)
+                                        modifier = Modifier
+                                            .nestedScroll(dismissKeyboardOnScroll)
+                                            .aperireTopEdgeFade(
+                                                scrollOffsetPxProvider = masterFeatherScrollOffsetProvider,
+                                                headerHeightPxProvider = {
+                                                    if (showCategoryDock) topBarHeightPx + categoryDockHeightPx else topBarHeightPx
+                                                },
+                                                topBarHeightPxProvider = { topBarHeightPx },
+                                            )
                                     )
 
                                     AnimatedVisibility(
@@ -1262,12 +1270,6 @@ fun BookshelfContent(
                                 }
 
                                 if (showCategoryDock) {
-                                    AperireHeaderFeatherOverlay(
-                                        scrollOffsetPxProvider = masterFeatherScrollOffsetProvider,
-                                        headerHeightPxProvider = { topBarHeightPx + categoryDockHeightPx },
-                                        topBarHeightPxProvider = { topBarHeightPx },
-                                    )
-
                                     BookshelfCategoryFloatingDock(
                                         categories = allCategories,
                                         selectedCategory = selectedCategory,
@@ -1433,14 +1435,14 @@ fun BookshelfContent(
                                                         onAction(BookshelfAction.OpenSecondaryGroup(subGroup))
                                                     },
                                                     onGroupLongClick = onGroupLongClick,
-                                                    modifier = Modifier.nestedScroll(dismissKeyboardOnScroll)
+                                                    modifier = Modifier
+                                                        .nestedScroll(dismissKeyboardOnScroll)
+                                                        .aperireTopEdgeFade(
+                                                            scrollOffsetPxProvider = detailFeatherScrollOffsetProvider,
+                                                            headerHeightPxProvider = { topBarHeightPx },
+                                                        )
                                                 )
                                             }
-
-                                            AperireHeaderFeatherOverlay(
-                                                scrollOffsetPxProvider = detailFeatherScrollOffsetProvider,
-                                                headerHeightPxProvider = { topBarHeightPx },
-                                            )
                                         }
                                     },
                                     detailContent = {
@@ -1508,14 +1510,14 @@ fun BookshelfContent(
                                                             onBookLongClick = onBookLongClick,
                                                             onGroupClick = null,
                                                             onGroupLongClick = null,
-                                                            modifier = Modifier.nestedScroll(dismissKeyboardOnScroll)
+                                                            modifier = Modifier
+                                                                .nestedScroll(dismissKeyboardOnScroll)
+                                                                .aperireTopEdgeFade(
+                                                                    scrollOffsetPxProvider = secondaryFeatherScrollOffsetProvider,
+                                                                    headerHeightPxProvider = { topBarHeightPx },
+                                                                )
                                                         )
                                                     }
-
-                                                    AperireHeaderFeatherOverlay(
-                                                        scrollOffsetPxProvider = secondaryFeatherScrollOffsetProvider,
-                                                        headerHeightPxProvider = { topBarHeightPx },
-                                                    )
                                                 }
                                             }
                                         }

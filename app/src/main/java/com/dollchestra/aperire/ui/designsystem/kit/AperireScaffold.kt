@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -49,8 +48,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -73,7 +74,6 @@ import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
-import com.dollchestra.aperire.ui.designsystem.theme.headerFeatherContainer
 
 enum class AperireTopBarTier {
     Primary,
@@ -84,6 +84,11 @@ enum class AperireTopBarTier {
  * 可选顶栏前置动作槽位，由顶层导航容器按路由注入（例如设置子界面的全局云端下载进度图标）。
  */
 val LocalScaffoldTopBarLeadingAction = compositionLocalOf<(@Composable RowScope.() -> Unit)?> { null }
+
+/**
+ * 当前 [AperireScaffold] 实测顶栏像素高度（含状态栏），供内容区顶缘溶解遮罩对齐顶栏下沿。
+ */
+val LocalAperireTopBarHeightPxProvider = compositionLocalOf<(() -> Int)?> { null }
 
 @Composable
 fun AperireTopBarTier.titleStyle(): androidx.compose.ui.text.TextStyle = when (this) {
@@ -181,13 +186,12 @@ fun AperireScaffold(
 }
 
 private const val SlotContent = 0
-private const val SlotFeather = 1
-private const val SlotTopBar = 2
-private const val SlotBottomBar = 3
-private const val SlotSnackbar = 4
-private const val SlotFab = 5
-private const val SlotMorphingTitle = 6
-private const val SlotExtendedHeader = 7
+private const val SlotTopBar = 1
+private const val SlotBottomBar = 2
+private const val SlotSnackbar = 3
+private const val SlotFab = 4
+private const val SlotMorphingTitle = 5
+private const val SlotExtendedHeader = 6
 
 @Stable
 private class DynamicScaffoldPaddingValues(
@@ -254,6 +258,12 @@ fun AperireScaffold(
         AperireBottomInset.MainFloatingBar -> AperireScaffoldDefaults.MainTabBottomContentSpacing
     }
 
+    val measuredTopBarHeightPx = remember(topBarHeightDp, density) {
+        mutableIntStateOf(with(density) { topBarHeightDp.roundToPx() })
+    }
+    val topBarHeightPxProvider = remember(measuredTopBarHeightPx) {
+        { measuredTopBarHeightPx.intValue }
+    }
     val measuredExtendedHeaderPx = remember(extendedHeader != null, extendedHeaderEstimatedHeight) {
         mutableIntStateOf(
             if (extendedHeader != null) with(density) { extendedHeaderEstimatedHeight.roundToPx() } else 0
@@ -285,30 +295,46 @@ fun AperireScaffold(
             .background(containerColor)
     }
 
-    CompositionLocalProvider(LocalContentColor provides contentColor) {
+    CompositionLocalProvider(
+        LocalContentColor provides contentColor,
+        LocalAperireTopBarHeightPxProvider provides topBarHeightPxProvider,
+    ) {
         Layout(
             modifier = scaffoldModifier,
             contents = listOf(
-                { content(pageContentPadding) },
                 {
-                    if (featherEnabled) {
+                    val contentModifier = if (featherEnabled) {
                         val collapseRangePx = if (collapsingTitle) {
                             with(density) { AperireScaffoldDefaults.CollapsingTitlePlaceholderHeight.toPx() }
                         } else {
                             0f
                         }
-                        val featherScrollOffsetProvider = remember(scrollBehavior, collapseRangePx) {
+                        val fadeScrollOffsetProvider = remember(scrollBehavior, collapseRangePx) {
                             { -(scrollBehavior.state.contentOffset) - collapseRangePx }
                         }
-                        AperireHeaderFeatherOverlay(
-                            scrollOffsetPxProvider = featherScrollOffsetProvider,
-                            headerHeightPxProvider = {
-                                val baseTopPx = with(density) { topBarHeightDp.roundToPx() }
+                        val fadeHeaderHeightProvider = remember(
+                            extendedHeader != null,
+                            measuredTopBarHeightPx,
+                            measuredExtendedHeaderPx,
+                        ) {
+                            {
+                                val baseTopPx = measuredTopBarHeightPx.intValue
                                 if (extendedHeader != null) baseTopPx + measuredExtendedHeaderPx.intValue else baseTopPx
-                            },
-                            topBarHeightPxProvider = { with(density) { topBarHeightDp.roundToPx() } },
-                            featherBleed = featherBleed,
-                        )
+                            }
+                        }
+                        Modifier
+                            .fillMaxSize()
+                            .aperireTopEdgeFade(
+                                scrollOffsetPxProvider = fadeScrollOffsetProvider,
+                                headerHeightPxProvider = fadeHeaderHeightProvider,
+                                topBarHeightPxProvider = topBarHeightPxProvider,
+                                fadeBleed = featherBleed,
+                            )
+                    } else {
+                        Modifier.fillMaxSize()
+                    }
+                    Box(modifier = contentModifier) {
+                        content(pageContentPadding)
                     }
                 },
                 {
@@ -373,7 +399,6 @@ fun AperireScaffold(
             val looseConstraints = constraints.copy(minWidth = 0, minHeight = 0)
 
             val contentMeasurables = measurables[SlotContent]
-            val featherMeasurables = measurables[SlotFeather]
             val topBarMeasurables = measurables[SlotTopBar]
             val bottomBarMeasurables = measurables[SlotBottomBar]
             val snackbarMeasurables = measurables[SlotSnackbar]
@@ -383,6 +408,9 @@ fun AperireScaffold(
 
             val topBarPlaceables = topBarMeasurables.map { it.measure(looseConstraints) }
             val topBarHeight = topBarPlaceables.maxOfOrNull { it.height } ?: 0
+            if (measuredTopBarHeightPx.intValue != topBarHeight) {
+                measuredTopBarHeightPx.intValue = topBarHeight
+            }
 
             val extendedHeaderPlaceables = extendedHeaderMeasurables.map { it.measure(looseConstraints) }
             val extendedHeaderHeight = extendedHeaderPlaceables.maxOfOrNull { it.height } ?: 0
@@ -427,7 +455,6 @@ fun AperireScaffold(
             val snackbarHeight = snackbarPlaceables.maxOfOrNull { it.height } ?: 0
 
             val contentPlaceables = contentMeasurables.map { it.measure(constraints) }
-            val featherPlaceables = featherMeasurables.map { it.measure(constraints) }
 
             val fabBottomBasePx = when (bottomInset) {
                 AperireBottomInset.SystemBar -> systemBottomPx
@@ -456,7 +483,6 @@ fun AperireScaffold(
 
             layout(layoutWidth, layoutHeight) {
                 contentPlaceables.forEach { it.place(0, 0) }
-                featherPlaceables.forEach { it.place(0, 0) }
                 extendedHeaderPlaceables.forEach { it.place(0, 0) }
                 morphingTitlePlaceables.forEach { it.place(0, 0) }
                 topBarPlaceables.forEach { it.place(0, 0) }
@@ -498,100 +524,106 @@ fun LazyListState.headerFeatherScrollOffsetPx(): Float =
 fun LazyGridState.headerFeatherScrollOffsetPx(): Float =
     if (firstVisibleItemIndex > 0) Float.MAX_VALUE else firstVisibleItemScrollOffset.toFloat()
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AperireHeaderFeatherOverlay(
-    scrollBehavior: TopAppBarScrollBehavior,
-    headerHeightPxProvider: () -> Int,
-    modifier: Modifier = Modifier,
-    topBarHeightPxProvider: () -> Int = headerHeightPxProvider,
-    collapseRangePxProvider: () -> Float = { 0f },
-    enabled: Boolean = true,
-    featherBleed: Dp = AperireScaffoldDefaults.FeatherBleed,
-) {
-    val collapseRangePx = collapseRangePxProvider()
-    AperireHeaderFeatherOverlay(
-        scrollOffsetPxProvider = { -(scrollBehavior.state.contentOffset) - collapseRangePx },
-        headerHeightPxProvider = headerHeightPxProvider,
-        modifier = modifier,
-        topBarHeightPxProvider = topBarHeightPxProvider,
-        enabled = enabled,
-        featherBleed = featherBleed,
-    )
+private const val TOP_EDGE_FADE_MIN_ALPHA = 0.001f
+
+private fun resolveTopEdgeFadeAlpha(
+    enabled: Boolean,
+    scrollOffsetPx: Float,
+    thresholdPx: Float,
+): Float {
+    if (!enabled) return 0f
+    return when {
+        thresholdPx > 0f -> (scrollOffsetPx / thresholdPx).coerceIn(0f, 1f)
+        scrollOffsetPx > 0f -> 1f
+        else -> 0f
+    }
 }
 
+/**
+ * 滚动内容顶缘 Alpha 溶解修饰符：仅对可滚动内容层执行 [BlendMode.DstOut] 顶缘渐变擦除，
+ * 不覆盖底层画布与氛围光影；静止于顶部时保持 [CompositingStrategy.Auto] 零离屏开销。
+ */
 @Composable
-fun AperireHeaderFeatherOverlay(
+fun Modifier.aperireTopEdgeFade(
     scrollOffsetPxProvider: () -> Float,
-    headerHeightPxProvider: () -> Int,
-    modifier: Modifier = Modifier,
-    topBarHeightPxProvider: () -> Int = headerHeightPxProvider,
+    headerHeightPxProvider: (() -> Int)? = null,
+    topBarHeightPxProvider: (() -> Int)? = null,
     enabled: Boolean = true,
-    featherBleed: Dp = AperireScaffoldDefaults.FeatherBleed,
-) {
-    val featherColor = MaterialTheme.colorScheme.headerFeatherContainer
+    fadeBleed: Dp = AperireScaffoldDefaults.FeatherBleed,
+): Modifier {
+    val defaultTopBarHeightPxProvider = LocalAperireTopBarHeightPxProvider.current
+    val resolvedHeaderHeightPxProvider = headerHeightPxProvider ?: defaultTopBarHeightPxProvider ?: { 0 }
+    val resolvedTopBarHeightPxProvider = topBarHeightPxProvider ?: defaultTopBarHeightPxProvider ?: resolvedHeaderHeightPxProvider
     val currentScrollOffsetPxProvider by rememberUpdatedState(scrollOffsetPxProvider)
+    val density = LocalDensity.current
+    val thresholdPx = with(density) { AperireScaffoldDefaults.FeatherThreshold.toPx() }
 
-    // 在滚动舞台上方、透明顶栏下方绘制无碰撞羽化层，突破 topBar 测量边界防裁剪。
-    Spacer(
-        modifier = modifier
-            .fillMaxSize()
-            .drawWithCache {
-                val headerHeightPx = headerHeightPxProvider()
-                val topBarHeightPx = topBarHeightPxProvider()
-                if (!enabled || headerHeightPx <= 0) {
-                    return@drawWithCache onDrawBehind {}
-                }
+    return this
+        .graphicsLayer {
+            val alpha = resolveTopEdgeFadeAlpha(
+                enabled = enabled,
+                scrollOffsetPx = currentScrollOffsetPxProvider(),
+                thresholdPx = thresholdPx,
+            )
+            // 仅在真正执行 DstOut 擦除的帧启用离屏合成，静止顶部零 FBO 分配。
+            compositingStrategy = if (alpha > TOP_EDGE_FADE_MIN_ALPHA) {
+                CompositingStrategy.Offscreen
+            } else {
+                CompositingStrategy.Auto
+            }
+        }
+        .drawWithCache {
+            val headerHeightPx = resolvedHeaderHeightPxProvider()
+            val topBarHeightPx = resolvedTopBarHeightPxProvider()
+            if (!enabled || headerHeightPx <= 0) {
+                return@drawWithCache onDrawWithContent { drawContent() }
+            }
 
-                val hasExtendedHeader = headerHeightPx > topBarHeightPx + 2
-                val fadeInsetPx = if (hasExtendedHeader) {
-                    AperireScaffoldDefaults.ExtendedHeaderFadeInset.toPx()
-                } else {
-                    AperireScaffoldDefaults.TopBarFadeInset.toPx()
-                }
-                val fadeStartPx = (headerHeightPx.toFloat() - fadeInsetPx).coerceAtLeast(0f)
-                val effectiveBleedPx = if (hasExtendedHeader) {
-                    minOf(featherBleed.toPx(), AperireScaffoldDefaults.ExtendedHeaderFeatherBleed.toPx())
-                } else {
-                    featherBleed.toPx()
-                }
-                val fadeEndPx = (headerHeightPx.toFloat() + effectiveBleedPx)
-                    .coerceAtLeast(fadeStartPx + 1f)
-                val startFraction = (fadeStartPx / fadeEndPx).coerceIn(0f, 0.96f)
-                val span = 1f - startFraction
+            val hasExtendedHeader = headerHeightPx > topBarHeightPx + 2
+            val fadeInsetPx = if (hasExtendedHeader) {
+                AperireScaffoldDefaults.ExtendedHeaderFadeInset.toPx()
+            } else {
+                AperireScaffoldDefaults.TopBarFadeInset.toPx()
+            }
+            val fadeStartPx = (headerHeightPx.toFloat() - fadeInsetPx).coerceAtLeast(0f)
+            val effectiveBleedPx = if (hasExtendedHeader) {
+                minOf(fadeBleed.toPx(), AperireScaffoldDefaults.ExtendedHeaderFeatherBleed.toPx())
+            } else {
+                fadeBleed.toPx()
+            }
+            val fadeEndPx = (headerHeightPx.toFloat() + effectiveBleedPx)
+                .coerceAtLeast(fadeStartPx + 1f)
+            val startFraction = (fadeStartPx / fadeEndPx).coerceIn(0f, 0.96f)
+            val span = 1f - startFraction
 
-                val brush = Brush.verticalGradient(
-                    0.00f to featherColor,
-                    startFraction to featherColor,
-                    (startFraction + span * 0.38f) to featherColor.copy(alpha = 0.78f),
-                    (startFraction + span * 0.72f) to featherColor.copy(alpha = 0.32f),
-                    1.00f to featherColor.copy(alpha = 0f),
-                    startY = 0f,
-                    endY = fadeEndPx
+            val eraseBrush = Brush.verticalGradient(
+                0.00f to Color.Black,
+                startFraction to Color.Black,
+                (startFraction + span * 0.38f) to Color.Black.copy(alpha = 0.78f),
+                (startFraction + span * 0.72f) to Color.Black.copy(alpha = 0.32f),
+                1.00f to Color.Transparent,
+                startY = 0f,
+                endY = fadeEndPx,
+            )
+            val rectSize = Size(size.width, fadeEndPx)
+
+            onDrawWithContent {
+                drawContent()
+                val alpha = resolveTopEdgeFadeAlpha(
+                    enabled = enabled,
+                    scrollOffsetPx = currentScrollOffsetPxProvider(),
+                    thresholdPx = thresholdPx,
                 )
-                val rectSize = Size(size.width, fadeEndPx)
-                val thresholdPx = AperireScaffoldDefaults.FeatherThreshold.toPx()
-
-                onDrawBehind {
-                    if (!enabled) return@onDrawBehind
-                    val scrollOffsetPx = currentScrollOffsetPxProvider()
-                    val alpha = if (thresholdPx > 0f) {
-                        (scrollOffsetPx / thresholdPx).coerceIn(0f, 1f)
-                    } else if (scrollOffsetPx > 0f) {
-                        1f
-                    } else {
-                        0f
-                    }
-                    if (alpha > 0.001f) {
-                        drawRect(
-                            brush = brush,
-                            size = rectSize,
-                            alpha = alpha
-                        )
-                    }
+                if (alpha > TOP_EDGE_FADE_MIN_ALPHA) {
+                    drawRect(
+                        brush = eraseBrush,
+                        size = rectSize,
+                        alpha = alpha,
+                        blendMode = BlendMode.DstOut,
+                    )
                 }
             }
-    )
+        }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
