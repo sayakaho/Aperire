@@ -58,7 +58,6 @@
     <string name="appearance_cmf_tertiary_seed_dialog_title">Tertiary seed color</string>
     <string name="appearance_cmf_tertiary_seed_reset">Reset tertiary seed</string>
     <string name="appearance_color_spec">Color specification</string>
-    <string name="appearance_color_spec_cmf_locked">CMF uses Spec 2026</string>
     <string name="appearance_contrast_level">Contrast</string>
     <string name="appearance_contrast_default">Standard</string>
     <string name="appearance_contrast_medium">Medium</string>

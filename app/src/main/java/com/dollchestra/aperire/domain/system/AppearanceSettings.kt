@@ -44,7 +44,29 @@ enum class PaletteStylePreference {
 enum class ColorSpecVersion {
     Spec2021,
     Spec2025,
-    Spec2026
+    Spec2026;
+
+    fun supportedPaletteStyles(): List<PaletteStylePreference> = when (this) {
+        Spec2021,
+        Spec2025 -> NON_CMF_PALETTE_STYLES
+        Spec2026 -> CMF_ONLY_PALETTE_STYLES
+    }
+
+    fun resolvePaletteStyle(preferred: PaletteStylePreference): PaletteStylePreference {
+        val supported = supportedPaletteStyles()
+        return if (preferred in supported) preferred else supported.first()
+    }
+
+    private companion object {
+        val NON_CMF_PALETTE_STYLES = PaletteStylePreference.entries.filter { it != PaletteStylePreference.Cmf }
+        val CMF_ONLY_PALETTE_STYLES = listOf(PaletteStylePreference.Cmf)
+    }
+}
+
+fun PaletteStylePreference.resolveSpecVersion(preferred: ColorSpecVersion): ColorSpecVersion = when {
+    this == PaletteStylePreference.Cmf -> ColorSpecVersion.Spec2026
+    preferred == ColorSpecVersion.Spec2026 -> ColorSpecVersion.Spec2025
+    else -> preferred
 }
 
 /**
@@ -96,6 +118,16 @@ data class AppearanceSettings(
         DarkModePreference.Light -> false
         DarkModePreference.Dark -> true
         DarkModePreference.System -> systemDark
+    }
+
+    fun normalized(): AppearanceSettings {
+        val resolvedSpec = paletteStyle.resolveSpecVersion(specVersion)
+        val resolvedStyle = resolvedSpec.resolvePaletteStyle(paletteStyle)
+        return if (resolvedSpec == specVersion && resolvedStyle == paletteStyle) {
+            this
+        } else {
+            copy(specVersion = resolvedSpec, paletteStyle = resolvedStyle)
+        }
     }
 
     companion object {

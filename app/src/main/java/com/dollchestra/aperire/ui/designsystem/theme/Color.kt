@@ -21,6 +21,7 @@ import androidx.annotation.StringRes
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
+import com.dollchestra.aperire.domain.system.resolveSpecVersion
 import com.materialkolor.Contrast
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
@@ -274,11 +275,12 @@ fun previewColorsForStyle(
     contrastLevel: ContrastLevelPreference = ContrastLevelPreference.Default,
     tertiarySeedColor: Color? = null,
 ): FourZoneColors {
+    val effectiveSpec = style.resolveSpecVersion(specVersion)
     val effectiveTertiarySeed = if (style == PaletteStylePreference.Cmf) tertiarySeedColor else null
     val cacheKey = SwatchPreviewCacheKey(
         seedArgb = seed.toArgb(),
         style = style,
-        specVersion = specVersion,
+        specVersion = effectiveSpec,
         contrastLevel = contrastLevel,
         tertiarySeedArgb = effectiveTertiarySeed?.toArgb(),
     )
@@ -290,7 +292,7 @@ fun previewColorsForStyle(
         isAmoled = false,
         style = style.toMaterialKolorStyle(tertiarySeedColor = effectiveTertiarySeed),
         contrastLevel = contrastLevel.toMaterialKolorContrast().value,
-        specVersion = specVersion.toMaterialKolorSpecVersion(),
+        specVersion = effectiveSpec.toMaterialKolorSpecVersion(),
     )
     val swatch = FourZoneColors(
         primary = scheme.primary,
@@ -358,12 +360,13 @@ fun resolveDynamicScheme(
     contrastLevel: ContrastLevelPreference = ContrastLevelPreference.Default,
     tertiarySeedColor: Color? = null,
 ): DynamicScheme {
+    val effectiveSpec = style.resolveSpecVersion(specVersion)
     val effectiveTertiarySeed = if (style == PaletteStylePreference.Cmf) tertiarySeedColor else null
     return seedColor.toDynamicScheme(
         isDark = isDark,
         style = style.toMaterialKolorStyle(tertiarySeedColor = effectiveTertiarySeed),
         contrastLevel = contrastLevel.toMaterialKolorContrast().value,
-        specVersion = specVersion.toMaterialKolorSpecVersion(),
+        specVersion = effectiveSpec.toMaterialKolorSpecVersion(),
     )
 }
 
@@ -395,6 +398,7 @@ fun buildAppColorScheme(
     ),
     modifyColorScheme: ((ColorScheme) -> ColorScheme)? = null,
 ): ColorScheme {
+    val effectiveSpec = style.resolveSpecVersion(specVersion)
     val effectiveTertiarySeed = if (style == PaletteStylePreference.Cmf) tertiarySeedColor else null
     val pureDarkEnabled = isDark && isAmoled
     return dynamicColorScheme(
@@ -409,7 +413,7 @@ fun buildAppColorScheme(
         error = errorOverride,
         style = style.toMaterialKolorStyle(tertiarySeedColor = effectiveTertiarySeed),
         contrastLevel = contrastLevel.toMaterialKolorContrast().value,
-        specVersion = specVersion.toMaterialKolorSpecVersion(),
+        specVersion = effectiveSpec.toMaterialKolorSpecVersion(),
         modifyColorScheme = { generated ->
             val adjusted = if (pureDarkEnabled) {
                 generated.withPureDarkOledSurfaces(dynamicScheme.neutralPalette)
@@ -453,19 +457,20 @@ fun rememberAppColorScheme(
     val isDark = settings.isDark(systemInDark)
 
     return remember(settings, isDark, context) {
-        val seedColor = if (settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
+        val normalized = settings.normalized()
+        val seedColor = if (normalized.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
             getSystemDynamicSwatch(context).primary
         } else {
-            parseHexColor(settings.seedColorHex)
+            parseHexColor(normalized.seedColorHex)
         }
         buildAppColorScheme(
             seedColor = seedColor,
             isDark = isDark,
-            isAmoled = settings.amoledDark,
-            style = settings.paletteStyle,
-            specVersion = settings.specVersion,
-            contrastLevel = settings.contrastLevel,
-            tertiarySeedColor = parseOptionalHexColor(settings.tertiarySeedColorHex),
+            isAmoled = normalized.amoledDark,
+            style = normalized.paletteStyle,
+            specVersion = normalized.specVersion,
+            contrastLevel = normalized.contrastLevel,
+            tertiarySeedColor = parseOptionalHexColor(normalized.tertiarySeedColorHex),
         )
     }
 }

@@ -120,6 +120,17 @@ class DynamicColorEngineTest {
         org.junit.Assert.assertNotEquals(scheme2021.surfaceContainer, scheme2025.surfaceContainer)
         org.junit.Assert.assertNotEquals(Color.Unspecified, scheme2026.primary)
         org.junit.Assert.assertNotEquals(Color.Unspecified, schemeCmf.primary)
+        // Non-CMF styles resolve Spec2026 to Spec2025; CMF resolves any spec to Spec2026
+        assertEquals(scheme2025.primary, scheme2026.primary)
+        assertEquals(scheme2025.surfaceContainer, scheme2026.surfaceContainer)
+        assertEquals(
+            ColorSpec.SpecVersion.SPEC_2025,
+            resolveDynamicScheme(seed, false, PaletteStylePreference.TonalSpot, ColorSpecVersion.Spec2026).specVersion,
+        )
+        assertEquals(
+            ColorSpec.SpecVersion.SPEC_2026,
+            resolveDynamicScheme(seed, false, PaletteStylePreference.Cmf, ColorSpecVersion.Spec2025).specVersion,
+        )
     }
 
     @Test

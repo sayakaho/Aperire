@@ -59,4 +59,38 @@ class AppearanceSettingsTest {
         assertEquals(R.string.appearance_theme_mode_light, DarkModePreference.Light.labelRes)
         assertEquals(R.string.appearance_theme_mode_dark, DarkModePreference.Dark.labelRes)
     }
+
+    @Test
+    fun colorSpecVersion_supportedPaletteStylesPartitionCmfFromLegacySpecs() {
+        val styles2021 = ColorSpecVersion.Spec2021.supportedPaletteStyles()
+        val styles2025 = ColorSpecVersion.Spec2025.supportedPaletteStyles()
+        val styles2026 = ColorSpecVersion.Spec2026.supportedPaletteStyles()
+
+        assertFalse(PaletteStylePreference.Cmf in styles2021)
+        assertFalse(PaletteStylePreference.Cmf in styles2025)
+        assertEquals(styles2021, styles2025)
+        assertEquals(9, styles2025.size)
+        assertEquals(listOf(PaletteStylePreference.Cmf), styles2026)
+
+        assertEquals(PaletteStylePreference.Expressive, ColorSpecVersion.Spec2021.resolvePaletteStyle(PaletteStylePreference.Expressive))
+        assertEquals(PaletteStylePreference.TonalSpot, ColorSpecVersion.Spec2025.resolvePaletteStyle(PaletteStylePreference.Cmf))
+        assertEquals(PaletteStylePreference.Cmf, ColorSpecVersion.Spec2026.resolvePaletteStyle(PaletteStylePreference.Expressive))
+    }
+
+    @Test
+    fun appearanceSettings_normalizedPairsSpecAndPaletteStyle() {
+        val cmfWithOldSpec = AppearanceSettings(
+            specVersion = ColorSpecVersion.Spec2025,
+            paletteStyle = PaletteStylePreference.Cmf,
+        ).normalized()
+        assertEquals(ColorSpecVersion.Spec2026, cmfWithOldSpec.specVersion)
+        assertEquals(PaletteStylePreference.Cmf, cmfWithOldSpec.paletteStyle)
+
+        val nonCmfWith2026 = AppearanceSettings(
+            specVersion = ColorSpecVersion.Spec2026,
+            paletteStyle = PaletteStylePreference.Vibrant,
+        ).normalized()
+        assertEquals(ColorSpecVersion.Spec2025, nonCmfWith2026.specVersion)
+        assertEquals(PaletteStylePreference.Vibrant, nonCmfWith2026.paletteStyle)
+    }
 }

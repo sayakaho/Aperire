@@ -14,6 +14,7 @@ import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
+import com.dollchestra.aperire.domain.system.resolveSpecVersion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -103,7 +104,7 @@ class AppearanceSettingsStore(context: Context) {
 
     suspend fun updateSettings(settings: AppearanceSettings) {
         val normalizedTertiary = settings.tertiarySeedColorHex?.trim()?.takeIf { it.isNotEmpty() }
-        val normalizedSettings = settings.copy(tertiarySeedColorHex = normalizedTertiary)
+        val normalizedSettings = settings.copy(tertiarySeedColorHex = normalizedTertiary).normalized()
         editAndMirror { preferences ->
             if (preferences.toAppearanceSettings() == normalizedSettings) {
                 return@editAndMirror false
@@ -164,16 +165,28 @@ class AppearanceSettingsStore(context: Context) {
 
     suspend fun updatePaletteStyle(style: PaletteStylePreference) {
         editAndMirror { preferences ->
-            if (preferences[Keys.PALETTE_STYLE] == style.name) return@editAndMirror false
+            val currentStyle = preferences[Keys.PALETTE_STYLE].toEnumOrDefault(AppearanceSettings.DEFAULT.paletteStyle)
+            val currentSpec = preferences[Keys.SPEC_VERSION].toEnumOrDefault(AppearanceSettings.DEFAULT.specVersion)
+            val resolvedSpec = style.resolveSpecVersion(currentSpec)
+            if (currentStyle == style && preferences[Keys.SPEC_VERSION] == resolvedSpec.name) {
+                return@editAndMirror false
+            }
             preferences[Keys.PALETTE_STYLE] = style.name
+            preferences[Keys.SPEC_VERSION] = resolvedSpec.name
             true
         }
     }
 
     suspend fun updateSpecVersion(version: ColorSpecVersion) {
         editAndMirror { preferences ->
-            if (preferences[Keys.SPEC_VERSION] == version.name) return@editAndMirror false
+            val currentSpec = preferences[Keys.SPEC_VERSION].toEnumOrDefault(AppearanceSettings.DEFAULT.specVersion)
+            val currentStyle = preferences[Keys.PALETTE_STYLE].toEnumOrDefault(AppearanceSettings.DEFAULT.paletteStyle)
+            val resolvedStyle = version.resolvePaletteStyle(currentStyle)
+            if (currentSpec == version && preferences[Keys.PALETTE_STYLE] == resolvedStyle.name) {
+                return@editAndMirror false
+            }
             preferences[Keys.SPEC_VERSION] = version.name
+            preferences[Keys.PALETTE_STYLE] = resolvedStyle.name
             true
         }
     }
@@ -239,7 +252,7 @@ class AppearanceSettingsStore(context: Context) {
                 paletteStyle = paletteStyleName.toEnumOrDefault(default.paletteStyle),
                 specVersion = specVersionName.toEnumOrDefault(default.specVersion),
                 contrastLevel = contrastLevelName.toEnumOrDefault(default.contrastLevel),
-            )
+            ).normalized()
         }
 
         private fun saveSettingsSync(context: Context, settings: AppearanceSettings) {

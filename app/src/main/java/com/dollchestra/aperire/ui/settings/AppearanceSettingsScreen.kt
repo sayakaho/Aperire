@@ -169,20 +169,24 @@ fun AppearanceSettingsContent(
     val currentTertiarySeedColor = remember(settings.tertiarySeedColorHex) {
         parseOptionalHexColor(settings.tertiarySeedColorHex)
     }
-    val isCmfStyle = settings.paletteStyle == PaletteStylePreference.Cmf
+    val normalizedSettings = remember(settings) { settings.normalized() }
+    val effectiveSpec = normalizedSettings.specVersion
+    val effectiveStyle = normalizedSettings.paletteStyle
+    val supportedStyles = remember(effectiveSpec) { effectiveSpec.supportedPaletteStyles() }
+    val isCmfStyle = effectiveStyle == PaletteStylePreference.Cmf
     val effectiveTertiarySeed = if (isCmfStyle) currentTertiarySeedColor else null
 
     val styleFourZone = remember(
         currentSeedColor,
-        settings.paletteStyle,
-        settings.specVersion,
+        effectiveStyle,
+        effectiveSpec,
         settings.contrastLevel,
         effectiveTertiarySeed,
     ) {
         previewColorsForStyle(
             seed = currentSeedColor,
-            style = settings.paletteStyle,
-            specVersion = settings.specVersion,
+            style = effectiveStyle,
+            specVersion = effectiveSpec,
             contrastLevel = settings.contrastLevel,
             tertiarySeedColor = effectiveTertiarySeed,
         )
@@ -215,8 +219,8 @@ fun AppearanceSettingsContent(
                 Box(modifier = Modifier.padding(bottom = 10.dp)) {
                     SeedColorFourZoneRow(
                         selectedHex = settings.seedColorHex,
-                        paletteStyle = settings.paletteStyle,
-                        specVersion = settings.specVersion,
+                        paletteStyle = effectiveStyle,
+                        specVersion = effectiveSpec,
                         contrastLevel = settings.contrastLevel,
                         tertiarySeedColor = effectiveTertiarySeed,
                         onColorSelected = { onAction(AppearanceAction.SelectSeedColor(it)) },
@@ -285,11 +289,22 @@ fun AppearanceSettingsContent(
                 keyPrefix = "appearance_color_system",
                 bottomSpacing = 10.dp,
             ) {
+                item(key = "colorSpecVersion") {
+                    SegmentedDropdownItem(
+                        title = stringResource(R.string.appearance_color_spec),
+                        selectedValue = effectiveSpec,
+                        options = ColorSpecVersion.entries,
+                        onOptionSelected = { onAction(AppearanceAction.SelectSpecVersion(it)) },
+                        icon = Icons.Default.AutoAwesome,
+                        labelProvider = { spec -> stringResource(spec.labelRes) }
+                    )
+                }
+
                 item(key = "paletteStyle") {
                     SegmentedDropdownItem(
                         title = stringResource(R.string.appearance_palette_style),
-                        selectedValue = settings.paletteStyle,
-                        options = PaletteStylePreference.entries,
+                        selectedValue = effectiveStyle,
+                        options = supportedStyles,
                         onOptionSelected = { onAction(AppearanceAction.SelectPaletteStyle(it)) },
                         icon = Icons.Default.Palette,
                         labelProvider = { stringResource(it.labelRes) },
@@ -306,14 +321,14 @@ fun AppearanceSettingsContent(
                             val optionZone = remember(
                                 currentSeedColor,
                                 style,
-                                settings.specVersion,
+                                effectiveSpec,
                                 settings.contrastLevel,
                                 currentTertiarySeedColor,
                             ) {
                                 previewColorsForStyle(
                                     seed = currentSeedColor,
                                     style = style,
-                                    specVersion = settings.specVersion,
+                                    specVersion = effectiveSpec,
                                     contrastLevel = settings.contrastLevel,
                                     tertiarySeedColor = if (style == PaletteStylePreference.Cmf) {
                                         currentTertiarySeedColor
@@ -342,23 +357,6 @@ fun AppearanceSettingsContent(
                             onClearColor = { onAction(AppearanceAction.SelectTertiarySeedColor(null)) },
                         )
                     }
-                }
-
-                item(key = "colorSpecVersion") {
-                    SegmentedDropdownItem(
-                        title = stringResource(R.string.appearance_color_spec),
-                        subtitle = if (isCmfStyle) {
-                            stringResource(R.string.appearance_color_spec_cmf_locked)
-                        } else {
-                            null
-                        },
-                        selectedValue = if (isCmfStyle) ColorSpecVersion.Spec2026 else settings.specVersion,
-                        options = ColorSpecVersion.entries,
-                        onOptionSelected = { onAction(AppearanceAction.SelectSpecVersion(it)) },
-                        icon = Icons.Default.AutoAwesome,
-                        enabled = !isCmfStyle,
-                        labelProvider = { spec -> stringResource(spec.labelRes) }
-                    )
                 }
 
                 item(key = "contrastLevel") {

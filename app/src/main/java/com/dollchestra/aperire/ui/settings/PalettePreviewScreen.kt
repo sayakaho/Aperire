@@ -63,6 +63,7 @@ import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
+import com.dollchestra.aperire.domain.system.resolveSpecVersion
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
@@ -101,23 +102,25 @@ fun PalettePreviewScreen(
 
     val systemInDark = isSystemInDarkTheme()
     val isAppDark = settings.isDark(systemInDark)
+    val initialNormalized = remember(settings) { settings.normalized() }
 
     var previewDark by remember(isAppDark) { mutableStateOf(isAppDark) }
-    var previewStyle by remember(settings.paletteStyle) { mutableStateOf(settings.paletteStyle) }
-    var previewSpec by remember(settings.specVersion) { mutableStateOf(settings.specVersion) }
+    var previewStyle by remember(initialNormalized.paletteStyle) { mutableStateOf(initialNormalized.paletteStyle) }
+    var previewSpec by remember(initialNormalized.specVersion) { mutableStateOf(initialNormalized.specVersion) }
     var previewContrast by remember(settings.contrastLevel) { mutableStateOf(settings.contrastLevel) }
     var previewTertiaryHex by remember(settings.tertiarySeedColorHex) { mutableStateOf(settings.tertiarySeedColorHex) }
     var showTertiaryColorDialog by remember { mutableStateOf(false) }
 
-    val isCmfStyle = previewStyle == PaletteStylePreference.Cmf
-    val effectiveSpec = if (isCmfStyle) ColorSpecVersion.Spec2026 else previewSpec
+    val effectiveSpec = previewSpec
+    val effectiveStyle = effectiveSpec.resolvePaletteStyle(previewStyle)
+    val isCmfStyle = effectiveStyle == PaletteStylePreference.Cmf
     val effectiveTertiaryColor = remember(previewTertiaryHex, isCmfStyle) {
         if (isCmfStyle) parseOptionalHexColor(previewTertiaryHex) else null
     }
 
     val dynamicScheme = remember(
         currentSeedColor,
-        previewStyle,
+        effectiveStyle,
         effectiveSpec,
         previewDark,
         previewContrast,
@@ -126,7 +129,7 @@ fun PalettePreviewScreen(
         resolveDynamicScheme(
             seedColor = currentSeedColor,
             isDark = previewDark,
-            style = previewStyle,
+            style = effectiveStyle,
             specVersion = effectiveSpec,
             contrastLevel = previewContrast,
             tertiarySeedColor = effectiveTertiaryColor,
@@ -135,7 +138,7 @@ fun PalettePreviewScreen(
 
     val previewColorScheme = remember(
         currentSeedColor,
-        previewStyle,
+        effectiveStyle,
         effectiveSpec,
         previewDark,
         settings.amoledDark,
@@ -147,7 +150,7 @@ fun PalettePreviewScreen(
             seedColor = currentSeedColor,
             isDark = previewDark,
             isAmoled = settings.amoledDark,
-            style = previewStyle,
+            style = effectiveStyle,
             specVersion = effectiveSpec,
             contrastLevel = previewContrast,
             tertiarySeedColor = effectiveTertiaryColor,
@@ -203,10 +206,16 @@ fun PalettePreviewScreen(
             },
             extendedHeader = {
                 StickyPreviewControlsBar(
-                    selectedStyle = previewStyle,
-                    onStyleSelected = { previewStyle = it },
-                    selectedSpec = previewSpec,
-                    onSpecSelected = { previewSpec = it },
+                    selectedStyle = effectiveStyle,
+                    onStyleSelected = { newStyle ->
+                        previewStyle = newStyle
+                        previewSpec = newStyle.resolveSpecVersion(previewSpec)
+                    },
+                    selectedSpec = effectiveSpec,
+                    onSpecSelected = { newSpec ->
+                        previewSpec = newSpec
+                        previewStyle = newSpec.resolvePaletteStyle(previewStyle)
+                    },
                     selectedContrast = previewContrast,
                     onContrastSelect = { previewContrast = it },
                     isWide = isWide
@@ -461,8 +470,7 @@ private fun StickyPreviewControlsBar(
     isWide: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val isCmfStyle = selectedStyle == PaletteStylePreference.Cmf
-    val displayedSpec = if (isCmfStyle) ColorSpecVersion.Spec2026 else selectedSpec
+    val supportedStyles = remember(selectedSpec) { selectedSpec.supportedPaletteStyles() }
 
     Box(
         modifier = modifier
@@ -492,9 +500,8 @@ private fun StickyPreviewControlsBar(
                         ) {
                             ButtonGroup(
                                 items = ColorSpecVersion.entries,
-                                selectedItem = displayedSpec,
+                                selectedItem = selectedSpec,
                                 onItemSelected = onSpecSelected,
-                                itemEnabled = { !isCmfStyle || it == ColorSpecVersion.Spec2026 },
                                 variant = ButtonGroupVariant.Connected,
                                 modifier = Modifier.weight(1.25f),
                                 itemLabel = { stringResource(it.labelRes) }
@@ -511,7 +518,7 @@ private fun StickyPreviewControlsBar(
                         }
 
                         ButtonGroup(
-                            items = PaletteStylePreference.entries,
+                            items = supportedStyles,
                             selectedItem = selectedStyle,
                             onItemSelected = onStyleSelected,
                             variant = ButtonGroupVariant.Scrollable,
@@ -526,9 +533,8 @@ private fun StickyPreviewControlsBar(
                     ) {
                         ButtonGroup(
                             items = ColorSpecVersion.entries,
-                            selectedItem = displayedSpec,
+                            selectedItem = selectedSpec,
                             onItemSelected = onSpecSelected,
-                            itemEnabled = { !isCmfStyle || it == ColorSpecVersion.Spec2026 },
                             variant = ButtonGroupVariant.Connected,
                             itemLabel = { stringResource(it.labelRes) }
                         )
@@ -542,7 +548,7 @@ private fun StickyPreviewControlsBar(
                         )
 
                         ButtonGroup(
-                            items = PaletteStylePreference.entries,
+                            items = supportedStyles,
                             selectedItem = selectedStyle,
                             onItemSelected = onStyleSelected,
                             variant = ButtonGroupVariant.Scrollable,

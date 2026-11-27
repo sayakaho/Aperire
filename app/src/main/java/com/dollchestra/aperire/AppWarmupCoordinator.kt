@@ -192,7 +192,7 @@ object AppWarmupCoordinator {
         ioScope.launch { AppDataRegistry.bookManagementSettingsStore(appContext).warmup() }
         ioScope.launch { AppDataRegistry.localBackupSettingsStore(appContext).warmup() }
         defaultScope.launch {
-            val appearance = AppDataRegistry.appearanceSettingsStore(appContext).settingsState.value
+            val appearance = AppDataRegistry.appearanceSettingsStore(appContext).settingsState.value.normalized()
             warmupSeedPresetSwatches(
                 style = appearance.paletteStyle,
                 specVersion = appearance.specVersion,

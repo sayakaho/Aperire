@@ -58,7 +58,6 @@
     <string name="appearance_cmf_tertiary_seed_dialog_title">ターシャリシードカラー</string>
     <string name="appearance_cmf_tertiary_seed_reset">ターシャリシードをリセット</string>
     <string name="appearance_color_spec">カラー仕様</string>
-    <string name="appearance_color_spec_cmf_locked">CMF は Spec 2026 に固定</string>
     <string name="appearance_contrast_level">コントラスト</string>
     <string name="appearance_contrast_default">標準</string>
     <string name="appearance_contrast_medium">中</string>
