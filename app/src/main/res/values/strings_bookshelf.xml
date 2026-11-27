@@ -18,6 +18,14 @@
     <string name="bookshelf_group_by_author">Author</string>
     <string name="bookshelf_group_by_series">Series</string>
     <string name="bookshelf_group_by_directory">Folder</string>
+    <string name="bookshelf_subgroup_by_title">Subgroup by</string>
+    <string name="bookshelf_subgroup_style_title">Subgroup layout</string>
+    <string name="bookshelf_subgroup_style_section">Sections</string>
+    <string name="bookshelf_subgroup_style_folder">Folders</string>
+    <string name="bookshelf_subgroup_ungrouped_series">Standalone</string>
+    <string name="bookshelf_subgroup_ungrouped_author">Unknown author</string>
+    <string name="bookshelf_subgroup_ungrouped_other">Other</string>
+    <string name="bookshelf_subgroup_header_subtitle">%1$s · %2$s</string>
     <string name="bookshelf_view_options_remember_per_category">Remember per category</string>
     <string name="bookshelf_view_options_remember_per_category_desc">Save view, grouping, and sorting separately for each category</string>
     <string name="bookshelf_view_options_remember_per_category_active">Applying to %1$s</string>

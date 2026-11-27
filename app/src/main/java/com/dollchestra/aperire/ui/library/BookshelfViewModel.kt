@@ -27,6 +27,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestion
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
+import com.dollchestra.aperire.domain.library.BookshelfSubGroupStyle
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
@@ -37,10 +38,12 @@ import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.library.bookshelfSearchScore
 import com.dollchestra.aperire.domain.library.buildBookshelfDisplayItems
 import com.dollchestra.aperire.domain.library.buildBookshelfSearchSuggestions
+import com.dollchestra.aperire.domain.library.buildSubGroupDisplayItems
 import com.dollchestra.aperire.domain.library.matchesSearchFilter
 import com.dollchestra.aperire.domain.library.resolveAvailableSearchScopes
 import com.dollchestra.aperire.domain.library.resolveEffectiveCategoryBookMap
 import com.dollchestra.aperire.domain.library.resolveReadingStatus
+import com.dollchestra.aperire.domain.library.sanitizeSubGroupBy
 import com.dollchestra.aperire.domain.library.tokenizeSearchQuery
 import com.dollchestra.aperire.domain.library.withEntityFilter
 import com.dollchestra.aperire.domain.library.withoutEntityFilter
@@ -108,7 +111,7 @@ data class BookshelfUiState(
     val settings: BookshelfSettings = BookshelfSettings(),
     val isInitialDataLoaded: Boolean = false,
     val isRefreshing: Boolean = false,
-    val activeGroupKey: ActiveGroupKey? = null,
+    val activeGroupPath: List<ActiveGroupKey> = emptyList(),
     val searchQuery: String = "",
     val searchFilter: BookshelfSearchFilter = BookshelfSearchFilter.EMPTY,
     val totalBookCount: Int = 0
@@ -230,7 +233,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val cleaned = entity.value.trim()
         if (cleaned.isEmpty()) return
         val aliasIndex = GroupAliasIndex.build(rules = settings.value.groupAliasRules)
-        _activeGroupKey.value = null
+        _activeGroupPath.value = emptyList()
         _searchQuery.value = ""
         _searchFilter.value = BookshelfSearchFilter.EMPTY.withEntityFilter(
             entity = entity.copy(value = cleaned),
@@ -422,16 +425,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }.flowOn(Dispatchers.Default).collect { snapshot ->
                 _snapshot.value = snapshot
-                _activeGroupKey.update { active ->
-                    if (active == null) null
-                    else {
-                        val stillExists = snapshot.displayItems.any { item ->
-                            item is BookshelfDisplayItem.Group &&
-                                item.group.type == active.type &&
-                                item.group.key == active.key
-                        }
-                        if (stillExists) active else null
-                    }
+                _activeGroupPath.update { path ->
+                    reconcileActiveGroupPath(path, snapshot)
                 }
                 if (!launchSyncTriggered) {
                     launchSyncTriggered = true
@@ -547,20 +542,67 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
-    private val _activeGroupKey = MutableStateFlow<ActiveGroupKey?>(null)
-    val activeGroupKey: StateFlow<ActiveGroupKey?> = _activeGroupKey.asStateFlow()
+    private val _activeGroupPath = MutableStateFlow<List<ActiveGroupKey>>(emptyList())
+    val activeGroupPath: StateFlow<List<ActiveGroupKey>> = _activeGroupPath.asStateFlow()
 
-    fun setActiveGroup(group: BookGroup?) {
-        _activeGroupKey.value = group?.let { ActiveGroupKey(it.type, it.key) }
+    fun openPrimaryGroup(group: BookGroup) {
+        _activeGroupPath.value = listOf(ActiveGroupKey(group.type, group.key))
+    }
+
+    fun openSecondaryGroup(group: BookGroup) {
+        _activeGroupPath.update { current ->
+            val primary = current.firstOrNull() ?: return@update current
+            listOf(primary, ActiveGroupKey(group.type, group.key))
+        }
+    }
+
+    fun popActiveGroup() {
+        _activeGroupPath.update { current ->
+            if (current.isEmpty()) current else current.dropLast(1)
+        }
+    }
+
+    fun clearActiveGroup() {
+        _activeGroupPath.value = emptyList()
+    }
+
+    private fun reconcileActiveGroupPath(
+        path: List<ActiveGroupKey>,
+        snapshot: BookshelfSnapshot
+    ): List<ActiveGroupKey> {
+        val primaryKey = path.firstOrNull() ?: return emptyList()
+        val primaryGroup = snapshot.displayItems
+            .filterIsInstance<BookshelfDisplayItem.Group>()
+            .firstOrNull { it.group.type == primaryKey.type && it.group.key == primaryKey.key }
+            ?.group
+            ?: return emptyList()
+
+        val secondaryKey = path.getOrNull(1) ?: return listOf(primaryKey)
+        if (snapshot.settings.effectiveSubGroupBy == BookshelfGroupBy.None ||
+            snapshot.settings.subGroupStyle != BookshelfSubGroupStyle.Folder
+        ) {
+            return listOf(primaryKey)
+        }
+
+        val subItems = buildSubGroupDisplayItems(
+            parentGroup = primaryGroup,
+            settings = snapshot.settings
+        )
+        val secondaryExists = subItems.any { item ->
+            item is BookshelfDisplayItem.Group &&
+                item.group.type == secondaryKey.type &&
+                item.group.key == secondaryKey.key
+        }
+        return if (secondaryExists) listOf(primaryKey, secondaryKey) else listOf(primaryKey)
     }
 
     val uiState: StateFlow<BookshelfUiState> = combine(
         _snapshot,
         readingProgressMap,
         _isRefreshing,
-        _activeGroupKey,
+        _activeGroupPath,
         combine(_searchQuery, _searchFilter) { query, filter -> query to filter }
-    ) { snap, progressMap, refreshing, activeGroup, (query, filter) ->
+    ) { snap, progressMap, refreshing, activePath, (query, filter) ->
         BookshelfUiState(
             books = snap.books,
             displayItems = snap.displayItems,
@@ -572,7 +614,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             settings = snap.settings,
             isInitialDataLoaded = snap.isInitialDataLoaded,
             isRefreshing = refreshing,
-            activeGroupKey = activeGroup,
+            activeGroupPath = activePath,
             searchQuery = query,
             searchFilter = filter,
             totalBookCount = snap.totalBookCount
@@ -623,6 +665,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         }
                     }
                 }
+                is BookshelfDisplayItem.SectionHeader -> Unit
             }
         }
         if (singleFiles.isNotEmpty()) {
@@ -727,7 +770,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectCategory(category: BookshelfCategory) {
-        _activeGroupKey.value = null
+        _activeGroupPath.value = emptyList()
         val targetId = (category as? BookshelfCategory.Custom)?.id
         viewModelScope.launch {
             categoryRepository.setSelectedCategoryId(targetId)
@@ -742,10 +785,35 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setGroupBy(groupBy: BookshelfGroupBy) {
-        _activeGroupKey.value = null
+        _activeGroupPath.value = emptyList()
         updateActiveViewOption(
             updateGlobal = { settingsStore.updateGroupBy(groupBy) },
-            updateCategory = { it.copy(groupBy = groupBy) }
+            updateCategory = {
+                it.copy(
+                    groupBy = groupBy,
+                    subGroupBy = sanitizeSubGroupBy(groupBy, it.subGroupBy)
+                )
+            }
+        )
+    }
+
+    fun setSubGroupBy(subGroupBy: BookshelfGroupBy) {
+        _activeGroupPath.update { it.take(1) }
+        updateActiveViewOption(
+            updateGlobal = { settingsStore.updateSubGroupBy(subGroupBy) },
+            updateCategory = {
+                it.copy(subGroupBy = sanitizeSubGroupBy(it.groupBy, subGroupBy))
+            }
+        )
+    }
+
+    fun setSubGroupStyle(style: BookshelfSubGroupStyle) {
+        if (style != BookshelfSubGroupStyle.Folder) {
+            _activeGroupPath.update { it.take(1) }
+        }
+        updateActiveViewOption(
+            updateGlobal = { settingsStore.updateSubGroupStyle(style) },
+            updateCategory = { it.copy(subGroupStyle = style) }
         )
     }
 
@@ -791,7 +859,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val sanitized = Category.sanitizeName(categoryName)
         if (sanitized.isEmpty()) return
         if (selectAfterCreate) {
-            _activeGroupKey.value = null
+            _activeGroupPath.value = emptyList()
         }
         viewModelScope.launch {
             categoryRepository.createCategory(

@@ -14,11 +14,13 @@ import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
+import com.dollchestra.aperire.domain.library.BookshelfSubGroupStyle
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.GroupAliasRule
 import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.library.appendRecentSearchQuery
 import com.dollchestra.aperire.domain.library.mergeGroupsIntoAliasRules
+import com.dollchestra.aperire.domain.library.sanitizeSubGroupBy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,6 +60,8 @@ class BookshelfSettingsStore(context: Context) {
     private object Keys {
         val VIEW_MODE = stringPreferencesKey("view_mode")
         val GROUP_BY = stringPreferencesKey("group_by")
+        val SUB_GROUP_BY = stringPreferencesKey("sub_group_by")
+        val SUB_GROUP_STYLE = stringPreferencesKey("sub_group_style")
         val GRID_TITLE_DISPLAY = stringPreferencesKey("grid_title_display")
         val DIRECT_READING = booleanPreferencesKey("direct_reading")
         val RESUME_READER_ON_LAUNCH = booleanPreferencesKey("resume_reader_on_launch")
@@ -87,6 +91,9 @@ class BookshelfSettingsStore(context: Context) {
         .map { preferences ->
             val viewMode = preferences[Keys.VIEW_MODE].toEnumOrDefault(BookshelfSettings.DEFAULT.viewMode)
             val groupBy = preferences[Keys.GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.groupBy)
+            val rawSubGroupBy = preferences[Keys.SUB_GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.subGroupBy)
+            val subGroupBy = sanitizeSubGroupBy(groupBy, rawSubGroupBy)
+            val subGroupStyle = preferences[Keys.SUB_GROUP_STYLE].toEnumOrDefault(BookshelfSettings.DEFAULT.subGroupStyle)
             val gridTitleDisplay = preferences[Keys.GRID_TITLE_DISPLAY].toEnumOrDefault(BookshelfSettings.DEFAULT.gridTitleDisplay)
             val directReading = preferences[Keys.DIRECT_READING] ?: BookshelfSettings.DEFAULT.directReading
             val resumeReaderOnLaunch = preferences[Keys.RESUME_READER_ON_LAUNCH] ?: BookshelfSettings.DEFAULT.resumeReaderOnLaunch
@@ -103,6 +110,8 @@ class BookshelfSettingsStore(context: Context) {
             BookshelfSettings(
                 viewMode = viewMode,
                 groupBy = groupBy,
+                subGroupBy = subGroupBy,
+                subGroupStyle = subGroupStyle,
                 gridTitleDisplay = gridTitleDisplay,
                 directReading = directReading,
                 resumeReaderOnLaunch = resumeReaderOnLaunch,
@@ -161,14 +170,41 @@ class BookshelfSettingsStore(context: Context) {
 
     suspend fun updateViewMode(mode: BookshelfViewMode) = updateKey(Keys.VIEW_MODE, mode.name)
 
-    suspend fun updateGroupBy(groupBy: BookshelfGroupBy) = updateKey(Keys.GROUP_BY, groupBy.name)
+    suspend fun updateGroupBy(groupBy: BookshelfGroupBy) {
+        context.bookshelfDataStore.edit { preferences ->
+            val currentSub = preferences[Keys.SUB_GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.subGroupBy)
+            val sanitizedSub = sanitizeSubGroupBy(groupBy, currentSub)
+            if (preferences[Keys.GROUP_BY] == groupBy.name &&
+                preferences[Keys.SUB_GROUP_BY] == sanitizedSub.name
+            ) {
+                return@edit
+            }
+            preferences[Keys.GROUP_BY] = groupBy.name
+            preferences[Keys.SUB_GROUP_BY] = sanitizedSub.name
+        }
+    }
+
+    suspend fun updateSubGroupBy(subGroupBy: BookshelfGroupBy) {
+        context.bookshelfDataStore.edit { preferences ->
+            val currentPrimary = preferences[Keys.GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.groupBy)
+            val sanitizedSub = sanitizeSubGroupBy(currentPrimary, subGroupBy)
+            if (preferences[Keys.SUB_GROUP_BY] == sanitizedSub.name) return@edit
+            preferences[Keys.SUB_GROUP_BY] = sanitizedSub.name
+        }
+    }
+
+    suspend fun updateSubGroupStyle(style: BookshelfSubGroupStyle) =
+        updateKey(Keys.SUB_GROUP_STYLE, style.name)
 
     suspend fun updateSettings(settings: BookshelfSettings) {
         context.bookshelfDataStore.edit { preferences ->
+            val effectiveSubGroupBy = settings.effectiveSubGroupBy
             val encodedAliases = recentSearchJson.encodeToString(settings.groupAliasRules)
             val encodedCategoryViews = recentSearchJson.encodeToString(settings.categoryViewConfigs)
             if (preferences[Keys.VIEW_MODE] == settings.viewMode.name &&
                 preferences[Keys.GROUP_BY] == settings.groupBy.name &&
+                preferences[Keys.SUB_GROUP_BY] == effectiveSubGroupBy.name &&
+                preferences[Keys.SUB_GROUP_STYLE] == settings.subGroupStyle.name &&
                 preferences[Keys.GRID_TITLE_DISPLAY] == settings.gridTitleDisplay.name &&
                 preferences[Keys.DIRECT_READING] == settings.directReading &&
                 preferences[Keys.RESUME_READER_ON_LAUNCH] == settings.resumeReaderOnLaunch &&
@@ -186,6 +222,8 @@ class BookshelfSettingsStore(context: Context) {
             }
             preferences[Keys.VIEW_MODE] = settings.viewMode.name
             preferences[Keys.GROUP_BY] = settings.groupBy.name
+            preferences[Keys.SUB_GROUP_BY] = effectiveSubGroupBy.name
+            preferences[Keys.SUB_GROUP_STYLE] = settings.subGroupStyle.name
             preferences[Keys.GRID_TITLE_DISPLAY] = settings.gridTitleDisplay.name
             preferences[Keys.DIRECT_READING] = settings.directReading
             preferences[Keys.RESUME_READER_ON_LAUNCH] = settings.resumeReaderOnLaunch
@@ -232,13 +270,21 @@ class BookshelfSettingsStore(context: Context) {
     ) {
         context.bookshelfDataStore.edit { preferences ->
             val currentMap = decodeCategoryViewConfigs(preferences[Keys.CATEGORY_VIEW_CONFIGS])
+            val baseGroupBy = preferences[Keys.GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.groupBy)
+            val baseSubGroupBy = sanitizeSubGroupBy(
+                baseGroupBy,
+                preferences[Keys.SUB_GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.subGroupBy)
+            )
             val baseConfig = currentMap[categoryKey] ?: BookshelfCategoryViewConfig(
                 viewMode = preferences[Keys.VIEW_MODE].toEnumOrDefault(BookshelfSettings.DEFAULT.viewMode),
-                groupBy = preferences[Keys.GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.groupBy),
+                groupBy = baseGroupBy,
+                subGroupBy = baseSubGroupBy,
+                subGroupStyle = preferences[Keys.SUB_GROUP_STYLE].toEnumOrDefault(BookshelfSettings.DEFAULT.subGroupStyle),
                 sortBy = preferences[Keys.SORT_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.sortBy),
                 sortOrder = preferences[Keys.SORT_ORDER].toEnumOrDefault(BookshelfSettings.DEFAULT.sortOrder)
             )
-            val updatedConfig = transform(baseConfig)
+            val rawUpdated = transform(baseConfig)
+            val updatedConfig = rawUpdated.copy(subGroupBy = rawUpdated.effectiveSubGroupBy)
             if (currentMap[categoryKey] == updatedConfig) return@edit
             val updatedMap = currentMap.toMutableMap().apply {
                 put(categoryKey, updatedConfig)

@@ -17,6 +17,14 @@
     <string name="bookshelf_group_by_author">按作者</string>
     <string name="bookshelf_group_by_series">按系列</string>
     <string name="bookshelf_group_by_directory">按目录</string>
+    <string name="bookshelf_subgroup_by_title">二级分组</string>
+    <string name="bookshelf_subgroup_style_title">二级展示</string>
+    <string name="bookshelf_subgroup_style_section">分区</string>
+    <string name="bookshelf_subgroup_style_folder">文件夹</string>
+    <string name="bookshelf_subgroup_ungrouped_series">独立作品</string>
+    <string name="bookshelf_subgroup_ungrouped_author">未知作者</string>
+    <string name="bookshelf_subgroup_ungrouped_other">其他</string>
+    <string name="bookshelf_subgroup_header_subtitle">%1$s · %2$s</string>
     <string name="bookshelf_view_options_remember_per_category">按分类记住视图与排序</string>
     <string name="bookshelf_view_options_remember_per_category_desc">为每个分类独立保存视图、分组与排序</string>
     <string name="bookshelf_view_options_remember_per_category_active">当前应用于「%1$s」</string>

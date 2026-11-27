@@ -15,11 +15,14 @@ import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
@@ -37,26 +40,35 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
+import com.dollchestra.aperire.domain.library.BookshelfSubGroupStyle
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
+import com.dollchestra.aperire.domain.library.sanitizeSubGroupBy
 
 /**
- * 书架视图选项底部弹窗，提供视图模式、分组维度、按分类独立记忆与排序配置。
+ * 书架视图选项底部弹窗，提供视图模式、一级/二级分组维度、按分类独立记忆与排序配置。
  */
 @Composable
 fun ViewOptionsBottomSheet(
     viewMode: BookshelfViewMode,
     groupBy: BookshelfGroupBy,
+    subGroupBy: BookshelfGroupBy = BookshelfGroupBy.None,
+    subGroupStyle: BookshelfSubGroupStyle = BookshelfSubGroupStyle.Section,
     sortBy: BookshelfSortBy,
     sortOrder: BookshelfSortOrder,
     rememberCategoryView: Boolean,
     currentCategoryLabel: String,
     onViewModeChange: (BookshelfViewMode) -> Unit,
     onGroupByChange: (BookshelfGroupBy) -> Unit,
+    onSubGroupByChange: (BookshelfGroupBy) -> Unit = {},
+    onSubGroupStyleChange: (BookshelfSubGroupStyle) -> Unit = {},
     onSortByChange: (BookshelfSortBy) -> Unit,
     onSortOrderChange: (BookshelfSortOrder) -> Unit,
     onRememberCategoryViewChange: (Boolean) -> Unit,
     onDismissRequest: () -> Unit
 ) {
+    val effectiveSubGroupBy = sanitizeSubGroupBy(groupBy, subGroupBy)
+    val subGroupOptions = groupBy.availableSubGroups()
+
     AperireModalBottomSheet(
         onDismissRequest = onDismissRequest,
     ) {
@@ -94,27 +106,59 @@ fun ViewOptionsBottomSheet(
                         selectedValue = groupBy,
                         options = BookshelfGroupBy.entries,
                         onOptionSelected = onGroupByChange,
-                        icon = when (groupBy) {
-                            BookshelfGroupBy.None -> Icons.Default.GridView
-                            BookshelfGroupBy.Author -> Icons.Default.Person
-                            BookshelfGroupBy.Series -> Icons.AutoMirrored.Filled.LibraryBooks
-                            BookshelfGroupBy.Directory -> Icons.Default.Folder
-                        },
+                        icon = groupByIcon(groupBy),
                         labelProvider = { stringResource(it.labelRes) },
                         itemLeadingContent = { option ->
                             Icon(
-                                imageVector = when (option) {
-                                    BookshelfGroupBy.None -> Icons.Default.GridView
-                                    BookshelfGroupBy.Author -> Icons.Default.Person
-                                    BookshelfGroupBy.Series -> Icons.AutoMirrored.Filled.LibraryBooks
-                                    BookshelfGroupBy.Directory -> Icons.Default.Folder
-                                },
+                                imageVector = groupByIcon(option),
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp)
                             )
                         },
                         modifier = Modifier.heightIn(min = 68.dp)
                     )
+                }
+
+                if (subGroupOptions.isNotEmpty()) {
+                    item(key = "sub_group_by") {
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.bookshelf_subgroup_by_title),
+                            selectedValue = effectiveSubGroupBy,
+                            options = subGroupOptions,
+                            onOptionSelected = onSubGroupByChange,
+                            icon = groupByIcon(effectiveSubGroupBy),
+                            labelProvider = { stringResource(it.labelRes) },
+                            itemLeadingContent = { option ->
+                                Icon(
+                                    imageVector = groupByIcon(option),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 68.dp)
+                        )
+                    }
+                }
+
+                if (effectiveSubGroupBy != BookshelfGroupBy.None) {
+                    item(key = "sub_group_style") {
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.bookshelf_subgroup_style_title),
+                            selectedValue = subGroupStyle,
+                            options = BookshelfSubGroupStyle.entries,
+                            onOptionSelected = onSubGroupStyleChange,
+                            icon = subGroupStyleIcon(subGroupStyle),
+                            labelProvider = { stringResource(it.labelRes) },
+                            itemLeadingContent = { option ->
+                                Icon(
+                                    imageVector = subGroupStyleIcon(option),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 68.dp)
+                        )
+                    }
                 }
 
                 item(key = "remember_per_category") {
@@ -163,4 +207,16 @@ fun ViewOptionsBottomSheet(
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+}
+
+private fun groupByIcon(groupBy: BookshelfGroupBy): ImageVector = when (groupBy) {
+    BookshelfGroupBy.None -> Icons.Default.GridView
+    BookshelfGroupBy.Author -> Icons.Default.Person
+    BookshelfGroupBy.Series -> Icons.AutoMirrored.Filled.LibraryBooks
+    BookshelfGroupBy.Directory -> Icons.Default.Folder
+}
+
+private fun subGroupStyleIcon(style: BookshelfSubGroupStyle): ImageVector = when (style) {
+    BookshelfSubGroupStyle.Section -> Icons.Default.ViewAgenda
+    BookshelfSubGroupStyle.Folder -> Icons.Default.FolderCopy
 }

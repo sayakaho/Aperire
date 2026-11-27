@@ -11,6 +11,7 @@ import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchScope
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
+import com.dollchestra.aperire.domain.library.BookshelfSubGroupStyle
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.ReadingMilestoneKind
 import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
@@ -79,6 +80,22 @@ val BookshelfGroupBy.labelRes: Int
         BookshelfGroupBy.Author -> R.string.bookshelf_group_by_author
         BookshelfGroupBy.Series -> R.string.bookshelf_group_by_series
         BookshelfGroupBy.Directory -> R.string.bookshelf_group_by_directory
+    }
+
+@get:StringRes
+val BookshelfSubGroupStyle.labelRes: Int
+    get() = when (this) {
+        BookshelfSubGroupStyle.Section -> R.string.bookshelf_subgroup_style_section
+        BookshelfSubGroupStyle.Folder -> R.string.bookshelf_subgroup_style_folder
+    }
+
+@get:StringRes
+val BookshelfGroupBy.ungroupedSectionLabelRes: Int
+    get() = when (this) {
+        BookshelfGroupBy.Series -> R.string.bookshelf_subgroup_ungrouped_series
+        BookshelfGroupBy.Author -> R.string.bookshelf_subgroup_ungrouped_author
+        BookshelfGroupBy.Directory,
+        BookshelfGroupBy.None -> R.string.bookshelf_subgroup_ungrouped_other
     }
 
 @get:StringRes

@@ -513,7 +513,7 @@ fun MainScreen(
     val searchActions = remember(onTabSelected, onSearchClose, bookshelfViewModel) {
         DockSearchActions(
             onOpen = {
-                bookshelfViewModel.setActiveGroup(null)
+                bookshelfViewModel.clearActiveGroup()
                 if (selectedTab != MainNavTab.Bookshelf) {
                     onTabSelected(MainNavTab.Bookshelf)
                 }

@@ -17,6 +17,14 @@
     <string name="bookshelf_group_by_author">作者別</string>
     <string name="bookshelf_group_by_series">シリーズ別</string>
     <string name="bookshelf_group_by_directory">フォルダ別</string>
+    <string name="bookshelf_subgroup_by_title">サブグループ</string>
+    <string name="bookshelf_subgroup_style_title">サブグループ表示</string>
+    <string name="bookshelf_subgroup_style_section">セクション</string>
+    <string name="bookshelf_subgroup_style_folder">フォルダ</string>
+    <string name="bookshelf_subgroup_ungrouped_series">シリーズなし</string>
+    <string name="bookshelf_subgroup_ungrouped_author">作者不明</string>
+    <string name="bookshelf_subgroup_ungrouped_other">その他</string>
+    <string name="bookshelf_subgroup_header_subtitle">%1$s・%2$s</string>
     <string name="bookshelf_view_options_remember_per_category">カテゴリ別に表示と並び替えを記憶</string>
     <string name="bookshelf_view_options_remember_per_category_desc">表示、グループ化、並び替えをカテゴリごとに保存します</string>
     <string name="bookshelf_view_options_remember_per_category_active">適用対象：%1$s</string>

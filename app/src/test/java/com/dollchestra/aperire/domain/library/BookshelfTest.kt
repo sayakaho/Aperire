@@ -7,6 +7,7 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.placeholderRes
+import com.dollchestra.aperire.ui.components.ungroupedSectionLabelRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -939,5 +940,147 @@ class BookshelfTest {
         )
         assertTrue(remainingTags.none { it.value == "轻小说" || it.value == "异世界" })
         assertTrue(remainingTags.any { it.value == "喜剧" })
+    }
+
+    @Test
+    fun subGroupOptionsAndSanitization_enforceTwoLayerInvariants() {
+        assertTrue(BookshelfGroupBy.None.availableSubGroups().isEmpty())
+        assertEquals(
+            listOf(BookshelfGroupBy.None, BookshelfGroupBy.Series, BookshelfGroupBy.Directory),
+            BookshelfGroupBy.Author.availableSubGroups()
+        )
+        assertEquals(BookshelfGroupBy.None, sanitizeSubGroupBy(BookshelfGroupBy.None, BookshelfGroupBy.Series))
+        assertEquals(BookshelfGroupBy.None, sanitizeSubGroupBy(BookshelfGroupBy.Author, BookshelfGroupBy.Author))
+        assertEquals(BookshelfGroupBy.Series, sanitizeSubGroupBy(BookshelfGroupBy.Author, BookshelfGroupBy.Series))
+
+        assertEquals(R.string.bookshelf_subgroup_style_section, BookshelfSubGroupStyle.Section.labelRes)
+        assertEquals(R.string.bookshelf_subgroup_style_folder, BookshelfSubGroupStyle.Folder.labelRes)
+        assertEquals(R.string.bookshelf_subgroup_ungrouped_series, BookshelfGroupBy.Series.ungroupedSectionLabelRes)
+        assertEquals(R.string.bookshelf_subgroup_ungrouped_author, BookshelfGroupBy.Author.ungroupedSectionLabelRes)
+        assertEquals(R.string.bookshelf_subgroup_ungrouped_other, BookshelfGroupBy.Directory.ungroupedSectionLabelRes)
+
+        val customCat = BookshelfCategory.Custom(id = 88L, name = "推理")
+        val settings = BookshelfSettings(
+            rememberCategoryView = true,
+            categoryViewConfigs = mapOf(
+                customCat.key to BookshelfCategoryViewConfig(
+                    groupBy = BookshelfGroupBy.Author,
+                    subGroupBy = BookshelfGroupBy.Series,
+                    subGroupStyle = BookshelfSubGroupStyle.Folder
+                )
+            )
+        )
+        val resolved = settings.resolveForCategory(customCat)
+        assertEquals(BookshelfGroupBy.Author, resolved.groupBy)
+        assertEquals(BookshelfGroupBy.Series, resolved.effectiveSubGroupBy)
+        assertEquals(BookshelfSubGroupStyle.Folder, resolved.subGroupStyle)
+    }
+
+    @Test
+    fun buildSubGroupDisplayItems_supportsFolderAndSectionStylesWithSingleBookUnwrap() {
+        val galileoVol2 = Book(
+            id = 1L,
+            title = "嫌疑人X的献身",
+            author = "东野圭吾",
+            series = "伽利略",
+            seriesPosition = 2f,
+            fileUri = "",
+            fileSize = 1,
+            charset = "UTF-8",
+            totalChapters = 1,
+            createdAt = 200L
+        )
+        val galileoVol1 = Book(
+            id = 2L,
+            title = "侦探伽利略",
+            author = "东野圭吾",
+            series = "伽利略",
+            seriesPosition = 1f,
+            fileUri = "",
+            fileSize = 1,
+            charset = "UTF-8",
+            totalChapters = 1,
+            createdAt = 100L
+        )
+        val soloSeriesBook = Book(
+            id = 3L,
+            title = "白鸟与蝙蝠",
+            author = "东野圭吾",
+            series = "白鸟系列",
+            seriesPosition = 1f,
+            fileUri = "",
+            fileSize = 1,
+            charset = "UTF-8",
+            totalChapters = 1,
+            createdAt = 300L
+        )
+        val standaloneBook = Book(
+            id = 4L,
+            title = "白夜行",
+            author = "东野圭吾",
+            series = null,
+            fileUri = "",
+            fileSize = 1,
+            charset = "UTF-8",
+            totalChapters = 1,
+            createdAt = 400L
+        )
+        val authorGroup = BookGroup(
+            type = BookshelfGroupBy.Author,
+            name = "东野圭吾",
+            books = listOf(galileoVol2, galileoVol1, soloSeriesBook, standaloneBook)
+        )
+
+        val folderItems = buildSubGroupDisplayItems(
+            parentGroup = authorGroup,
+            settings = BookshelfSettings(
+                groupBy = BookshelfGroupBy.Author,
+                subGroupBy = BookshelfGroupBy.Series,
+                subGroupStyle = BookshelfSubGroupStyle.Folder
+            )
+        )
+        assertEquals(3, folderItems.size)
+        val seriesFolder = folderItems[0] as BookshelfDisplayItem.Group
+        assertEquals("伽利略", seriesFolder.group.name)
+        assertEquals(listOf(galileoVol1.id, galileoVol2.id), seriesFolder.group.books.map { it.id })
+        assertEquals(soloSeriesBook.id, (folderItems[1] as BookshelfDisplayItem.SingleBook).book.id)
+        assertEquals(standaloneBook.id, (folderItems[2] as BookshelfDisplayItem.SingleBook).book.id)
+
+        val sectionItems = buildSubGroupDisplayItems(
+            parentGroup = authorGroup,
+            settings = BookshelfSettings(
+                groupBy = BookshelfGroupBy.Author,
+                subGroupBy = BookshelfGroupBy.Series,
+                subGroupStyle = BookshelfSubGroupStyle.Section
+            )
+        )
+        assertEquals(6, sectionItems.size)
+        val seriesHeader = sectionItems[0] as BookshelfDisplayItem.SectionHeader
+        assertEquals("伽利略", seriesHeader.title)
+        assertEquals(2, seriesHeader.bookCount)
+        assertEquals(galileoVol1.id, (sectionItems[1] as BookshelfDisplayItem.SingleBook).book.id)
+        assertEquals(galileoVol2.id, (sectionItems[2] as BookshelfDisplayItem.SingleBook).book.id)
+        val ungroupedHeader = sectionItems[3] as BookshelfDisplayItem.SectionHeader
+        assertEquals(null, ungroupedHeader.title)
+        assertEquals(2, ungroupedHeader.bookCount)
+        assertEquals(soloSeriesBook.id, (sectionItems[4] as BookshelfDisplayItem.SingleBook).book.id)
+        assertEquals(standaloneBook.id, (sectionItems[5] as BookshelfDisplayItem.SingleBook).book.id)
+
+        // 当一级组内没有任何 >=2 本的二级组时，分区模式自动退化为普通平铺，不输出冗余分区头
+        val flatOnlyGroup = BookGroup(
+            type = BookshelfGroupBy.Author,
+            name = "东野圭吾",
+            books = listOf(soloSeriesBook, standaloneBook)
+        )
+        val degradedItems = buildSubGroupDisplayItems(
+            parentGroup = flatOnlyGroup,
+            settings = BookshelfSettings(
+                groupBy = BookshelfGroupBy.Author,
+                subGroupBy = BookshelfGroupBy.Series,
+                subGroupStyle = BookshelfSubGroupStyle.Section
+            )
+        )
+        assertTrue(degradedItems.all { it is BookshelfDisplayItem.SingleBook })
+        assertEquals(listOf(soloSeriesBook.id, standaloneBook.id), degradedItems.map { (it as BookshelfDisplayItem.SingleBook).book.id })
     }
 }

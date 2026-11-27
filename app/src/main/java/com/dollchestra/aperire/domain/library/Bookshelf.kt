@@ -642,7 +642,25 @@ enum class BookshelfGroupBy {
     None,
     Author,
     Series,
-    Directory
+    Directory;
+
+    fun availableSubGroups(): List<BookshelfGroupBy> {
+        if (this == None) return emptyList()
+        return entries.filter { it != this }
+    }
+}
+
+/**
+ * 二级分组在一级分组内的呈现方式。
+ */
+@Serializable
+enum class BookshelfSubGroupStyle {
+    Section,
+    Folder
+}
+
+fun sanitizeSubGroupBy(primary: BookshelfGroupBy, sub: BookshelfGroupBy): BookshelfGroupBy {
+    return if (primary == BookshelfGroupBy.None || sub == primary) BookshelfGroupBy.None else sub
 }
 
 /**
@@ -692,9 +710,14 @@ enum class BookshelfSortOrder {
 data class BookshelfCategoryViewConfig(
     val viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
     val groupBy: BookshelfGroupBy = BookshelfGroupBy.None,
+    val subGroupBy: BookshelfGroupBy = BookshelfGroupBy.None,
+    val subGroupStyle: BookshelfSubGroupStyle = BookshelfSubGroupStyle.Section,
     val sortBy: BookshelfSortBy = BookshelfSortBy.DateAdded,
     val sortOrder: BookshelfSortOrder = BookshelfSortOrder.Descending
-)
+) {
+    val effectiveSubGroupBy: BookshelfGroupBy
+        get() = sanitizeSubGroupBy(groupBy, subGroupBy)
+}
 
 /**
  * 书架全局配置模型。
@@ -703,6 +726,8 @@ data class BookshelfCategoryViewConfig(
 data class BookshelfSettings(
     val viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
     val groupBy: BookshelfGroupBy = BookshelfGroupBy.None,
+    val subGroupBy: BookshelfGroupBy = BookshelfGroupBy.None,
+    val subGroupStyle: BookshelfSubGroupStyle = BookshelfSubGroupStyle.Section,
     val gridTitleDisplay: BookshelfGridTitleDisplay = BookshelfGridTitleDisplay.SingleLine,
     val directReading: Boolean = true,
     val resumeReaderOnLaunch: Boolean = false,
@@ -716,9 +741,14 @@ data class BookshelfSettings(
     val categoryViewConfigs: Map<String, BookshelfCategoryViewConfig> = emptyMap(),
     val groupAliasRules: List<GroupAliasRule> = emptyList()
 ) {
+    val effectiveSubGroupBy: BookshelfGroupBy
+        get() = sanitizeSubGroupBy(groupBy, subGroupBy)
+
     fun currentViewConfig(): BookshelfCategoryViewConfig = BookshelfCategoryViewConfig(
         viewMode = viewMode,
         groupBy = groupBy,
+        subGroupBy = effectiveSubGroupBy,
+        subGroupStyle = subGroupStyle,
         sortBy = sortBy,
         sortOrder = sortOrder
     )
@@ -732,6 +762,8 @@ data class BookshelfSettings(
         return copy(
             viewMode = override.viewMode,
             groupBy = override.groupBy,
+            subGroupBy = override.effectiveSubGroupBy,
+            subGroupStyle = override.subGroupStyle,
             sortBy = override.sortBy,
             sortOrder = override.sortOrder
         )
@@ -760,7 +792,7 @@ data class BookGroup(
 }
 
 /**
- * 书架界面渲染展示条目（单本书籍或聚合分组）。
+ * 书架界面渲染展示条目（单本书籍、聚合分组或分区标题）。
  */
 sealed interface BookshelfDisplayItem {
     val id: String
@@ -771,6 +803,17 @@ sealed interface BookshelfDisplayItem {
 
     data class Group(val group: BookGroup) : BookshelfDisplayItem {
         override val id: String = "group_${group.type.name}_${group.key}"
+    }
+
+    /** [title] 为 `null` 时表示当前二级维度下的未分组/独立作品区，由 UI 层按维度解析本地化标题。 */
+    data class SectionHeader(
+        val key: String,
+        val subGroupType: BookshelfGroupBy,
+        val title: String?,
+        val bookCount: Int,
+        val group: BookGroup? = null
+    ) : BookshelfDisplayItem {
+        override val id: String = "section_$key"
     }
 }
 
@@ -880,6 +923,72 @@ fun buildBookshelfDisplayItems(
         when (item) {
             is BookshelfDisplayItem.SingleBook -> relevanceScores[item.book.id] ?: 0
             is BookshelfDisplayItem.Group -> item.group.books.maxOfOrNull { relevanceScores[it.id] ?: 0 } ?: 0
+            is BookshelfDisplayItem.SectionHeader -> 0
+        }
+    }
+}
+
+/**
+ * 在一级分组内按 [BookshelfSettings.effectiveSubGroupBy] 与 [BookshelfSettings.subGroupStyle] 构建二级展示条目。
+ *
+ * 仅含单本书的二级组自动解包为单书，避免文件夹套娃；分区模式下若不存在任何多书二级组则直接退化为平铺。
+ */
+fun buildSubGroupDisplayItems(
+    parentGroup: BookGroup,
+    settings: BookshelfSettings,
+    preferSimplifiedDisplay: Boolean = isDefaultLocaleSimplifiedChinese(),
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.build(settings.groupAliasRules)
+): List<BookshelfDisplayItem> {
+    val effectiveSubGroupBy = sanitizeSubGroupBy(parentGroup.type, settings.subGroupBy)
+    if (effectiveSubGroupBy == BookshelfGroupBy.None) {
+        return parentGroup.books.map { BookshelfDisplayItem.SingleBook(it) }
+    }
+
+    val nestedItems = buildBookshelfDisplayItems(
+        books = parentGroup.books,
+        settings = settings.copy(
+            groupBy = effectiveSubGroupBy,
+            subGroupBy = BookshelfGroupBy.None
+        ),
+        preferSimplifiedDisplay = preferSimplifiedDisplay,
+        aliasIndex = aliasIndex,
+        unwrapSingleBookGroups = true
+    )
+
+    if (settings.subGroupStyle == BookshelfSubGroupStyle.Folder) {
+        return nestedItems
+    }
+
+    val subGroups = nestedItems.filterIsInstance<BookshelfDisplayItem.Group>().map { it.group }
+    if (subGroups.isEmpty()) {
+        return parentGroup.books.map { BookshelfDisplayItem.SingleBook(it) }
+    }
+    val looseBooks = nestedItems.filterIsInstance<BookshelfDisplayItem.SingleBook>().map { it.book }
+
+    return buildList(subGroups.size + parentGroup.books.size + 1) {
+        for (subGroup in subGroups) {
+            add(
+                BookshelfDisplayItem.SectionHeader(
+                    key = "${subGroup.type.name}_${subGroup.key}",
+                    subGroupType = effectiveSubGroupBy,
+                    title = subGroup.name,
+                    bookCount = subGroup.bookCount,
+                    group = subGroup
+                )
+            )
+            subGroup.books.forEach { add(BookshelfDisplayItem.SingleBook(it)) }
+        }
+        if (looseBooks.isNotEmpty()) {
+            add(
+                BookshelfDisplayItem.SectionHeader(
+                    key = "${effectiveSubGroupBy.name}_ungrouped",
+                    subGroupType = effectiveSubGroupBy,
+                    title = null,
+                    bookCount = looseBooks.size,
+                    group = null
+                )
+            )
+            looseBooks.forEach { add(BookshelfDisplayItem.SingleBook(it)) }
         }
     }
 }
