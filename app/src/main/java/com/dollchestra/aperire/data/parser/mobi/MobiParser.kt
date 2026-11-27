@@ -75,6 +75,10 @@ object MobiParser {
         return EpubParser.extractCover(archive, archive.coverPath, outputFile)
     }
 
+    fun readCoverBytes(archive: MobiArchive): ByteArray? {
+        return EpubParser.readCoverBytes(archive, archive.coverPath)
+    }
+
     private data class LogicalChaptersResult(
         val chapters: List<Chapter>,
         val tocTree: List<TocNode>,

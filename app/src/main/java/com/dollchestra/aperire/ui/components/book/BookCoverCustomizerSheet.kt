@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.ui.components.book
 
-import android.graphics.BitmapFactory
 import androidx.collection.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -68,6 +67,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.CoverSearchQueryBuilder
@@ -561,32 +561,9 @@ private fun CoverSearchSource.labelRes(): Int = when (this) {
     CoverSearchSource.BingImages -> R.string.reader_cover_source_bing
 }
 
-private fun decodePreviewBitmap(bytes: ByteArray): ImageBitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    val w = bounds.outWidth
-    val h = bounds.outHeight
-    if (w <= 0 || h <= 0) return null
-
-    var inSampleSize = 1
-    if (h > PREVIEW_DECODE_REQ_HEIGHT || w > PREVIEW_DECODE_REQ_WIDTH) {
-        val halfH = h / 2
-        val halfW = w / 2
-        while (inSampleSize > 0 &&
-            (halfH / inSampleSize) >= PREVIEW_DECODE_REQ_HEIGHT &&
-            (halfW / inSampleSize) >= PREVIEW_DECODE_REQ_WIDTH
-        ) {
-            inSampleSize *= 2
-        }
-    }
-    val opts = BitmapFactory.Options().apply {
-        this.inSampleSize = inSampleSize.coerceAtLeast(1)
-        inPreferredConfig = android.graphics.Bitmap.Config.HARDWARE
-    }
-    return runCatching {
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
-    }.getOrNull() ?: runCatching {
-        opts.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
-    }.getOrNull()
-}
+private fun decodePreviewBitmap(bytes: ByteArray): ImageBitmap? =
+    BookStorageHelper.decodeSampledBitmap(
+        bytes = bytes,
+        reqWidth = PREVIEW_DECODE_REQ_WIDTH,
+        reqHeight = PREVIEW_DECODE_REQ_HEIGHT
+    )?.asImageBitmap()

@@ -545,7 +545,7 @@ class BookLibraryServiceTest {
     @Test
     fun importAndHeal_coverFileCommittedPhysicallyBeforeDbAndCacheExposeReady() = runBlocking {
         val bookUuid = UUID.randomUUID().toString()
-        val coverBytesV1 = ByteArray(128) { (it + 10).toByte() }
+        val coverBytesV1 = createSamplePngBytes(width = 160, height = 240, color = android.graphics.Color.rgb(30, 90, 180))
         val epubFile = File(tempDir, "cover_order.epub")
         createValidEpubWithCover(
             targetFile = epubFile,
@@ -569,10 +569,10 @@ class BookLibraryServiceTest {
                         if (!coverOnDisk) {
                             coverReadyOnEveryDbEmission.set(false)
                         }
-                        if (entity.bookUuid == bookUuid && entity.title == "封面提交序测试" && expectedCoverFile.length() == coverBytesV1.size.toLong()) {
+                        if (entity.bookUuid == bookUuid && entity.title == "封面提交序测试" && expectedCoverFile.length() > 0L) {
                             v1ObservedLatch.countDown()
                         }
-                        if (entity.bookUuid == bookUuid && entity.title == "封面提交序测试V2" && expectedCoverFile.length() == 256L) {
+                        if (entity.bookUuid == bookUuid && entity.title == "封面提交序测试V2" && expectedCoverFile.length() > 0L) {
                             v2ObservedLatch.countDown()
                         }
                     }
@@ -594,11 +594,21 @@ class BookLibraryServiceTest {
             assertNotNull(importedBook)
             assertEquals(CoverProbeState.READY, importedBook!!.coverProbeState)
             assertEquals(BookStorageHelper.resolveCoverRelativePath(bookUuid), importedBook.coverPath)
-            assertArrayEquals(coverBytesV1, expectedCoverFile.readBytes())
+            val persistedV1 = expectedCoverFile.readBytes()
+            assertTrue(persistedV1.isNotEmpty())
+            val decodedV1 = BookStorageHelper.decodeSampledBitmap(
+                bytes = persistedV1,
+                reqWidth = 512,
+                reqHeight = 512,
+                allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            )
+            assertNotNull(decodedV1)
+            assertEquals(160, decodedV1!!.width)
+            assertEquals(240, decodedV1.height)
 
             // Verify ensureFreshBook also commits updated cover before DB commit and cache exposure
             val sandboxBookFile = File(importedBook.fileUri)
-            val coverBytesV2 = ByteArray(256) { (it + 30).toByte() }
+            val coverBytesV2 = createSamplePngBytes(width = 240, height = 360, color = android.graphics.Color.rgb(210, 70, 40))
             createValidEpubWithCover(
                 targetFile = sandboxBookFile,
                 bookUuid = bookUuid,
@@ -616,7 +626,18 @@ class BookLibraryServiceTest {
             assertTrue(coverReadyOnEveryDbEmission.get())
             assertNotNull(healedBook)
             assertEquals(CoverProbeState.READY, healedBook!!.coverProbeState)
-            assertArrayEquals(coverBytesV2, expectedCoverFile.readBytes())
+            val persistedV2 = expectedCoverFile.readBytes()
+            assertTrue(persistedV2.isNotEmpty())
+            val decodedV2 = BookStorageHelper.decodeSampledBitmap(
+                bytes = persistedV2,
+                reqWidth = 512,
+                reqHeight = 512,
+                allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            )
+            assertNotNull(decodedV2)
+            assertEquals(240, decodedV2!!.width)
+            assertEquals(360, decodedV2.height)
+            assertFalse(persistedV1.contentEquals(persistedV2))
 
             val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR)
             val leftoverTemps = coversDir.listFiles().orEmpty().filter {
@@ -636,7 +657,7 @@ class BookLibraryServiceTest {
             targetFile = epubFile,
             bookUuid = UUID.randomUUID().toString(),
             title = "回滚清理封面",
-            coverBytes = ByteArray(96) { 0x42 },
+            coverBytes = createSamplePngBytes(width = 120, height = 180, color = android.graphics.Color.rgb(66, 66, 66)),
             chapters = listOf("第一章" to "正文")
         )
 
@@ -705,6 +726,16 @@ class BookLibraryServiceTest {
             )
         ).apply {
             addRow(arrayOf<Any>(size, lastModified))
+        }
+    }
+
+    private fun createSamplePngBytes(width: Int, height: Int, color: Int): ByteArray {
+        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(color)
+        return java.io.ByteArrayOutputStream().use { out ->
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            bitmap.recycle()
+            out.toByteArray()
         }
     }
 

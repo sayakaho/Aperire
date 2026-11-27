@@ -1,7 +1,6 @@
 package com.dollchestra.aperire.ui.components.book
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
@@ -119,6 +118,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
@@ -147,6 +147,7 @@ private const val ENTRY_BITMAP_WAIT_TIMEOUT_MS = 80L
 private const val FALLBACK_ENTER_START_SCALE = 0.90f
 private const val FALLBACK_EXIT_END_SCALE = 0.84f
 private const val FULL_BITMAP_CACHE_SIZE = 8
+private const val FULL_IMAGE_MAX_DIMENSION_PX = 4096
 private val ViewerHudBackground = Color.Black.copy(alpha = 0.55f)
 private val ViewerAltTagBackground = Color.Black.copy(alpha = 0.60f)
 private val ViewerThumbnailBorderColor = Color.White.copy(alpha = 0.25f)
@@ -1598,7 +1599,7 @@ private fun GalleryThumbnailCard(
         if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
             val bytes = resolveImageBytes(item.sourceUrlOrPath, onLoadImageBytes) ?: return@withContext null
-            decodeBookThumbnailBitmap(bytes, item.width, item.height)?.also { bmp ->
+            decodeBookThumbnailBitmap(bytes)?.also { bmp ->
                 thumbnailCache.put(item.key, bmp)
             }
         }
@@ -1878,54 +1879,22 @@ private suspend fun decodeFullImageBitmap(
 ): Bitmap? = withContext(Dispatchers.IO) {
     val bytes = resolveImageBytes(item.sourceUrlOrPath, onLoadImageBytes) ?: return@withContext null
     if (bytes.isEmpty()) return@withContext null
-    val maxDimension = maxOf(item.width, item.height)
-    val inSampleSize = if (maxDimension > 4096) 2 else 1
-    val options = BitmapFactory.Options().apply {
-        inPreferredConfig = Bitmap.Config.HARDWARE
-        this.inSampleSize = inSampleSize
-    }
-    runCatching {
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-    }.getOrNull() ?: runCatching {
-        options.inPreferredConfig = Bitmap.Config.ARGB_8888
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-    }.getOrNull()
+    BookStorageHelper.decodeSampledBitmap(
+        bytes = bytes,
+        reqWidth = FULL_IMAGE_MAX_DIMENSION_PX,
+        reqHeight = FULL_IMAGE_MAX_DIMENSION_PX
+    )
 }
 
 fun decodeBookThumbnailBitmap(
     bytes: ByteArray,
-    rawWidth: Int = 0,
-    rawHeight: Int = 0,
     reqWidth: Int = 160,
     reqHeight: Int = 220
-): ImageBitmap? {
-    var w = rawWidth
-    var h = rawHeight
-    if (w <= 0 || h <= 0) {
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
-        w = boundsOpts.outWidth
-        h = boundsOpts.outHeight
-    }
-    var inSampleSize = 1
-    if (h > reqHeight || w > reqWidth) {
-        val halfH = h / 2
-        val halfW = w / 2
-        while (inSampleSize > 0 && (halfH / inSampleSize) >= reqHeight && (halfW / inSampleSize) >= reqWidth) {
-            inSampleSize *= 2
-        }
-    }
-    val decodeOpts = BitmapFactory.Options().apply {
-        inPreferredConfig = Bitmap.Config.HARDWARE
-        this.inSampleSize = inSampleSize.coerceAtLeast(1)
-    }
-    return runCatching {
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)?.asImageBitmap()
-    }.getOrNull() ?: runCatching {
-        decodeOpts.inPreferredConfig = Bitmap.Config.ARGB_8888
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)?.asImageBitmap()
-    }.getOrNull()
-}
+): ImageBitmap? = BookStorageHelper.decodeSampledBitmap(
+    bytes = bytes,
+    reqWidth = reqWidth,
+    reqHeight = reqHeight
+)?.asImageBitmap()
 
 private suspend fun resolveImageBytes(
     urlOrPath: String,

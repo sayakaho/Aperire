@@ -1,15 +1,21 @@
 package com.dollchestra.aperire.data.storage
 
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.os.ParcelFileDescriptor
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 
@@ -68,9 +74,133 @@ class BookStorageHelperTest {
     @Test
     fun resolveCoverPath_usesUnifiedCoversDirectoryAndUuid() {
         val context = RuntimeEnvironment.getApplication()
-        assertEquals("covers/book-uuid-1.jpg", BookStorageHelper.resolveCoverRelativePath("book-uuid-1"))
+        assertEquals("covers/book-uuid-1.webp", BookStorageHelper.resolveCoverRelativePath("book-uuid-1"))
         val resolved = BookStorageHelper.resolveCoverFile(context, "book-uuid-1")
-        assertEquals(File(context.filesDir, "covers/book-uuid-1.jpg"), resolved)
+        assertEquals(File(context.filesDir, "covers/book-uuid-1.webp"), resolved)
+    }
+
+    @Test
+    fun writeNormalizedCover_downscalesOversizedImageToWebpAndPreservesSmallImage() {
+        val tempDir = Files.createTempDirectory("cover-normalize-test").toFile()
+        try {
+            val largePngBytes = createSolidImageBytes(1200, 1800, Color.rgb(40, 120, 200), Bitmap.CompressFormat.PNG)
+            val normalizedLarge = File(tempDir, "large.webp")
+            BookStorageHelper.writeNormalizedCover(
+                rawBytes = largePngBytes,
+                outputFile = normalizedLarge,
+                maxDimensionPx = 600
+            )
+            assertTrue(normalizedLarge.isFile && normalizedLarge.length() > 0L)
+            val decodedLarge = BookStorageHelper.decodeSampledBitmap(
+                bytes = normalizedLarge.readBytes(),
+                reqWidth = 1000,
+                reqHeight = 1000,
+                allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            )
+            assertNotNull(decodedLarge)
+            assertEquals(400, decodedLarge!!.width)
+            assertEquals(600, decodedLarge.height)
+
+            val smallPngBytes = createSolidImageBytes(240, 360, Color.argb(128, 20, 80, 160), Bitmap.CompressFormat.PNG)
+            val normalizedSmall = File(tempDir, "small.webp")
+            BookStorageHelper.writeNormalizedCover(
+                rawBytes = smallPngBytes,
+                outputFile = normalizedSmall,
+                maxDimensionPx = 600
+            )
+            val decodedSmall = BookStorageHelper.decodeSampledBitmap(
+                bytes = normalizedSmall.readBytes(),
+                reqWidth = 1000,
+                reqHeight = 1000,
+                allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            )
+            assertNotNull(decodedSmall)
+            assertEquals(240, decodedSmall!!.width)
+            assertEquals(360, decodedSmall.height)
+            assertFalse(decodedSmall.hasAlpha())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun writeNormalizedCover_passesThroughSimpleOpaqueLossyWebpWithinBounds() {
+        val tempDir = Files.createTempDirectory("cover-webp-passthrough").toFile()
+        try {
+            val output = File(tempDir, "passthrough.webp")
+            BookStorageHelper.writeNormalizedCover(
+                rawBytes = MINIMAL_1X1_VP8_WEBP,
+                outputFile = output,
+                maxDimensionPx = 1000
+            )
+            assertArrayEquals(MINIMAL_1X1_VP8_WEBP, output.readBytes())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun decodeSampledBitmap_scalesProportionallyToFitWithoutUpscaling() {
+        val tempDir = Files.createTempDirectory("cover-decode-fit").toFile()
+        try {
+            val imageFile = File(tempDir, "sample.webp")
+            val bytes = createSolidImageBytes(800, 1200, Color.rgb(60, 140, 90), Bitmap.CompressFormat.PNG)
+            BookStorageHelper.writeNormalizedCover(bytes, imageFile, maxDimensionPx = 2048)
+
+            val fitted = BookStorageHelper.decodeSampledBitmap(
+                file = imageFile,
+                reqWidth = 400,
+                reqHeight = 1000,
+                allocator = ImageDecoder.ALLOCATOR_SOFTWARE,
+                mutable = true
+            )
+            assertNotNull(fitted)
+            assertEquals(400, fitted!!.width)
+            assertEquals(600, fitted.height)
+            assertTrue(fitted.isMutable)
+
+            val notUpscaled = BookStorageHelper.decodeSampledBitmap(
+                file = imageFile,
+                reqWidth = 2000,
+                reqHeight = 2000,
+                allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            )
+            assertNotNull(notUpscaled)
+            assertEquals(800, notUpscaled!!.width)
+            assertEquals(1200, notUpscaled.height)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    private fun createSolidImageBytes(
+        width: Int,
+        height: Int,
+        color: Int,
+        format: Bitmap.CompressFormat
+    ): ByteArray {
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(color)
+        if (Color.alpha(color) == 255) {
+            bitmap.setHasAlpha(false)
+        }
+        return ByteArrayOutputStream().use { out ->
+            bitmap.compress(format, 90, out)
+            bitmap.recycle()
+            out.toByteArray()
+        }
+    }
+
+    companion object {
+        // 最小合法 1x1 静态有损 VP8 WebP（无 VP8X / EXIF / Alpha）
+        private val MINIMAL_1X1_VP8_WEBP = byteArrayOf(
+            0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00,
+            0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20,
+            0x18, 0x00, 0x00, 0x00, 0x30, 0x01, 0x00, 0x9D.toByte(),
+            0x01, 0x2A, 0x01, 0x00, 0x01, 0x00, 0x02, 0x00,
+            0x34, 0x25, 0xA4.toByte(), 0x00, 0x03, 0x70, 0x00, 0xFE.toByte(),
+            0xFB.toByte(), 0xFD.toByte(), 0x50, 0x00
+        )
     }
 
     @Test

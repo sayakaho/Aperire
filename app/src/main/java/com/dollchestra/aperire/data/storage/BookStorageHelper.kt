@@ -34,14 +34,15 @@ object BookStorageHelper {
 
     const val SANDBOX_BOOKS_DIR = "books"
     const val COVERS_DIR = "covers"
-    const val COVER_IMAGE_EXTENSION = "jpg"
+    const val COVER_IMAGE_EXTENSION = "webp"
     const val TEMP_FILE_SUFFIX = ".tmp"
 
     private const val FINGERPRINT_SAMPLE_BYTES = 64 * 1024
     private const val CONTENT_URI_SCHEME_PREFIX = "content://"
     private const val FILE_SIZE_BUFFER_BYTES = 8
-    private const val DEFAULT_COVER_MAX_DIMENSION_PX = 1800
-    private const val DEFAULT_COVER_JPEG_QUALITY = 92
+    const val DEFAULT_COVER_MAX_DIMENSION_PX = 2048
+    const val DEFAULT_COVER_WEBP_QUALITY = 88
+    private const val SIMPLE_LOSSY_WEBP_HEADER_BYTES = 16
 
     fun resolveCoverRelativePath(bookUuid: String): String = "$COVERS_DIR/$bookUuid.$COVER_IMAGE_EXTENSION"
 
@@ -78,13 +79,13 @@ object BookStorageHelper {
     }
 
     /**
-     * 通过 ImageDecoder 解码任意格式图片（自动修正 EXIF 方向），保持原始宽高比限制最大边并编码为 JPEG。
+     * 通过 ImageDecoder 解码任意格式图片（自动修正 EXIF 方向），保持原始宽高比限制最大边并编码为无透明通道的 WebP。
      */
-    fun writeNormalizedCoverJpeg(
+    fun writeNormalizedCover(
         source: ImageDecoder.Source,
         outputFile: File,
         maxDimensionPx: Int = DEFAULT_COVER_MAX_DIMENSION_PX,
-        quality: Int = DEFAULT_COVER_JPEG_QUALITY
+        quality: Int = DEFAULT_COVER_WEBP_QUALITY
     ) {
         val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -107,6 +108,7 @@ object BookStorageHelper {
                 drawColor(Color.WHITE)
                 drawBitmap(decoded, 0f, 0f, null)
             }
+            flattened.setHasAlpha(false)
             decoded.recycle()
             flattened
         } else {
@@ -116,16 +118,66 @@ object BookStorageHelper {
         try {
             outputFile.parentFile?.mkdirs()
             val encoded = FileOutputStream(outputFile).use { out ->
-                opaqueBitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                opaqueBitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, out)
             }
             if (!encoded || !outputFile.isFile || outputFile.length() <= 0L) {
-                throw IOException("Failed to encode normalized cover JPEG")
+                throw IOException("Failed to encode normalized cover WebP")
             }
         } finally {
             if (!opaqueBitmap.isRecycled) {
                 opaqueBitmap.recycle()
             }
         }
+    }
+
+    /**
+     * 规范化原始封面字节为 WebP；若源数据已是无 EXIF/透明扩展的静态有损 WebP 且尺寸在上限内，直接透传免二次重编。
+     */
+    fun writeNormalizedCover(
+        rawBytes: ByteArray,
+        outputFile: File,
+        maxDimensionPx: Int = DEFAULT_COVER_MAX_DIMENSION_PX,
+        quality: Int = DEFAULT_COVER_WEBP_QUALITY
+    ) {
+        if (rawBytes.isEmpty()) {
+            throw IOException("Empty cover image bytes")
+        }
+        if (isSimpleOpaqueLossyWebpWithinBounds(rawBytes, maxDimensionPx)) {
+            outputFile.parentFile?.mkdirs()
+            FileOutputStream(outputFile).use { out ->
+                out.write(rawBytes)
+            }
+            if (!outputFile.isFile || outputFile.length() <= 0L) {
+                throw IOException("Failed to write passthrough WebP cover")
+            }
+            return
+        }
+        val source = ImageDecoder.createSource(ByteBuffer.wrap(rawBytes))
+        writeNormalizedCover(source, outputFile, maxDimensionPx, quality)
+    }
+
+    // 仅识别简单 VP8（非 VP8X）块，确保不含 EXIF 旋转、透明通道或动画帧
+    private fun isSimpleOpaqueLossyWebpWithinBounds(rawBytes: ByteArray, maxDimensionPx: Int): Boolean {
+        if (rawBytes.size < SIMPLE_LOSSY_WEBP_HEADER_BYTES) return false
+        val isRiffWebpVp8 = rawBytes[0] == 'R'.code.toByte() &&
+            rawBytes[1] == 'I'.code.toByte() &&
+            rawBytes[2] == 'F'.code.toByte() &&
+            rawBytes[3] == 'F'.code.toByte() &&
+            rawBytes[8] == 'W'.code.toByte() &&
+            rawBytes[9] == 'E'.code.toByte() &&
+            rawBytes[10] == 'B'.code.toByte() &&
+            rawBytes[11] == 'P'.code.toByte() &&
+            rawBytes[12] == 'V'.code.toByte() &&
+            rawBytes[13] == 'P'.code.toByte() &&
+            rawBytes[14] == '8'.code.toByte() &&
+            rawBytes[15] == ' '.code.toByte()
+        if (!isRiffWebpVp8) return false
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds) }
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        return w > 0 && h > 0 && maxOf(w, h) <= maxDimensionPx
     }
 
     /**
@@ -311,38 +363,77 @@ object BookStorageHelper {
     }
 
     /**
-     * 本地书籍封面位图降采样解码。
-     * 采用二分法计算采样率 (`inSampleSize`)，优先使用 `Bitmap.Config.HARDWARE`，失败时降级 `ARGB_8888`。
+     * 通过 ImageDecoder 按目标视口等比精确降采样解码（自动修正 EXIF 方向，绝不放大原图）。
+     * 优先使用 [allocator]（默认 `ALLOCATOR_HARDWARE`），失败时降级 `ALLOCATOR_SOFTWARE`。
      */
-    fun decodeSampledBitmap(file: File, reqWidth: Int, reqHeight: Int): Bitmap? {
+    fun decodeSampledBitmap(
+        file: File,
+        reqWidth: Int,
+        reqHeight: Int,
+        allocator: Int = ImageDecoder.ALLOCATOR_HARDWARE,
+        mutable: Boolean = false
+    ): Bitmap? {
         if (reqWidth <= 0 || reqHeight <= 0) return null
         if (!file.exists() || !file.isFile || file.length() <= 0L) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        return decodeSampledBitmap(bytes, reqWidth, reqHeight, allocator, mutable)
+    }
 
-        val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        runCatching { BitmapFactory.decodeFile(file.absolutePath, boundsOptions) }
-        if (boundsOptions.outWidth <= 0 || boundsOptions.outHeight <= 0) return null
+    /**
+     * 通过 ImageDecoder 从字节数组按目标视口等比精确降采样解码（自动修正 EXIF 方向，绝不放大原图）。
+     */
+    fun decodeSampledBitmap(
+        bytes: ByteArray,
+        reqWidth: Int,
+        reqHeight: Int,
+        allocator: Int = ImageDecoder.ALLOCATOR_HARDWARE,
+        mutable: Boolean = false
+    ): Bitmap? {
+        if (reqWidth <= 0 || reqHeight <= 0 || bytes.isEmpty()) return null
+        val source = runCatching { ImageDecoder.createSource(ByteBuffer.wrap(bytes)) }.getOrNull() ?: return null
+        return decodeSampledBitmap(source, reqWidth, reqHeight, allocator, mutable)
+    }
 
-        var inSampleSize = 1
-        if (boundsOptions.outHeight > reqHeight || boundsOptions.outWidth > reqWidth) {
-            val halfHeight = boundsOptions.outHeight / 2
-            val halfWidth = boundsOptions.outWidth / 2
-            while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
-                inSampleSize *= 2
+    private fun decodeSampledBitmap(
+        source: ImageDecoder.Source,
+        reqWidth: Int,
+        reqHeight: Int,
+        allocator: Int,
+        mutable: Boolean
+    ): Bitmap? {
+        val effectiveAllocator = if (mutable) ImageDecoder.ALLOCATOR_SOFTWARE else allocator
+        val decoded = decodeWithAllocator(source, reqWidth, reqHeight, effectiveAllocator, mutable)
+        if (decoded != null || effectiveAllocator == ImageDecoder.ALLOCATOR_SOFTWARE) {
+            return decoded
+        }
+        return decodeWithAllocator(source, reqWidth, reqHeight, ImageDecoder.ALLOCATOR_SOFTWARE, mutable)
+    }
+
+    private fun decodeWithAllocator(
+        source: ImageDecoder.Source,
+        reqWidth: Int,
+        reqHeight: Int,
+        allocator: Int,
+        mutable: Boolean
+    ): Bitmap? = runCatching {
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = allocator
+            decoder.isMutableRequired = mutable
+            val srcW = info.size.width.coerceAtLeast(1)
+            val srcH = info.size.height.coerceAtLeast(1)
+            val scale = minOf(
+                reqWidth.toFloat() / srcW.toFloat(),
+                reqHeight.toFloat() / srcH.toFloat(),
+                1f
+            )
+            if (scale < 1f) {
+                decoder.setTargetSize(
+                    (srcW * scale).roundToInt().coerceAtLeast(1),
+                    (srcH * scale).roundToInt().coerceAtLeast(1)
+                )
             }
         }
-
-        val decodeOptions = BitmapFactory.Options().apply {
-            this.inSampleSize = inSampleSize.coerceAtLeast(1)
-            inPreferredConfig = Bitmap.Config.HARDWARE
-        }
-
-        return runCatching {
-            BitmapFactory.decodeFile(file.absolutePath, decodeOptions)
-        }.getOrNull() ?: runCatching {
-            decodeOptions.inPreferredConfig = Bitmap.Config.ARGB_8888
-            BitmapFactory.decodeFile(file.absolutePath, decodeOptions)
-        }.getOrNull()
-    }
+    }.getOrNull()
 }
 
 data class FileProbe(

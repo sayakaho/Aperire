@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.collection.LruCache
-import androidx.core.graphics.scale
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookDao
@@ -86,7 +85,14 @@ class BookRepository internal constructor(
     data class CoverBitmapBundle(
         val cover: Bitmap,
         val backdrop: Bitmap,
-    )
+        val requestedWidth: Int = cover.width,
+        val requestedHeight: Int = cover.height,
+    ) {
+        fun satisfies(reqWidth: Int, reqHeight: Int): Boolean {
+            val isReusable = !cover.isRecycled && !backdrop.isRecycled
+            return isReusable && requestedWidth >= reqWidth && requestedHeight >= reqHeight
+        }
+    }
 
     internal val cache = BookMemoryCache()
     private val coverBitmapCache = object : LruCache<Long, CoverBitmapBundle>(COVER_MEMORY_CACHE_MAX_BYTES) {
@@ -563,19 +569,25 @@ class BookRepository internal constructor(
             coversDir
         )
         try {
-            val extracted = BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
+            val rawCoverBytes = BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
                 when (archive) {
-                    is EpubArchive -> EpubParser.extractCover(archive, stagingFile)
-                    is MobiArchive -> MobiParser.extractCover(archive, stagingFile)
-                    else -> false
+                    is EpubArchive -> EpubParser.readCoverBytes(archive)
+                    is MobiArchive -> MobiParser.readCoverBytes(archive)
+                    else -> null
                 }
             }
-            if (extracted && stagingFile.isFile && stagingFile.length() > 0L) {
-                if (BookStorageHelper.commitStagingFile(stagingFile, coverFile)) {
-                    updateCoverState(book, targetRelative, CoverProbeState.READY)
-                    return@withContext coverFile
+            if (rawCoverBytes != null && rawCoverBytes.isNotEmpty()) {
+                val encoded = runCatching {
+                    BookStorageHelper.writeNormalizedCover(rawCoverBytes, stagingFile)
+                    true
+                }.getOrDefault(false)
+                if (encoded && stagingFile.isFile && stagingFile.length() > 0L) {
+                    if (BookStorageHelper.commitStagingFile(stagingFile, coverFile)) {
+                        updateCoverState(book, targetRelative, CoverProbeState.READY)
+                        return@withContext coverFile
+                    }
+                    return@withContext null
                 }
-                return@withContext null
             }
         } finally {
             if (stagingFile.exists()) {
@@ -612,7 +624,7 @@ class BookRepository internal constructor(
     suspend fun replaceBookCoverFromUri(bookId: Long, sourceUri: Uri): Result<Book> = withContext(ioDispatcher) {
         replaceBookCoverInternal(bookId) { stagingFile ->
             val source = ImageDecoder.createSource(context.contentResolver, sourceUri)
-            BookStorageHelper.writeNormalizedCoverJpeg(source, stagingFile)
+            BookStorageHelper.writeNormalizedCover(source, stagingFile)
         }
     }
 
@@ -624,8 +636,7 @@ class BookRepository internal constructor(
             return@withContext Result.failure(IllegalArgumentException("Empty image bytes"))
         }
         replaceBookCoverInternal(bookId) { stagingFile ->
-            val source = ImageDecoder.createSource(ByteBuffer.wrap(rawBytes))
-            BookStorageHelper.writeNormalizedCoverJpeg(source, stagingFile)
+            BookStorageHelper.writeNormalizedCover(rawBytes, stagingFile)
         }
     }
 
@@ -653,14 +664,15 @@ class BookRepository internal constructor(
                 coversDir
             )
             try {
-                val extracted = BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
+                val rawCoverBytes = BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
                     when (archive) {
-                        is EpubArchive -> EpubParser.extractCover(archive, stagingFile)
-                        is MobiArchive -> MobiParser.extractCover(archive, stagingFile)
-                        else -> false
+                        is EpubArchive -> EpubParser.readCoverBytes(archive)
+                        is MobiArchive -> MobiParser.readCoverBytes(archive)
+                        else -> null
                     }
                 }
-                if (extracted && stagingFile.isFile && stagingFile.length() > 0L) {
+                if (rawCoverBytes != null && rawCoverBytes.isNotEmpty()) {
+                    BookStorageHelper.writeNormalizedCover(rawCoverBytes, stagingFile)
                     if (!BookStorageHelper.commitStagingFile(stagingFile, targetFile)) {
                         throw IOException("Failed to commit restored cover file")
                     }
@@ -714,16 +726,20 @@ class BookRepository internal constructor(
 
     suspend fun loadCoverBitmaps(bookId: Long, reqWidth: Int, reqHeight: Int): CoverBitmapBundle? = withContext(ioDispatcher) {
         coverBitmapCache.get(bookId)?.let { cached ->
-            if (!cached.cover.isRecycled && !cached.backdrop.isRecycled &&
-                cached.cover.width >= reqWidth / 2
-            ) {
+            if (cached.satisfies(reqWidth, reqHeight)) {
                 return@withContext cached
             }
         }
         val file = getOrExtractCoverFile(bookId) ?: return@withContext null
-        val decoded = BookStorageHelper.decodeSampledBitmap(file, reqWidth, reqHeight) ?: return@withContext null
-        val backdrop = createPreblurredBackdropBitmap(decoded)
-        CoverBitmapBundle(cover = decoded, backdrop = backdrop).also { bundle ->
+        val coverBytes = runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@withContext null
+        val decoded = BookStorageHelper.decodeSampledBitmap(coverBytes, reqWidth, reqHeight) ?: return@withContext null
+        val backdrop = createPreblurredBackdropBitmap(coverBytes) ?: return@withContext null
+        CoverBitmapBundle(
+            cover = decoded,
+            backdrop = backdrop,
+            requestedWidth = reqWidth,
+            requestedHeight = reqHeight
+        ).also { bundle ->
             coverBitmapCache.put(bookId, bundle)
         }
     }
@@ -732,18 +748,19 @@ class BookRepository internal constructor(
         return loadCoverBitmaps(bookId, reqWidth, reqHeight)?.cover
     }
 
-    private fun createPreblurredBackdropBitmap(source: Bitmap): Bitmap {
-        val srcW = source.width.coerceAtLeast(1)
-        val srcH = source.height.coerceAtLeast(1)
-        val scale = (BACKDROP_MAX_DIMENSION_PX.toFloat() / maxOf(srcW, srcH)).coerceAtMost(1f)
-        val targetW = (srcW * scale).toInt().coerceAtLeast(1)
-        val targetH = (srcH * scale).toInt().coerceAtLeast(1)
-        val scaled = source.scale(targetW, targetH)
-        val working = if (scaled.config == Bitmap.Config.ARGB_8888 && scaled.isMutable) {
-            scaled
+    private fun createPreblurredBackdropBitmap(coverBytes: ByteArray): Bitmap? {
+        val decoded = BookStorageHelper.decodeSampledBitmap(
+            bytes = coverBytes,
+            reqWidth = BACKDROP_MAX_DIMENSION_PX,
+            reqHeight = BACKDROP_MAX_DIMENSION_PX,
+            allocator = ImageDecoder.ALLOCATOR_SOFTWARE,
+            mutable = true
+        ) ?: return null
+        val working = if (decoded.config == Bitmap.Config.ARGB_8888 && decoded.isMutable) {
+            decoded
         } else {
-            val copy = scaled.copy(Bitmap.Config.ARGB_8888, true)
-            if (scaled !== source) scaled.recycle()
+            val copy = decoded.copy(Bitmap.Config.ARGB_8888, true)
+            decoded.recycle()
             copy
         }
         stackBlurInPlace(working, BACKDROP_STACK_BLUR_RADIUS)

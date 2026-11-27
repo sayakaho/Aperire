@@ -673,6 +673,45 @@ class BookRepositoryTest {
         assertTrue(coverFile.exists())
     }
 
+    @Test
+    fun loadCoverBitmaps_decodesExactFitAndReusesCacheUntilLargerViewportRequested() = runBlocking {
+        val bookUuid = UUID.randomUUID().toString()
+        val coverRelativePath = BookStorageHelper.resolveCoverRelativePath(bookUuid)
+        val coverFile = File(context.filesDir, coverRelativePath)
+        val sourceBitmap = android.graphics.Bitmap.createBitmap(1000, 1500, android.graphics.Bitmap.Config.ARGB_8888)
+        sourceBitmap.eraseColor(android.graphics.Color.rgb(50, 110, 170))
+        val rawPng = java.io.ByteArrayOutputStream().use { out ->
+            sourceBitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            sourceBitmap.recycle()
+            out.toByteArray()
+        }
+        BookStorageHelper.writeNormalizedCover(rawPng, coverFile)
+
+        val repository = BookRepository(context = context, db = database)
+        val bookId = seedBook(
+            bookUuid = bookUuid,
+            title = "封面解码缓存测试",
+            fileUri = "books/$bookUuid.epub",
+            coverPath = coverRelativePath,
+            coverProbeState = CoverProbeState.READY
+        )
+
+        val smallBundle = repository.loadCoverBitmaps(bookId, reqWidth = 400, reqHeight = 800)
+        assertNotNull(smallBundle)
+        assertEquals(400, smallBundle!!.cover.width)
+        assertEquals(600, smallBundle.cover.height)
+        assertTrue(maxOf(smallBundle.backdrop.width, smallBundle.backdrop.height) <= 96)
+
+        val cachedSameOrSmaller = repository.loadCoverBitmaps(bookId, reqWidth = 360, reqHeight = 720)
+        assertTrue(cachedSameOrSmaller === smallBundle)
+
+        val largerBundle = repository.loadCoverBitmaps(bookId, reqWidth = 800, reqHeight = 1400)
+        assertNotNull(largerBundle)
+        assertFalse(largerBundle === smallBundle)
+        assertEquals(800, largerBundle!!.cover.width)
+        assertEquals(1200, largerBundle.cover.height)
+    }
+
     private suspend fun seedBook(
         bookUuid: String = UUID.randomUUID().toString(),
         title: String,

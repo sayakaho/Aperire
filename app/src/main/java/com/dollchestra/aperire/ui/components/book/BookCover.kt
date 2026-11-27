@@ -376,6 +376,8 @@ fun CoverBlurBackdrop(
                 val request = remember(context, coverFile) {
                     ImageRequest.Builder(context)
                         .data(coverFile)
+                        .size(COVER_BLUR_DECODE_WIDTH_PX, COVER_BLUR_DECODE_HEIGHT_PX)
+                        .precision(Precision.INEXACT)
                         .crossfade(true)
                         .build()
                 }
@@ -531,6 +533,8 @@ fun preloadBookCovers(
 }
 
 private const val DEFAULT_COVER_CROSSFADE_MILLIS = 160
+private const val COVER_BLUR_DECODE_WIDTH_PX = 128
+private const val COVER_BLUR_DECODE_HEIGHT_PX = 180
 
 private fun buildCoverImageRequest(
     context: Context,
@@ -544,7 +548,7 @@ private fun buildCoverImageRequest(
     }
     .size(decodeSizePx.width, decodeSizePx.height)
     .scale(CoilScale.FILL)
-    .precision(Precision.EXACT)
+    .precision(Precision.INEXACT)
     .build()
 
 // endregion

@@ -2045,8 +2045,6 @@ private fun BookDetailIllustrationCard(
             }
             decodeBookThumbnailBitmap(
                 bytes = bytes,
-                rawWidth = illustration.width,
-                rawHeight = illustration.height,
                 reqWidth = reqWidth,
                 reqHeight = ILLUSTRATION_THUMB_REQ_HEIGHT_PX
             )?.also { decoded ->

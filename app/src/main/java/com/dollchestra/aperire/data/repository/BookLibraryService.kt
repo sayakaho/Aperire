@@ -1265,36 +1265,12 @@ class BookLibraryService(
         var coverProbeState = if (fallbackCoverPath != null) CoverProbeState.READY else fallbackCoverProbeState
         var pendingCoverFile: File? = null
         if (info.coverPath != null) {
-            val finalCoverFile = BookStorageHelper.resolveCoverFile(context, finalUuid)
-            val coversDir = finalCoverFile.parentFile!!
-            val stagingFile = File(
-                coversDir,
-                "${finalCoverFile.name}.${UUID.randomUUID()}${BookStorageHelper.TEMP_FILE_SUFFIX}"
-            )
-            try {
-                val extracted = EpubParser.extractCover(archive, info.coverPath, stagingFile)
-                if (extracted && stagingFile.exists() && stagingFile.length() > 0L) {
-                    pendingCoverFile = stagingFile
-                    coverRelativePath = BookStorageHelper.resolveCoverRelativePath(finalUuid)
-                    coverProbeState = CoverProbeState.READY
-                } else {
-                    if (stagingFile.exists()) {
-                        stagingFile.delete()
-                    }
-                    if (coverRelativePath == null) {
-                        coverProbeState = CoverProbeState.MISSING
-                    }
-                }
-            } catch (ce: CancellationException) {
-                if (stagingFile.exists()) {
-                    stagingFile.delete()
-                }
-                throw ce
-            } catch (e: Exception) {
-                if (stagingFile.exists()) {
-                    stagingFile.delete()
-                }
-                Log.w(TAG, "Failed to extract cover '${info.coverPath}' during EPUB parse", e)
+            pendingCoverFile = extractNormalizedStagingCover(archive, info.coverPath, finalUuid)
+            if (pendingCoverFile != null) {
+                coverRelativePath = BookStorageHelper.resolveCoverRelativePath(finalUuid)
+                coverProbeState = CoverProbeState.READY
+            } else if (coverRelativePath == null) {
+                coverProbeState = CoverProbeState.MISSING
             }
         } else if (coverRelativePath == null) {
             coverProbeState = CoverProbeState.MISSING
@@ -1306,6 +1282,39 @@ class BookLibraryService(
             coverProbeState = coverProbeState,
             pendingCoverFile = pendingCoverFile
         )
+    }
+
+    private fun extractNormalizedStagingCover(
+        archive: BookArchive,
+        coverPath: String,
+        bookUuid: String
+    ): File? {
+        val finalCoverFile = BookStorageHelper.resolveCoverFile(context, bookUuid)
+        val coversDir = finalCoverFile.parentFile ?: return null
+        val stagingFile = File(
+            coversDir,
+            "${finalCoverFile.name}.${UUID.randomUUID()}${BookStorageHelper.TEMP_FILE_SUFFIX}"
+        )
+        return try {
+            val rawCoverBytes = EpubParser.readCoverBytes(archive, coverPath)
+            if (rawCoverBytes == null || rawCoverBytes.isEmpty()) {
+                return null
+            }
+            BookStorageHelper.writeNormalizedCover(rawCoverBytes, stagingFile)
+            if (stagingFile.exists() && stagingFile.length() > 0L) {
+                stagingFile
+            } else {
+                stagingFile.delete()
+                null
+            }
+        } catch (ce: CancellationException) {
+            stagingFile.delete()
+            throw ce
+        } catch (e: Exception) {
+            stagingFile.delete()
+            Log.w(TAG, "Failed to extract cover '$coverPath' during EPUB parse", e)
+            null
+        }
     }
 
     private fun reserveUniqueBookUuid(

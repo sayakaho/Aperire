@@ -30,6 +30,7 @@ import org.jsoup.Jsoup
 object EpubParser {
 
     private const val TEMP_FILE_SUFFIX = ".tmp"
+    private const val MAX_COVER_ENTRY_BYTES = 32 * 1024 * 1024
     /** Aligns with web-reader/src/utils.ts BLOCK_SELECTOR so search jump blockIndex matches DOM order. */
     private const val SEARCH_BLOCK_SELECTOR =
         "p, h1, h2, h3, h4, h5, h6, blockquote, pre, div.paragraph, div.image-wrapper, div.center, div.illust, figure, img, svg:has(image)"
@@ -110,7 +111,6 @@ object EpubParser {
             val written = archive.useEntryStream(coverPath) { input ->
                 FileOutputStream(tempFile).use { out ->
                     input.copyTo(out)
-                    out.fd.sync()
                 }
                 true
             } ?: false
@@ -146,6 +146,30 @@ object EpubParser {
     fun extractCover(archive: EpubArchive, outputFile: File): Boolean {
         val coverPath = EpubMetadataParser.findCoverPath(archive)
         return extractCover(archive, coverPath, outputFile)
+    }
+
+    fun readCoverBytes(archive: BookArchive, coverPath: String?): ByteArray? {
+        if (coverPath == null || coverPath.endsWith(".svg", ignoreCase = true) || !archive.hasEntry(coverPath)) {
+            return null
+        }
+        return archive.useEntryStream(coverPath) { input ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > MAX_COVER_ENTRY_BYTES) return@useEntryStream null
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray().takeIf { it.isNotEmpty() }
+        }
+    }
+
+    fun readCoverBytes(archive: EpubArchive): ByteArray? {
+        val coverPath = EpubMetadataParser.findCoverPath(archive)
+        return readCoverBytes(archive, coverPath)
     }
 
     /**
