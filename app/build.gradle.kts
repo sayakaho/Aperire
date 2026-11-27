@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.aboutlibraries)
+    alias(libs.plugins.detekt)
 }
 
 android {
@@ -72,6 +73,21 @@ android {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
     }
+    lint {
+        checkDependencies = false
+        abortOnError = true
+        warningsAsErrors = false
+        error += setOf("NewApi", "MissingTranslation")
+        warning += setOf("ExtraTranslation", "UnusedResources")
+    }
+}
+
+detekt {
+    buildUponDefaultConfig.set(true)
+    allRules.set(false)
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    baseline.set(rootProject.file("config/detekt/detekt-baseline.xml"))
+    parallel.set(true)
 }
 
 composeCompiler {
@@ -128,4 +144,5 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    detektPlugins(libs.compose.rules.detekt)
 }

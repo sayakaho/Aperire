@@ -17,6 +17,34 @@ build-web:
 check:
     ./gradlew compileDebugKotlin
 
+# 运行 Detekt + Compose 静态代码分析 (增量基线模式)
+detekt:
+    ./gradlew detekt
+
+# 运行 Android Lint 检查并输出报告到 stdout (含 NewApi / 三语翻译 / 资源检查)
+lint:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    ./gradlew lintDebug
+    status=$?
+    report="app/build/reports/lint-results-debug.txt"
+    if [ -f "$report" ]; then
+        cat "$report"
+    fi
+    exit $status
+
+# 完整命令行静态诊断 (编译 + Detekt + Android Lint)
+static-check:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    ./gradlew compileDebugKotlin detekt lintDebug --continue
+    status=$?
+    report="app/build/reports/lint-results-debug.txt"
+    if [ -f "$report" ]; then
+        cat "$report"
+    fi
+    exit $status
+
 # 运行 Web 阅读器 TypeScript 单元测试 (~50ms)
 test-web:
     bun test --cwd web-reader

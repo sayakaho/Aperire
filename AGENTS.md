@@ -23,6 +23,9 @@ Tasks are managed via [`Justfile`](Justfile) (wrapping Gradle and Bun). Run eith
 | Purpose | Just Recipe | Underlying Command |
 | :--- | :--- | :--- |
 | **Fast Kotlin Check** (~1s) | `just check` | `./gradlew compileDebugKotlin` |
+| **Detekt + Compose Rules** | `just detekt` | `./gradlew detekt` |
+| **Android Lint (stdout)** | `just lint` | `./gradlew lintDebug` |
+| **Full Static Diagnostics** | `just static-check` | `./gradlew compileDebugKotlin detekt lintDebug --continue` |
 | **Web Reader Typecheck** (~0.3s) | `just check-web` | `bun run --cwd web-reader typecheck` |
 | **Build Web Reader Bundle** (~30ms) | `just build-web` | `bun run --cwd web-reader typecheck && bun build web-reader/src/index.ts --outfile=app/src/main/assets/reader/reader-bridge.js --target=browser --format=iife --minify` |
 | **Run Web Reader Tests** (~50ms) | `just test-web` | `bun test --cwd web-reader` |
@@ -38,7 +41,8 @@ Tasks are managed via [`Justfile`](Justfile) (wrapping Gradle and Bun). Run eith
 > **Verification Boundary: Ends at Static Compilation**
 > Visual layout, animations, and touch interactions **MUST be verified manually by the USER**. Never launch the app, manage app lifecycle (`am start`, `am force-stop`, `pm install`), simulate input (`adb shell input`, `monkey`), or capture device screenshots (`screencap`) without an explicit user request.
 
-- **Default Routine Check (ONLY permitted action after Kotlin edits)**: Run **only** `just check`.
+- **Default Routine Check (ONLY permitted action after routine Kotlin edits)**: Run **only** `just check`.
+- **Static Diagnostics (`just detekt` / `just lint` / `just static-check`)**: Run after multi-file refactors, Compose UI changes, `res/values*/strings*.xml` edits, Android API usage changes, or before wrapping up a larger task.
 - **Web Reader Edits (`web-reader/src/**`)**: Run `just check-web` for typechecking, and `just build-web` when the bundled JS asset needs updating.
 - **Targeted Tests (`just test-class <Name>` / `just test-web`)**: Run when modifying unit/UI tests, editing shared `ui/designsystem/kit/` primitives or screens with existing `*UiTest` coverage, or explicitly requested by the user.
 - **Strictly Prohibited without Explicit User Command**: `just run`, `just build`, `just test`, `./gradlew installDebug`, `./gradlew assemble*`, `./gradlew clean`.

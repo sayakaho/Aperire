@@ -1,0 +1,700 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:AppearanceSettingsStore.kt:AppearanceSettingsStore$preferences[Keys.DARK_MODE] == settings.darkMode.name &amp;&amp; preferences[Keys.AMOLED_DARK] == settings.amoledDark &amp;&amp; preferences[Keys.SEED_COLOR_HEX] == settings.seedColorHex &amp;&amp; preferences[Keys.PALETTE_STYLE] == settings.paletteStyle.name &amp;&amp; preferences[Keys.SPEC_VERSION] == settings.specVersion.name</ID>
+    <ID>ComplexCondition:BookCoverTransition.kt:CoverFlightCoordinator$root != null &amp;&amp; root.isAttached &amp;&amp; target != null &amp;&amp; target.first == bookId &amp;&amp; target.second.isAttached</ID>
+    <ID>ComplexCondition:BookDetailScreen.kt:&lt;no name provided&gt;$dy &gt; 0f &amp;&amp; source == NestedScrollSource.UserInput &amp;&amp; collapseState.collapseOffsetPx &gt; 0.5f &amp;&amp; !listState.canScrollBackward</ID>
+    <ID>ComplexCondition:BookImageViewer.kt:book != null &amp;&amp; onSearchRemoteCovers != null &amp;&amp; onLoadRemotePreviewBytes != null &amp;&amp; onApplyCoverFromRemoteCandidate != null &amp;&amp; onRestoreOriginalCover != null</ID>
+    <ID>ComplexCondition:BookLibraryService.kt:BookLibraryService$entity.removedAt != null || entity.fileUri.isBlank() || !BookFormat.isArchiveFormat(entity.format) || manifest != null</ID>
+    <ID>ComplexCondition:BookLibraryService.kt:BookLibraryService$sourceDisplayPath != null &amp;&amp; existingByFile.sourceDisplayPath != sourceDisplayPath &amp;&amp; (existingByFile.sourceUri == effectiveSourceUri || existingByFile.sourceDisplayPath.isNullOrBlank())</ID>
+    <ID>ComplexCondition:BookManagementSettingsStore.kt:BookManagementSettingsStore$currentExtensions == targetExtensions &amp;&amp; currentMinSize == settings.minFileSizeKb &amp;&amp; currentAutoSync == settings.autoSyncOnLaunch &amp;&amp; currentSyncCloud == settings.syncCloudOnRefresh &amp;&amp; currentDirectImport == settings.singleFileDirectImport &amp;&amp; currentGroupBy == settings.importGroupByDirectory &amp;&amp; currentSortBy == settings.importSortBy &amp;&amp; currentSortOrder == settings.importSortOrder &amp;&amp; currentHideImported == settings.hideImportedBooks</ID>
+    <ID>ComplexCondition:BookSearchModels.kt:BookSearchSnippetExtractor$!prevSpace &amp;&amp; normalized.isNotEmpty() &amp;&amp; !(hasLeadingEllipsis &amp;&amp; normalized.length == ELLIPSIS.length)</ID>
+    <ID>ComplexCondition:Bookshelf.kt:hasAuthor &amp;&amp; hasIllustrator &amp;&amp; hasSeries &amp;&amp; hasSubject</ID>
+    <ID>ComplexCondition:BookshelfSettingsStore.kt:BookshelfSettingsStore$preferences[Keys.VIEW_MODE] == settings.viewMode.name &amp;&amp; preferences[Keys.GROUP_BY] == settings.groupBy.name &amp;&amp; preferences[Keys.SUB_GROUP_BY] == effectiveSubGroupBy.name &amp;&amp; preferences[Keys.SUB_GROUP_STYLE] == settings.subGroupStyle.name &amp;&amp; preferences[Keys.GRID_TITLE_DISPLAY] == settings.gridTitleDisplay.name &amp;&amp; preferences[Keys.DIRECT_READING] == settings.directReading &amp;&amp; preferences[Keys.RESUME_READER_ON_LAUNCH] == settings.resumeReaderOnLaunch &amp;&amp; preferences[Keys.SKEUOMORPHIC_COVER] == settings.skeuomorphicCover &amp;&amp; preferences[Keys.SHOW_PROGRESS_INDICATOR] == settings.showProgressIndicator &amp;&amp; preferences[Keys.GRID_COLUMNS] == settings.gridColumns &amp;&amp; preferences[Keys.SORT_BY] == settings.sortBy.name &amp;&amp; preferences[Keys.SORT_ORDER] == settings.sortOrder.name &amp;&amp; preferences[Keys.SHOW_CATEGORY_COUNT] == settings.showCategoryCount &amp;&amp; preferences[Keys.REMEMBER_CATEGORY_VIEW] == settings.rememberCategoryView &amp;&amp; preferences[Keys.CATEGORY_VIEW_CONFIGS] == encodedCategoryViews &amp;&amp; preferences[Keys.GROUP_ALIAS_RULES] == encodedAliases</ID>
+    <ID>ComplexCondition:CjkVariantFold.kt:prev != '\u0000' &amp;&amp; next != '\u0000' &amp;&amp; !isCjkOrKana(prev) &amp;&amp; !isCjkOrKana(next)</ID>
+    <ID>ComplexCondition:CustomCssEditorScreen.kt:SimpleCssLanguage.CssAnalyzeManager$ch == '{' || ch == '}' || ch == ';' || ch == ':'</ID>
+    <ID>ComplexCondition:CustomCssEditorScreen.kt:SimpleCssLanguage.CssAnalyzeManager$ch.isDigit() || (ch == '-' &amp;&amp; col + 1 &lt; lineLength &amp;&amp; content[lineStart + col + 1].isDigit())</ID>
+    <ID>ComplexCondition:CustomCssEditorScreen.kt:SimpleCssLanguage.CssAnalyzeManager$col &lt; lineLength &amp;&amp; (content[lineStart + col].isLetterOrDigit() || content[lineStart + col] == '.' || content[lineStart + col] == '%')</ID>
+    <ID>ComplexCondition:EpubArchive.kt:EpubArchive$bytes[0] == 0x00.toByte() &amp;&amp; bytes[1] == 0x00.toByte() &amp;&amp; bytes[2] == 0xFE.toByte() &amp;&amp; bytes[3] == 0xFF.toByte()</ID>
+    <ID>ComplexCondition:EpubArchive.kt:EpubArchive$bytes[0] == 0xFF.toByte() &amp;&amp; bytes[1] == 0xFE.toByte() &amp;&amp; bytes[2] == 0x00.toByte() &amp;&amp; bytes[3] == 0x00.toByte()</ID>
+    <ID>ComplexCondition:EpubArchive.kt:EpubArchive$normalized.contains("__MACOSX", ignoreCase = true) || fileName.startsWith("._") || fileName.startsWith(".DS_Store", ignoreCase = true) || fileName.equals("Thumbs.db", ignoreCase = true) || fileName.equals("desktop.ini", ignoreCase = true)</ID>
+    <ID>ComplexCondition:EpubChapterPipeline.kt:EpubChapterPipeline$trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true) || trimmed.startsWith("data:", ignoreCase = true) || trimmed.startsWith("blob:", ignoreCase = true) || trimmed.startsWith("javascript:", ignoreCase = true) || trimmed.startsWith("/") || trimmed.startsWith("#")</ID>
+    <ID>ComplexCondition:EpubChapterPipeline.kt:EpubChapterPipeline.&lt;no name provided&gt;$!DECORATIVE_TOKEN_REGEX.containsMatchIn(combinedClass) &amp;&amp; w &gt; 0 &amp;&amp; h &gt; 0 &amp;&amp; isQualifyingIllustration(w, h)</ID>
+    <ID>ComplexCondition:EpubChapterPipeline.kt:EpubChapterPipeline.&lt;no name provided&gt;$grandParent != null &amp;&amp; grandParent.children().size == 1 &amp;&amp; grandParent.ownText().isBlank() &amp;&amp; grandParent.normalName() in listOf("p", "div", "figure")</ID>
+    <ID>ComplexCondition:EpubChapterPipeline.kt:EpubChapterPipeline.&lt;no name provided&gt;$w in 1..120 || h in 1..120 || (w &lt;= 0 &amp;&amp; h &lt;= 0)</ID>
+    <ID>ComplexCondition:EpubImageHeaderParser.kt:EpubImageHeaderParser$data[12] == 'V'.code.toByte() &amp;&amp; data[13] == 'P'.code.toByte() &amp;&amp; data[14] == '8'.code.toByte() &amp;&amp; data[15] == ' '.code.toByte() &amp;&amp; totalRead &gt;= 30</ID>
+    <ID>ComplexCondition:EpubImageHeaderParser.kt:EpubImageHeaderParser$data[12] == 'V'.code.toByte() &amp;&amp; data[13] == 'P'.code.toByte() &amp;&amp; data[14] == '8'.code.toByte() &amp;&amp; data[15] == 'L'.code.toByte() &amp;&amp; totalRead &gt;= 25</ID>
+    <ID>ComplexCondition:EpubImageHeaderParser.kt:EpubImageHeaderParser$data[12] == 'V'.code.toByte() &amp;&amp; data[13] == 'P'.code.toByte() &amp;&amp; data[14] == '8'.code.toByte() &amp;&amp; data[15] == 'X'.code.toByte() &amp;&amp; totalRead &gt;= 30</ID>
+    <ID>ComplexCondition:EpubImageHeaderParser.kt:EpubImageHeaderParser$precision == -1 || hHi == -1 || hLo == -1 || wHi == -1 || wLo == -1</ID>
+    <ID>ComplexCondition:EpubImageHeaderParser.kt:EpubImageHeaderParser$totalRead &gt;= 10 &amp;&amp; data[0] == 'G'.code.toByte() &amp;&amp; data[1] == 'I'.code.toByte() &amp;&amp; data[2] == 'F'.code.toByte()</ID>
+    <ID>ComplexCondition:EpubImageHeaderParser.kt:EpubImageHeaderParser$totalRead &gt;= 24 &amp;&amp; data[0] == 0x89.toByte() &amp;&amp; data[1] == 0x50.toByte() &amp;&amp; data[2] == 0x4E.toByte() &amp;&amp; data[3] == 0x47.toByte()</ID>
+    <ID>ComplexCondition:EpubImageHeaderParser.kt:EpubImageHeaderParser$totalRead &gt;= 30 &amp;&amp; data[0] == 'R'.code.toByte() &amp;&amp; data[1] == 'I'.code.toByte() &amp;&amp; data[2] == 'F'.code.toByte() &amp;&amp; data[3] == 'F'.code.toByte() &amp;&amp; data[8] == 'W'.code.toByte() &amp;&amp; data[9] == 'E'.code.toByte() &amp;&amp; data[10] == 'B'.code.toByte() &amp;&amp; data[11] == 'P'.code.toByte()</ID>
+    <ID>ComplexCondition:EpubImageHeaderParser.kt:EpubImageHeaderParser$w != null &amp;&amp; h != null &amp;&amp; w &gt; 0 &amp;&amp; h &gt; 0</ID>
+    <ID>ComplexCondition:LocalBackupSettingsStore.kt:LocalBackupSettingsStore$prefs[Keys.SCOPE_PROGRESS] == scope.readingProgress &amp;&amp; prefs[Keys.SCOPE_ANNOTATIONS] == scope.annotations &amp;&amp; prefs[Keys.SCOPE_CATEGORIES] == scope.categories &amp;&amp; prefs[Keys.SCOPE_HISTORY] == scope.readingHistory &amp;&amp; prefs[Keys.SCOPE_SETTINGS] == scope.settings</ID>
+    <ID>ComplexCondition:MobiArchive.kt:MobiArchive$prefix.size &gt;= 3 &amp;&amp; prefix[0] == 0xFF.toByte() &amp;&amp; prefix[1] == 0xD8.toByte() &amp;&amp; prefix[2] == 0xFF.toByte()</ID>
+    <ID>ComplexCondition:MobiArchive.kt:MobiArchive$prefix.size &gt;= 6 &amp;&amp; prefix[0] == 'G'.code.toByte() &amp;&amp; prefix[1] == 'I'.code.toByte() &amp;&amp; prefix[2] == 'F'.code.toByte()</ID>
+    <ID>ComplexCondition:MobiArchive.kt:MobiArchive$prefix.size &gt;= 8 &amp;&amp; prefix[0] == 0x89.toByte() &amp;&amp; prefix[1] == 0x50.toByte() &amp;&amp; prefix[2] == 0x4E.toByte() &amp;&amp; prefix[3] == 0x47.toByte()</ID>
+    <ID>ComplexCondition:MobiArchive.kt:MobiArchive$prefix[0] == 0xE9.toByte() &amp;&amp; prefix[1] == 0x8E.toByte() &amp;&amp; prefix[2] == 0x0D.toByte() &amp;&amp; prefix[3] == 0x0A.toByte()</ID>
+    <ID>ComplexCondition:MobiArchive.kt:MobiArchive$splitPos &gt; 0L &amp;&amp; splitPos &lt; totalLen &amp;&amp; (pageBreaks.isEmpty() || splitPos &gt; pageBreaks.last())</ID>
+    <ID>ComplexCondition:ReaderCanvas.kt:!isWebWarmupReady &amp;&amp; hasChapters &amp;&amp; (!isCover || !isLoading)</ID>
+    <ID>ComplexCondition:ReaderDock.kt:root != null &amp;&amp; coords != null &amp;&amp; root.isAttached &amp;&amp; coords.isAttached</ID>
+    <ID>ComplexCondition:ReaderEngineWarmup.kt:ReaderEngineWarmup$!crashed &amp;&amp; pooledShell == null &amp;&amp; (shellReadyNow || acquired.isShellLoading)</ID>
+    <ID>ComplexCondition:ReaderGestureMath.kt:DampedOverscrollMath$!density.isFinite() || !thresholdDp.isFinite() || density &lt;= 0f || thresholdDp &lt;= 0f</ID>
+    <ID>ComplexCondition:ReaderGestureMath.kt:DampedOverscrollMath$!rawPullPx.isFinite() || !thresholdPx.isFinite() || thresholdPx &lt;= 0f || rawPullPx &lt;= 0f</ID>
+    <ID>ComplexCondition:ReaderPathMath.kt:ReaderPathMath$s.startsWith('/') || s.endsWith('/') || s.startsWith("./") || s.startsWith("../")</ID>
+    <ID>ComplexCondition:ReaderScreen.kt:isContentReady &amp;&amp; currentSelection != null &amp;&amp; currentSelection.active &amp;&amp; rawSelectionRect != null &amp;&amp; !currentSelection.isScrolling &amp;&amp; !isCoverChapter</ID>
+    <ID>ComplexCondition:ReaderSeekMath.kt:ReaderSeekMath$bp &gt; EDGE_DIVIDER_GUARD_PERCENT &amp;&amp; bp &lt; (1f - EDGE_DIVIDER_GUARD_PERCENT) &amp;&amp; (lastAdded &lt; 0f || bp - lastAdded &gt;= EPSILON)</ID>
+    <ID>ComplexCondition:ReaderWebView.kt:ReaderWebViewTouchCoordinator$!isScrollMode || !isTouch || isSelectionActive || tracking.multiTouchSeen</ID>
+    <ID>ComplexCondition:ReaderWebView.kt:ReaderWebViewTouchCoordinator$allowDirectHorizontalPull &amp;&amp; !phase.horizontalDecided &amp;&amp; !phase.multiTouchSeen &amp;&amp; !isSelectionActive</ID>
+    <ID>ComplexCondition:ReaderWebView.kt:ReaderWebViewTouchCoordinator$dir != null &amp;&amp; !phase.multiTouchLocked &amp;&amp; !isSelectionActive &amp;&amp; canPullInDirection( dir = dir, isScrollMode = isScrollMode, isVerticalWriting = isVerticalWriting, isRtlProgression = isRtlProgression, canPullPrev = canPullPrev, canPullNext = canPullNext, isAtFirstPageInChapter = isAtFirstPageInChapter, isAtLastPageInChapter = isAtLastPageInChapter )</ID>
+    <ID>ComplexCondition:ReadingSettingsStore.kt:ReadingSettingsStore$!slotsChanged &amp;&amp; preferences[Keys.STATUS_BAR_FONT_SIZE] == default.statusBarFontSizeSp &amp;&amp; preferences[Keys.STATUS_BAR_FOLLOW_BOOK_FONT] == default.statusBarFollowBookFont &amp;&amp; preferences[Keys.STATUS_BAR_DIMMED] == default.statusBarDimmed &amp;&amp; preferences[Keys.BATTERY_VARIANT] == default.batteryVariant.name &amp;&amp; preferences[Keys.CHAPTER_PAGES_VARIANT] == default.chapterPagesVariant.name &amp;&amp; preferences[Keys.PROGRESS_VARIANT] == default.progressVariant.name &amp;&amp; preferences[Keys.STANDARD_PAGE_CHAR_COUNT] == default.standardPageCharCount</ID>
+    <ID>ComplexCondition:ReadingSettingsStore.kt:ReadingSettingsStore$preferences[Keys.CUSTOM_TAP_GRID_X1] == default.customTapGridX1 &amp;&amp; preferences[Keys.CUSTOM_TAP_GRID_X2] == default.customTapGridX2 &amp;&amp; preferences[Keys.CUSTOM_TAP_GRID_Y1] == default.customTapGridY1 &amp;&amp; preferences[Keys.CUSTOM_TAP_GRID_Y2] == default.customTapGridY2 &amp;&amp; (preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] == null || preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] == DEFAULT_TAP_GRID_ACTIONS_SERIALIZED)</ID>
+    <ID>ComplexCondition:ReadingSettingsStore.kt:ReadingSettingsStore$preferences[Keys.CUSTOM_TAP_GRID_X1] == x1 &amp;&amp; preferences[Keys.CUSTOM_TAP_GRID_X2] == x2 &amp;&amp; preferences[Keys.CUSTOM_TAP_GRID_Y1] == y1 &amp;&amp; preferences[Keys.CUSTOM_TAP_GRID_Y2] == y2 &amp;&amp; preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] == serializedActions</ID>
+    <ID>ComplexCondition:ReadingSettingsStore.kt:ReadingSettingsStore$preferences[Keys.FONT_SIZE] == clampedFontSize &amp;&amp; preferences[Keys.FONT_WEIGHT] == clampedFontWeight &amp;&amp; preferences[Keys.LINE_HEIGHT_MULTIPLIER] == clampedLineHeight &amp;&amp; preferences[Keys.PARAGRAPH_SPACING] == clampedParagraphSpacing &amp;&amp; preferences[Keys.LETTER_SPACING] == clampedLetterSpacing &amp;&amp; preferences[Keys.WORD_SPACING] == clampedWordSpacing &amp;&amp; preferences[Keys.INDENT_CHARS] == clampedIndentChars</ID>
+    <ID>ComplexCondition:ReadingSettingsStore.kt:ReadingSettingsStore$preferences[Keys.PADDING_TOP] == top &amp;&amp; preferences[Keys.PADDING_BOTTOM] == bottom &amp;&amp; preferences[Keys.PADDING_LEFT] == left &amp;&amp; preferences[Keys.PADDING_RIGHT] == right</ID>
+    <ID>ComplexCondition:ReadingSettingsStore.kt:ReadingSettingsStore$target.lightBgHex == lightBg &amp;&amp; target.lightTextHex == lightText &amp;&amp; target.darkBgHex == darkBg &amp;&amp; target.darkTextHex == darkText</ID>
+    <ID>ComplexCondition:ReadingSettingsStore.kt:ReadingSettingsStore$this[Keys.HEADER_LEFT_COMPONENTS] == hl &amp;&amp; this[Keys.HEADER_CENTER_COMPONENTS] == hc &amp;&amp; this[Keys.HEADER_RIGHT_COMPONENTS] == hr &amp;&amp; this[Keys.FOOTER_LEFT_COMPONENTS] == fl &amp;&amp; this[Keys.FOOTER_CENTER_COMPONENTS] == fc &amp;&amp; this[Keys.FOOTER_RIGHT_COMPONENTS] == fr</ID>
+    <ID>ComplexCondition:StatsTrending.kt:mode == ScrubGestureMode.Pending &amp;&amp; change.changedToUpIgnoreConsumed() &amp;&amp; !change.isConsumed &amp;&amp; (change.position - down.position).getDistance() &lt;= slop</ID>
+    <ID>ComplexCondition:SyncSettingsStore.kt:SyncSettingsStore$prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] == scope.readingProgress &amp;&amp; prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] == scope.annotations &amp;&amp; prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] == scope.categories &amp;&amp; prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] == scope.readingHistory &amp;&amp; prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] == scope.settings</ID>
+    <ID>ComplexCondition:SyncSettingsStore.kt:SyncSettingsStore$prefs[Keys.SYNC_READING_PROGRESS] == settings.syncReadingProgress &amp;&amp; prefs[Keys.SYNC_ANNOTATIONS] == settings.syncAnnotations &amp;&amp; prefs[Keys.SYNC_CATEGORIES] == settings.syncCategories &amp;&amp; prefs[Keys.SYNC_HISTORY] == settings.syncHistory &amp;&amp; prefs[Keys.SYNC_SETTINGS] == settings.syncSettings &amp;&amp; prefs[Keys.AUTO_SYNC_ENABLED] == settings.autoSyncEnabled &amp;&amp; prefs[Keys.AUTO_SYNC_ON_APP_START] == settings.autoSyncOnAppStart &amp;&amp; prefs[Keys.AUTO_SYNC_ON_EXIT_READER] == settings.autoSyncOnExitReader &amp;&amp; prefs[Keys.AUTO_SYNC_WIFI_ONLY] == settings.autoSyncWifiOnly &amp;&amp; prefs[Keys.AUTO_SYNC_INTERVAL] == settings.autoSyncInterval.name &amp;&amp; prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] == settings.autoSyncScope.readingProgress &amp;&amp; prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] == settings.autoSyncScope.annotations &amp;&amp; prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] == settings.autoSyncScope.categories &amp;&amp; prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] == settings.autoSyncScope.readingHistory &amp;&amp; prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] == settings.autoSyncScope.settings</ID>
+    <ID>ComplexCondition:TxtParser.kt:TxtParser$sampleBytes.size &gt;= 3 &amp;&amp; sampleBytes[0] == 0xEF.toByte() &amp;&amp; sampleBytes[1] == 0xBB.toByte() &amp;&amp; sampleBytes[2] == 0xBF.toByte()</ID>
+    <ID>ComposableParamOrder:AperireSegmentedList.kt:@Composable fun SegmentedNavigationItem</ID>
+    <ID>ComposableParamOrder:AperireSegmentedList.kt:@Composable private fun SegmentedItemHost</ID>
+    <ID>ComposableParamOrder:AppearanceSettingsScreen.kt:@Composable private fun FourZoneSquareSwatch</ID>
+    <ID>ComposableParamOrder:AppearanceSettingsScreen.kt:@Composable private fun MockupMiniBookItem</ID>
+    <ID>ComposableParamOrder:AppearanceSettingsScreen.kt:@Composable private fun SquareSwatchContainer</ID>
+    <ID>ComposableParamOrder:AppearanceSettingsScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun AppearanceSettingsContent</ID>
+    <ID>ComposableParamOrder:BookCard.kt:@OptIn(ExperimentalFoundationApi::class) @Composable private fun GridCardShell</ID>
+    <ID>ComposableParamOrder:BookCover.kt:@Composable private fun BookCoverStage</ID>
+    <ID>ComposableParamOrder:BookCoverTransition.kt:@Composable fun CoverFlightOverlay</ID>
+    <ID>ComposableParamOrder:BookImageViewer.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun BookImageViewer</ID>
+    <ID>ComposableParamOrder:BookImportSettingsBottomSheet.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun BookImportSettingsBottomSheet</ID>
+    <ID>ComposableParamOrder:BookManagementSettingsScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class) @Composable fun BookManagementSettingsContent</ID>
+    <ID>ComposableParamOrder:ButtonGroup.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun &lt;T&gt; ButtonGroupSwitcher</ID>
+    <ID>ComposableParamOrder:ButtonGroup.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable private fun StandardButtonGroupRow</ID>
+    <ID>ComposableParamOrder:CategoryEditorSheet.kt:@Composable fun CategoryEditorSheet</ID>
+    <ID>ComposableParamOrder:CategoryManagementScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class) @Composable fun CategoryManagementContent</ID>
+    <ID>ComposableParamOrder:CategoryManagementScreen.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable private fun CategoryItemRow</ID>
+    <ID>ComposableParamOrder:CustomCssEditorScreen.kt:@OptIn(FlowPreview::class) @Composable fun CustomCssEditorScreen</ID>
+    <ID>ComposableParamOrder:GroupAliasSheets.kt:@Composable fun GroupAliasEditorSheet</ID>
+    <ID>ComposableParamOrder:HistoryBotanicalPrimitives.kt:@Composable fun HistoryBotanicalBackdrop</ID>
+    <ID>ComposableParamOrder:HistoryBotanicalPrimitives.kt:@Composable fun HistoryBotanicalForeground</ID>
+    <ID>ComposableParamOrder:HistoryScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun HistoryContent</ID>
+    <ID>ComposableParamOrder:Navigation.kt:@Composable private fun RenderReaderDestination</ID>
+    <ID>ComposableParamOrder:Navigation.kt:@Composable private fun RenderRegularDestination</ID>
+    <ID>ComposableParamOrder:ReaderCanvas.kt:@Composable fun ReaderCanvas</ID>
+    <ID>ComposableParamOrder:ReaderControlsSettings.kt:@Composable fun ReaderControlsSettings</ID>
+    <ID>ComposableParamOrder:ReaderControlsSettings.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable internal fun ControlsSettingsContent</ID>
+    <ID>ComposableParamOrder:ReaderCoverCanvas.kt:@Composable fun ReaderCoverCanvas</ID>
+    <ID>ComposableParamOrder:ReaderFontSettingsScreen.kt:@Composable private fun StackOrderBadge</ID>
+    <ID>ComposableParamOrder:ReaderFontSettingsScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class) @Composable fun ReaderFontSettingsScreen</ID>
+    <ID>ComposableParamOrder:ReaderPageThemeSettings.kt:@Composable fun ReaderPageThemeSettings</ID>
+    <ID>ComposableParamOrder:ReaderPageThemeSettings.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable internal fun ColorSettingSegmentedItem</ID>
+    <ID>ComposableParamOrder:ReaderPageThemeSettings.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable internal fun PageThemeSettingsContent</ID>
+    <ID>ComposableParamOrder:ReaderScreen.kt:@Composable fun ReaderScreen</ID>
+    <ID>ComposableParamOrder:ReaderSettingsPanel.kt:@Composable fun ReaderSettingsPanel</ID>
+    <ID>ComposableParamOrder:ReaderSettingsScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun ReaderSettingsScreen</ID>
+    <ID>ComposableParamOrder:ReaderStatusBar.kt:@Composable internal fun ReaderStatusBarContent</ID>
+    <ID>ComposableParamOrder:ReaderStatusBar.kt:@Composable private fun MicroBatteryIcon</ID>
+    <ID>ComposableParamOrder:ReaderTypographySettings.kt:@Composable fun ReaderTypographySettings</ID>
+    <ID>ComposableParamOrder:ReaderTypographySettings.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable internal fun TypographySettingsContent</ID>
+    <ID>ComposableParamOrder:ScanFilterSection.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun DirectoryListSection</ID>
+    <ID>ComposableParamOrder:SettingsScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun SettingsContent</ID>
+    <ID>ComposableParamOrder:StatsTrendingAll.kt:@Composable internal fun StatsTrendingAllSection</ID>
+    <ID>ComposableParamOrder:StatsTrendingDay.kt:@Composable internal fun StatsTrendingDaySection</ID>
+    <ID>ComposableParamOrder:StatsTrendingMonth.kt:@Composable internal fun StatsTrendingMonthSection</ID>
+    <ID>ComposableParamOrder:StatsTrendingWeek.kt:@Composable internal fun StatsTrendingWeekSection</ID>
+    <ID>ComposableParamOrder:StatsTrendingYear.kt:@Composable internal fun StatsTrendingYearSection</ID>
+    <ID>ComposableParamOrder:StorageDonutHero.kt:@Composable fun StorageDonutHero</ID>
+    <ID>ComposableParamOrder:ViewOptionsBottomSheet.kt:@Composable fun ViewOptionsBottomSheet</ID>
+    <ID>ContentSlotReused:ButtonGroup.kt:content: @Composable (T) -&gt; Unit</ID>
+    <ID>CyclomaticComplexMethod:AccountsSettingsScreen.kt:@Composable fun AccountsSettingsScreen</ID>
+    <ID>CyclomaticComplexMethod:AccountsSettingsScreen.kt:@Composable private fun AccountProfileHero</ID>
+    <ID>CyclomaticComplexMethod:AperirePopoverMenu.kt:@Composable fun AperirePopoverMenu</ID>
+    <ID>CyclomaticComplexMethod:AperireScaffold.kt:@OptIn(ExperimentalMaterial3Api::class) @JvmName("AperireScaffoldWithComposableTitle") @Composable fun AperireScaffold</ID>
+    <ID>CyclomaticComplexMethod:AperireSegmentedList.kt:@Composable fun SegmentedSliderItem</ID>
+    <ID>CyclomaticComplexMethod:BookAssetProvider.kt:BookAssetProvider$fun harvestBookMetadataAsync: Job</ID>
+    <ID>CyclomaticComplexMethod:BookAssetProvider.kt:BookAssetProvider$fun provideAsset: WebResourceResponse?</ID>
+    <ID>CyclomaticComplexMethod:BookAssetProvider.kt:BookAssetProvider.Companion$fun getMimeType: String</ID>
+    <ID>CyclomaticComplexMethod:BookCover.kt:private fun CacheDrawScope.drawDaisanVerticalCover: DrawResult</ID>
+    <ID>CyclomaticComplexMethod:BookCoverCustomizerSheet.kt:@Composable internal fun BookCoverCustomizerSheet</ID>
+    <ID>CyclomaticComplexMethod:BookCoverTransition.kt:CoverTransitionController$private fun launchTransitionJob</ID>
+    <ID>CyclomaticComplexMethod:BookDetailScreen.kt:@Composable fun BookDetailContent</ID>
+    <ID>CyclomaticComplexMethod:BookDetailScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun BookDetailSheet</ID>
+    <ID>CyclomaticComplexMethod:BookImageViewer.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun BookImageViewer</ID>
+    <ID>CyclomaticComplexMethod:BookImageViewer.kt:internal fun resolveGalleryItems: Pair&lt;List&lt;GalleryImageItem&gt;, Int&gt;</ID>
+    <ID>CyclomaticComplexMethod:BookImportScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class) @Composable fun BookImportContent</ID>
+    <ID>CyclomaticComplexMethod:BookImportScreen.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable private fun BookCandidateListItem</ID>
+    <ID>CyclomaticComplexMethod:BookImportViewModel.kt:BookImportViewModel$private fun buildWorkspaceStage: ResolvedStageWithVisible</ID>
+    <ID>CyclomaticComplexMethod:BookImportViewModel.kt:BookImportViewModel$private suspend fun performScan</ID>
+    <ID>CyclomaticComplexMethod:BookLibraryService.kt:BookLibraryService$private suspend fun ensureFreshBookUnlocked: Book?</ID>
+    <ID>CyclomaticComplexMethod:BookLibraryService.kt:BookLibraryService$private suspend fun importBooksBatchLocked: List&lt;Long&gt;</ID>
+    <ID>CyclomaticComplexMethod:BookLibraryService.kt:BookLibraryService$private suspend fun importSandboxCopyBook: Long</ID>
+    <ID>CyclomaticComplexMethod:BookLibraryService.kt:BookLibraryService$private suspend fun prepareBatchItem: PreparedBatchItem</ID>
+    <ID>CyclomaticComplexMethod:BookRepository.kt:BookRepository$suspend fun getOrExtractCoverFile: File?</ID>
+    <ID>CyclomaticComplexMethod:BookRepository.kt:BookRepository$suspend fun searchBook: BookSearchBatch</ID>
+    <ID>CyclomaticComplexMethod:BookScanner.kt:BookScanner$suspend fun scan: List&lt;ScannedFile&gt;</ID>
+    <ID>CyclomaticComplexMethod:Bookshelf.kt:fun buildBookshelfSearchSuggestions: List&lt;BookshelfSearchSuggestion&gt;</ID>
+    <ID>CyclomaticComplexMethod:Bookshelf.kt:internal fun Book.bookshelfSearchScore: Int</ID>
+    <ID>CyclomaticComplexMethod:Bookshelf.kt:private fun Book.scopedSearchScore: Int</ID>
+    <ID>CyclomaticComplexMethod:BookshelfScreen.kt:@Composable private fun BookshelfItemCanvas</ID>
+    <ID>CyclomaticComplexMethod:BookshelfScreen.kt:@OptIn( ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class ) @Composable fun BookshelfContent</ID>
+    <ID>CyclomaticComplexMethod:BookshelfScreen.kt:@OptIn( ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class ) @Composable fun BookshelfScreen</ID>
+    <ID>CyclomaticComplexMethod:ButtonGroup.kt:@Composable private fun &lt;T&gt; KeepAliveSwitchContent</ID>
+    <ID>CyclomaticComplexMethod:CategoryEditorSheet.kt:@Composable fun CategoryEditorSheet</ID>
+    <ID>CyclomaticComplexMethod:CategoryEditorSheet.kt:@Composable private fun ConditionEditorSegmentedRow</ID>
+    <ID>CyclomaticComplexMethod:ChineseScriptConverter.kt:ChineseScriptConverter$internal fun convertHtmlTextNodes: String</ID>
+    <ID>CyclomaticComplexMethod:CloudDirectoryPickerSheet.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun CloudDirectoryPickerSheet</ID>
+    <ID>CyclomaticComplexMethod:CloudTransferManager.kt:CloudTransferManager$private suspend fun executeUploadTask</ID>
+    <ID>CyclomaticComplexMethod:CloudTransferTopBarIcon.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class) @Composable fun CloudTransferTopBarIcon</ID>
+    <ID>CyclomaticComplexMethod:CloudTransfersScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class) @Composable fun CloudTransfersContent</ID>
+    <ID>CyclomaticComplexMethod:CloudTransfersScreen.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable private fun CloudTransferTaskRow</ID>
+    <ID>CyclomaticComplexMethod:CloudUploadDestinationSheet.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun CloudUploadDestinationSheet</ID>
+    <ID>CyclomaticComplexMethod:CoverSearchService.kt:CoverSearchService$private fun searchBingImages: List&lt;RemoteCoverCandidate&gt;</ID>
+    <ID>CyclomaticComplexMethod:CoverSearchService.kt:CoverSearchService$private fun searchGoogleBooks: List&lt;RemoteCoverCandidate&gt;</ID>
+    <ID>CyclomaticComplexMethod:CustomCssEditorScreen.kt:SimpleCssLanguage.CssAnalyzeManager$override fun analyze: Styles</ID>
+    <ID>CyclomaticComplexMethod:EpubArchive.kt:EpubArchive$override fun readTextPrefix: String</ID>
+    <ID>CyclomaticComplexMethod:EpubCoverSniffer.kt:EpubCoverSniffer$fun findCoverPath: String?</ID>
+    <ID>CyclomaticComplexMethod:EpubCoverSniffer.kt:EpubCoverSniffer$private fun extractImageFromCoverHtml: String?</ID>
+    <ID>CyclomaticComplexMethod:EpubCoverSniffer.kt:EpubCoverSniffer$private fun findCoverByHeuristics: String?</ID>
+    <ID>CyclomaticComplexMethod:EpubCreatorExtractor.kt:EpubCreatorExtractor$private fun parseCreatorElement: List&lt;CreatorCandidate&gt;</ID>
+    <ID>CyclomaticComplexMethod:EpubImageHeaderParser.kt:EpubImageHeaderParser$fun parseDimensions: Pair&lt;Int, Int&gt;?</ID>
+    <ID>CyclomaticComplexMethod:EpubImageHeaderParser.kt:EpubImageHeaderParser$private fun parseJpegDimensions: Pair&lt;Int, Int&gt;?</ID>
+    <ID>CyclomaticComplexMethod:EpubParser.kt:EpubParser$private fun extractFirstVisibleText: String</ID>
+    <ID>CyclomaticComplexMethod:EpubPublicationExtractor.kt:EpubPublicationExtractor$fun extractTitles: ExtractedTitles</ID>
+    <ID>CyclomaticComplexMethod:EpubTocParser.kt:EpubTocParser$internal fun buildChapters: EpubChaptersResult</ID>
+    <ID>CyclomaticComplexMethod:EpubTocParser.kt:EpubTocParser$private fun extractTocFromNav: List&lt;EpubTocItem&gt;</ID>
+    <ID>CyclomaticComplexMethod:ExpressiveEmptyState.kt:@Composable fun ExpressiveEmptyState</ID>
+    <ID>CyclomaticComplexMethod:GoogleDriveClient.kt:GoogleDriveClient$suspend fun downloadDriveFileWithProgress: Result&lt;Unit&gt;</ID>
+    <ID>CyclomaticComplexMethod:GoogleDriveClient.kt:GoogleDriveClient$suspend fun listDriveChildren: Result&lt;List&lt;RemoteFileEntry&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:GoogleDriveClient.kt:GoogleDriveClient$suspend fun uploadDriveFileWithProgress: Result&lt;String&gt;</ID>
+    <ID>CyclomaticComplexMethod:GroupAliasSheets.kt:@Composable fun GroupAliasEditorSheet</ID>
+    <ID>CyclomaticComplexMethod:HistorySpecimenCard.kt:@Composable private fun CompanionFoliageTile</ID>
+    <ID>CyclomaticComplexMethod:IndxParser.kt:IndxParser$private fun parseDataRecord</ID>
+    <ID>CyclomaticComplexMethod:MainScreen.kt:@Composable fun MainScreen</ID>
+    <ID>CyclomaticComplexMethod:MobiArchive.kt:MobiArchive$private fun buildKf8Structure: Pair&lt;List&lt;MobiChapterDescriptor&gt;, List&lt;TocNode&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:MobiArchive.kt:MobiArchive$private fun sniffImageExtension: String?</ID>
+    <ID>CyclomaticComplexMethod:MobiHeader.kt:MobiHeaderParser$private fun parseExth: ExthData</ID>
+    <ID>CyclomaticComplexMethod:MobiHeader.kt:MobiHeaderParser$private fun parseSectionHeader: MobiSectionHeader</ID>
+    <ID>CyclomaticComplexMethod:Navigation.kt:@Composable fun AperireNavigation</ID>
+    <ID>CyclomaticComplexMethod:OpenTypeParser.kt:OpenTypeParser$private fun parseNameTable: Pair&lt;String?, String?&gt;</ID>
+    <ID>CyclomaticComplexMethod:ReaderControlsSettings.kt:@Composable private fun TapZoneCell</ID>
+    <ID>CyclomaticComplexMethod:ReaderControlsSettings.kt:@Composable private fun TapZonePhoneCard</ID>
+    <ID>CyclomaticComplexMethod:ReaderControlsSettings.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable internal fun ControlsSettingsContent</ID>
+    <ID>CyclomaticComplexMethod:ReaderCoverCanvas.kt:@Composable fun ReaderCoverCanvas</ID>
+    <ID>CyclomaticComplexMethod:ReaderDock.kt:@Composable private fun ActionPanelSection</ID>
+    <ID>CyclomaticComplexMethod:ReaderEngineWarmup.kt:ReaderEngineWarmup$fun prewarmBook</ID>
+    <ID>CyclomaticComplexMethod:ReaderFontSettingsScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class) @Composable fun ReaderFontSettingsScreen</ID>
+    <ID>CyclomaticComplexMethod:ReaderGestureMath.kt:ReaderTapZoneMath$fun resolveTapAction: ReaderTapAction</ID>
+    <ID>CyclomaticComplexMethod:ReaderPageThemeSettings.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable internal fun PageThemeSettingsContent</ID>
+    <ID>CyclomaticComplexMethod:ReaderProgressPanel.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun ReaderProgressPanel</ID>
+    <ID>CyclomaticComplexMethod:ReaderScreen.kt:@Composable fun ReaderScreen</ID>
+    <ID>CyclomaticComplexMethod:ReaderScreen.kt:ReaderChromeMode$fun reduce: ReaderChromeMode</ID>
+    <ID>CyclomaticComplexMethod:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$fun onControlsAction</ID>
+    <ID>CyclomaticComplexMethod:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$fun onPageThemeAction</ID>
+    <ID>CyclomaticComplexMethod:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$fun onTypographyAction</ID>
+    <ID>CyclomaticComplexMethod:ReaderStatusBar.kt:internal fun computeThreeSlotLayout: ThreeSlotLayoutResult</ID>
+    <ID>CyclomaticComplexMethod:ReaderTtsPanel.kt:@Composable fun ReaderTtsPanel</ID>
+    <ID>CyclomaticComplexMethod:ReaderUiState.kt:ReaderUiState$override fun equals: Boolean</ID>
+    <ID>CyclomaticComplexMethod:ReaderViewModel.kt:ReaderViewModel$fun updateProgress</ID>
+    <ID>CyclomaticComplexMethod:ReaderWebCanvas.kt:@SuppressLint("SetJavaScriptEnabled") @Composable fun ReaderWebCanvas</ID>
+    <ID>CyclomaticComplexMethod:ReaderWebView.kt:ReaderWebView$override fun onTouchEvent: Boolean</ID>
+    <ID>CyclomaticComplexMethod:ReaderWebView.kt:ReaderWebViewTouchCoordinator$fun onActionMove: MoveDecision</ID>
+    <ID>CyclomaticComplexMethod:ReaderWebView.kt:ReaderWebViewTouchCoordinator$fun onOverScrollBy: DampedPullDirection?</ID>
+    <ID>CyclomaticComplexMethod:ReaderWebView.kt:private fun canPullInDirection: Boolean</ID>
+    <ID>CyclomaticComplexMethod:ReadingHistory.kt:fun buildBookReadingHistorySummary: BookReadingHistorySummary</ID>
+    <ID>CyclomaticComplexMethod:ReadingHistory.kt:fun buildReadingTimeline: List&lt;ReadingDayCluster&gt;</ID>
+    <ID>CyclomaticComplexMethod:ReadingStatistics.kt:fun calculateReadingStatistics: ReadingStatisticsSummary</ID>
+    <ID>CyclomaticComplexMethod:ReadingStatsScreen.kt:@Composable private fun StatsHeroCard</ID>
+    <ID>CyclomaticComplexMethod:RemoteSyncCoordinationTest.kt:RemoteSyncCoordinationTest.FakeWebDavServer$fun handle: Response</ID>
+    <ID>CyclomaticComplexMethod:Routes.kt:internal fun AperireRoute.serialize: String</ID>
+    <ID>CyclomaticComplexMethod:Routes.kt:internal fun deserializeRegularRoute: RegularRoute</ID>
+    <ID>CyclomaticComplexMethod:StatsTrending.kt:@Composable fun StatsTrendingSection</ID>
+    <ID>CyclomaticComplexMethod:StatsTrending.kt:internal fun Modifier.horizontalScrubGesture: Modifier</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingDay.kt:@Composable internal fun StatsTrendingDaySection</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingDay.kt:private fun DrawScope.drawCachedBlossom</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingDay.kt:private fun DrawScope.drawCachedCanopy</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingDay.kt:private fun DrawScope.drawCachedTimeAxis</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingDay.kt:private fun buildCachedRaceme: CachedRaceme</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingMonth.kt:@Composable internal fun StatsTrendingMonthSection</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingMonth.kt:private fun DrawScope.drawBayPlant</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingMonth.kt:private fun DrawScope.drawMonthConservatory</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingWeek.kt:@Composable internal fun StatsTrendingWeekSection</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingWeek.kt:private fun DrawScope.drawCachedMorningGloryVine</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingWeek.kt:private fun buildTrumpetBlossomGeometry: CachedTrumpetBlossom</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingYear.kt:@Composable internal fun StatsTrendingYearSection</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingYear.kt:private fun DrawScope.drawYearHerbarium</ID>
+    <ID>CyclomaticComplexMethod:StatsTrendingYear.kt:private fun buildYearHerbariumCache: YearHerbariumCache</ID>
+    <ID>CyclomaticComplexMethod:StorageDonutHero.kt:@Composable fun StorageDonutChart</ID>
+    <ID>CyclomaticComplexMethod:StorageSettingsScreen.kt:@Composable fun StorageSettingsScreen</ID>
+    <ID>CyclomaticComplexMethod:SyncCoordinator.kt:SyncCoordinator$private suspend fun mergeProgress</ID>
+    <ID>CyclomaticComplexMethod:TtsModels.kt:TtsSegmentSplitter$private fun splitNormalizedBlock</ID>
+    <ID>CyclomaticComplexMethod:WebDavClient.kt:WebDavClient$suspend fun downloadAbsoluteFileWithProgress: Result&lt;Unit&gt;</ID>
+    <ID>CyclomaticComplexMethod:WebDavClient.kt:WebDavClient$suspend fun ensureDirectory: Result&lt;Unit&gt;</ID>
+    <ID>CyclomaticComplexMethod:WebDavClient.kt:internal fun parseWebDavPropfindXml: List&lt;RemoteFileEntry&gt;</ID>
+    <ID>CyclomaticComplexMethod:WebEngineController.kt:WebEngineController$fun handleOutboundEvent</ID>
+    <ID>EmptyFunctionBlock:CryptoEngineTest.kt:FakeAndroidKeyGeneratorSpi${}</ID>
+    <ID>EmptyFunctionBlock:CryptoEngineTest.kt:FakeAndroidKeyStoreSpi${}</ID>
+    <ID>ExplicitItLambdaMultipleParameters:BookshelfScreen.kt:{ _, it -&gt; if (it is BookshelfDisplayItem.SectionHeader) GridItemSpan(maxLineSpan) else GridItemSpan(1) }</ID>
+    <ID>ExplicitItLambdaMultipleParameters:BookshelfScreen.kt:{ _, it -&gt; it.id }</ID>
+    <ID>ExplicitItLambdaMultipleParameters:BookshelfScreen.kt:{ _, it -&gt; when (it) { is BookshelfDisplayItem.SingleBook -&gt; "single_book" is BookshelfDisplayItem.Group -&gt; "group" is BookshelfDisplayItem.SectionHeader -&gt; "section_header" } }</ID>
+    <ID>LambdaParameterInRestartableEffect:AccountsSettingsScreen.kt:onAction: (AccountsAction) -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:BookCoverCustomizerSheet.kt:onLoadPreviewBytes: suspend (url: String, referer: String?) -&gt; ByteArray?</ID>
+    <ID>LambdaParameterInRestartableEffect:BookDetailScreen.kt:onLoadImageBytes: (suspend (path: String) -&gt; ByteArray?)?</ID>
+    <ID>LambdaParameterInRestartableEffect:BookImageViewer.kt:onLoadImageBytes: (suspend (path: String) -&gt; ByteArray?)?</ID>
+    <ID>LambdaParameterInRestartableEffect:CloudTransferTopBarIcon.kt:onDismissCompletion: (Long) -&gt; Unit = {}</ID>
+    <ID>LambdaParameterInRestartableEffect:ReaderFontSettingsScreen.kt:onUpdateSpecimenText: (String) -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:ReaderScreen.kt:onCoverChapterChanged: (Boolean) -&gt; Unit = {}</ID>
+    <ID>LambdaParameterInRestartableEffect:ReaderTtsPanel.kt:onEnsureCatalogLoaded: () -&gt; Unit</ID>
+    <ID>LargeClass:BookImportViewModel.kt:BookImportViewModel : AndroidViewModel</ID>
+    <ID>LargeClass:BookLibraryService.kt:BookLibraryService</ID>
+    <ID>LargeClass:BookLibraryServiceTest.kt:BookLibraryServiceTest</ID>
+    <ID>LargeClass:BookRepository.kt:BookRepository</ID>
+    <ID>LargeClass:BookRepositoryTest.kt:BookRepositoryTest</ID>
+    <ID>LargeClass:BookshelfTest.kt:BookshelfTest</ID>
+    <ID>LargeClass:BookshelfViewModel.kt:BookshelfViewModel : AndroidViewModel</ID>
+    <ID>LargeClass:CloudTransferManager.kt:CloudTransferManager</ID>
+    <ID>LargeClass:EpubChapterPipelineTest.kt:EpubChapterPipelineTest</ID>
+    <ID>LargeClass:EpubMetadataAndTocTest.kt:EpubMetadataAndTocTest</ID>
+    <ID>LargeClass:EpubMetadataParserTest.kt:EpubMetadataParserTest</ID>
+    <ID>LargeClass:GoogleDriveClient.kt:GoogleDriveClient</ID>
+    <ID>LargeClass:MobiArchive.kt:MobiArchive : BookArchive</ID>
+    <ID>LargeClass:MobiArchiveTest.kt:MobiArchiveTest</ID>
+    <ID>LargeClass:ReaderSeekMath.kt:ReaderSeekMath</ID>
+    <ID>LargeClass:ReaderSettingsViewModel.kt:ReaderSettingsViewModel : AndroidViewModel</ID>
+    <ID>LargeClass:ReaderViewModel.kt:ReaderViewModel : ViewModel</ID>
+    <ID>LargeClass:ReaderViewModelTest.kt:ReaderViewModelTest</ID>
+    <ID>LargeClass:ReadingSettingsStore.kt:ReadingSettingsStore</ID>
+    <ID>LargeClass:StorageSettingsStateTest.kt:StorageSettingsStateTest</ID>
+    <ID>LargeClass:TtsPlaybackController.kt:TtsPlaybackController</ID>
+    <ID>LargeClass:WebDavClient.kt:WebDavClient</ID>
+    <ID>LargeClass:WebEngineController.kt:WebEngineController : ReaderEngineHandle</ID>
+    <ID>LargeClass:WebEngineControllerTest.kt:WebEngineControllerTest</ID>
+    <ID>LoopWithTooManyJumpStatements:BookCover.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:BookCoverTransition.kt:CoverFlightCoordinator$for</ID>
+    <ID>LoopWithTooManyJumpStatements:BookImageViewer.kt:do</ID>
+    <ID>LoopWithTooManyJumpStatements:BookImportViewModel.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:BookRepository.kt:BookRepository$for</ID>
+    <ID>LoopWithTooManyJumpStatements:BookScanner.kt:BookScanner$for</ID>
+    <ID>LoopWithTooManyJumpStatements:BookScanner.kt:BookScanner$while</ID>
+    <ID>LoopWithTooManyJumpStatements:BookSearchModels.kt:BookSearchSnippetExtractor$for</ID>
+    <ID>LoopWithTooManyJumpStatements:Bookshelf.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:ChineseScriptConverter.kt:ChineseScriptConverter$while</ID>
+    <ID>LoopWithTooManyJumpStatements:CloudTransferManager.kt:CloudTransferManager$for</ID>
+    <ID>LoopWithTooManyJumpStatements:CoverSearchService.kt:CoverSearchService$for</ID>
+    <ID>LoopWithTooManyJumpStatements:CustomCssEditorScreen.kt:SimpleCssLanguage.CssAnalyzeManager$while</ID>
+    <ID>LoopWithTooManyJumpStatements:EpubChapterPipeline.kt:EpubChapterPipeline.Companion$for</ID>
+    <ID>LoopWithTooManyJumpStatements:EpubParser.kt:EpubParser$while</ID>
+    <ID>LoopWithTooManyJumpStatements:FloatingDock.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:GestureModifiers.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:GoogleDriveClient.kt:GoogleDriveClient$for</ID>
+    <ID>LoopWithTooManyJumpStatements:GroupAliasRule.kt:GroupAliasRule$for</ID>
+    <ID>LoopWithTooManyJumpStatements:GroupAliasRule.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:IndxParser.kt:IndxParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:LocalAutoBackupManager.kt:LocalAutoBackupManager$while</ID>
+    <ID>LoopWithTooManyJumpStatements:MobiArchive.kt:MobiArchive$for</ID>
+    <ID>LoopWithTooManyJumpStatements:MobiCompression.kt:HuffCdicDecoder$for</ID>
+    <ID>LoopWithTooManyJumpStatements:MobiCompression.kt:HuffCdicDecoder$while</ID>
+    <ID>LoopWithTooManyJumpStatements:MobiHeader.kt:MobiHeaderParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:OpenTypeParser.kt:OpenTypeParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ReaderCoverCanvas.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:ReaderDock.kt:DockReorderState$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ReaderSeekMath.kt:ReaderSeekMath$for</ID>
+    <ID>LoopWithTooManyJumpStatements:ReadingHistory.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:ReadingStatistics.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:StatsTrending.kt:while</ID>
+    <ID>LoopWithTooManyJumpStatements:StatsTrendingDay.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:StatsTrendingYear.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:StorageInspector.kt:StorageInspector$for</ID>
+    <ID>LoopWithTooManyJumpStatements:SyncCoordinator.kt:SyncCoordinator$for</ID>
+    <ID>LoopWithTooManyJumpStatements:TxtParser.kt:TxtParser$for</ID>
+    <ID>LoopWithTooManyJumpStatements:TxtParser.kt:TxtParser.ByteLineReader$while</ID>
+    <ID>LoopWithTooManyJumpStatements:WebDavClient.kt:WebDavClient$for</ID>
+    <ID>LoopWithTooManyJumpStatements:WebDavClient.kt:for</ID>
+    <ID>MatchingDeclarationName:AboutSettingsScreen.kt:AboutAction</ID>
+    <ID>MatchingDeclarationName:AccountsSettingsScreen.kt:AccountsAction</ID>
+    <ID>MatchingDeclarationName:Annotation.kt:Bookmark</ID>
+    <ID>MatchingDeclarationName:AperireDialog.kt:AperireDialogDefaults</ID>
+    <ID>MatchingDeclarationName:AppearanceSettingsScreen.kt:AppearanceAction</ID>
+    <ID>MatchingDeclarationName:BookImportSettingsBottomSheet.kt:BookImportSettingsTab</ID>
+    <ID>MatchingDeclarationName:BookshelfCategoryBar.kt:CategoryDockMetrics</ID>
+    <ID>MatchingDeclarationName:BookshelfSettingsScreen.kt:BookshelfSettingsAction</ID>
+    <ID>MatchingDeclarationName:CategoryManagementScreen.kt:CategoryManagementAction</ID>
+    <ID>MatchingDeclarationName:Elevation.kt:AperireShadowLevel</ID>
+    <ID>MatchingDeclarationName:ExpressiveEmptyState.kt:EmptyStateDecoration</ID>
+    <ID>MatchingDeclarationName:GroupAliasManagementScreen.kt:GroupAliasManagementAction</ID>
+    <ID>MatchingDeclarationName:Motion.kt:MotionTokens</ID>
+    <ID>MatchingDeclarationName:ReaderNavigationSheet.kt:ReaderNavigationTab</ID>
+    <ID>MatchingDeclarationName:ReaderSettingsPanel.kt:ReaderSettingsCategory</ID>
+    <ID>MatchingDeclarationName:StorageDonutHero.kt:StorageCategoryItem</ID>
+    <ID>MaxLineLength:AccountsSettingsScreen.kt:uiState.taskState == AccountTaskState.GoogleSigningIn &amp;&amp; uiState.selectedService == CloudServiceType.GoogleDrive</ID>
+    <ID>MaxLineLength:AccountsSettingsViewModel.kt:AccountsSettingsViewModel$?:</ID>
+    <ID>MaxLineLength:AperireSegmentedList.kt:private val DefaultBottomSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 16.dp, bottomEnd = 16.dp)</ID>
+    <ID>MaxLineLength:AperireSegmentedList.kt:private val DefaultPressedBottomSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 18.dp, bottomEnd = 18.dp)</ID>
+    <ID>MaxLineLength:AperireSegmentedList.kt:private val DefaultPressedTopSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 12.dp, bottomEnd = 12.dp)</ID>
+    <ID>MaxLineLength:AperireSegmentedList.kt:private val DefaultTopSegmentShape: CornerBasedShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 4.dp)</ID>
+    <ID>MaxLineLength:AutumnFlora.kt:quadraticTo(origin.x + d.x * length * 0.20f + n.x * halfWidth * 0.8f, origin.y + d.y * length * 0.20f + n.y * halfWidth * 0.8f, lobe1Out.x, lobe1Out.y)</ID>
+    <ID>MaxLineLength:AutumnFlora.kt:quadraticTo(origin.x + d.x * length * 0.20f - n.x * halfWidth * 0.7f, origin.y + d.y * length * 0.20f - n.y * halfWidth * 0.7f, origin.x, origin.y)</ID>
+    <ID>MaxLineLength:AutumnFlora.kt:quadraticTo(umbelCenter.x + 1.2f * density, umbelCenter.y + 2.4f * density, umbelCenter.x + 3.6f * density, umbelCenter.y + 5.8f * density)</ID>
+    <ID>MaxLineLength:AutumnFlora.kt:quadraticTo(umbelCenter.x - 4.4f * density, umbelCenter.y + 3.4f * density, umbelCenter.x - 3.6f * density, umbelCenter.y + 5.8f * density)</ID>
+    <ID>MaxLineLength:BookAssetProviderTest.kt:BookAssetProviderTest$val</ID>
+    <ID>MaxLineLength:BookCover.kt:// Normalize ASCII/halfwidth punctuation into bundled source_han_serif_bold glyphs so vertical rotation never hits missing U+FE10..U+FE4F codepoints.</ID>
+    <ID>MaxLineLength:BookDetailScreen.kt:imageVector = if (isDescriptionExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore</ID>
+    <ID>MaxLineLength:BookDetailViewModelTest.kt:BookDetailViewModelTest$BookIllustration(path = "OEBPS/Images/scene1.jpg", chapterIndex = 1, chapterTitle = "第一章", width = 1200, height = 800, blockIndex = 0)</ID>
+    <ID>MaxLineLength:BookImportScreen.kt:ToggleableState.Indeterminate -&gt; stringResource(R.string.book_import_badge_selected, selectedCount, totalBookCount)</ID>
+    <ID>MaxLineLength:BookLibraryService.kt:BookLibraryService$if</ID>
+    <ID>MaxLineLength:BookLibraryService.kt:BookLibraryService$importReferenceBook(uri, displayName, cleanTitle, extension, effectiveSourceUri, normalizedDisplayPath, categoryName, initialCategoryIds)</ID>
+    <ID>MaxLineLength:BookLibraryService.kt:BookLibraryService$importSandboxCopyBook(uri, displayName, cleanTitle, extension, effectiveSourceUri, normalizedDisplayPath, categoryName, initialCategoryIds)</ID>
+    <ID>MaxLineLength:BookLibraryService.kt:BookLibraryService$throw IllegalStateException("Content re-parse previously failed for changed book $bookId (${entity.fileUri}) with probe signature $probeSignature")</ID>
+    <ID>MaxLineLength:BookLibraryServiceTest.kt:BookLibraryServiceTest$if</ID>
+    <ID>MaxLineLength:BookManagementSettingsStore.kt:BookManagementSettingsStore$val currentSortBy = preferences[Keys.IMPORT_SORT_BY]?.let { runCatching { ImportSortBy.valueOf(it) }.getOrNull() } ?: BookManagementSettings.DEFAULT.importSortBy</ID>
+    <ID>MaxLineLength:BookManagementSettingsStore.kt:BookManagementSettingsStore$val currentSortOrder = preferences[Keys.IMPORT_SORT_ORDER]?.let { runCatching { ImportSortOrder.valueOf(it) }.getOrNull() } ?: BookManagementSettings.DEFAULT.importSortOrder</ID>
+    <ID>MaxLineLength:BookManagementSettingsStore.kt:BookManagementSettingsStore$val importGroupByDirectory = preferences[Keys.IMPORT_GROUP_BY_DIRECTORY] ?: BookManagementSettings.DEFAULT.importGroupByDirectory</ID>
+    <ID>MaxLineLength:BookManagementSettingsStore.kt:BookManagementSettingsStore$val importSortBy = preferences[Keys.IMPORT_SORT_BY]?.let { runCatching { ImportSortBy.valueOf(it) }.getOrNull() } ?: BookManagementSettings.DEFAULT.importSortBy</ID>
+    <ID>MaxLineLength:BookManagementSettingsStore.kt:BookManagementSettingsStore$val importSortOrder = preferences[Keys.IMPORT_SORT_ORDER]?.let { runCatching { ImportSortOrder.valueOf(it) }.getOrNull() } ?: BookManagementSettings.DEFAULT.importSortOrder</ID>
+    <ID>MaxLineLength:BookManagementSettingsStore.kt:BookManagementSettingsStore$val singleFileDirectImport = preferences[Keys.SINGLE_FILE_DIRECT_IMPORT] ?: BookManagementSettings.DEFAULT.singleFileDirectImport</ID>
+    <ID>MaxLineLength:BookRepositoryTest.kt:BookRepositoryTest$repository.insertReadingSessions(listOf(ReadingSession(bookId, startedAt = 14_000L, endedAt = 15_000L, startChapterIndex = 3, endChapterIndex = 4)))</ID>
+    <ID>MaxLineLength:BookRepositoryTest.kt:BookRepositoryTest$repository.recordReadingSession(ReadingSession(bookId, startedAt = 12_000L, endedAt = 13_000L, startChapterIndex = 2, endChapterIndex = 3))</ID>
+    <ID>MaxLineLength:BookRepositoryTest.kt:BookRepositoryTest$repository.recordReadingSession(ReadingSession(bookId, startedAt = 1_000L, endedAt = 7_000L, startChapterIndex = 0, endChapterIndex = 1))</ID>
+    <ID>MaxLineLength:BookScanner.kt:BookScanner$Log.d(TAG, "Starting scan with ${settings.scanDirectories.size} directories, minSize: ${settings.minFileSizeKb}KB, extensions: $extensions")</ID>
+    <ID>MaxLineLength:BookScanner.kt:BookScanner$val lastModified = if (lastModifiedIndex &gt;= 0 &amp;&amp; !cursor.isNull(lastModifiedIndex)) cursor.getLong(lastModifiedIndex) else 0L</ID>
+    <ID>MaxLineLength:BookshelfScreen.kt:else</ID>
+    <ID>MaxLineLength:BookshelfScreen.kt:items = secondaryGroupToRender.books.map { BookshelfDisplayItem.SingleBook(it) }</ID>
+    <ID>MaxLineLength:BookshelfScreen.kt:start = (contentPadding.calculateStartPadding(layoutDirection) - BookCardDefaults.ListShadowBleedHorizontal).coerceAtLeast(0.dp)</ID>
+    <ID>MaxLineLength:BookshelfScreen.kt:top = (contentPadding.calculateTopPadding() - BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT - BookCardDefaults.ListShadowBleedTop).coerceAtLeast(0.dp)</ID>
+    <ID>MaxLineLength:BookshelfScreen.kt:val</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 1L, title = "Book 1", author = "刘慈欣", series = "地球往事", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 1L, title = "SAO 1", author = "川原砾", series = "刀剑神域", seriesPosition = 1f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 1L, title = "このすば 1", author = "暁 なつめ（著）", series = "このすば", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 2L, title = "Book 2", author = "刘慈欣", series = "地球往事", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 2L, title = "SAO 2", author = "川原砾", series = "刀劍神域", seriesPosition = 2f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 2L, title = "このすば 2", author = "暁なつめ", series = "このすば", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 3L, title = "Book 3", author = "刘宇昆", series = "地球纪元", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 3L, title = "SAO 3", author = "川原 礫（著）", series = "刀剣神域", seriesPosition = 3f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 3L, title = "美好世界 3", author = "曉夏目", series = "美好世界", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 4L, title = "KonoSuba 4", author = "Natsume Akatsuki", series = "KonoSuba", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 4L, title = "丸户 1", author = "丸戸史明", series = "路人女主", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 5L, title = "丸户 2", author = "丸戶史明", series = "路人女主", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 5L, title = "无职 1", author = "不讲理不求人", series = "無職転生 ～異世界行ったら本気だす～", seriesPosition = 1f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$Book(id = 6L, title = "无职 2", author = "不讲理不求人", series = "无职转生", seriesPosition = 2f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$sourceUri = "content://com.android.externalstorage.documents/document/primary%3A%E6%9C%AC%2FRe%3A%E3%82%BC%E3%83%AD%2BC%2B%2B%2Fvol1.epub"</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$sourceUri = "content://com.android.externalstorage.documents/tree/primary%3A%E7%94%B5%E5%AD%90%E4%B9%A6/document/primary%3A%E7%94%B5%E5%AD%90%E4%B9%A6%2F%E8%BD%BB%E5%B0%8F%E8%AF%B4%20%282026%29%2Fbook.epub"</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$sourceUri = "content://com.android.externalstorage.documents/tree/primary%3ABooks/document/primary%3ABooks%2FNovel%2FVol1%2Fbook.epub"</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$sourceUri = "content://com.android.providers.downloads.documents/document/raw%3A%2Fstorage%2Femulated%2F0%2FDownload%2F%E7%A7%91%E5%B9%BB%2Fbook.epub"</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$val b1 = Book(id = 1L, title = "刀剑神域 1", series = "刀剑神域", seriesPosition = 1f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$val b2 = Book(id = 2L, title = "刀剑神域 2", series = "刀剑神域", seriesPosition = 2f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$val b3 = Book(id = 3L, title = "无职转生 1", series = "无职转生", seriesPosition = 1f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$val book1 = Book(id = 1, title = "B-Book", author = "Author Z", series = "Series 2", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 10, createdAt = 1000L, lastReadAt = 3000L)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$val book1 = Book(id = 1L, title = "Book A", fileUri = "/a.txt", fileSize = 100, charset = "UTF-8", totalChapters = 1, author = "Author A", series = null)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$val book2 = Book(id = 2, title = "A-Book", author = "Author A", series = "Series 1", fileUri = "", fileSize = 200, charset = "UTF-8", totalChapters = 20, createdAt = 2000L, lastReadAt = 1000L)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$val book2 = Book(id = 2L, title = "Book B", fileUri = "/b.txt", fileSize = 200, charset = "UTF-8", totalChapters = 2, author = null, series = "Series B")</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$val book3 = Book(id = 3, title = "C-Book", author = "Author M", series = null, fileUri = "", fileSize = 300, charset = "UTF-8", totalChapters = 30, createdAt = 3000L, lastReadAt = 2000L)</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$val book3 = Book(id = 3L, title = "Book C", fileUri = "/c.txt", fileSize = 300, charset = "UTF-8", totalChapters = 3, author = "Author C", series = "Series C")</ID>
+    <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$val fileOnly = Book(id = 5L, title = "未命名", originalFileName = "三体合集.epub", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 1)</ID>
+    <ID>MaxLineLength:BookshelfViewModel.kt:BookshelfViewModel$updateCategory: (com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig) -&gt; com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig</ID>
+    <ID>MaxLineLength:CategoryManagementScreen.kt:is CategoryManagementAction.Reorder -&gt; viewModel.reorderCategories(action.categoryId, action.targetAdjacentId, action.isAfter)</ID>
+    <ID>MaxLineLength:CoverSearch.kt:CoverSearchQueryBuilder$"(\\[[^\\]]*]|【[^】]*】|「[^」]*」|\\((?:插图|台版|港版|日版|轻国|轻之国度|精校|全本|完结|修正|合集|web|epub|txt)[^)]*\\)|（(?:插图|台版|港版|日版|轻国|轻之国度|精校|全本|完结|修正|合集|web|epub|txt)[^）]*）)"</ID>
+    <ID>MaxLineLength:CoverSearchService.kt:CoverSearchService$.</ID>
+    <ID>MaxLineLength:CustomCssEditorScreen.kt:SimpleCssLanguage.CssAnalyzeManager$while</ID>
+    <ID>MaxLineLength:EpubArchive.kt:EpubArchive$throw EpubEncodingException(path, "Failed to decode entry '$path' using strict waterfall (UTF-8, BOM, declared, GB18030, Shift-JIS)", e)</ID>
+    <ID>MaxLineLength:EpubChapterPipelineTest.kt:EpubChapterPipelineTest$assertTrue("应提升为现代 img 标签", output.contains("""&lt;img src="../Images/ill_001.jpg" class="viewport-img" decoding="async" loading="eager" alt="" /&gt;"""))</ID>
+    <ID>MaxLineLength:EpubChapterPipelineTest.kt:EpubChapterPipelineTest$val doc = org.jsoup.Jsoup.parse("&lt;html&gt;&lt;body&gt;&lt;p class=\"mr-image-container\"&gt;&lt;img class=\"mr-block-img\" src=\"cover.jpg\" /&gt;&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;")</ID>
+    <ID>MaxLineLength:EpubCreatorExtractor.kt:EpubCreatorExtractor$"""^(.+?)\s*(?:\[|\(|【|（|〔|〈|《)\s*([日美日英法中德俄意瑞韩台港澳清明宋唐汉晋魏朝]|[A-Za-z]{2,3}|日本|美国|英国|法国|德国|俄罗斯|韩国|苏联|中国|古希腊|古罗马)\s*(?:\]|\)|】|）|〕|〉|》)$"""</ID>
+    <ID>MaxLineLength:EpubCreatorExtractor.kt:EpubCreatorExtractor$"""^(?:\[|\(|【|（|〔|〈|《)\s*([日美日英法中德俄意瑞韩台港澳清明宋唐汉晋魏朝]|[A-Za-z]{2,3}|日本|美国|英国|法国|德国|俄罗斯|韩国|苏联|中国|古希腊|古罗马)\s*(?:\]|\)|】|）|〕|〉|》)\s*[:：\-—]?\s*(.+)$"""</ID>
+    <ID>MaxLineLength:EpubCreatorExtractor.kt:EpubCreatorExtractor$candidates.addAll(parseCreatorElement(el, defaultRole = CreatorRole.AUTHOR, elementIndex = index, refiningMetas = effectiveRefining))</ID>
+    <ID>MaxLineLength:EpubCreatorExtractor.kt:EpubCreatorExtractor$candidates.addAll(parseCreatorElement(el, defaultRole = CreatorRole.OTHER_NON_AUTHOR, elementIndex = 1000 + index, refiningMetas = effectiveRefining))</ID>
+    <ID>MaxLineLength:HistoryBotanicalPrimitives.kt:appendBambooLeaf(pt(0.22f, 0.09f * signY), scalePx * 0.26f, scalePx * 0.075f, -40f * signY, -signY, primaryWashPath, outlinePath, veinPath)</ID>
+    <ID>MaxLineLength:HistoryBotanicalPrimitives.kt:appendBambooLeaf(pt(0.46f, 0.26f * signY), scalePx * 0.24f, scalePx * 0.070f, 88f * signY, signY, primaryWashPath, outlinePath, veinPath)</ID>
+    <ID>MaxLineLength:MobiArchiveTest.kt:MobiArchiveTest$val cssFlow = "@import url(kindle:flow:0002?mime=text/css); @font-face { font-family: 'Custom'; src: url(kindle:embed:0002); } p { text-indent: 2em; }"</ID>
+    <ID>MaxLineLength:MobiArchiveTest.kt:MobiArchiveTest$val frag0 = "&lt;div id=\"c1\"&gt;&lt;h1&gt;序章&lt;/h1&gt;&lt;p&gt;欢迎阅读 KF8。&lt;/p&gt;&lt;img src=\"kindle:embed:0001\"/&gt;&lt;a href=\"kindle:pos:fid:0001:off:0000\"&gt;下一章&lt;/a&gt;&lt;/div&gt;"</ID>
+    <ID>MaxLineLength:MobiArchiveTest.kt:MobiArchiveTest$val html = "&lt;html&gt;&lt;body&gt;&lt;h1&gt;第一章&lt;/h1&gt;&lt;p&gt;开头正文&lt;/p&gt;&lt;mbp:pagebreak/&gt;&lt;p&gt;&lt;img recindex=\"00001\"/&gt;&lt;/p&gt;&lt;mbp:pagebreak/&gt;&lt;p&gt;后续正文&lt;/p&gt;&lt;/body&gt;&lt;/html&gt;"</ID>
+    <ID>MaxLineLength:MobiCompressionTest.kt:MobiCompressionTest$// Encode: idx 2 (2 bits `01`) + idx 3 (9 bits `000000000`) + idx 0 (2 bits `11`) + idx 1 (2 bits `10`) + idx 1 (1 bit leftover ignored)</ID>
+    <ID>MaxLineLength:MobiCompressionTest.kt:MobiCompressionTest$// Or even simpler: 2-bit codes for leaf 0 (`11`), leaf 1 (`10`), non-leaf 2 (`01` -&gt; `[11, 10]` = 4 bits, or 8 bits `[11, 10, 11, 10]`)!</ID>
+    <ID>MaxLineLength:MobiCompressionTest.kt:MobiCompressionTest$// idx 2 (`01`, 2b) + idx 3 (`000000000`, 9b) + idx 1 (`10`, 2b) + idx 1 (`10`, 2b) = 15 bits + 1 padding bit `0` (not enough for any 2-bit code)</ID>
+    <ID>MaxLineLength:MobiHeader.kt:MobiHeaderParser$val fragmentIndex = if (isKf8 &amp;&amp; headerLength &gt;= 236 &amp;&amp; record.size &gt;= 252) readOptionalIndex(record, 248) else MobiSectionHeader.NO_INDEX</ID>
+    <ID>MaxLineLength:MobiHeader.kt:MobiHeaderParser$val guideIndex = if (isKf8 &amp;&amp; headerLength &gt;= 248 &amp;&amp; record.size &gt;= 264) readOptionalIndex(record, 260) else MobiSectionHeader.NO_INDEX</ID>
+    <ID>MaxLineLength:MobiHeader.kt:MobiHeaderParser$val skeletonIndex = if (isKf8 &amp;&amp; headerLength &gt;= 240 &amp;&amp; record.size &gt;= 256) readOptionalIndex(record, 252) else MobiSectionHeader.NO_INDEX</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticFixedRolesRow(colors = extendedColors, isLandscape = isRolesLandscape, onCopyColor = { copyColorToClipboard(context, it) })</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticInverseAndUtilitiesBlock(scheme = previewColorScheme, shadowColor = extendedColors.shadow(), onCopyColor = { copyColorToClipboard(context, it) }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticInverseAndUtilitiesBlock(scheme = previewColorScheme, shadowColor = extendedColors.shadow(), onCopyColor = { copyColorToClipboard(context, it) }, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticSurfacesBlock(scheme = previewColorScheme, onCopyColor = { copyColorToClipboard(context, it) }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticSurfacesBlock(scheme = previewColorScheme, onCopyColor = { copyColorToClipboard(context, it) }, modifier = Modifier.weight(3f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_inverse_on_surface), bgColor = scheme.inverseOnSurface, contentColor = scheme.inverseSurface, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_inverse_primary), bgColor = scheme.inversePrimary, contentColor = scheme.inverseSurface, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_inverse_surface), bgColor = scheme.inverseSurface, contentColor = scheme.inverseOnSurface, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_on_surface), bgColor = scheme.onSurface, contentColor = scheme.surface, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_on_surface_variant), bgColor = scheme.onSurfaceVariant, contentColor = scheme.surface, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_outline), bgColor = scheme.outline, contentColor = scheme.surface, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_outline_variant), bgColor = scheme.outlineVariant, contentColor = scheme.surface, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_scrim), bgColor = scheme.scrim, contentColor = Color.White, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_shadow), bgColor = shadowColor, contentColor = Color.White, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_surface), bgColor = scheme.surface, contentColor = scheme.onSurface, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_surface_bright), bgColor = scheme.surfaceBright, contentColor = scheme.onSurface, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_surface_container), bgColor = scheme.surfaceContainer, contentColor = scheme.onSurface, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_surface_container_high), bgColor = scheme.surfaceContainerHigh, contentColor = scheme.onSurface, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_surface_container_highest), bgColor = scheme.surfaceContainerHighest, contentColor = scheme.onSurface, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_surface_container_low), bgColor = scheme.surfaceContainerLow, contentColor = scheme.onSurface, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_surface_container_lowest), bgColor = scheme.surfaceContainerLowest, contentColor = scheme.onSurface, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(R.string.color_role_surface_dim), bgColor = scheme.surfaceDim, contentColor = scheme.onSurface, onCopyColor = onCopyColor, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(containerRoleRes), bgColor = containerColor, contentColor = onContainerColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(fixedDimRoleRes), bgColor = fixedDimColor, contentColor = onFixedColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(fixedRoleRes), bgColor = fixedColor, contentColor = onFixedColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(onContainerRoleRes), bgColor = onContainerColor, contentColor = containerColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(onFixedRoleRes), bgColor = onFixedColor, contentColor = fixedColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(onFixedVariantRoleRes), bgColor = onFixedVariantColor, contentColor = fixedColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(onRoleRes), bgColor = onColor, contentColor = color, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTile(name = stringResource(roleRes), bgColor = color, contentColor = onColor, onCopyColor = onCopyColor, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTonalRolesLandscapeRow(scheme = previewColorScheme, onCopyColor = { copyColorToClipboard(context, it) })</ID>
+    <ID>MaxLineLength:PalettePreviewScreen.kt:SemanticTonalRolesPortraitColumn(scheme = previewColorScheme, onCopyColor = { copyColorToClipboard(context, it) })</ID>
+    <ID>MaxLineLength:PreferenceStoresTest.kt:PreferenceStoresTest$store.updateCustomTapGrid(default.customTapGridX1, default.customTapGridX2, default.customTapGridY1, default.customTapGridY2, updatedActions)</ID>
+    <ID>MaxLineLength:ReaderAutoTurnPanel.kt:trackRange = ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS.toFloat()..ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS.toFloat()</ID>
+    <ID>MaxLineLength:ReaderCanvas.kt:ReaderCanvasState$val onProgressUpdate: (chapterIndex: Int, charOffset: Int, chapterProgress: Float, currentPage: Int, totalPages: Int, epoch: Long) -&gt; Unit</ID>
+    <ID>MaxLineLength:ReaderControlsSettings.kt:.</ID>
+    <ID>MaxLineLength:ReaderControlsSettings.kt:onAction(ControlsAction.SelectDampedPullSensitivity(sensitivityOptions[it.toInt().coerceIn(0, sensitivityOptions.lastIndex)]))</ID>
+    <ID>MaxLineLength:ReaderDock.kt:.</ID>
+    <ID>MaxLineLength:ReaderEngineWarmup.kt:ReaderEngineWarmup$val</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.1f, 0.5f, TapZoneLayout.Custom, oneHandedMode = true, customGridActions = actions))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.1f, 0.5f, TapZoneLayout.LeftRight, oneHandedMode = true))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.8f, 0.8f, TapZoneLayout.Custom, customGridActions = actions))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(0.9f, 0.5f, TapZoneLayout.LeftRight, oneHandedMode = true))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.NextPage, ReaderTapZoneMath.resolveTapAction(1.5f, 1.5f, TapZoneLayout.Custom, customGridActions = actions))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.None, ReaderTapZoneMath.resolveTapAction(0.1f, 0.1f, TapZoneLayout.Custom, oneHandedMode = true, swapTapZones = true, customGridActions = actions))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(-0.5f, -0.5f, TapZoneLayout.Custom, customGridActions = actions))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.PrevPage, ReaderTapZoneMath.resolveTapAction(0.1f, 0.1f, TapZoneLayout.Custom, customGridActions = actions))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.ToggleAutoTurn, ReaderTapZoneMath.resolveTapAction(0.5f, 0.9f, TapZoneLayout.Custom, swapTapZones = true, customGridActions = actions))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.ToggleBookmark, ReaderTapZoneMath.resolveTapAction(0.5f, 0.1f, TapZoneLayout.Custom, oneHandedMode = true, customGridActions = actions))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.ToggleControls, ReaderTapZoneMath.resolveTapAction(0.1f, 0.5f, TapZoneLayout.LeftRight, tapSidesToTurn = false))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.ToggleControls, ReaderTapZoneMath.resolveTapAction(0.5f, 0.5f, TapZoneLayout.Custom, customGridActions = actions))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.ToggleControls, ReaderTapZoneMath.resolveTapAction(0.5f, 0.5f, TapZoneLayout.LeftRight, oneHandedMode = true))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.ToggleControls, ReaderTapZoneMath.resolveTapAction(0.9f, 0.5f, TapZoneLayout.LeftRight, tapSidesToTurn = false))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.ToggleTheme, ReaderTapZoneMath.resolveTapAction(0.9f, 0.1f, TapZoneLayout.Custom, swapTapZones = true, customGridActions = actions))</ID>
+    <ID>MaxLineLength:ReaderGestureMathTest.kt:ReaderGestureMathTest$assertEquals(ReaderTapAction.ToggleTts, ReaderTapZoneMath.resolveTapAction(0.1f, 0.9f, TapZoneLayout.Custom, oneHandedMode = true, customGridActions = actions))</ID>
+    <ID>MaxLineLength:ReaderPageThemeSettings.kt:BatteryVariant.IconAndPercentage -&gt; stringResource(R.string.status_bar_battery_icon_and_percentage)</ID>
+    <ID>MaxLineLength:ReaderPageThemeSettings.kt:ChapterPagesVariant.CurrentAndTotal -&gt; stringResource(R.string.status_bar_chapter_pages_current_total)</ID>
+    <ID>MaxLineLength:ReaderPageThemeSettings.kt:PageThemeSliderDefaults$val StandardPageCharsRange = ReadingSettings.MIN_STANDARD_PAGE_CHAR_COUNT.toFloat()..ReadingSettings.MAX_STANDARD_PAGE_CHAR_COUNT.toFloat()</ID>
+    <ID>MaxLineLength:ReaderPageThemeSettings.kt:cursorBrush = if (isBuiltIn) SolidColor(Color.Transparent) else SolidColor(MaterialTheme.colorScheme.primary)</ID>
+    <ID>MaxLineLength:ReaderPageThemeSettings.kt:if (enabled) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)</ID>
+    <ID>MaxLineLength:ReaderPageThemeSettings.kt:writingMode == WritingMode.VerticalRtl -&gt; stringResource(R.string.reader_settings_paged_columns_disabled_vertical)</ID>
+    <ID>MaxLineLength:ReaderProgressPanel.kt:val hasExternalProgressChanged = abs(currentExternal.progressPercent - previousExternal.progressPercent) &gt; PROGRESS_CONVERGENCE_TOLERANCE</ID>
+    <ID>MaxLineLength:ReaderScreen.kt:if</ID>
+    <ID>MaxLineLength:ReaderScreen.kt:val</ID>
+    <ID>MaxLineLength:ReaderScreen.kt:visible = !isControlsVisible &amp;&amp; isContentReady &amp;&amp; isCurrentBookTtsActive &amp;&amp; !isCoverChapter &amp;&amp; chromeMode is ReaderChromeMode.Immersive</ID>
+    <ID>MaxLineLength:ReaderSeekMath.kt:ReaderSeekMath$val safeLineHeight = lineHeightMultiplier.sanitizeIn(MIN_LINE_HEIGHT_MULT, MAX_LINE_HEIGHT_MULT, BASE_DENSITY_LINE_HEIGHT.toFloat()).toDouble()</ID>
+    <ID>MaxLineLength:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$is ControlsAction.SelectDampedPullSensitivity -&gt; updateSlider(SliderCommitGroup.Controls) { copy(dampedPullSensitivity = action.sensitivity) }</ID>
+    <ID>MaxLineLength:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$is ControlsAction.SetAutoTurnIntervalSeconds -&gt; updateSlider(SliderCommitGroup.Controls) { copy(autoTurnIntervalSeconds = action.seconds) }</ID>
+    <ID>MaxLineLength:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$is ControlsAction.SetScrollStepFraction -&gt; updateSlider(SliderCommitGroup.Controls) { copy(scrollStepFraction = action.fraction) }</ID>
+    <ID>MaxLineLength:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$is PageThemeAction.SetStandardPageCharCount -&gt; updateSlider(SliderCommitGroup.StatusBar) { copy(standardPageCharCount = action.count) }</ID>
+    <ID>MaxLineLength:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$is PageThemeAction.SetStatusBarFontSize -&gt; updateSlider(SliderCommitGroup.StatusBar) { copy(statusBarFontSizeSp = action.fontSize) }</ID>
+    <ID>MaxLineLength:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$is TypographyAction.SetLetterSpacingSp -&gt; updateSlider(SliderCommitGroup.Typography) { copy(letterSpacingSp = action.spacingSp) }</ID>
+    <ID>MaxLineLength:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$is TypographyAction.SetLineHeightMultiplier -&gt; updateSlider(SliderCommitGroup.Typography) { copy(lineHeightMultiplier = action.multiplier) }</ID>
+    <ID>MaxLineLength:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$is TypographyAction.SetParagraphSpacingDp -&gt; updateSlider(SliderCommitGroup.Typography) { copy(paragraphSpacingDp = action.spacingDp) }</ID>
+    <ID>MaxLineLength:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$val ext = displayName?.substringAfterLast('.', "")?.lowercase().takeIf { it in listOf("ttf", "otf", "woff", "woff2") } ?: "ttf"</ID>
+    <ID>MaxLineLength:ReaderTypographySettingsUiTest.kt:ReaderTypographySettingsUiTest$is TypographyAction.ToggleStripLeadingParagraphSpaces -&gt; settings.copy(stripLeadingParagraphSpaces = action.enabled)</ID>
+    <ID>MaxLineLength:ReaderViewModel.kt:ReaderViewModel$book = if (wordCount &gt; 0L &amp;&amp; (current.book?.wordCount ?: 0L) &lt;= 0L) current.book?.copy(wordCount = wordCount) else current.book</ID>
+    <ID>MaxLineLength:ReaderViewModel.kt:ReaderViewModel$currentChapterIndex</ID>
+    <ID>MaxLineLength:ReaderViewModel.kt:ReaderViewModel$illustrations = if (illustrations.isNotEmpty() &amp;&amp; current.illustrations.isEmpty()) illustrations else current.illustrations</ID>
+    <ID>MaxLineLength:ReaderViewModel.kt:ReaderViewModel$targetChapterProgress &gt; 0f -&gt; ((targetChapterProgress.coerceIn(0f, 1f) * (cachedTotal - 1)).roundToInt() + 1).coerceIn(1, cachedTotal)</ID>
+    <ID>MaxLineLength:ReaderViewModelTest.kt:ReaderViewModelTest$ChapterEntity(bookId = id, index = 0, title = "封面", startByteOffset = 0L, byteLength = 200L, resourcePath = "ch0.xhtml", charCount = 50L)</ID>
+    <ID>MaxLineLength:ReaderViewModelTest.kt:ReaderViewModelTest$ChapterEntity(bookId = id, index = 1, title = "第一章", startByteOffset = 200L, byteLength = 1000L, resourcePath = "ch1.xhtml", charCount = 500L)</ID>
+    <ID>MaxLineLength:ReaderViewModelTest.kt:ReaderViewModelTest$ChapterEntity(bookId = id, index = 2, title = "第二章", startByteOffset = 1200L, byteLength = 8800L, resourcePath = "ch2.xhtml", charCount = 4400L)</ID>
+    <ID>MaxLineLength:ReaderViewModelTest.kt:ReaderViewModelTest$targetChapterProgress &gt; 0f -&gt; ((targetChapterProgress.coerceIn(0f, 1f) * (cachedTotal - 1)).roundToInt() + 1).coerceIn(1, cachedTotal)</ID>
+    <ID>MaxLineLength:ReaderWebCanvas.kt:&lt;no name provided&gt;$Log.d("ReaderConsole", "${consoleMessage?.message()} -- line ${consoleMessage?.lineNumber()} [${consoleMessage?.sourceId()}]")</ID>
+    <ID>MaxLineLength:ReadingSettingsStore.kt:ReadingSettingsStore$(preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] == null || preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] == DEFAULT_TAP_GRID_ACTIONS_SERIALIZED)</ID>
+    <ID>MaxLineLength:ReadingSettingsStore.kt:ReadingSettingsStore$footerCenterComponents = parseStatusBarComponents(preferences[Keys.FOOTER_CENTER_COMPONENTS], default.footerCenterComponents)</ID>
+    <ID>MaxLineLength:ReadingSettingsStore.kt:ReadingSettingsStore$headerCenterComponents = parseStatusBarComponents(preferences[Keys.HEADER_CENTER_COMPONENTS], default.headerCenterComponents)</ID>
+    <ID>MaxLineLength:ReadingSettingsStore.kt:ReadingSettingsStore$val clampedLineHeight = lineHeightMultiplier.coerceIn(ReadingSettings.MIN_LINE_HEIGHT_MULTIPLIER, ReadingSettings.MAX_LINE_HEIGHT_MULTIPLIER)</ID>
+    <ID>MaxLineLength:ReadingSettingsStore.kt:ReadingSettingsStore$val clampedParagraphSpacing = paragraphSpacingDp.coerceIn(ReadingSettings.MIN_PARAGRAPH_SPACING_DP, ReadingSettings.MAX_PARAGRAPH_SPACING_DP)</ID>
+    <ID>MaxLineLength:ReadingStatistics.kt:"""\s*(?:\((aut|author|著|著者|作者|文|原作|原著|story|writer|ill|art|illustrator|插画|插图|绘|イラスト|画|絵)\)|（(aut|author|著|著者|作者|文|原作|原著|story|writer|ill|art|illustrator|插画|插图|绘|イラスト|画|絵)）|\[(aut|author|著|著者|作者|文|原作|原著|story|writer|ill|art|illustrator|插画|插图|绘|イラスト|画|絵)]|【(aut|author|著|著者|作者|文|原作|原著|story|writer|ill|art|illustrator|插画|插图|绘|イラスト|画|絵)】)\s*$"""</ID>
+    <ID>MaxLineLength:ReadingStatisticsTest.kt:ReadingStatisticsTest$1L to ReadingProgress(bookId = 1L, resumeChapterIndex = 23, resumeCharOffset = 0, resumeProgressPercent = 1f, readProgressPercent = 1f)</ID>
+    <ID>MaxLineLength:ReadingStatisticsTest.kt:ReadingStatisticsTest$2L to ReadingProgress(bookId = 2L, resumeChapterIndex = 23, resumeCharOffset = 0, resumeProgressPercent = 1f, readProgressPercent = 1f)</ID>
+    <ID>MaxLineLength:ReadingStatisticsTest.kt:ReadingStatisticsTest$3L to ReadingProgress(bookId = 3L, resumeChapterIndex = 23, resumeCharOffset = 0, resumeProgressPercent = 1f, readProgressPercent = 1f)</ID>
+    <ID>MaxLineLength:ReadingStatisticsTest.kt:ReadingStatisticsTest$3L to book(3, title = "Vol 3 Unread", author = "Author A", illustrator = "Illust X", series = "Series One", seriesPosition = 3f)</ID>
+    <ID>MaxLineLength:ReadingStatisticsTest.kt:ReadingStatisticsTest$5L to book(5, title = "Same Creator", author = "Illust X", illustrator = "Illust X", series = "Series Two", seriesPosition = null)</ID>
+    <ID>MaxLineLength:RemoteSyncCoordinationTest.kt:RemoteSyncCoordinationTest$if</ID>
+    <ID>MaxLineLength:RemoteSyncCoordinationTest.kt:RemoteSyncCoordinationTest.FakeWebDavServer$"""&lt;D:multistatus xmlns:D="DAV:"&gt;&lt;D:response&gt;&lt;D:href&gt;$dirPath&lt;/D:href&gt;&lt;/D:response&gt;$children&lt;/D:multistatus&gt;"""</ID>
+    <ID>MaxLineLength:SpringFlora.kt:appendTulipCenterPetal(backCore, creaseTarget = null, cupBase = cupBase, cupW = cupW * 0.72f, cupH = cupH * 1.04f, swayOffset = swaySign * 0.4f * density)</ID>
+    <ID>MaxLineLength:SpringFlora.kt:quadraticTo(neckTip.x - swaySign * 3.8f * density, neckTip.y - 3.6f * density, neckTip.x - swaySign * 5.2f * density, neckTip.y - 1.4f * density)</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:appendLanceolateLeaf(leftLeaf, leftVein, lAnchor, Offset(-0.68f - p * 0.08f, 0.58f + p * 0.10f), lLen, lWid, -2.0f * density * spreadScale)</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:appendLanceolateLeaf(rightLeaf, rightVein, rAnchor, Offset(0.68f + p * 0.08f, 0.58f + p * 0.10f), lLen * 0.94f, lWid, 1.9f * density * spreadScale)</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 0.24f, primaryLen * (0.48f + botanicalHash01(layout.index, 41) * 0.08f), primaryHalfW * 0.74f, false, layout.index * 37 + 23))</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 0.46f, primaryLen * (0.68f + botanicalHash01(layout.index, 11) * 0.08f), primaryHalfW * 0.84f, false, layout.index * 31 + 3))</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 0.48f, primaryLen * (0.72f + botanicalHash01(layout.index, 43) * 0.08f), primaryHalfW * 0.84f, false, layout.index * 37 + 5))</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 0.62f, primaryLen * (0.76f + botanicalHash01(layout.index, 23) * 0.08f), primaryHalfW * 0.86f, false, layout.index * 37 + 5))</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 1.02f, primaryLen * (0.42f + botanicalHash01(layout.index, 31) * 0.08f), primaryHalfW * 0.70f, true, layout.index * 37 + 1))</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 1.02f, primaryLen * (0.46f + botanicalHash01(layout.index, 7) * 0.08f), primaryHalfW * 0.72f, true, layout.index * 31 + 1))</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:racemeConfigs.add(RacemeConfig(-tiltSign * spanHalf * 1.06f, primaryLen * (0.36f + botanicalHash01(layout.index, 13) * 0.08f), primaryHalfW * 0.64f, true, layout.index * 37 + 1))</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:racemeConfigs.add(RacemeConfig(tiltSign * spanHalf * 0.44f, primaryLen * (0.58f + botanicalHash01(layout.index, 47) * 0.08f), primaryHalfW * 0.78f, false, layout.index * 37 + 13))</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:racemeConfigs.add(RacemeConfig(tiltSign * spanHalf * 0.56f, primaryLen * (0.62f + botanicalHash01(layout.index, 29) * 0.08f), primaryHalfW * 0.80f, false, layout.index * 37 + 13))</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:racemeConfigs.add(RacemeConfig(tiltSign * spanHalf * 0.84f, primaryLen * (0.54f + botanicalHash01(layout.index, 13) * 0.08f), primaryHalfW * 0.76f, false, layout.index * 31 + 11))</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:racemeConfigs.add(RacemeConfig(tiltSign * spanHalf * 0.94f, primaryLen * (0.34f + botanicalHash01(layout.index, 37) * 0.08f), primaryHalfW * 0.66f, true, layout.index * 37 + 19))</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:racemeConfigs.add(RacemeConfig(tiltSign * spanHalf * 1.00f, primaryLen * (0.30f + botanicalHash01(layout.index, 17) * 0.08f), primaryHalfW * 0.60f, true, layout.index * 37 + 19))</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:val strandDeep = buildStrand(0.76f, 2.2f * density, 5.2f, 0.4f, 0.62f * density, 0.22f * density, rightX, density, mapper, baseY, sessions)</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:val strandPrimary = buildStrand(1.00f, 1.9f * density, 4.4f, 1.4f, 1.12f * density, 0.32f * density, rightX, density, mapper, baseY, sessions)</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:val strandRunner = buildStrand(0.88f, 4.0f * density, 6.1f, 4.1f, 0.44f * density, 0.16f * density, rightX, density, mapper, baseY, sessions)</ID>
+    <ID>MaxLineLength:StatsTrendingDay.kt:val strandTwine = buildStrand(1.14f, 3.4f * density, 7.6f, 2.8f, 0.74f * density, 0.26f * density, rightX, density, mapper, baseY, sessions)</ID>
+    <ID>MaxLineLength:SummerFlora.kt:appendRecurveLilyPetal(petalPath, creasePath, headOrigin, pDir, flowerLen * 1.04f, flowerLen * 0.28f, curlSign = if (angleDelta &gt;= 0f) 1f else -1f)</ID>
+    <ID>MaxLineLength:SummerFlora.kt:appendRecurveLilyPetal(petalPath, null, headOrigin, pDir, flowerLen * 0.96f, flowerLen * 0.25f, curlSign = if (idx == 0) -1f else 1f)</ID>
+    <ID>MaxLineLength:SyncCoordinator.kt:SyncCoordinator$resumeChapterProgress = if (shouldOverwriteResume) record.resumeChapterProgress else localProgress.resumeChapterProgress</ID>
+    <ID>MaxLineLength:SyncCoordinator.kt:SyncCoordinator$resumeProgressPercent = if (shouldOverwriteResume) record.resumeProgressPercent else localProgress.resumeProgressPercent</ID>
+    <ID>MaxLineLength:TxtParser.kt:TxtParser$return "&lt;!DOCTYPE html&gt;&lt;html&gt;&lt;head&gt;&lt;meta charset=\"utf-8\"/&gt;&lt;title&gt;${escapeHtml(chapterTitle)}&lt;/title&gt;&lt;/head&gt;&lt;body&gt;$sectionHtml&lt;/body&gt;&lt;/html&gt;"</ID>
+    <ID>MaxLineLength:TxtParserTest.kt:TxtParserTest$assertTrue(doc.startsWith("&lt;!DOCTYPE html&gt;&lt;html&gt;&lt;head&gt;&lt;meta charset=\"utf-8\"/&gt;&lt;title&gt;第一章 &amp;lt;风起 &amp;amp; 云涌&amp;gt;&lt;/title&gt;&lt;/head&gt;&lt;body&gt;"))</ID>
+    <ID>MaxLineLength:TxtParserTest.kt:TxtParserTest$val ch1Bytes = bytes.sliceArray(chapters[1].startByteOffset.toInt() until (chapters[1].startByteOffset + chapters[1].byteLength).toInt())</ID>
+    <ID>MaxLineLength:TxtParserTest.kt:TxtParserTest$val ch2Bytes = bytes.sliceArray(chapters[2].startByteOffset.toInt() until (chapters[2].startByteOffset + chapters[2].byteLength).toInt())</ID>
+    <ID>MaxLineLength:WebBridgeHandlerTest.kt:WebBridgeHandlerTest$payloadJson = """{"url":"https://reader.aperire.local/books/book-123/images/pic.png","alt":"Illustration","width":1080,"height":1920}"""</ID>
+    <ID>MaxLineLength:WinterFlora.kt:quadraticTo(cupBase.x + lat.x * cupW * 1.15f + axis.x * bellLen * 0.2f, cupBase.y + lat.y * cupW * 1.15f + axis.y * bellLen * 0.2f, cupBottom.x + lat.x * cupW * 0.85f, cupBottom.y + lat.y * cupW * 0.85f)</ID>
+    <ID>MaxLineLength:WinterFlora.kt:quadraticTo(cupBase.x - lat.x * cupW * 1.15f + axis.x * bellLen * 0.2f, cupBase.y - lat.y * cupW * 1.15f + axis.y * bellLen * 0.2f, cupBase.x, cupBase.y)</ID>
+    <ID>MaxLineLength:WinterFlora.kt:quadraticTo(origin.x + d.x * length * 0.18f + n.x * halfWidth * 0.4f, origin.y + d.y * length * 0.18f + n.y * halfWidth * 0.4f, sp1Out.x, sp1Out.y)</ID>
+    <ID>MaxLineLength:WinterFlora.kt:quadraticTo(origin.x + d.x * length * 0.18f - n.x * halfWidth * 0.4f, origin.y + d.y * length * 0.18f - n.y * halfWidth * 0.4f, origin.x, origin.y)</ID>
+    <ID>ModifierComposed:BookCoverTransition.kt:fun Modifier.coverAnchor: Modifier</ID>
+    <ID>ModifierMissing:BookImportSettingsBottomSheet.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun BookImportSettingsBottomSheet</ID>
+    <ID>ModifierMissing:BotanicalCalendar.kt:@Composable fun BotanicalCalendarSheetShell</ID>
+    <ID>ModifierMissing:CategoryEditorSheet.kt:@Composable fun CategoryEditorSheet</ID>
+    <ID>ModifierMissing:CloudDirectoryPickerSheet.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun CloudDirectoryPickerSheet</ID>
+    <ID>ModifierMissing:CloudUploadDestinationSheet.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun CloudUploadDestinationSheet</ID>
+    <ID>ModifierMissing:DataScopeBottomSheet.kt:@Composable fun DataScopeBottomSheet</ID>
+    <ID>ModifierMissing:GroupAliasSheets.kt:@Composable fun GroupAliasEditorSheet</ID>
+    <ID>ModifierMissing:GroupAliasSheets.kt:@Composable fun MergeGroupsSheet</ID>
+    <ID>ModifierMissing:HistoryCalendarSheet.kt:@Composable fun HistoryCalendarSheet</ID>
+    <ID>ModifierMissing:LicensesScreen.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable fun LicensesScreen</ID>
+    <ID>ModifierMissing:MainScreen.kt:@Composable fun MainScreen</ID>
+    <ID>ModifierMissing:Navigation.kt:@Composable fun AperireNavigation</ID>
+    <ID>ModifierMissing:PalettePreviewScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class) @Composable fun PalettePreviewScreen</ID>
+    <ID>ModifierMissing:ReaderNavigationSheet.kt:@Composable fun ReaderNavigationSheet</ID>
+    <ID>ModifierMissing:ReaderScreen.kt:@Composable fun ReaderScreen</ID>
+    <ID>ModifierMissing:ReaderSettingsPanel.kt:@Composable fun ReaderSettingsSheet</ID>
+    <ID>ModifierMissing:StorageSettingsScreen.kt:@Composable fun StorageSettingsScreen</ID>
+    <ID>ModifierMissing:ViewOptionsBottomSheet.kt:@Composable fun ViewOptionsBottomSheet</ID>
+    <ID>ModifierNotUsedAtRoot:AperirePopoverMenu.kt:modifier = modifier .width(width) .aperireDropShadow(shape = ExpressiveShapes.large, level = shadowLevel)</ID>
+    <ID>MultipleEmitters:BookImportScreen.kt:@Composable private fun ImportTopBarActions</ID>
+    <ID>MultipleEmitters:BookImportSettingsBottomSheet.kt:@Composable private fun ImportFilterSettingsTabContent</ID>
+    <ID>MutableStateAutoboxing:BookshelfSelectionDockUiTest.kt:BookshelfSelectionDockUiTest$mutableStateOf&lt;Long?&gt;(42L)</ID>
+    <ID>MutableStateParam:StatsTrending.kt:hudState: MutableState&lt;HudPillContent?&gt;</ID>
+    <ID>MutableStateParam:StatsTrendingAll.kt:hudState: MutableState&lt;HudPillContent?&gt;</ID>
+    <ID>MutableStateParam:StatsTrendingDay.kt:hudState: MutableState&lt;HudPillContent?&gt;</ID>
+    <ID>MutableStateParam:StatsTrendingMonth.kt:hudState: MutableState&lt;HudPillContent?&gt;</ID>
+    <ID>MutableStateParam:StatsTrendingWeek.kt:hudState: MutableState&lt;HudPillContent?&gt;</ID>
+    <ID>MutableStateParam:StatsTrendingYear.kt:hudState: MutableState&lt;HudPillContent?&gt;</ID>
+    <ID>NestedBlockDepth:Book.kt:fun decodePercentUtf8: String</ID>
+    <ID>NestedBlockDepth:BookImportViewModel.kt:BookImportViewModel$private suspend fun performScan</ID>
+    <ID>NestedBlockDepth:BookScanner.kt:BookScanner$suspend fun scan: List&lt;ScannedFile&gt;</ID>
+    <ID>NestedBlockDepth:CustomCssEditorScreen.kt:SimpleCssLanguage.CssAnalyzeManager$override fun analyze: Styles</ID>
+    <ID>NestedBlockDepth:EpubTocParser.kt:EpubTocParser$internal fun buildChapters: EpubChaptersResult</ID>
+    <ID>NestedBlockDepth:IndxParser.kt:IndxParser$private fun parseDataRecord</ID>
+    <ID>NestedBlockDepth:LocalAutoBackupManager.kt:LocalAutoBackupManager$fun resolveDirectoryDisplayName: String</ID>
+    <ID>NestedBlockDepth:MobiCompression.kt:MobiCompression$fun decompressPalmDoc: ByteArray</ID>
+    <ID>NestedBlockDepth:OpenTypeParser.kt:OpenTypeParser$private fun parseNameTable: Pair&lt;String?, String?&gt;</ID>
+    <ID>NestedBlockDepth:ReaderPathMath.kt:ReaderPathMath$fun safeDecodeUrl: String</ID>
+    <ID>NestedBlockDepth:ReaderWebView.kt:ReaderWebViewTouchCoordinator$fun onActionMove: MoveDecision</ID>
+    <ID>NewLineAtEndOfFile:MainScreen.kt:com.dollchestra.aperire.ui.MainScreen.kt</ID>
+    <ID>ParameterNaming:AperireSegmentedList.kt:onOptionSelected: (T) -&gt; Unit</ID>
+    <ID>ParameterNaming:AppearanceSettingsScreen.kt:onColorSelected: (String) -&gt; Unit</ID>
+    <ID>ParameterNaming:BookshelfCategoryBar.kt:onBoundsMeasured: (Rect) -&gt; Unit</ID>
+    <ID>ParameterNaming:BookshelfSettingsScreen.kt:onColumnsCommitted: (Int) -&gt; Unit</ID>
+    <ID>ParameterNaming:ButtonGroup.kt:onItemSelected: (T) -&gt; Unit</ID>
+    <ID>ParameterNaming:CategoryEditorSheet.kt:onSelected: (T) -&gt; Unit</ID>
+    <ID>ParameterNaming:CloudDirectoryPickerSheet.kt:onDirectorySelected: (CloudScanDirectory) -&gt; Unit</ID>
+    <ID>ParameterNaming:CloudTransfersScreen.kt:onClearCompleted: () -&gt; Unit</ID>
+    <ID>ParameterNaming:CloudTransfersScreen.kt:onClearFailed: () -&gt; Unit</ID>
+    <ID>ParameterNaming:CloudTransfersScreen.kt:onRetryAllFailed: () -&gt; Unit</ID>
+    <ID>ParameterNaming:CloudUploadDestinationSheet.kt:onEnqueued: (count: Int) -&gt; Unit</ID>
+    <ID>ParameterNaming:MainScreen.kt:onTabSelected: (MainNavTab) -&gt; Unit</ID>
+    <ID>ParameterNaming:Navigation.kt:onCoverChapterChanged: (Boolean) -&gt; Unit</ID>
+    <ID>ParameterNaming:Navigation.kt:onReaderFullscreenChanged: (Boolean) -&gt; Unit = {}</ID>
+    <ID>ParameterNaming:PalettePreviewScreen.kt:onSpecSelected: (ColorSpecVersion) -&gt; Unit</ID>
+    <ID>ParameterNaming:PalettePreviewScreen.kt:onStyleSelected: (PaletteStylePreference) -&gt; Unit</ID>
+    <ID>ParameterNaming:ReaderAutoTurnPanel.kt:onToggleEnabled: (Boolean) -&gt; Unit</ID>
+    <ID>ParameterNaming:ReaderScreen.kt:onCoverChapterChanged: (Boolean) -&gt; Unit = {}</ID>
+    <ID>ParameterNaming:ReaderSelectionToolbar.kt:onSizeMeasured: ((IntSize) -&gt; Unit)? = null</ID>
+    <ID>ParameterNaming:ReaderSettingsPanel.kt:onCategorySelected: (ReaderSettingsCategory) -&gt; Unit</ID>
+    <ID>ParameterNaming:ReaderTtsPanel.kt:onEnsureCatalogLoaded: () -&gt; Unit</ID>
+    <ID>RethrowCaughtException:AccountsSettingsViewModel.kt:AccountsSettingsViewModel$throw e</ID>
+    <ID>RethrowCaughtException:BookCoverCustomizerSheet.kt:throw e</ID>
+    <ID>RethrowCaughtException:BookImageViewer.kt:throw ce</ID>
+    <ID>StateParam:LuminousRipple.kt:progress: State&lt;Float&gt;</ID>
+    <ID>StateParam:StatsTrending.kt:selectedIndexState: IntState</ID>
+    <ID>SwallowedException:BookManagementSettingsScreen.kt:e: SecurityException</ID>
+    <ID>SwallowedException:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$e: Exception</ID>
+    <ID>ThrowsCount:BookLibraryService.kt:BookLibraryService$private suspend fun ensureFreshBookUnlocked: Book?</ID>
+    <ID>ThrowsCount:BookLibraryService.kt:BookLibraryService$private suspend fun prepareBatchItem: PreparedBatchItem</ID>
+    <ID>ThrowsCount:BookStorageHelper.kt:BookStorageHelper$fun openFileDescriptor: ParcelFileDescriptor</ID>
+    <ID>ThrowsCount:BookStorageHelper.kt:BookStorageHelper$fun openInputStream: InputStream</ID>
+    <ID>ThrowsCount:BookshelfViewModel.kt:BookshelfViewModel$private fun startBookshelfSync</ID>
+    <ID>TooGenericExceptionCaught:AppUpdateRepository.kt:AppUpdateRepository$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:BookAssetProvider.kt:BookAssetProvider$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:BookDetailViewModel.kt:BookDetailViewModel$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:BookImportViewModel.kt:BookImportViewModel$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:BookLibraryService.kt:BookLibraryService$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:BookLibraryService.kt:BookLibraryService$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:BookLibraryService.kt:BookLibraryService$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:BookScanner.kt:BookScanner$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:BookStorageHelper.kt:BookStorageHelper$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:BookshelfViewModel.kt:BookshelfViewModel$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:CloudAutoSyncManager.kt:CloudAutoSyncManager$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:CloudSyncRepository.kt:CloudSyncRepository$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:CloudSyncWorker.kt:CloudSyncWorker$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:CloudTransferManager.kt:CloudTransferManager$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:CoverSearchService.kt:CoverSearchService$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:CryptoEngine.kt:CryptoEngine$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:EpubArchive.kt:EpubArchive$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:EpubArchive.kt:EpubArchive.Companion$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:EpubChapterPipeline.kt:EpubChapterPipeline$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:EpubParser.kt:EpubParser$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:GoogleAuthManager.kt:GoogleAuthManager$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:GoogleDriveClient.kt:GoogleDriveClient$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:GoogleDriveClient.kt:GoogleDriveClient$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:GoogleDriveClient.kt:GoogleDriveClient$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:LocalAutoBackupManager.kt:LocalAutoBackupManager$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:LocalAutoBackupWorker.kt:LocalAutoBackupWorker$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:PdbReader.kt:PdbReader$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:PdbReader.kt:PdbReader.Companion$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:ReaderEngineWarmup.kt:ReaderEngineWarmup$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ReaderSettingsViewModel.kt:ReaderSettingsViewModel$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ReaderViewModel.kt:ReaderViewModel$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:StorageSettingsViewModel.kt:StorageSettingsViewModel$err: Exception</ID>
+    <ID>TooGenericExceptionCaught:SyncCoordinator.kt:SyncCoordinator$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:TtsPlaybackController.kt:TtsPlaybackController$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:UserAvatarRepository.kt:UserAvatarRepository$t: Throwable</ID>
+    <ID>TooGenericExceptionCaught:WebDavClient.kt:WebDavClient$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:WebDavClient.kt:WebDavClient$e: Throwable</ID>
+    <ID>TooGenericExceptionCaught:WebDavClient.kt:WebDavClient$t: Throwable</ID>
+    <ID>UnusedParameter:AboutSettingsScreen.kt:versionCode: Long</ID>
+    <ID>UnusedParameter:AboutSettingsScreen.kt:versionName: String</ID>
+    <ID>UnusedParameter:BookAssetProvider.kt:BookAssetProvider$isForMainFrame: Boolean = true</ID>
+    <ID>UnusedParameter:BookDetailScreen.kt:onClickLabel: String? = null</ID>
+    <ID>UnusedParameter:BookImportScreen.kt:onNavigateToSettings: () -&gt; Unit = {}</ID>
+    <ID>UnusedParameter:BookLibraryService.kt:BookLibraryService$allCategoriesSnapshot: List&lt;Category&gt;</ID>
+    <ID>UnusedParameter:BookLibraryService.kt:BookLibraryService$book: Book</ID>
+    <ID>UnusedParameter:CryptoEngineTest.kt:ShadowKeyGenParameterSpecBuilder$keySize: Int</ID>
+    <ID>UnusedParameter:CryptoEngineTest.kt:ShadowKeyGenParameterSpecBuilder$purposes: Int</ID>
+    <ID>UnusedParameter:CryptoEngineTest.kt:ShadowKeyGenParameterSpecBuilder$vararg blockModes: String?</ID>
+    <ID>UnusedParameter:CryptoEngineTest.kt:ShadowKeyGenParameterSpecBuilder$vararg paddings: String?</ID>
+    <ID>UnusedParameter:EpubPublicationExtractor.kt:EpubPublicationExtractor$metadataEl: Element?</ID>
+    <ID>UnusedParameter:ReaderScreen.kt:initialChapterIndex: Int? = null</ID>
+    <ID>VariableNaming:ExpressiveEmptyState.kt:val xL_in = clipPos.x - cr2</ID>
+    <ID>VariableNaming:ExpressiveEmptyState.kt:val xL_out = clipPos.x - cw / 2</ID>
+    <ID>VariableNaming:ExpressiveEmptyState.kt:val xR_in = clipPos.x + 0.6f * d * cs</ID>
+    <ID>VariableNaming:ExpressiveEmptyState.kt:val xR_out = clipPos.x + cw / 2</ID>
+    <ID>ViewModelForwarding:MainScreen.kt:BookshelfScreen( viewModel = bookshelfViewModel, onOpenBook = onOpenBook, onPrewarmBook = onPrewarmBook, onOpenBookDetail = onOpenBookDetail, onNavigateToImport = onNavigateToImport, onNavigateToBookManagement = onNavigateToBookManagement, onNavigateToCategoryManagement = onNavigateToCategoryManagement, onOpenCloudTransfers = onOpenCloudTransfers, onOpenAccounts = onAccountClick, actions = themeToggleAction, isTopActiveProvider = isBookshelfTopActiveProvider, onInitialRevealComplete = onBookshelfInitialRevealComplete, onSelectionModeChange = onBookshelfSelectionModeChange, scrollToTopController = bookshelfScrollToTopController, )</ID>
+    <ID>ViewModelForwarding:MainScreen.kt:HistoryScreen( viewModel = historyViewModel, onOpenBook = onOpenBook, onPrewarmBook = onPrewarmBook, onOpenBookDetail = onOpenBookDetail, onOpenStats = onOpenStats, actions = themeToggleAction, isAmbientActive = selectedTab == MainNavTab.History &amp;&amp; currentIsTopActiveProvider(), scrollToTopController = historyScrollToTopController, )</ID>
+    <ID>ViewModelForwarding:Navigation.kt:MainScreen( onAction = onMainAction, bookshelfViewModel = bookshelfViewModel, historyViewModel = historyViewModel, appearanceSettings = appearanceSettings, isTopActiveProvider = isMainScreenTopActiveProvider, mainScreenAlphaProvider = mainScreenAlphaProvider, navBarHideProgressProvider = navBarHideProgressProvider, )</ID>
+    <ID>ViewModelForwarding:Navigation.kt:ReadingStatsScreen( viewModel = historyViewModel, onBack = popBackStack, onOpenBookDetail = { bookId -&gt; navigateTo(BookDetailRoute(bookId)) } )</ID>
+    <ID>ViewModelForwarding:Navigation.kt:RenderRegularDestination( entry = entry, saveableStateHolder = saveableStateHolder, application = application, bookshelfViewModel = bookshelfViewModel, historyViewModel = historyViewModel, appearanceSettings = appearanceSettings, isMainScreenTopActiveProvider = isMainScreenTopActiveProvider, onMainAction = onMainAction, navigateTo = navigateTo, popBackStack = popBackStack, onSearchBookshelfByEntity = onSearchBookshelfByEntity, )</ID>
+    <ID>ViewModelForwarding:Navigation.kt:RenderRegularDestination( entry = rootEntry, saveableStateHolder = saveableStateHolder, application = application, bookshelfViewModel = bookshelfViewModel, historyViewModel = historyViewModel, appearanceSettings = appearanceSettings, isMainScreenTopActiveProvider = isMainScreenTopActiveProvider, mainScreenAlphaProvider = { if (navigator.isReaderInCoverHost &amp;&amp; navigator.isCoverPresentation) { coverController.mainScreenAlpha } else { 1f } }, navBarHideProgressProvider = { if (navigator.isReaderInCoverHost &amp;&amp; navigator.isCoverPresentation) { coverController.navBarHideProgress } else { 0f } }, onMainAction = onMainAction, navigateTo = navigateTo, popBackStack = popBackStack, onSearchBookshelfByEntity = onSearchBookshelfByEntity, )</ID>
+    <ID>ViewModelForwarding:Navigation.kt:RenderRegularDestination( entry = topDetailEntry, saveableStateHolder = saveableStateHolder, application = application, bookshelfViewModel = bookshelfViewModel, historyViewModel = historyViewModel, appearanceSettings = appearanceSettings, isMainScreenTopActiveProvider = isMainScreenTopActiveProvider, onMainAction = onMainAction, navigateTo = navigateTo, popBackStack = popBackStack, onSearchBookshelfByEntity = onSearchBookshelfByEntity, )</ID>
+    <ID>ViewModelForwarding:ReaderSettingsPanel.kt:ReaderControlsSettings( viewModel = viewModel, isRtlReading = isRtlReading, contentPadding = contentPadding, scrollToTopController = controlsScrollController, onScrollRemainingPx = onScrollRemainingPx, )</ID>
+    <ID>ViewModelForwarding:ReaderSettingsPanel.kt:ReaderPageThemeSettings( viewModel = viewModel, contentPadding = contentPadding, scrollToTopController = pageThemeScrollController, onScrollRemainingPx = onScrollRemainingPx, )</ID>
+    <ID>ViewModelForwarding:ReaderSettingsPanel.kt:ReaderSettingsPanel( selectedCategory = selectedCategory, onCategorySelected = { selectedCategory = it }, viewModel = viewModel, isRtlReading = isRtlReading, onNavigateToCustomCss = { viewModel.flushPendingChangesNow() onNavigateToCustomCss() }, onNavigateToFontSettings = { viewModel.flushPendingChangesNow() onNavigateToFontSettings() }, modifier = Modifier.weight(1f) )</ID>
+    <ID>ViewModelForwarding:ReaderSettingsPanel.kt:ReaderTypographySettings( viewModel = viewModel, onNavigateToCustomCss = onNavigateToCustomCss, onNavigateToFontSettings = onNavigateToFontSettings, contentPadding = contentPadding, scrollToTopController = typographyScrollController, onScrollRemainingPx = onScrollRemainingPx, )</ID>
+    <ID>ViewModelForwarding:ReaderSettingsScreen.kt:ReaderSettingsPanel( selectedCategory = selectedCategory, onCategorySelected = handleCategorySelected, viewModel = viewModel, onNavigateToCustomCss = { viewModel.flushPendingChangesNow() onNavigateToCustomCss() }, onNavigateToFontSettings = { viewModel.flushPendingChangesNow() onNavigateToFontSettings() }, showBottomDock = false, scrollToTopController = scrollToTopController, onScrollRemainingPx = { remainingPx -&gt; scrollBehavior.state.contentOffset = -remainingPx.coerceAtLeast(0f) }, contentPadding = contentPadding, modifier = Modifier.fillMaxSize() )</ID>
+    <ID>ViewModelInjection:Navigation.kt:val accountsViewModel: AccountsSettingsViewModel = viewModel()</ID>
+    <ID>ViewModelInjection:Navigation.kt:val appearanceViewModel: AppearanceSettingsViewModel = viewModel()</ID>
+    <ID>ViewModelInjection:Navigation.kt:val bookManagementViewModel: BookManagementSettingsViewModel = viewModel()</ID>
+    <ID>ViewModelInjection:Navigation.kt:val bookshelfSettingsViewModel: BookshelfSettingsViewModel = viewModel()</ID>
+    <ID>ViewModelInjection:Navigation.kt:val categoryManagementViewModel: CategoryManagementViewModel = viewModel()</ID>
+    <ID>ViewModelInjection:Navigation.kt:val detailViewModel: BookDetailViewModel = viewModel( key = "BookDetailViewModel_${route.bookId}", factory = BookDetailViewModel.provideFactory(application, route.bookId), )</ID>
+    <ID>ViewModelInjection:Navigation.kt:val groupAliasManagementViewModel: GroupAliasManagementViewModel = viewModel()</ID>
+    <ID>ViewModelInjection:Navigation.kt:val importViewModel: BookImportViewModel = viewModel()</ID>
+    <ID>ViewModelInjection:Navigation.kt:val readerViewModel: ReaderViewModel = viewModel( key = "ReaderViewModel_${route.bookId}_${route.initialChapterIndex}", factory = ReaderViewModel.provideFactory( application, route.bookId, route.initialChapterIndex, ), )</ID>
+  </CurrentIssues>
+</SmellBaseline>
