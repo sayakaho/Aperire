@@ -81,8 +81,6 @@
     <ID>ComposableParamOrder:HistoryBotanicalPrimitives.kt:@Composable fun HistoryBotanicalBackdrop</ID>
     <ID>ComposableParamOrder:HistoryBotanicalPrimitives.kt:@Composable fun HistoryBotanicalForeground</ID>
     <ID>ComposableParamOrder:HistoryScreen.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable fun HistoryContent</ID>
-    <ID>ComposableParamOrder:Navigation.kt:@Composable private fun RenderReaderDestination</ID>
-    <ID>ComposableParamOrder:Navigation.kt:@Composable private fun RenderRegularDestination</ID>
     <ID>ComposableParamOrder:ReaderCanvas.kt:@Composable fun ReaderCanvas</ID>
     <ID>ComposableParamOrder:ReaderControlsSettings.kt:@Composable fun ReaderControlsSettings</ID>
     <ID>ComposableParamOrder:ReaderControlsSettings.kt:@OptIn(ExperimentalMaterial3ExpressiveApi::class) @Composable internal fun ControlsSettingsContent</ID>
@@ -208,8 +206,6 @@
     <ID>CyclomaticComplexMethod:ReadingStatistics.kt:fun calculateReadingStatistics: ReadingStatisticsSummary</ID>
     <ID>CyclomaticComplexMethod:ReadingStatsScreen.kt:@Composable private fun StatsHeroCard</ID>
     <ID>CyclomaticComplexMethod:RemoteSyncCoordinationTest.kt:RemoteSyncCoordinationTest.FakeWebDavServer$fun handle: Response</ID>
-    <ID>CyclomaticComplexMethod:Routes.kt:internal fun AperireRoute.serialize: String</ID>
-    <ID>CyclomaticComplexMethod:Routes.kt:internal fun deserializeRegularRoute: RegularRoute</ID>
     <ID>CyclomaticComplexMethod:StatsTrending.kt:@Composable fun StatsTrendingSection</ID>
     <ID>CyclomaticComplexMethod:StatsTrending.kt:internal fun Modifier.horizontalScrubGesture: Modifier</ID>
     <ID>CyclomaticComplexMethod:StatsTrendingDay.kt:@Composable internal fun StatsTrendingDaySection</ID>
@@ -599,7 +595,6 @@
     <ID>ParameterNaming:CloudTransfersScreen.kt:onRetryAllFailed: () -&gt; Unit</ID>
     <ID>ParameterNaming:CloudUploadDestinationSheet.kt:onEnqueued: (count: Int) -&gt; Unit</ID>
     <ID>ParameterNaming:MainScreen.kt:onTabSelected: (MainNavTab) -&gt; Unit</ID>
-    <ID>ParameterNaming:Navigation.kt:onCoverChapterChanged: (Boolean) -&gt; Unit</ID>
     <ID>ParameterNaming:Navigation.kt:onReaderFullscreenChanged: (Boolean) -&gt; Unit = {}</ID>
     <ID>ParameterNaming:PalettePreviewScreen.kt:onSpecSelected: (ColorSpecVersion) -&gt; Unit</ID>
     <ID>ParameterNaming:PalettePreviewScreen.kt:onStyleSelected: (PaletteStylePreference) -&gt; Unit</ID>
@@ -677,11 +672,6 @@
     <ID>VariableNaming:ExpressiveEmptyState.kt:val xR_out = clipPos.x + cw / 2</ID>
     <ID>ViewModelForwarding:MainScreen.kt:BookshelfScreen( viewModel = bookshelfViewModel, onOpenBook = onOpenBook, onPrewarmBook = onPrewarmBook, onOpenBookDetail = onOpenBookDetail, onNavigateToImport = onNavigateToImport, onNavigateToBookManagement = onNavigateToBookManagement, onNavigateToCategoryManagement = onNavigateToCategoryManagement, onOpenCloudTransfers = onOpenCloudTransfers, onOpenAccounts = onAccountClick, actions = themeToggleAction, isTopActiveProvider = isBookshelfTopActiveProvider, onInitialRevealComplete = onBookshelfInitialRevealComplete, onSelectionModeChange = onBookshelfSelectionModeChange, scrollToTopController = bookshelfScrollToTopController, )</ID>
     <ID>ViewModelForwarding:MainScreen.kt:HistoryScreen( viewModel = historyViewModel, onOpenBook = onOpenBook, onPrewarmBook = onPrewarmBook, onOpenBookDetail = onOpenBookDetail, onOpenStats = onOpenStats, actions = themeToggleAction, isAmbientActive = selectedTab == MainNavTab.History &amp;&amp; currentIsTopActiveProvider(), scrollToTopController = historyScrollToTopController, )</ID>
-    <ID>ViewModelForwarding:Navigation.kt:MainScreen( onAction = onMainAction, bookshelfViewModel = bookshelfViewModel, historyViewModel = historyViewModel, appearanceSettings = appearanceSettings, isTopActiveProvider = isMainScreenTopActiveProvider, mainScreenAlphaProvider = mainScreenAlphaProvider, navBarHideProgressProvider = navBarHideProgressProvider, )</ID>
-    <ID>ViewModelForwarding:Navigation.kt:ReadingStatsScreen( viewModel = historyViewModel, onBack = popBackStack, onOpenBookDetail = { bookId -&gt; navigateTo(BookDetailRoute(bookId)) } )</ID>
-    <ID>ViewModelForwarding:Navigation.kt:RenderRegularDestination( entry = entry, saveableStateHolder = saveableStateHolder, application = application, bookshelfViewModel = bookshelfViewModel, historyViewModel = historyViewModel, appearanceSettings = appearanceSettings, isMainScreenTopActiveProvider = isMainScreenTopActiveProvider, onMainAction = onMainAction, navigateTo = navigateTo, popBackStack = popBackStack, onSearchBookshelfByEntity = onSearchBookshelfByEntity, )</ID>
-    <ID>ViewModelForwarding:Navigation.kt:RenderRegularDestination( entry = rootEntry, saveableStateHolder = saveableStateHolder, application = application, bookshelfViewModel = bookshelfViewModel, historyViewModel = historyViewModel, appearanceSettings = appearanceSettings, isMainScreenTopActiveProvider = isMainScreenTopActiveProvider, mainScreenAlphaProvider = { if (navigator.isReaderInCoverHost &amp;&amp; navigator.isCoverPresentation) { coverController.mainScreenAlpha } else { 1f } }, navBarHideProgressProvider = { if (navigator.isReaderInCoverHost &amp;&amp; navigator.isCoverPresentation) { coverController.navBarHideProgress } else { 0f } }, onMainAction = onMainAction, navigateTo = navigateTo, popBackStack = popBackStack, onSearchBookshelfByEntity = onSearchBookshelfByEntity, )</ID>
-    <ID>ViewModelForwarding:Navigation.kt:RenderRegularDestination( entry = topDetailEntry, saveableStateHolder = saveableStateHolder, application = application, bookshelfViewModel = bookshelfViewModel, historyViewModel = historyViewModel, appearanceSettings = appearanceSettings, isMainScreenTopActiveProvider = isMainScreenTopActiveProvider, onMainAction = onMainAction, navigateTo = navigateTo, popBackStack = popBackStack, onSearchBookshelfByEntity = onSearchBookshelfByEntity, )</ID>
     <ID>ViewModelForwarding:ReaderSettingsPanel.kt:ReaderControlsSettings( viewModel = viewModel, isRtlReading = isRtlReading, contentPadding = contentPadding, scrollToTopController = controlsScrollController, onScrollRemainingPx = onScrollRemainingPx, )</ID>
     <ID>ViewModelForwarding:ReaderSettingsPanel.kt:ReaderPageThemeSettings( viewModel = viewModel, contentPadding = contentPadding, scrollToTopController = pageThemeScrollController, onScrollRemainingPx = onScrollRemainingPx, )</ID>
     <ID>ViewModelForwarding:ReaderSettingsPanel.kt:ReaderSettingsPanel( selectedCategory = selectedCategory, onCategorySelected = { selectedCategory = it }, viewModel = viewModel, isRtlReading = isRtlReading, onNavigateToCustomCss = { viewModel.flushPendingChangesNow() onNavigateToCustomCss() }, onNavigateToFontSettings = { viewModel.flushPendingChangesNow() onNavigateToFontSettings() }, modifier = Modifier.weight(1f) )</ID>
