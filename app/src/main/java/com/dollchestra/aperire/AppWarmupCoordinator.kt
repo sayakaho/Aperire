@@ -11,6 +11,7 @@ import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.ui.designsystem.theme.parseOptionalHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.warmupSeedPresetSwatches
 import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
@@ -191,8 +192,13 @@ object AppWarmupCoordinator {
         ioScope.launch { AppDataRegistry.bookManagementSettingsStore(appContext).warmup() }
         ioScope.launch { AppDataRegistry.localBackupSettingsStore(appContext).warmup() }
         defaultScope.launch {
-            val style = AppDataRegistry.appearanceSettingsStore(appContext).settingsState.value.paletteStyle
-            warmupSeedPresetSwatches(style)
+            val appearance = AppDataRegistry.appearanceSettingsStore(appContext).settingsState.value
+            warmupSeedPresetSwatches(
+                style = appearance.paletteStyle,
+                specVersion = appearance.specVersion,
+                contrastLevel = appearance.contrastLevel,
+                tertiarySeedColor = parseOptionalHexColor(appearance.tertiarySeedColorHex),
+            )
         }
     }
 

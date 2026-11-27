@@ -15,7 +15,7 @@ room = "2.6.1"
 robolectric = "4.18.1"
 ksp = "2.3.6"
 kotlinxSerialization = "1.13.0"
-materialKolor = "2.0.2"
+materialKolor = "6.1.0"
 material3 = "1.5.0"
 jsoup = "1.24.1"
 soraEditor = "0.23.6"
@@ -44,7 +44,7 @@ androidsvg = { group = "com.caverock", name = "androidsvg-aar", version.ref = "a
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 sora-editor = { group = "io.github.Rosemoe.sora-editor", name = "editor", version.ref = "soraEditor" }
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
-material-kolor = { group = "com.materialkolor", name = "material-kolor", version.ref = "materialKolor" }
+material-kolor-material3 = { group = "com.materialkolor", name = "material-kolor-material3", version.ref = "materialKolor" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashScreen" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

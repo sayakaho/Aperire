@@ -16,16 +16,19 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import androidx.annotation.StringRes
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
+import com.materialkolor.Contrast
 import com.materialkolor.PaletteStyle
-import com.materialkolor.dynamicColorScheme
+import com.materialkolor.dynamiccolor.ColorSpec
+import com.materialkolor.dynamiccolor.DynamicScheme
 import com.materialkolor.ktx.harmonize
 import com.materialkolor.ktx.toDynamicScheme
+import com.materialkolor.material3.dynamicColorScheme
 import com.materialkolor.palettes.TonalPalette
-import com.materialkolor.scheme.DynamicScheme
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
@@ -218,7 +221,7 @@ data class FourZoneColors(
     val container: Color
 )
 
-fun PaletteStylePreference.toMaterialKolorStyle(): PaletteStyle = when (this) {
+fun PaletteStylePreference.toMaterialKolorStyle(tertiarySeedColor: Color? = null): PaletteStyle = when (this) {
     PaletteStylePreference.TonalSpot -> PaletteStyle.TonalSpot
     PaletteStylePreference.Neutral -> PaletteStyle.Neutral
     PaletteStylePreference.Vibrant -> PaletteStyle.Vibrant
@@ -228,6 +231,19 @@ fun PaletteStylePreference.toMaterialKolorStyle(): PaletteStyle = when (this) {
     PaletteStylePreference.Monochrome -> PaletteStyle.Monochrome
     PaletteStylePreference.Fidelity -> PaletteStyle.Fidelity
     PaletteStylePreference.Content -> PaletteStyle.Content
+    PaletteStylePreference.Cmf -> PaletteStyle.Cmf(tertiarySeedColor = tertiarySeedColor)
+}
+
+fun ColorSpecVersion.toMaterialKolorSpecVersion(): ColorSpec.SpecVersion = when (this) {
+    ColorSpecVersion.Spec2021 -> ColorSpec.SpecVersion.SPEC_2021
+    ColorSpecVersion.Spec2025 -> ColorSpec.SpecVersion.SPEC_2025
+    ColorSpecVersion.Spec2026 -> ColorSpec.SpecVersion.SPEC_2026
+}
+
+fun ContrastLevelPreference.toMaterialKolorContrast(): Contrast = when (this) {
+    ContrastLevelPreference.Default -> Contrast.Default
+    ContrastLevelPreference.Medium -> Contrast.Medium
+    ContrastLevelPreference.High -> Contrast.High
 }
 
 fun getSystemDynamicSwatch(context: Context): FourZoneColors {
@@ -240,18 +256,41 @@ fun getSystemDynamicSwatch(context: Context): FourZoneColors {
     )
 }
 
-private const val MAX_SWATCH_PREVIEW_CACHE_SIZE = 256
-private val swatchPreviewCache = ConcurrentHashMap<Long, FourZoneColors>()
+private data class SwatchPreviewCacheKey(
+    val seedArgb: Int,
+    val style: PaletteStylePreference,
+    val specVersion: ColorSpecVersion,
+    val contrastLevel: ContrastLevelPreference,
+    val tertiarySeedArgb: Int?,
+)
 
-fun previewColorsForStyle(seed: Color, style: PaletteStylePreference): FourZoneColors {
-    val cacheKey = (seed.toArgb().toLong() shl 32) or (style.ordinal.toLong() and 0xFFFF_FFFFL)
+private const val MAX_SWATCH_PREVIEW_CACHE_SIZE = 256
+private val swatchPreviewCache = ConcurrentHashMap<SwatchPreviewCacheKey, FourZoneColors>()
+
+fun previewColorsForStyle(
+    seed: Color,
+    style: PaletteStylePreference,
+    specVersion: ColorSpecVersion = ColorSpecVersion.Spec2025,
+    contrastLevel: ContrastLevelPreference = ContrastLevelPreference.Default,
+    tertiarySeedColor: Color? = null,
+): FourZoneColors {
+    val effectiveTertiarySeed = if (style == PaletteStylePreference.Cmf) tertiarySeedColor else null
+    val cacheKey = SwatchPreviewCacheKey(
+        seedArgb = seed.toArgb(),
+        style = style,
+        specVersion = specVersion,
+        contrastLevel = contrastLevel,
+        tertiarySeedArgb = effectiveTertiarySeed?.toArgb(),
+    )
     swatchPreviewCache[cacheKey]?.let { return it }
 
     val scheme = dynamicColorScheme(
         seedColor = seed,
         isDark = false,
         isAmoled = false,
-        style = style.toMaterialKolorStyle()
+        style = style.toMaterialKolorStyle(tertiarySeedColor = effectiveTertiarySeed),
+        contrastLevel = contrastLevel.toMaterialKolorContrast().value,
+        specVersion = specVersion.toMaterialKolorSpecVersion(),
     )
     val swatch = FourZoneColors(
         primary = scheme.primary,
@@ -266,17 +305,28 @@ fun previewColorsForStyle(seed: Color, style: PaletteStylePreference): FourZoneC
     return swatch
 }
 
-fun warmupSeedPresetSwatches(style: PaletteStylePreference) {
+fun warmupSeedPresetSwatches(
+    style: PaletteStylePreference,
+    specVersion: ColorSpecVersion = ColorSpecVersion.Spec2025,
+    contrastLevel: ContrastLevelPreference = ContrastLevelPreference.Default,
+    tertiarySeedColor: Color? = null,
+) {
     DefaultSeedColorPresets.forEach { preset ->
-        previewColorsForStyle(preset.color, style)
+        previewColorsForStyle(
+            seed = preset.color,
+            style = style,
+            specVersion = specVersion,
+            contrastLevel = contrastLevel,
+            tertiarySeedColor = tertiarySeedColor,
+        )
     }
 }
 
 private const val PURE_DARK_CONTAINER_LOW_TONE = 4
 private const val PURE_DARK_CONTAINER_TONE = 7
 private const val PURE_DARK_CONTAINER_HIGH_TONE = 10
-private const val PURE_DARK_SURFACE_BRIGHT_TONE = 13
-private const val PURE_DARK_CONTAINER_HIGHEST_TONE = 17
+private const val PURE_DARK_SURFACE_BRIGHT_TONE = 12
+private const val PURE_DARK_CONTAINER_HIGHEST_TONE = 14
 
 val ColorScheme.isDark: Boolean
     get() = surface.luminance() < 0.5f
@@ -304,15 +354,22 @@ fun resolveDynamicScheme(
     seedColor: Color,
     isDark: Boolean,
     style: PaletteStylePreference,
-): DynamicScheme = seedColor.toDynamicScheme(
-    isDark = isDark,
-    style = style.toMaterialKolorStyle(),
-    contrastLevel = 0.0,
-)
+    specVersion: ColorSpecVersion = ColorSpecVersion.Spec2025,
+    contrastLevel: ContrastLevelPreference = ContrastLevelPreference.Default,
+    tertiarySeedColor: Color? = null,
+): DynamicScheme {
+    val effectiveTertiarySeed = if (style == PaletteStylePreference.Cmf) tertiarySeedColor else null
+    return seedColor.toDynamicScheme(
+        isDark = isDark,
+        style = style.toMaterialKolorStyle(tertiarySeedColor = effectiveTertiarySeed),
+        contrastLevel = contrastLevel.toMaterialKolorContrast().value,
+        specVersion = specVersion.toMaterialKolorSpecVersion(),
+    )
+}
 
 /**
- * 全应用唯一配色引擎。Pure Dark 模式下基于种子中性色盘重塑完整 OLED Surface 阶梯，
- * 避免仅置黑 `surface` 而遗留亮灰容器断层。
+ * 全应用唯一配色引擎。Pure Dark 模式下借助 [dynamicColorScheme] 的 `modifyColorScheme` 钩子
+ * 基于种子中性色盘重塑完整 OLED Surface 阶梯，避免仅置黑 `surface` 而遗留亮灰容器断层。
  */
 fun buildAppColorScheme(
     seedColor: Color,
@@ -320,29 +377,71 @@ fun buildAppColorScheme(
     isAmoled: Boolean,
     style: PaletteStylePreference,
     specVersion: ColorSpecVersion,
-    dynamicScheme: DynamicScheme = resolveDynamicScheme(seedColor, isDark, style),
-): ColorScheme {
-    val base = dynamicColorScheme(
+    contrastLevel: ContrastLevelPreference = ContrastLevelPreference.Default,
+    tertiarySeedColor: Color? = null,
+    primaryOverride: Color? = null,
+    secondaryOverride: Color? = null,
+    tertiaryOverride: Color? = null,
+    neutralOverride: Color? = null,
+    neutralVariantOverride: Color? = null,
+    errorOverride: Color? = null,
+    dynamicScheme: DynamicScheme = resolveDynamicScheme(
         seedColor = seedColor,
         isDark = isDark,
-        isAmoled = isDark && isAmoled,
-        style = style.toMaterialKolorStyle(),
-        isExtendedFidelity = specVersion == ColorSpecVersion.Spec2025,
+        style = style,
+        specVersion = specVersion,
+        contrastLevel = contrastLevel,
+        tertiarySeedColor = tertiarySeedColor,
+    ),
+    modifyColorScheme: ((ColorScheme) -> ColorScheme)? = null,
+): ColorScheme {
+    val effectiveTertiarySeed = if (style == PaletteStylePreference.Cmf) tertiarySeedColor else null
+    val pureDarkEnabled = isDark && isAmoled
+    return dynamicColorScheme(
+        seedColor = seedColor,
+        isDark = isDark,
+        isAmoled = pureDarkEnabled,
+        primary = primaryOverride,
+        secondary = secondaryOverride,
+        tertiary = tertiaryOverride,
+        neutral = neutralOverride,
+        neutralVariant = neutralVariantOverride,
+        error = errorOverride,
+        style = style.toMaterialKolorStyle(tertiarySeedColor = effectiveTertiarySeed),
+        contrastLevel = contrastLevel.toMaterialKolorContrast().value,
+        specVersion = specVersion.toMaterialKolorSpecVersion(),
+        modifyColorScheme = { generated ->
+            val adjusted = if (pureDarkEnabled) {
+                generated.withPureDarkOledSurfaces(dynamicScheme.neutralPalette)
+            } else {
+                generated
+            }
+            modifyColorScheme?.invoke(adjusted) ?: adjusted
+        },
     )
-    if (!isDark || !isAmoled) return base
+}
 
-    val neutral = dynamicScheme.neutralPalette
-    return base.copy(
-        background = Color.Black,
-        surface = Color.Black,
-        surfaceDim = Color.Black,
-        surfaceContainerLowest = Color.Black,
-        surfaceContainerLow = Color(neutral.tone(PURE_DARK_CONTAINER_LOW_TONE)),
-        surfaceContainer = Color(neutral.tone(PURE_DARK_CONTAINER_TONE)),
-        surfaceContainerHigh = Color(neutral.tone(PURE_DARK_CONTAINER_HIGH_TONE)),
-        surfaceBright = Color(neutral.tone(PURE_DARK_SURFACE_BRIGHT_TONE)),
-        surfaceContainerHighest = Color(neutral.tone(PURE_DARK_CONTAINER_HIGHEST_TONE)),
-    )
+private fun ColorScheme.withPureDarkOledSurfaces(neutral: TonalPalette): ColorScheme = copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceDim = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(neutral.tone(PURE_DARK_CONTAINER_LOW_TONE)),
+    surfaceContainer = Color(neutral.tone(PURE_DARK_CONTAINER_TONE)),
+    surfaceContainerHigh = Color(neutral.tone(PURE_DARK_CONTAINER_HIGH_TONE)),
+    surfaceBright = Color(neutral.tone(PURE_DARK_SURFACE_BRIGHT_TONE)),
+    surfaceContainerHighest = Color(neutral.tone(PURE_DARK_CONTAINER_HIGHEST_TONE)),
+)
+
+internal fun parseOptionalHexColor(hex: String?): Color? {
+    val cleanHex = hex?.trim()?.removePrefix("#").orEmpty()
+    if (cleanHex.length != 6 && cleanHex.length != 8) return null
+    val colorLong = cleanHex.toLongOrNull(16) ?: return null
+    return if (cleanHex.length == 6) {
+        Color(colorLong or 0xFF000000L)
+    } else {
+        Color(colorLong)
+    }
 }
 
 @Composable
@@ -365,6 +464,8 @@ fun rememberAppColorScheme(
             isAmoled = settings.amoledDark,
             style = settings.paletteStyle,
             specVersion = settings.specVersion,
+            contrastLevel = settings.contrastLevel,
+            tertiarySeedColor = parseOptionalHexColor(settings.tertiarySeedColorHex),
         )
     }
 }

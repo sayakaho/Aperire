@@ -4,6 +4,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.components.labelRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AppearanceSettingsTest {
@@ -14,8 +15,17 @@ class AppearanceSettingsTest {
         assertEquals(DarkModePreference.System, settings.darkMode)
         assertFalse(settings.amoledDark)
         assertEquals(SYSTEM_DYNAMIC_COLOR_HEX, settings.seedColorHex)
+        assertNull(settings.tertiarySeedColorHex)
         assertEquals(PaletteStylePreference.TonalSpot, settings.paletteStyle)
         assertEquals(ColorSpecVersion.Spec2025, settings.specVersion)
+        assertEquals(ContrastLevelPreference.Default, settings.contrastLevel)
+    }
+
+    @Test
+    fun contrastLevelPreference_hasCorrectLabelResources() {
+        assertEquals(R.string.appearance_contrast_default, ContrastLevelPreference.Default.labelRes)
+        assertEquals(R.string.appearance_contrast_medium, ContrastLevelPreference.Medium.labelRes)
+        assertEquals(R.string.appearance_contrast_high, ContrastLevelPreference.High.labelRes)
     }
 
     @Test

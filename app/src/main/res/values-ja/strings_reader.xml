@@ -324,6 +324,9 @@
     <string name="reader_settings_color_light_text">ライト文字</string>
     <string name="reader_settings_color_dark_bg">ダーク背景</string>
     <string name="reader_settings_color_dark_text">ダーク文字</string>
+    <string name="reader_settings_theme_contrast_title">コントラスト</string>
+    <string name="reader_settings_theme_contrast_light_badge">ライト %1$s:1</string>
+    <string name="reader_settings_theme_contrast_dark_badge">ダーク %1$s:1</string>
 
     <!-- 高度な設定とCSS無効化 (Advanced & CSS Overrides) -->
     <string name="reader_settings_section_advanced">高度な設定</string>

@@ -26,6 +26,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Colorize
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.ColorScheme
@@ -58,20 +60,23 @@ import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
+import com.dollchestra.aperire.ui.designsystem.kit.ColorPickerDialog
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.buildAppColorScheme
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.designsystem.theme.getSystemDynamicSwatch
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
+import com.dollchestra.aperire.ui.designsystem.theme.parseOptionalHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.resolveDynamicScheme
-import com.materialkolor.MaterialKolors
+import com.dollchestra.aperire.ui.designsystem.theme.toHex
 import java.util.Locale
 
 // region 1. 入口与配置契约
@@ -100,32 +105,58 @@ fun PalettePreviewScreen(
     var previewDark by remember(isAppDark) { mutableStateOf(isAppDark) }
     var previewStyle by remember(settings.paletteStyle) { mutableStateOf(settings.paletteStyle) }
     var previewSpec by remember(settings.specVersion) { mutableStateOf(settings.specVersion) }
+    var previewContrast by remember(settings.contrastLevel) { mutableStateOf(settings.contrastLevel) }
+    var previewTertiaryHex by remember(settings.tertiarySeedColorHex) { mutableStateOf(settings.tertiarySeedColorHex) }
+    var showTertiaryColorDialog by remember { mutableStateOf(false) }
 
-    val dynamicScheme = remember(currentSeedColor, previewStyle, previewDark) {
+    val isCmfStyle = previewStyle == PaletteStylePreference.Cmf
+    val effectiveSpec = if (isCmfStyle) ColorSpecVersion.Spec2026 else previewSpec
+    val effectiveTertiaryColor = remember(previewTertiaryHex, isCmfStyle) {
+        if (isCmfStyle) parseOptionalHexColor(previewTertiaryHex) else null
+    }
+
+    val dynamicScheme = remember(
+        currentSeedColor,
+        previewStyle,
+        effectiveSpec,
+        previewDark,
+        previewContrast,
+        effectiveTertiaryColor,
+    ) {
         resolveDynamicScheme(
             seedColor = currentSeedColor,
             isDark = previewDark,
             style = previewStyle,
+            specVersion = effectiveSpec,
+            contrastLevel = previewContrast,
+            tertiarySeedColor = effectiveTertiaryColor,
         )
     }
 
-    val previewColorScheme = remember(currentSeedColor, previewStyle, previewSpec, previewDark, settings.amoledDark, dynamicScheme) {
+    val previewColorScheme = remember(
+        currentSeedColor,
+        previewStyle,
+        effectiveSpec,
+        previewDark,
+        settings.amoledDark,
+        previewContrast,
+        effectiveTertiaryColor,
+        dynamicScheme,
+    ) {
         buildAppColorScheme(
             seedColor = currentSeedColor,
             isDark = previewDark,
             isAmoled = settings.amoledDark,
             style = previewStyle,
-            specVersion = previewSpec,
+            specVersion = effectiveSpec,
+            contrastLevel = previewContrast,
+            tertiarySeedColor = effectiveTertiaryColor,
             dynamicScheme = dynamicScheme,
         )
     }
 
-    val extendedColors = remember(dynamicScheme, previewSpec, previewDark, settings.amoledDark) {
-        MaterialKolors(
-            scheme = dynamicScheme,
-            isAmoled = settings.amoledDark && previewDark,
-            isExtendedFidelity = (previewSpec == ColorSpecVersion.Spec2025)
-        )
+    val shadowColor = remember(dynamicScheme) {
+        Color(dynamicScheme.shadow)
     }
 
     val tonalPalettes = remember(dynamicScheme) {
@@ -176,6 +207,8 @@ fun PalettePreviewScreen(
                     onStyleSelected = { previewStyle = it },
                     selectedSpec = previewSpec,
                     onSpecSelected = { previewSpec = it },
+                    selectedContrast = previewContrast,
+                    onContrastSelect = { previewContrast = it },
                     isWide = isWide
                 )
             }
@@ -186,7 +219,14 @@ fun PalettePreviewScreen(
                 modifier = Modifier.fillMaxSize()
             ) {
                 item(key = "seed_color_header") {
-                    SeedColorHeader(seedColor = currentSeedColor)
+                    SeedColorHeader(
+                        seedColor = currentSeedColor,
+                        isCmfStyle = isCmfStyle,
+                        tertiarySeedHex = previewTertiaryHex,
+                        fallbackTertiaryColor = previewColorScheme.tertiary,
+                        onPickTertiarySeed = { showTertiaryColorDialog = true },
+                        onResetTertiarySeed = { previewTertiaryHex = null },
+                    )
                 }
 
                 item(key = "tonal_palettes") {
@@ -243,7 +283,11 @@ fun PalettePreviewScreen(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            SemanticFixedRolesRow(colors = extendedColors, isLandscape = isRolesLandscape, onCopyColor = { copyColorToClipboard(context, it) })
+                            SemanticFixedRolesRow(
+                                scheme = previewColorScheme,
+                                isLandscape = isRolesLandscape,
+                                onCopyColor = { copyColorToClipboard(context, it) },
+                            )
                         }
                     }
                 }
@@ -266,11 +310,24 @@ fun PalettePreviewScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    SemanticSurfacesBlock(scheme = previewColorScheme, onCopyColor = { copyColorToClipboard(context, it) }, modifier = Modifier.weight(3f))
-                                    SemanticInverseAndUtilitiesBlock(scheme = previewColorScheme, shadowColor = extendedColors.shadow(), onCopyColor = { copyColorToClipboard(context, it) }, modifier = Modifier.weight(1f))
+                                    SemanticSurfacesBlock(
+                                        scheme = previewColorScheme,
+                                        onCopyColor = { copyColorToClipboard(context, it) },
+                                        modifier = Modifier.weight(3f),
+                                    )
+                                    SemanticInverseAndUtilitiesBlock(
+                                        scheme = previewColorScheme,
+                                        shadowColor = shadowColor,
+                                        onCopyColor = { copyColorToClipboard(context, it) },
+                                        modifier = Modifier.weight(1f),
+                                    )
                                 }
                             } else {
-                                SemanticSurfacesBlock(scheme = previewColorScheme, onCopyColor = { copyColorToClipboard(context, it) }, modifier = Modifier.fillMaxWidth())
+                                SemanticSurfacesBlock(
+                                    scheme = previewColorScheme,
+                                    onCopyColor = { copyColorToClipboard(context, it) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = stringResource(R.string.palette_preview_inverse_utilities),
@@ -278,13 +335,30 @@ fun PalettePreviewScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                SemanticInverseAndUtilitiesBlock(scheme = previewColorScheme, shadowColor = extendedColors.shadow(), onCopyColor = { copyColorToClipboard(context, it) }, modifier = Modifier.fillMaxWidth())
+                                SemanticInverseAndUtilitiesBlock(
+                                    scheme = previewColorScheme,
+                                    shadowColor = shadowColor,
+                                    onCopyColor = { copyColorToClipboard(context, it) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showTertiaryColorDialog) {
+        ColorPickerDialog(
+            title = stringResource(R.string.appearance_cmf_tertiary_seed_dialog_title),
+            initialColorHex = previewTertiaryHex ?: previewColorScheme.tertiary.toHex(),
+            onConfirm = { hex ->
+                previewTertiaryHex = hex
+                showTertiaryColorDialog = false
+            },
+            onDismiss = { showTertiaryColorDialog = false }
+        )
     }
 }
 
@@ -295,26 +369,84 @@ fun PalettePreviewScreen(
 @Composable
 private fun SeedColorHeader(
     seedColor: Color,
+    isCmfStyle: Boolean,
+    tertiarySeedHex: String?,
+    fallbackTertiaryColor: Color,
+    onPickTertiarySeed: () -> Unit,
+    onResetTertiarySeed: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tertiaryColor = remember(tertiarySeedHex, fallbackTertiaryColor) {
+        parseOptionalHexColor(tertiarySeedHex) ?: fallbackTertiaryColor
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
         modifier = modifier.fillMaxWidth()
     ) {
-        Box(
-            modifier = Modifier
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(seedColor)
-                .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            text = String.format(Locale.US, "#%06X", 0xFFFFFF and seedColor.toArgb()),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(seedColor)
+                    .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = String.format(Locale.US, "#%06X", 0xFFFFFF and seedColor.toArgb()),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        if (isCmfStyle) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onPickTertiarySeed)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(tertiaryColor)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+                    )
+                    Text(
+                        text = tertiarySeedHex?.uppercase(Locale.US)
+                            ?: stringResource(R.string.appearance_cmf_tertiary_seed),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!tertiarySeedHex.isNullOrBlank()) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.appearance_cmf_tertiary_seed_reset),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(15.dp)
+                                .clickable(onClick = onResetTertiarySeed)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Colorize,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -324,9 +456,14 @@ private fun StickyPreviewControlsBar(
     onStyleSelected: (PaletteStylePreference) -> Unit,
     selectedSpec: ColorSpecVersion,
     onSpecSelected: (ColorSpecVersion) -> Unit,
+    selectedContrast: ContrastLevelPreference,
+    onContrastSelect: (ContrastLevelPreference) -> Unit,
     isWide: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val isCmfStyle = selectedStyle == PaletteStylePreference.Cmf
+    val displayedSpec = if (isCmfStyle) ColorSpecVersion.Spec2026 else selectedSpec
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -344,34 +481,41 @@ private fun StickyPreviewControlsBar(
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 if (isWide) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        ButtonGroup(
-                            items = ColorSpecVersion.entries,
-                            selectedItem = selectedSpec,
-                            onItemSelected = onSpecSelected,
-                            variant = ButtonGroupVariant.Connected,
-                            modifier = Modifier.width(280.dp),
-                            itemLabel = { spec ->
-                                stringResource(
-                                    if (spec == ColorSpecVersion.Spec2025) {
-                                        R.string.palette_preview_spec_2025
-                                    } else {
-                                        R.string.palette_preview_spec_2021
-                                    }
-                                )
-                            }
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ButtonGroup(
+                                items = ColorSpecVersion.entries,
+                                selectedItem = displayedSpec,
+                                onItemSelected = onSpecSelected,
+                                itemEnabled = { !isCmfStyle || it == ColorSpecVersion.Spec2026 },
+                                variant = ButtonGroupVariant.Connected,
+                                modifier = Modifier.weight(1.25f),
+                                itemLabel = { stringResource(it.labelRes) }
+                            )
+
+                            ButtonGroup(
+                                items = ContrastLevelPreference.entries,
+                                selectedItem = selectedContrast,
+                                onItemSelected = onContrastSelect,
+                                variant = ButtonGroupVariant.Connected,
+                                modifier = Modifier.weight(1f),
+                                itemLabel = { stringResource(it.labelRes) }
+                            )
+                        }
 
                         ButtonGroup(
                             items = PaletteStylePreference.entries,
                             selectedItem = selectedStyle,
                             onItemSelected = onStyleSelected,
                             variant = ButtonGroupVariant.Scrollable,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             itemLabel = { stringResource(it.labelRes) }
                         )
                     }
@@ -382,18 +526,19 @@ private fun StickyPreviewControlsBar(
                     ) {
                         ButtonGroup(
                             items = ColorSpecVersion.entries,
-                            selectedItem = selectedSpec,
+                            selectedItem = displayedSpec,
                             onItemSelected = onSpecSelected,
+                            itemEnabled = { !isCmfStyle || it == ColorSpecVersion.Spec2026 },
                             variant = ButtonGroupVariant.Connected,
-                            itemLabel = { spec ->
-                                stringResource(
-                                    if (spec == ColorSpecVersion.Spec2025) {
-                                        R.string.palette_preview_spec_2025
-                                    } else {
-                                        R.string.palette_preview_spec_2021
-                                    }
-                                )
-                            }
+                            itemLabel = { stringResource(it.labelRes) }
+                        )
+
+                        ButtonGroup(
+                            items = ContrastLevelPreference.entries,
+                            selectedItem = selectedContrast,
+                            onItemSelected = onContrastSelect,
+                            variant = ButtonGroupVariant.Connected,
+                            itemLabel = { stringResource(it.labelRes) }
                         )
 
                         ButtonGroup(
@@ -706,7 +851,7 @@ private fun SemanticTonalRolesPortraitColumn(
 
 @Composable
 private fun SemanticFixedRolesRow(
-    colors: MaterialKolors,
+    scheme: ColorScheme,
     isLandscape: Boolean,
     onCopyColor: (String) -> Unit
 ) {
@@ -719,10 +864,10 @@ private fun SemanticFixedRolesRow(
             fixedDimRoleRes = R.string.color_role_primary_fixed_dim,
             onFixedRoleRes = R.string.color_role_on_primary_fixed,
             onFixedVariantRoleRes = R.string.color_role_on_primary_fixed_variant,
-            fixedColor = colors.primaryFixed(),
-            fixedDimColor = colors.primaryFixedDim(),
-            onFixedColor = colors.onPrimaryFixed(),
-            onFixedVariantColor = colors.onPrimaryFixedVariant(),
+            fixedColor = scheme.primaryFixed,
+            fixedDimColor = scheme.primaryFixedDim,
+            onFixedColor = scheme.onPrimaryFixed,
+            onFixedVariantColor = scheme.onPrimaryFixedVariant,
             onCopyColor = onCopyColor,
             modifier = Modifier.weight(1f)
         )
@@ -731,10 +876,10 @@ private fun SemanticFixedRolesRow(
             fixedDimRoleRes = R.string.color_role_secondary_fixed_dim,
             onFixedRoleRes = R.string.color_role_on_secondary_fixed,
             onFixedVariantRoleRes = R.string.color_role_on_secondary_fixed_variant,
-            fixedColor = colors.secondaryFixed(),
-            fixedDimColor = colors.secondaryFixedDim(),
-            onFixedColor = colors.onSecondaryFixed(),
-            onFixedVariantColor = colors.onSecondaryFixedVariant(),
+            fixedColor = scheme.secondaryFixed,
+            fixedDimColor = scheme.secondaryFixedDim,
+            onFixedColor = scheme.onSecondaryFixed,
+            onFixedVariantColor = scheme.onSecondaryFixedVariant,
             onCopyColor = onCopyColor,
             modifier = Modifier.weight(1f)
         )
@@ -743,10 +888,10 @@ private fun SemanticFixedRolesRow(
             fixedDimRoleRes = R.string.color_role_tertiary_fixed_dim,
             onFixedRoleRes = R.string.color_role_on_tertiary_fixed,
             onFixedVariantRoleRes = R.string.color_role_on_tertiary_fixed_variant,
-            fixedColor = colors.tertiaryFixed(),
-            fixedDimColor = colors.tertiaryFixedDim(),
-            onFixedColor = colors.onTertiaryFixed(),
-            onFixedVariantColor = colors.onTertiaryFixedVariant(),
+            fixedColor = scheme.tertiaryFixed,
+            fixedDimColor = scheme.tertiaryFixedDim,
+            onFixedColor = scheme.onTertiaryFixed,
+            onFixedVariantColor = scheme.onTertiaryFixedVariant,
             onCopyColor = onCopyColor,
             modifier = Modifier.weight(1f)
         )

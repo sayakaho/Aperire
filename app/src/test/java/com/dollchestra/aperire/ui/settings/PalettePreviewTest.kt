@@ -1,11 +1,12 @@
 package com.dollchestra.aperire.ui.settings
 
 import androidx.compose.ui.graphics.Color
+import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
-import com.dollchestra.aperire.ui.designsystem.theme.toMaterialKolorStyle
-import com.materialkolor.MaterialKolors
-import com.materialkolor.ktx.toDynamicScheme
+import com.dollchestra.aperire.ui.designsystem.theme.buildAppColorScheme
+import com.dollchestra.aperire.ui.designsystem.theme.resolveDynamicScheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,10 +18,11 @@ class PalettePreviewTest {
 
     @Test
     fun testTonalPalettesGeneration() {
-        val scheme = seedColor.toDynamicScheme(
+        val scheme = resolveDynamicScheme(
+            seedColor = seedColor,
             isDark = false,
-            style = PaletteStylePreference.Expressive.toMaterialKolorStyle(),
-            contrastLevel = 0.0
+            style = PaletteStylePreference.Expressive,
+            specVersion = ColorSpecVersion.Spec2025,
         )
 
         assertNotNull(scheme.primaryPalette)
@@ -56,81 +58,88 @@ class PalettePreviewTest {
     }
 
     @Test
-    fun testMaterialKolorsSemanticRoles() {
-        val scheme = seedColor.toDynamicScheme(
+    fun testNativeColorSchemeSemanticAndFixedRoles() {
+        val scheme = buildAppColorScheme(
+            seedColor = seedColor,
             isDark = false,
-            style = PaletteStylePreference.TonalSpot.toMaterialKolorStyle(),
-            contrastLevel = 0.0
-        )
-
-        val colors = MaterialKolors(
-            scheme = scheme,
             isAmoled = false,
-            isExtendedFidelity = true
+            style = PaletteStylePreference.TonalSpot,
+            specVersion = ColorSpecVersion.Spec2025,
         )
 
-        // Verify primary, secondary, tertiary colors are valid
-        assertNotNull(colors.primary())
-        assertNotNull(colors.onPrimary())
-        assertNotNull(colors.primaryContainer())
-        assertNotNull(colors.onPrimaryContainer())
+        assertNotEquals(Color.Unspecified, scheme.primary)
+        assertNotEquals(Color.Unspecified, scheme.onPrimary)
+        assertNotEquals(Color.Unspecified, scheme.primaryContainer)
+        assertNotEquals(Color.Unspecified, scheme.onPrimaryContainer)
 
-        assertNotNull(colors.secondary())
-        assertNotNull(colors.onSecondary())
-        assertNotNull(colors.secondaryContainer())
-        assertNotNull(colors.onSecondaryContainer())
+        assertNotEquals(Color.Unspecified, scheme.secondary)
+        assertNotEquals(Color.Unspecified, scheme.onSecondary)
+        assertNotEquals(Color.Unspecified, scheme.secondaryContainer)
+        assertNotEquals(Color.Unspecified, scheme.onSecondaryContainer)
 
-        assertNotNull(colors.tertiary())
-        assertNotNull(colors.onTertiary())
-        assertNotNull(colors.tertiaryContainer())
-        assertNotNull(colors.onTertiaryContainer())
+        assertNotEquals(Color.Unspecified, scheme.tertiary)
+        assertNotEquals(Color.Unspecified, scheme.onTertiary)
+        assertNotEquals(Color.Unspecified, scheme.tertiaryContainer)
+        assertNotEquals(Color.Unspecified, scheme.onTertiaryContainer)
 
-        // Verify fixed roles
-        assertNotNull(colors.primaryFixed())
-        assertNotNull(colors.primaryFixedDim())
-        assertNotNull(colors.onPrimaryFixed())
-        assertNotNull(colors.onPrimaryFixedVariant())
+        assertNotEquals(Color.Unspecified, scheme.primaryFixed)
+        assertNotEquals(Color.Unspecified, scheme.primaryFixedDim)
+        assertNotEquals(Color.Unspecified, scheme.onPrimaryFixed)
+        assertNotEquals(Color.Unspecified, scheme.onPrimaryFixedVariant)
 
-        // Verify surface container ladder
-        assertNotNull(colors.surfaceDim())
-        assertNotNull(colors.surface())
-        assertNotNull(colors.surfaceBright())
-        assertNotNull(colors.surfaceContainerLowest())
-        assertNotNull(colors.surfaceContainerLow())
-        assertNotNull(colors.surfaceContainer())
-        assertNotNull(colors.surfaceContainerHigh())
-        assertNotNull(colors.surfaceContainerHighest())
+        assertNotEquals(Color.Unspecified, scheme.secondaryFixed)
+        assertNotEquals(Color.Unspecified, scheme.secondaryFixedDim)
+        assertNotEquals(Color.Unspecified, scheme.onSecondaryFixed)
+        assertNotEquals(Color.Unspecified, scheme.onSecondaryFixedVariant)
 
-        // Verify inverse & utility roles
-        assertNotNull(colors.inverseSurface())
-        assertNotNull(colors.inverseOnSurface())
-        assertNotNull(colors.inversePrimary())
-        assertNotNull(colors.scrim())
-        assertNotNull(colors.shadow())
+        assertNotEquals(Color.Unspecified, scheme.tertiaryFixed)
+        assertNotEquals(Color.Unspecified, scheme.tertiaryFixedDim)
+        assertNotEquals(Color.Unspecified, scheme.onTertiaryFixed)
+        assertNotEquals(Color.Unspecified, scheme.onTertiaryFixedVariant)
+
+        assertNotEquals(Color.Unspecified, scheme.surfaceDim)
+        assertNotEquals(Color.Unspecified, scheme.surface)
+        assertNotEquals(Color.Unspecified, scheme.surfaceBright)
+        assertNotEquals(Color.Unspecified, scheme.surfaceContainerLowest)
+        assertNotEquals(Color.Unspecified, scheme.surfaceContainerLow)
+        assertNotEquals(Color.Unspecified, scheme.surfaceContainer)
+        assertNotEquals(Color.Unspecified, scheme.surfaceContainerHigh)
+        assertNotEquals(Color.Unspecified, scheme.surfaceContainerHighest)
+
+        assertNotEquals(Color.Unspecified, scheme.inverseSurface)
+        assertNotEquals(Color.Unspecified, scheme.inverseOnSurface)
+        assertNotEquals(Color.Unspecified, scheme.inversePrimary)
+        assertNotEquals(Color.Unspecified, scheme.scrim)
     }
 
     @Test
-    fun testMaterialKolorsSpecDifference() {
-        val scheme = seedColor.toDynamicScheme(
+    fun testColorSpecVersionDifference() {
+        val spec2025Scheme = buildAppColorScheme(
+            seedColor = seedColor,
             isDark = false,
-            style = PaletteStylePreference.TonalSpot.toMaterialKolorStyle(),
-            contrastLevel = 0.0
+            isAmoled = false,
+            style = PaletteStylePreference.TonalSpot,
+            specVersion = ColorSpecVersion.Spec2025,
+        )
+        val spec2021Scheme = buildAppColorScheme(
+            seedColor = seedColor,
+            isDark = false,
+            isAmoled = false,
+            style = PaletteStylePreference.TonalSpot,
+            specVersion = ColorSpecVersion.Spec2021,
         )
 
-        val spec2025Colors = MaterialKolors(
-            scheme = scheme,
+        val spec2026Scheme = buildAppColorScheme(
+            seedColor = seedColor,
+            isDark = false,
             isAmoled = false,
-            isExtendedFidelity = true
-        )
-        val spec2021Colors = MaterialKolors(
-            scheme = scheme,
-            isAmoled = false,
-            isExtendedFidelity = false
+            style = PaletteStylePreference.Cmf,
+            specVersion = ColorSpecVersion.Spec2026,
         )
 
-        assertNotNull(spec2025Colors.primary())
-        assertNotNull(spec2025Colors.primaryContainer())
-        assertNotNull(spec2021Colors.primary())
-        assertNotNull(spec2021Colors.primaryContainer())
+        assertNotEquals(Color.Unspecified, spec2025Scheme.primary)
+        assertNotEquals(Color.Unspecified, spec2021Scheme.primary)
+        assertNotEquals(Color.Unspecified, spec2026Scheme.primary)
+        assertNotEquals(spec2025Scheme.surfaceContainer, spec2021Scheme.surfaceContainer)
     }
 }

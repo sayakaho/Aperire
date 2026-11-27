@@ -1,9 +1,12 @@
 package com.dollchestra.aperire.ui.reader.settings
 
 import com.dollchestra.aperire.ui.reader.computeReadingColors
+import com.materialkolor.ktx.ContrastThreshold
+import com.materialkolor.ktx.hasEnoughContrast
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -42,5 +45,14 @@ class ReaderPageThemeSettingsTest {
             isDark = true
         )
         assertTrue(darkColors.isDark)
+        assertTrue(lightColors.onBackground.hasEnoughContrast(lightColors.background, ContrastThreshold.WcagAaNormalText))
+        assertTrue(darkColors.onBackground.hasEnoughContrast(darkColors.background, ContrastThreshold.WcagAaNormalText))
+
+        val pureBlackDark = computeReadingColors(
+            bgHex = "#000000",
+            fgHex = "#ADADAD",
+            isDark = true
+        )
+        assertNotEquals(pureBlackDark.background, pureBlackDark.surface)
     }
 }

@@ -33,7 +33,8 @@ enum class PaletteStylePreference {
     FruitSalad,
     Monochrome,
     Fidelity,
-    Content
+    Content,
+    Cmf
 }
 
 /**
@@ -42,7 +43,18 @@ enum class PaletteStylePreference {
 @Serializable
 enum class ColorSpecVersion {
     Spec2021,
-    Spec2025
+    Spec2025,
+    Spec2026
+}
+
+/**
+ * 动态配色对比度级别
+ */
+@Serializable
+enum class ContrastLevelPreference {
+    Default,
+    Medium,
+    High
 }
 
 /**
@@ -75,8 +87,10 @@ data class AppearanceSettings(
     val darkMode: DarkModePreference = DarkModePreference.System,
     val amoledDark: Boolean = false,
     val seedColorHex: String = SYSTEM_DYNAMIC_COLOR_HEX,
+    val tertiarySeedColorHex: String? = null,
     val paletteStyle: PaletteStylePreference = PaletteStylePreference.TonalSpot,
-    val specVersion: ColorSpecVersion = ColorSpecVersion.Spec2025
+    val specVersion: ColorSpecVersion = ColorSpecVersion.Spec2025,
+    val contrastLevel: ContrastLevelPreference = ContrastLevelPreference.Default,
 ) {
     fun isDark(systemDark: Boolean): Boolean = when (darkMode) {
         DarkModePreference.Light -> false

@@ -126,7 +126,7 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.collections.immutable)
-    implementation(libs.material.kolor)
+    implementation(libs.material.kolor.material3)
     implementation(libs.jsoup)
     implementation(libs.sora.editor)
     implementation(libs.commons.compress)

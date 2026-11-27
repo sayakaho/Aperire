@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import kotlinx.coroutines.CoroutineScope
@@ -43,8 +44,10 @@ class AppearanceSettingsStore(context: Context) {
         val DARK_MODE = stringPreferencesKey(KEY_DARK_MODE)
         val AMOLED_DARK = booleanPreferencesKey(KEY_AMOLED_DARK)
         val SEED_COLOR_HEX = stringPreferencesKey(KEY_SEED_COLOR_HEX)
+        val TERTIARY_SEED_COLOR_HEX = stringPreferencesKey(KEY_TERTIARY_SEED_COLOR_HEX)
         val PALETTE_STYLE = stringPreferencesKey(KEY_PALETTE_STYLE)
         val SPEC_VERSION = stringPreferencesKey(KEY_SPEC_VERSION)
+        val CONTRAST_LEVEL = stringPreferencesKey(KEY_CONTRAST_LEVEL)
     }
 
     val settingsFlow: Flow<AppearanceSettings> = context.appearanceDataStore.data
@@ -73,8 +76,10 @@ class AppearanceSettingsStore(context: Context) {
             darkModeName = this[Keys.DARK_MODE],
             amoledDark = this[Keys.AMOLED_DARK] ?: AppearanceSettings.DEFAULT.amoledDark,
             seedColorHex = this[Keys.SEED_COLOR_HEX],
+            tertiarySeedColorHex = this[Keys.TERTIARY_SEED_COLOR_HEX],
             paletteStyleName = this[Keys.PALETTE_STYLE],
-            specVersionName = this[Keys.SPEC_VERSION]
+            specVersionName = this[Keys.SPEC_VERSION],
+            contrastLevelName = this[Keys.CONTRAST_LEVEL],
         )
     }
 
@@ -97,20 +102,23 @@ class AppearanceSettingsStore(context: Context) {
     }
 
     suspend fun updateSettings(settings: AppearanceSettings) {
+        val normalizedTertiary = settings.tertiarySeedColorHex?.trim()?.takeIf { it.isNotEmpty() }
+        val normalizedSettings = settings.copy(tertiarySeedColorHex = normalizedTertiary)
         editAndMirror { preferences ->
-            if (preferences[Keys.DARK_MODE] == settings.darkMode.name &&
-                preferences[Keys.AMOLED_DARK] == settings.amoledDark &&
-                preferences[Keys.SEED_COLOR_HEX] == settings.seedColorHex &&
-                preferences[Keys.PALETTE_STYLE] == settings.paletteStyle.name &&
-                preferences[Keys.SPEC_VERSION] == settings.specVersion.name
-            ) {
+            if (preferences.toAppearanceSettings() == normalizedSettings) {
                 return@editAndMirror false
             }
-            preferences[Keys.DARK_MODE] = settings.darkMode.name
-            preferences[Keys.AMOLED_DARK] = settings.amoledDark
-            preferences[Keys.SEED_COLOR_HEX] = settings.seedColorHex
-            preferences[Keys.PALETTE_STYLE] = settings.paletteStyle.name
-            preferences[Keys.SPEC_VERSION] = settings.specVersion.name
+            preferences[Keys.DARK_MODE] = normalizedSettings.darkMode.name
+            preferences[Keys.AMOLED_DARK] = normalizedSettings.amoledDark
+            preferences[Keys.SEED_COLOR_HEX] = normalizedSettings.seedColorHex
+            if (normalizedTertiary == null) {
+                preferences.remove(Keys.TERTIARY_SEED_COLOR_HEX)
+            } else {
+                preferences[Keys.TERTIARY_SEED_COLOR_HEX] = normalizedTertiary
+            }
+            preferences[Keys.PALETTE_STYLE] = normalizedSettings.paletteStyle.name
+            preferences[Keys.SPEC_VERSION] = normalizedSettings.specVersion.name
+            preferences[Keys.CONTRAST_LEVEL] = normalizedSettings.contrastLevel.name
             true
         }
     }
@@ -141,6 +149,19 @@ class AppearanceSettingsStore(context: Context) {
         }
     }
 
+    suspend fun updateTertiarySeedColor(hex: String?) {
+        val normalized = hex?.trim()?.takeIf { it.isNotEmpty() }
+        editAndMirror { preferences ->
+            if (preferences[Keys.TERTIARY_SEED_COLOR_HEX] == normalized) return@editAndMirror false
+            if (normalized == null) {
+                preferences.remove(Keys.TERTIARY_SEED_COLOR_HEX)
+            } else {
+                preferences[Keys.TERTIARY_SEED_COLOR_HEX] = normalized
+            }
+            true
+        }
+    }
+
     suspend fun updatePaletteStyle(style: PaletteStylePreference) {
         editAndMirror { preferences ->
             if (preferences[Keys.PALETTE_STYLE] == style.name) return@editAndMirror false
@@ -157,6 +178,14 @@ class AppearanceSettingsStore(context: Context) {
         }
     }
 
+    suspend fun updateContrastLevel(level: ContrastLevelPreference) {
+        editAndMirror { preferences ->
+            if (preferences[Keys.CONTRAST_LEVEL] == level.name) return@editAndMirror false
+            preferences[Keys.CONTRAST_LEVEL] = level.name
+            true
+        }
+    }
+
     companion object {
         private const val TAG = "AppearanceSettingsStore"
         private val writeMutex = Mutex()
@@ -164,8 +193,10 @@ class AppearanceSettingsStore(context: Context) {
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_AMOLED_DARK = "amoled_dark"
         private const val KEY_SEED_COLOR_HEX = "seed_color_hex"
+        private const val KEY_TERTIARY_SEED_COLOR_HEX = "tertiary_seed_color_hex"
         private const val KEY_PALETTE_STYLE = "palette_style"
         private const val KEY_SPEC_VERSION = "spec_version"
+        private const val KEY_CONTRAST_LEVEL = "contrast_level"
 
         /**
          * 触发 Android SharedPreferences 底层异步磁盘读取，抢占 Application 到首帧的间隔窗口。
@@ -183,8 +214,10 @@ class AppearanceSettingsStore(context: Context) {
                 darkModeName = prefs.getString(KEY_DARK_MODE, null),
                 amoledDark = prefs.getBoolean(KEY_AMOLED_DARK, AppearanceSettings.DEFAULT.amoledDark),
                 seedColorHex = prefs.getString(KEY_SEED_COLOR_HEX, null),
+                tertiarySeedColorHex = prefs.getString(KEY_TERTIARY_SEED_COLOR_HEX, null),
                 paletteStyleName = prefs.getString(KEY_PALETTE_STYLE, null),
-                specVersionName = prefs.getString(KEY_SPEC_VERSION, null)
+                specVersionName = prefs.getString(KEY_SPEC_VERSION, null),
+                contrastLevelName = prefs.getString(KEY_CONTRAST_LEVEL, null),
             )
         }
 
@@ -192,28 +225,39 @@ class AppearanceSettingsStore(context: Context) {
             darkModeName: String?,
             amoledDark: Boolean,
             seedColorHex: String?,
+            tertiarySeedColorHex: String?,
             paletteStyleName: String?,
-            specVersionName: String?
+            specVersionName: String?,
+            contrastLevelName: String?,
         ): AppearanceSettings {
             val default = AppearanceSettings.DEFAULT
             return AppearanceSettings(
                 darkMode = darkModeName.toEnumOrDefault(default.darkMode),
                 amoledDark = amoledDark,
                 seedColorHex = seedColorHex ?: default.seedColorHex,
+                tertiarySeedColorHex = tertiarySeedColorHex?.trim()?.takeIf { it.isNotEmpty() },
                 paletteStyle = paletteStyleName.toEnumOrDefault(default.paletteStyle),
-                specVersion = specVersionName.toEnumOrDefault(default.specVersion)
+                specVersion = specVersionName.toEnumOrDefault(default.specVersion),
+                contrastLevel = contrastLevelName.toEnumOrDefault(default.contrastLevel),
             )
         }
 
         private fun saveSettingsSync(context: Context, settings: AppearanceSettings) {
-            val committed = context.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
+            val editor = context.getSharedPreferences(SYNC_PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_DARK_MODE, settings.darkMode.name)
                 .putBoolean(KEY_AMOLED_DARK, settings.amoledDark)
                 .putString(KEY_SEED_COLOR_HEX, settings.seedColorHex)
                 .putString(KEY_PALETTE_STYLE, settings.paletteStyle.name)
                 .putString(KEY_SPEC_VERSION, settings.specVersion.name)
-                .commit()
+                .putString(KEY_CONTRAST_LEVEL, settings.contrastLevel.name)
+            val normalizedTertiary = settings.tertiarySeedColorHex?.trim()?.takeIf { it.isNotEmpty() }
+            if (normalizedTertiary == null) {
+                editor.remove(KEY_TERTIARY_SEED_COLOR_HEX)
+            } else {
+                editor.putString(KEY_TERTIARY_SEED_COLOR_HEX, normalizedTertiary)
+            }
+            val committed = editor.commit()
             if (!committed) {
                 Log.w(TAG, "Failed to commit appearance cold-boot mirror synchronously")
             }

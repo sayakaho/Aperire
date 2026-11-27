@@ -116,6 +116,10 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.toHex
+import com.materialkolor.ktx.ContrastThreshold
+import com.materialkolor.ktx.contrastRatio
+import com.materialkolor.ktx.hasEnoughContrast
+import java.util.Locale
 import kotlin.math.roundToInt
 
 // region 1. 入口与配置契约
@@ -529,6 +533,13 @@ internal fun PageThemeSettingsContent(
                             },
                             enabled = !currentTheme.isBuiltIn
                         )
+                    }
+
+                    item(key = "contrastCheck") {
+                        val currentTheme = rememberSetting(settingsProvider) {
+                            resolveCurrentTheme(it, builtInThemes, defaultBuiltInTheme)
+                        }
+                        ThemeContrastCheckRow(theme = currentTheme)
                     }
                 }
 
@@ -1088,6 +1099,89 @@ internal fun ColorSettingSegmentedItem(
                 isPickerOpen = false
             },
             onDismiss = { isPickerOpen = false }
+        )
+    }
+}
+
+@Composable
+private fun ThemeContrastCheckRow(
+    theme: ReaderThemeItem,
+    modifier: Modifier = Modifier,
+) {
+    val lightBg = remember(theme.lightBgHex) { parseHexColor(theme.lightBgHex) }
+    val lightText = remember(theme.lightTextHex) { parseHexColor(theme.lightTextHex) }
+    val darkBg = remember(theme.darkBgHex) { parseHexColor(theme.darkBgHex) }
+    val darkText = remember(theme.darkTextHex) { parseHexColor(theme.darkTextHex) }
+
+    val lightRatio = remember(lightBg, lightText) { lightText.contrastRatio(lightBg) }
+    val lightPass = remember(lightBg, lightText) {
+        lightText.hasEnoughContrast(lightBg, ContrastThreshold.WcagAaNormalText)
+    }
+    val darkRatio = remember(darkBg, darkText) { darkText.contrastRatio(darkBg) }
+    val darkPass = remember(darkBg, darkText) {
+        darkText.hasEnoughContrast(darkBg, ContrastThreshold.WcagAaNormalText)
+    }
+
+    ExpressiveSegmentedListItem(
+        onClick = {},
+        content = {
+            Text(
+                text = stringResource(R.string.reader_settings_theme_contrast_title),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        trailingContent = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ContrastBadge(
+                    label = stringResource(
+                        R.string.reader_settings_theme_contrast_light_badge,
+                        String.format(Locale.US, "%.1f", lightRatio),
+                    ),
+                    passed = lightPass,
+                )
+                ContrastBadge(
+                    label = stringResource(
+                        R.string.reader_settings_theme_contrast_dark_badge,
+                        String.format(Locale.US, "%.1f", darkRatio),
+                    ),
+                    passed = darkPass,
+                )
+            }
+        },
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun ContrastBadge(
+    label: String,
+    passed: Boolean,
+) {
+    val containerColor = if (passed) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.errorContainer
+    }
+    val contentColor = if (passed) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onErrorContainer
+    }
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = containerColor,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
 }

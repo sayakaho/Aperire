@@ -12,6 +12,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontFamily
 import com.dollchestra.aperire.R
@@ -21,10 +22,13 @@ import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
+import com.materialkolor.ktx.blend
+import com.materialkolor.ktx.toHct
+import com.materialkolor.palettes.TonalPalette
+import kotlin.math.roundToInt
 
-private const val SURFACE_LIGHTNESS_OFFSET = 0.05f
-private const val ON_SURFACE_FG_RATIO = 0.7f
-private const val ON_SURFACE_BG_RATIO = 0.3f
+private const val SURFACE_TONE_DELTA = 5.0
+private const val ON_SURFACE_BG_BLEND_RATIO = 0.3f
 
 @Immutable
 data class ReadingColors(
@@ -206,27 +210,14 @@ internal fun computeReadingColors(
     val bg = parseHexColor(bgHex)
     val fg = parseHexColor(fgHex)
 
-    val surface = if (isDark) {
-        Color(
-            red = (bg.red + SURFACE_LIGHTNESS_OFFSET).coerceAtMost(1f),
-            green = (bg.green + SURFACE_LIGHTNESS_OFFSET).coerceAtMost(1f),
-            blue = (bg.blue + SURFACE_LIGHTNESS_OFFSET).coerceAtMost(1f),
-            alpha = 1f
-        )
+    val bgTone = bg.toHct().tone
+    val targetSurfaceTone = if (isDark) {
+        (bgTone + SURFACE_TONE_DELTA).roundToInt().coerceIn(0, 100)
     } else {
-        Color(
-            red = (bg.red - SURFACE_LIGHTNESS_OFFSET).coerceAtLeast(0f),
-            green = (bg.green - SURFACE_LIGHTNESS_OFFSET).coerceAtLeast(0f),
-            blue = (bg.blue - SURFACE_LIGHTNESS_OFFSET).coerceAtLeast(0f),
-            alpha = 1f
-        )
+        (bgTone - SURFACE_TONE_DELTA).roundToInt().coerceIn(0, 100)
     }
-    val onSurface = Color(
-        red = (fg.red * ON_SURFACE_FG_RATIO + bg.red * ON_SURFACE_BG_RATIO),
-        green = (fg.green * ON_SURFACE_FG_RATIO + bg.green * ON_SURFACE_BG_RATIO),
-        blue = (fg.blue * ON_SURFACE_FG_RATIO + bg.blue * ON_SURFACE_BG_RATIO),
-        alpha = 1f
-    )
+    val surface = Color(TonalPalette.fromInt(bg.toArgb()).tone(targetSurfaceTone))
+    val onSurface = fg.blend(bg, amount = ON_SURFACE_BG_BLEND_RATIO)
 
     return ReadingColors(
         background = bg,

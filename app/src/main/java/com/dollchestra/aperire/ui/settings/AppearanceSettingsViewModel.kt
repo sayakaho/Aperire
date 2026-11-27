@@ -12,6 +12,7 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.system.AppLanguage
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import kotlinx.coroutines.CancellationException
@@ -77,6 +78,17 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
         }
     }
 
+    fun setTertiarySeedColor(hex: String?) {
+        viewModelScope.launch {
+            try {
+                appearanceStore.updateTertiarySeedColor(hex)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     fun setPaletteStyle(style: PaletteStylePreference) {
         viewModelScope.launch {
             try {
@@ -92,6 +104,17 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
         viewModelScope.launch {
             try {
                 appearanceStore.updateSpecVersion(version)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun setContrastLevel(level: ContrastLevelPreference) {
+        viewModelScope.launch {
+            try {
+                appearanceStore.updateContrastLevel(level)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

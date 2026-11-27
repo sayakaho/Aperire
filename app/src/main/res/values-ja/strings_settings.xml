@@ -52,7 +52,17 @@
     <string name="appearance_palette_monochrome">Monochrome</string>
     <string name="appearance_palette_fidelity">Fidelity</string>
     <string name="appearance_palette_content">Content</string>
+    <string name="appearance_palette_cmf">CMF</string>
+    <string name="appearance_cmf_tertiary_seed">ターシャリシード</string>
+    <string name="appearance_cmf_tertiary_seed_auto">プライマリから自動生成</string>
+    <string name="appearance_cmf_tertiary_seed_dialog_title">ターシャリシードカラー</string>
+    <string name="appearance_cmf_tertiary_seed_reset">ターシャリシードをリセット</string>
     <string name="appearance_color_spec">カラー仕様</string>
+    <string name="appearance_color_spec_cmf_locked">CMF は Spec 2026 に固定</string>
+    <string name="appearance_contrast_level">コントラスト</string>
+    <string name="appearance_contrast_default">標準</string>
+    <string name="appearance_contrast_medium">中</string>
+    <string name="appearance_contrast_high">高</string>
 
     <!-- パレットプレビュー (Palette Preview) -->
     <string name="appearance_palette_preview_entry">パレット詳細プレビュー</string>
@@ -65,6 +75,7 @@
     <string name="palette_preview_fixed_roles">固定ロール (Fixed Roles)</string>
     <string name="palette_preview_surfaces_containers">サーフェスとコンテナ (Surfaces &amp; Containers)</string>
     <string name="palette_preview_inverse_utilities">反転色とユーティリティ (Inverse &amp; Utilities)</string>
+    <string name="palette_preview_spec_2026">Spec 2026</string>
     <string name="palette_preview_spec_2025">Spec 2025 (MD3E)</string>
     <string name="palette_preview_spec_2021">Spec 2021 (M3)</string>
     <string name="palette_preview_copied">%1$s をコピーしました</string>

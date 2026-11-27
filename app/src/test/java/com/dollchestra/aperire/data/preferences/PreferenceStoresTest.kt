@@ -9,6 +9,7 @@ import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.FontClassification
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SyncSettings
@@ -46,8 +47,10 @@ class PreferenceStoresTest {
             darkMode = DarkModePreference.Dark,
             amoledDark = true,
             seedColorHex = "#6200EE",
-            paletteStyle = PaletteStylePreference.Vibrant,
-            specVersion = ColorSpecVersion.Spec2021
+            tertiarySeedColorHex = "#03DAC5",
+            paletteStyle = PaletteStylePreference.Cmf,
+            specVersion = ColorSpecVersion.Spec2026,
+            contrastLevel = ContrastLevelPreference.High,
         )
 
         store.updateSettings(target)
@@ -57,6 +60,10 @@ class PreferenceStoresTest {
 
         val syncValue = AppearanceSettingsStore.getInitialSettingsSync(context)
         assertEquals(target, syncValue)
+
+        store.updateTertiarySeedColor(null)
+        assertNull(store.settingsFlow.first().tertiarySeedColorHex)
+        assertNull(AppearanceSettingsStore.getInitialSettingsSync(context).tertiarySeedColorHex)
     }
 
     @Test

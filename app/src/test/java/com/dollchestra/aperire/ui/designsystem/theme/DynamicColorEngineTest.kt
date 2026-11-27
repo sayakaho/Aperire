@@ -4,11 +4,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.materialkolor.PaletteStyle
+import com.materialkolor.dynamiccolor.ColorSpec
+import com.materialkolor.ktx.contrastRatio
+import com.materialkolor.material3.dynamicColorScheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -45,6 +50,7 @@ class DynamicColorEngineTest {
         assertEquals(PaletteStyle.Neutral, PaletteStylePreference.Neutral.toMaterialKolorStyle())
         assertEquals(PaletteStyle.Fidelity, PaletteStylePreference.Fidelity.toMaterialKolorStyle())
         assertEquals(PaletteStyle.Content, PaletteStylePreference.Content.toMaterialKolorStyle())
+        assertTrue(PaletteStylePreference.Cmf.toMaterialKolorStyle() is PaletteStyle.Cmf)
     }
 
     @Test
@@ -60,13 +66,13 @@ class DynamicColorEngineTest {
     @Test
     fun testPaletteStyleProducesDifferentSchemes() {
         val seed = Color(0xFF2E6B47)
-        val schemeTonal = com.materialkolor.dynamicColorScheme(
+        val schemeTonal = dynamicColorScheme(
             seedColor = seed,
             isDark = false,
             isAmoled = false,
             style = PaletteStyle.TonalSpot
         )
-        val schemeExpressive = com.materialkolor.dynamicColorScheme(
+        val schemeExpressive = dynamicColorScheme(
             seedColor = seed,
             isDark = false,
             isAmoled = false,
@@ -77,23 +83,43 @@ class DynamicColorEngineTest {
     }
 
     @Test
-    fun testSpecVersionExtendedFidelityProducesDifference() {
+    fun testSpecVersionProducesDifference() {
+        assertEquals(ColorSpec.SpecVersion.SPEC_2021, ColorSpecVersion.Spec2021.toMaterialKolorSpecVersion())
+        assertEquals(ColorSpec.SpecVersion.SPEC_2025, ColorSpecVersion.Spec2025.toMaterialKolorSpecVersion())
+        assertEquals(ColorSpec.SpecVersion.SPEC_2026, ColorSpecVersion.Spec2026.toMaterialKolorSpecVersion())
+
         val seed = Color(0xFF00677F)
-        val scheme2021 = com.materialkolor.dynamicColorScheme(
+        val scheme2021 = buildAppColorScheme(
             seedColor = seed,
             isDark = false,
             isAmoled = false,
-            isExtendedFidelity = false
+            style = PaletteStylePreference.TonalSpot,
+            specVersion = ColorSpecVersion.Spec2021,
         )
-        val scheme2025 = com.materialkolor.dynamicColorScheme(
+        val scheme2025 = buildAppColorScheme(
             seedColor = seed,
             isDark = false,
             isAmoled = false,
-            isExtendedFidelity = true
+            style = PaletteStylePreference.TonalSpot,
+            specVersion = ColorSpecVersion.Spec2025,
         )
-        // Spec 2025 Extended Fidelity enhances vibrancy and contrast
-        org.junit.Assert.assertNotNull(scheme2021)
-        org.junit.Assert.assertNotNull(scheme2025)
+        val scheme2026 = buildAppColorScheme(
+            seedColor = seed,
+            isDark = false,
+            isAmoled = false,
+            style = PaletteStylePreference.TonalSpot,
+            specVersion = ColorSpecVersion.Spec2026,
+        )
+        val schemeCmf = buildAppColorScheme(
+            seedColor = seed,
+            isDark = false,
+            isAmoled = false,
+            style = PaletteStylePreference.Cmf,
+            specVersion = ColorSpecVersion.Spec2026,
+        )
+        org.junit.Assert.assertNotEquals(scheme2021.surfaceContainer, scheme2025.surfaceContainer)
+        org.junit.Assert.assertNotEquals(Color.Unspecified, scheme2026.primary)
+        org.junit.Assert.assertNotEquals(Color.Unspecified, schemeCmf.primary)
     }
 
     @Test
@@ -113,6 +139,20 @@ class DynamicColorEngineTest {
             style = PaletteStylePreference.TonalSpot,
             specVersion = ColorSpecVersion.Spec2025,
         )
+        val pureDarkCmf = buildAppColorScheme(
+            seedColor = seed,
+            isDark = true,
+            isAmoled = true,
+            style = PaletteStylePreference.Cmf,
+            specVersion = ColorSpecVersion.Spec2026,
+        )
+
+        assertTrue(pureDarkCmf.isPureDark)
+        assertTrue(pureDarkCmf.surface.luminance() < pureDarkCmf.surfaceContainerLow.luminance())
+        assertTrue(pureDarkCmf.surfaceContainerLow.luminance() < pureDarkCmf.surfaceContainer.luminance())
+        assertTrue(pureDarkCmf.surfaceContainer.luminance() < pureDarkCmf.surfaceContainerHigh.luminance())
+        assertTrue(pureDarkCmf.surfaceContainerHigh.luminance() < pureDarkCmf.surfaceBright.luminance())
+        assertTrue(pureDarkCmf.surfaceBright.luminance() < pureDarkCmf.surfaceContainerHighest.luminance())
 
         assertFalse(standardDark.isPureDark)
         assertTrue(pureDark.isPureDark)
@@ -163,5 +203,58 @@ class DynamicColorEngineTest {
         assertTrue(standardDark.isDark)
         assertEquals(standardDark.surface, standardDark.canvasContainer)
         assertEquals(standardDark.surfaceContainer, standardDark.headerFeatherContainer)
+    }
+
+    @Test
+    fun testCmfDualSeedAndContrastAndModifyHook() {
+        val seed = Color(0xFF2E6B47)
+        val cmfSingle = buildAppColorScheme(
+            seedColor = seed,
+            isDark = false,
+            isAmoled = false,
+            style = PaletteStylePreference.Cmf,
+            specVersion = ColorSpecVersion.Spec2026,
+        )
+        val cmfDual = buildAppColorScheme(
+            seedColor = seed,
+            isDark = false,
+            isAmoled = false,
+            style = PaletteStylePreference.Cmf,
+            specVersion = ColorSpecVersion.Spec2026,
+            tertiarySeedColor = Color(0xFF9C4146),
+        )
+        assertNotEquals(cmfSingle.tertiary, cmfDual.tertiary)
+
+        val defaultContrast = buildAppColorScheme(
+            seedColor = seed,
+            isDark = false,
+            isAmoled = false,
+            style = PaletteStylePreference.TonalSpot,
+            specVersion = ColorSpecVersion.Spec2025,
+            contrastLevel = ContrastLevelPreference.Default,
+        )
+        val highContrast = buildAppColorScheme(
+            seedColor = seed,
+            isDark = false,
+            isAmoled = false,
+            style = PaletteStylePreference.TonalSpot,
+            specVersion = ColorSpecVersion.Spec2025,
+            contrastLevel = ContrastLevelPreference.High,
+        )
+        assertTrue(
+            highContrast.primary.contrastRatio(highContrast.surface) >=
+                defaultContrast.primary.contrastRatio(defaultContrast.surface)
+        )
+
+        val customError = Color(0xFFB00020)
+        val modified = buildAppColorScheme(
+            seedColor = seed,
+            isDark = false,
+            isAmoled = false,
+            style = PaletteStylePreference.TonalSpot,
+            specVersion = ColorSpecVersion.Spec2025,
+            modifyColorScheme = { it.copy(error = customError) },
+        )
+        assertEquals(customError, modified.error)
     }
 }

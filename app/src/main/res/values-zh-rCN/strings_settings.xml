@@ -52,7 +52,17 @@
     <string name="appearance_palette_monochrome">Monochrome</string>
     <string name="appearance_palette_fidelity">Fidelity</string>
     <string name="appearance_palette_content">Content</string>
+    <string name="appearance_palette_cmf">CMF</string>
+    <string name="appearance_cmf_tertiary_seed">第三种子色</string>
+    <string name="appearance_cmf_tertiary_seed_auto">随主色自动推导</string>
+    <string name="appearance_cmf_tertiary_seed_dialog_title">第三种子色</string>
+    <string name="appearance_cmf_tertiary_seed_reset">重置第三种子色</string>
     <string name="appearance_color_spec">色彩规范</string>
+    <string name="appearance_color_spec_cmf_locked">CMF 固定使用 Spec 2026</string>
+    <string name="appearance_contrast_level">对比度</string>
+    <string name="appearance_contrast_default">标准</string>
+    <string name="appearance_contrast_medium">中等</string>
+    <string name="appearance_contrast_high">高</string>
 
     <!-- 色板预览 (Palette Preview) -->
     <string name="appearance_palette_preview_entry">色板详情预览</string>
@@ -65,6 +75,7 @@
     <string name="palette_preview_fixed_roles">固定角色 (Fixed Roles)</string>
     <string name="palette_preview_surfaces_containers">表面与容器 (Surfaces &amp; Containers)</string>
     <string name="palette_preview_inverse_utilities">反色与工具 (Inverse &amp; Utilities)</string>
+    <string name="palette_preview_spec_2026">Spec 2026</string>
     <string name="palette_preview_spec_2025">Spec 2025 (MD3E)</string>
     <string name="palette_preview_spec_2021">Spec 2021 (M3)</string>
     <string name="palette_preview_copied">已复制 %1$s</string>

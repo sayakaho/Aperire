@@ -20,6 +20,8 @@ import com.dollchestra.aperire.domain.stats.StatsPeriod
 import com.dollchestra.aperire.domain.stats.StatsRankDimension
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.system.AppLanguage
+import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 
@@ -54,6 +56,23 @@ val PaletteStylePreference.labelRes: Int
         PaletteStylePreference.Monochrome -> R.string.appearance_palette_monochrome
         PaletteStylePreference.Fidelity -> R.string.appearance_palette_fidelity
         PaletteStylePreference.Content -> R.string.appearance_palette_content
+        PaletteStylePreference.Cmf -> R.string.appearance_palette_cmf
+    }
+
+@get:StringRes
+val ColorSpecVersion.labelRes: Int
+    get() = when (this) {
+        ColorSpecVersion.Spec2021 -> R.string.palette_preview_spec_2021
+        ColorSpecVersion.Spec2025 -> R.string.palette_preview_spec_2025
+        ColorSpecVersion.Spec2026 -> R.string.palette_preview_spec_2026
+    }
+
+@get:StringRes
+val ContrastLevelPreference.labelRes: Int
+    get() = when (this) {
+        ContrastLevelPreference.Default -> R.string.appearance_contrast_default
+        ContrastLevelPreference.Medium -> R.string.appearance_contrast_medium
+        ContrastLevelPreference.High -> R.string.appearance_contrast_high
     }
 
 // 书架偏好与陈列维度

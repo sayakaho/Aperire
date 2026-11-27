@@ -28,7 +28,9 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Language
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -71,6 +74,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppLanguage
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
@@ -78,6 +82,7 @@ import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ColorPickerDialog
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
@@ -89,17 +94,21 @@ import com.dollchestra.aperire.ui.designsystem.theme.FourZoneColors
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.designsystem.theme.getSystemDynamicSwatch
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
+import com.dollchestra.aperire.ui.designsystem.theme.parseOptionalHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.previewColorsForStyle
+import com.dollchestra.aperire.ui.designsystem.theme.toHex
 import java.util.Locale
 
 // region 1. 入口与配置契约
 
 sealed interface AppearanceAction {
     data class SelectSeedColor(val hex: String) : AppearanceAction
+    data class SelectTertiarySeedColor(val hex: String?) : AppearanceAction
     data class SelectDarkMode(val mode: DarkModePreference) : AppearanceAction
     data class ToggleAmoledDark(val enabled: Boolean) : AppearanceAction
     data class SelectPaletteStyle(val style: PaletteStylePreference) : AppearanceAction
     data class SelectSpecVersion(val spec: ColorSpecVersion) : AppearanceAction
+    data class SelectContrastLevel(val level: ContrastLevelPreference) : AppearanceAction
     data class SelectLanguage(val language: AppLanguage) : AppearanceAction
     data object NavigateToPalettePreview : AppearanceAction
     data object NavigateBack : AppearanceAction
@@ -122,10 +131,12 @@ fun AppearanceSettingsScreen(
                 AppearanceAction.NavigateBack -> onBack()
                 AppearanceAction.NavigateToPalettePreview -> onNavigateToPalettePreview()
                 is AppearanceAction.SelectSeedColor -> viewModel.setSeedColor(action.hex)
+                is AppearanceAction.SelectTertiarySeedColor -> viewModel.setTertiarySeedColor(action.hex)
                 is AppearanceAction.SelectDarkMode -> viewModel.setDarkMode(action.mode)
                 is AppearanceAction.ToggleAmoledDark -> viewModel.setAmoledDark(action.enabled)
                 is AppearanceAction.SelectPaletteStyle -> viewModel.setPaletteStyle(action.style)
                 is AppearanceAction.SelectSpecVersion -> viewModel.setSpecVersion(action.spec)
+                is AppearanceAction.SelectContrastLevel -> viewModel.setContrastLevel(action.level)
                 is AppearanceAction.SelectLanguage -> viewModel.setLanguage(action.language)
             }
         }
@@ -146,6 +157,7 @@ fun AppearanceSettingsContent(
 ) {
     val context = LocalContext.current
     var showCustomColorDialog by remember { mutableStateOf(false) }
+    var showTertiaryColorDialog by remember { mutableStateOf(false) }
 
     val currentSeedColor = remember(settings.seedColorHex) {
         if (settings.seedColorHex == SYSTEM_DYNAMIC_COLOR_HEX) {
@@ -154,9 +166,26 @@ fun AppearanceSettingsContent(
             parseHexColor(settings.seedColorHex)
         }
     }
+    val currentTertiarySeedColor = remember(settings.tertiarySeedColorHex) {
+        parseOptionalHexColor(settings.tertiarySeedColorHex)
+    }
+    val isCmfStyle = settings.paletteStyle == PaletteStylePreference.Cmf
+    val effectiveTertiarySeed = if (isCmfStyle) currentTertiarySeedColor else null
 
-    val styleFourZone = remember(currentSeedColor, settings.paletteStyle) {
-        previewColorsForStyle(currentSeedColor, settings.paletteStyle)
+    val styleFourZone = remember(
+        currentSeedColor,
+        settings.paletteStyle,
+        settings.specVersion,
+        settings.contrastLevel,
+        effectiveTertiarySeed,
+    ) {
+        previewColorsForStyle(
+            seed = currentSeedColor,
+            style = settings.paletteStyle,
+            specVersion = settings.specVersion,
+            contrastLevel = settings.contrastLevel,
+            tertiarySeedColor = effectiveTertiarySeed,
+        )
     }
 
     val isAmoledAvailable = settings.darkMode != DarkModePreference.Light
@@ -187,6 +216,9 @@ fun AppearanceSettingsContent(
                     SeedColorFourZoneRow(
                         selectedHex = settings.seedColorHex,
                         paletteStyle = settings.paletteStyle,
+                        specVersion = settings.specVersion,
+                        contrastLevel = settings.contrastLevel,
+                        tertiarySeedColor = effectiveTertiarySeed,
                         onColorSelected = { onAction(AppearanceAction.SelectSeedColor(it)) },
                         onOpenCustomDialog = { showCustomColorDialog = true }
                     )
@@ -271,8 +303,24 @@ fun AppearanceSettingsContent(
                             )
                         },
                         itemLeadingContent = { style ->
-                            val optionZone = remember(currentSeedColor, style) {
-                                previewColorsForStyle(currentSeedColor, style)
+                            val optionZone = remember(
+                                currentSeedColor,
+                                style,
+                                settings.specVersion,
+                                settings.contrastLevel,
+                                currentTertiarySeedColor,
+                            ) {
+                                previewColorsForStyle(
+                                    seed = currentSeedColor,
+                                    style = style,
+                                    specVersion = settings.specVersion,
+                                    contrastLevel = settings.contrastLevel,
+                                    tertiarySeedColor = if (style == PaletteStylePreference.Cmf) {
+                                        currentTertiarySeedColor
+                                    } else {
+                                        null
+                                    },
+                                )
                             }
                             FourZoneSquareSwatch(
                                 colors = optionZone,
@@ -285,22 +333,42 @@ fun AppearanceSettingsContent(
                     )
                 }
 
+                if (isCmfStyle) {
+                    item(key = "cmfTertiarySeed") {
+                        CmfTertiarySeedItem(
+                            tertiarySeedHex = settings.tertiarySeedColorHex,
+                            displayColor = currentTertiarySeedColor ?: styleFourZone.tertiary,
+                            onPickColor = { showTertiaryColorDialog = true },
+                            onClearColor = { onAction(AppearanceAction.SelectTertiarySeedColor(null)) },
+                        )
+                    }
+                }
+
                 item(key = "colorSpecVersion") {
                     SegmentedDropdownItem(
                         title = stringResource(R.string.appearance_color_spec),
-                        selectedValue = settings.specVersion,
+                        subtitle = if (isCmfStyle) {
+                            stringResource(R.string.appearance_color_spec_cmf_locked)
+                        } else {
+                            null
+                        },
+                        selectedValue = if (isCmfStyle) ColorSpecVersion.Spec2026 else settings.specVersion,
                         options = ColorSpecVersion.entries,
                         onOptionSelected = { onAction(AppearanceAction.SelectSpecVersion(it)) },
                         icon = Icons.Default.AutoAwesome,
-                        labelProvider = { spec ->
-                            stringResource(
-                                if (spec == ColorSpecVersion.Spec2025) {
-                                    R.string.palette_preview_spec_2025
-                                } else {
-                                    R.string.palette_preview_spec_2021
-                                }
-                            )
-                        }
+                        enabled = !isCmfStyle,
+                        labelProvider = { spec -> stringResource(spec.labelRes) }
+                    )
+                }
+
+                item(key = "contrastLevel") {
+                    SegmentedDropdownItem(
+                        title = stringResource(R.string.appearance_contrast_level),
+                        selectedValue = settings.contrastLevel,
+                        options = ContrastLevelPreference.entries,
+                        onOptionSelected = { onAction(AppearanceAction.SelectContrastLevel(it)) },
+                        icon = Icons.Default.Contrast,
+                        labelProvider = { level -> stringResource(level.labelRes) }
                     )
                 }
             }
@@ -338,6 +406,87 @@ fun AppearanceSettingsContent(
             onDismiss = { showCustomColorDialog = false }
         )
     }
+
+    if (showTertiaryColorDialog) {
+        ColorPickerDialog(
+            title = stringResource(R.string.appearance_cmf_tertiary_seed_dialog_title),
+            initialColorHex = settings.tertiarySeedColorHex ?: styleFourZone.tertiary.toHex(),
+            onConfirm = { hex ->
+                onAction(AppearanceAction.SelectTertiarySeedColor(hex))
+                showTertiaryColorDialog = false
+            },
+            onDismiss = { showTertiaryColorDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun CmfTertiarySeedItem(
+    tertiarySeedHex: String?,
+    displayColor: Color,
+    onPickColor: () -> Unit,
+    onClearColor: () -> Unit,
+) {
+    val hasCustomTertiary = !tertiarySeedHex.isNullOrBlank()
+    ExpressiveSegmentedListItem(
+        onClick = onPickColor,
+        leadingContent = {
+            Icon(
+                imageVector = Icons.Default.Colorize,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        },
+        content = {
+            Text(
+                text = stringResource(R.string.appearance_cmf_tertiary_seed),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        },
+        supportingContent = {
+            Text(
+                text = if (hasCustomTertiary) {
+                    tertiarySeedHex.uppercase(Locale.US)
+                } else {
+                    stringResource(R.string.appearance_cmf_tertiary_seed_auto)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        trailingContent = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (hasCustomTertiary) {
+                    IconButton(onClick = onClearColor) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.appearance_cmf_tertiary_seed_reset),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(displayColor)
+                        .border(
+                            width = 1.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            shape = RoundedCornerShape(8.dp),
+                        )
+                )
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 // endregion
@@ -354,6 +503,9 @@ private data class SeedColorPresetItem(
 private fun SeedColorFourZoneRow(
     selectedHex: String,
     paletteStyle: PaletteStylePreference,
+    specVersion: ColorSpecVersion,
+    contrastLevel: ContrastLevelPreference,
+    tertiarySeedColor: Color?,
     onColorSelected: (String) -> Unit,
     onOpenCustomDialog: () -> Unit
 ) {
@@ -361,12 +513,18 @@ private fun SeedColorFourZoneRow(
     val context = LocalContext.current
     val systemSwatch = remember(context) { getSystemDynamicSwatch(context) }
 
-    val presetItems = remember(paletteStyle) {
+    val presetItems = remember(paletteStyle, specVersion, contrastLevel, tertiarySeedColor) {
         DefaultSeedColorPresets.map { preset ->
             SeedColorPresetItem(
                 hex = preset.hex,
                 nameRes = preset.nameRes,
-                colors = previewColorsForStyle(preset.color, paletteStyle)
+                colors = previewColorsForStyle(
+                    seed = preset.color,
+                    style = paletteStyle,
+                    specVersion = specVersion,
+                    contrastLevel = contrastLevel,
+                    tertiarySeedColor = tertiarySeedColor,
+                )
             )
         }
     }
@@ -398,8 +556,14 @@ private fun SeedColorFourZoneRow(
 
         val isCustomSelected = !isSystemSelected && DefaultSeedColorPresets.none { it.hex.equals(selectedHex, ignoreCase = true) }
         if (isCustomSelected) {
-            val customFourZone = remember(selectedHex, paletteStyle) {
-                previewColorsForStyle(parseHexColor(selectedHex), paletteStyle)
+            val customFourZone = remember(selectedHex, paletteStyle, specVersion, contrastLevel, tertiarySeedColor) {
+                previewColorsForStyle(
+                    seed = parseHexColor(selectedHex),
+                    style = paletteStyle,
+                    specVersion = specVersion,
+                    contrastLevel = contrastLevel,
+                    tertiarySeedColor = tertiarySeedColor,
+                )
             }
             FourZoneSquareSwatch(
                 colors = customFourZone,

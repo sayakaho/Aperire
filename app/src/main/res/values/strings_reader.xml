@@ -327,6 +327,9 @@
     <string name="reader_settings_color_light_text">Light text</string>
     <string name="reader_settings_color_dark_bg">Dark background</string>
     <string name="reader_settings_color_dark_text">Dark text</string>
+    <string name="reader_settings_theme_contrast_title">Contrast</string>
+    <string name="reader_settings_theme_contrast_light_badge">Light %1$s:1</string>
+    <string name="reader_settings_theme_contrast_dark_badge">Dark %1$s:1</string>
 
     <!-- Advanced & CSS Overrides -->
     <string name="reader_settings_section_advanced">Advanced options</string>
