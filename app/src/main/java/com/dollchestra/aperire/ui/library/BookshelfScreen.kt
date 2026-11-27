@@ -3,8 +3,6 @@ package com.dollchestra.aperire.ui.library
 import android.os.SystemClock
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.LinearInterpolator
-import androidx.activity.BackEventCompat
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -223,14 +221,19 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.ACTIVITY_OFFSET_DP
 import com.dollchestra.aperire.ui.navigation.ACTIVITY_TRANSITION_MILLIS
+import com.dollchestra.aperire.ui.navigation.NavigationBackGestureHandler
 import com.dollchestra.aperire.ui.navigation.computeAospVerticalShift
 import com.dollchestra.aperire.ui.navigation.createAospGestureInterpolator
 import com.dollchestra.aperire.ui.navigation.rememberAospEmphasizedEasing
 import com.dollchestra.aperire.ui.navigation.windowCornerRadius
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -552,7 +555,6 @@ fun BookshelfScreen(
     onOpenCloudTransfers: () -> Unit = {},
     onOpenAccounts: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
-    isTopActiveProvider: () -> Boolean = { true },
     onInitialRevealComplete: () -> Unit = {},
     onSelectionModeChange: (Boolean) -> Unit = {},
     scrollToTopController: DockScrollToTopController? = null,
@@ -677,7 +679,6 @@ fun BookshelfScreen(
         uiState = uiState,
         onAction = onBookshelfAction,
         actions = actions,
-        isTopActiveProvider = isTopActiveProvider,
         snackbarHostState = snackbarHostState,
         getCategoriesForBook = getCategoriesForBook,
         onNavigateToCategoryManagement = onNavigateToCategoryManagement,
@@ -706,7 +707,6 @@ fun BookshelfContent(
     uiState: BookshelfUiState,
     onAction: (BookshelfAction) -> Unit,
     modifier: Modifier = Modifier,
-    isTopActiveProvider: () -> Boolean = { true },
     onNavigateToImport: () -> Unit = {},
     onOpenCloudTransfers: () -> Unit = {},
     onOpenAccounts: () -> Unit = {},
@@ -865,27 +865,17 @@ fun BookshelfContent(
     val currentInteractionState by rememberUpdatedState(reconciledState)
     val currentValidBookIds by rememberUpdatedState(validBookIds)
 
-    val currentIsTopActiveProvider by rememberUpdatedState(isTopActiveProvider)
-    val isSelectionBackEnabled by remember(isInSelectionMode, activeModal) {
-        derivedStateOf {
-            currentIsTopActiveProvider() && isInSelectionMode && activeModal == BookshelfModal.None
-        }
-    }
+    val isSelectionBackEnabled = isInSelectionMode && activeModal == BookshelfModal.None
 
     // 多选态手势优先拦截
-    var selectionBackProgress by remember { mutableFloatStateOf(0f) }
-    PredictiveBackHandler(
-        enabled = isSelectionBackEnabled
-    ) { progress ->
-        try {
-            progress.collect { backEvent ->
-                selectionBackProgress = backEvent.progress
-            }
-            interactionState = currentInteractionState.clearSelection()
-        } finally {
-            selectionBackProgress = 0f
-        }
-    }
+    val selectionBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    val selectionBackProgress = (selectionBackState.transitionState as? NavigationEventTransitionState.InProgress)
+        ?.latestEvent?.progress ?: 0f
+    NavigationBackHandler(
+        state = selectionBackState,
+        isBackEnabled = isSelectionBackEnabled,
+        onBackCompleted = { interactionState = currentInteractionState.clearSelection() },
+    )
 
     val toggleBookSelection: (Long) -> Unit = remember {
         { bookId ->
@@ -1028,7 +1018,6 @@ fun BookshelfContent(
             BookshelfDrillDownContainer(
                 isDetailActive = currentPrimaryGroup != null,
                 enabled = !isInSelectionMode && activeModal == BookshelfModal.None && currentSecondaryGroup == null,
-                isTopActiveProvider = currentIsTopActiveProvider,
                 onDismissRequest = { onAction(BookshelfAction.PopActiveGroup) },
                 onGestureProgressChange = { primaryDrillDownGestureProgress = it },
                 modifier = Modifier.fillMaxSize(),
@@ -1376,7 +1365,6 @@ fun BookshelfContent(
                                     enabled = !isInSelectionMode &&
                                         activeModal == BookshelfModal.None &&
                                         currentSecondaryGroup != null,
-                                    isTopActiveProvider = currentIsTopActiveProvider,
                                     onDismissRequest = { onAction(BookshelfAction.PopActiveGroup) },
                                     onGestureProgressChange = { secondaryDrillDownGestureProgress = it },
                                     modifier = Modifier.fillMaxSize(),
@@ -2323,7 +2311,7 @@ private class BookshelfDrillDownController(
 
     private var startY = 0f
     private var touchY = 0f
-    private var swipeEdge = BackEventCompat.EDGE_LEFT
+    private var swipeEdge = NavigationEvent.EDGE_LEFT
     private var rawProgress = 0f
     private var gestureProgress = 0f
     private var velocity = 0f
@@ -2406,10 +2394,10 @@ private class BookshelfDrillDownController(
         val startMasterScale = masterScale
         val startScrimAlpha = scrimAlpha
         val startVelocity = if (gestureProgress < 0.1f) -1.2f else (-velocity).coerceIn(-10f, 0f)
-        val dir = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+        val dir = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -1f else 1f
         val targetX = startX + (ACTIVITY_OFFSET_DP * 0.45f * density) * dir
 
-        // 必须先切入 PredictiveCommit 并独立于 PredictiveBackHandler 作用域启动动画，再立即派发退栈状态。
+        // 必须先切入 PredictiveCommit 并独立于返回手势回调启动动画，再立即派发退栈状态。
         phase = Phase.PredictiveCommit
         animationJob = scope.launch {
             coroutineScope {
@@ -2551,7 +2539,7 @@ private class BookshelfDrillDownController(
         val scale = lerp(1f, DRILL_DOWN_TARGET_SCALE, gestureProgress)
         val width = containerSize.width.toFloat()
         val height = containerSize.height.toFloat()
-        val dir = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+        val dir = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -1f else 1f
         val maxLateralShift = max(0f, width * (1f - DRILL_DOWN_TARGET_SCALE) / 2f - marginPx)
         val maxAllowedYShift = min(
             maxYShiftPx,
@@ -2632,14 +2620,10 @@ private fun BookshelfDrillDownContainer(
     detailContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    isTopActiveProvider: () -> Boolean = { true }
 ) {
     val scope = rememberCoroutineScope()
     val emphasizedEasing = rememberAospEmphasizedEasing()
-    val currentIsTopActiveProvider by rememberUpdatedState(isTopActiveProvider)
-    val isDrillDownBackEnabled by remember(enabled, isDetailActive) {
-        derivedStateOf { enabled && isDetailActive && currentIsTopActiveProvider() }
-    }
+    val isDrillDownBackEnabled = enabled && isDetailActive
     val currentOnGestureProgressChange by rememberUpdatedState(onGestureProgressChange)
     val controller = remember(scope, emphasizedEasing) {
         BookshelfDrillDownController(
@@ -2667,34 +2651,48 @@ private fun BookshelfDrillDownContainer(
         controller.syncActiveState(isDetailActive)
     }
 
-    PredictiveBackHandler(enabled = isDrillDownBackEnabled) { progressFlow ->
-        var gestureStarted = false
-        try {
-            progressFlow.collect { backEvent ->
-                if (!gestureStarted) {
-                    gestureStarted = true
-                    controller.startPredictiveGesture(
-                        touchY = backEvent.touchY,
-                        swipeEdge = backEvent.swipeEdge,
-                    )
-                }
-                controller.updatePredictiveGesture(
-                    progress = backEvent.progress,
-                    touchY = backEvent.touchY,
+    var drillDownGestureStarted by remember { mutableStateOf(false) }
+    NavigationBackGestureHandler(
+        enabled = isDrillDownBackEnabled,
+        onBackStart = { event ->
+            drillDownGestureStarted = true
+            controller.startPredictiveGesture(
+                touchY = event.touchY,
+                swipeEdge = event.swipeEdge,
+            )
+            controller.updatePredictiveGesture(
+                progress = event.progress,
+                touchY = event.touchY,
+            )
+        },
+        onBackProgress = { event ->
+            if (!drillDownGestureStarted) {
+                drillDownGestureStarted = true
+                controller.startPredictiveGesture(
+                    touchY = event.touchY,
+                    swipeEdge = event.swipeEdge,
                 )
             }
-            if (gestureStarted) {
+            controller.updatePredictiveGesture(
+                progress = event.progress,
+                touchY = event.touchY,
+            )
+        },
+        onBackCancel = {
+            if (drillDownGestureStarted) {
+                drillDownGestureStarted = false
+                controller.cancelPredictiveBack()
+            }
+        },
+        onBackComplete = {
+            if (drillDownGestureStarted) {
+                drillDownGestureStarted = false
                 controller.commitPredictiveBack(onDismissRequest)
             } else {
                 onDismissRequest()
             }
-        } catch (e: CancellationException) {
-            if (gestureStarted) {
-                controller.cancelPredictiveBack()
-            }
-            throw e
-        }
-    }
+        },
+    )
 
     val blockMasterInput = isDetailActive ||
         controller.phase == BookshelfDrillDownController.Phase.Opening ||

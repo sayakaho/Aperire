@@ -5,9 +5,10 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.navigationevent.NavigationEvent
+import com.dollchestra.aperire.ui.navigation.NavigationBackGestureHandler
 import androidx.collection.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
@@ -527,7 +528,7 @@ fun BookImageViewer(
     var hasAlignedFullGallery by remember(effectivePreview.url) { mutableStateOf(false) }
     val dismissDragY = remember { Animatable(0f) }
     var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
-    var predictiveSwipeEdge by remember { mutableIntStateOf(0) }
+    var predictiveSwipeEdge by remember { mutableIntStateOf(NavigationEvent.EDGE_LEFT) }
 
     val dismissThresholdPx = with(density) { 110.dp.toPx() }
     val pullProgress = (dismissDragY.value / dismissThresholdPx).coerceIn(0f, 1f)
@@ -552,7 +553,7 @@ fun BookImageViewer(
         val containerCenter = Offset(viewerSize.width / 2f, viewerSize.height / 2f)
         val pageState = viewerState.getPageState(item.key)
         val dragScale = 1f - combinedDismissProgress * VIEWER_BACKDROP_SCALE_FACTOR
-        val edgeDirection = if (predictiveSwipeEdge == 0) 1f else -1f
+        val edgeDirection = if (predictiveSwipeEdge == NavigationEvent.EDGE_LEFT) 1f else -1f
         val predictiveTx = edgeDirection * predictiveBackProgress * with(density) { 36.dp.toPx() }
         val startRect = baseRect
             .transformAroundCenter(
@@ -591,21 +592,23 @@ fun BookImageViewer(
         }
     }
 
-    PredictiveBackHandler(enabled = phase == ViewerTransitionPhase.Open || phase == ViewerTransitionPhase.Entering) { progress ->
-        var dismissed = false
-        try {
-            progress.collect { backEvent ->
-                predictiveBackProgress = backEvent.progress
-                predictiveSwipeEdge = backEvent.swipeEdge
-            }
-            dismissed = true
+    NavigationBackGestureHandler(
+        enabled = phase == ViewerTransitionPhase.Open || phase == ViewerTransitionPhase.Entering,
+        onBackStart = { event ->
+            predictiveBackProgress = event.progress
+            predictiveSwipeEdge = event.swipeEdge
+        },
+        onBackProgress = { event ->
+            predictiveBackProgress = event.progress
+            predictiveSwipeEdge = event.swipeEdge
+        },
+        onBackCancel = {
+            predictiveBackProgress = 0f
+        },
+        onBackComplete = {
             requestDismiss()
-        } finally {
-            if (!dismissed) {
-                predictiveBackProgress = 0f
-            }
-        }
-    }
+        },
+    )
 
     LaunchedEffect(effectivePreview.url, galleryItems.size, initialIndex) {
         viewerState.resetAll()
@@ -739,7 +742,7 @@ fun BookImageViewer(
                     val dragScale = 1f - combinedDismissProgress * VIEWER_BACKDROP_SCALE_FACTOR
                     scaleX = dragScale
                     scaleY = dragScale
-                    val edgeDirection = if (predictiveSwipeEdge == 0) 1f else -1f
+                    val edgeDirection = if (predictiveSwipeEdge == NavigationEvent.EDGE_LEFT) 1f else -1f
                     translationX = edgeDirection * predictiveBackProgress * 36.dp.toPx()
                     translationY = dismissDragY.value
                 }

@@ -5,7 +5,10 @@ import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.Toast
 import com.dollchestra.aperire.domain.reader.ScreenOrientation
-import androidx.activity.compose.PredictiveBackHandler
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -583,23 +586,24 @@ fun ReaderScreen(
         { currentOnBack() }
     }
 
-    var controlsBackProgress by remember { mutableFloatStateOf(0f) }
-    PredictiveBackHandler(
-        enabled = chromeMode !is ReaderChromeMode.Immersive && !isParentTransitioning
-    ) { progress ->
-        try {
-            progress.collect { backEvent ->
-                if (chromeMode is ReaderChromeMode.Controls) {
-                    controlsBackProgress = backEvent.progress
-                }
-            }
+    val chromeBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = chromeBackState,
+        isBackEnabled = chromeMode !is ReaderChromeMode.Immersive,
+        onBackCompleted = {
             val shouldClearSelection = chromeMode is ReaderChromeMode.TextSelection
             chromeMode = chromeMode.reduce(ChromeEvent.HandleBack)
             if (shouldClearSelection) {
                 engineController?.clearSelection()
             }
-        } finally {
-            controlsBackProgress = 0f
+        },
+    )
+    val controlsBackProgressProvider: () -> Float = {
+        if (chromeMode is ReaderChromeMode.Controls) {
+            (chromeBackState.transitionState as? NavigationEventTransitionState.InProgress)
+                ?.latestEvent?.progress ?: 0f
+        } else {
+            0f
         }
     }
 
@@ -1021,6 +1025,7 @@ fun ReaderScreen(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .graphicsLayer {
+                            val controlsBackProgress = controlsBackProgressProvider()
                             if (controlsBackProgress > 0f) {
                                 alpha = (1f - controlsBackProgress * CONTROLS_BACK_ALPHA_FACTOR).coerceIn(0f, 1f)
                                 translationY = -controlsBackProgress * TOP_BAR_PARALLAX_OFFSET.toPx()
@@ -1135,6 +1140,7 @@ fun ReaderScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .graphicsLayer {
+                            val controlsBackProgress = controlsBackProgressProvider()
                             if (controlsBackProgress > 0f) {
                                 alpha = (1f - controlsBackProgress * CONTROLS_BACK_ALPHA_FACTOR).coerceIn(0f, 1f)
                                 translationY = controlsBackProgress * DOCK_PARALLAX_OFFSET.toPx()

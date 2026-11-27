@@ -1,8 +1,11 @@
 package com.dollchestra.aperire.ui.navigation
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -13,6 +16,11 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -129,5 +137,48 @@ class Navigation3RuntimeUiTest {
         assertFalse(bookshelfVm.cleared)
         assertEquals(listOf<NavKey>(BookshelfRoute), regularStack.toList())
         assertTrue(readerStack.isEmpty())
+    }
+
+    @Test
+    fun `NavigationBackScope cascades disabled state to mounted child handlers and falls back to root`() {
+        val input = DirectNavigationEventInput()
+        var isChildScopeActive by mutableStateOf(true)
+        val handledBy = mutableListOf<String>()
+
+        composeRule.setContent {
+            val owner = LocalNavigationEventDispatcherOwner.current!!
+            DisposableEffect(owner) {
+                owner.navigationEventDispatcher.addInput(input)
+                onDispose {
+                    owner.navigationEventDispatcher.removeInput(input)
+                }
+            }
+            NavigationBackGestureHandler(
+                enabled = true,
+                onBackComplete = { handledBy.add("root") },
+            )
+            NavigationBackScope(enabled = isChildScopeActive) {
+                val childState = rememberNavigationEventState(NavigationEventInfo.None)
+                NavigationBackHandler(
+                    state = childState,
+                    isBackEnabled = true,
+                    onBackCompleted = { handledBy.add("child") },
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { input.backCompleted() }
+        assertEquals(listOf("child"), handledBy)
+
+        composeRule.runOnIdle { isChildScopeActive = false }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { input.backCompleted() }
+        assertEquals(listOf("child", "root"), handledBy)
+
+        composeRule.runOnIdle { isChildScopeActive = true }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { input.backCompleted() }
+        assertEquals(listOf("child", "root", "child"), handledBy)
     }
 }

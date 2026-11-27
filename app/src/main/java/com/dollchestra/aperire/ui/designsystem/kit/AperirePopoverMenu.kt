@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -55,11 +54,13 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
-import kotlinx.coroutines.CancellationException
 
 private const val PopoverClosedScale = 0.72f
 private const val PopoverAlphaFullProgress = 0.45f
@@ -166,14 +167,12 @@ fun AperirePopoverMenu(
         )
     }
 
-    PredictiveBackHandler(enabled = expanded && !focusable) { progress ->
-        try {
-            progress.collect {}
-            currentOnDismissRequest()
-        } catch (_: CancellationException) {
-            // 取消返回手势时保持菜单展开。
-        }
-    }
+    val dismissBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = dismissBackState,
+        isBackEnabled = expanded && !focusable,
+        onBackCompleted = { currentOnDismissRequest() },
+    )
 
     Popup(
         popupPositionProvider = positionProvider,

@@ -4,8 +4,6 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.activity.BackEventCompat
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -16,16 +14,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -50,6 +49,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigationevent.NavigationEvent
 import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
@@ -90,8 +90,28 @@ import com.dollchestra.aperire.ui.settings.PalettePreviewScreen
 import com.dollchestra.aperire.ui.settings.ReaderFontSettingsScreen
 import com.dollchestra.aperire.ui.settings.ReaderSettingsScreen
 import com.dollchestra.aperire.ui.settings.StorageSettingsScreen
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * 阅读器独立轨道的进程重建元数据（单一真相源）。
+ *
+ * 与 [ReaderRoute]（不可变 Nav3 `NavKey` 身份标识）解耦，避免因挂起态或封面/正文切换变更路由身份而重建 `ViewModel` 与 `WebView`。
+ */
+@Serializable
+internal data class ReaderTrackMeta(
+    val nextSessionId: Int = 1,
+    val isSuspendedUnderRegular: Boolean = false,
+    val isCoverHost: Boolean = false,
+    val isCoverPresentation: Boolean = false,
+) {
+    companion object {
+        val Saver: Saver<ReaderTrackMeta, String> = Saver(
+            save = { Json.encodeToString(it) },
+            restore = { Json.decodeFromString(it) },
+        )
+    }
+}
 
 /**
  * 阅读器独立舞台生命周期状态机（Single Source of Truth）。
@@ -145,22 +165,21 @@ internal class NavigationState(
     val coverController: CoverTransitionController,
     val regularBackStack: NavBackStack<NavKey>,
     val readerBackStack: NavBackStack<NavKey>,
-    initialReaderSuspendedByDetail: Boolean = false,
-    initialReaderAnchoredToSubRoute: Boolean = !initialReaderSuspendedByDetail && regularBackStack.size > 1,
-    private val onNextSessionId: () -> Int = { 1 },
-    private val onSaveReaderSuspendedByDetail: (Boolean) -> Unit = {},
-    private val onSaveReaderAnchoredToSubRoute: (Boolean) -> Unit = {},
+    private val readerTrackMetaState: MutableState<ReaderTrackMeta> = mutableStateOf(ReaderTrackMeta()),
     private val onActiveReaderBookIdChanged: (Long?) -> Unit = {},
 ) {
+    private var trackMeta: ReaderTrackMeta
+        get() = readerTrackMetaState.value
+        set(value) {
+            readerTrackMetaState.value = value
+        }
+
     var readerStageState: ReaderStageState by mutableStateOf(ReaderStageState.Closed)
         private set
 
-    var isReaderAnchoredToSubRoute: Boolean by mutableStateOf(false)
-        private set
-
     // 仅当从根页以封面展开模式进入阅读器时才启用封面飞书宿主，防止普通入口走封面宿主，也防止跨章切回封面时重建 WebView。
-    var isReaderInCoverHost: Boolean by mutableStateOf(false)
-        private set
+    val isReaderInCoverHost: Boolean
+        get() = trackMeta.isCoverHost
 
     var activeCoverSourceRectSnapshot: Rect? by mutableStateOf(null)
         private set
@@ -179,11 +198,8 @@ internal class NavigationState(
             if (readerBackStack.isNotEmpty()) {
                 readerBackStack.clear()
             }
-            if (initialReaderSuspendedByDetail) {
-                onSaveReaderSuspendedByDetail(false)
-            }
-            if (initialReaderAnchoredToSubRoute) {
-                onSaveReaderAnchoredToSubRoute(false)
+            if (trackMeta.isSuspendedUnderRegular || trackMeta.isCoverHost || trackMeta.isCoverPresentation) {
+                trackMeta = ReaderTrackMeta(nextSessionId = trackMeta.nextSessionId)
             }
             coverController.snapClosed()
         } else {
@@ -191,12 +207,14 @@ internal class NavigationState(
                 readerBackStack.clear()
                 readerBackStack.add(restoredRoute)
             }
-            val isCover = restoredRoute.isOpeningAsCover
-            val anchoredToSubRoute = !isCover && initialReaderAnchoredToSubRoute
-            isReaderAnchoredToSubRoute = anchoredToSubRoute
-            isReaderInCoverHost = isCover && !anchoredToSubRoute && regularBackStack.size == 1
+            val isCoverHost = trackMeta.isCoverHost
+            val isCover = isCoverHost && trackMeta.isCoverPresentation
+            val isSuspended = trackMeta.isSuspendedUnderRegular
+            if (trackMeta.isCoverPresentation != isCover) {
+                trackMeta = trackMeta.copy(isCoverPresentation = isCover)
+            }
             readerStageState = when {
-                initialReaderSuspendedByDetail -> ReaderStageState.SuspendedUnderRegular(
+                isSuspended -> ReaderStageState.SuspendedUnderRegular(
                     route = restoredRoute,
                     isCover = isCover,
                 )
@@ -303,6 +321,9 @@ internal class NavigationState(
                 readerStageState is ReaderStageState.ClosingCover
             )
 
+    val isBackHandled: Boolean
+        get() = (activeRoute != null && !isSuspendedUnderRegular) || regularBackStack.size > 1
+
     val visibleRegularRoutes: List<RegularRoute> by derivedStateOf {
         val stack = regularBackStack.filterIsInstance<RegularRoute>()
         val currentVisibleReader = visibleRoute
@@ -343,20 +364,20 @@ internal class NavigationState(
         } else {
             ReaderStageState.ActiveContent(current.route)
         }
-        onSaveReaderSuspendedByDetail(false)
+        trackMeta = trackMeta.copy(
+            isSuspendedUnderRegular = false,
+            isCoverPresentation = current.isCover,
+        )
         onActiveReaderBookIdChanged(current.route.bookId)
     }
 
     fun cleanupReaderRoute(readerRoute: ReaderRoute) {
         if (visibleRoute != readerRoute) return
         readerStageState = ReaderStageState.Closed
-        isReaderAnchoredToSubRoute = false
-        isReaderInCoverHost = false
         activeCoverSourceRectSnapshot = null
         activeCoverSourceSizePxSnapshot = null
         readerBackStack.remove(readerRoute)
-        onSaveReaderSuspendedByDetail(false)
-        onSaveReaderAnchoredToSubRoute(false)
+        trackMeta = ReaderTrackMeta(nextSessionId = trackMeta.nextSessionId)
         onActiveReaderBookIdChanged(null)
     }
 
@@ -376,18 +397,20 @@ internal class NavigationState(
         }
         visibleRoute?.let(::cleanupReaderRoute)
 
-        val anchoredToSubRoute = !route.isOpeningAsCover && regularBackStack.size > 1
         val useCoverHost = route.isOpeningAsCover && regularBackStack.size == 1
-        val sessionRoute = route.copy(sessionId = onNextSessionId())
+        val nextId = trackMeta.nextSessionId
+        val sessionRoute = route.copy(sessionId = nextId)
         readerBackStack.clear()
         readerBackStack.add(sessionRoute)
 
-        isReaderAnchoredToSubRoute = anchoredToSubRoute
-        isReaderInCoverHost = useCoverHost
+        trackMeta = ReaderTrackMeta(
+            nextSessionId = nextId + 1,
+            isSuspendedUnderRegular = false,
+            isCoverHost = useCoverHost,
+            isCoverPresentation = useCoverHost,
+        )
         activeCoverSourceRectSnapshot = if (useCoverHost) coverSourceRect else null
         activeCoverSourceSizePxSnapshot = if (useCoverHost) coverSourceSizePx else null
-        onSaveReaderSuspendedByDetail(false)
-        onSaveReaderAnchoredToSubRoute(anchoredToSubRoute)
         onActiveReaderBookIdChanged(sessionRoute.bookId)
 
         if (useCoverHost) {
@@ -512,12 +535,12 @@ internal class NavigationState(
             is ReaderStageState.ActiveCover -> {
                 coverController.snapOpen()
                 readerStageState = ReaderStageState.SuspendedUnderRegular(current.route, isCover = true)
-                onSaveReaderSuspendedByDetail(true)
+                trackMeta = trackMeta.copy(isSuspendedUnderRegular = true, isCoverPresentation = true)
                 onActiveReaderBookIdChanged(null)
             }
             is ReaderStageState.ActiveContent -> {
                 readerStageState = ReaderStageState.SuspendedUnderRegular(current.route, isCover = false)
-                onSaveReaderSuspendedByDetail(true)
+                trackMeta = trackMeta.copy(isSuspendedUnderRegular = true, isCoverPresentation = false)
                 onActiveReaderBookIdChanged(null)
             }
             is ReaderStageState.SuspendedUnderRegular -> Unit
@@ -607,12 +630,14 @@ internal class NavigationState(
             is ReaderStageState.ActiveCover -> {
                 if (!isCover) {
                     readerStageState = ReaderStageState.ActiveContent(current.route)
+                    trackMeta = trackMeta.copy(isCoverPresentation = false)
                     coverController.snapClosed()
                 }
             }
             is ReaderStageState.ActiveContent -> {
                 if (isCover) {
                     readerStageState = ReaderStageState.ActiveCover(current.route)
+                    trackMeta = trackMeta.copy(isCoverPresentation = true)
                     coverController.snapOpen()
                 }
             }
@@ -622,6 +647,30 @@ internal class NavigationState(
             is ReaderStageState.ClosingCover,
             is ReaderStageState.ClosingContent -> Unit
         }
+    }
+
+    internal fun beginPredictiveBack(
+        size: IntSize,
+        density: Float,
+        isRtl: Boolean,
+        cornerRadius: Float,
+        darkTheme: Boolean,
+    ): AospStageTransitionController.PredictiveBackGestureSession? = when {
+        activeRoute != null && !isSuspendedUnderRegular -> beginReaderPredictiveBack(
+            size = size,
+            density = density,
+            isRtl = isRtl,
+            cornerRadius = cornerRadius,
+            darkTheme = darkTheme,
+        )
+        regularBackStack.size > 1 -> beginRegularPredictiveBack(
+            size = size,
+            density = density,
+            isRtl = isRtl,
+            cornerRadius = cornerRadius,
+            darkTheme = darkTheme,
+        )
+        else -> null
     }
 
     internal fun beginReaderPredictiveBack(
@@ -646,8 +695,8 @@ internal class NavigationState(
                 coverController.beginPredictiveBack()
                 readerStageState = ReaderStageState.CoverPredictiveBack(readerRoute)
                 object : AospStageTransitionController.PredictiveBackGestureSession {
-                    override fun onProgress(backEvent: BackEventCompat) {
-                        coverController.updatePredictiveBack(backEvent.progress)
+                    override fun onProgress(event: NavigationEvent) {
+                        coverController.updatePredictiveBack(event.progress)
                     }
 
                     override fun onCommit() {
@@ -693,7 +742,7 @@ internal class NavigationState(
                     onClickFallback = { closeReaderByClick(size.width.toFloat(), darkTheme, isRtl) },
                 )
                 object : AospStageTransitionController.PredictiveBackGestureSession {
-                    override fun onProgress(backEvent: BackEventCompat) = stageSession.onProgress(backEvent)
+                    override fun onProgress(event: NavigationEvent) = stageSession.onProgress(event)
 
                     override fun onCommit() {
                         stageSession.onCommit()
@@ -741,58 +790,6 @@ internal class NavigationState(
         )
     }
 
-    suspend fun handleReaderPredictiveBack(
-        progressFlow: Flow<BackEventCompat>,
-        size: IntSize,
-        density: Float,
-        isRtl: Boolean,
-        cornerRadius: Float,
-        darkTheme: Boolean,
-    ) {
-        val session = beginReaderPredictiveBack(
-            size = size,
-            density = density,
-            isRtl = isRtl,
-            cornerRadius = cornerRadius,
-            darkTheme = darkTheme,
-        ) ?: return
-        try {
-            progressFlow.collect { backEvent ->
-                session.onProgress(backEvent)
-            }
-            session.onCommit()
-        } catch (e: CancellationException) {
-            session.onCancel()
-            throw e
-        }
-    }
-
-    suspend fun handleRegularPredictiveBack(
-        progressFlow: Flow<BackEventCompat>,
-        size: IntSize,
-        density: Float,
-        isRtl: Boolean,
-        cornerRadius: Float,
-        darkTheme: Boolean,
-    ) {
-        val session = beginRegularPredictiveBack(
-            size = size,
-            density = density,
-            isRtl = isRtl,
-            cornerRadius = cornerRadius,
-            darkTheme = darkTheme,
-        ) ?: return
-        try {
-            progressFlow.collect { backEvent ->
-                session.onProgress(backEvent)
-            }
-            session.onCommit()
-        } catch (e: CancellationException) {
-            session.onCancel()
-            throw e
-        }
-    }
-
     fun disposeAll() {
         coverController.cancel()
         stageController.reset()
@@ -831,9 +828,9 @@ fun AperireNavigation(
     val application = context.applicationContext as Application
     val stageController = rememberAospStageTransitionController()
 
-    var nextSessionId by rememberSaveable { mutableIntStateOf(1) }
-    var savedReaderSuspendedByDetail by rememberSaveable { mutableStateOf(false) }
-    var savedReaderAnchoredToSubRoute by rememberSaveable { mutableStateOf(false) }
+    val readerTrackMetaState = rememberSaveable(stateSaver = ReaderTrackMeta.Saver) {
+        mutableStateOf(ReaderTrackMeta())
+    }
 
     val regularBackStack = rememberNavBackStack(BookshelfRoute)
     val initialReaderKeys = remember {
@@ -848,21 +845,19 @@ fun AperireNavigation(
 
     val initialReaderRoute = remember { readerBackStack.lastOrNull() as? ReaderRoute }
     val coverController = rememberCoverTransitionController(
-        initialOpen = initialReaderRoute?.isOpeningAsCover == true
+        initialOpen = initialReaderRoute != null &&
+            readerTrackMetaState.value.isCoverHost &&
+            readerTrackMetaState.value.isCoverPresentation,
     )
     val coverFlightCoordinator = remember { CoverFlightCoordinator() }
 
-    val navigator = remember(stageController, coverController, regularBackStack, readerBackStack) {
+    val navigator = remember(stageController, coverController, regularBackStack, readerBackStack, readerTrackMetaState) {
         NavigationState(
             stageController = stageController,
             coverController = coverController,
             regularBackStack = regularBackStack,
             readerBackStack = readerBackStack,
-            initialReaderSuspendedByDetail = savedReaderSuspendedByDetail,
-            initialReaderAnchoredToSubRoute = savedReaderAnchoredToSubRoute,
-            onNextSessionId = { nextSessionId++ },
-            onSaveReaderSuspendedByDetail = { savedReaderSuspendedByDetail = it },
-            onSaveReaderAnchoredToSubRoute = { savedReaderAnchoredToSubRoute = it },
+            readerTrackMetaState = readerTrackMetaState,
             onActiveReaderBookIdChanged = { bookId ->
                 BookshelfSettingsStore.recordActiveReaderBookId(application, bookId)
             },
@@ -909,47 +904,37 @@ fun AperireNavigation(
         onDispose { navigator.disposeAll() }
     }
 
-    PredictiveBackHandler(
-        enabled = navigator.activeRoute != null && !navigator.isSuspendedUnderRegular
-    ) { progressFlow ->
-        val session = navigator.beginReaderPredictiveBack(
+    var activeBackSession by remember {
+        mutableStateOf<AospStageTransitionController.PredictiveBackGestureSession?>(null)
+    }
+    val beginActiveBackSession: () -> AospStageTransitionController.PredictiveBackGestureSession? = {
+        navigator.beginPredictiveBack(
             size = effectiveStageSize,
             density = density,
             isRtl = isRtl,
             cornerRadius = view.windowCornerRadius(),
             darkTheme = isDarkTheme,
-        ) ?: return@PredictiveBackHandler
-        try {
-            progressFlow.collect { backEvent ->
-                session.onProgress(backEvent)
-            }
-            session.onCommit()
-        } catch (e: CancellationException) {
-            session.onCancel()
-            throw e
-        }
+        )
     }
-
-    PredictiveBackHandler(
-        enabled = (navigator.activeRoute == null || navigator.isSuspendedUnderRegular) && regularBackStack.size > 1
-    ) { progressFlow ->
-        val session = navigator.beginRegularPredictiveBack(
-            size = effectiveStageSize,
-            density = density,
-            isRtl = isRtl,
-            cornerRadius = view.windowCornerRadius(),
-            darkTheme = isDarkTheme,
-        ) ?: return@PredictiveBackHandler
-        try {
-            progressFlow.collect { backEvent ->
-                session.onProgress(backEvent)
-            }
-            session.onCommit()
-        } catch (e: CancellationException) {
-            session.onCancel()
-            throw e
-        }
-    }
+    NavigationBackGestureHandler(
+        enabled = navigator.isBackHandled,
+        onBackStart = { event ->
+            activeBackSession = beginActiveBackSession()?.also { it.onStart(event) }
+        },
+        onBackProgress = { event ->
+            val session = activeBackSession ?: beginActiveBackSession().also { activeBackSession = it }
+            session?.onProgress(event)
+        },
+        onBackCancel = {
+            activeBackSession?.onCancel()
+            activeBackSession = null
+        },
+        onBackComplete = {
+            val session = activeBackSession ?: beginActiveBackSession()
+            activeBackSession = null
+            session?.onCommit()
+        },
+    )
 
     val currentStageWidthPx by rememberUpdatedState(effectiveStageSize.width.toFloat())
     val currentIsRtl by rememberUpdatedState(isRtl)
@@ -1162,7 +1147,9 @@ fun AperireNavigation(
                                 isVisibleProvider = isVisibleProvider,
                             )
                     ) {
-                        decoratedByRoute[rootRoute]?.Content()
+                        NavigationBackScope(enabled = isInteractiveProvider()) {
+                            decoratedByRoute[rootRoute]?.Content()
+                        }
                     }
                 }
             }
@@ -1184,7 +1171,9 @@ fun AperireNavigation(
                                     isInteractiveProvider = { navigator.isReaderInteractive },
                                 )
                         ) {
-                            decoratedByRoute[currentReader]?.Content()
+                            NavigationBackScope(enabled = navigator.isReaderInteractive) {
+                                decoratedByRoute[currentReader]?.Content()
+                            }
                         }
                     }
 
@@ -1271,7 +1260,9 @@ fun AperireNavigation(
                                 isVisibleProvider = isVisibleProvider,
                             )
                     ) {
-                        decoratedByRoute[route]?.Content()
+                        NavigationBackScope(enabled = isInteractiveProvider()) {
+                            decoratedByRoute[route]?.Content()
+                        }
                     }
                 }
             }
@@ -1292,7 +1283,9 @@ fun AperireNavigation(
                                     isInteractiveProvider = { navigator.isReaderInteractive },
                                 )
                         ) {
-                            decoratedByRoute[currentReader]?.Content()
+                            NavigationBackScope(enabled = navigator.isReaderInteractive) {
+                                decoratedByRoute[currentReader]?.Content()
+                            }
                         }
                     }
                 }
@@ -1305,16 +1298,19 @@ fun AperireNavigation(
                     val topKey = topDetailRoute.stageKey()
                     key(topKey) {
                         StageScrim(stageController)
+                        val isTopRegularInteractive = !stageController.isClosing && !navigator.isCoverPredictiveSeeking
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .stagePageLayer(
                                     controller = stageController,
                                     pageKey = topKey,
-                                    isInteractiveProvider = { !stageController.isClosing && !navigator.isCoverPredictiveSeeking },
+                                    isInteractiveProvider = { isTopRegularInteractive },
                                 )
                         ) {
-                            decoratedByRoute[topDetailRoute]?.Content()
+                            NavigationBackScope(enabled = isTopRegularInteractive) {
+                                decoratedByRoute[topDetailRoute]?.Content()
+                            }
                         }
                     }
                 }

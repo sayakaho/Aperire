@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.ui
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -59,7 +58,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -117,6 +115,10 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.LocalStartupSplashCleared
 import com.dollchestra.aperire.R
@@ -159,6 +161,8 @@ import com.dollchestra.aperire.ui.library.HistoryViewModel
 import com.dollchestra.aperire.ui.navigation.AospStageTransitionController
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.MainNavAction
+import com.dollchestra.aperire.ui.navigation.NavigationBackGestureHandler
+import com.dollchestra.aperire.ui.navigation.NavigationBackScope
 import com.dollchestra.aperire.ui.navigation.PageLayerTransform
 import com.dollchestra.aperire.ui.navigation.StageScrim
 import com.dollchestra.aperire.ui.navigation.rememberAospStageTransitionController
@@ -258,7 +262,6 @@ enum class MainBackAction {
 data class MainBackNavigationPolicy(
     val selectedTab: MainNavTab = MainNavTab.Bookshelf,
     val isSearchOpen: Boolean = false,
-    val isTopActive: Boolean = true,
 ) {
     val isSearchBackEnabled: Boolean
         get() = resolveBackAction() == MainBackAction.CloseSearch
@@ -267,7 +270,6 @@ data class MainBackNavigationPolicy(
         get() = resolveBackAction() == MainBackAction.NavigateToBookshelf
 
     fun resolveBackAction(): MainBackAction = when {
-        !isTopActive -> MainBackAction.PassThrough
         isSearchOpen -> MainBackAction.CloseSearch
         selectedTab != MainNavTab.Bookshelf -> MainBackAction.NavigateToBookshelf
         else -> MainBackAction.PassThrough
@@ -340,72 +342,75 @@ fun MainScreen(
     val peerTabController = rememberPeerTabTransitionController()
 
     val currentIsTopActiveProvider by rememberUpdatedState(isTopActiveProvider)
-    val backPolicy by remember {
-        derivedStateOf {
-            MainBackNavigationPolicy(
-                selectedTab = selectedTab,
-                isSearchOpen = isSearchActive,
-                isTopActive = currentIsTopActiveProvider(),
-            )
-        }
-    }
-    var searchBackProgress by remember { mutableFloatStateOf(0f) }
+    val backPolicy = MainBackNavigationPolicy(
+        selectedTab = selectedTab,
+        isSearchOpen = isSearchActive,
+    )
     val onSearchClose: () -> Unit = remember(bookshelfViewModel) {
         {
-            searchBackProgress = 0f
             isSearchActive = false
             bookshelfViewModel.clearSearch()
         }
     }
 
-    PredictiveBackHandler(enabled = backPolicy.isSearchBackEnabled) { progress ->
-        try {
-            progress.collect { backEvent ->
-                searchBackProgress = backEvent.progress
-            }
-            onSearchClose()
-        } catch (_: CancellationException) {
-            searchBackProgress = 0f
-        }
-    }
+    val searchBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = searchBackState,
+        isBackEnabled = backPolicy.isSearchBackEnabled,
+        onBackCompleted = onSearchClose,
+    )
 
-    PredictiveBackHandler(enabled = backPolicy.isTabBackEnabled) { progress ->
+    var tabBackGestureStarted by remember { mutableStateOf(false) }
+    val startTabPredictiveGesture: (Float, Int, Float) -> Unit = { touchY, swipeEdge, progress ->
         cancelActiveTabTransitions(tabStageController, peerTabController)
-        val closingTab = selectedTab
         val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
-        var gestureStarted = false
-        try {
-            progress.collect { backEvent ->
-                if (!gestureStarted) {
-                    gestureStarted = true
-                    tabStageController.startPredictiveGesture(
-                        enteringBottomKey = MainNavTab.Bookshelf.name,
-                        closingTopKey = closingTab.name,
-                        touchY = backEvent.touchY,
-                        swipeEdge = backEvent.swipeEdge,
-                        size = effectiveSize,
-                        density = density,
-                        cornerRadius = currentView.windowCornerRadius(),
-                        darkTheme = isDarkTheme,
-                    )
-                }
+        tabBackGestureStarted = true
+        tabStageController.startPredictiveGesture(
+            enteringBottomKey = MainNavTab.Bookshelf.name,
+            closingTopKey = selectedTab.name,
+            touchY = touchY,
+            swipeEdge = swipeEdge,
+            size = effectiveSize,
+            density = density,
+            cornerRadius = currentView.windowCornerRadius(),
+            darkTheme = isDarkTheme,
+        )
+        tabStageController.updatePredictiveGesture(
+            progress = progress,
+            touchY = touchY,
+        )
+    }
+    NavigationBackGestureHandler(
+        enabled = backPolicy.isTabBackEnabled,
+        onBackStart = { event ->
+            startTabPredictiveGesture(event.touchY, event.swipeEdge, event.progress)
+        },
+        onBackProgress = { event ->
+            if (!tabBackGestureStarted) {
+                startTabPredictiveGesture(event.touchY, event.swipeEdge, event.progress)
+            } else {
                 tabStageController.updatePredictiveGesture(
-                    progress = backEvent.progress,
-                    touchY = backEvent.touchY,
+                    progress = event.progress,
+                    touchY = event.touchY,
                 )
             }
-            if (gestureStarted) {
-                tabStageController.commitPredictiveBack { selectedTab = MainNavTab.Bookshelf }
-            } else {
-                selectedTab = MainNavTab.Bookshelf
-            }
-        } catch (e: CancellationException) {
-            if (gestureStarted) {
+        },
+        onBackCancel = {
+            if (tabBackGestureStarted) {
+                tabBackGestureStarted = false
                 tabStageController.cancelPredictiveBack()
             }
-            throw e
-        }
-    }
+        },
+        onBackComplete = {
+            if (tabBackGestureStarted) {
+                tabBackGestureStarted = false
+                tabStageController.commitPredictiveBack { selectedTab = MainNavTab.Bookshelf }
+            } else {
+                cancelActiveTabTransitions(tabStageController, peerTabController)
+                selectedTab = MainNavTab.Bookshelf
+            }
+        },
+    )
 
     val googleAccountStore = remember(context) { AppDataRegistry.googleAccountStore(context.applicationContext) }
     val webDavConfigStore = remember(context) { AppDataRegistry.webDavConfigStore(context.applicationContext) }
@@ -583,9 +588,6 @@ fun MainScreen(
     val onAccountClick = remember(onAction) {
         { onAction(MainNavAction.OpenAccounts) }
     }
-    val isBookshelfTopActiveProvider: () -> Boolean = remember {
-        { currentIsTopActiveProvider() && selectedTab == MainNavTab.Bookshelf }
-    }
     var isBookshelfSelectionMode by remember { mutableStateOf(false) }
     val onBookshelfSelectionModeChange: (Boolean) -> Unit = remember {
         { inSelection -> isBookshelfSelectionMode = inSelection }
@@ -600,7 +602,10 @@ fun MainScreen(
         searchActions = searchActions,
         onTabSelected = onTabSelected,
         onTabPrewarm = onTabPrewarm,
-        searchBackProgressProvider = { searchBackProgress },
+        searchBackProgressProvider = {
+            (searchBackState.transitionState as? NavigationEventTransitionState.InProgress)
+                ?.latestEvent?.progress ?: 0f
+        },
         isDockHiddenBySelection = isDockHiddenBySelection,
         modifier = Modifier.onSizeChanged { containerSize = it },
         mainScreenAlphaProvider = mainScreenAlphaProvider,
@@ -659,43 +664,44 @@ fun MainScreen(
                             )
                     ) {
                         CompositionLocalProvider(LocalCoverAnchorVisibleProvider provides isVisibleProvider) {
-                            tabSaveableStateHolder.SaveableStateProvider(tab.name) {
-                                when (tab) {
-                                    MainNavTab.Bookshelf -> BookshelfScreen(
-                                        viewModel = bookshelfViewModel,
-                                        onOpenBook = onOpenBook,
-                                        onPrewarmBook = onPrewarmBook,
-                                        onOpenBookDetail = onOpenBookDetail,
-                                        onNavigateToImport = onNavigateToImport,
-                                        onNavigateToBookManagement = onNavigateToBookManagement,
-                                        onNavigateToCategoryManagement = onNavigateToCategoryManagement,
-                                        onOpenCloudTransfers = onOpenCloudTransfers,
-                                        onOpenAccounts = onAccountClick,
-                                        actions = themeToggleAction,
-                                        isTopActiveProvider = isBookshelfTopActiveProvider,
-                                        onInitialRevealComplete = onBookshelfInitialRevealComplete,
-                                        onSelectionModeChange = onBookshelfSelectionModeChange,
-                                        scrollToTopController = bookshelfScrollToTopController,
-                                    )
-                                    MainNavTab.History -> HistoryScreen(
-                                        viewModel = historyViewModel,
-                                        onOpenBook = onOpenBook,
-                                        onPrewarmBook = onPrewarmBook,
-                                        onOpenBookDetail = onOpenBookDetail,
-                                        onOpenStats = onOpenStats,
-                                        actions = themeToggleAction,
-                                        isAmbientActive = selectedTab == MainNavTab.History && currentIsTopActiveProvider(),
-                                        scrollToTopController = historyScrollToTopController,
-                                    )
-                                    MainNavTab.Settings -> SettingsScreen(
-                                        googleProfile = googleProfile,
-                                        webDavConfig = webDavConfig,
-                                        userAvatar = userAvatar,
-                                        onNavigateToCategory = onNavigateToSettingsCategory,
-                                        onAccountClick = onAccountClick,
-                                        actions = settingsTopBarActions,
-                                        scrollToTopController = settingsScrollToTopController,
-                                    )
+                            NavigationBackScope(enabled = tab == selectedTab) {
+                                tabSaveableStateHolder.SaveableStateProvider(tab.name) {
+                                    when (tab) {
+                                        MainNavTab.Bookshelf -> BookshelfScreen(
+                                            viewModel = bookshelfViewModel,
+                                            onOpenBook = onOpenBook,
+                                            onPrewarmBook = onPrewarmBook,
+                                            onOpenBookDetail = onOpenBookDetail,
+                                            onNavigateToImport = onNavigateToImport,
+                                            onNavigateToBookManagement = onNavigateToBookManagement,
+                                            onNavigateToCategoryManagement = onNavigateToCategoryManagement,
+                                            onOpenCloudTransfers = onOpenCloudTransfers,
+                                            onOpenAccounts = onAccountClick,
+                                            actions = themeToggleAction,
+                                            onInitialRevealComplete = onBookshelfInitialRevealComplete,
+                                            onSelectionModeChange = onBookshelfSelectionModeChange,
+                                            scrollToTopController = bookshelfScrollToTopController,
+                                        )
+                                        MainNavTab.History -> HistoryScreen(
+                                            viewModel = historyViewModel,
+                                            onOpenBook = onOpenBook,
+                                            onPrewarmBook = onPrewarmBook,
+                                            onOpenBookDetail = onOpenBookDetail,
+                                            onOpenStats = onOpenStats,
+                                            actions = themeToggleAction,
+                                            isAmbientActive = selectedTab == MainNavTab.History && currentIsTopActiveProvider(),
+                                            scrollToTopController = historyScrollToTopController,
+                                        )
+                                        MainNavTab.Settings -> SettingsScreen(
+                                            googleProfile = googleProfile,
+                                            webDavConfig = webDavConfig,
+                                            userAvatar = userAvatar,
+                                            onNavigateToCategory = onNavigateToSettingsCategory,
+                                            onAccountClick = onAccountClick,
+                                            actions = settingsTopBarActions,
+                                            scrollToTopController = settingsScrollToTopController,
+                                        )
+                                    }
                                 }
                             }
                         }

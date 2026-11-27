@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -38,7 +37,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,6 +53,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 import kotlinx.coroutines.launch
@@ -185,7 +187,9 @@ fun AperireInWindowModalSheet(
     val backShiftMaxPx = with(density) { SHEET_PREDICTIVE_BACK_SHIFT_DP.dp.toPx() }
 
     val dragOffsetPx = remember { Animatable(0f) }
-    var backProgress by remember { mutableFloatStateOf(0f) }
+    val backState = rememberNavigationEventState(NavigationEventInfo.None)
+    val backProgress = (backState.transitionState as? NavigationEventTransitionState.InProgress)
+        ?.latestEvent?.progress ?: 0f
     val peekProgressState = animateFloatAsState(
         targetValue = if (peekController?.isPeeking == true) 1f else 0f,
         animationSpec = MotionTokens.SmoothPlacementFloat,
@@ -199,16 +203,11 @@ fun AperireInWindowModalSheet(
         onDismiss()
     }
 
-    PredictiveBackHandler(enabled = visible) { progress ->
-        try {
-            progress.collect { backEvent ->
-                backProgress = backEvent.progress
-            }
-            dismissSheet()
-        } finally {
-            backProgress = 0f
-        }
-    }
+    NavigationBackHandler(
+        state = backState,
+        isBackEnabled = visible,
+        onBackCompleted = dismissSheet,
+    )
 
     AnimatedVisibility(
         visible = visible,

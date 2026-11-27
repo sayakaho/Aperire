@@ -1,10 +1,10 @@
 package com.dollchestra.aperire.ui.navigation
 
 import android.os.Looper
-import androidx.activity.BackEventCompat
 import androidx.compose.animation.core.Easing
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.ui.unit.IntSize
+import androidx.navigationevent.NavigationEvent
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlinx.coroutines.CancellableContinuation
@@ -12,10 +12,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -215,7 +211,7 @@ class StageTransitionTest {
     }
 
     @Test
-    fun `collectPredictiveBackGesture snapshots initial bounds and tracks exiting across commit and cancel`() {
+    fun `createPredictiveBackSession snapshots initial bounds and tracks exiting across commit, cancel, and fallback`() {
         val controller = createController()
         val portraitReference = createController()
         val landscapeReference = createController()
@@ -223,11 +219,11 @@ class StageTransitionTest {
         val portraitSize = IntSize(1080, 2400)
         val landscapeSize = IntSize(2400, 1080)
 
-        portraitReference.startPredictiveGesture("bottom", "top", 500f, BackEventCompat.EDGE_LEFT, portraitSize, 3f, 48f, false)
+        portraitReference.startPredictiveGesture("bottom", "top", 500f, NavigationEvent.EDGE_LEFT, portraitSize, 3f, 48f, false)
         portraitReference.updatePredictiveGesture(0.25f, 500f, frameTimeMillis = 100L)
         portraitReference.updatePredictiveGesture(0.5f, 500f, frameTimeMillis = 116L)
 
-        landscapeReference.startPredictiveGesture("bottom", "top", 500f, BackEventCompat.EDGE_LEFT, landscapeSize, 3f, 48f, false)
+        landscapeReference.startPredictiveGesture("bottom", "top", 500f, NavigationEvent.EDGE_LEFT, landscapeSize, 3f, 48f, false)
         landscapeReference.updatePredictiveGesture(0.25f, 500f, frameTimeMillis = 100L)
         landscapeReference.updatePredictiveGesture(0.5f, 500f, frameTimeMillis = 116L)
 
@@ -236,22 +232,17 @@ class StageTransitionTest {
         var fallbackCount = 0
 
         // 1. 手势开始时快照初始 bounds，拖拽途中外部容器尺寸突变不应撕裂当前手势，并正确完成 commit -> reset
-        val commitChannel = Channel<BackEventCompat>(Channel.UNLIMITED)
-        val commitJob = scope.launch {
-            controller.collectPredictiveBackGesture(
-                progressFlow = commitChannel.receiveAsFlow(),
-                enteringBottomKey = "bottom",
-                closingTopKey = "top",
-                size = callerContainerSize,
-                density = 3f,
-                cornerRadius = 48f,
-                darkTheme = false,
-                onCommitted = { commitCount++ },
-                onClickFallback = { fallbackCount++ },
-            )
-        }
-        idleMainLooper()
-        commitChannel.trySend(BackEventCompat(10f, 500f, 0.25f, BackEventCompat.EDGE_LEFT))
+        val commitSession = controller.createPredictiveBackSession(
+            enteringBottomKey = "bottom",
+            closingTopKey = "top",
+            size = callerContainerSize,
+            density = 3f,
+            cornerRadius = 48f,
+            darkTheme = false,
+            onCommitted = { commitCount++ },
+            onClickFallback = { fallbackCount++ },
+        )
+        commitSession.onStart(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.25f, touchX = 10f, touchY = 500f))
         idleMainLooper()
 
         assertTrue(controller.isActive)
@@ -262,7 +253,7 @@ class StageTransitionTest {
         assertFalse(controller.isExiting("bottom"))
 
         callerContainerSize = landscapeSize
-        commitChannel.trySend(BackEventCompat(10f, 500f, 0.5f, BackEventCompat.EDGE_LEFT))
+        commitSession.onProgress(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f, touchX = 10f, touchY = 500f))
         idleMainLooper()
 
         val midDragPortraitTransform = controller.topTransform
@@ -270,10 +261,9 @@ class StageTransitionTest {
         assertNotEquals(landscapeReference.topTransform, midDragPortraitTransform)
         assertTrue(abs(landscapeReference.topTransform.translationX - midDragPortraitTransform.translationX) > 1f)
 
-        commitChannel.close()
+        commitSession.onCommit()
         idleMainLooper()
 
-        assertTrue(commitJob.isCompleted)
         assertTrue(controller.isActive)
         assertTrue(controller.isClosing)
         assertTrue(controller.isPredictiveActive)
@@ -291,29 +281,24 @@ class StageTransitionTest {
         assertNull(controller.topKey)
 
         // 2. 下一轮手势直接使用变更后的新容器尺寸，并在 cancel -> PredictiveCancel -> reset 全程保持正确退场语义
-        val cancelChannel = Channel<BackEventCompat>(Channel.UNLIMITED)
-        val cancelJob = scope.launch {
-            controller.collectPredictiveBackGesture(
-                progressFlow = cancelChannel.receiveAsFlow(),
-                enteringBottomKey = "bottom",
-                closingTopKey = "top",
-                size = callerContainerSize,
-                density = 3f,
-                cornerRadius = 48f,
-                darkTheme = false,
-                onCommitted = { commitCount++ },
-                onClickFallback = { fallbackCount++ },
-            )
-        }
-        idleMainLooper()
-        cancelChannel.trySend(BackEventCompat(10f, 500f, 0.25f, BackEventCompat.EDGE_LEFT))
-        cancelChannel.trySend(BackEventCompat(10f, 500f, 0.5f, BackEventCompat.EDGE_LEFT))
+        val cancelSession = controller.createPredictiveBackSession(
+            enteringBottomKey = "bottom",
+            closingTopKey = "top",
+            size = callerContainerSize,
+            density = 3f,
+            cornerRadius = 48f,
+            darkTheme = false,
+            onCommitted = { commitCount++ },
+            onClickFallback = { fallbackCount++ },
+        )
+        cancelSession.onStart(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.25f, touchX = 10f, touchY = 500f))
+        cancelSession.onProgress(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f, touchX = 10f, touchY = 500f))
         idleMainLooper()
 
         assertEquals(landscapeReference.topTransform, controller.topTransform)
         assertTrue(abs(midDragPortraitTransform.translationX - controller.topTransform.translationX) > 1f)
 
-        cancelJob.cancel()
+        cancelSession.onCancel()
         idleMainLooper()
 
         assertTrue(controller.isActive)
@@ -329,22 +314,19 @@ class StageTransitionTest {
         assertNull(controller.bottomKey)
         assertNull(controller.topKey)
 
-        // 3. 空流降级回调
-        val fallbackJob = scope.launch {
-            controller.collectPredictiveBackGesture(
-                progressFlow = emptyFlow(),
-                enteringBottomKey = "bottom",
-                closingTopKey = "top",
-                size = callerContainerSize,
-                density = 3f,
-                cornerRadius = 48f,
-                darkTheme = false,
-                onCommitted = { commitCount++ },
-                onClickFallback = { fallbackCount++ },
-            )
-        }
+        // 3. 点击物理返回（无手势启动事件直接提交）触发 fallback
+        val fallbackSession = controller.createPredictiveBackSession(
+            enteringBottomKey = "bottom",
+            closingTopKey = "top",
+            size = callerContainerSize,
+            density = 3f,
+            cornerRadius = 48f,
+            darkTheme = false,
+            onCommitted = { commitCount++ },
+            onClickFallback = { fallbackCount++ },
+        )
+        fallbackSession.onCommit()
         idleMainLooper()
-        assertTrue(fallbackJob.isCompleted)
         assertEquals(1, fallbackCount)
         assertEquals(1, commitCount)
     }

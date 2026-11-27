@@ -1,9 +1,11 @@
 package com.dollchestra.aperire.ui.settings
 
 import android.widget.Toast
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,7 +74,6 @@ import com.dollchestra.aperire.ui.reader.resolveReaderFontFamily
 import com.dollchestra.aperire.ui.reader.settings.FontImportEvent
 import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsViewModel
 import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 // region 0. Constants & State
@@ -182,13 +183,12 @@ fun ReaderFontSettingsScreen(
         }
     }
 
-    PredictiveBackHandler(enabled = pickTarget !is FontPickTarget.Primary) { progress ->
-        try {
-            progress.collect { }
-            pickTarget = FontPickTarget.Primary
-        } catch (_: CancellationException) {
-        }
-    }
+    val pickTargetBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = pickTargetBackState,
+        isBackEnabled = pickTarget !is FontPickTarget.Primary,
+        onBackCompleted = { pickTarget = FontPickTarget.Primary },
+    )
 
     fun handleFontSelect(fontId: String) {
         when (val target = pickTarget) {

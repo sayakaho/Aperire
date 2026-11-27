@@ -41,7 +41,6 @@ class MainScreenBackNavigationTest {
         val policy = MainBackNavigationPolicy(
             selectedTab = MainNavTab.Bookshelf,
             isSearchOpen = true,
-            isTopActive = true,
         )
 
         assertEquals(MainBackAction.CloseSearch, policy.resolveBackAction())
@@ -54,7 +53,6 @@ class MainScreenBackNavigationTest {
         val policyHistory = MainBackNavigationPolicy(
             selectedTab = MainNavTab.History,
             isSearchOpen = true,
-            isTopActive = true,
         )
 
         assertEquals(MainBackAction.CloseSearch, policyHistory.resolveBackAction())
@@ -67,7 +65,6 @@ class MainScreenBackNavigationTest {
         val policySettings = MainBackNavigationPolicy(
             selectedTab = MainNavTab.Settings,
             isSearchOpen = true,
-            isTopActive = true,
         )
 
         assertEquals(MainBackAction.CloseSearch, policySettings.resolveBackAction())
@@ -80,7 +77,6 @@ class MainScreenBackNavigationTest {
         val policyHistory = MainBackNavigationPolicy(
             selectedTab = MainNavTab.History,
             isSearchOpen = false,
-            isTopActive = true,
         )
 
         assertEquals(MainBackAction.NavigateToBookshelf, policyHistory.resolveBackAction())
@@ -90,7 +86,6 @@ class MainScreenBackNavigationTest {
         val policySettings = MainBackNavigationPolicy(
             selectedTab = MainNavTab.Settings,
             isSearchOpen = false,
-            isTopActive = true,
         )
 
         assertEquals(MainBackAction.NavigateToBookshelf, policySettings.resolveBackAction())
@@ -103,20 +98,6 @@ class MainScreenBackNavigationTest {
         val policy = MainBackNavigationPolicy(
             selectedTab = MainNavTab.Bookshelf,
             isSearchOpen = false,
-            isTopActive = true,
-        )
-
-        assertEquals(MainBackAction.PassThrough, policy.resolveBackAction())
-        assertFalse(policy.isSearchBackEnabled)
-        assertFalse(policy.isTabBackEnabled)
-    }
-
-    @Test
-    fun topInactive_passesThrough_andDisablesAllHandlers() {
-        val policy = MainBackNavigationPolicy(
-            selectedTab = MainNavTab.History,
-            isSearchOpen = true,
-            isTopActive = false,
         )
 
         assertEquals(MainBackAction.PassThrough, policy.resolveBackAction())

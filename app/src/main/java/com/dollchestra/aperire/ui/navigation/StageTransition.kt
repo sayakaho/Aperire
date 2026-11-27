@@ -7,7 +7,6 @@ import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.AnimationUtils
 import android.view.animation.PathInterpolator
-import androidx.activity.BackEventCompat
 import androidx.annotation.InterpolatorRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
@@ -21,12 +20,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -44,13 +47,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
-import kotlinx.coroutines.CancellationException
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventHandler
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
@@ -114,7 +120,7 @@ internal data class PageLayerTransform(
  * 职责与业务边界：
  * - 负责管理舞台转场状态机的生命周期流转（Idle / ForwardOpen / ForwardSettleHold / BackwardClose / PredictiveGesture / PredictiveCommit / PredictiveCancel）；
  * - 负责计算 Draw 阶段（graphicsLayer）所需的高帧率几何变换矩阵与 Scrim 遮罩透明度；
- * - 负责精准桥接 Android 系统级 [BackEventCompat] 预测式返回进度流；
+ * - 负责精准桥接 Android 系统级 [NavigationEvent] 预测式返回事件流；
  * - 不负责页面栈路由的管理与持久化（由 NavGraph 及 Navigator 负责）。
  *
  * 生命周期与托管约束：
@@ -161,7 +167,7 @@ internal class AospStageTransitionController(
     private var maxScrimAlpha = 0f
     private var startY = 0f
     private var touchY = 0f
-    private var swipeEdge = BackEventCompat.EDGE_LEFT
+    private var swipeEdge = NavigationEvent.EDGE_LEFT
     private var rawProgress = 0f
     private var velocity = 0f
     private var lastEventTime = 0L
@@ -391,7 +397,7 @@ internal class AospStageTransitionController(
         pendingCloseFinish = onCommitted
         val startClosing = currentClosingRect
         val startEntering = currentEnteringRect
-        val targetShiftX = if (swipeEdge == BackEventCompat.EDGE_RIGHT) -offsetPx else offsetPx
+        val targetShiftX = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -offsetPx else offsetPx
         val targetClosing = bounds.translate(Offset(startClosing.left + targetShiftX, 0f))
         val startVelocity = if (gestureProgress < 0.1f) -1.2f else (-velocity).coerceIn(-10f, 0f)
 
@@ -483,10 +489,11 @@ internal class AospStageTransitionController(
     }
 
     /**
-     * 单次预测式返回手势会话；由宿主在 `PredictiveBackHandler` 作用域内直接驱动 `progressFlow.collect`。
+     * 单次预测式返回手势会话；由宿主在 [NavigationBackGestureHandler] 回调中同步驱动。
      */
     internal interface PredictiveBackGestureSession {
-        fun onProgress(backEvent: BackEventCompat)
+        fun onStart(event: NavigationEvent) = onProgress(event)
+        fun onProgress(event: NavigationEvent)
         fun onCommit()
         fun onCancel()
     }
@@ -503,14 +510,14 @@ internal class AospStageTransitionController(
     ): PredictiveBackGestureSession {
         var gestureStarted = false
         return object : PredictiveBackGestureSession {
-            override fun onProgress(backEvent: BackEventCompat) {
+            override fun onProgress(event: NavigationEvent) {
                 if (!gestureStarted) {
                     gestureStarted = true
                     startPredictiveGesture(
                         enteringBottomKey = enteringBottomKey,
                         closingTopKey = closingTopKey,
-                        touchY = backEvent.touchY,
-                        swipeEdge = backEvent.swipeEdge,
+                        touchY = event.touchY,
+                        swipeEdge = event.swipeEdge,
                         size = size,
                         density = density,
                         cornerRadius = cornerRadius,
@@ -518,8 +525,8 @@ internal class AospStageTransitionController(
                     )
                 }
                 updatePredictiveGesture(
-                    progress = backEvent.progress,
-                    touchY = backEvent.touchY,
+                    progress = event.progress,
+                    touchY = event.touchY,
                 )
             }
 
@@ -536,41 +543,6 @@ internal class AospStageTransitionController(
                     cancelPredictiveBack()
                 }
             }
-        }
-    }
-
-    /**
-     * 统一桥接系统 [BackEventCompat] 进度流至双阶段预测式返回状态机。
-     */
-    suspend fun collectPredictiveBackGesture(
-        progressFlow: Flow<BackEventCompat>,
-        enteringBottomKey: String,
-        closingTopKey: String,
-        size: IntSize,
-        density: Float,
-        cornerRadius: Float,
-        darkTheme: Boolean,
-        onCommitted: () -> Unit,
-        onClickFallback: () -> Unit,
-    ) {
-        val session = createPredictiveBackSession(
-            enteringBottomKey = enteringBottomKey,
-            closingTopKey = closingTopKey,
-            size = size,
-            density = density,
-            cornerRadius = cornerRadius,
-            darkTheme = darkTheme,
-            onCommitted = onCommitted,
-            onClickFallback = onClickFallback,
-        )
-        try {
-            progressFlow.collect { backEvent ->
-                session.onProgress(backEvent)
-            }
-            session.onCommit()
-        } catch (e: CancellationException) {
-            session.onCancel()
-            throw e
         }
     }
 
@@ -596,7 +568,7 @@ internal class AospStageTransitionController(
         gestureProgress = gestureInterpolator.getInterpolation(progress)
 
         var targetClosing = bounds.scaleCentered(0.9f)
-        val targetX = if (swipeEdge == BackEventCompat.EDGE_RIGHT) {
+        val targetX = if (swipeEdge == NavigationEvent.EDGE_RIGHT) {
             marginPx - targetClosing.left
         } else {
             bounds.right - targetClosing.right - marginPx
@@ -783,6 +755,77 @@ internal fun StageScrim(
                 }
             }
     )
+}
+
+/**
+ * 为舞台槽位或标签页建立子级 [NavigationEventDispatcher] 作用域；
+ * [enabled] 为 `false` 时自动级联禁用整棵子树内的返回拦截器。
+ */
+@Composable
+internal fun NavigationBackScope(
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val childOwner = rememberNavigationEventDispatcherOwner(enabled = enabled)
+    CompositionLocalProvider(
+        LocalNavigationEventDispatcherOwner provides childOwner,
+        content = content,
+    )
+}
+
+/**
+ * 基于 [NavigationEventHandler] 的同步预测式返回桥接器，面向命令式物理转场控制器。
+ *
+ * 直接接收系统手势的同步开始/进度/取消/提交回调，避免 `LaunchedEffect` 观察 `transitionState`
+ * 与同步 `onBackCompleted` 产生帧竞态，也避免在手势拖拽期触发宿主 Composable 逐帧重组。
+ */
+@Composable
+internal fun NavigationBackGestureHandler(
+    enabled: Boolean,
+    onBackStart: (NavigationEvent) -> Unit = {},
+    onBackProgress: (NavigationEvent) -> Unit = {},
+    onBackCancel: () -> Unit = {},
+    onBackComplete: () -> Unit,
+) {
+    val dispatcherOwner = LocalNavigationEventDispatcherOwner.current ?: return
+    val currentOnBackStart by rememberUpdatedState(onBackStart)
+    val currentOnBackProgress by rememberUpdatedState(onBackProgress)
+    val currentOnBackCancel by rememberUpdatedState(onBackCancel)
+    val currentOnBackComplete by rememberUpdatedState(onBackComplete)
+
+    val handler = remember {
+        object : NavigationEventHandler<NavigationEventInfo>(
+            initialInfo = NavigationEventInfo.None,
+            isBackEnabled = enabled,
+        ) {
+            override fun onBackStarted(event: NavigationEvent) {
+                currentOnBackStart(event)
+            }
+
+            override fun onBackProgressed(event: NavigationEvent) {
+                currentOnBackProgress(event)
+            }
+
+            override fun onBackCancelled() {
+                currentOnBackCancel()
+            }
+
+            override fun onBackCompleted() {
+                currentOnBackComplete()
+            }
+        }
+    }
+
+    SideEffect {
+        handler.isBackEnabled = enabled
+    }
+
+    DisposableEffect(dispatcherOwner, handler) {
+        dispatcherOwner.navigationEventDispatcher.addHandler(handler)
+        onDispose {
+            handler.remove()
+        }
+    }
 }
 
 private fun Rect.scaleCentered(scale: Float): Rect {
