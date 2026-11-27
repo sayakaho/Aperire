@@ -31,6 +31,12 @@ import org.robolectric.Shadows
 @RunWith(RobolectricTestRunner::class)
 class NavigationStateTest {
 
+    private val defaultContext = StageTransitionContext(
+        widthPx = 1080f,
+        darkTheme = false,
+        isRtl = false,
+    )
+
     private lateinit var frameClock: TestFrameClock
     private lateinit var scopeJob: kotlinx.coroutines.CompletableJob
     private lateinit var scope: CoroutineScope
@@ -83,17 +89,6 @@ class NavigationStateTest {
         )
     }
 
-    private fun backEvent(
-        progress: Float,
-        touchY: Float = 500f,
-        swipeEdge: Int = NavigationEvent.EDGE_LEFT,
-    ): NavigationEvent = NavigationEvent(
-        swipeEdge = swipeEdge,
-        progress = progress,
-        touchX = 10f,
-        touchY = touchY,
-    )
-
     private fun idleMainLooper() {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
@@ -144,7 +139,7 @@ class NavigationStateTest {
         val harness = createHarness()
         val state = harness.state
 
-        state.openReader(ReaderRoute(bookId = 1L, initialChapterIndex = 0, isOpeningAsCover = true), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 1L, initialChapterIndex = 0, isOpeningAsCover = true), defaultContext)
 
         val openingState = state.readerStageState as ReaderStageState.OpeningCover
         assertEquals(openingState.route, state.activeRoute)
@@ -158,7 +153,6 @@ class NavigationStateTest {
         assertFalse(state.isMainScreenTopActive)
         assertEquals(listOf(BookshelfRoute), state.visibleRegularRoutes)
 
-        // ReaderScreen 首帧组合在 book 加载前会触发 onCoverChapterChanged(true)，不应破坏 OpeningCover 收敛
         state.onCoverChapterChanged(true)
         assertTrue(state.readerStageState is ReaderStageState.OpeningCover)
 
@@ -173,7 +167,7 @@ class NavigationStateTest {
         val harness = createHarness()
         val state = harness.state
 
-        state.openReader(ReaderRoute(bookId = 2L, initialChapterIndex = 0, isOpeningAsCover = true), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 2L, initialChapterIndex = 0, isOpeningAsCover = true), defaultContext)
         val route = state.activeRoute!!
 
         state.onCoverChapterChanged(false)
@@ -212,7 +206,7 @@ class NavigationStateTest {
         val harness = createHarness()
         val state = harness.state
 
-        state.openReader(ReaderRoute(bookId = 3L, initialChapterIndex = 4, isOpeningAsCover = false), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 3L, initialChapterIndex = 4, isOpeningAsCover = false), defaultContext)
         val route = state.activeRoute!!
 
         assertEquals(ReaderStageState.ActiveContent(route), state.readerStageState)
@@ -237,7 +231,7 @@ class NavigationStateTest {
         assertFalse(state.isReaderTransitioningOut)
         assertTrue(state.visibleRegularRoutes.isEmpty())
 
-        state.closeReaderByClick(1080f, false, false)
+        state.closeReaderByClick(defaultContext)
         assertEquals(ReaderStageState.ClosingContent(route), state.readerStageState)
         assertNull(state.activeRoute)
         assertEquals(route, state.visibleRoute)
@@ -253,7 +247,7 @@ class NavigationStateTest {
         assertTrue(state.stageController.isClosing)
         assertEquals(listOf(BookshelfRoute), state.visibleRegularRoutes)
 
-        state.closeReaderByClick(1080f, false, false)
+        state.closeReaderByClick(defaultContext)
         state.onCoverChapterChanged(true)
         assertEquals(ReaderStageState.ClosingContent(route), state.readerStageState)
 
@@ -269,11 +263,11 @@ class NavigationStateTest {
         val harness = createHarness()
         val state = harness.state
 
-        state.openReader(ReaderRoute(bookId = 4L, initialChapterIndex = 0, isOpeningAsCover = true), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 4L, initialChapterIndex = 0, isOpeningAsCover = true), defaultContext)
         drainStageFramesOnly()
         val route = state.activeRoute!!
 
-        state.closeReaderByClick(1080f, false, false)
+        state.closeReaderByClick(defaultContext)
         assertEquals(ReaderStageState.ClosingCover(route), state.readerStageState)
         assertNull(state.activeRoute)
         assertEquals(route, state.visibleRoute)
@@ -298,34 +292,31 @@ class NavigationStateTest {
         val harness = createHarness()
         val state = harness.state
 
-        // 1. ActiveContent 直接被新 openReader 替换
-        state.openReader(ReaderRoute(bookId = 10L, initialChapterIndex = 1, isOpeningAsCover = false), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 10L, initialChapterIndex = 1, isOpeningAsCover = false), defaultContext)
         drainStageAnimations(state)
         val firstRoute = state.activeRoute!!
 
-        state.openReader(ReaderRoute(bookId = 11L, initialChapterIndex = 0, isOpeningAsCover = true), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 11L, initialChapterIndex = 0, isOpeningAsCover = true), defaultContext)
         val secondRoute = state.activeRoute!!
         assertFalse(firstRoute in state.readerBackStack)
         assertEquals(listOf<NavKey>(secondRoute), state.readerBackStack.toList())
         assertTrue(secondRoute.sessionId > firstRoute.sessionId)
 
-        // 2. ClosingCover 退场途中被新 openReader 打断替换
-        state.closeReaderByClick(1080f, false, false)
+        state.closeReaderByClick(defaultContext)
         assertEquals(ReaderStageState.ClosingCover(secondRoute), state.readerStageState)
 
-        state.openReader(ReaderRoute(bookId = 12L, initialChapterIndex = 2, isOpeningAsCover = false), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 12L, initialChapterIndex = 2, isOpeningAsCover = false), defaultContext)
         val thirdRoute = state.activeRoute!!
         drainStageAnimations(state)
         assertFalse(secondRoute in state.readerBackStack)
         assertEquals(listOf<NavKey>(thirdRoute), state.readerBackStack.toList())
 
-        // 3. SuspendedUnderRegular(BookDetail) 打开新书时同时清理 BookDetail 与旧阅读器
-        state.suspendReaderAndNavigateToDetail(bookId = 12L, containerWidthPx = 1080f, darkTheme = false, isRtl = false)
+        state.suspendReaderAndNavigate(BookDetailRoute(12L), defaultContext)
         drainStageAnimations(state)
         val detailRoute = state.regularBackStack.last()
         assertEquals(BookDetailRoute(12L), detailRoute)
 
-        state.openReader(ReaderRoute(bookId = 13L, initialChapterIndex = 0, isOpeningAsCover = false), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 13L, initialChapterIndex = 0, isOpeningAsCover = false), defaultContext)
         assertFalse(thirdRoute in state.readerBackStack)
         assertFalse(detailRoute in state.regularBackStack)
         assertFalse(state.isSuspendedUnderRegular)
@@ -340,14 +331,17 @@ class NavigationStateTest {
         val state = harness.state
 
         // A. 从封面挂起进入详情页，返回后恢复为 ActiveCover
-        state.openReader(ReaderRoute(bookId = 20L, initialChapterIndex = 0, isOpeningAsCover = true), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 20L, initialChapterIndex = 0, isOpeningAsCover = true), defaultContext)
         drainStageFramesOnly()
         val coverRoute = state.activeRoute!!
 
-        state.suspendReaderAndNavigateToDetail(bookId = 20L, containerWidthPx = 1080f, darkTheme = false, isRtl = false)
+        state.suspendReaderAndNavigate(BookDetailRoute(20L), defaultContext)
         drainStageAnimations(state)
 
-        assertEquals(ReaderStageState.SuspendedUnderRegular(coverRoute, isCover = true), state.readerStageState)
+        assertEquals(
+            ReaderStageState.SuspendedUnderRegular(coverRoute, isCover = true, baseRegularStackSize = 1),
+            state.readerStageState,
+        )
         assertTrue(state.isSuspendedUnderRegular)
         assertTrue(state.isCoverPresentation)
         assertFalse(state.isNonCoverReaderOpen)
@@ -359,11 +353,14 @@ class NavigationStateTest {
         assertEquals(2, state.regularBackStack.size)
 
         state.onCoverChapterChanged(false)
-        state.closeReaderByClick(1080f, false, false)
-        assertEquals(ReaderStageState.SuspendedUnderRegular(coverRoute, isCover = true), state.readerStageState)
+        state.closeReaderByClick(defaultContext)
+        assertEquals(
+            ReaderStageState.SuspendedUnderRegular(coverRoute, isCover = true, baseRegularStackSize = 1),
+            state.readerStageState,
+        )
 
         val detailRoute = state.regularBackStack.last()
-        state.popBackStackByClick(1080f, false, false)
+        state.popBackStackByClick(defaultContext)
         drainStageAnimations(state)
 
         assertEquals(ReaderStageState.ActiveCover(coverRoute), state.readerStageState)
@@ -373,18 +370,21 @@ class NavigationStateTest {
         assertFalse(detailRoute in state.regularBackStack)
 
         // B. 已有底层常规栈 (Bookshelf -> BookDetail -> Reader -> CustomCss) 时预测式返回应回到 Reader
-        state.closeReaderByClick(1080f, false, false)
+        state.closeReaderByClick(defaultContext)
         drainStageFramesOnly()
-        state.navigateTo(BookDetailRoute(21L), 1080f, false, false)
+        state.navigateTo(BookDetailRoute(21L), defaultContext)
         drainStageAnimations(state)
-        state.openReader(ReaderRoute(bookId = 21L, initialChapterIndex = 1, isOpeningAsCover = false), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 21L, initialChapterIndex = 1, isOpeningAsCover = false), defaultContext)
         drainStageAnimations(state)
         val contentRoute = state.activeRoute!!
 
-        state.suspendReaderAndNavigate(CustomCssEditorRoute, 1080f, false, false)
+        state.suspendReaderAndNavigate(CustomCssEditorRoute, defaultContext)
         drainStageAnimations(state)
         assertEquals(3, state.regularBackStack.size)
-        assertEquals(ReaderStageState.SuspendedUnderRegular(contentRoute, isCover = false), state.readerStageState)
+        assertEquals(
+            ReaderStageState.SuspendedUnderRegular(contentRoute, isCover = false, baseRegularStackSize = 2),
+            state.readerStageState,
+        )
         assertFalse(state.isCoverPresentation)
         assertTrue(state.isNonCoverReaderOpen)
 
@@ -412,15 +412,68 @@ class NavigationStateTest {
     }
 
     @Test
+    fun `nested regular navigation above suspended reader transitions between overlays and resumes reader only at boundary`() {
+        val harness = createHarness()
+        val state = harness.state
+
+        state.openReader(ReaderRoute(bookId = 25L, initialChapterIndex = 1, isOpeningAsCover = false), defaultContext)
+        drainStageAnimations(state)
+        val readerRoute = state.activeRoute!!
+
+        val detailRoute = BookDetailRoute(25L)
+        state.suspendReaderAndNavigate(detailRoute, defaultContext)
+        assertEquals(readerRoute.stageKey(), state.stageController.bottomKey)
+        assertEquals(detailRoute.stageKey(), state.stageController.topKey)
+        drainStageAnimations(state)
+
+        // 在挂起态下继续向二级常规页跳转：退场底层必须是 BookDetail，而非底层 Reader
+        state.navigateTo(AccountsSettingsRoute, defaultContext)
+        assertEquals(detailRoute.stageKey(), state.stageController.bottomKey)
+        assertEquals(AccountsSettingsRoute.stageKey(), state.stageController.topKey)
+        assertTrue(state.isOverlayRegularRoute(detailRoute))
+        assertTrue(state.isOverlayRegularRoute(AccountsSettingsRoute))
+        assertFalse(state.isOverlayRegularRoute(BookshelfRoute))
+        assertEquals(listOf<RegularRoute>(detailRoute, AccountsSettingsRoute), state.visibleRegularRoutes)
+        drainStageAnimations(state)
+
+        // 预测式返回从 Accounts 应回到 BookDetail 且保持 Reader 挂起
+        val firstBack = state.beginPredictiveBack(
+            size = IntSize(1080, 2400),
+            density = 3f,
+            isRtl = false,
+            cornerRadius = 48f,
+            darkTheme = false,
+        )!!
+        firstBack.onStart(backEvent(progress = 0.5f))
+        idleMainLooper()
+        assertEquals(detailRoute.stageKey(), state.stageController.bottomKey)
+        assertEquals(AccountsSettingsRoute.stageKey(), state.stageController.topKey)
+
+        firstBack.onCommit()
+        drainStageAnimations(state)
+        assertEquals(listOf<NavKey>(BookshelfRoute, detailRoute), state.regularBackStack.toList())
+        assertTrue(state.isSuspendedUnderRegular)
+
+        // 再次点击返回从 BookDetail 出栈，此时到达挂起边界并恢复 Reader
+        state.popBackStackByClick(defaultContext)
+        assertEquals(readerRoute.stageKey(), state.stageController.bottomKey)
+        assertEquals(detailRoute.stageKey(), state.stageController.topKey)
+        drainStageAnimations(state)
+
+        assertEquals(ReaderStageState.ActiveContent(readerRoute), state.readerStageState)
+        assertFalse(state.isSuspendedUnderRegular)
+        assertEquals(listOf<NavKey>(BookshelfRoute), state.regularBackStack.toList())
+    }
+
+    @Test
     fun `cover predictive back cancel restores ActiveCover and commit closes and pops readerBackStack`() {
         val harness = createHarness()
         val state = harness.state
 
-        state.openReader(ReaderRoute(bookId = 30L, initialChapterIndex = 0, isOpeningAsCover = true), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 30L, initialChapterIndex = 0, isOpeningAsCover = true), defaultContext)
         drainStageFramesOnly()
         val route = state.activeRoute!!
 
-        // 1. 取消手势
         val cancelSession = state.beginPredictiveBack(
             size = IntSize(1080, 2400),
             density = 3f,
@@ -447,7 +500,6 @@ class NavigationStateTest {
         assertFalse(state.isCoverPredictiveSeeking)
         assertTrue(route in state.readerBackStack)
 
-        // 2. 提交手势
         val commitSession = state.beginPredictiveBack(
             size = IntSize(1080, 2400),
             density = 3f,
@@ -472,11 +524,10 @@ class NavigationStateTest {
         val harness = createHarness()
         val state = harness.state
 
-        state.openReader(ReaderRoute(bookId = 40L, initialChapterIndex = 2, isOpeningAsCover = false), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 40L, initialChapterIndex = 2, isOpeningAsCover = false), defaultContext)
         drainStageAnimations(state)
         val route = state.activeRoute!!
 
-        // 1. 取消手势保持 ActiveContent
         val cancelSession = state.beginPredictiveBack(
             size = IntSize(1080, 2400),
             density = 3f,
@@ -502,7 +553,6 @@ class NavigationStateTest {
         assertFalse(state.isReaderTransitioningOut)
         assertTrue(route in state.readerBackStack)
 
-        // 2. 提交手势转入 ClosingContent 并完成退场清理
         val commitSession = state.beginPredictiveBack(
             size = IntSize(1080, 2400),
             density = 3f,
@@ -522,8 +572,7 @@ class NavigationStateTest {
         assertEquals(ReaderStageState.Closed, state.readerStageState)
         assertTrue(state.readerBackStack.isEmpty())
 
-        // 3. 点击物理返回（无手势进度事件）兜底触发 click close
-        state.openReader(ReaderRoute(bookId = 41L, initialChapterIndex = 1, isOpeningAsCover = false), 1080f, false, false)
+        state.openReader(ReaderRoute(bookId = 41L, initialChapterIndex = 1, isOpeningAsCover = false), defaultContext)
         drainStageAnimations(state)
         val fallbackRoute = state.activeRoute!!
 
@@ -545,7 +594,6 @@ class NavigationStateTest {
 
     @Test
     fun `process death restoration preserves track metadata across cover, suspended detail, and orphan cleanup`() {
-        // 1. 合法封面阅读器恢复
         val coverRoute = ReaderRoute(bookId = 50L, initialChapterIndex = 0, isOpeningAsCover = true, sessionId = 1)
         val coverHarness = createHarness(
             initialReaderKeys = listOf(coverRoute),
@@ -563,7 +611,6 @@ class NavigationStateTest {
         assertFalse(coverHarness.state.isNonCoverReaderOpen)
         assertEquals(CoverTransitionController.Mode.IdleOpen, coverHarness.state.coverController.mode)
 
-        // 2. 封面阅读器在挂起于 BookDetail 下恢复：isReaderInCoverHost 必须保持 true，退回后可恢复 ActiveCover
         val suspendedCoverHarness = createHarness(
             initialReaderKeys = listOf(coverRoute),
             initialTrackMeta = ReaderTrackMeta(
@@ -576,16 +623,16 @@ class NavigationStateTest {
         )
         val suspendedState = suspendedCoverHarness.state.readerStageState as ReaderStageState.SuspendedUnderRegular
         assertTrue(suspendedState.isCover)
+        assertEquals(1, suspendedState.baseRegularStackSize)
         assertTrue(suspendedCoverHarness.state.isReaderInCoverHost)
         assertTrue(suspendedCoverHarness.state.isSuspendedUnderRegular)
         assertTrue(suspendedCoverHarness.state.isCoverPresentation)
 
-        suspendedCoverHarness.state.popBackStackByClick(1080f, false, false)
+        suspendedCoverHarness.state.popBackStackByClick(defaultContext)
         drainStageAnimations(suspendedCoverHarness.state)
         assertEquals(ReaderStageState.ActiveCover(coverRoute), suspendedCoverHarness.state.readerStageState)
         assertTrue(suspendedCoverHarness.state.isReaderInCoverHost)
 
-        // 3. 封面宿主翻入正文后再挂起重建：不误回退为封面态，且保持封面宿主槽位
         val suspendedContentFromCoverHarness = createHarness(
             initialReaderKeys = listOf(coverRoute),
             initialTrackMeta = ReaderTrackMeta(
@@ -604,7 +651,6 @@ class NavigationStateTest {
         assertTrue(suspendedContentFromCoverHarness.state.isNonCoverReaderOpen)
         assertEquals(CoverTransitionController.Mode.IdleClosed, suspendedContentFromCoverHarness.state.coverController.mode)
 
-        // 4. 合法正文阅读器恢复
         val contentRoute = ReaderRoute(bookId = 51L, initialChapterIndex = 3, isOpeningAsCover = false, sessionId = 3)
         val contentHarness = createHarness(
             initialReaderKeys = listOf(contentRoute),
@@ -620,7 +666,6 @@ class NavigationStateTest {
         assertFalse(contentHarness.state.isCoverPresentation)
         assertTrue(contentHarness.state.isNonCoverReaderOpen)
 
-        // 5. 非法路由滞留阅读器栈时强制清空并重置轨道元数据（保留 nextSessionId）
         val invalidHarness = createHarness(
             initialReaderKeys = listOf(BookshelfRoute),
             initialTrackMeta = ReaderTrackMeta(
@@ -635,7 +680,6 @@ class NavigationStateTest {
         assertTrue(invalidHarness.state.readerBackStack.isEmpty())
         assertEquals(ReaderTrackMeta(nextSessionId = 7), invalidHarness.trackMeta)
 
-        // 6. 空阅读器栈叠加孤立元数据同样自愈清零（保留 nextSessionId）
         val orphanHarness = createHarness(
             initialReaderKeys = emptyList(),
             initialTrackMeta = ReaderTrackMeta(
@@ -649,10 +693,10 @@ class NavigationStateTest {
         assertFalse(orphanHarness.state.isSuspendedUnderRegular)
         assertEquals(ReaderTrackMeta(nextSessionId = 9), orphanHarness.trackMeta)
 
-        // 7. ReaderTrackMeta.Saver JSON 往返保真
         val original = ReaderTrackMeta(
             nextSessionId = 12,
             isSuspendedUnderRegular = true,
+            suspendedBaseRegularStackSize = 2,
             isCoverHost = true,
             isCoverPresentation = false,
         )
@@ -666,60 +710,70 @@ class NavigationStateTest {
         val state = harness.state
 
         val route = ReaderRoute(bookId = 60L, initialChapterIndex = 0, isOpeningAsCover = true)
-        state.openReader(route, 1080f, false, false)
+        state.openReader(route, defaultContext)
         val openedRoute = state.visibleRoute!!
 
         state.disposeAll()
         idleMainLooper()
 
         assertEquals(ReaderStageState.Closed, state.readerStageState)
-        // disposeAll 可能由配置变更触发，不得清空由 Nav3 托管的持久化回退栈
         assertEquals(listOf<NavKey>(openedRoute), state.readerBackStack.toList())
         assertEquals(listOf<NavKey>(BookshelfRoute), state.regularBackStack.toList())
     }
+}
 
-    private data class TestHarness(
-        val state: NavigationState,
-        val trackMetaState: MutableState<ReaderTrackMeta>,
-    ) {
-        val trackMeta: ReaderTrackMeta
-            get() = trackMetaState.value
-    }
+private fun backEvent(
+    progress: Float,
+    touchY: Float = 500f,
+    swipeEdge: Int = NavigationEvent.EDGE_LEFT,
+): NavigationEvent = NavigationEvent(
+    swipeEdge = swipeEdge,
+    progress = progress,
+    touchX = 10f,
+    touchY = touchY,
+)
 
-    private class TestFrameClock : MonotonicFrameClock {
-        private data class FrameWaiter<R>(
-            val onFrame: (Long) -> R,
-            val continuation: CancellableContinuation<R>,
-        )
+private data class TestHarness(
+    val state: NavigationState,
+    val trackMetaState: MutableState<ReaderTrackMeta>,
+) {
+    val trackMeta: ReaderTrackMeta
+        get() = trackMetaState.value
+}
 
-        private val waiters = ArrayDeque<FrameWaiter<*>>()
-        var frameTimeNanos: Long = 0L
-            private set
+private class TestFrameClock : MonotonicFrameClock {
+    private data class FrameWaiter<R>(
+        val onFrame: (Long) -> R,
+        val continuation: CancellableContinuation<R>,
+    )
 
-        val hasWaiters: Boolean
-            get() = waiters.isNotEmpty()
+    private val waiters = ArrayDeque<FrameWaiter<*>>()
+    var frameTimeNanos: Long = 0L
+        private set
 
-        override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R =
-            suspendCancellableCoroutine { cont ->
-                val waiter = FrameWaiter(onFrame, cont)
-                waiters.addLast(waiter)
-                cont.invokeOnCancellation { waiters.remove(waiter) }
-            }
+    val hasWaiters: Boolean
+        get() = waiters.isNotEmpty()
 
-        fun advanceFrame(stepNanos: Long) {
-            frameTimeNanos += stepNanos
-            val batch = ArrayList<FrameWaiter<*>>(waiters.size)
-            while (waiters.isNotEmpty()) {
-                batch.add(waiters.removeFirst())
-            }
-            batch.forEach { deliver(it, frameTimeNanos) }
+    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R =
+        suspendCancellableCoroutine { cont ->
+            val waiter = FrameWaiter(onFrame, cont)
+            waiters.addLast(waiter)
+            cont.invokeOnCancellation { waiters.remove(waiter) }
         }
 
-        private fun <R> deliver(waiter: FrameWaiter<R>, timeNanos: Long) {
-            if (waiter.continuation.isActive) {
-                val result = runCatching { waiter.onFrame(timeNanos) }
-                waiter.continuation.resumeWith(result)
-            }
+    fun advanceFrame(stepNanos: Long) {
+        frameTimeNanos += stepNanos
+        val batch = ArrayList<FrameWaiter<*>>(waiters.size)
+        while (waiters.isNotEmpty()) {
+            batch.add(waiters.removeFirst())
+        }
+        batch.forEach { deliver(it, frameTimeNanos) }
+    }
+
+    private fun <R> deliver(waiter: FrameWaiter<R>, timeNanos: Long) {
+        if (waiter.continuation.isActive) {
+            val result = runCatching { waiter.onFrame(timeNanos) }
+            waiter.continuation.resumeWith(result)
         }
     }
 }

@@ -161,9 +161,9 @@ import com.dollchestra.aperire.ui.library.HistoryViewModel
 import com.dollchestra.aperire.ui.navigation.AospStageTransitionController
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.MainNavAction
-import com.dollchestra.aperire.ui.navigation.NavigationBackGestureHandler
 import com.dollchestra.aperire.ui.navigation.NavigationBackScope
 import com.dollchestra.aperire.ui.navigation.PageLayerTransform
+import com.dollchestra.aperire.ui.navigation.PredictiveBackSessionHandler
 import com.dollchestra.aperire.ui.navigation.StageScrim
 import com.dollchestra.aperire.ui.navigation.rememberAospStageTransitionController
 import com.dollchestra.aperire.ui.navigation.runStageSlideAnimation
@@ -334,10 +334,7 @@ fun MainScreen(
     val isDarkTheme = appearanceSettings.isDark(isSystemInDarkTheme())
 
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    val windowInfo = LocalWindowInfo.current
-    val fallbackSize = remember(windowInfo) {
-        IntSize(windowInfo.containerSize.width, windowInfo.containerSize.height)
-    }
+    val fallbackSize = LocalWindowInfo.current.containerSize
     val tabStageController = rememberAospStageTransitionController()
     val peerTabController = rememberPeerTabTransitionController()
 
@@ -360,55 +357,24 @@ fun MainScreen(
         onBackCompleted = onSearchClose,
     )
 
-    var tabBackGestureStarted by remember { mutableStateOf(false) }
-    val startTabPredictiveGesture: (Float, Int, Float) -> Unit = { touchY, swipeEdge, progress ->
-        cancelActiveTabTransitions(tabStageController, peerTabController)
-        val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
-        tabBackGestureStarted = true
-        tabStageController.startPredictiveGesture(
-            enteringBottomKey = MainNavTab.Bookshelf.name,
-            closingTopKey = selectedTab.name,
-            touchY = touchY,
-            swipeEdge = swipeEdge,
-            size = effectiveSize,
-            density = density,
-            cornerRadius = currentView.windowCornerRadius(),
-            darkTheme = isDarkTheme,
-        )
-        tabStageController.updatePredictiveGesture(
-            progress = progress,
-            touchY = touchY,
-        )
-    }
-    NavigationBackGestureHandler(
+    PredictiveBackSessionHandler(
         enabled = backPolicy.isTabBackEnabled,
-        onBackStart = { event ->
-            startTabPredictiveGesture(event.touchY, event.swipeEdge, event.progress)
-        },
-        onBackProgress = { event ->
-            if (!tabBackGestureStarted) {
-                startTabPredictiveGesture(event.touchY, event.swipeEdge, event.progress)
-            } else {
-                tabStageController.updatePredictiveGesture(
-                    progress = event.progress,
-                    touchY = event.touchY,
-                )
-            }
-        },
-        onBackCancel = {
-            if (tabBackGestureStarted) {
-                tabBackGestureStarted = false
-                tabStageController.cancelPredictiveBack()
-            }
-        },
-        onBackComplete = {
-            if (tabBackGestureStarted) {
-                tabBackGestureStarted = false
-                tabStageController.commitPredictiveBack { selectedTab = MainNavTab.Bookshelf }
-            } else {
-                cancelActiveTabTransitions(tabStageController, peerTabController)
-                selectedTab = MainNavTab.Bookshelf
-            }
+        createSession = {
+            cancelActiveTabTransitions(tabStageController, peerTabController)
+            val effectiveSize = if (containerSize.width > 0 && containerSize.height > 0) containerSize else fallbackSize
+            tabStageController.createPredictiveBackSession(
+                enteringBottomKey = MainNavTab.Bookshelf.name,
+                closingTopKey = selectedTab.name,
+                size = effectiveSize,
+                density = density,
+                cornerRadius = currentView.windowCornerRadius(),
+                darkTheme = isDarkTheme,
+                onCommitted = { selectedTab = MainNavTab.Bookshelf },
+                onClickFallback = {
+                    cancelActiveTabTransitions(tabStageController, peerTabController)
+                    selectedTab = MainNavTab.Bookshelf
+                },
+            )
         },
     )
 

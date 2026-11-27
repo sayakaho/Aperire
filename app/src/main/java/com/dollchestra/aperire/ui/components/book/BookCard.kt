@@ -937,8 +937,6 @@ private fun GalleryBookItem(
 ) {
     val coverShape = bookCoverShape(skeuomorphic)
     val transitionState = rememberCoverTransitionVisualState(book.id, isOpeningAsCover)
-    val currentBaseAlpha by rememberUpdatedState(transitionState.baseAlpha)
-    val currentHideFace by rememberUpdatedState(transitionState.hideSourceFace)
 
     Box(
         modifier = modifier
@@ -966,7 +964,13 @@ private fun GalleryBookItem(
             enforceAspectRatio = false,
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = if (currentHideFace) 0f else currentBaseAlpha }
+                .graphicsLayer {
+                    alpha = if (transitionState.hideSourceFaceProvider()) {
+                        0f
+                    } else {
+                        transitionState.baseAlphaProvider()
+                    }
+                }
         )
 
         CardSelectionOverlay(

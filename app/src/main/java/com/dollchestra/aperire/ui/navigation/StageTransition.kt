@@ -1,13 +1,11 @@
 package com.dollchestra.aperire.ui.navigation
 
-import android.content.Context
 import android.os.SystemClock
 import android.view.RoundedCorner
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.AnimationUtils
 import android.view.animation.PathInterpolator
-import androidx.annotation.InterpolatorRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
@@ -22,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -38,6 +37,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -55,51 +56,51 @@ import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
+import kotlin.time.Duration.Companion.milliseconds
+
+// region 1. Contracts & Defaults
 
 internal const val ACTIVITY_TRANSITION_MILLIS = 450
 internal const val ACTIVITY_OFFSET_DP = 96f
-private const val STAGE_PARALLAX_RATIO = 0.25f
-private const val PUSH_SCRIM_LIGHT_ALPHA = 0.12f
-private const val PUSH_SCRIM_DARK_ALPHA = 0.28f
-private const val DEFAULT_WINDOW_CORNER_RADIUS_DP = 28f
-private const val FIRST_FRAME_STEP_NANOS = 8_333_333L
+internal const val FIRST_FRAME_STEP_NANOS = 8_333_333L
 
-private fun pushScrimAlpha(darkTheme: Boolean): Float =
-    if (darkTheme) PUSH_SCRIM_DARK_ALPHA else PUSH_SCRIM_LIGHT_ALPHA
+private object StageTransitionDefaults {
+    const val PARALLAX_RATIO = 0.25f
+    const val PUSH_SCRIM_LIGHT_ALPHA = 0.12f
+    const val PUSH_SCRIM_DARK_ALPHA = 0.28f
+    const val PREDICTIVE_SCRIM_LIGHT_ALPHA = 0.2f
+    const val PREDICTIVE_SCRIM_DARK_ALPHA = 0.8f
+    const val PREDICTIVE_MARGIN_DP = 8f
+    const val PREDICTIVE_TARGET_SCALE = 0.9f
+    const val PREDICTIVE_CLOSING_ALPHA_RATE = 5f
+    const val PREDICTIVE_SPRING_VISIBILITY_THRESHOLD = 0.0075f
+    const val PREDICTIVE_MIN_COMMIT_PROGRESS = 0.1f
+    const val PREDICTIVE_DEFAULT_FLING_VELOCITY = -1.2f
+    const val PREDICTIVE_MAX_FLING_VELOCITY = -10f
+    const val FORWARD_SETTLE_HOLD_MS = 200L
+    const val DEFAULT_WINDOW_CORNER_RADIUS_DP = 28f
+    const val CORNER_CLIP_EPSILON_PX = 0.5f
 
-/**
- * 根据 Android 系统版本获取对应的 AOSP 标准强调插值器资源 ID。
- */
-@InterpolatorRes
-internal fun activityInterpolatorResource(): Int = android.R.interpolator.fast_out_extra_slow_in
+    fun pushScrimAlpha(darkTheme: Boolean): Float =
+        if (darkTheme) PUSH_SCRIM_DARK_ALPHA else PUSH_SCRIM_LIGHT_ALPHA
 
-/**
- * 读取当前窗口视图真实的物理显示圆角半径（单位：px）。
- *
- * 优先读取系统 [RoundedCorner] 物理硬件圆角；若设备未声明硬件圆角，则安全回退至标准基线半径 28dp。
- */
-internal fun View.windowCornerRadius(): Float {
-    val fallbackRadius = DEFAULT_WINDOW_CORNER_RADIUS_DP * resources.displayMetrics.density
-    val insets = rootWindowInsets ?: return fallbackRadius
-    return listOf(
-        RoundedCorner.POSITION_TOP_LEFT,
-        RoundedCorner.POSITION_TOP_RIGHT,
-        RoundedCorner.POSITION_BOTTOM_LEFT,
-        RoundedCorner.POSITION_BOTTOM_RIGHT,
-    ).mapNotNull { insets.getRoundedCorner(it)?.radius?.takeIf { radius -> radius > 0 } }
-        .minOrNull()?.toFloat() ?: fallbackRadius
+    fun predictiveScrimAlpha(darkTheme: Boolean): Float =
+        if (darkTheme) PREDICTIVE_SCRIM_DARK_ALPHA else PREDICTIVE_SCRIM_LIGHT_ALPHA
 }
 
-/**
- * 单页面在 Draw 阶段的矩阵几何缩放、平移偏移与动态圆角描述。
- */
+@Immutable
+internal data class StageTransitionContext(
+    val widthPx: Float,
+    val darkTheme: Boolean,
+    val isRtl: Boolean,
+)
+
 @Stable
 internal data class PageLayerTransform(
     val scale: Float = 1f,
@@ -114,20 +115,27 @@ internal data class PageLayerTransform(
 }
 
 /**
- * 统一管理 AOSP 标准 Activity 进退场（activity_open / activity_close）与
- * Pixel 系统级双阶段预测式返回（DefaultCrossActivityBackAnimation）的状态控制器。
- *
- * 职责与业务边界：
- * - 负责管理舞台转场状态机的生命周期流转（Idle / ForwardOpen / ForwardSettleHold / BackwardClose / PredictiveGesture / PredictiveCommit / PredictiveCancel）；
- * - 负责计算 Draw 阶段（graphicsLayer）所需的高帧率几何变换矩阵与 Scrim 遮罩透明度；
- * - 负责精准桥接 Android 系统级 [NavigationEvent] 预测式返回事件流；
- * - 不负责页面栈路由的管理与持久化（由 NavGraph 及 Navigator 负责）。
- *
- * 生命周期与托管约束：
- * - 依附于宿主 Compose 渲染树，由 [rememberAospStageTransitionController] 在当前导航容器作用域内记忆并绑定其 [CoroutineScope]。
- *
- * 并发与线程安全模型：
- * - 状态机所有属性均为 Compose 响应式状态（[mutableStateOf]），严格在主线程（UI 线程）上驱动与更新。
+ * 读取当前窗口视图的物理硬件显示圆角半径（px）；未声明时回退至 28dp。
+ */
+internal fun View.windowCornerRadius(): Float {
+    val fallbackRadius = StageTransitionDefaults.DEFAULT_WINDOW_CORNER_RADIUS_DP * resources.displayMetrics.density
+    val insets = rootWindowInsets ?: return fallbackRadius
+    return listOf(
+        RoundedCorner.POSITION_TOP_LEFT,
+        RoundedCorner.POSITION_TOP_RIGHT,
+        RoundedCorner.POSITION_BOTTOM_LEFT,
+        RoundedCorner.POSITION_BOTTOM_RIGHT,
+    ).mapNotNull { insets.getRoundedCorner(it)?.radius?.takeIf { radius -> radius > 0 } }
+        .minOrNull()?.toFloat() ?: fallbackRadius
+}
+
+// endregion
+
+// region 2. Stage Transition Controller
+
+/**
+ * 统一管理 AOSP Activity 进退场与 Pixel 双阶段预测式返回（DefaultCrossActivityBackAnimation）的舞台转场控制器。
+ * 所有状态均在主线程以 Compose 响应式状态驱动，路由栈所有权归属外部导航状态机。
  */
 @Stable
 internal class AospStageTransitionController(
@@ -198,8 +206,7 @@ internal class AospStageTransitionController(
             mode == Mode.PredictiveCancel) && topKey == key
 
     /**
-     * 若当前存在尚未结束的退场动画（[Mode.BackwardClose] 或 [Mode.PredictiveCommit]），
-     * 立即同步执行其收尾回调并重置状态机，防止连续快速返回或新路由压栈时丢失出栈清理。
+     * 若当前存在尚未结束的退场动画，立即同步执行收尾回调并重置状态机，防止连续快速操作丢失出栈清理。
      */
     fun completePendingCloseNow(): Boolean {
         val finish = pendingCloseFinish ?: return false
@@ -211,34 +218,24 @@ internal class AospStageTransitionController(
         return true
     }
 
-    /**
-     * 根据页面唯一标识读取当前帧对应的几何变换状态。
-     */
     fun transformFor(key: String): PageLayerTransform = when (key) {
         topKey -> topTransform
         bottomKey -> bottomTransform
         else -> PageLayerTransform.Identity
     }
 
-    /**
-     * 启动全屏不透明视差前进动画：
-     * - 顶层新页（enteringTopKey）：全程保持不透明，从 +100% 宽度滑入 0；
-     * - 底层旧页（exitingBottomKey）：全程保持不透明，向左产生 25% 视差位移并伴随 Scrim 压暗。
-     */
     fun startForwardOpen(
         exitingBottomKey: String,
         enteringTopKey: String,
-        containerWidthPx: Float,
-        darkTheme: Boolean,
-        isRtl: Boolean = false,
+        context: StageTransitionContext,
     ) {
         completePendingCloseNow()
         animationJob?.cancel()
-        val width = containerWidthPx.coerceAtLeast(1f)
-        val dir = if (isRtl) -1f else 1f
+        val width = context.widthPx.coerceAtLeast(1f)
+        val dir = if (context.isRtl) -1f else 1f
         val enterShift = width * dir
-        val parallaxShift = width * STAGE_PARALLAX_RATIO * dir
-        val targetScrim = pushScrimAlpha(darkTheme)
+        val parallaxShift = width * StageTransitionDefaults.PARALLAX_RATIO * dir
+        val targetScrim = StageTransitionDefaults.pushScrimAlpha(context.darkTheme)
 
         bottomKey = exitingBottomKey
         topKey = enteringTopKey
@@ -267,33 +264,26 @@ internal class AospStageTransitionController(
             bottomTransform = PageLayerTransform(translationX = -parallaxShift, alpha = 1f)
             scrimAlpha = 0f
             mode = Mode.ForwardSettleHold
-            // 错峰延迟重置：新页 450ms 完成平滑落位后，延后 200ms 再卸载旧页，消灭同步析构卡顿与掉帧
-            delay(200.milliseconds)
+            // 错峰卸载旧页：新页 450ms 落位后再延后 200ms 重置，避免同步析构与末帧叠加掉帧。
+            delay(StageTransitionDefaults.FORWARD_SETTLE_HOLD_MS.milliseconds)
             reset()
         }
     }
 
-    /**
-     * 启动全屏不透明视差返回动画：
-     * - 底层旧页（enteringBottomKey）：全程保持不透明，从 -25% 视差偏移滑回 0 并同步解除 Scrim；
-     * - 顶层退场页（exitingTopKey）：全程保持不透明，从 0 滑出至 +100% 宽度。
-     */
     fun startBackwardClose(
         enteringBottomKey: String,
         exitingTopKey: String,
-        containerWidthPx: Float,
-        darkTheme: Boolean,
-        isRtl: Boolean = false,
+        context: StageTransitionContext,
         onFinished: () -> Unit,
     ) {
         completePendingCloseNow()
         animationJob?.cancel()
         pendingCloseFinish = onFinished
-        val width = containerWidthPx.coerceAtLeast(1f)
-        val dir = if (isRtl) -1f else 1f
+        val width = context.widthPx.coerceAtLeast(1f)
+        val dir = if (context.isRtl) -1f else 1f
         val exitShift = width * dir
-        val parallaxShift = width * STAGE_PARALLAX_RATIO * dir
-        val startScrim = pushScrimAlpha(darkTheme)
+        val parallaxShift = width * StageTransitionDefaults.PARALLAX_RATIO * dir
+        val startScrim = StageTransitionDefaults.pushScrimAlpha(context.darkTheme)
 
         bottomKey = enteringBottomKey
         topKey = exitingTopKey
@@ -331,9 +321,6 @@ internal class AospStageTransitionController(
         }
     }
 
-    /**
-     * 启动 AOSP DefaultCrossActivityBackAnimation 手势预演阶段（Gesture Phase）。
-     */
     fun startPredictiveGesture(
         enteringBottomKey: String,
         closingTopKey: String,
@@ -349,9 +336,9 @@ internal class AospStageTransitionController(
         animationJob?.cancel()
         bounds = Rect(0f, 0f, size.width.toFloat(), size.height.toFloat())
         offsetPx = ACTIVITY_OFFSET_DP * density
-        marginPx = 8f * density
+        marginPx = StageTransitionDefaults.PREDICTIVE_MARGIN_DP * density
         cornerRadiusPx = cornerRadius
-        maxScrimAlpha = if (darkTheme) 0.8f else 0.2f
+        maxScrimAlpha = StageTransitionDefaults.predictiveScrimAlpha(darkTheme)
         startY = touchY
         this.touchY = touchY
         this.swipeEdge = swipeEdge
@@ -364,9 +351,6 @@ internal class AospStageTransitionController(
         updatePredictiveGestureFrame(0f)
     }
 
-    /**
-     * 更新预测式返回手势进度与垂直手指位置（Gesture Phase）。
-     */
     fun updatePredictiveGesture(
         progress: Float,
         touchY: Float,
@@ -384,9 +368,6 @@ internal class AospStageTransitionController(
         updatePredictiveGestureFrame(clamped)
     }
 
-    /**
-     * 松手确认返回：启动独立的 450ms AOSP Post-Commit 释放动画，完成后回调 [onCommitted] 移除栈顶页面。
-     */
     fun commitPredictiveBack(onCommitted: () -> Unit) {
         if (mode != Mode.PredictiveGesture) {
             reset()
@@ -399,7 +380,11 @@ internal class AospStageTransitionController(
         val startEntering = currentEnteringRect
         val targetShiftX = if (swipeEdge == NavigationEvent.EDGE_RIGHT) -offsetPx else offsetPx
         val targetClosing = bounds.translate(Offset(startClosing.left + targetShiftX, 0f))
-        val startVelocity = if (gestureProgress < 0.1f) -1.2f else (-velocity).coerceIn(-10f, 0f)
+        val startVelocity = if (gestureProgress < StageTransitionDefaults.PREDICTIVE_MIN_COMMIT_PROGRESS) {
+            StageTransitionDefaults.PREDICTIVE_DEFAULT_FLING_VELOCITY
+        } else {
+            (-velocity).coerceIn(StageTransitionDefaults.PREDICTIVE_MAX_FLING_VELOCITY, 0f)
+        }
 
         animationJob = scope.launch {
             coroutineScope {
@@ -410,7 +395,7 @@ internal class AospStageTransitionController(
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioLowBouncy,
                             stiffness = Spring.StiffnessLow,
-                            visibilityThreshold = 0.0075f,
+                            visibilityThreshold = StageTransitionDefaults.PREDICTIVE_SPRING_VISIBILITY_THRESHOLD,
                         ),
                         initialVelocity = startVelocity,
                     )
@@ -428,7 +413,7 @@ internal class AospStageTransitionController(
                     val flingScale = min(fling.value, 1f)
                     val closingRect = lerp(startClosing, targetClosing, spatialProgress).scaleCentered(flingScale)
                     val enteringRect = lerp(startEntering, bounds, spatialProgress).scaleCentered(flingScale)
-                    val closingAlpha = max(1f - fraction * 5f, 0f)
+                    val closingAlpha = max(1f - fraction * StageTransitionDefaults.PREDICTIVE_CLOSING_ALPHA_RATE, 0f)
                     val activeRadius = cornerRadiusPx * (1f - spatialProgress)
 
                     scrimAlpha = maxScrimAlpha * (1f - fraction)
@@ -461,13 +446,8 @@ internal class AospStageTransitionController(
         }
     }
 
-    /**
-     * 手势中途取消：沿原几何轨迹通过无弹性弹簧平滑恢复至全屏。
-     */
     fun cancelPredictiveBack() {
-        if (mode != Mode.PredictiveGesture) {
-            return
-        }
+        if (mode != Mode.PredictiveGesture) return
         mode = Mode.PredictiveCancel
         animationJob = scope.launch {
             if (rawProgress > 0f) {
@@ -478,7 +458,7 @@ internal class AospStageTransitionController(
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
                         stiffness = Spring.StiffnessMedium,
-                        visibilityThreshold = 0.0075f,
+                        visibilityThreshold = StageTransitionDefaults.PREDICTIVE_SPRING_VISIBILITY_THRESHOLD,
                     ),
                 ) { value, _ ->
                     updatePredictiveGestureFrame(value.coerceIn(0f, 1f))
@@ -488,9 +468,6 @@ internal class AospStageTransitionController(
         }
     }
 
-    /**
-     * 单次预测式返回手势会话；由宿主在 [NavigationBackGestureHandler] 回调中同步驱动。
-     */
     internal interface PredictiveBackGestureSession {
         fun onStart(event: NavigationEvent) = onProgress(event)
         fun onProgress(event: NavigationEvent)
@@ -546,9 +523,6 @@ internal class AospStageTransitionController(
         }
     }
 
-    /**
-     * 重置状态机至静止态（[Mode.Idle]），取消正在运行的协程动画并还原各图层几何变换。
-     */
     fun reset() {
         animationJob?.cancel()
         animationJob = null
@@ -567,7 +541,7 @@ internal class AospStageTransitionController(
         rawProgress = progress
         gestureProgress = gestureInterpolator.getInterpolation(progress)
 
-        var targetClosing = bounds.scaleCentered(0.9f)
+        var targetClosing = bounds.scaleCentered(StageTransitionDefaults.PREDICTIVE_TARGET_SCALE)
         val targetX = if (swipeEdge == NavigationEvent.EDGE_RIGHT) {
             marginPx - targetClosing.left
         } else {
@@ -585,8 +559,11 @@ internal class AospStageTransitionController(
         closing = closing.translate(Offset(0f, yShift))
 
         val startEntering = bounds.translate(Offset(-offsetPx, 0f))
-        val entering = lerp(startEntering, startEntering.scaleCentered(0.9f), gestureProgress)
-            .translate(Offset(0f, yShift))
+        val entering = lerp(
+            startEntering,
+            startEntering.scaleCentered(StageTransitionDefaults.PREDICTIVE_TARGET_SCALE),
+            gestureProgress,
+        ).translate(Offset(0f, yShift))
 
         currentClosingRect = closing
         currentEnteringRect = entering
@@ -605,35 +582,6 @@ internal class AospStageTransitionController(
     }
 }
 
-internal fun createAospGestureInterpolator(): PathInterpolator =
-    PathInterpolator(0.1f, 0.1f, 0f, 1f)
-
-internal fun computeAospVerticalShift(
-    touchY: Float,
-    startY: Float,
-    containerHeight: Float,
-    maxShiftPx: Float,
-): Float {
-    if (containerHeight <= 0f || maxShiftPx <= 0f) return 0f
-    val halfHeight = containerHeight / 2f
-    val deltaY = touchY - startY
-    val yRatio = min(halfHeight, abs(deltaY)) / halfHeight
-    val deceleratedY = 1f - (1f - yRatio) * (1f - yRatio)
-    return maxShiftPx * deceleratedY * sign(deltaY)
-}
-
-@Composable
-internal fun rememberAospEmphasizedEasing(): Easing {
-    val context = LocalContext.current
-    return remember(context) {
-        val interpolator = AnimationUtils.loadInterpolator(context, activityInterpolatorResource())
-        Easing { interpolator.getInterpolation(it) }
-    }
-}
-
-/**
- * 记忆并创建 [AospStageTransitionController] 实例，自动绑定当前 Context 与协程作用域。
- */
 @Composable
 internal fun rememberAospStageTransitionController(): AospStageTransitionController {
     val scope = rememberCoroutineScope()
@@ -646,40 +594,10 @@ internal fun rememberAospStageTransitionController(): AospStageTransitionControl
     }
 }
 
-internal suspend fun runStageSlideAnimation(
-    easing: Easing,
-    durationMillis: Int,
-    onStep: (slideFraction: Float) -> Unit,
-) {
-    val animation = TargetBasedAnimation(
-        animationSpec = tween(
-            durationMillis = durationMillis,
-            easing = easing,
-        ),
-        typeConverter = Float.VectorConverter,
-        initialValue = 0f,
-        targetValue = 1f,
-    )
-    // 在下一 vsync 直接前置半帧步长锚定起点，避免 animate() 首帧吐出 0f 造成视觉静止。
-    var startTimeNanos = Long.MIN_VALUE
-    while (true) {
-        val finished = withFrameNanos { frameTimeNanos ->
-            if (startTimeNanos == Long.MIN_VALUE) {
-                startTimeNanos = frameTimeNanos - FIRST_FRAME_STEP_NANOS
-            }
-            val playTimeNanos = (frameTimeNanos - startTimeNanos).coerceAtLeast(0L)
-            val fraction = animation.getValueFromNanos(playTimeNanos).coerceIn(0f, 1f)
-            onStep(fraction)
-            playTimeNanos >= animation.durationNanos
-        }
-        if (finished) break
-    }
-}
+// endregion
 
-/**
- * 舞台页面图层修饰符：在 Draw 阶段应用 [AospStageTransitionController] 的几何变换与动态圆角裁切，
- * 并在非交互态下屏蔽无障碍语义与指针事件。
- */
+// region 3. Compose Modifiers & Back Scope
+
 internal fun Modifier.stagePageLayer(
     controller: AospStageTransitionController,
     pageKey: String,
@@ -697,49 +615,55 @@ internal fun Modifier.stagePageLayer(
     pointerKey: Any,
     isInteractiveProvider: () -> Boolean = { true },
     isVisibleProvider: () -> Boolean = { true },
-): Modifier = this
-    .layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-        layout(placeable.width, placeable.height) {
-            if (isVisibleProvider()) {
-                placeable.place(0, 0)
-            }
-        }
-    }
-    .graphicsLayer {
-        val transform = transformProvider()
-        transformOrigin = TransformOrigin(0f, 0f)
-        scaleX = transform.scale
-        scaleY = transform.scale
-        translationX = transform.translationX
-        translationY = transform.translationY
-        alpha = transform.alpha
-        if (transform.cornerRadius > 0.5f) {
-            shape = RoundedCornerShape(transform.cornerRadius)
-            clip = true
-        } else {
-            clip = false
-        }
-    }
-    .semantics {
-        if (!isVisibleProvider() || !isInteractiveProvider()) {
-            hideFromAccessibility()
-        }
-    }
-    .pointerInput(pointerKey) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (!isInteractiveProvider()) {
-                    event.changes.forEach { it.consume() }
+): Modifier {
+    var cachedCornerRadius = -1f
+    var cachedCornerShape: Shape = RectangleShape
+    return this
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) {
+                if (isVisibleProvider()) {
+                    placeable.place(0, 0)
                 }
             }
         }
-    }
+        .graphicsLayer {
+            val transform = transformProvider()
+            transformOrigin = TransformOrigin(0f, 0f)
+            scaleX = transform.scale
+            scaleY = transform.scale
+            translationX = transform.translationX
+            translationY = transform.translationY
+            alpha = transform.alpha
+            val radius = transform.cornerRadius
+            if (radius > StageTransitionDefaults.CORNER_CLIP_EPSILON_PX) {
+                if (radius != cachedCornerRadius) {
+                    cachedCornerRadius = radius
+                    cachedCornerShape = RoundedCornerShape(radius)
+                }
+                shape = cachedCornerShape
+                clip = true
+            } else {
+                clip = false
+            }
+        }
+        .semantics {
+            if (!isVisibleProvider() || !isInteractiveProvider()) {
+                hideFromAccessibility()
+            }
+        }
+        .pointerInput(pointerKey) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (!isInteractiveProvider()) {
+                        event.changes.forEach { it.consume() }
+                    }
+                }
+            }
+        }
+}
 
-/**
- * 舞台层间预测式返回半透明遮罩（Scrim）。
- */
 @Composable
 internal fun StageScrim(
     controller: AospStageTransitionController,
@@ -758,8 +682,7 @@ internal fun StageScrim(
 }
 
 /**
- * 为舞台槽位或标签页建立子级 [NavigationEventDispatcher] 作用域；
- * [enabled] 为 `false` 时自动级联禁用整棵子树内的返回拦截器。
+ * 为舞台槽位或标签页建立子级 [NavigationEventDispatcher] 作用域；[enabled] 为 `false` 时自动级联禁用子树返回拦截器。
  */
 @Composable
 internal fun NavigationBackScope(
@@ -773,11 +696,44 @@ internal fun NavigationBackScope(
     )
 }
 
+private class PredictiveBackSessionRef(
+    var current: AospStageTransitionController.PredictiveBackGestureSession? = null,
+)
+
+/**
+ * 托管单次预测式返回会话生命周期的桥接器；使用非响应式引用持有活跃会话，避免手势起止触发宿主重组。
+ */
+@Composable
+internal fun PredictiveBackSessionHandler(
+    enabled: Boolean,
+    createSession: () -> AospStageTransitionController.PredictiveBackGestureSession?,
+) {
+    val sessionRef = remember { PredictiveBackSessionRef() }
+    NavigationBackGestureHandler(
+        enabled = enabled,
+        onBackStart = { event ->
+            sessionRef.current = createSession()?.also { it.onStart(event) }
+        },
+        onBackProgress = { event ->
+            val session = sessionRef.current ?: createSession().also { sessionRef.current = it }
+            session?.onProgress(event)
+        },
+        onBackCancel = {
+            sessionRef.current?.onCancel()
+            sessionRef.current = null
+        },
+        onBackComplete = {
+            val session = sessionRef.current ?: createSession()
+            sessionRef.current = null
+            session?.onCommit()
+        },
+    )
+}
+
 /**
  * 基于 [NavigationEventHandler] 的同步预测式返回桥接器，面向命令式物理转场控制器。
  *
- * 直接接收系统手势的同步开始/进度/取消/提交回调，避免 `LaunchedEffect` 观察 `transitionState`
- * 与同步 `onBackCompleted` 产生帧竞态，也避免在手势拖拽期触发宿主 Composable 逐帧重组。
+ * 直接接收系统手势同步回调，避免 `LaunchedEffect` 观察 `transitionState` 与 `onBackCompleted` 产生帧竞态及宿主逐帧重组。
  */
 @Composable
 internal fun NavigationBackGestureHandler(
@@ -828,7 +784,67 @@ internal fun NavigationBackGestureHandler(
     }
 }
 
-private fun Rect.scaleCentered(scale: Float): Rect {
+// endregion
+
+// region 4. Geometry & Animation Helpers
+
+internal fun createAospGestureInterpolator(): PathInterpolator =
+    PathInterpolator(0.1f, 0.1f, 0f, 1f)
+
+internal fun computeAospVerticalShift(
+    touchY: Float,
+    startY: Float,
+    containerHeight: Float,
+    maxShiftPx: Float,
+): Float {
+    if (containerHeight <= 0f || maxShiftPx <= 0f) return 0f
+    val halfHeight = containerHeight / 2f
+    val deltaY = touchY - startY
+    val yRatio = min(halfHeight, abs(deltaY)) / halfHeight
+    val deceleratedY = 1f - (1f - yRatio) * (1f - yRatio)
+    return maxShiftPx * deceleratedY * sign(deltaY)
+}
+
+@Composable
+internal fun rememberAospEmphasizedEasing(): Easing {
+    val context = LocalContext.current
+    return remember(context) {
+        val interpolator = AnimationUtils.loadInterpolator(context, android.R.interpolator.fast_out_extra_slow_in)
+        Easing { interpolator.getInterpolation(it) }
+    }
+}
+
+internal suspend fun runStageSlideAnimation(
+    easing: Easing,
+    durationMillis: Int,
+    onStep: (slideFraction: Float) -> Unit,
+) {
+    val animation = TargetBasedAnimation(
+        animationSpec = tween(
+            durationMillis = durationMillis,
+            easing = easing,
+        ),
+        typeConverter = Float.VectorConverter,
+        initialValue = 0f,
+        targetValue = 1f,
+    )
+    // 下一 vsync 前置半帧步长锚定起点，避免首帧输出 0f 造成视觉静止。
+    var startTimeNanos = Long.MIN_VALUE
+    while (true) {
+        val finished = withFrameNanos { frameTimeNanos ->
+            if (startTimeNanos == Long.MIN_VALUE) {
+                startTimeNanos = frameTimeNanos - FIRST_FRAME_STEP_NANOS
+            }
+            val playTimeNanos = (frameTimeNanos - startTimeNanos).coerceAtLeast(0L)
+            val fraction = animation.getValueFromNanos(playTimeNanos).coerceIn(0f, 1f)
+            onStep(fraction)
+            playTimeNanos >= animation.durationNanos
+        }
+        if (finished) break
+    }
+}
+
+internal fun Rect.scaleCentered(scale: Float): Rect {
     val halfWidth = width * scale / 2f
     val halfHeight = height * scale / 2f
     return Rect(
@@ -850,3 +866,5 @@ private fun Rect.toLayerTransform(
     alpha = alpha,
     cornerRadius = cornerRadius,
 )
+
+// endregion

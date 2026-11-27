@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -29,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -43,7 +41,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -60,69 +62,29 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private const val COVER_FIRST_FRAME_STEP_NANOS = 8_333_333L
-private const val EXPAND_VISIBILITY_THRESHOLD = 0.001f
-private const val COVER_CROSSFADE_DURATION_MS = 200
-private const val MAIN_SCREEN_FADE_OUT_MS = 200
-private const val MAIN_SCREEN_FADE_IN_MS = 220
-private const val READER_BACKDROP_FADE_IN_MS = 260
-private const val READER_BACKDROP_FADE_OUT_MS = 180
-private const val BLUR_BACKDROP_FADE_IN_MS = 240
-private const val BLUR_BACKDROP_FADE_OUT_MS = 160
+// region 1. Contracts, Locals & Defaults
 
-/**
- * 根据转场中的实时几何尺寸动态平滑插值圆角的自适应 Shape。
- * 在全屏大图尺寸（height >= 400dp）时输出纯正直角 Outline.Rectangle；
- * 随着缩减靠近卡片尺寸（height <= 180dp），圆角根据非线性加速曲线连续平滑演化为目标卡片圆角。
- */
-class MorphingBookCoverShape(
-    private val targetShape: RoundedCornerShape,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val heightDp = size.height / density.density
-        val minHeightDp = 180f
-        val maxHeightDp = 400f
+internal object BookCoverTransitionDefaults {
+    const val EXPAND_VISIBILITY_THRESHOLD = 0.001f
+    const val COVER_CROSSFADE_DURATION_MS = 200
+    const val MAIN_SCREEN_FADE_OUT_MS = 200
+    const val MAIN_SCREEN_FADE_IN_MS = 220
+    const val READER_BACKDROP_FADE_IN_MS = 260
+    const val READER_BACKDROP_FADE_OUT_MS = 180
+    const val BLUR_BACKDROP_FADE_IN_MS = 240
+    const val BLUR_BACKDROP_FADE_OUT_MS = 160
+    const val MORPH_MIN_HEIGHT_DP = 180f
+    const val MORPH_MAX_HEIGHT_DP = 400f
+    const val PREDICTIVE_MIN_START_EXPAND = 0.05f
+    const val PREDICTIVE_DT_MIN_SEC = 0.004f
+    const val PREDICTIVE_DT_MAX_SEC = 0.1f
+    const val PREDICTIVE_MAX_VELOCITY = 12f
+    const val FALLBACK_SOURCE_SCALE = 0.42f
+    const val SOURCE_REVEAL_START_PROGRESS = 0.70f
+    const val MIN_ASPECT_RATIO = 0.1f
+    const val NANOS_PER_SECOND = 1_000_000_000f
 
-        val fraction = ((heightDp - minHeightDp) / (maxHeightDp - minHeightDp)).coerceIn(0f, 1f)
-        val shapeFactor = (1f - fraction) * (1f - fraction)
-
-        if (shapeFactor <= 0.001f) {
-            return Outline.Rectangle(Rect(Offset.Zero, size))
-        }
-
-        val topStart = targetShape.topStart.toPx(size, density) * shapeFactor
-        val topEnd = targetShape.topEnd.toPx(size, density) * shapeFactor
-        val bottomEnd = targetShape.bottomEnd.toPx(size, density) * shapeFactor
-        val bottomStart = targetShape.bottomStart.toPx(size, density) * shapeFactor
-
-        return Outline.Rounded(
-            RoundRect(
-                left = 0f,
-                top = 0f,
-                right = size.width,
-                bottom = size.height,
-                topLeftCornerRadius = CornerRadius(topStart),
-                topRightCornerRadius = CornerRadius(topEnd),
-                bottomRightCornerRadius = CornerRadius(bottomEnd),
-                bottomLeftCornerRadius = CornerRadius(bottomStart),
-            )
-        )
-    }
-}
-
-fun Shape.toMorphingShape(): Shape =
-    if (this is RoundedCornerShape) MorphingBookCoverShape(this) else this
-
-object BookCoverTransitionDefaults {
-    /**
-     * 封面卡片展开与收合的弹簧物理曲线。
-     * dampingRatio = 0.90f (高阻尼平稳贴合，消除过冲抖动)
-     * stiffness = 1800f (高响应轻快弹射，开书爆发起飞，退书临近卡片疾速吸入)
-     */
+    // 高阻尼（0.90）消除落位过冲，高刚度（1800）保证开书轻快起飞、退书临近卡片疾速吸入。
     val StateSpring: FiniteAnimationSpec<Float> = spring(
         dampingRatio = 0.90f,
         stiffness = 1800f,
@@ -136,12 +98,39 @@ object BookCoverTransitionDefaults {
 }
 
 /**
- * 封面展开与收合双端同步转场控制器：
- * 采用单一状态机在 vsync 帧循环内以 [TargetBasedAnimation] 协同推进几何与透明通道，
- * 支持冷进场首帧渲染对齐、任意时刻打断反转与手势速度继承。
+ * 封面飞书期间向书架/历史页卡片透传的延迟读取契约；
+ * 仅在活跃书目变更时更新实例，动画帧进度下沉至 Draw/graphicsLayer 阶段读取，避免全树重组。
  */
 @Stable
-class CoverTransitionController(
+class ActiveCoverTransition(
+    val bookId: Long,
+    val baseAlphaProvider: () -> Float,
+    val hideSourceFaceProvider: () -> Boolean,
+)
+
+val LocalCoverFlightCoordinator = staticCompositionLocalOf<CoverFlightCoordinator?> { null }
+val LocalCoverAnchorVisibleProvider = compositionLocalOf<() -> Boolean> { { true } }
+val LocalActiveCoverTransition = compositionLocalOf<ActiveCoverTransition?> { null }
+
+fun Modifier.coverAnchor(
+    bookId: Long?,
+    targetSizePx: IntSize? = null,
+): Modifier = if (bookId == null) {
+    this
+} else {
+    this then CoverAnchorElement(bookId = bookId, targetSizePx = targetSizePx)
+}
+
+// endregion
+
+// region 2. Cover Transition Controller
+
+/**
+ * 封面展开与收合双端同步转场控制器：
+ * 在单次 vsync 循环内用 [TargetBasedAnimation] 协同推进几何与透明通道，支持冷进场首帧对齐、任意时刻打断反转与手势速度继承。
+ */
+@Stable
+internal class CoverTransitionController(
     private val scope: CoroutineScope,
     initialOpen: Boolean = false,
 ) {
@@ -169,9 +158,6 @@ class CoverTransitionController(
     var coverBlurAlpha: Float by mutableFloatStateOf(if (initialOpen) 1f else 0f)
         private set
 
-    val isActive: Boolean
-        get() = mode == Mode.Opening || mode == Mode.PredictiveBack || mode == Mode.Closing
-
     private var expandVelocity = 0f
     private var navBarVelocity = 0f
     private var animationJob: Job? = null
@@ -182,7 +168,6 @@ class CoverTransitionController(
     private var predictiveStartNavBarHide = 1f
     private var predictiveStartBackdrop = 1f
     private var predictiveStartBlur = 1f
-    private var lastPredictiveProgress = 0f
     private var lastPredictiveTimeNanos = 0L
 
     fun startOpening(
@@ -217,13 +202,12 @@ class CoverTransitionController(
     fun beginPredictiveBack() {
         cancelAnimationJob()
         mode = Mode.PredictiveBack
-        predictiveStartExpand = expandProgress.coerceIn(0.05f, 1f)
+        predictiveStartExpand = expandProgress.coerceIn(BookCoverTransitionDefaults.PREDICTIVE_MIN_START_EXPAND, 1f)
         predictiveStartCrossfade = crossfadeProgress.coerceIn(0f, 1f)
         predictiveStartMainAlpha = mainScreenAlpha.coerceIn(0f, 1f)
         predictiveStartNavBarHide = navBarHideProgress.coerceIn(0f, 1f)
         predictiveStartBackdrop = readerBackdropAlpha.coerceIn(0f, 1f)
         predictiveStartBlur = coverBlurAlpha.coerceIn(0f, 1f)
-        lastPredictiveProgress = 0f
         lastPredictiveTimeNanos = System.nanoTime()
     }
 
@@ -231,12 +215,15 @@ class CoverTransitionController(
         if (mode != Mode.PredictiveBack) return
         val clamped = progress.coerceIn(0f, 1f)
         val now = System.nanoTime()
-        val dtSec = ((now - lastPredictiveTimeNanos) / 1_000_000_000f).coerceIn(0.004f, 0.1f)
+        val dtSec = ((now - lastPredictiveTimeNanos) / BookCoverTransitionDefaults.NANOS_PER_SECOND).coerceIn(
+            BookCoverTransitionDefaults.PREDICTIVE_DT_MIN_SEC,
+            BookCoverTransitionDefaults.PREDICTIVE_DT_MAX_SEC,
+        )
         val nextExpand = (predictiveStartExpand * (1f - clamped)).coerceIn(0f, 1f)
         val nextNavBar = (predictiveStartNavBarHide * (1f - clamped)).coerceIn(0f, 1f)
-        expandVelocity = ((nextExpand - expandProgress) / dtSec).coerceIn(-12f, 12f)
-        navBarVelocity = ((nextNavBar - navBarHideProgress) / dtSec).coerceIn(-12f, 12f)
-        lastPredictiveProgress = clamped
+        val maxVel = BookCoverTransitionDefaults.PREDICTIVE_MAX_VELOCITY
+        expandVelocity = ((nextExpand - expandProgress) / dtSec).coerceIn(-maxVel, maxVel)
+        navBarVelocity = ((nextNavBar - navBarHideProgress) / dtSec).coerceIn(-maxVel, maxVel)
         lastPredictiveTimeNanos = now
 
         expandProgress = nextExpand
@@ -339,25 +326,37 @@ class CoverTransitionController(
                 val crossfadeAnim = createScaledTween(
                     start = crossfadeProgress,
                     target = targetCrossfade,
-                    baseDurationMs = COVER_CROSSFADE_DURATION_MS,
+                    baseDurationMs = BookCoverTransitionDefaults.COVER_CROSSFADE_DURATION_MS,
                     easing = FastOutSlowInEasing,
                 )
                 val mainAlphaAnim = createScaledTween(
                     start = mainScreenAlpha,
                     target = targetMainAlpha,
-                    baseDurationMs = if (targetOpen) MAIN_SCREEN_FADE_OUT_MS else MAIN_SCREEN_FADE_IN_MS,
+                    baseDurationMs = if (targetOpen) {
+                        BookCoverTransitionDefaults.MAIN_SCREEN_FADE_OUT_MS
+                    } else {
+                        BookCoverTransitionDefaults.MAIN_SCREEN_FADE_IN_MS
+                    },
                     easing = if (targetOpen) FastOutLinearInEasing else FastOutSlowInEasing,
                 )
                 val backdropAnim = createScaledTween(
                     start = readerBackdropAlpha,
                     target = targetBackdrop,
-                    baseDurationMs = if (targetOpen) READER_BACKDROP_FADE_IN_MS else READER_BACKDROP_FADE_OUT_MS,
+                    baseDurationMs = if (targetOpen) {
+                        BookCoverTransitionDefaults.READER_BACKDROP_FADE_IN_MS
+                    } else {
+                        BookCoverTransitionDefaults.READER_BACKDROP_FADE_OUT_MS
+                    },
                     easing = if (targetOpen) LinearOutSlowInEasing else FastOutLinearInEasing,
                 )
                 val blurAnim = createScaledTween(
                     start = coverBlurAlpha,
                     target = targetBlur,
-                    baseDurationMs = if (targetOpen) BLUR_BACKDROP_FADE_IN_MS else BLUR_BACKDROP_FADE_OUT_MS,
+                    baseDurationMs = if (targetOpen) {
+                        BookCoverTransitionDefaults.BLUR_BACKDROP_FADE_IN_MS
+                    } else {
+                        BookCoverTransitionDefaults.BLUR_BACKDROP_FADE_OUT_MS
+                    },
                     easing = if (targetOpen) FastOutSlowInEasing else FastOutLinearInEasing,
                 )
 
@@ -365,7 +364,7 @@ class CoverTransitionController(
                 while (true) {
                     val finished = withFrameNanos { frameTimeNanos ->
                         if (startTimeNanos == Long.MIN_VALUE) {
-                            startTimeNanos = frameTimeNanos - COVER_FIRST_FRAME_STEP_NANOS
+                            startTimeNanos = frameTimeNanos - FIRST_FRAME_STEP_NANOS
                         }
                         val playTimeNanos = (frameTimeNanos - startTimeNanos).coerceAtLeast(0L)
 
@@ -412,7 +411,7 @@ class CoverTransitionController(
         easing: Easing,
     ): TargetBasedAnimation<Float, *>? {
         val distance = abs(target - start).coerceIn(0f, 1f)
-        if (distance <= 0.001f) return null
+        if (distance <= BookCoverTransitionDefaults.EXPAND_VISIBILITY_THRESHOLD) return null
         val durationMs = (baseDurationMs * distance).roundToInt().coerceAtLeast(1)
         return TargetBasedAnimation(
             animationSpec = tween(durationMillis = durationMs, easing = easing),
@@ -424,7 +423,7 @@ class CoverTransitionController(
 }
 
 @Composable
-fun rememberCoverTransitionController(
+internal fun rememberCoverTransitionController(
     initialOpen: Boolean = false,
 ): CoverTransitionController {
     val scope = rememberCoroutineScope()
@@ -436,11 +435,9 @@ fun rememberCoverTransitionController(
     }
 }
 
-data class ActiveCoverTransition(
-    val bookId: Long,
-    val baseAlpha: Float,
-    val hideSourceFace: Boolean,
-)
+// endregion
+
+// region 3. Cover Flight Coordinator & Overlay
 
 internal class CoverAnchorEntry(
     val bookId: Long,
@@ -541,56 +538,8 @@ class CoverFlightCoordinator {
     }
 }
 
-fun computeCenteredCoverRect(
-    stageSize: IntSize,
-    aspectRatio: Float,
-): Rect {
-    val containerW = stageSize.width.toFloat().coerceAtLeast(1f)
-    val containerH = stageSize.height.toFloat().coerceAtLeast(1f)
-    val safeRatio = aspectRatio.coerceAtLeast(0.1f)
-    val containerRatio = containerW / containerH
-    val targetW: Float
-    val targetH: Float
-    if (safeRatio > containerRatio) {
-        targetW = containerW
-        targetH = containerW / safeRatio
-    } else {
-        targetH = containerH
-        targetW = containerH * safeRatio
-    }
-    val left = (containerW - targetW) / 2f
-    val top = (containerH - targetH) / 2f
-    return Rect(left, top, left + targetW, top + targetH)
-}
-
-val LocalCoverFlightCoordinator = staticCompositionLocalOf<CoverFlightCoordinator?> { null }
-val LocalCoverAnchorVisibleProvider = compositionLocalOf<() -> Boolean> { { true } }
-val LocalActiveCoverTransition = compositionLocalOf<ActiveCoverTransition?> { null }
-
-fun Modifier.coverAnchor(
-    bookId: Long?,
-    targetSizePx: IntSize? = null,
-): Modifier {
-    if (bookId == null) return this
-    return composed {
-        val coordinator = LocalCoverFlightCoordinator.current ?: return@composed this
-        val isVisibleProvider = LocalCoverAnchorVisibleProvider.current
-        val token = remember { Any() }
-
-        DisposableEffect(coordinator, bookId) {
-            onDispose {
-                coordinator.unregisterSourceAnchor(token)
-            }
-        }
-
-        this.onGloballyPositioned { coords ->
-            coordinator.registerSourceAnchor(token, bookId, coords, isVisibleProvider, targetSizePx)
-        }
-    }
-}
-
 @Composable
-fun CoverFlightOverlay(
+internal fun CoverFlightOverlay(
     bookId: Long,
     book: Book?,
     coverBitmap: ImageBitmap?,
@@ -620,7 +569,7 @@ fun CoverFlightOverlay(
                     val targetRect = coordinator.resolveTargetRect(bookId, stageSize, coverAspectRatio)
                     val sourceRect = coordinator.resolveSourceRect(bookId)
                         ?: fallbackSourceRect
-                        ?: targetRect.scaleAboutCenter(0.42f)
+                        ?: targetRect.scaleCentered(BookCoverTransitionDefaults.FALLBACK_SOURCE_SCALE)
 
                     val left = lerp(sourceRect.left, targetRect.left, progress)
                     val top = lerp(sourceRect.top, targetRect.top, progress)
@@ -636,13 +585,18 @@ fun CoverFlightOverlay(
                 }
                 .clip(morphingShape)
         ) {
-            val crossfade = if (coverBitmap != null) crossfadeProgressProvider().coerceIn(0f, 1f) else 0f
-
-            if (book != null && crossfade < 0.999f) {
+            if (book != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = 1f - crossfade }
+                        .graphicsLayer {
+                            val crossfade = if (coverBitmap != null) {
+                                crossfadeProgressProvider().coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            alpha = 1f - crossfade
+                        }
                 ) {
                     BookCoverArtwork(
                         title = book.title,
@@ -653,19 +607,21 @@ fun CoverFlightOverlay(
                         targetSizePx = sourceTargetSizePx,
                         enforceAspectRatio = false,
                         crossfadeMillis = 0,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
 
-            if (coverBitmap != null && crossfade > 0.001f) {
+            if (coverBitmap != null) {
                 Image(
                     bitmap = coverBitmap,
                     contentDescription = book?.title,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = crossfade }
+                        .graphicsLayer {
+                            alpha = crossfadeProgressProvider().coerceIn(0f, 1f)
+                        }
                 )
             }
 
@@ -680,13 +636,141 @@ fun CoverFlightOverlay(
     }
 }
 
-private fun Rect.scaleAboutCenter(scale: Float): Rect {
-    val halfW = width * scale / 2f
-    val halfH = height * scale / 2f
-    return Rect(
-        left = center.x - halfW,
-        top = center.y - halfH,
-        right = center.x + halfW,
-        bottom = center.y + halfH,
-    )
+// endregion
+
+// region 4. Anchor ModifierNode & Geometry Helpers
+
+private data class CoverAnchorElement(
+    val bookId: Long,
+    val targetSizePx: IntSize?,
+) : ModifierNodeElement<CoverAnchorNode>() {
+    override fun create(): CoverAnchorNode = CoverAnchorNode(bookId, targetSizePx)
+
+    override fun update(node: CoverAnchorNode) {
+        node.update(bookId, targetSizePx)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "coverAnchor"
+        properties["bookId"] = bookId
+        properties["targetSizePx"] = targetSizePx
+    }
 }
+
+private class CoverAnchorNode(
+    private var bookId: Long,
+    private var targetSizePx: IntSize?,
+) : Modifier.Node(), GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode {
+    private var registeredCoordinator: CoverFlightCoordinator? = null
+    private var lastCoordinates: LayoutCoordinates? = null
+
+    fun update(bookId: Long, targetSizePx: IntSize?) {
+        if (this.bookId == bookId && this.targetSizePx == targetSizePx) return
+        this.bookId = bookId
+        this.targetSizePx = targetSizePx
+        val coords = lastCoordinates
+        if (isAttached && coords != null && coords.isAttached) {
+            register(coords)
+        }
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        lastCoordinates = coordinates
+        register(coordinates)
+    }
+
+    override fun onDetach() {
+        registeredCoordinator?.unregisterSourceAnchor(this)
+        registeredCoordinator = null
+        lastCoordinates = null
+    }
+
+    private fun register(coordinates: LayoutCoordinates) {
+        val coordinator = currentValueOf(LocalCoverFlightCoordinator)
+        if (registeredCoordinator != null && registeredCoordinator !== coordinator) {
+            registeredCoordinator?.unregisterSourceAnchor(this)
+        }
+        registeredCoordinator = coordinator
+        if (coordinator != null) {
+            val isVisibleProvider = currentValueOf(LocalCoverAnchorVisibleProvider)
+            coordinator.registerSourceAnchor(this, bookId, coordinates, isVisibleProvider, targetSizePx)
+        }
+    }
+}
+
+internal fun computeCoverSourceBaseAlpha(expandProgress: Float): Float {
+    val bookshelfProgress = (1f - expandProgress).coerceIn(0f, 1f)
+    val start = BookCoverTransitionDefaults.SOURCE_REVEAL_START_PROGRESS
+    if (bookshelfProgress <= start) return 0f
+    val t = (bookshelfProgress - start) / (1f - start)
+    return (t * t).coerceIn(0f, 1f)
+}
+
+/**
+ * 随封面实时高度平滑插值圆角的自适应 Shape：全屏大图输出纯直角，缩回卡片高度时沿二次曲线恢复目标圆角。
+ */
+private class MorphingBookCoverShape(
+    private val targetShape: RoundedCornerShape,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val heightDp = size.height / density.density
+        val minHeightDp = BookCoverTransitionDefaults.MORPH_MIN_HEIGHT_DP
+        val maxHeightDp = BookCoverTransitionDefaults.MORPH_MAX_HEIGHT_DP
+
+        val fraction = ((heightDp - minHeightDp) / (maxHeightDp - minHeightDp)).coerceIn(0f, 1f)
+        val shapeFactor = (1f - fraction) * (1f - fraction)
+
+        if (shapeFactor <= BookCoverTransitionDefaults.EXPAND_VISIBILITY_THRESHOLD) {
+            return Outline.Rectangle(Rect(Offset.Zero, size))
+        }
+
+        val topStart = targetShape.topStart.toPx(size, density) * shapeFactor
+        val topEnd = targetShape.topEnd.toPx(size, density) * shapeFactor
+        val bottomEnd = targetShape.bottomEnd.toPx(size, density) * shapeFactor
+        val bottomStart = targetShape.bottomStart.toPx(size, density) * shapeFactor
+
+        return Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                topLeftCornerRadius = CornerRadius(topStart),
+                topRightCornerRadius = CornerRadius(topEnd),
+                bottomRightCornerRadius = CornerRadius(bottomEnd),
+                bottomLeftCornerRadius = CornerRadius(bottomStart),
+            )
+        )
+    }
+}
+
+private fun Shape.toMorphingShape(): Shape =
+    if (this is RoundedCornerShape) MorphingBookCoverShape(this) else this
+
+private fun computeCenteredCoverRect(
+    stageSize: IntSize,
+    aspectRatio: Float,
+): Rect {
+    val containerW = stageSize.width.toFloat().coerceAtLeast(1f)
+    val containerH = stageSize.height.toFloat().coerceAtLeast(1f)
+    val safeRatio = aspectRatio.coerceAtLeast(BookCoverTransitionDefaults.MIN_ASPECT_RATIO)
+    val containerRatio = containerW / containerH
+    val targetW: Float
+    val targetH: Float
+    if (safeRatio > containerRatio) {
+        targetW = containerW
+        targetH = containerW / safeRatio
+    } else {
+        targetH = containerH
+        targetW = containerH * safeRatio
+    }
+    val left = (containerW - targetW) / 2f
+    val top = (containerH - targetH) / 2f
+    return Rect(left, top, left + targetW, top + targetH)
+}
+
+// endregion

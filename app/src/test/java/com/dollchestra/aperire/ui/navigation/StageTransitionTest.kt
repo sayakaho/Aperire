@@ -84,9 +84,7 @@ class StageTransitionTest {
         controller.startForwardOpen(
             exitingBottomKey = "bottom",
             enteringTopKey = "top",
-            containerWidthPx = widthPx,
-            darkTheme = true,
-            isRtl = false,
+            context = StageTransitionContext(widthPx = widthPx, darkTheme = true, isRtl = false),
         )
 
         assertTrue(controller.isActive)
@@ -139,9 +137,7 @@ class StageTransitionTest {
         controller.startForwardOpen(
             exitingBottomKey = "bottom",
             enteringTopKey = "top",
-            containerWidthPx = widthPx,
-            darkTheme = true,
-            isRtl = false,
+            context = StageTransitionContext(widthPx = widthPx, darkTheme = true, isRtl = false),
         )
 
         idleMainLooper()
@@ -159,9 +155,7 @@ class StageTransitionTest {
         controller.startBackwardClose(
             enteringBottomKey = "bottom",
             exitingTopKey = "top",
-            containerWidthPx = widthPx,
-            darkTheme = true,
-            isRtl = false,
+            context = StageTransitionContext(widthPx = widthPx, darkTheme = true, isRtl = false),
             onFinished = { finishedCount++ },
         )
 
@@ -187,9 +181,7 @@ class StageTransitionTest {
         controller.startBackwardClose(
             enteringBottomKey = "bottom",
             exitingTopKey = "top",
-            containerWidthPx = 1080f,
-            darkTheme = false,
-            isRtl = false,
+            context = StageTransitionContext(widthPx = 1080f, darkTheme = false, isRtl = false),
             onFinished = { finishedCount++ },
         )
 
@@ -338,9 +330,7 @@ class StageTransitionTest {
         controller.startForwardOpen(
             exitingBottomKey = "bottom",
             enteringTopKey = "top",
-            containerWidthPx = 1080f,
-            darkTheme = false,
-            isRtl = false,
+            context = StageTransitionContext(widthPx = 1080f, darkTheme = false, isRtl = false),
         )
         drainFramesOnly()
 
@@ -361,9 +351,7 @@ class StageTransitionTest {
         controller.startBackwardClose(
             enteringBottomKey = "bottom",
             exitingTopKey = "top",
-            containerWidthPx = 1080f,
-            darkTheme = false,
-            isRtl = false,
+            context = StageTransitionContext(widthPx = 1080f, darkTheme = false, isRtl = false),
             onFinished = { finishedCount++ },
         )
         assertTrue(controller.isExiting("top"))

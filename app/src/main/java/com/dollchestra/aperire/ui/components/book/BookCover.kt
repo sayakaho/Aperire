@@ -18,10 +18,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,28 +105,34 @@ private val LIGHT_COVER_CUT_EDGE = Color.Black.copy(alpha = 0.08f)
 
 private const val TRANSITION_ALPHA_EPSILON = 0.001f
 
-internal data class CoverTransitionVisualState(
-    val baseAlpha: Float,
-    val hideSourceFace: Boolean
-)
+@Stable
+internal class CoverTransitionVisualState(
+    val baseAlphaProvider: () -> Float,
+    val hideSourceFaceProvider: () -> Boolean,
+) {
+    companion object {
+        val Inactive = CoverTransitionVisualState(
+            baseAlphaProvider = { 1f },
+            hideSourceFaceProvider = { false },
+        )
+    }
+}
 
 @Composable
 internal fun rememberCoverTransitionVisualState(
     bookId: Long?,
-    isOpeningAsCover: Boolean
+    isOpeningAsCover: Boolean,
 ): CoverTransitionVisualState {
     val activeTransition = LocalActiveCoverTransition.current
-    val isTransitionTarget = isOpeningAsCover &&
-        bookId != null &&
-        activeTransition != null &&
-        activeTransition.bookId == bookId
-    return if (isTransitionTarget) {
-        CoverTransitionVisualState(
-            baseAlpha = activeTransition.baseAlpha,
-            hideSourceFace = activeTransition.hideSourceFace
-        )
+    return if (isOpeningAsCover && bookId != null && activeTransition?.bookId == bookId) {
+        remember(activeTransition) {
+            CoverTransitionVisualState(
+                baseAlphaProvider = activeTransition.baseAlphaProvider,
+                hideSourceFaceProvider = activeTransition.hideSourceFaceProvider,
+            )
+        }
     } else {
-        CoverTransitionVisualState(baseAlpha = 1f, hideSourceFace = false)
+        CoverTransitionVisualState.Inactive
     }
 }
 
@@ -144,8 +150,6 @@ fun BookCover(
 ) {
     val shape = bookCoverShape(skeuomorphic)
     val transitionState = rememberCoverTransitionVisualState(book.id, isOpeningAsCover)
-    val currentBaseAlpha by rememberUpdatedState(transitionState.baseAlpha)
-    val currentHideFace by rememberUpdatedState(transitionState.hideSourceFace)
     val anchorModifier = if (isOpeningAsCover) {
         Modifier.coverAnchor(book.id, targetSizePx)
     } else {
@@ -158,8 +162,8 @@ fun BookCover(
         shape = shape,
         border = border,
         surfaceModifier = anchorModifier,
-        baseAlphaProvider = { currentBaseAlpha },
-        hideSurfaceFaceProvider = { currentHideFace }
+        baseAlphaProvider = transitionState.baseAlphaProvider,
+        hideSurfaceFaceProvider = transitionState.hideSourceFaceProvider
     ) {
         BookCoverArtwork(
             title = book.title,
