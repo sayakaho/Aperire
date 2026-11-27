@@ -143,10 +143,10 @@ private val CustomTapActionOptions = listOf(
 
 @Composable
 fun ReaderControlsSettings(
+    modifier: Modifier = Modifier,
     viewModel: ReaderSettingsViewModel = viewModel(),
     isRtlReading: Boolean? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    modifier: Modifier = Modifier,
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
 ) {
@@ -168,9 +168,9 @@ fun ReaderControlsSettings(
 internal fun ControlsSettingsContent(
     settingsProvider: () -> ReadingSettings,
     onAction: (ControlsAction) -> Unit,
+    modifier: Modifier = Modifier,
     isRtlReading: Boolean? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    modifier: Modifier = Modifier,
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
 ) {

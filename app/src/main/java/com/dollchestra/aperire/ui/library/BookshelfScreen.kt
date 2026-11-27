@@ -156,6 +156,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
@@ -557,6 +558,8 @@ fun BookshelfScreen(
     scrollToTopController: DockScrollToTopController? = null,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val currentResources by rememberUpdatedState(resources)
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val uiState by viewModel.uiState.collectAsState()
@@ -570,11 +573,11 @@ fun BookshelfScreen(
             val parts = mutableListOf<String>()
             if (!summary.silent && summary.inspection.healedCount > 0) {
                 val count = summary.inspection.healedCount
-                parts.add(context.resources.getQuantityString(R.plurals.bookshelf_refresh_healed_count, count, count))
+                parts.add(currentResources.getQuantityString(R.plurals.bookshelf_refresh_healed_count, count, count))
             }
             if (summary.inspection.missingCount > 0) {
                 val count = summary.inspection.missingCount
-                parts.add(context.resources.getQuantityString(R.plurals.bookshelf_refresh_missing_count, count, count))
+                parts.add(currentResources.getQuantityString(R.plurals.bookshelf_refresh_missing_count, count, count))
             }
             when (summary.cloudSyncOutcome) {
                 is CloudSyncOutcome.Success -> if (!summary.silent) parts.add(refreshCloudSyncedMsg)
@@ -597,7 +600,8 @@ fun BookshelfScreen(
         onNavigateToBookManagement,
         snackbarHostState,
         coroutineScope,
-        context
+        context,
+        resources
     ) {
         { action: BookshelfAction ->
             when (action) {
@@ -617,7 +621,7 @@ fun BookshelfScreen(
                     viewModel.setBooksCategories(action.bookIds, action.categoryIds)
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar(
-                            context.resources.getQuantityString(R.plurals.bookshelf_set_category_batch_success, count, count),
+                            resources.getQuantityString(R.plurals.bookshelf_set_category_batch_success, count, count),
                             withDismissAction = true
                         )
                     }
@@ -630,8 +634,8 @@ fun BookshelfScreen(
                             sourceNames = action.sourceNames
                         )
                         val result = snackbarHostState.showSnackbar(
-                            message = context.getString(R.string.bookshelf_merge_groups_success, action.canonicalName),
-                            actionLabel = context.getString(R.string.bookshelf_merge_groups_undo),
+                            message = resources.getString(R.string.bookshelf_merge_groups_success, action.canonicalName),
+                            actionLabel = resources.getString(R.string.bookshelf_merge_groups_undo),
                             withDismissAction = true,
                             duration = SnackbarDuration.Long
                         )
@@ -645,7 +649,7 @@ fun BookshelfScreen(
                     viewModel.deleteBooks(action.bookIds)
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar(
-                            context.resources.getQuantityString(R.plurals.bookshelf_delete_batch_success, count, count),
+                            resources.getQuantityString(R.plurals.bookshelf_delete_batch_success, count, count),
                             withDismissAction = true
                         )
                     }
@@ -729,7 +733,7 @@ fun BookshelfContent(
     var interactionState by remember { mutableStateOf(BookshelfInteractionState()) }
     var uploadTargetBooks by remember { mutableStateOf<List<Book>?>(null) }
     val bookshelfScope = rememberCoroutineScope()
-    val bookshelfContext = LocalContext.current
+    val currentBookshelfResources by rememberUpdatedState(LocalResources.current)
 
     // 两级钻取目标分组解析与退出动画缓存
     val activeGroupPath = uiState.activeGroupPath
@@ -1690,12 +1694,12 @@ fun BookshelfContent(
                 if (count > 0) {
                     bookshelfScope.launch {
                         val res = snackbarHostState.showSnackbar(
-                            message = bookshelfContext.resources.getQuantityString(
+                            message = currentBookshelfResources.getQuantityString(
                                 R.plurals.cloud_upload_enqueued_snackbar,
                                 count,
                                 count
                             ),
-                            actionLabel = bookshelfContext.getString(R.string.cloud_upload_snackbar_view),
+                            actionLabel = currentBookshelfResources.getString(R.string.cloud_upload_snackbar_view),
                             withDismissAction = true,
                             duration = SnackbarDuration.Short
                         )
@@ -1822,7 +1826,7 @@ private fun BookshelfTopBarTitle(
         when {
             mode == "selection" -> {
                 Text(
-                    text = stringResource(R.string.bookshelf_selection_count, selectedCount),
+                    text = pluralStringResource(R.plurals.bookshelf_selection_count, selectedCount, selectedCount),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -2789,11 +2793,11 @@ private fun BookshelfItemCanvas(
     gridState: LazyGridState,
     listState: LazyListState,
     onBookClick: (Book, lastChapter: Int, isOpeningAsCover: Boolean) -> Unit,
-    onBookPrewarm: ((Book, isOpeningAsCover: Boolean) -> Unit)? = null,
     onBookLongClick: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    onBookPrewarm: ((Book, isOpeningAsCover: Boolean) -> Unit)? = null,
     onGroupClick: ((BookGroup) -> Unit)? = null,
-    onGroupLongClick: ((BookGroup) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onGroupLongClick: ((BookGroup) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current

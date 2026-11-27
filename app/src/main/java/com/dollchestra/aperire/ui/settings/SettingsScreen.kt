@@ -135,12 +135,12 @@ fun SettingsScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsContent(
+    onAction: (SettingsAction) -> Unit,
+    modifier: Modifier = Modifier,
     googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
     webDavConfig: WebDavConfig = WebDavConfig(),
     userAvatar: UserAvatar = UserAvatar.DEFAULT,
-    onAction: (SettingsAction) -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
-    modifier: Modifier = Modifier,
     scrollToTopController: DockScrollToTopController? = null,
 ) {
     val listState = rememberLazyListState()

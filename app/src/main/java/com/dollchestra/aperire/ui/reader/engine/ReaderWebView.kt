@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.webkit.WebView
 import android.widget.EdgeEffect
+import androidx.core.graphics.withTranslation
 import com.dollchestra.aperire.domain.reader.DampedOverscrollMath
 import com.dollchestra.aperire.domain.reader.DampedPullDirection
 import kotlin.math.abs
@@ -92,39 +93,35 @@ open class ReaderWebView(context: Context) : WebView(context) {
         val sy = scrollY.toFloat()
 
         if (!topEdgeEffect.isFinished) {
-            val restoreCount = canvas.save()
-            canvas.translate(sx, sy)
-            if (topEdgeEffect.draw(canvas)) {
-                needsInvalidate = true
+            canvas.withTranslation(sx, sy) {
+                if (topEdgeEffect.draw(this)) {
+                    needsInvalidate = true
+                }
             }
-            canvas.restoreToCount(restoreCount)
         }
         if (!bottomEdgeEffect.isFinished) {
-            val restoreCount = canvas.save()
-            canvas.translate(-w + sx, h + sy)
-            canvas.rotate(180f, w, 0f)
-            if (bottomEdgeEffect.draw(canvas)) {
-                needsInvalidate = true
+            canvas.withTranslation(-w + sx, h + sy) {
+                rotate(180f, w, 0f)
+                if (bottomEdgeEffect.draw(this)) {
+                    needsInvalidate = true
+                }
             }
-            canvas.restoreToCount(restoreCount)
         }
         if (!leftEdgeEffect.isFinished) {
-            val restoreCount = canvas.save()
-            canvas.translate(sx, h + sy)
-            canvas.rotate(270f, 0f, 0f)
-            if (leftEdgeEffect.draw(canvas)) {
-                needsInvalidate = true
+            canvas.withTranslation(sx, h + sy) {
+                rotate(270f, 0f, 0f)
+                if (leftEdgeEffect.draw(this)) {
+                    needsInvalidate = true
+                }
             }
-            canvas.restoreToCount(restoreCount)
         }
         if (!rightEdgeEffect.isFinished) {
-            val restoreCount = canvas.save()
-            canvas.translate(w + sx, sy)
-            canvas.rotate(90f, 0f, 0f)
-            if (rightEdgeEffect.draw(canvas)) {
-                needsInvalidate = true
+            canvas.withTranslation(w + sx, sy) {
+                rotate(90f, 0f, 0f)
+                if (rightEdgeEffect.draw(this)) {
+                    needsInvalidate = true
+                }
             }
-            canvas.restoreToCount(restoreCount)
         }
         if (needsInvalidate) {
             postInvalidateOnAnimation()
@@ -172,6 +169,8 @@ open class ReaderWebView(context: Context) : WebView(context) {
         return result
     }
 
+    // Non-overscroll touches delegate directly to WebView via forwardTouchToWebView (super.onTouchEvent).
+    @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         currentTouchX = event.x
         currentTouchY = event.y
@@ -210,81 +209,11 @@ open class ReaderWebView(context: Context) : WebView(context) {
                 }
             }
 
-            MotionEvent.ACTION_MOVE -> {
-                val decision = touchCoordinator.onActionMove(
-                    x = event.x,
-                    y = event.y,
-                    pointerCount = event.pointerCount,
-                    isScrollMode = isScrollMode,
-                    isVerticalWriting = isVerticalWriting,
-                    isRtlProgression = isRtlProgression,
-                    canPullPrev = canPullPrev,
-                    canPullNext = canPullNext,
-                    isAtFirstPageInChapter = isAtFirstPageInChapter,
-                    isAtLastPageInChapter = isAtLastPageInChapter,
-                    isSelectionActive = isSelectionActive,
-                    touchSlop = touchSlop.toFloat()
-                )
-                return when (decision) {
-                    MoveDecision.ForwardToWeb -> forwardTouchToWebView(event)
-                    MoveDecision.ConsumeOnly -> true
-                    MoveDecision.ConsumeAndAbortDamped -> {
-                        onOverscrollReset?.invoke()
-                        releaseAllEdgeEffects()
-                        true
-                    }
-                    is MoveDecision.PullDamped -> {
-                        if (decision.sendWebCancel) {
-                            cancelWebTouchPipeline(event)
-                        }
-                        if (decision.framePullPx > 0f || !decision.sendWebCancel) {
-                            val density = resources.displayMetrics.density
-                            val threshold = DampedOverscrollMath.thresholdPx(density, pullThresholdDp)
-                            val deltaPull = onOverscrollPullDelta?.invoke(
-                                decision.framePullPx,
-                                decision.direction,
-                                threshold
-                            ) ?: 0f
-                            if (touchCoordinator.currentPhase is TouchPipelinePhase.DampedNative) {
-                                applyEdgeEffectPull(decision.direction, deltaPull, event.x, event.y)
-                            }
-                        }
-                        true
-                    }
-                }
-            }
+            MotionEvent.ACTION_MOVE -> return handleTouchMove(event)
 
-            MotionEvent.ACTION_UP -> {
-                return when (touchCoordinator.onActionUp()) {
-                    EndDecision.FORWARD_TO_WEB -> forwardTouchToWebView(event)
-                    EndDecision.CONSUME_AND_RELEASE -> {
-                        onOverscrollRelease?.invoke()
-                        releaseAllEdgeEffects()
-                        true
-                    }
-                    EndDecision.CONSUME_AND_RESET -> {
-                        onOverscrollReset?.invoke()
-                        releaseAllEdgeEffects()
-                        true
-                    }
-                }
-            }
+            MotionEvent.ACTION_UP -> return handleTouchEnd(event, touchCoordinator.onActionUp())
 
-            MotionEvent.ACTION_CANCEL -> {
-                return when (touchCoordinator.onActionCancel()) {
-                    EndDecision.FORWARD_TO_WEB -> forwardTouchToWebView(event)
-                    EndDecision.CONSUME_AND_RELEASE -> {
-                        onOverscrollRelease?.invoke()
-                        releaseAllEdgeEffects()
-                        true
-                    }
-                    EndDecision.CONSUME_AND_RESET -> {
-                        onOverscrollReset?.invoke()
-                        releaseAllEdgeEffects()
-                        true
-                    }
-                }
-            }
+            MotionEvent.ACTION_CANCEL -> return handleTouchEnd(event, touchCoordinator.onActionCancel())
         }
         return if (touchCoordinator.currentPhase.webCancelled) {
             true
@@ -297,6 +226,65 @@ open class ReaderWebView(context: Context) : WebView(context) {
         touchCoordinator.onOverscrollExited()
         finishAllEdgeEffects()
     }
+
+    private fun handleTouchMove(event: MotionEvent): Boolean {
+        val decision = touchCoordinator.onActionMove(
+            x = event.x,
+            y = event.y,
+            pointerCount = event.pointerCount,
+            isScrollMode = isScrollMode,
+            isVerticalWriting = isVerticalWriting,
+            isRtlProgression = isRtlProgression,
+            canPullPrev = canPullPrev,
+            canPullNext = canPullNext,
+            isAtFirstPageInChapter = isAtFirstPageInChapter,
+            isAtLastPageInChapter = isAtLastPageInChapter,
+            isSelectionActive = isSelectionActive,
+            touchSlop = touchSlop.toFloat()
+        )
+        return when (decision) {
+            MoveDecision.ForwardToWeb -> forwardTouchToWebView(event)
+            MoveDecision.ConsumeOnly -> true
+            MoveDecision.ConsumeAndAbortDamped -> {
+                onOverscrollReset?.invoke()
+                releaseAllEdgeEffects()
+                true
+            }
+            is MoveDecision.PullDamped -> {
+                if (decision.sendWebCancel) {
+                    cancelWebTouchPipeline(event)
+                }
+                if (decision.framePullPx > 0f || !decision.sendWebCancel) {
+                    val density = resources.displayMetrics.density
+                    val threshold = DampedOverscrollMath.thresholdPx(density, pullThresholdDp)
+                    val deltaPull = onOverscrollPullDelta?.invoke(
+                        decision.framePullPx,
+                        decision.direction,
+                        threshold
+                    ) ?: 0f
+                    if (touchCoordinator.currentPhase is TouchPipelinePhase.DampedNative) {
+                        applyEdgeEffectPull(decision.direction, deltaPull, event.x, event.y)
+                    }
+                }
+                true
+            }
+        }
+    }
+
+    private fun handleTouchEnd(event: MotionEvent, decision: EndDecision): Boolean =
+        when (decision) {
+            EndDecision.FORWARD_TO_WEB -> forwardTouchToWebView(event)
+            EndDecision.CONSUME_AND_RELEASE -> {
+                onOverscrollRelease?.invoke()
+                releaseAllEdgeEffects()
+                true
+            }
+            EndDecision.CONSUME_AND_RESET -> {
+                onOverscrollReset?.invoke()
+                releaseAllEdgeEffects()
+                true
+            }
+        }
 
     private fun dispatchSyntheticWebCancel(x: Float, y: Float) {
         val now = SystemClock.uptimeMillis()

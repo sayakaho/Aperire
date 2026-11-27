@@ -514,10 +514,10 @@ private fun ConnectedButtonGroupRow(
 @Composable
 private fun StandardButtonGroupRow(
     items: List<ButtonGroupItemData>,
+    modifier: Modifier = Modifier,
     scrollable: Boolean = false,
     expandedRatio: Float = ButtonGroupDefaults.ExpandedRatio,
     minItemWidth: Dp? = null,
-    modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
     val toggleColors = defaultButtonGroupColors()

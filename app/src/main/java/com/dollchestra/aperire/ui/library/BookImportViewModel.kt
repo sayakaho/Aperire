@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.compose.runtime.Immutable
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
@@ -1174,7 +1175,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
 
         val requests = localBooks.map {
             ImportBookRequest(
-                uri = Uri.parse(it.uriString),
+                uri = it.uriString.toUri(),
                 displayName = it.name,
                 knownLastModified = it.lastModified
             )

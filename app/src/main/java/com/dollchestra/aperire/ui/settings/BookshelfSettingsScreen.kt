@@ -243,7 +243,7 @@ private fun GridColumnsSliderItem(
         valueBadgeText = if (columnsInt <= 0) {
             stringResource(R.string.bookshelf_settings_columns_adaptive)
         } else {
-            stringResource(R.string.bookshelf_settings_columns_count_format, columnsInt)
+            pluralStringResource(R.plurals.bookshelf_settings_columns_count_format, columnsInt, columnsInt)
         },
         value = sliderValue,
         onValueChange = { raw ->
@@ -265,7 +265,11 @@ private fun GridColumnsSliderItem(
         defaultValue = BookshelfSettings.DEFAULT.gridColumns.toFloat(),
         steps = BookshelfSettings.MAX_GRID_COLUMNS - 1,
         minLabel = stringResource(R.string.bookshelf_settings_columns_adaptive),
-        maxLabel = stringResource(R.string.bookshelf_settings_columns_count_format, BookshelfSettings.MAX_GRID_COLUMNS)
+        maxLabel = pluralStringResource(
+            R.plurals.bookshelf_settings_columns_count_format,
+            BookshelfSettings.MAX_GRID_COLUMNS,
+            BookshelfSettings.MAX_GRID_COLUMNS
+        )
     )
 }
 

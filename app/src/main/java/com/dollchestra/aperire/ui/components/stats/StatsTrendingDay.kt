@@ -140,8 +140,8 @@ internal fun StatsTrendingDaySection(
     summary: ReadingStatisticsSummary,
     periodAccent: ExpressiveAccentPair,
     hudState: MutableState<HudPillContent?>,
-    textMeasurer: TextMeasurer = rememberTextMeasurer(),
     modifier: Modifier = Modifier,
+    textMeasurer: TextMeasurer = rememberTextMeasurer(),
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current

@@ -104,6 +104,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -300,13 +301,15 @@ private data class ActiveFlightSnapshot(
 @Composable
 fun BookImageViewer(
     preview: BookImagePreview?,
+    onLoadImageBytes: (suspend (path: String) -> ByteArray?)?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
     bookId: Long = 0L,
     book: Book? = null,
     isFirstChapterCover: Boolean = false,
     illustrations: List<BookIllustration> = emptyList(),
     currentChapterIndex: Int = 0,
     currentChapterTitle: String = "",
-    onLoadImageBytes: (suspend (path: String) -> ByteArray?)?,
     onJumpToLocation: ((chapterIndex: Int, blockIndex: Int, imagePath: String) -> Unit)? = null,
     onSearchRemoteCovers: (suspend (query: String, source: CoverSearchSource) -> Result<List<RemoteCoverCandidate>>)? = null,
     onLoadRemotePreviewBytes: (suspend (url: String, referer: String?) -> ByteArray?)? = null,
@@ -314,14 +317,13 @@ fun BookImageViewer(
     onApplyCoverFromBytes: (suspend (ByteArray) -> Result<Book>)? = null,
     onApplyCoverFromRemoteCandidate: (suspend (RemoteCoverCandidate) -> Result<Book>)? = null,
     onRestoreOriginalCover: (suspend () -> Result<Book>)? = null,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
     viewerState: GalleryViewerState = rememberGalleryViewerState(),
     anchorRegistry: BookImageAnchorRegistry? = null,
     initialSourceAnchor: BookImageAnchor? = null,
     sourceAnchorProvider: ((anchorKey: String) -> BookImageAnchor?)? = null
 ) {
     val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val thumbnailCache = remember(bookId) { LruCache<String, ImageBitmap>(64) }
@@ -359,9 +361,9 @@ fun BookImageViewer(
             isApplyingCover = false
             if (result.isSuccess) {
                 showCoverCustomizer = false
-                Toast.makeText(context, context.getString(R.string.reader_cover_updated), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, currentResources.getString(R.string.reader_cover_updated), Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(context, context.getString(R.string.reader_cover_update_failed), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, currentResources.getString(R.string.reader_cover_update_failed), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -867,7 +869,7 @@ fun BookImageViewer(
                             } else {
                                 R.string.reader_cover_update_failed
                             }
-                            Toast.makeText(context, context.getString(msgRes), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, currentResources.getString(msgRes), Toast.LENGTH_SHORT).show()
                         }
                     },
                     enabled = hudInteractive,
@@ -928,9 +930,13 @@ fun BookImageViewer(
                             val ext = resolveExtension(target.sourceUrlOrPath)
                             val success = ReaderResourceStorage.saveImageToGallery(context, bytes, ext)
                             val msgRes = if (success) R.string.reader_image_saved else R.string.reader_image_save_failed
-                            Toast.makeText(context, context.getString(msgRes), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, currentResources.getString(msgRes), Toast.LENGTH_SHORT).show()
                         } else {
-                            Toast.makeText(context, context.getString(R.string.reader_image_save_failed), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                currentResources.getString(R.string.reader_image_save_failed),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 },
@@ -1060,9 +1066,17 @@ fun BookImageViewer(
                         isApplyingCover = false
                         if (result.isSuccess) {
                             showCoverCustomizer = false
-                            Toast.makeText(context, context.getString(R.string.reader_cover_restored), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                currentResources.getString(R.string.reader_cover_restored),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         } else {
-                            Toast.makeText(context, context.getString(R.string.reader_cover_update_failed), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                currentResources.getString(R.string.reader_cover_update_failed),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 },
@@ -1077,9 +1091,17 @@ fun BookImageViewer(
                         applyingCandidateId = null
                         if (result.isSuccess) {
                             showCoverCustomizer = false
-                            Toast.makeText(context, context.getString(R.string.reader_cover_updated), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                currentResources.getString(R.string.reader_cover_updated),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         } else {
-                            Toast.makeText(context, context.getString(R.string.reader_cover_update_failed), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                currentResources.getString(R.string.reader_cover_update_failed),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 },

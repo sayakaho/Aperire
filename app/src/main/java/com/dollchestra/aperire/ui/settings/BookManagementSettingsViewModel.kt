@@ -2,7 +2,7 @@ package com.dollchestra.aperire.ui.settings
 
 import android.app.Application
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
@@ -68,7 +68,7 @@ class BookManagementSettingsViewModel(application: Application) : AndroidViewMod
     fun removeScanDirectory(path: String) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val uri = Uri.parse(path)
+                val uri = path.toUri()
                 getApplication<Application>().contentResolver.releasePersistableUriPermission(
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION

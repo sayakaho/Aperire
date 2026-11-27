@@ -23,7 +23,6 @@
     <string name="search_placeholder_illustrator">イラストレーターを検索…</string>
     <string name="search_placeholder_series">シリーズを検索…</string>
     <string name="search_placeholder_subject">タグを検索…</string>
-    <string name="search_clear">クリア</string>
     <string name="search_clear_filters">フィルターをクリア</string>
     <string name="search_not_found">「%1$s」に一致する本は見つかりませんでした</string>
     <string name="search_filter_not_found">条件に一致する本はありません</string>

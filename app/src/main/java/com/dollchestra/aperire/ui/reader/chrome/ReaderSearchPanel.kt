@@ -115,8 +115,9 @@ fun ReaderSearchPanel(
             )
             if (hasQuery) {
                 val statusText = when {
-                    searchState.isSearching -> stringResource(
-                        R.string.reader_search_progress,
+                    searchState.isSearching -> pluralStringResource(
+                        R.plurals.reader_search_progress,
+                        searchState.totalChapters,
                         searchState.searchedChapters,
                         searchState.totalChapters
                     )
@@ -126,8 +127,9 @@ fun ReaderSearchPanel(
                         activeIndex + 1,
                         searchState.results.size
                     )
-                    searchState.hasMoreTruncated -> stringResource(
-                        R.string.reader_search_results_truncated,
+                    searchState.hasMoreTruncated -> pluralStringResource(
+                        R.plurals.reader_search_results_truncated,
+                        searchState.results.size,
                         searchState.results.size
                     )
                     else -> pluralStringResource(

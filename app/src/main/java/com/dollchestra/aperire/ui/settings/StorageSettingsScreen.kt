@@ -37,11 +37,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -79,7 +80,7 @@ fun StorageSettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val localBackupSettings by viewModel.localBackupSettings.collectAsStateWithLifecycle()
     val isAutoBackupRunning = uiState.isAutoBackupRunning
-    val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
     val snackbarHostState = remember { SnackbarHostState() }
 
     var activeModal by remember { mutableStateOf<StorageSettingsModal>(StorageSettingsModal.None) }
@@ -116,14 +117,14 @@ fun StorageSettingsScreen(
             when (event) {
                 is StorageUiEvent.ShowSnackbar -> {
                     val text = if (event.arg != null) {
-                        context.getString(event.messageRes, event.arg)
+                        currentResources.getString(event.messageRes, event.arg)
                     } else {
-                        context.getString(event.messageRes)
+                        currentResources.getString(event.messageRes)
                     }
                     snackbarHostState.showSnackbar(text)
                 }
                 is StorageUiEvent.ShowPluralSnackbar -> {
-                    val text = context.resources.getQuantityString(
+                    val text = currentResources.getQuantityString(
                         event.messageRes,
                         event.quantity,
                         event.quantity

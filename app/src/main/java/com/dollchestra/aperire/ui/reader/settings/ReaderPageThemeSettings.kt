@@ -74,8 +74,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -147,9 +148,9 @@ private val FooterSlots = listOf(
 
 @Composable
 fun ReaderPageThemeSettings(
+    modifier: Modifier = Modifier,
     viewModel: ReaderSettingsViewModel = viewModel(),
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    modifier: Modifier = Modifier,
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
 ) {
@@ -170,8 +171,8 @@ fun ReaderPageThemeSettings(
 internal fun PageThemeSettingsContent(
     settingsProvider: () -> ReadingSettings,
     onAction: (PageThemeAction) -> Unit,
-    contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
 ) {
@@ -182,7 +183,7 @@ internal fun PageThemeSettingsContent(
         onRemainingDistancePx = onScrollRemainingPx,
     )
 
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val focusManager = LocalFocusManager.current
     val builtInThemes = rememberBuiltInReaderThemes()
     val defaultBuiltInTheme = remember(builtInThemes) {
@@ -261,7 +262,10 @@ internal fun PageThemeSettingsContent(
                                     .clickable {
                                         val newIndex = customThemes.size + 1
                                         val newId = "custom_${System.currentTimeMillis()}"
-                                        val defaultName = context.getString(R.string.reader_settings_theme_custom_preset_default_name, newIndex)
+                                        val defaultName = resources.getString(
+                                            R.string.reader_settings_theme_custom_preset_default_name,
+                                            newIndex
+                                        )
                                         val newTheme = ReaderThemeItem(
                                             id = newId,
                                             name = defaultName,
@@ -891,7 +895,11 @@ internal fun PageThemeSettingsContent(
                                     val standardPageCharCount = rememberSetting(settingsProvider) { it.standardPageCharCount }
                                     SegmentedSliderItem(
                                         title = stringResource(R.string.status_bar_standard_page_chars),
-                                        valueBadgeText = stringResource(R.string.status_bar_standard_page_chars_val, standardPageCharCount),
+                                        valueBadgeText = pluralStringResource(
+                                            R.plurals.status_bar_standard_page_chars_val,
+                                            standardPageCharCount,
+                                            standardPageCharCount
+                                        ),
                                         value = standardPageCharCount.toFloat(),
                                         onValueChange = { onAction(PageThemeAction.SetStandardPageCharCount(it.toInt())) },
                                         onValueChangeFinished = { onAction(PageThemeAction.CommitStatusBarChanges) },
@@ -967,8 +975,8 @@ internal fun ColorSettingSegmentedItem(
     themeId: String,
     hexColor: String,
     onHexColorChange: (String) -> Unit,
-    enabled: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     val color = remember(themeId, hexColor) { parseHexColor(hexColor) }
     var isPickerOpen by remember(themeId) { mutableStateOf(false) }

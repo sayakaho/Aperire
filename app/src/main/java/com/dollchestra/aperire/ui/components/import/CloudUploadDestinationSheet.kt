@@ -41,11 +41,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -90,6 +92,7 @@ fun CloudUploadDestinationSheet(
     onOpenAccounts: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
     val appContext = context.applicationContext
     val coroutineScope = rememberCoroutineScope()
 
@@ -589,7 +592,7 @@ fun CloudUploadDestinationSheet(
                                     } else {
                                         isAuthorizing = false
                                         errorMessage = err?.message
-                                            ?: context.getString(R.string.cloud_transfers_status_upload_failed)
+                                            ?: currentResources.getString(R.string.cloud_transfers_status_upload_failed)
                                     }
                                 }
                             }

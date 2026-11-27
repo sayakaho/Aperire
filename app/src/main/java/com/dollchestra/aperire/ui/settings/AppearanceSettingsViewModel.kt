@@ -5,6 +5,7 @@ import android.app.LocaleManager
 import android.content.Context
 import android.os.Build
 import android.os.LocaleList
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
@@ -131,9 +132,9 @@ internal fun getCurrentAppLanguage(context: Context): AppLanguage {
 
 internal fun applyAppLanguage(context: Context, language: AppLanguage) {
     context.getSharedPreferences(LANGUAGE_PREFS_NAME, Context.MODE_PRIVATE)
-        .edit()
-        .putString(KEY_APP_LANGUAGE, language.tag)
-        .apply()
+        .edit {
+            putString(KEY_APP_LANGUAGE, language.tag)
+        }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val localeManager = context.getSystemService(LocaleManager::class.java)

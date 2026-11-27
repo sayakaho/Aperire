@@ -180,7 +180,9 @@
     <string name="status_bar_chapter_pages_current_total">当前 / 总页数</string>
     <string name="status_bar_chapter_pages_remaining">剩余页数</string>
     <string name="status_bar_chapter_pages_current_total_val">%1$d / %2$d</string>
-    <string name="status_bar_chapter_pages_remaining_val">剩 %1$d 页</string>
+    <plurals name="status_bar_chapter_pages_remaining_val">
+        <item quantity="other">剩 %1$d 页</item>
+    </plurals>
     <string name="status_bar_variant_battery">电量</string>
     <string name="status_bar_battery_icon_only">图标</string>
     <string name="status_bar_battery_percentage_only">百分比</string>
@@ -193,7 +195,9 @@
     <string name="status_bar_progress_standard_pages">估算页码</string>
     <string name="status_bar_progress_standard_pages_val">P. %1$d / %2$d</string>
     <string name="status_bar_standard_page_chars">单页折算字数</string>
-    <string name="status_bar_standard_page_chars_val">%1$d 字</string>
+    <plurals name="status_bar_standard_page_chars_val">
+        <item quantity="other">%1$d 字</item>
+    </plurals>
     <string name="status_bar_standard_page_chars_min">300 字</string>
     <string name="status_bar_standard_page_chars_max">2000 字</string>
     <string name="status_bar_font_size">状态栏字号</string>
@@ -380,14 +384,18 @@
     <!-- 书内全文搜索 (In-Book Full-Text Search) -->
     <string name="reader_search_placeholder">搜索书中内容…</string>
     <string name="reader_search_clear">清除</string>
-    <string name="reader_search_progress">正在搜索第 %1$d / %2$d 章…</string>
+    <plurals name="reader_search_progress">
+        <item quantity="other">正在搜索第 %1$d / %2$d 章…</item>
+    </plurals>
     <plurals name="reader_search_results_count">
         <item quantity="other">共找到 %1$d 处匹配</item>
     </plurals>
     <plurals name="reader_search_active_position">
         <item quantity="other">第 %1$d / %2$d 处匹配</item>
     </plurals>
-    <string name="reader_search_results_truncated">已显示前 %1$d 处匹配</string>
+    <plurals name="reader_search_results_truncated">
+        <item quantity="other">已显示前 %1$d 处匹配</item>
+    </plurals>
     <string name="reader_search_no_results_title">未找到匹配结果</string>
     <string name="reader_search_no_results_desc">试试更换其他关键词</string>
 
@@ -398,7 +406,6 @@
     <string name="reader_tts_prev_sentence">上一句</string>
     <string name="reader_tts_next_sentence">下一句</string>
     <string name="reader_tts_auto_follow">跟随定位</string>
-    <string name="reader_tts_speed">语速</string>
     <string name="reader_tts_speed_val">%1$sx</string>
     <string name="reader_tts_decrease_speed">减慢语速</string>
     <string name="reader_tts_increase_speed">加快语速</string>

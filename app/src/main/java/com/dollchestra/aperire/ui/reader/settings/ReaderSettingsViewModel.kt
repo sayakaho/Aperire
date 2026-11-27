@@ -1026,7 +1026,6 @@ class ReaderSettingsViewModel internal constructor(
     }
 
     override fun onCleared() {
-        super.onCleared()
         sliderCoordinator.cancel()
         flushScope.launch(NonCancellable) {
             try {

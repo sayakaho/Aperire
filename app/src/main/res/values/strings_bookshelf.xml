@@ -33,7 +33,10 @@
         <item quantity="one">%1$d book</item>
         <item quantity="other">%1$d books</item>
     </plurals>
-    <string name="bookshelf_selection_count">%1$d selected</string>
+    <plurals name="bookshelf_selection_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
     <string name="bookshelf_action_select_all">Select all</string>
     <string name="bookshelf_action_deselect_all">Deselect all</string>
     <string name="bookshelf_action_close_selection">Exit selection</string>
@@ -155,7 +158,10 @@
     <string name="book_detail_file_size">File size</string>
     <string name="book_detail_file_format">File format</string>
     <string name="book_detail_word_count">Estimated words</string>
-    <string name="book_detail_word_count_unit">%1$d words</string>
+    <plurals name="book_detail_word_count_unit">
+        <item quantity="one">%1$d word</item>
+        <item quantity="other">%1$d words</item>
+    </plurals>
     <string name="book_detail_word_count_unit_k">%1$.1fk words</string>
     <string name="book_detail_charset">Text encoding</string>
     <string name="book_detail_import_date">Import date</string>
@@ -203,7 +209,10 @@
     <string name="bookshelf_settings_view_list">List</string>
     <string name="bookshelf_settings_grid_columns">Grid columns</string>
     <string name="bookshelf_settings_columns_adaptive">Adaptive</string>
-    <string name="bookshelf_settings_columns_count_format">%1$d columns</string>
+    <plurals name="bookshelf_settings_columns_count_format">
+        <item quantity="one">%1$d column</item>
+        <item quantity="other">%1$d columns</item>
+    </plurals>
     <string name="bookshelf_settings_grid_title">Grid titles</string>
     <string name="bookshelf_settings_grid_title_cover_only">Cover only</string>
     <string name="bookshelf_settings_grid_title_single_line">Single line</string>
@@ -269,7 +278,10 @@
     <string name="bookshelf_merge_groups_author_title">Merge author groups</string>
     <string name="bookshelf_merge_groups_series_title">Merge series groups</string>
     <string name="bookshelf_merge_groups_pick_canonical">Choose or edit the primary name</string>
-    <string name="bookshelf_merge_groups_preview">Merge %1$d groups (%2$d books) into \"%3$s\"</string>
+    <plurals name="bookshelf_merge_groups_preview">
+        <item quantity="one">Merge %1$d group (%2$d books) into \"%3$s\"</item>
+        <item quantity="other">Merge %1$d groups (%2$d books) into \"%3$s\"</item>
+    </plurals>
     <string name="bookshelf_merge_groups_confirm">Merge</string>
     <string name="bookshelf_merge_groups_success">Merged into \"%1$s\"</string>
     <string name="bookshelf_merge_groups_undo">Undo</string>

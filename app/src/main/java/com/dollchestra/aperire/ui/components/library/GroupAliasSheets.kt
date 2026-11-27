@@ -467,8 +467,9 @@ fun MergeGroupsSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = stringResource(
-                            R.string.bookshelf_merge_groups_preview,
+                        text = pluralStringResource(
+                            R.plurals.bookshelf_merge_groups_preview,
+                            groups.size,
                             groups.size,
                             totalBooks,
                             cleanCanonical

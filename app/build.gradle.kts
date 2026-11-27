@@ -80,6 +80,11 @@ android {
         error += setOf("NewApi", "MissingTranslation")
         warning += setOf("ExtraTranslation", "UnusedResources")
     }
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
 }
 
 detekt {

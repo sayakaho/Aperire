@@ -41,8 +41,8 @@ fun ReaderTopBar(
     visible: Boolean,
     title: String,
     onBack: () -> Unit,
-    onOpenDetail: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenDetail: (() -> Unit)? = null
 ) {
     AnimatedVisibility(
         visible = visible,

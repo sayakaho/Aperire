@@ -5,9 +5,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.core.net.toUri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -81,7 +81,7 @@ fun AboutSettingsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     fun openBrowser(url: String) {
-        val uri = Uri.parse(url)
+        val uri = url.toUri()
         val scheme = uri.scheme?.lowercase()
         if (scheme != "http" && scheme != "https") return
 
@@ -116,6 +116,7 @@ fun AboutSettingsScreen(
     }
 
     val fullVersionText = stringResource(R.string.about_version_format, uiState.versionName, uiState.versionCode)
+    val versionLabel = stringResource(R.string.about_version_label)
 
     AboutSettingsContent(
         uiState = uiState,
@@ -129,8 +130,7 @@ fun AboutSettingsScreen(
                 AboutAction.CopyVersion -> {
                     runCatching {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val label = context.getString(R.string.about_version_label)
-                        clipboard?.setPrimaryClip(ClipData.newPlainText(label, fullVersionText))
+                        clipboard?.setPrimaryClip(ClipData.newPlainText(versionLabel, fullVersionText))
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                             Toast.makeText(context, R.string.about_version_copied, Toast.LENGTH_SHORT).show()
                         }

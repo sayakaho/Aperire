@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.collection.LruCache
+import androidx.core.graphics.scale
 import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookDao
@@ -737,7 +738,7 @@ class BookRepository internal constructor(
         val scale = (BACKDROP_MAX_DIMENSION_PX.toFloat() / maxOf(srcW, srcH)).coerceAtMost(1f)
         val targetW = (srcW * scale).toInt().coerceAtLeast(1)
         val targetH = (srcH * scale).toInt().coerceAtLeast(1)
-        val scaled = Bitmap.createScaledBitmap(source, targetW, targetH, true)
+        val scaled = source.scale(targetW, targetH)
         val working = if (scaled.config == Bitmap.Config.ARGB_8888 && scaled.isMutable) {
             scaled
         } else {

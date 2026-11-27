@@ -201,21 +201,21 @@ sealed interface DockActionItem {
 fun ReaderDock(
     visible: Boolean,
     currentChapterTitle: String,
+    onProgressChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
     currentProgressPercent: Float = 0f,
     chapters: List<Chapter> = emptyList(),
     chapterBreakpoints: FloatArray = FloatArray(0),
     visibleDividers: List<Float> = emptyList(),
     canPrevChapter: Boolean = false,
     canNextChapter: Boolean = false,
-    onProgressChange: (Float) -> Unit,
     onPrevChapter: () -> Unit = {},
     onNextChapter: () -> Unit = {},
     actions: List<DockActionItem> = emptyList(),
     activePanel: ReaderDockPanel = ReaderDockPanel.Progress,
     onSelectPanel: (ReaderDockPanel) -> Unit = {},
     onReorderActions: (List<ReaderDockAction>) -> Unit = {},
-    actionConfigContent: (@Composable (ReaderDockAction) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    actionConfigContent: (@Composable (ReaderDockAction) -> Unit)? = null
 ) {
     AnimatedVisibility(
         visible = visible,

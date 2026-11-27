@@ -401,8 +401,9 @@ private fun GroupRankHeaderRow(
                     color = if (allSeriesCompleted) colorScheme.primaryContainer else colorScheme.secondaryContainer,
                 ) {
                     val badgeText = if (isSeries && group.completedBookCount > 0) {
-                        stringResource(
-                            R.string.stats_rank_series_completed_ratio,
+                        pluralStringResource(
+                            R.plurals.stats_rank_series_completed_ratio,
+                            group.libraryBookCount,
                             group.completedBookCount,
                             group.libraryBookCount,
                         )

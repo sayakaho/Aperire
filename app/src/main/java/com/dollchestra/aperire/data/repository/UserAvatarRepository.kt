@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import androidx.core.graphics.scale
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -389,7 +390,7 @@ private class ImageDecoderAvatarEncoder(
             Bitmap.createBitmap(source, left, top, edge, edge)
         }
         if (edge <= maxEdgePx) return cropped
-        val scaled = Bitmap.createScaledBitmap(cropped, maxEdgePx, maxEdgePx, true)
+        val scaled = cropped.scale(maxEdgePx, maxEdgePx)
         if (cropped !== source) {
             cropped.recycle()
         }

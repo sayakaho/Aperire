@@ -28,6 +28,7 @@ object TxtParser {
     private const val LINE_READER_BUFFER_SIZE = 16384
     private const val INITIAL_LINE_BYTES_CAPACITY = 256
     private const val MAX_TITLE_LENGTH = 50
+    private const val UTF8_BOM = "\uFEFF"
 
     fun parseBook(file: File, fallbackTitle: String): ParsedBook {
         return parseBook(
@@ -282,7 +283,7 @@ object TxtParser {
     }
 
     internal fun parseContentToHtml(rawContent: String, chapterIndex: Int): String {
-        val content = rawContent.removePrefix("﻿")
+        val content = rawContent.removePrefix(UTF8_BOM)
         val bodyContent = buildString {
             var isFirstNonBlank = true
             for (rawLine in content.lineSequence()) {
@@ -302,7 +303,7 @@ object TxtParser {
     }
 
     private fun extractSnippet(rawContent: String, maxLength: Int): String {
-        val content = rawContent.removePrefix("﻿")
+        val content = rawContent.removePrefix(UTF8_BOM)
         var isFirstNonBlank = true
         for (rawLine in content.lineSequence()) {
             val line = rawLine.trim()

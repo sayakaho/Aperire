@@ -85,6 +85,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -176,6 +177,7 @@ fun ReaderScreen(
     }
 
     val context = LocalContext.current
+    val resources = LocalResources.current
     val density = LocalDensity.current
     val clipboardManager = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
@@ -268,25 +270,26 @@ fun ReaderScreen(
         previewFollowSystemBrightness,
         isCurrentBookmarked,
         uiState.illustrations,
-        uiState.canJumpBack
+        uiState.canJumpBack,
+        resources
     ) {
         if (!isActionsReady) {
             emptyList()
         } else {
-            val tocDesc = context.getString(R.string.reader_toc)
-            val galleryDesc = context.getString(R.string.reader_action_gallery)
-            val autoTurnDesc = context.getString(R.string.reader_action_auto_turn)
-            val readAloudDesc = context.getString(R.string.reader_action_read_aloud)
-            val bookmarkDesc = context.getString(R.string.reader_action_bookmark)
-            val settingsDesc = context.getString(R.string.reader_settings)
-            val brightnessDesc = context.getString(R.string.reader_action_brightness)
-            val searchDesc = context.getString(R.string.reader_action_search)
-            val jumpBackDesc = context.getString(R.string.reader_action_jump_back)
-            val bookStyleDesc = context.getString(R.string.reader_action_book_style)
-            val keepScreenOnDesc = context.getString(R.string.reader_action_keep_screen_on)
-            val oneHandedModeDesc = context.getString(R.string.reader_action_one_handed_mode)
+            val tocDesc = resources.getString(R.string.reader_toc)
+            val galleryDesc = resources.getString(R.string.reader_action_gallery)
+            val autoTurnDesc = resources.getString(R.string.reader_action_auto_turn)
+            val readAloudDesc = resources.getString(R.string.reader_action_read_aloud)
+            val bookmarkDesc = resources.getString(R.string.reader_action_bookmark)
+            val settingsDesc = resources.getString(R.string.reader_settings)
+            val brightnessDesc = resources.getString(R.string.reader_action_brightness)
+            val searchDesc = resources.getString(R.string.reader_action_search)
+            val jumpBackDesc = resources.getString(R.string.reader_action_jump_back)
+            val bookStyleDesc = resources.getString(R.string.reader_action_book_style)
+            val keepScreenOnDesc = resources.getString(R.string.reader_action_keep_screen_on)
+            val oneHandedModeDesc = resources.getString(R.string.reader_action_one_handed_mode)
             val isScrollPageMode = settings.pageMode == PageMode.Scroll
-            val pageModeLabel = context.getString(
+            val pageModeLabel = resources.getString(
                 if (isScrollPageMode) {
                     R.string.reader_settings_page_mode_scroll
                 } else {
@@ -299,8 +302,8 @@ fun ReaderScreen(
                 DarkModePreference.Light -> Icons.Default.LightMode
                 DarkModePreference.Dark -> Icons.Default.DarkMode
             }
-            val themeModeLabel = context.getString(settings.themeMode.labelRes)
-            val themeModeDesc = context.getString(
+            val themeModeLabel = resources.getString(settings.themeMode.labelRes)
+            val themeModeDesc = resources.getString(
                 R.string.appearance_theme_mode_toggle,
                 themeModeLabel
             )
@@ -347,7 +350,7 @@ fun ReaderScreen(
                                 )
                             )
                         } else {
-                            Toast.makeText(context, context.getString(R.string.reader_no_illustrations), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, resources.getString(R.string.reader_no_illustrations), Toast.LENGTH_SHORT).show()
                         }
                     }
                 ),
@@ -461,11 +464,11 @@ fun ReaderScreen(
                         val restored = viewModel.jumpBack()
                         if (restored != null) {
                             val label = restored.chapterTitle.ifBlank {
-                                context.getString(R.string.reader_action_jump_back)
+                                resources.getString(R.string.reader_action_jump_back)
                             }
                             Toast.makeText(
                                 context,
-                                context.getString(R.string.reader_jump_back_toast, label),
+                                resources.getString(R.string.reader_jump_back_toast, label),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -1295,7 +1298,7 @@ fun ReaderScreen(
                         val text = currentSelection.selectedText.orEmpty()
                         clipboardManager.setText(AnnotatedString(text))
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        Toast.makeText(context, context.getString(R.string.reader_selection_copied_toast), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resources.getString(R.string.reader_selection_copied_toast), Toast.LENGTH_SHORT).show()
                         chromeMode = chromeMode.reduce(ChromeEvent.ClearSelection)
                         engineController?.clearSelection()
                     },

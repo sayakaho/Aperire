@@ -181,7 +181,10 @@
     <string name="status_bar_chapter_pages_current_total">Current / total</string>
     <string name="status_bar_chapter_pages_remaining">Pages left</string>
     <string name="status_bar_chapter_pages_current_total_val">%1$d / %2$d</string>
-    <string name="status_bar_chapter_pages_remaining_val">%1$d left</string>
+    <plurals name="status_bar_chapter_pages_remaining_val">
+        <item quantity="one">%1$d left</item>
+        <item quantity="other">%1$d left</item>
+    </plurals>
     <string name="status_bar_variant_battery">Battery</string>
     <string name="status_bar_battery_icon_only">Icon</string>
     <string name="status_bar_battery_percentage_only">Percentage</string>
@@ -194,7 +197,10 @@
     <string name="status_bar_progress_standard_pages">Estimated pages</string>
     <string name="status_bar_progress_standard_pages_val">P. %1$d / %2$d</string>
     <string name="status_bar_standard_page_chars">Chars per page</string>
-    <string name="status_bar_standard_page_chars_val">%1$d chars</string>
+    <plurals name="status_bar_standard_page_chars_val">
+        <item quantity="one">%1$d char</item>
+        <item quantity="other">%1$d chars</item>
+    </plurals>
     <string name="status_bar_standard_page_chars_min">300 chars</string>
     <string name="status_bar_standard_page_chars_max">2000 chars</string>
     <string name="status_bar_font_size">Status bar font size</string>
@@ -383,7 +389,10 @@
     <!-- In-Book Full-Text Search -->
     <string name="reader_search_placeholder">Search in book…</string>
     <string name="reader_search_clear">Clear</string>
-    <string name="reader_search_progress">Searching %1$d / %2$d chapters…</string>
+    <plurals name="reader_search_progress">
+        <item quantity="one">Searching %1$d / %2$d chapter…</item>
+        <item quantity="other">Searching %1$d / %2$d chapters…</item>
+    </plurals>
     <plurals name="reader_search_results_count">
         <item quantity="one">%1$d result</item>
         <item quantity="other">%1$d results</item>
@@ -392,7 +401,10 @@
         <item quantity="one">%1$d / %2$d result</item>
         <item quantity="other">%1$d / %2$d results</item>
     </plurals>
-    <string name="reader_search_results_truncated">Showing first %1$d results</string>
+    <plurals name="reader_search_results_truncated">
+        <item quantity="one">Showing first %1$d result</item>
+        <item quantity="other">Showing first %1$d results</item>
+    </plurals>
     <string name="reader_search_no_results_title">No results</string>
     <string name="reader_search_no_results_desc">Try a different keyword</string>
 
@@ -403,7 +415,6 @@
     <string name="reader_tts_prev_sentence">Previous sentence</string>
     <string name="reader_tts_next_sentence">Next sentence</string>
     <string name="reader_tts_auto_follow">Follow reading</string>
-    <string name="reader_tts_speed">Speed</string>
     <string name="reader_tts_speed_val">%1$sx</string>
     <string name="reader_tts_decrease_speed">Decrease speed</string>
     <string name="reader_tts_increase_speed">Increase speed</string>

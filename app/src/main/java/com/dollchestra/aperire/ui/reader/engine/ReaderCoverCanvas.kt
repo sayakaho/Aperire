@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -30,9 +31,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.data.repository.BookRepository
@@ -56,20 +57,20 @@ fun ReaderCoverCanvas(
     book: Book,
     settings: ReadingSettings,
     dampedPullController: DampedPullController,
+    onToggleControls: () -> Unit,
+    onNextChapter: () -> Unit,
+    onPrevChapter: () -> Unit,
+    modifier: Modifier = Modifier,
     isInteractive: Boolean = true,
     onPeekCoverBitmaps: (() -> BookRepository.CoverBitmapBundle?)? = null,
     onResolveCoverBitmaps: (suspend (reqWidth: Int, reqHeight: Int) -> BookRepository.CoverBitmapBundle?)? = null,
-    onToggleControls: () -> Unit,
     onTapAction: ((ReaderTapAction) -> Unit)? = null,
     onDoubleTap: (() -> Unit)? = null,
     onLongPress: ((coverRectInRoot: Rect?, coverBitmap: ImageBitmap?) -> Unit)? = null,
-    onNextChapter: () -> Unit,
-    onPrevChapter: () -> Unit,
     coverBlurAlphaProvider: () -> Float = { 1f },
-    isCoverFlightActive: Boolean = false,
-    modifier: Modifier = Modifier
+    isCoverFlightActive: Boolean = false
 ) {
-    val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val containerSize = LocalWindowInfo.current.containerSize
@@ -84,7 +85,7 @@ fun ReaderCoverCanvas(
         key2 = book.coverPath
     ) {
         if (value == null) {
-            val displayMetrics = context.resources.displayMetrics
+            val displayMetrics = currentResources.displayMetrics
             val reqWidth = displayMetrics.widthPixels.coerceAtLeast(720)
             val reqHeight = displayMetrics.heightPixels.coerceAtLeast(1280)
             value = onResolveCoverBitmaps?.invoke(reqWidth, reqHeight)

@@ -31,7 +31,9 @@
     <plurals name="bookshelf_group_book_count">
         <item quantity="other">共 %1$d 本</item>
     </plurals>
-    <string name="bookshelf_selection_count">已选择 %1$d 项</string>
+    <plurals name="bookshelf_selection_count">
+        <item quantity="other">已选择 %1$d 项</item>
+    </plurals>
     <string name="bookshelf_action_select_all">全选</string>
     <string name="bookshelf_action_deselect_all">取消全选</string>
     <string name="bookshelf_action_close_selection">退出选择</string>
@@ -145,7 +147,9 @@
     <string name="book_detail_file_size">文件大小</string>
     <string name="book_detail_file_format">文件格式</string>
     <string name="book_detail_word_count">预估字数</string>
-    <string name="book_detail_word_count_unit">%1$d 字</string>
+    <plurals name="book_detail_word_count_unit">
+        <item quantity="other">%1$d 字</item>
+    </plurals>
     <string name="book_detail_word_count_unit_k">%1$.1fk 字</string>
     <string name="book_detail_charset">文本编码</string>
     <string name="book_detail_import_date">导入时间</string>
@@ -190,7 +194,9 @@
     <string name="bookshelf_settings_view_list">列表</string>
     <string name="bookshelf_settings_grid_columns">网格列数</string>
     <string name="bookshelf_settings_columns_adaptive">自适应</string>
-    <string name="bookshelf_settings_columns_count_format">%1$d 列</string>
+    <plurals name="bookshelf_settings_columns_count_format">
+        <item quantity="other">%1$d 列</item>
+    </plurals>
     <string name="bookshelf_settings_grid_title">网格书名</string>
     <string name="bookshelf_settings_grid_title_cover_only">仅封面</string>
     <string name="bookshelf_settings_grid_title_single_line">单行</string>
@@ -253,7 +259,9 @@
     <string name="bookshelf_merge_groups_author_title">合并作者分组</string>
     <string name="bookshelf_merge_groups_series_title">合并系列分组</string>
     <string name="bookshelf_merge_groups_pick_canonical">选择或自定义合并后的主名称</string>
-    <string name="bookshelf_merge_groups_preview">将 %1$d 个分组共 %2$d 本书合并至「%3$s」</string>
+    <plurals name="bookshelf_merge_groups_preview">
+        <item quantity="other">将 %1$d 个分组共 %2$d 本书合并至「%3$s」</item>
+    </plurals>
     <string name="bookshelf_merge_groups_confirm">合并</string>
     <string name="bookshelf_merge_groups_success">已合并至「%1$s」</string>
     <string name="bookshelf_merge_groups_undo">撤销</string>

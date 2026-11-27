@@ -180,7 +180,9 @@
     <string name="status_bar_chapter_pages_current_total">現在 / 総ページ</string>
     <string name="status_bar_chapter_pages_remaining">残りページ</string>
     <string name="status_bar_chapter_pages_current_total_val">%1$d / %2$d</string>
-    <string name="status_bar_chapter_pages_remaining_val">残り %1$d 頁</string>
+    <plurals name="status_bar_chapter_pages_remaining_val">
+        <item quantity="other">残り %1$d 頁</item>
+    </plurals>
     <string name="status_bar_variant_battery">バッテリー</string>
     <string name="status_bar_battery_icon_only">アイコン</string>
     <string name="status_bar_battery_percentage_only">パーセント</string>
@@ -193,7 +195,9 @@
     <string name="status_bar_progress_standard_pages">推定ページ</string>
     <string name="status_bar_progress_standard_pages_val">P. %1$d / %2$d</string>
     <string name="status_bar_standard_page_chars">1ページあたりの換算文字数</string>
-    <string name="status_bar_standard_page_chars_val">%1$d 文字</string>
+    <plurals name="status_bar_standard_page_chars_val">
+        <item quantity="other">%1$d 文字</item>
+    </plurals>
     <string name="status_bar_standard_page_chars_min">300 文字</string>
     <string name="status_bar_standard_page_chars_max">2000 文字</string>
     <string name="status_bar_font_size">ステータスバー文字サイズ</string>
@@ -380,14 +384,18 @@
     <!-- 本文全文検索 (In-Book Full-Text Search) -->
     <string name="reader_search_placeholder">本文を検索…</string>
     <string name="reader_search_clear">クリア</string>
-    <string name="reader_search_progress">%1$d / %2$d 章を検索中…</string>
+    <plurals name="reader_search_progress">
+        <item quantity="other">%1$d / %2$d 章を検索中…</item>
+    </plurals>
     <plurals name="reader_search_results_count">
         <item quantity="other">%1$d 件の一致</item>
     </plurals>
     <plurals name="reader_search_active_position">
         <item quantity="other">%1$d / %2$d 件目</item>
     </plurals>
-    <string name="reader_search_results_truncated">先頭 %1$d 件を表示</string>
+    <plurals name="reader_search_results_truncated">
+        <item quantity="other">先頭 %1$d 件を表示</item>
+    </plurals>
     <string name="reader_search_no_results_title">一致する結果がありません</string>
     <string name="reader_search_no_results_desc">別のキーワードでお試しください</string>
 
@@ -398,7 +406,6 @@
     <string name="reader_tts_prev_sentence">前の文</string>
     <string name="reader_tts_next_sentence">次の文</string>
     <string name="reader_tts_auto_follow">読み上げに追従</string>
-    <string name="reader_tts_speed">速度</string>
     <string name="reader_tts_speed_val">%1$sx</string>
     <string name="reader_tts_decrease_speed">速度を下げる</string>
     <string name="reader_tts_increase_speed">速度を上げる</string>

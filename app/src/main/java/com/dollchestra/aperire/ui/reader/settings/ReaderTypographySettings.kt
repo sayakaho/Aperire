@@ -90,11 +90,11 @@ private object TypographySliderDefaults {
 
 @Composable
 fun ReaderTypographySettings(
+    modifier: Modifier = Modifier,
     viewModel: ReaderSettingsViewModel = viewModel(),
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    modifier: Modifier = Modifier,
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
 ) {
@@ -119,8 +119,8 @@ internal fun TypographySettingsContent(
     onAction: (TypographyAction) -> Unit,
     onNavigateToCustomCss: () -> Unit,
     onNavigateToFontSettings: () -> Unit,
-    contentPadding: PaddingValues = PaddingValues(0.dp),
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
 ) {

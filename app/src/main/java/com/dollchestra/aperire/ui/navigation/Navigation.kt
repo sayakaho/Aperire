@@ -711,59 +711,61 @@ internal class NavigationState(
         }
     }
 
-    suspend fun handleReaderPredictiveBack(
-        progressFlow: Flow<BackEventCompat>,
+    internal fun beginReaderPredictiveBack(
         size: IntSize,
         density: Float,
         isRtl: Boolean,
         cornerRadius: Float,
         darkTheme: Boolean,
-    ) {
+    ): AospStageTransitionController.PredictiveBackGestureSession? {
         stageController.completePendingCloseNow()
-        val enteringBottom = regularStack.lastOrNull() ?: return
-        when (val current = readerStageState) {
+        val enteringBottom = regularStack.lastOrNull() ?: return null
+        return when (val current = readerStageState) {
             is ReaderStageState.Closed,
             is ReaderStageState.SuspendedUnderRegular,
             is ReaderStageState.CoverPredictiveBack,
             is ReaderStageState.ClosingCover,
-            is ReaderStageState.ClosingContent -> return
+            is ReaderStageState.ClosingContent -> null
 
             is ReaderStageState.OpeningCover,
             is ReaderStageState.ActiveCover -> {
                 val readerEntry = current.entry
                 coverController.beginPredictiveBack()
                 readerStageState = ReaderStageState.CoverPredictiveBack(readerEntry)
-                try {
-                    progressFlow.collect { backEvent ->
+                object : AospStageTransitionController.PredictiveBackGestureSession {
+                    override fun onProgress(backEvent: BackEventCompat) {
                         coverController.updatePredictiveBack(backEvent.progress)
                     }
-                    if (readerStageState != ReaderStageState.CoverPredictiveBack(readerEntry)) {
-                        return
-                    }
-                    readerStageState = ReaderStageState.ClosingCover(readerEntry)
-                    onActiveReaderBookIdChanged(null)
-                    coverController.commitPredictiveBack {
-                        if (readerStageState == ReaderStageState.ClosingCover(readerEntry)) {
-                            cleanupReaderEntry(readerEntry)
+
+                    override fun onCommit() {
+                        if (readerStageState != ReaderStageState.CoverPredictiveBack(readerEntry)) {
+                            return
                         }
-                    }
-                } catch (e: CancellationException) {
-                    if (readerStageState == ReaderStageState.CoverPredictiveBack(readerEntry)) {
-                        readerStageState = ReaderStageState.OpeningCover(readerEntry)
-                        coverController.cancelPredictiveBack {
-                            if (readerStageState == ReaderStageState.OpeningCover(readerEntry)) {
-                                readerStageState = ReaderStageState.ActiveCover(readerEntry)
+                        readerStageState = ReaderStageState.ClosingCover(readerEntry)
+                        onActiveReaderBookIdChanged(null)
+                        coverController.commitPredictiveBack {
+                            if (readerStageState == ReaderStageState.ClosingCover(readerEntry)) {
+                                cleanupReaderEntry(readerEntry)
                             }
                         }
                     }
-                    throw e
+
+                    override fun onCancel() {
+                        if (readerStageState == ReaderStageState.CoverPredictiveBack(readerEntry)) {
+                            readerStageState = ReaderStageState.OpeningCover(readerEntry)
+                            coverController.cancelPredictiveBack {
+                                if (readerStageState == ReaderStageState.OpeningCover(readerEntry)) {
+                                    readerStageState = ReaderStageState.ActiveCover(readerEntry)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
             is ReaderStageState.ActiveContent -> {
                 val readerEntry = current.entry
-                stageController.collectPredictiveBackGesture(
-                    progressFlow = progressFlow,
+                val stageSession = stageController.createPredictiveBackSession(
                     enteringBottomKey = enteringBottom.key,
                     closingTopKey = readerEntry.key,
                     size = size,
@@ -777,31 +779,38 @@ internal class NavigationState(
                     },
                     onClickFallback = { closeReaderByClick(size.width.toFloat(), darkTheme, isRtl) },
                 )
-                if (readerStageState == ReaderStageState.ActiveContent(readerEntry) && stageController.isClosing) {
-                    readerStageState = ReaderStageState.ClosingContent(readerEntry)
-                    onActiveReaderBookIdChanged(null)
+                object : AospStageTransitionController.PredictiveBackGestureSession {
+                    override fun onProgress(backEvent: BackEventCompat) = stageSession.onProgress(backEvent)
+
+                    override fun onCommit() {
+                        stageSession.onCommit()
+                        if (readerStageState == ReaderStageState.ActiveContent(readerEntry) && stageController.isClosing) {
+                            readerStageState = ReaderStageState.ClosingContent(readerEntry)
+                            onActiveReaderBookIdChanged(null)
+                        }
+                    }
+
+                    override fun onCancel() = stageSession.onCancel()
                 }
             }
         }
     }
 
-    suspend fun handleRegularPredictiveBack(
-        progressFlow: Flow<BackEventCompat>,
+    internal fun beginRegularPredictiveBack(
         size: IntSize,
         density: Float,
         isRtl: Boolean,
         cornerRadius: Float,
         darkTheme: Boolean,
-    ) {
+    ): AospStageTransitionController.PredictiveBackGestureSession? {
         stageController.completePendingCloseNow()
         val stackSnapshot = regularStack.toList()
-        if (stackSnapshot.size <= 1) return
+        if (stackSnapshot.size <= 1) return null
         val closingEntry = stackSnapshot.last()
         val suspendedState = readerStageState as? ReaderStageState.SuspendedUnderRegular
         val enteringBottomKey = suspendedState?.entry?.key ?: stackSnapshot[stackSnapshot.lastIndex - 1].key
 
-        stageController.collectPredictiveBackGesture(
-            progressFlow = progressFlow,
+        return stageController.createPredictiveBackSession(
             enteringBottomKey = enteringBottomKey,
             closingTopKey = closingEntry.key,
             size = size,
@@ -816,6 +825,58 @@ internal class NavigationState(
             },
             onClickFallback = { popBackStackByClick(size.width.toFloat(), darkTheme, isRtl) },
         )
+    }
+
+    suspend fun handleReaderPredictiveBack(
+        progressFlow: Flow<BackEventCompat>,
+        size: IntSize,
+        density: Float,
+        isRtl: Boolean,
+        cornerRadius: Float,
+        darkTheme: Boolean,
+    ) {
+        val session = beginReaderPredictiveBack(
+            size = size,
+            density = density,
+            isRtl = isRtl,
+            cornerRadius = cornerRadius,
+            darkTheme = darkTheme,
+        ) ?: return
+        try {
+            progressFlow.collect { backEvent ->
+                session.onProgress(backEvent)
+            }
+            session.onCommit()
+        } catch (e: CancellationException) {
+            session.onCancel()
+            throw e
+        }
+    }
+
+    suspend fun handleRegularPredictiveBack(
+        progressFlow: Flow<BackEventCompat>,
+        size: IntSize,
+        density: Float,
+        isRtl: Boolean,
+        cornerRadius: Float,
+        darkTheme: Boolean,
+    ) {
+        val session = beginRegularPredictiveBack(
+            size = size,
+            density = density,
+            isRtl = isRtl,
+            cornerRadius = cornerRadius,
+            darkTheme = darkTheme,
+        ) ?: return
+        try {
+            progressFlow.collect { backEvent ->
+                session.onProgress(backEvent)
+            }
+            session.onCommit()
+        } catch (e: CancellationException) {
+            session.onCancel()
+            throw e
+        }
     }
 
     fun disposeAll() {
@@ -974,27 +1035,43 @@ fun AperireNavigation(
     PredictiveBackHandler(
         enabled = navigator.activeEntry != null && !navigator.isSuspendedUnderRegular
     ) { progressFlow ->
-        navigator.handleReaderPredictiveBack(
-            progressFlow = progressFlow,
+        val session = navigator.beginReaderPredictiveBack(
             size = effectiveStageSize,
             density = density,
             isRtl = isRtl,
             cornerRadius = view.windowCornerRadius(),
             darkTheme = isDarkTheme,
-        )
+        ) ?: return@PredictiveBackHandler
+        try {
+            progressFlow.collect { backEvent ->
+                session.onProgress(backEvent)
+            }
+            session.onCommit()
+        } catch (e: CancellationException) {
+            session.onCancel()
+            throw e
+        }
     }
 
     PredictiveBackHandler(
         enabled = (navigator.activeEntry == null || navigator.isSuspendedUnderRegular) && regularStack.size > 1
     ) { progressFlow ->
-        navigator.handleRegularPredictiveBack(
-            progressFlow = progressFlow,
+        val session = navigator.beginRegularPredictiveBack(
             size = effectiveStageSize,
             density = density,
             isRtl = isRtl,
             cornerRadius = view.windowCornerRadius(),
             darkTheme = isDarkTheme,
-        )
+        ) ?: return@PredictiveBackHandler
+        try {
+            progressFlow.collect { backEvent ->
+                session.onProgress(backEvent)
+            }
+            session.onCommit()
+        } catch (e: CancellationException) {
+            session.onCancel()
+            throw e
+        }
     }
 
     val currentStageWidthPx by rememberUpdatedState(effectiveStageSize.width.toFloat())

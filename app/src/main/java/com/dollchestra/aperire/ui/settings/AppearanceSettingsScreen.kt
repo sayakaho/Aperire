@@ -140,9 +140,9 @@ fun AppearanceSettingsScreen(
 @Composable
 fun AppearanceSettingsContent(
     settings: AppearanceSettings,
-    currentLanguage: AppLanguage = AppLanguage.System,
     onAction: (AppearanceAction) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    currentLanguage: AppLanguage = AppLanguage.System
 ) {
     val context = LocalContext.current
     var showCustomColorDialog by remember { mutableStateOf(false) }
@@ -265,7 +265,7 @@ fun AppearanceSettingsContent(
                             FourZoneSquareSwatch(
                                 colors = styleFourZone,
                                 isSelected = false,
-                                modifier = Modifier.size(32.dp),
+                                size = 32.dp,
                                 discSize = 24.dp,
                                 coreSize = 9.dp
                             )
@@ -277,7 +277,7 @@ fun AppearanceSettingsContent(
                             FourZoneSquareSwatch(
                                 colors = optionZone,
                                 isSelected = false,
-                                modifier = Modifier.size(24.dp),
+                                size = 24.dp,
                                 discSize = 18.dp,
                                 coreSize = 7.dp
                             )
@@ -427,8 +427,9 @@ private fun SeedColorFourZoneRow(
 @Composable
 private fun SquareSwatchContainer(
     isSelected: Boolean,
+    modifier: Modifier = Modifier,
+    size: Dp = 68.dp,
     onClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier.size(68.dp),
     shape: Shape = RoundedCornerShape(percent = 26),
     containerColor: Color = MaterialTheme.colorScheme.surfaceBright,
     contentDescription: String? = null,
@@ -448,6 +449,7 @@ private fun SquareSwatchContainer(
 
     Box(
         modifier = modifier
+            .size(size)
             .clip(shape)
             .background(containerColor)
             .then(
@@ -470,16 +472,18 @@ private fun SquareSwatchContainer(
 private fun FourZoneSquareSwatch(
     colors: FourZoneColors,
     isSelected: Boolean,
+    modifier: Modifier = Modifier,
+    size: Dp = 68.dp,
     onClick: (() -> Unit)? = null,
     contentDescription: String? = null,
-    modifier: Modifier = Modifier.size(68.dp),
     discSize: Dp = 48.dp,
     coreSize: Dp = 20.dp
 ) {
     SquareSwatchContainer(
         isSelected = isSelected,
-        onClick = onClick,
         modifier = modifier,
+        size = size,
+        onClick = onClick,
         containerColor = colors.container,
         contentDescription = contentDescription
     ) {

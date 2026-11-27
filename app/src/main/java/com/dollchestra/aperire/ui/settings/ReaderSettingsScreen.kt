@@ -43,10 +43,10 @@ import com.dollchestra.aperire.ui.reader.settings.TypographyAction
 @Composable
 fun ReaderSettingsScreen(
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
-    viewModel: ReaderSettingsViewModel = viewModel(),
-    modifier: Modifier = Modifier
+    viewModel: ReaderSettingsViewModel = viewModel()
 ) {
     val settingsState = viewModel.settings.collectAsStateWithLifecycle()
     val hasCustomTypography by remember { derivedStateOf { settingsState.value.hasCustomTypography() } }

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.util.Log
+import androidx.core.net.toUri
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import java.io.ByteArrayOutputStream
@@ -99,7 +100,7 @@ class BookScanner(private val context: Context) {
         val isMultiDir = settings.scanDirectories.size > 1
         for (dirUriString in settings.scanDirectories) {
             if (dirUriString in excludedUris) continue
-            val treeUri = Uri.parse(dirUriString)
+            val treeUri = dirUriString.toUri()
             val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }
                 .getOrNull() ?: extractDocumentId(dirUriString)
             if (rootDocId.isEmpty() || isExcluded(rootDocId, excludedDocIds)) continue

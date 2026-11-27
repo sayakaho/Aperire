@@ -112,8 +112,8 @@ internal fun StatsTrendingYearSection(
     anchorEpochDay: Long,
     periodAccent: ExpressiveAccentPair,
     hudState: MutableState<HudPillContent?>,
-    textMeasurer: TextMeasurer = rememberTextMeasurer(),
     modifier: Modifier = Modifier,
+    textMeasurer: TextMeasurer = rememberTextMeasurer(),
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current

@@ -116,7 +116,10 @@
         <item quantity="other">%1$d books</item>
     </plurals>
     <string name="stats_rank_meta_duration_sessions">%1$s · %2$s</string>
-    <string name="stats_rank_series_completed_ratio">%1$d/%2$d done</string>
+    <plurals name="stats_rank_series_completed_ratio">
+        <item quantity="one">%1$d/%2$d done</item>
+        <item quantity="other">%1$d/%2$d done</item>
+    </plurals>
     <string name="stats_rank_series_book_title">#%1$s · %2$s</string>
     <string name="stats_rank_empty_books">No reading records in this period</string>
     <string name="stats_rank_empty_creators">No creators in this period</string>

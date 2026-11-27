@@ -103,6 +103,7 @@ fun ReaderSettingsSheet(
 fun ReaderSettingsPanel(
     selectedCategory: ReaderSettingsCategory,
     onCategorySelected: (ReaderSettingsCategory) -> Unit,
+    modifier: Modifier = Modifier,
     viewModel: ReaderSettingsViewModel = viewModel(),
     isRtlReading: Boolean? = null,
     onNavigateToCustomCss: () -> Unit = {},
@@ -115,8 +116,7 @@ fun ReaderSettingsPanel(
         end = 16.dp,
         top = 8.dp,
         bottom = if (showBottomDock) DockMetrics.Height + DockMetrics.BottomMargin + 16.dp else 16.dp
-    ),
-    modifier: Modifier = Modifier
+    )
 ) {
     val typographyScrollController = rememberDockScrollToTopController()
     val pageThemeScrollController = rememberDockScrollToTopController()

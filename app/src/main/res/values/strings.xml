@@ -23,7 +23,6 @@
     <string name="search_placeholder_illustrator">Search illustrators…</string>
     <string name="search_placeholder_series">Search series…</string>
     <string name="search_placeholder_subject">Search tags…</string>
-    <string name="search_clear">Clear</string>
     <string name="search_clear_filters">Clear filters</string>
     <string name="search_not_found">No books found matching \"%1$s\"</string>
     <string name="search_filter_not_found">No books match current filters</string>

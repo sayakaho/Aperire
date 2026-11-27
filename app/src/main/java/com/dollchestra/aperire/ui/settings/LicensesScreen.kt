@@ -18,10 +18,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
@@ -38,7 +39,7 @@ private var cachedLibs: Libs? = null
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LicensesScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
     var libraries by remember { mutableStateOf(cachedLibs) }
     var loadError by remember { mutableStateOf(false) }
     var retryTrigger by remember { mutableIntStateOf(0) }
@@ -48,7 +49,7 @@ fun LicensesScreen(onBack: () -> Unit) {
         loadError = false
         val resolved = withContext(Dispatchers.IO) {
             try {
-                val json = context.resources.openRawResource(R.raw.aboutlibraries)
+                val json = currentResources.openRawResource(R.raw.aboutlibraries)
                     .bufferedReader()
                     .use { it.readText() }
                 Libs.Builder().withJson(json).build()

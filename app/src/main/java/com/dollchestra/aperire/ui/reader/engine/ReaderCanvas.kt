@@ -71,11 +71,11 @@ data class ReaderCanvasState(
 @Composable
 fun ReaderCanvas(
     state: ReaderCanvasState,
+    modifier: Modifier = Modifier,
     isOpeningAsCover: Boolean = false,
     coverBlurAlphaProvider: () -> Float = { 1f },
     isCoverFlightActive: Boolean = false,
     onWebEngineReady: () -> Unit = {},
-    modifier: Modifier = Modifier,
     pageWrapper: @Composable (@Composable () -> Unit) -> Unit = { it() }
 ) {
     val contentState = state.uiState.contentState

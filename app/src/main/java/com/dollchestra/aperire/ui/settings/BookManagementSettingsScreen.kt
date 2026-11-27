@@ -174,12 +174,12 @@ fun BookManagementSettingsScreen(
 @Composable
 fun BookManagementSettingsContent(
     settings: BookManagementSettings,
+    onAction: (BookManagementAction) -> Unit,
+    modifier: Modifier = Modifier,
     persistedUris: Set<String> = emptySet(),
     isWebDavConfigured: Boolean = false,
     isGoogleConfigured: Boolean = false,
-    onAction: (BookManagementAction) -> Unit,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    modifier: Modifier = Modifier
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     AperireScaffold(
         title = stringResource(R.string.book_management_title),

@@ -7,6 +7,7 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.NoCredentialException
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
 import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.remote.RemoteNetworkException
@@ -98,6 +99,8 @@ class GoogleAuthManager(context: Context) {
             } else {
                 Result.success(GoogleSignInResult.Success(profile))
             }
+        } catch (e: NoCredentialException) {
+            Result.failure(e)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)

@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,9 +48,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -107,13 +108,13 @@ fun CategoryManagementScreen(
     val books by viewModel.books.collectAsStateWithLifecycle()
     val readingProgressMap by viewModel.readingProgressMap.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
 
     LaunchedEffect(Unit) {
         viewModel.uiEvent.collect { event ->
             when (event) {
                 is CategoryUiEvent.ShowMessage -> {
-                    snackbarHostState.showSnackbar(context.getString(event.messageRes))
+                    snackbarHostState.showSnackbar(currentResources.getString(event.messageRes))
                 }
             }
         }
@@ -147,11 +148,11 @@ fun CategoryManagementScreen(
 @Composable
 fun CategoryManagementContent(
     categories: List<Category>,
+    onAction: (CategoryManagementAction) -> Unit,
+    modifier: Modifier = Modifier,
     books: List<Book> = emptyList(),
     readingProgressMap: Map<Long, ReadingProgress> = emptyMap(),
-    onAction: (CategoryManagementAction) -> Unit,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
-    modifier: Modifier = Modifier
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current

@@ -1222,7 +1222,6 @@ class ReaderViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         val settledSession = settleReadingSessionOnClear()
         watchdogJob?.cancel()
         watchdogJob = null

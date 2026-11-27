@@ -73,8 +73,8 @@ fun ReaderSelectionToolbar(
     onShare: () -> Unit,
     onWebSearch: () -> Unit,
     onProcessTextAction: (ProcessTextAction) -> Unit,
-    onSizeMeasured: ((IntSize) -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSizeMeasured: ((IntSize) -> Unit)? = null
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
 

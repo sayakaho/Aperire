@@ -2,6 +2,7 @@ package com.dollchestra.aperire.ui.library
 
 import android.app.Application
 import android.net.Uri
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -77,6 +78,8 @@ data class BookDetailFileItem(
     val value: String,
     val displayValue: String = value,
     @get:StringRes val valueRes: Int? = null,
+    @get:PluralsRes val valuePluralRes: Int? = null,
+    val pluralQuantity: Int = 0,
     val valueArgs: List<Any> = emptyList()
 )
 
@@ -571,15 +574,18 @@ private fun buildWordCountFileItem(count: Long): BookDetailFileItem {
         count > 0L -> BookDetailFileItem(
             labelRes = R.string.book_detail_word_count,
             value = count.toString(),
-            valueRes = R.string.book_detail_word_count_unit,
+            valuePluralRes = R.plurals.book_detail_word_count_unit,
+            pluralQuantity = count.toInt(),
             valueArgs = listOf(count)
         )
         else -> BookDetailFileItem(R.string.book_detail_word_count, "-")
     }
 }
 
-private val importDateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+private fun formatImportDateTime(timestampMs: Long): String = DateTimeFormatter
+    .ofPattern("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
     .withZone(ZoneId.systemDefault())
+    .format(Instant.ofEpochMilli(timestampMs))
 
 @StringRes
 private fun BookImportOrigin.labelRes(): Int = when (this) {
@@ -598,7 +604,7 @@ private fun buildFileItems(
         chapters.sumOf { it.charCount }
     }
     val formattedSize = book.fileSize.formatFileSize()
-    val formattedImportTime = importDateTimeFormatter.format(Instant.ofEpochMilli(book.createdAt))
+    val formattedImportTime = formatImportDateTime(book.createdAt)
     val importOrigin = book.resolveImportOrigin()
     return buildList {
         add(BookDetailFileItem(R.string.book_detail_file_name, book.originalFileName.ifEmpty { book.title }))

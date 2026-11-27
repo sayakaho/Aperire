@@ -110,7 +110,9 @@
         <item quantity="other">%1$d 冊</item>
     </plurals>
     <string name="stats_rank_meta_duration_sessions">%1$s · %2$s</string>
-    <string name="stats_rank_series_completed_ratio">%1$d/%2$d 読了</string>
+    <plurals name="stats_rank_series_completed_ratio">
+        <item quantity="other">%1$d/%2$d 読了</item>
+    </plurals>
     <string name="stats_rank_series_book_title">#%1$s · %2$s</string>
     <string name="stats_rank_empty_books">この期間の読書記録はありません</string>
     <string name="stats_rank_empty_creators">この期間のクリエイター情報はありません</string>

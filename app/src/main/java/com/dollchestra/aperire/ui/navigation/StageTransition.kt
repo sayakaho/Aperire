@@ -1,7 +1,6 @@
 package com.dollchestra.aperire.ui.navigation
 
 import android.content.Context
-import android.os.Build
 import android.os.SystemClock
 import android.view.RoundedCorner
 import android.view.View
@@ -73,22 +72,15 @@ private fun pushScrimAlpha(darkTheme: Boolean): Float =
  * 根据 Android 系统版本获取对应的 AOSP 标准强调插值器资源 ID。
  */
 @InterpolatorRes
-internal fun activityInterpolatorResource(): Int =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-        android.R.interpolator.fast_out_extra_slow_in
-    } else {
-        android.R.interpolator.fast_out_slow_in
-    }
+internal fun activityInterpolatorResource(): Int = android.R.interpolator.fast_out_extra_slow_in
 
 /**
  * 读取当前窗口视图真实的物理显示圆角半径（单位：px）。
  *
- * 优先读取系统 [RoundedCorner] 物理硬件圆角；若设备未声明硬件圆角或系统版本低于 Android 12，
- * 则安全回退至标准基线半径 28dp。
+ * 优先读取系统 [RoundedCorner] 物理硬件圆角；若设备未声明硬件圆角，则安全回退至标准基线半径 28dp。
  */
 internal fun View.windowCornerRadius(): Float {
     val fallbackRadius = DEFAULT_WINDOW_CORNER_RADIUS_DP * resources.displayMetrics.density
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return fallbackRadius
     val insets = rootWindowInsets ?: return fallbackRadius
     return listOf(
         RoundedCorner.POSITION_TOP_LEFT,
@@ -491,10 +483,15 @@ internal class AospStageTransitionController(
     }
 
     /**
-     * 统一桥接系统 [BackEventCompat] 进度流至双阶段预测式返回状态机。
+     * 单次预测式返回手势会话；由宿主在 `PredictiveBackHandler` 作用域内直接驱动 `progressFlow.collect`。
      */
-    suspend fun collectPredictiveBackGesture(
-        progressFlow: Flow<BackEventCompat>,
+    internal interface PredictiveBackGestureSession {
+        fun onProgress(backEvent: BackEventCompat)
+        fun onCommit()
+        fun onCancel()
+    }
+
+    internal fun createPredictiveBackSession(
         enteringBottomKey: String,
         closingTopKey: String,
         size: IntSize,
@@ -503,10 +500,10 @@ internal class AospStageTransitionController(
         darkTheme: Boolean,
         onCommitted: () -> Unit,
         onClickFallback: () -> Unit,
-    ) {
+    ): PredictiveBackGestureSession {
         var gestureStarted = false
-        try {
-            progressFlow.collect { backEvent ->
+        return object : PredictiveBackGestureSession {
+            override fun onProgress(backEvent: BackEventCompat) {
                 if (!gestureStarted) {
                     gestureStarted = true
                     startPredictiveGesture(
@@ -525,15 +522,54 @@ internal class AospStageTransitionController(
                     touchY = backEvent.touchY,
                 )
             }
-            if (gestureStarted) {
-                commitPredictiveBack(onCommitted)
-            } else {
-                onClickFallback()
+
+            override fun onCommit() {
+                if (gestureStarted) {
+                    commitPredictiveBack(onCommitted)
+                } else {
+                    onClickFallback()
+                }
             }
+
+            override fun onCancel() {
+                if (gestureStarted) {
+                    cancelPredictiveBack()
+                }
+            }
+        }
+    }
+
+    /**
+     * 统一桥接系统 [BackEventCompat] 进度流至双阶段预测式返回状态机。
+     */
+    suspend fun collectPredictiveBackGesture(
+        progressFlow: Flow<BackEventCompat>,
+        enteringBottomKey: String,
+        closingTopKey: String,
+        size: IntSize,
+        density: Float,
+        cornerRadius: Float,
+        darkTheme: Boolean,
+        onCommitted: () -> Unit,
+        onClickFallback: () -> Unit,
+    ) {
+        val session = createPredictiveBackSession(
+            enteringBottomKey = enteringBottomKey,
+            closingTopKey = closingTopKey,
+            size = size,
+            density = density,
+            cornerRadius = cornerRadius,
+            darkTheme = darkTheme,
+            onCommitted = onCommitted,
+            onClickFallback = onClickFallback,
+        )
+        try {
+            progressFlow.collect { backEvent ->
+                session.onProgress(backEvent)
+            }
+            session.onCommit()
         } catch (e: CancellationException) {
-            if (gestureStarted) {
-                cancelPredictiveBack()
-            }
+            session.onCancel()
             throw e
         }
     }

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
+import androidx.core.net.toUri
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -107,7 +108,7 @@ open class LocalAutoBackupManager(
             if (!settings.hasDirectory) {
                 return@withContext Result.failure(IllegalStateException("Auto-backup directory is not configured"))
             }
-            val treeUri = Uri.parse(settings.directoryUri)
+            val treeUri = settings.directoryUri.toUri()
             if (!hasPersistableReadWritePermission(treeUri)) {
                 return@withContext Result.failure(SecurityException("Missing persisted directory read/write permission"))
             }

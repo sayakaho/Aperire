@@ -40,8 +40,8 @@ import com.dollchestra.aperire.ui.reader.ReaderVolumeKeyEffect
 fun ReaderWebCanvas(
     state: ReaderCanvasState,
     dampedPullController: DampedPullController,
-    onEngineReady: () -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onEngineReady: () -> Unit = {}
 ) {
     val book = state.uiState.book ?: return
     val targetIndex = (state.uiState.navigationPhase as? ReaderNavigationPhase.Seeking)?.targetChapterIndex

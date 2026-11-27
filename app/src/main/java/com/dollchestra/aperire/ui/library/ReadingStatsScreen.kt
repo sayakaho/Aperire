@@ -114,8 +114,8 @@ fun ReadingStatsContent(
     onResetAnchorToToday: () -> Unit,
     onBack: () -> Unit,
     onOpenBookDetail: (Long) -> Unit,
-    onPurgeBook: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
+    onPurgeBook: (Long) -> Unit = {},
 ) {
     var selectedPeriod by remember { mutableStateOf(StatsPeriod.Week) }
     var contentPeriod by remember { mutableStateOf(StatsPeriod.Week) }

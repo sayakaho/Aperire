@@ -58,6 +58,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -142,6 +144,7 @@ fun AccountsSettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
     val coroutineScope = rememberCoroutineScope()
     val googleAuthManager = remember(context) { AppDataRegistry.googleAuthManager(context) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -151,9 +154,9 @@ fun AccountsSettingsScreen(
             when (event) {
                 is AccountsUiEvent.ShowSnackbar -> {
                     val text = if (event.arg != null) {
-                        context.getString(event.messageRes, event.arg)
+                        currentResources.getString(event.messageRes, event.arg)
                     } else {
-                        context.getString(event.messageRes)
+                        currentResources.getString(event.messageRes)
                     }
                     snackbarHostState.showSnackbar(text)
                 }
@@ -494,7 +497,7 @@ private fun AccountProfileHero(
     onAvatarClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val username = uiState.userProfile.displayName.ifBlank {
         stringResource(R.string.accounts_user_guest)
     }
@@ -584,15 +587,15 @@ private fun AccountProfileHero(
 
         val lastSyncTime = uiState.lastSyncTime
         val lastUploadTime = uiState.lastUploadTime
-        val syncSubtext = remember(lastSyncTime, lastUploadTime) {
+        val syncSubtext = remember(lastSyncTime, lastUploadTime, resources) {
             when {
                 lastSyncTime > 0 && lastSyncTime >= lastUploadTime -> {
                     val syncAgo = DateUtils.getRelativeTimeSpanString(lastSyncTime).toString()
-                    context.getString(R.string.accounts_last_sync, syncAgo)
+                    resources.getString(R.string.accounts_last_sync, syncAgo)
                 }
                 lastUploadTime > 0 -> {
                     val uploadAgo = DateUtils.getRelativeTimeSpanString(lastUploadTime).toString()
-                    context.getString(R.string.accounts_last_upload, uploadAgo)
+                    resources.getString(R.string.accounts_last_upload, uploadAgo)
                 }
                 else -> null
             }

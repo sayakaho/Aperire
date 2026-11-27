@@ -12,7 +12,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontFamily
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
@@ -74,7 +74,7 @@ val DefaultReaderFontOptions: List<ReaderFontOption> = listOf(
 
 @Composable
 fun rememberBuiltInReaderThemes(): List<ReaderThemeItem> {
-    val resources = LocalContext.current.resources
+    val resources = LocalResources.current
     return remember(resources) {
         BuiltInReaderThemes.map { it.toReaderThemeItem(resources.getString(it.nameRes)) }
     }

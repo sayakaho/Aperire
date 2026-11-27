@@ -105,8 +105,8 @@ private val CSS_SYMBOLS = listOf("{", "}", ":", ";", ".", "#", "-", "%", "px", "
 @Composable
 fun CustomCssEditorScreen(
     onBack: () -> Unit,
-    viewModel: ReaderSettingsViewModel = viewModel(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    viewModel: ReaderSettingsViewModel = viewModel()
 ) {
     val context = LocalContext.current
     val isDark = isSystemInDarkTheme()

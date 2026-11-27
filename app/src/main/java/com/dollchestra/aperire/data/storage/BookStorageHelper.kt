@@ -6,9 +6,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
-import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import com.dollchestra.aperire.domain.book.BookFileNotFoundException
 import com.dollchestra.aperire.domain.book.FileDescriptorOpenFailedException
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
@@ -101,7 +102,7 @@ object BookStorageHelper {
         }
 
         val opaqueBitmap = if (decoded.hasAlpha()) {
-            val flattened = Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888)
+            val flattened = createBitmap(decoded.width, decoded.height)
             Canvas(flattened).apply {
                 drawColor(Color.WHITE)
                 drawBitmap(decoded, 0f, 0f, null)
@@ -183,7 +184,7 @@ object BookStorageHelper {
             FileInputStream(sandboxFile)
         } else {
             try {
-                context.contentResolver.openInputStream(Uri.parse(fileUri))
+                context.contentResolver.openInputStream(fileUri.toUri())
                     ?: throw StoragePermissionRevokedException(fileUri)
             } catch (e: SecurityException) {
                 throw StoragePermissionRevokedException(fileUri, e)
@@ -203,7 +204,7 @@ object BookStorageHelper {
             ParcelFileDescriptor.open(sandboxFile, ParcelFileDescriptor.MODE_READ_ONLY)
         } else {
             try {
-                context.contentResolver.openFileDescriptor(Uri.parse(fileUri), "r")
+                context.contentResolver.openFileDescriptor(fileUri.toUri(), "r")
                     ?: throw FileDescriptorOpenFailedException(fileUri)
             } catch (e: SecurityException) {
                 throw StoragePermissionRevokedException(fileUri, e)
@@ -225,7 +226,7 @@ object BookStorageHelper {
                 lastModified = sandboxFile.lastModified()
             )
         } else {
-            val parsedUri = Uri.parse(fileUri)
+            val parsedUri = fileUri.toUri()
             var size = 0L
             var lastModified = 0L
             runCatching {

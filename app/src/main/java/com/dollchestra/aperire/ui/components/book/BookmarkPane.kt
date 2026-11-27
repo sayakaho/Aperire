@@ -55,6 +55,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -319,6 +320,7 @@ private fun BookmarkItemCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val haptic = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
 
@@ -426,7 +428,7 @@ private fun BookmarkItemCard(
                         clipboard?.setPrimaryClip(ClipData.newPlainText(bookmark.title, snippetText))
                         Toast.makeText(
                             context,
-                            context.getString(R.string.reader_bookmark_copied_toast),
+                            resources.getString(R.string.reader_bookmark_copied_toast),
                             Toast.LENGTH_SHORT
                         ).show()
                     }

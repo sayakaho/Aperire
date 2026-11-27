@@ -1090,8 +1090,8 @@ private fun SegmentedItemHost(
     outerCorner: Dp,
     innerCorner: Dp,
     groupContainerColor: Color?,
-    animateCorners: Boolean = false,
     modifier: Modifier = Modifier,
+    animateCorners: Boolean = false,
 ) {
     val baseShape: CornerBasedShape = if (animateCorners) {
         val topCorner by animateDpAsState(

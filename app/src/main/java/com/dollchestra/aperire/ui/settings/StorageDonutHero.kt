@@ -155,8 +155,8 @@ fun defaultStorageCategories(): List<StorageCategoryItem> = listOf(
 
 @Composable
 fun StorageDonutHero(
-    items: List<StorageCategoryItem> = defaultThemedStorageCategories(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    items: List<StorageCategoryItem> = defaultThemedStorageCategories()
 ) {
     var selectedIds by remember(items) { mutableStateOf(items.map { it.id }.toSet()) }
 

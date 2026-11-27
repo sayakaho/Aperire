@@ -597,11 +597,11 @@ fun CoverFlightOverlay(
     skeuomorphicCover: Boolean,
     coordinator: CoverFlightCoordinator,
     fallbackSourceRect: Rect?,
-    fallbackSourceTargetSizePx: IntSize? = null,
     stageSize: IntSize,
     expandProgressProvider: () -> Float,
     crossfadeProgressProvider: () -> Float,
     modifier: Modifier = Modifier,
+    fallbackSourceTargetSizePx: IntSize? = null,
 ) {
     val coverAspectRatio = remember(coverBitmap) {
         coverBitmap?.let { it.width.toFloat() / it.height.toFloat() } ?: BUNKOBON_ASPECT_RATIO

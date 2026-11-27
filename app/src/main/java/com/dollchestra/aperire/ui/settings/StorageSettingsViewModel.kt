@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
+import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
@@ -330,7 +331,7 @@ class StorageSettingsViewModel(
             val previousUriString = localBackupSettingsStore.settingsState.value.directoryUri
             if (previousUriString.isNotBlank() && previousUriString != uri.toString()) {
                 runCatching {
-                    localAutoBackupManager.releasePersistableDirectoryPermission(Uri.parse(previousUriString))
+                    localAutoBackupManager.releasePersistableDirectoryPermission(previousUriString.toUri())
                 }
             }
             val displayName = withContext(Dispatchers.IO) {

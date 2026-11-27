@@ -53,10 +53,10 @@ fun DirectoryListSection(
     isExcluded: Boolean,
     emptyHint: String,
     addBtnLabel: String,
-    persistedUris: Set<String> = emptySet(),
     onAddClick: () -> Unit,
     onRemoveClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    persistedUris: Set<String> = emptySet()
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),

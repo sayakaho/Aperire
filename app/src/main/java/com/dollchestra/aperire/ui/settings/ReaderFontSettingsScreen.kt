@@ -47,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -104,11 +105,12 @@ private sealed interface FontPickTarget {
 @Composable
 fun ReaderFontSettingsScreen(
     onBack: () -> Unit,
-    viewModel: ReaderSettingsViewModel = viewModel(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    viewModel: ReaderSettingsViewModel = viewModel()
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
 
     var fontToDelete by remember { mutableStateOf<CustomFontItem?>(null) }
     var pickTarget by remember { mutableStateOf<FontPickTarget>(FontPickTarget.Primary) }
@@ -130,11 +132,15 @@ fun ReaderFontSettingsScreen(
         viewModel.fontImportEvent.collect { event ->
             when (event) {
                 is FontImportEvent.Success -> {
-                    val msg = context.getString(R.string.reader_font_settings_import_success, event.fontName)
+                    val msg = currentResources.getString(R.string.reader_font_settings_import_success, event.fontName)
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
                 FontImportEvent.Failed -> {
-                    Toast.makeText(context, context.getString(R.string.reader_font_settings_import_failed), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        currentResources.getString(R.string.reader_font_settings_import_failed),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
@@ -789,9 +795,9 @@ private fun resolveFontDisplayName(
 @Composable
 private fun StackOrderBadge(
     order: Int,
+    modifier: Modifier = Modifier,
     highlighted: Boolean = false,
-    muted: Boolean = false,
-    modifier: Modifier = Modifier
+    muted: Boolean = false
 ) {
     val containerColor = when {
         highlighted -> MaterialTheme.colorScheme.primary

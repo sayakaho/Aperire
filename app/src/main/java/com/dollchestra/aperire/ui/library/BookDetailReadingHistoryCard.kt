@@ -56,16 +56,8 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-private val sessionTimeFormatter: DateTimeFormatter = DateTimeFormatter
-    .ofPattern("HH:mm", Locale.getDefault())
-    .withZone(ZoneId.systemDefault())
-
-private val sessionMonthDayFormatter: DateTimeFormatter = DateTimeFormatter
-    .ofPattern("MM-dd", Locale.getDefault())
-    .withZone(ZoneId.systemDefault())
-
-private val sessionYearDateFormatter: DateTimeFormatter = DateTimeFormatter
-    .ofPattern("yyyy-MM-dd", Locale.getDefault())
+private fun createSessionFormatter(pattern: String): DateTimeFormatter = DateTimeFormatter
+    .ofPattern(pattern, Locale.getDefault())
     .withZone(ZoneId.systemDefault())
 
 private val HOUR_AXIS_TICKS = listOf("00:00", "06:00", "12:00", "18:00", "24:00")
@@ -331,8 +323,9 @@ private fun RecentSessionSegmentedItem(
         zone = zone
     )
     val timeRange = remember(session.startedAt, session.endedAt) {
-        val startStr = sessionTimeFormatter.format(Instant.ofEpochMilli(session.startedAt))
-        val endStr = sessionTimeFormatter.format(Instant.ofEpochMilli(session.endedAt))
+        val formatter = createSessionFormatter("HH:mm")
+        val startStr = formatter.format(Instant.ofEpochMilli(session.startedAt))
+        val endStr = formatter.format(Instant.ofEpochMilli(session.endedAt))
         "$startStr–$endStr"
     }
     val chapterSpan = formatSessionChapterSpan(
@@ -527,8 +520,8 @@ private fun formatSessionDayLabel(
         today -> stringResource(R.string.history_day_today)
         today.minusDays(1) -> stringResource(R.string.history_day_yesterday)
         else -> remember(timestampMs, today.year) {
-            val formatter = if (date.year == today.year) sessionMonthDayFormatter else sessionYearDateFormatter
-            formatter.format(Instant.ofEpochMilli(timestampMs))
+            val pattern = if (date.year == today.year) "MM-dd" else "yyyy-MM-dd"
+            createSessionFormatter(pattern).format(Instant.ofEpochMilli(timestampMs))
         }
     }
 }

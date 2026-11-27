@@ -93,8 +93,8 @@ fun rememberHistoryAtmosphereClock(isAmbientActive: Boolean): State<Float> {
 fun HistoryBotanicalBackdrop(
     ambientSeconds: () -> Float,
     scrollParallaxPx: () -> Float,
-    timeOfDay: ReadingTimeOfDay = ReadingTimeOfDay.Day,
     modifier: Modifier = Modifier,
+    timeOfDay: ReadingTimeOfDay = ReadingTimeOfDay.Day,
 ) {
     val palette = rememberHerbariumPalette(timeOfDay)
     val turbulenceTracker = remember { ScrollTurbulenceTracker() }
@@ -150,8 +150,8 @@ fun HistoryBotanicalBackdrop(
 fun HistoryBotanicalForeground(
     ambientSeconds: () -> Float,
     scrollParallaxPx: () -> Float,
-    timeOfDay: ReadingTimeOfDay = ReadingTimeOfDay.Day,
     modifier: Modifier = Modifier,
+    timeOfDay: ReadingTimeOfDay = ReadingTimeOfDay.Day,
 ) {
     val palette = rememberHerbariumPalette(timeOfDay)
     val turbulenceTracker = remember { ScrollTurbulenceTracker() }

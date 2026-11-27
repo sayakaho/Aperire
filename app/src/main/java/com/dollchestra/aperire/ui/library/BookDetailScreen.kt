@@ -113,6 +113,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -204,9 +205,10 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val dateOnlyDateTimeFormatter: DateTimeFormatter = DateTimeFormatter
+private fun formatDateOnly(timestamp: Long): String = DateTimeFormatter
     .ofPattern("yyyy-MM-dd", Locale.getDefault())
     .withZone(ZoneId.systemDefault())
+    .format(Instant.ofEpochMilli(timestamp))
 
 private val HEADER_CARD_TOP_MARGIN = 8.dp
 private val HEADER_ACTION_ROW_HEIGHT = 48.dp
@@ -404,7 +406,7 @@ fun BookDetailContent(
     var activeImagePreview by remember { mutableStateOf<BookImagePreview?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
-    val snackbarContext = LocalContext.current
+    val currentSnackbarResources by rememberUpdatedState(LocalResources.current)
 
     if (showResetDialog) {
         AperireConfirmDialog(
@@ -442,12 +444,12 @@ fun BookDetailContent(
                 if (count > 0) {
                     snackbarScope.launch {
                         val res = snackbarHostState.showSnackbar(
-                            message = snackbarContext.resources.getQuantityString(
+                            message = currentSnackbarResources.getQuantityString(
                                 R.plurals.cloud_upload_enqueued_snackbar,
                                 count,
                                 count
                             ),
-                            actionLabel = snackbarContext.getString(R.string.cloud_upload_snackbar_view),
+                            actionLabel = currentSnackbarResources.getString(R.string.cloud_upload_snackbar_view),
                             withDismissAction = true,
                             duration = SnackbarDuration.Short
                         )
@@ -1024,9 +1026,9 @@ private fun BookDetailPinnedHeader(
     onBack: () -> Unit,
     onCopyTitle: () -> Unit,
     onResetProgress: () -> Unit,
+    modifier: Modifier = Modifier,
     onUploadToCloud: (() -> Unit)? = null,
-    onRequestPurge: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    onRequestPurge: (() -> Unit)? = null
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
     val cutEdgeColor = BookCardDefaults.rememberCutEdgeColor()
@@ -1373,7 +1375,6 @@ private fun BookDetailSheet(
     onToggleDescription: () -> Unit,
     onToggleBookmarks: () -> Unit,
     onSelectChapter: (Int) -> Unit,
-    onPrewarmChapter: (Int) -> Unit = {},
     onOpenFullToc: () -> Unit,
     onDeleteBookmark: (Long) -> Unit,
     onOpenCategoryEditor: () -> Unit,
@@ -1385,7 +1386,8 @@ private fun BookDetailSheet(
     onOpenIllustration: (BookIllustration) -> Unit,
     bottomPadding: Dp,
     listState: LazyListState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPrewarmChapter: (Int) -> Unit = {}
 ) {
     val progress = loadState.progress
     val resumeChapterIndex = progress?.resumeChapterIndex ?: 0
@@ -1927,12 +1929,23 @@ private fun BookDetailSheet(
                         ) {
                             items(loadState.fileItems, key = { it.labelRes }) { item ->
                                 val labelText = stringResource(item.labelRes)
-                                val displayText = if (item.valueRes != null) {
-                                    stringResource(item.valueRes, *item.valueArgs.toTypedArray())
-                                } else {
-                                    item.displayValue
+                                val displayText = when {
+                                    item.valuePluralRes != null -> pluralStringResource(
+                                        item.valuePluralRes,
+                                        item.pluralQuantity,
+                                        *item.valueArgs.toTypedArray()
+                                    )
+                                    item.valueRes != null -> stringResource(
+                                        item.valueRes,
+                                        *item.valueArgs.toTypedArray()
+                                    )
+                                    else -> item.displayValue
                                 }
-                                val copyValue = if (item.valueRes != null) displayText else item.value
+                                val copyValue = if (item.valuePluralRes != null || item.valueRes != null) {
+                                    displayText
+                                } else {
+                                    item.value
+                                }
                                 ExpressiveSegmentedListItem(
                                     selected = false,
                                     onLongClick = { onCopyText(labelText, copyValue) },
@@ -2663,7 +2676,7 @@ private fun formatRelativeTime(timestamp: Long): String {
             pluralStringResource(R.plurals.time_hours_ago, hours, hours)
         }
         diff < 86400_000 * 2 -> stringResource(R.string.time_yesterday)
-        else -> dateOnlyDateTimeFormatter.format(Instant.ofEpochMilli(timestamp))
+        else -> formatDateOnly(timestamp)
     }
 }
 

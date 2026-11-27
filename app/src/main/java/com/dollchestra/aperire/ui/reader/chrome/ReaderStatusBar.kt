@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -372,9 +373,9 @@ internal fun ReaderStatusBarContent(
     batteryLevel: Int,
     isCharging: Boolean,
     contentColor: Color,
+    modifier: Modifier = Modifier,
     lowBatteryColor: Color = MaterialTheme.colorScheme.error.copy(alpha = contentColor.alpha),
     fontFamily: FontFamily = FontFamily.Default,
-    modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
     val fontSize = settings.statusBarFontSizeSp.sp
@@ -858,7 +859,7 @@ private fun RenderSlotComponent(
                 )
                 ChapterPagesVariant.Remaining -> {
                     val remaining = (metrics.totalPages - metrics.currentPage).coerceAtLeast(0)
-                    stringResource(R.string.status_bar_chapter_pages_remaining_val, remaining)
+                    pluralStringResource(R.plurals.status_bar_chapter_pages_remaining_val, remaining, remaining)
                 }
             }
             Text(
@@ -953,8 +954,8 @@ private fun RenderSlotComponent(
 private fun MicroBatteryIcon(
     level: Int,
     color: Color,
-    isCharging: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCharging: Boolean = false
 ) {
     Canvas(modifier = modifier.size(width = 18.dp, height = 9.dp)) {
         val strokeWidthPx = 1.dp.toPx()
