@@ -21,6 +21,27 @@ check:
 detekt:
     ./gradlew detekt
 
+# 对指定目录或文件运行 Detekt (支持逗号分隔多个路径，相对于项目根目录)
+detekt-path target:
+    ./gradlew detekt -PdetektTarget="{{target}}"
+
+# 仅对当前 Git 改动/新增的 Kotlin 文件运行 Detekt
+detekt-diff:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    files="$(
+        {
+            git diff --name-only --diff-filter=ACMR HEAD -- 'app/src/**/*.kt'
+            git ls-files --others --exclude-standard -- 'app/src/**/*.kt'
+        } | sort -u | paste -sd, -
+    )"
+    if [ -z "$files" ]; then
+        echo "No modified Kotlin files under app/src."
+        exit 0
+    fi
+    echo "Running detekt on: $files"
+    ./gradlew detekt -PdetektTarget="$files"
+
 # 运行 Android Lint 检查并输出报告到 stdout (含 NewApi / 三语翻译 / 资源检查)
 lint:
     #!/usr/bin/env bash
@@ -32,6 +53,30 @@ lint:
         cat "$report"
     fi
     exit $status
+
+# 使用运行中的 Android Studio 对指定文件执行 IDE 级静态分析 (单文件快速替代全量 lintDebug)
+analyze-file path:
+    android studio analyze-file --project="$(pwd)" "{{path}}"
+
+# 使用运行中的 Android Studio 对当前 Git 改动/新增的 Kotlin/Java/XML 文件逐个执行静态分析
+analyze-diff:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    files="$(
+        {
+            git diff --name-only --diff-filter=ACMR HEAD -- 'app/src/**/*.kt' 'app/src/**/*.java' 'app/src/**/*.xml'
+            git ls-files --others --exclude-standard -- 'app/src/**/*.kt' 'app/src/**/*.java' 'app/src/**/*.xml'
+        } | sort -u
+    )"
+    if [ -z "$files" ]; then
+        echo "No modified Kotlin/Java/XML files under app/src."
+        exit 0
+    fi
+    project_dir="$(pwd)"
+    while IFS= read -r file; do
+        [ -z "$file" ] && continue
+        android studio analyze-file --project="$project_dir" "$file"
+    done <<< "$files"
 
 # 完整命令行静态诊断 (编译 + Detekt + Android Lint)
 static-check:

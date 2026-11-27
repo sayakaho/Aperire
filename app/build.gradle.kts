@@ -95,6 +95,18 @@ detekt {
     parallel.set(true)
 }
 
+val detektTarget = providers.gradleProperty("detektTarget").orNull
+if (!detektTarget.isNullOrBlank()) {
+    val targets = detektTarget
+        .split(",")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .map { rootProject.file(it) }
+    tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
+        setSource(files(targets))
+    }
+}
+
 composeCompiler {
     stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_compiler_config.conf"))
 }
