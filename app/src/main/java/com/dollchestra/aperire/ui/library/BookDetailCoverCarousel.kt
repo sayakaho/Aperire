@@ -100,12 +100,12 @@ private const val SCRUB_HOLD_TIMEOUT_MS = 140L
 private val SCRUB_MIN_ANCHOR_SPAN = 20.dp
 
 /**
- * Hero 区域同系列多卷纯封面轮播：居中主封面保持完整清晰度与投影，左右相邻卷次以轻微 3D 翻折与高斯景深微模糊呈现。
+ * Hero 区域同系列或同分组多卷纯封面轮播：居中主封面保持完整清晰度与投影，左右相邻卷次以轻微 3D 翻折与高斯景深微模糊呈现。
  * 一旦开始向上折叠（`collapseProgress > 0.001f`），相邻卷迅速向两侧淡出，主封面隐身并由顶层无裁剪单封面无缝接力飞入吸顶卡槽。
  */
 @Composable
-internal fun BookDetailSeriesCoverCarousel(
-    seriesBooks: List<Book>,
+internal fun BookDetailCoverCarousel(
+    carouselBooks: List<Book>,
     pagerState: PagerState,
     coverWidth: Dp,
     collapseProgress: () -> Float,
@@ -147,8 +147,8 @@ internal fun BookDetailSeriesCoverCarousel(
             userScrollEnabled = canSwipeCarousel,
             modifier = Modifier.fillMaxWidth()
         ) { page ->
-            val pageBook = seriesBooks.getOrNull(page) ?: return@HorizontalPager
-            SeriesCoverCarouselPage(
+            val pageBook = carouselBooks.getOrNull(page) ?: return@HorizontalPager
+            BookDetailCoverCarouselPage(
                 page = page,
                 pageBook = pageBook,
                 pagerState = pagerState,
@@ -188,7 +188,7 @@ private fun rememberSideCoverBlurLevels(
 }
 
 @Composable
-private fun SeriesCoverCarouselPage(
+private fun BookDetailCoverCarouselPage(
     page: Int,
     pageBook: Book,
     pagerState: PagerState,
@@ -325,14 +325,14 @@ private fun SeriesCoverCarouselPage(
 }
 
 /**
- * 封面下方的系列页码指示器（全局比例圆点 + 当前卷横条）。
+ * 封面下方的多卷页码指示器（全局比例圆点 + 当前项横条）。
  *
- * 按下或横拖时保留同一套圆点与横条语言，仅在背后浮起随卷数自适应宽度的半透明磨砂胶囊并舒展点距；
- * 手势以起手位置为锚点分段映射至胶囊边界，确保首尾卷均可在屏幕安全区内轻松抵达，且绘制全程零重组。
+ * 按下或横拖时保留同一套圆点与横条语言，仅在背后浮起随数量自适应宽度的半透明磨砂胶囊并舒展点距；
+ * 手势以起手位置为锚点分段映射至胶囊边界，确保首尾项均可在屏幕安全区内轻松抵达，且绘制全程零重组。
  */
 @Composable
-internal fun SeriesVolumeScrubIndicator(
-    seriesBooks: List<Book>,
+internal fun BookDetailCarouselIndicator(
+    carouselBooks: List<Book>,
     pagerState: PagerState,
     isScrubbing: Boolean,
     onScrubbingChange: (Boolean) -> Unit,
@@ -341,7 +341,7 @@ internal fun SeriesVolumeScrubIndicator(
     onStepToIndex: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val count = seriesBooks.size
+    val count = carouselBooks.size
     if (count < 2) return
 
     val haptic = LocalHapticFeedback.current
@@ -359,7 +359,7 @@ internal fun SeriesVolumeScrubIndicator(
     val scrubExpandState = animateFloatAsState(
         targetValue = if (isScrubbing) 1f else 0f,
         animationSpec = MotionTokens.bouncyInteractive(),
-        label = "series_scrub_expand"
+        label = "carousel_scrub_expand"
     )
 
     val activeDotColor = MaterialTheme.colorScheme.onSurface
@@ -386,7 +386,7 @@ internal fun SeriesVolumeScrubIndicator(
             modifier = Modifier
                 .width(touchWidth)
                 .height(INDICATOR_TOUCH_HEIGHT)
-                .seriesScrubGesture(
+                .carouselScrubGesture(
                     count = count,
                     scrubSpanWidth = scrubSpanWidth,
                     density = density,
@@ -451,7 +451,7 @@ internal fun SeriesVolumeScrubIndicator(
 
                         val continuousPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                             .coerceIn(0f, maxIndex.toFloat())
-                        drawDriftingSeriesDots(
+                        drawDriftingCarouselDots(
                             count = count,
                             visibleSlots = slotCount,
                             continuousPage = continuousPage,
@@ -467,7 +467,7 @@ internal fun SeriesVolumeScrubIndicator(
     }
 }
 
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDriftingSeriesDots(
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDriftingCarouselDots(
     count: Int,
     visibleSlots: Int,
     continuousPage: Float,
@@ -555,7 +555,7 @@ internal fun resolveDriftingCameraStart(
     return progress * overflow.toFloat()
 }
 
-private fun Modifier.seriesScrubGesture(
+private fun Modifier.carouselScrubGesture(
     count: Int,
     scrubSpanWidth: Dp,
     density: androidx.compose.ui.unit.Density,

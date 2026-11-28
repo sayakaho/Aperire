@@ -30,12 +30,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfSubGroupStyle
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
-import com.dollchestra.aperire.domain.library.bookshelfTextComparator
-import com.dollchestra.aperire.domain.library.compareBookshelfSortText
-import com.dollchestra.aperire.domain.library.compareEpochMillis
-import com.dollchestra.aperire.domain.library.comparePublishDateKeys
-import com.dollchestra.aperire.domain.library.parsePublishDateSortKey
-import com.dollchestra.aperire.domain.library.resolveBookSortText
+import com.dollchestra.aperire.domain.library.bookshelfBookComparator
 import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
@@ -532,47 +527,12 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         val bucketResolver = androidBookshelfTextBucketResolver(indexLocale)
-        val textComparator = bookshelfTextComparator(indexLocale, bucketResolver)
-        val descending = currentSettings.sortOrder == BookshelfSortOrder.Descending
-        val orderedComparator = Comparator<Book> { a, b ->
-            val primary = when (currentSettings.sortBy) {
-                BookshelfSortBy.Title -> compareBookshelfSortText(
-                    a = resolveBookSortText(a, BookshelfSortBy.Title, indexLocale),
-                    b = resolveBookSortText(b, BookshelfSortBy.Title, indexLocale),
-                    textComparator = textComparator,
-                    descending = descending,
-                    blankLast = false,
-                )
-                BookshelfSortBy.Author -> compareBookshelfSortText(
-                    a = resolveBookSortText(a, BookshelfSortBy.Author, indexLocale),
-                    b = resolveBookSortText(b, BookshelfSortBy.Author, indexLocale),
-                    textComparator = textComparator,
-                    descending = descending,
-                    blankLast = true,
-                )
-                BookshelfSortBy.Series -> compareBookshelfSortText(
-                    a = resolveBookSortText(a, BookshelfSortBy.Series, indexLocale),
-                    b = resolveBookSortText(b, BookshelfSortBy.Series, indexLocale),
-                    textComparator = textComparator,
-                    descending = descending,
-                    blankLast = true,
-                )
-                BookshelfSortBy.DateAdded -> compareEpochMillis(a.createdAt, b.createdAt, descending = descending)
-                BookshelfSortBy.PublishDate -> comparePublishDateKeys(
-                    a = parsePublishDateSortKey(a.publishDate),
-                    b = parsePublishDateSortKey(b.publishDate),
-                    descending = descending,
-                )
-            }
-            if (primary != 0) {
-                primary
-            } else {
-                textComparator.compare(
-                    resolveBookSortText(a, BookshelfSortBy.Title, indexLocale),
-                    resolveBookSortText(b, BookshelfSortBy.Title, indexLocale),
-                )
-            }
-        }
+        val orderedComparator = bookshelfBookComparator(
+            sortBy = currentSettings.sortBy,
+            sortOrder = currentSettings.sortOrder,
+            indexLocale = indexLocale,
+            textBucketResolver = bucketResolver,
+        )
         if (relevanceScores.isNotEmpty()) {
             val relevanceComparator = compareByDescending<Book> { relevanceScores[it.id] ?: 0 }
                 .thenComparing(orderedComparator)

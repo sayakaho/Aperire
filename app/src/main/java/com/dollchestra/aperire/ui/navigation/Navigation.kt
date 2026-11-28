@@ -257,7 +257,9 @@ fun AperireNavigation(
                 is MainNavAction.OpenBook -> navigateTo(
                     ReaderRoute(action.bookId, action.chapterIndex, action.isOpeningAsCover)
                 )
-                is MainNavAction.OpenBookDetail -> navigateTo(BookDetailRoute(action.bookId))
+                is MainNavAction.OpenBookDetail -> navigateTo(
+                    BookDetailRoute(action.bookId, action.categoryKey)
+                )
                 MainNavAction.OpenImport -> navigateTo(BookshelfImportRoute)
                 MainNavAction.OpenCloudTransfers -> navigateTo(CloudTransfersRoute)
                 MainNavAction.OpenReadingStats -> navigateTo(ReadingStatsRoute)
@@ -1430,8 +1432,12 @@ private fun EntryProviderScope<NavKey>.libraryEntries(
 
     entry<BookDetailRoute> { route ->
         val detailViewModel: BookDetailViewModel = viewModel(
-            key = "BookDetailViewModel_${route.bookId}",
-            factory = BookDetailViewModel.provideFactory(application, route.bookId),
+            key = "BookDetailViewModel_${route.bookId}_${route.categoryKey.orEmpty()}",
+            factory = BookDetailViewModel.provideFactory(
+                application = application,
+                bookId = route.bookId,
+                bookshelfCategoryKey = route.categoryKey,
+            ),
         )
         BookDetailScreen(
             viewModel = detailViewModel,

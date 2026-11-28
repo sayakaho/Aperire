@@ -638,6 +638,12 @@ sealed interface BookshelfCategory {
 
         companion object {
             const val PREFIX = "custom:"
+
+            fun parseIdOrNull(categoryKey: String?): Long? {
+                val key = categoryKey?.trim() ?: return null
+                if (!key.startsWith(PREFIX)) return null
+                return key.removePrefix(PREFIX).toLongOrNull()
+            }
         }
     }
 
@@ -661,6 +667,9 @@ enum class BookshelfGroupBy {
         if (this == None) return emptyList()
         return entries.filter { it != this }
     }
+
+    fun isCarouselFallbackEligible(): Boolean =
+        this == Author || this == Directory
 }
 
 /**
@@ -768,11 +777,11 @@ data class BookshelfSettings(
     )
 
     /**
-     * 解析指定分类当前实际生效的配置：开启按分类记忆且命中该分类记录时应用覆盖，否则沿用全局配置。
+     * 解析指定分类键当前实际生效的配置：开启按分类记忆且命中该分类记录时应用覆盖，否则沿用全局配置。
      */
-    fun resolveForCategory(category: BookshelfCategory): BookshelfSettings {
-        if (!rememberCategoryView) return this
-        val override = categoryViewConfigs[category.key] ?: return this
+    fun resolveForCategoryKey(categoryKey: String?): BookshelfSettings {
+        if (!rememberCategoryView || categoryKey.isNullOrBlank()) return this
+        val override = categoryViewConfigs[categoryKey] ?: return this
         return copy(
             viewMode = override.viewMode,
             groupBy = override.groupBy,
@@ -782,6 +791,12 @@ data class BookshelfSettings(
             sortOrder = override.sortOrder
         )
     }
+
+    /**
+     * 解析指定分类当前实际生效的配置：开启按分类记忆且命中该分类记录时应用覆盖，否则沿用全局配置。
+     */
+    fun resolveForCategory(category: BookshelfCategory): BookshelfSettings =
+        resolveForCategoryKey(category.key)
 
     companion object {
         val DEFAULT = BookshelfSettings()
@@ -979,6 +994,162 @@ private fun partitionBooksByGroup(
             }
         groups to emptyList()
     }
+}
+
+/**
+ * 解析书籍详情页封面轮播集合：
+ * - 若 [anchorBook] 带有 `series` 元数据，严格按同系列多卷规则解析（单卷不回退分组）；
+ * - 若 [anchorBook] 无系列，则按书架当前 `groupBy` / `effectiveSubGroupBy` 回退至 `Author` / `Directory`
+ *   对应分组或二级散书区，并保持与书架一致的排序口径；
+ * - 最终落入 `Author` 维度时仅聚合无系列的散书，落入 `Directory` 维度时保留同目录全部书籍。
+ */
+fun resolveBookDetailCarouselBooks(
+    anchorBook: Book,
+    allBooks: List<Book>,
+    settings: BookshelfSettings,
+    activeBookId: Long = anchorBook.id,
+    categoryBookIds: Set<Long>? = null,
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.build(settings.groupAliasRules),
+    preferSimplifiedDisplay: Boolean = isDefaultLocaleSimplifiedChinese(),
+    indexLocale: BookshelfIndexLocale = resolveBookshelfIndexLocale(),
+    textBucketResolver: BookshelfTextBucketResolver = bookshelfTextBucketResolver(indexLocale),
+): List<Book> {
+    if (!anchorBook.series.isNullOrBlank()) {
+        return resolveSeriesBooks(
+            currentBook = anchorBook,
+            allBooks = allBooks,
+            aliasIndex = aliasIndex,
+            indexLocale = indexLocale,
+            textBucketResolver = textBucketResolver,
+        )
+    }
+
+    val primary = settings.groupBy
+    val sub = settings.effectiveSubGroupBy
+    if (primary == BookshelfGroupBy.None) return listOf(anchorBook)
+    if (!primary.isCarouselFallbackEligible() && !sub.isCarouselFallbackEligible()) {
+        return listOf(anchorBook)
+    }
+
+    val rawCandidates = filterCarouselCandidates(
+        anchorBook = anchorBook,
+        allBooks = allBooks,
+        activeBookId = activeBookId,
+        categoryBookIds = categoryBookIds,
+    )
+    if (rawCandidates.size < 2) return listOf(anchorBook)
+
+    val sortedCandidates = rawCandidates.sortedWith(
+        bookshelfBookComparator(
+            sortBy = settings.sortBy,
+            sortOrder = settings.sortOrder,
+            indexLocale = indexLocale,
+            textBucketResolver = textBucketResolver,
+        )
+    )
+    val (primaryGroups, _) = partitionBooksByGroup(
+        books = sortedCandidates,
+        groupBy = primary,
+        preferSimplifiedDisplay = preferSimplifiedDisplay,
+        aliasIndex = aliasIndex,
+        indexLocale = indexLocale,
+        textBucketResolver = textBucketResolver,
+    )
+    val parentGroup = primaryGroups.firstOrNull { group ->
+        group.books.any { it.id == anchorBook.id }
+    } ?: return listOf(anchorBook)
+
+    if (sub == BookshelfGroupBy.None || sub == BookshelfGroupBy.Origin) {
+        return finalizeCarouselFallback(
+            anchorBook = anchorBook,
+            fallbackDimension = primary,
+            books = parentGroup.books,
+        )
+    }
+
+    return resolveSubGroupCarouselFallback(
+        anchorBook = anchorBook,
+        parentGroup = parentGroup,
+        primary = primary,
+        sub = sub,
+        preferSimplifiedDisplay = preferSimplifiedDisplay,
+        aliasIndex = aliasIndex,
+        indexLocale = indexLocale,
+        textBucketResolver = textBucketResolver,
+    )
+}
+
+private fun filterCarouselCandidates(
+    anchorBook: Book,
+    allBooks: List<Book>,
+    activeBookId: Long,
+    categoryBookIds: Set<Long>?,
+): List<Book> {
+    val filtered = allBooks.filter { candidate ->
+        val isProtected = candidate.id == anchorBook.id || candidate.id == activeBookId
+        val keepByShelf = isProtected || !candidate.isRemovedFromShelf
+        val keepByCategory = categoryBookIds == null || candidate.id in categoryBookIds || candidate.id == anchorBook.id
+        keepByShelf && keepByCategory
+    }
+    return if (filtered.any { it.id == anchorBook.id }) filtered else filtered + anchorBook
+}
+
+private fun resolveSubGroupCarouselFallback(
+    anchorBook: Book,
+    parentGroup: BookGroup,
+    primary: BookshelfGroupBy,
+    sub: BookshelfGroupBy,
+    preferSimplifiedDisplay: Boolean,
+    aliasIndex: GroupAliasIndex,
+    indexLocale: BookshelfIndexLocale,
+    textBucketResolver: BookshelfTextBucketResolver,
+): List<Book> {
+    val (rawSubGroups, ungroupedInParent) = partitionBooksByGroup(
+        books = parentGroup.books,
+        groupBy = sub,
+        preferSimplifiedDisplay = preferSimplifiedDisplay,
+        aliasIndex = aliasIndex,
+        indexLocale = indexLocale,
+        textBucketResolver = textBucketResolver,
+    )
+    val (multiSubGroups, soloSubGroups) = rawSubGroups.partition { it.books.size >= 2 }
+    val matchedSubGroup = multiSubGroups.firstOrNull { group ->
+        group.books.any { it.id == anchorBook.id }
+    }
+    if (matchedSubGroup != null) {
+        return finalizeCarouselFallback(
+            anchorBook = anchorBook,
+            fallbackDimension = sub,
+            books = matchedSubGroup.books,
+        )
+    }
+
+    val looseBooks = if (soloSubGroups.isEmpty()) {
+        ungroupedInParent
+    } else {
+        val orderIndex = HashMap<Long, Int>(parentGroup.books.size)
+        parentGroup.books.forEachIndexed { index, book -> orderIndex[book.id] = index }
+        (soloSubGroups.map { it.books.first() } + ungroupedInParent)
+            .sortedBy { orderIndex[it.id] ?: Int.MAX_VALUE }
+    }
+    return finalizeCarouselFallback(
+        anchorBook = anchorBook,
+        fallbackDimension = primary,
+        books = looseBooks,
+    )
+}
+
+private fun finalizeCarouselFallback(
+    anchorBook: Book,
+    fallbackDimension: BookshelfGroupBy,
+    books: List<Book>,
+): List<Book> {
+    if (!fallbackDimension.isCarouselFallbackEligible()) return listOf(anchorBook)
+    val effective = when (fallbackDimension) {
+        BookshelfGroupBy.Author -> books.filter { it.id == anchorBook.id || it.series.isNullOrBlank() }
+        else -> books
+    }
+    return if (effective.size >= 2) effective else listOf(anchorBook)
 }
 
 /**
@@ -1377,6 +1548,59 @@ fun resolveGroupSortText(
         }
     }
     BookshelfSortBy.Title, BookshelfSortBy.Series, BookshelfSortBy.DateAdded, BookshelfSortBy.PublishDate -> group.name
+}
+
+/**
+ * 书架单书排序比较器：与书架视图排序规则保持一致，主序相同时按书名与 ID 稳定破平。
+ */
+fun bookshelfBookComparator(
+    sortBy: BookshelfSortBy,
+    sortOrder: BookshelfSortOrder,
+    indexLocale: BookshelfIndexLocale = resolveBookshelfIndexLocale(),
+    textBucketResolver: BookshelfTextBucketResolver = bookshelfTextBucketResolver(indexLocale),
+): Comparator<Book> {
+    val textComparator = bookshelfTextComparator(indexLocale, textBucketResolver)
+    val descending = sortOrder == BookshelfSortOrder.Descending
+    return Comparator { a, b ->
+        val primary = when (sortBy) {
+            BookshelfSortBy.Title -> compareBookshelfSortText(
+                a = resolveBookSortText(a, BookshelfSortBy.Title, indexLocale),
+                b = resolveBookSortText(b, BookshelfSortBy.Title, indexLocale),
+                textComparator = textComparator,
+                descending = descending,
+                blankLast = false,
+            )
+            BookshelfSortBy.Author -> compareBookshelfSortText(
+                a = resolveBookSortText(a, BookshelfSortBy.Author, indexLocale),
+                b = resolveBookSortText(b, BookshelfSortBy.Author, indexLocale),
+                textComparator = textComparator,
+                descending = descending,
+                blankLast = true,
+            )
+            BookshelfSortBy.Series -> compareBookshelfSortText(
+                a = resolveBookSortText(a, BookshelfSortBy.Series, indexLocale),
+                b = resolveBookSortText(b, BookshelfSortBy.Series, indexLocale),
+                textComparator = textComparator,
+                descending = descending,
+                blankLast = true,
+            )
+            BookshelfSortBy.DateAdded -> compareEpochMillis(a.createdAt, b.createdAt, descending = descending)
+            BookshelfSortBy.PublishDate -> comparePublishDateKeys(
+                a = parsePublishDateSortKey(a.publishDate),
+                b = parsePublishDateSortKey(b.publishDate),
+                descending = descending,
+            )
+        }
+        if (primary != 0) {
+            primary
+        } else {
+            val titleCmp = textComparator.compare(
+                resolveBookSortText(a, BookshelfSortBy.Title, indexLocale),
+                resolveBookSortText(b, BookshelfSortBy.Title, indexLocale),
+            )
+            if (titleCmp != 0) titleCmp else a.id.compareTo(b.id)
+        }
+    }
 }
 
 private fun sortBookGroups(

@@ -914,8 +914,8 @@ fun BookDetailContent(
                         },
                         carouselContent = if (isMultiVolumeSeries) {
                             {
-                                BookDetailSeriesCoverCarousel(
-                                    seriesBooks = effectiveSeriesBooks,
+                                BookDetailCoverCarousel(
+                                    carouselBooks = effectiveSeriesBooks,
                                     pagerState = pagerState,
                                     coverWidth = HERO_COVER_WIDTH,
                                     collapseProgress = { collapseState.collapseProgress },
@@ -2553,8 +2553,8 @@ private fun BookDetailHeroSection(
 
         if (isMultiVolumeSeries) {
             Spacer(modifier = Modifier.height(6.dp))
-            SeriesVolumeScrubIndicator(
-                seriesBooks = seriesBooks,
+            BookDetailCarouselIndicator(
+                carouselBooks = seriesBooks,
                 pagerState = pagerState,
                 isScrubbing = isScrubbingSeries,
                 onScrubbingChange = onScrubbingSeriesChange,

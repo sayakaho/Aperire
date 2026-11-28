@@ -34,11 +34,13 @@ import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.BookReadingHistorySummary
+import com.dollchestra.aperire.domain.library.BookshelfCategory
+import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
-import com.dollchestra.aperire.domain.library.GroupAliasIndex
 import com.dollchestra.aperire.domain.library.buildBookReadingHistorySummary
-import com.dollchestra.aperire.domain.library.resolveSeriesBooks
+import com.dollchestra.aperire.domain.library.resolveBookDetailCarouselBooks
+import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.book.BOOK_COVER_VIRTUAL_URL
@@ -56,9 +58,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -173,6 +175,7 @@ private data class ProcessedDetailData(
 class BookDetailViewModel(
     application: Application,
     val bookId: Long,
+    val bookshelfCategoryKey: String? = null,
     initialBook: Book? = null,
     initialProgress: ReadingProgress? = null,
     private val bookRepository: BookRepository = AppDataRegistry.bookRepository(application),
@@ -186,11 +189,19 @@ class BookDetailViewModel(
 ) : AndroidViewModel(application) {
 
     companion object {
-        fun provideFactory(application: Application, bookId: Long): ViewModelProvider.Factory =
+        fun provideFactory(
+            application: Application,
+            bookId: Long,
+            bookshelfCategoryKey: String? = null,
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    BookDetailViewModel(application = application, bookId = bookId) as T
+                    BookDetailViewModel(
+                        application = application,
+                        bookId = bookId,
+                        bookshelfCategoryKey = bookshelfCategoryKey,
+                    ) as T
             }
     }
 
@@ -269,9 +280,17 @@ class BookDetailViewModel(
             initialValue = emptyMap()
         )
 
+    private val categoryBookIdMap: StateFlow<Map<Long, Set<Long>>> = categoryRepository
+        .observeCategoryBookIdMap()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyMap()
+        )
+
     val allBookCategoriesMap: StateFlow<Map<Long, List<Category>>> = combine(
         categoryRepository.getAllCategories(),
-        categoryRepository.observeCategoryBookIdMap()
+        categoryBookIdMap
     ) { categories, categoryBookIds ->
         val byBook = HashMap<Long, MutableList<Category>>()
         for (category in categories) {
@@ -287,29 +306,45 @@ class BookDetailViewModel(
         initialValue = emptyMap()
     )
 
-    private val groupAliasIndex: StateFlow<GroupAliasIndex> = bookshelfSettingsStore.settingsState
-        .map { GroupAliasIndex.build(it.groupAliasRules) }
+    private val effectiveBookshelfSettings: StateFlow<BookshelfSettings> = bookshelfSettingsStore.settingsState
+        .map { it.resolveForCategoryKey(bookshelfCategoryKey) }
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = GroupAliasIndex.EMPTY
+            initialValue = BookshelfSettings.DEFAULT
         )
 
+    private val activeCategoryBookIdsFlow = BookshelfCategory.Custom.parseIdOrNull(bookshelfCategoryKey)
+        ?.let { customCategoryId ->
+            categoryBookIdMap
+                .map<Map<Long, Set<Long>>, Set<Long>?> { it[customCategoryId].orEmpty() }
+                .distinctUntilChanged()
+        }
+        ?: flowOf(null)
+
+    // 锚定进入详情页时的初始 bookId 作为轮播作用域基准，避免滑动到同组中带 series 的书籍时列表突变重建 PagerState
     val seriesBooks: StateFlow<List<Book>> = combine(
         _uiState
             .map { (it.loadState as? BookDetailLoadState.Ready)?.book }
-            .distinctUntilChangedBy { it?.id to it?.series },
+            .distinctUntilChanged(),
         allBooks,
-        groupAliasIndex
-    ) { currentBook, books, aliasIndex ->
-        if (currentBook == null) {
+        effectiveBookshelfSettings,
+        activeCategoryBookIdsFlow
+    ) { readyBook, books, settings, categoryBookIds ->
+        val anchorBook = books.firstOrNull { it.id == bookId } ?: readyBook
+        if (anchorBook == null) {
             emptyList()
         } else {
-            resolveSeriesBooks(
-                currentBook = currentBook,
+            val indexLocale = resolveBookshelfIndexLocale()
+            resolveBookDetailCarouselBooks(
+                anchorBook = anchorBook,
                 allBooks = books,
-                aliasIndex = aliasIndex
+                settings = settings,
+                activeBookId = readyBook?.id ?: anchorBook.id,
+                categoryBookIds = categoryBookIds,
+                indexLocale = indexLocale,
+                textBucketResolver = androidBookshelfTextBucketResolver(indexLocale),
             )
         }
     }.stateIn(

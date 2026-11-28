@@ -548,6 +548,13 @@ fun MainScreen(
             onAction(MainNavAction.OpenBookDetail(bookId))
         }
     }
+    val onOpenBookshelfBookDetail = remember(onAction, focusManager, bookshelfViewModel) {
+        { bookId: Long ->
+            prepareBookNavigation(isSearchActive, currentSearchQuery, bookshelfViewModel, focusManager)
+            val categoryKey = bookshelfViewModel.uiState.value.selectedCategory.key
+            onAction(MainNavAction.OpenBookDetail(bookId, categoryKey = categoryKey))
+        }
+    }
     val onNavigateToImport = remember(onAction, focusManager) {
         {
             focusManager.clearFocus()
@@ -658,7 +665,7 @@ fun MainScreen(
                                             viewModel = bookshelfViewModel,
                                             onOpenBook = onOpenBook,
                                             onPrewarmBook = onPrewarmBook,
-                                            onOpenBookDetail = onOpenBookDetail,
+                                            onOpenBookDetail = onOpenBookshelfBookDetail,
                                             onNavigateToImport = onNavigateToImport,
                                             onNavigateToBookManagement = onNavigateToBookManagement,
                                             onNavigateToCategoryManagement = onNavigateToCategoryManagement,

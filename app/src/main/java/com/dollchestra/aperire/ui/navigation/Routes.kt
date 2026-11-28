@@ -14,7 +14,10 @@ sealed interface MainNavAction {
         val isOpeningAsCover: Boolean = false,
     ) : MainNavAction
 
-    data class OpenBookDetail(val bookId: Long) : MainNavAction
+    data class OpenBookDetail(
+        val bookId: Long,
+        val categoryKey: String? = null,
+    ) : MainNavAction
     data object OpenImport : MainNavAction
     data object OpenCloudTransfers : MainNavAction
     data object OpenReadingStats : MainNavAction
@@ -70,7 +73,10 @@ data class ReaderRoute(
 ) : AperireRoute
 
 @Serializable
-data class BookDetailRoute(val bookId: Long) : RegularRoute
+data class BookDetailRoute(
+    val bookId: Long,
+    val categoryKey: String? = null,
+) : RegularRoute
 
 @Serializable
 data object AppearanceSettingsRoute : RegularRoute

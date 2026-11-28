@@ -8,6 +8,7 @@ import com.dollchestra.aperire.data.db.BookEntity
 import com.dollchestra.aperire.data.db.ChapterEntity
 import com.dollchestra.aperire.data.db.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.ReadingProgressEntity
+import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
@@ -16,11 +17,19 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.library.BookshelfCategory
+import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
+import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfSettings
+import com.dollchestra.aperire.domain.library.BookshelfSortBy
+import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.GroupAliasIndex
 import com.dollchestra.aperire.domain.library.GroupAliasRule
 import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.library.resolveSeriesBooks
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -40,6 +49,8 @@ class BookDetailViewModelTest {
 
     private lateinit var application: Application
     private lateinit var database: AppDatabase
+    private lateinit var categoryRepository: CategoryRepository
+    private lateinit var bookshelfSettingsStore: BookshelfSettingsStore
     private lateinit var bookRepository: BookRepository
     private lateinit var annotationRepository: AnnotationRepository
     private lateinit var bookLibraryService: BookLibraryService
@@ -48,10 +59,12 @@ class BookDetailViewModelTest {
     fun setUp() {
         application = RuntimeEnvironment.getApplication()
         database = AppDatabase.getInstance(application)
+        categoryRepository = CategoryRepository(application)
+        bookshelfSettingsStore = BookshelfSettingsStore(application)
         runBlocking(Dispatchers.IO) {
             database.clearAllTables()
+            bookshelfSettingsStore.updateSettings(BookshelfSettings.DEFAULT)
         }
-        val categoryRepository = CategoryRepository(application)
         bookRepository = BookRepository(application)
         annotationRepository = AnnotationRepository(application)
         bookLibraryService = BookLibraryService(
@@ -68,10 +81,13 @@ class BookDetailViewModelTest {
 
     private fun seedBook(
         title: String = "测试书名",
+        author: String? = "测试作者",
         format: String = "epub",
         totalChapters: Int = 3,
         series: String? = null,
         seriesPosition: Float? = null,
+        sourceDisplayPath: String? = null,
+        createdAt: Long = System.currentTimeMillis(),
         removedAt: Long? = null
     ): Long = runBlocking(Dispatchers.IO) {
         val uuid = UUID.randomUUID().toString()
@@ -79,10 +95,12 @@ class BookDetailViewModelTest {
             BookEntity(
                 bookUuid = uuid,
                 title = title,
-                author = "测试作者",
+                author = author,
                 publisher = "测试出版社",
                 series = series,
                 seriesPosition = seriesPosition,
+                sourceDisplayPath = sourceDisplayPath,
+                createdAt = createdAt,
                 removedAt = removedAt,
                 originalFileName = "$title.$format",
                 fileUri = "/sandbox/$uuid.$format",
@@ -565,5 +583,117 @@ class BookDetailViewModelTest {
         assertEquals(1, ready.bookmarkCount)
         assertFalse(viewModel.uiState.value.isDescriptionExpanded)
         assertFalse(viewModel.uiState.value.isBookmarksExpanded)
+    }
+
+    @Test
+    fun seriesBooks_locksSessionScopeWhenSwipingIntoBookWithSeries() {
+        val dirNoSeriesId = seedBook(
+            title = "合集 01",
+            sourceDisplayPath = "/Books/Anthology/01.epub",
+            createdAt = 100L
+        )
+        val dirWithSeriesId = seedBook(
+            title = "合集 02",
+            series = "外部系列",
+            seriesPosition = 1f,
+            sourceDisplayPath = "/Books/Anthology/02.epub",
+            createdAt = 200L
+        )
+        seedBook(
+            title = "外部系列 02",
+            series = "外部系列",
+            seriesPosition = 2f,
+            sourceDisplayPath = "/Books/Other/02.epub",
+            createdAt = 300L
+        )
+        runBlocking(Dispatchers.IO) {
+            bookshelfSettingsStore.updateSettings(
+                BookshelfSettings(
+                    groupBy = BookshelfGroupBy.Directory,
+                    sortBy = BookshelfSortBy.DateAdded,
+                    sortOrder = BookshelfSortOrder.Ascending
+                )
+            )
+        }
+
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = dirNoSeriesId,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService,
+            categoryRepository = categoryRepository,
+            bookshelfSettingsStore = bookshelfSettingsStore
+        )
+
+        val collector = CoroutineScope(Dispatchers.Default).launch {
+            viewModel.seriesBooks.collect {}
+        }
+        try {
+            drainUntil { viewModel.seriesBooks.value.size == 2 }
+            assertEquals(listOf(dirNoSeriesId, dirWithSeriesId), viewModel.seriesBooks.value.map { it.id })
+
+            viewModel.selectBook(dirWithSeriesId)
+            drainUntil {
+                val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
+                state?.book?.id == dirWithSeriesId
+            }
+
+            assertEquals(listOf(dirNoSeriesId, dirWithSeriesId), viewModel.seriesBooks.value.map { it.id })
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    @Test
+    fun seriesBooks_resolvesRememberedCategoryViewAndFiltersByCategory() {
+        val inCat1 = seedBook(title = "甲卷", author = "同作者", createdAt = 300L)
+        val inCat2 = seedBook(title = "乙卷", author = "同作者", createdAt = 200L)
+        val outCat = seedBook(title = "丙卷", author = "同作者", createdAt = 100L)
+        val categoryId = runBlocking(Dispatchers.IO) {
+            val category = categoryRepository.createCategory("我的书单")
+            categoryRepository.addBookToCategory(inCat1, category.id)
+            categoryRepository.addBookToCategory(inCat2, category.id)
+            category.id
+        }
+        val categoryKey = BookshelfCategory.Custom(categoryId, "我的书单").key
+        runBlocking(Dispatchers.IO) {
+            bookshelfSettingsStore.updateSettings(
+                BookshelfSettings(
+                    groupBy = BookshelfGroupBy.None,
+                    rememberCategoryView = true,
+                    categoryViewConfigs = mapOf(
+                        categoryKey to BookshelfCategoryViewConfig(
+                            groupBy = BookshelfGroupBy.Author,
+                            sortBy = BookshelfSortBy.DateAdded,
+                            sortOrder = BookshelfSortOrder.Descending
+                        )
+                    )
+                )
+            )
+        }
+
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = inCat1,
+            bookshelfCategoryKey = categoryKey,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService,
+            categoryRepository = categoryRepository,
+            bookshelfSettingsStore = bookshelfSettingsStore
+        )
+
+        val collector = CoroutineScope(Dispatchers.Default).launch {
+            viewModel.seriesBooks.collect {}
+        }
+        try {
+            drainUntil { viewModel.seriesBooks.value.size == 2 }
+            val resolved = viewModel.seriesBooks.value
+            assertEquals(listOf(inCat1, inCat2), resolved.map { it.id })
+            assertFalse(resolved.any { it.id == outCat })
+        } finally {
+            collector.cancel()
+        }
     }
 }
