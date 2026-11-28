@@ -393,7 +393,9 @@ fun BookDetailScreen(
         allBookCategoriesMap = allBookCategoriesMap,
         onOpenCloudTransfers = onOpenCloudTransfers,
         onOpenAccounts = onOpenAccounts,
-        onLoadImageBytes = viewModel::resolveImageBytes,
+        onLoadBookImageBytes = { targetBookId, path ->
+            viewModel.resolveImageBytes(path, targetBookId)
+        },
         onPeekCoverBitmap = viewModel::peekCoverBitmap,
         onPeekBackdropBitmap = viewModel::peekBackdropBitmap,
         onResolveBackdropBitmap = viewModel::loadBackdropBitmap,
@@ -445,6 +447,7 @@ fun BookDetailContent(
     onOpenCloudTransfers: () -> Unit = {},
     onOpenAccounts: () -> Unit = {},
     onLoadImageBytes: (suspend (path: String) -> ByteArray?)? = null,
+    onLoadBookImageBytes: (suspend (bookId: Long, path: String) -> ByteArray?)? = null,
     onPeekCoverBitmap: ((bookId: Long) -> ImageBitmap?)? = null,
     onPeekBackdropBitmap: ((bookId: Long) -> ImageBitmap?)? = null,
     onResolveBackdropBitmap: (suspend (bookId: Long) -> ImageBitmap?)? = null,
@@ -601,6 +604,16 @@ fun BookDetailContent(
             val coroutineScope = rememberCoroutineScope()
             val haptic = LocalHapticFeedback.current
             val imageAnchorRegistry = remember { BookImageAnchorRegistry() }
+            val resolvedLoadImageBytes: (suspend (String) -> ByteArray?)? = remember(
+                book.id,
+                onLoadBookImageBytes,
+                onLoadImageBytes
+            ) {
+                when {
+                    onLoadBookImageBytes != null -> { path -> onLoadBookImageBytes(book.id, path) }
+                    else -> onLoadImageBytes
+                }
+            }
 
             val effectiveSeriesBooks = remember(seriesBooks, book) {
                 if (seriesBooks.size >= 2 && seriesBooks.any { it.id == book.id }) {
@@ -990,7 +1003,7 @@ fun BookDetailContent(
                                         showPurgeDialog = true
                                     }
                                 },
-                                onLoadImageBytes = onLoadImageBytes,
+                                onLoadImageBytes = resolvedLoadImageBytes,
                                 anchorRegistry = imageAnchorRegistry,
                                 onOpenIllustration = { illustration ->
                                     activeImagePreview = BookImagePreview(
@@ -1165,7 +1178,7 @@ fun BookDetailContent(
                         illustrations = if (allowArchiveActions) loadState.illustrations else emptyList(),
                         currentChapterIndex = loadState.progress?.resumeChapterIndex ?: 0,
                         currentChapterTitle = book.title,
-                        onLoadImageBytes = onLoadImageBytes,
+                        onLoadImageBytes = resolvedLoadImageBytes,
                         onJumpToLocation = if (allowArchiveActions) {
                             { chapterIndex, _, _ ->
                                 activeImagePreview = null
@@ -2408,7 +2421,8 @@ private fun BookDetailIllustrationCard(
     }
     val thumbnailBitmap by produceState<ImageBitmap?>(
         initialValue = thumbnailCache[anchorKey],
-        key1 = anchorKey
+        key1 = anchorKey,
+        key2 = onLoadImageBytes
     ) {
         if (value != null || onLoadImageBytes == null) return@produceState
         value = withContext(Dispatchers.IO) {

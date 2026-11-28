@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.os.ParcelFileDescriptor
+import android.util.Base64
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -171,6 +172,53 @@ class BookStorageHelperTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun decodeSampledBitmap_decodesKf8EmbeddedImageSvgAndRespectsTargetBounds() {
+        val embeddedPng = createSolidImageBytes(800, 1200, Color.rgb(180, 70, 90), Bitmap.CompressFormat.PNG)
+        val b64 = Base64.encodeToString(embeddedPng, Base64.NO_WRAP)
+        val svgXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 800 1200">
+                <image width="800" height="1200" xlink:href="data:image/png;base64,$b64"/>
+            </svg>
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+
+        assertTrue(BookStorageHelper.isLikelySvgBytes(svgXml))
+        assertArrayEquals(embeddedPng, BookStorageHelper.extractSingleEmbeddedImageBytes(svgXml))
+
+        val decoded = BookStorageHelper.decodeSampledBitmap(
+            bytes = svgXml,
+            reqWidth = 400,
+            reqHeight = 400,
+            allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        )
+        assertNotNull(decoded)
+        assertEquals(267, decoded!!.width)
+        assertEquals(400, decoded.height)
+    }
+
+    @Test
+    fun decodeSampledBitmap_rendersPureVectorSvgAndPreservesAspectRatio() {
+        val vectorSvg = """
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400">
+                <rect x="0" y="0" width="800" height="400" fill="#336699"/>
+            </svg>
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+
+        assertTrue(BookStorageHelper.isLikelySvgBytes(vectorSvg))
+        assertNull(BookStorageHelper.extractSingleEmbeddedImageBytes(vectorSvg))
+
+        val decoded = BookStorageHelper.decodeSampledBitmap(
+            bytes = vectorSvg,
+            reqWidth = 400,
+            reqHeight = 400,
+            allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        )
+        assertNotNull(decoded)
+        assertEquals(400, decoded!!.width)
+        assertEquals(200, decoded.height)
     }
 
     private fun createSolidImageBytes(

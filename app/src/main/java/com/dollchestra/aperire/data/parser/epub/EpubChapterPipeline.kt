@@ -127,6 +127,78 @@ class EpubChapterPipeline(
     }
 
     /**
+     * 轻量提取单章的词素字数与合格插图列表，不生成渲染 HTML/Bundle 且不污染章节缓存。
+     */
+    fun harvestChapter(
+        archive: BookArchive,
+        bookId: Long,
+        chapter: Chapter
+    ): ChapterHarvest {
+        val splitPaths = chapter.resourcePaths
+            .map { archive.extractEntryPath(it) }
+            .filter { archive.hasEntry(it) }
+        val targetPaths = if (splitPaths.isNotEmpty()) {
+            splitPaths
+        } else {
+            val primary = archive.extractEntryPath(chapter.primaryResourcePath)
+            if (primary.isNotEmpty() && archive.hasEntry(primary)) listOf(primary) else emptyList()
+        }
+        if (targetPaths.isEmpty()) {
+            return ChapterHarvest(chapter.index, 0L, emptyList())
+        }
+
+        var totalWords = 0L
+        val allIllustrations = mutableListOf<BookIllustration>()
+        var nextBlockIndex = 0
+        for (path in targetPaths) {
+            val rawHtml = archive.readText(path)
+            val doc = Jsoup.parse(transformHtml(rawHtml))
+            doc.select("script").remove()
+            val (words, illusts) = rebaseAndHarvest(
+                doc = doc,
+                chapterFilePath = path,
+                archive = archive,
+                bookId = bookId,
+                chapterIndex = chapter.index,
+                chapterTitle = chapter.title,
+                rebaseUrls = true,
+                harvest = true,
+                resourcePrefix = "/",
+                initialBlockIndex = nextBlockIndex
+            )
+            totalWords += words
+            allIllustrations.addAll(illusts)
+            nextBlockIndex += illusts.size
+        }
+        return ChapterHarvest(chapter.index, totalWords, allIllustrations)
+    }
+
+    /**
+     * 顺序扫描归档全部章节并聚合去重后的全书插图清单与总字数。
+     */
+    fun harvestBook(
+        archive: BookArchive,
+        bookId: Long,
+        chapters: List<Chapter>,
+        coverPath: String? = null,
+        onBeforeChapter: () -> Unit = {}
+    ): Pair<List<BookIllustration>, Long> {
+        val perChapterIllustrations = ArrayList<List<BookIllustration>>(chapters.size)
+        var totalWords = 0L
+        for (chapter in chapters) {
+            onBeforeChapter()
+            val harvested = harvestChapter(archive, bookId, chapter)
+            perChapterIllustrations.add(harvested.illustrations)
+            totalWords += harvested.wordCount
+        }
+        val aggregated = aggregateBookIllustrations(
+            chapterIllustrations = perChapterIllustrations,
+            coverPath = coverPath
+        )
+        return aggregated to totalWords
+    }
+
+    /**
      * 获取指定章节处理后的完整 HTML 字符串。
      * 若已在内存 LRU 缓存中则直接零 I/O 命中返回，未命中时执行清洗、变基与包装。
      */
@@ -512,7 +584,8 @@ class EpubChapterPipeline(
         chapterTitle: String = "",
         rebaseUrls: Boolean = true,
         harvest: Boolean = true,
-        resourcePrefix: String = "/"
+        resourcePrefix: String = "/",
+        initialBlockIndex: Int = 0
     ): Pair<Long, List<BookIllustration>> {
         val normPrefix = normalizeResourcePrefix(resourcePrefix)
         val normChapterPath = ReaderPathMath.normalizePath(chapterFilePath)
@@ -524,7 +597,7 @@ class EpubChapterPipeline(
 
         var totalWords = 0L
         val illustrations = mutableListOf<BookIllustration>()
-        var blockIdx = 0
+        var blockIdx = initialBlockIndex
         var bodyDepth = -1
 
         doc.traverse(object : org.jsoup.select.NodeVisitor {

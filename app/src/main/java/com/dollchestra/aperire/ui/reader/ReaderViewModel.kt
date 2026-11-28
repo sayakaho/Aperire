@@ -15,6 +15,7 @@ import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.tts.TtsPlaybackController
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Chapter
@@ -884,7 +885,9 @@ class ReaderViewModel(
         repository.loadCoverBitmaps(bookId, reqWidth, reqHeight)
 
     fun onChaptersHarvested(illustrations: List<BookIllustration>, wordCount: Long) {
-        if (illustrations.isNotEmpty() || wordCount > 0L) {
+        val isArchiveBook = _uiState.value.book?.let { BookFormat.isArchiveFormat(it.format) } == true
+        val shouldPersistIllustrations = isArchiveBook || illustrations.isNotEmpty()
+        if (shouldPersistIllustrations || wordCount > 0L) {
             _uiState.update { current ->
                 current.copy(
                     illustrations = if (illustrations.isNotEmpty() && current.illustrations.isEmpty()) illustrations else current.illustrations,
@@ -892,7 +895,12 @@ class ReaderViewModel(
                 )
             }
             backgroundScope.launch {
-                repository.saveHarvestedMetadata(bookId, illustrations, wordCount)
+                repository.saveHarvestedMetadata(
+                    bookId = bookId,
+                    illustrations = illustrations,
+                    wordCount = wordCount,
+                    persistIllustrations = shouldPersistIllustrations
+                )
             }
         }
     }

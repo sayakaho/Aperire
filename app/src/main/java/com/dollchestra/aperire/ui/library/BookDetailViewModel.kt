@@ -204,7 +204,8 @@ class BookDetailViewModel(
     private val bookshelfSettingsStore: BookshelfSettingsStore = AppDataRegistry.bookshelfSettingsStore(application),
     private val coverSearchService: CoverSearchService? = AppDataRegistry.coverSearchService(application),
     private val cloudTransferManager: CloudTransferManager = AppDataRegistry.cloudTransferManager(application),
-    private val ensureMetadata: suspend (Long) -> Book? = bookLibraryService::ensureBookMetadata
+    private val ensureMetadata: suspend (Long) -> Book? = bookLibraryService::ensureBookMetadata,
+    private val ensureIllustrations: suspend (Long) -> Book? = bookLibraryService::ensureBookIllustrations
 ) : AndroidViewModel(application) {
 
     companion object {
@@ -230,6 +231,7 @@ class BookDetailViewModel(
 
     private val loadEpoch = AtomicLong(0L)
     private var loadJob: Job? = null
+    private var harvestJob: Job? = null
 
     private fun buildOptimisticReadyState(
         targetBookId: Long,
@@ -375,6 +377,7 @@ class BookDetailViewModel(
         if (targetBookId == _activeBookId.value) return
         val nextEpoch = loadEpoch.incrementAndGet()
         loadJob?.cancel()
+        harvestJob?.cancel()
         latestSnapshot = null
         _activeBookId.value = targetBookId
 
@@ -514,6 +517,7 @@ class BookDetailViewModel(
         epoch: Long = loadEpoch.incrementAndGet()
     ) {
         loadJob?.cancel()
+        harvestJob?.cancel()
         loadJob = viewModelScope.launch {
             val currentLoadState = _uiState.value.loadState
             val isSameBookReady = currentLoadState is BookDetailLoadState.Ready &&
@@ -558,6 +562,10 @@ class BookDetailViewModel(
                         uploadProgress = activeUploads[targetBookId]
                     ).withSnapshot(effectiveSnapshot)
                 )
+
+                if (shouldHarvestIllustrations(book, chapters)) {
+                    scheduleIllustrationHarvest(targetBookId, epoch)
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -565,6 +573,26 @@ class BookDetailViewModel(
                 _uiState.value = _uiState.value.copy(
                     loadState = BookDetailLoadState.Error(e.message ?: "Failed to load book")
                 )
+            }
+        }
+    }
+
+    private fun shouldHarvestIllustrations(book: Book, chapters: List<Chapter>): Boolean {
+        if (book.isRemovedFromShelf || book.illustrationsJson != null) return false
+        return chapters.isNotEmpty() && BookFormat.isArchiveFormat(book.format)
+    }
+
+    private fun scheduleIllustrationHarvest(targetBookId: Long, epoch: Long) {
+        harvestJob?.cancel()
+        harvestJob = viewModelScope.launch {
+            try {
+                val harvestedBook = ensureIllustrations(targetBookId) ?: return@launch
+                if (!isEpochActive(targetBookId, epoch)) return@launch
+                applyObservedBook(targetBookId, harvestedBook)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                // 收割失败时保持当前 Ready 状态，不阻断核心详情内容展示
             }
         }
     }
@@ -664,10 +692,12 @@ class BookDetailViewModel(
         }
     }
 
-    suspend fun resolveImageBytes(urlOrPath: String): ByteArray? {
-        val targetId = _activeBookId.value
+    suspend fun resolveImageBytes(
+        urlOrPath: String,
+        targetBookId: Long = _activeBookId.value
+    ): ByteArray? {
         if (urlOrPath == BOOK_COVER_VIRTUAL_URL) {
-            return bookRepository.readCoverBytes(targetId)
+            return bookRepository.readCoverBytes(targetBookId)
         }
         val targetPath = ReaderPathMath.normalizePath(
             if (urlOrPath.contains(".epub.local/")) {
@@ -678,8 +708,8 @@ class BookDetailViewModel(
         )
         if (targetPath.isEmpty()) return null
         return withContext(Dispatchers.IO) {
-            readPooledArchiveEntryBytes(targetId, targetPath)
-                ?: bookRepository.readEpubEntryBytes(targetId, targetPath)
+            readPooledArchiveEntryBytes(targetBookId, targetPath)
+                ?: bookRepository.readEpubEntryBytes(targetBookId, targetPath)
         }
     }
 
@@ -741,6 +771,7 @@ class BookDetailViewModel(
         val readyBook = (_uiState.value.loadState as? BookDetailLoadState.Ready)
             ?.book
             ?.takeIf { it.id == targetBookId }
+            ?: bookRepository.peekBook(targetBookId)
             ?: return null
         return BookSessionPool.readArchiveEntryBytes(getApplication(), readyBook, entryPath)
     }

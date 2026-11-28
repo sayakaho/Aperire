@@ -349,18 +349,20 @@ class BookRepository internal constructor(
     suspend fun saveHarvestedMetadata(
         bookId: Long,
         illustrations: List<BookIllustration>,
-        wordCount: Long
+        wordCount: Long,
+        persistIllustrations: Boolean = true
     ) = withContext(ioDispatcher) {
-        val illustrationsJson = if (illustrations.isNotEmpty()) Json.encodeToString(illustrations) else null
+        val illustrationsJson = if (persistIllustrations) Json.encodeToString(illustrations) else null
         db.withTransaction {
             if (illustrationsJson != null) {
                 val updatedRows = bookDao.updateIllustrations(bookId, illustrationsJson)
                 if (updatedRows == 0) {
-                    val cached = cache.getBook(bookId)
+                    val existingTocJson = bookDao.getManifest(bookId)?.tocJson
+                        ?: cache.getBook(bookId)?.tocJson
                     bookDao.upsertManifest(
                         BookManifestEntity(
                             bookId = bookId,
-                            tocJson = cached?.tocJson,
+                            tocJson = existingTocJson,
                             illustrationsJson = illustrationsJson
                         )
                     )

@@ -8,11 +8,14 @@ import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
+import android.util.Base64
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
+import com.caverock.androidsvg.SVG
 import com.dollchestra.aperire.domain.book.BookFileNotFoundException
 import com.dollchestra.aperire.domain.book.FileDescriptorOpenFailedException
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
@@ -43,6 +46,16 @@ object BookStorageHelper {
     const val DEFAULT_COVER_MAX_DIMENSION_PX = 2048
     const val DEFAULT_COVER_WEBP_QUALITY = 88
     private const val SIMPLE_LOSSY_WEBP_HEADER_BYTES = 16
+    private const val SVG_SNIFF_MAX_BYTES = 512
+    private val SVG_IMAGE_TAG_REGEX = Regex("""<image\b[^>]*>""", RegexOption.IGNORE_CASE)
+    private val SVG_DATA_URI_HREF_REGEX = Regex(
+        """(?:xlink:href|href)\s*=\s*["']data:image/[^;"']+;base64,([^"']+)["']""",
+        RegexOption.IGNORE_CASE
+    )
+    private val SVG_VECTOR_DRAW_TAG_REGEX = Regex(
+        """<(?:path|rect|circle|ellipse|polygon|polyline|line|text|use|foreignObject)\b""",
+        RegexOption.IGNORE_CASE
+    )
 
     fun resolveCoverRelativePath(bookUuid: String): String = "$COVERS_DIR/$bookUuid.$COVER_IMAGE_EXTENSION"
 
@@ -380,7 +393,7 @@ object BookStorageHelper {
     }
 
     /**
-     * 通过 ImageDecoder 从字节数组按目标视口等比精确降采样解码（自动修正 EXIF 方向，绝不放大原图）。
+     * 从字节数组按目标视口等比精确降采样解码位图（支持光栅图与 SVG / KF8 单图 SVG 封装，绝不放大原图）。
      */
     fun decodeSampledBitmap(
         bytes: ByteArray,
@@ -390,9 +403,99 @@ object BookStorageHelper {
         mutable: Boolean = false
     ): Bitmap? {
         if (reqWidth <= 0 || reqHeight <= 0 || bytes.isEmpty()) return null
+        if (isLikelySvgBytes(bytes)) {
+            return decodeSvgBitmap(bytes, reqWidth, reqHeight, allocator, mutable)
+        }
+        return decodeRasterSampledBitmap(bytes, reqWidth, reqHeight, allocator, mutable)
+    }
+
+    private fun decodeRasterSampledBitmap(
+        bytes: ByteArray,
+        reqWidth: Int,
+        reqHeight: Int,
+        allocator: Int,
+        mutable: Boolean
+    ): Bitmap? {
         val source = runCatching { ImageDecoder.createSource(ByteBuffer.wrap(bytes)) }.getOrNull() ?: return null
         return decodeSampledBitmap(source, reqWidth, reqHeight, allocator, mutable)
     }
+
+    private fun decodeSvgBitmap(
+        bytes: ByteArray,
+        reqWidth: Int,
+        reqHeight: Int,
+        allocator: Int,
+        mutable: Boolean
+    ): Bitmap? {
+        extractSingleEmbeddedImageBytes(bytes)?.let { embeddedBytes ->
+            decodeRasterSampledBitmap(embeddedBytes, reqWidth, reqHeight, allocator, mutable)?.let { return it }
+        }
+        return renderSvgToBitmap(bytes, reqWidth, reqHeight)
+    }
+
+    internal fun isLikelySvgBytes(bytes: ByteArray): Boolean {
+        var offset = if (hasUtf8Bom(bytes)) 3 else 0
+        while (offset < bytes.size && bytes[offset].toInt() in intArrayOf(' '.code, '\t'.code, '\r'.code, '\n'.code)) {
+            offset++
+        }
+        if (offset >= bytes.size || bytes[offset] != '<'.code.toByte()) return false
+        val len = minOf(bytes.size - offset, SVG_SNIFF_MAX_BYTES)
+        val header = String(bytes, offset, len, Charsets.UTF_8)
+        return header.contains("<svg", ignoreCase = true)
+    }
+
+    private fun hasUtf8Bom(bytes: ByteArray): Boolean {
+        if (bytes.size < 3) return false
+        return bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
+    }
+
+    internal fun extractSingleEmbeddedImageBytes(svgBytes: ByteArray): ByteArray? {
+        val svgText = runCatching { String(svgBytes, Charsets.UTF_8) }.getOrNull() ?: return null
+        if (SVG_VECTOR_DRAW_TAG_REGEX.containsMatchIn(svgText)) return null
+        val imageMatches = SVG_IMAGE_TAG_REGEX.findAll(svgText).take(2).toList()
+        if (imageMatches.size != 1) return null
+        val hrefMatch = SVG_DATA_URI_HREF_REGEX.find(imageMatches.first().value) ?: return null
+        val base64Payload = hrefMatch.groupValues[1].trim()
+        if (base64Payload.isEmpty()) return null
+        return runCatching {
+            Base64.decode(base64Payload, Base64.DEFAULT)
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun renderSvgToBitmap(
+        bytes: ByteArray,
+        reqWidth: Int,
+        reqHeight: Int
+    ): Bitmap? = runCatching {
+        val svg = SVG.getFromInputStream(ByteArrayInputStream(bytes)) ?: return null
+        val viewBox = svg.documentViewBox
+        val rawWidth = when {
+            viewBox != null && viewBox.width() > 0f -> viewBox.width()
+            svg.documentWidth > 0f -> svg.documentWidth
+            else -> reqWidth.toFloat()
+        }
+        val rawHeight = when {
+            viewBox != null && viewBox.height() > 0f -> viewBox.height()
+            svg.documentHeight > 0f -> svg.documentHeight
+            else -> reqHeight.toFloat()
+        }
+        val scale = minOf(
+            reqWidth.toFloat() / rawWidth,
+            reqHeight.toFloat() / rawHeight,
+            1f
+        )
+        val targetWidth = (rawWidth * scale).roundToInt().coerceIn(1, reqWidth)
+        val targetHeight = (rawHeight * scale).roundToInt().coerceIn(1, reqHeight)
+        if (viewBox == null) {
+            svg.setDocumentViewBox(0f, 0f, rawWidth, rawHeight)
+        }
+        svg.documentWidth = targetWidth.toFloat()
+        svg.documentHeight = targetHeight.toFloat()
+        val bitmap = createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        svg.renderToCanvas(canvas)
+        bitmap
+    }.getOrNull()
 
     private fun decodeSampledBitmap(
         source: ImageDecoder.Source,

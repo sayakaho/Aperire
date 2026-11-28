@@ -16,6 +16,7 @@ import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.data.parser.BookArchive
 import com.dollchestra.aperire.data.parser.BookArchiveOpener
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
+import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
 import com.dollchestra.aperire.data.parser.epub.EpubParser
 import com.dollchestra.aperire.data.parser.mobi.MobiArchive
 import com.dollchestra.aperire.data.parser.mobi.MobiParser
@@ -215,6 +216,68 @@ class BookLibraryService(
         bookLockFor(bookId).withLock {
             ensureBookMetadataUnlocked(bookId)
         }
+    }
+
+    /**
+     * 为尚未扫描插图清单的归档书籍执行按需轻量收割并落盘（空结果写入 `"[]"` 以区分未扫描 `null`）。
+     */
+    suspend fun ensureBookIllustrations(bookId: Long): Book? = withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
+        bookRepository.cache.getBookIfFullyLoaded(bookId)?.let { cached ->
+            if (!cached.needsIllustrationHarvest()) {
+                return@withContext cached
+            }
+        }
+
+        bookLockFor(bookId).withLock {
+            currentCoroutineContext().ensureActive()
+            val book = ensureBookMetadataUnlocked(bookId) ?: return@withLock null
+            if (!book.needsIllustrationHarvest()) {
+                return@withLock book
+            }
+
+            val chapters = bookRepository.getChapters(bookId)
+            if (chapters.isEmpty()) return@withLock book
+
+            val coroutineContext = currentCoroutineContext()
+            try {
+                val (illustrations, totalWords) = BookArchiveOpener.open(
+                    context = context,
+                    fileUri = book.fileUri,
+                    format = book.format
+                ).use { archive ->
+                    EpubChapterPipeline().harvestBook(
+                        archive = archive,
+                        bookId = bookId,
+                        chapters = chapters,
+                        coverPath = book.coverPath,
+                        onBeforeChapter = { coroutineContext.ensureActive() }
+                    )
+                }
+
+                val wordCountToPersist = if (book.wordCount <= 0L) totalWords else 0L
+                bookRepository.saveHarvestedMetadata(
+                    bookId = bookId,
+                    illustrations = illustrations,
+                    wordCount = wordCountToPersist,
+                    persistIllustrations = true
+                )
+                bookRepository.cache.getBook(bookId) ?: book.copy(
+                    illustrationsJson = Json.encodeToString(illustrations),
+                    wordCount = if (wordCountToPersist > 0L) wordCountToPersist else book.wordCount
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w(TAG, "On-demand illustration harvest failed for book $bookId (${book.fileUri})", e)
+                book
+            }
+        }
+    }
+
+    private fun Book.needsIllustrationHarvest(): Boolean {
+        if (illustrationsJson != null || isRemovedFromShelf) return false
+        return fileUri.isNotBlank() && BookFormat.isArchiveFormat(format)
     }
 
     private suspend fun ensureBookMetadataUnlocked(bookId: Long): Book? {

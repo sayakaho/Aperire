@@ -233,14 +233,19 @@ object AppWarmupCoordinator {
                 val repository = AppDataRegistry.bookRepository(appContext)
                 val libraryService = AppDataRegistry.bookLibraryService(appContext)
                 coroutineScope {
-                    launch { libraryService.ensureBookMetadata(bookId) }
-                    launch { repository.getChapters(bookId) }
+                    val metadataJob = launch { libraryService.ensureBookMetadata(bookId) }
+                    val chaptersJob = launch { repository.getChapters(bookId) }
                     launch { repository.getProgress(bookId) }
                     launch {
                         val metrics = appContext.resources.displayMetrics
                         val reqWidth = metrics.widthPixels.coerceAtLeast(720)
                         val reqHeight = metrics.heightPixels.coerceAtLeast(1280)
                         repository.loadCoverBitmaps(bookId, reqWidth, reqHeight)
+                    }
+                    launch {
+                        metadataJob.join()
+                        chaptersJob.join()
+                        libraryService.ensureBookIllustrations(bookId)
                     }
                 }
             }
