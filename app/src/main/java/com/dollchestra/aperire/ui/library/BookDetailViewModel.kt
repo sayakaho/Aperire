@@ -19,6 +19,8 @@ import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
+import com.dollchestra.aperire.data.repository.PreparedShareBook
+import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookIllustration
@@ -146,10 +148,17 @@ sealed interface BookDetailLoadState {
     data class Error(val message: String) : BookDetailLoadState
 }
 
+data class BookExportSpec(
+    val bookId: Long,
+    val fileName: String,
+    val mimeType: String
+)
+
 data class BookDetailUiState(
     val loadState: BookDetailLoadState = BookDetailLoadState.Loading,
     val isDescriptionExpanded: Boolean = false,
-    val isBookmarksExpanded: Boolean = false
+    val isBookmarksExpanded: Boolean = false,
+    val isReparsing: Boolean = false
 )
 
 private data class LiveDetailSnapshot(
@@ -205,7 +214,8 @@ class BookDetailViewModel(
     private val coverSearchService: CoverSearchService? = AppDataRegistry.coverSearchService(application),
     private val cloudTransferManager: CloudTransferManager = AppDataRegistry.cloudTransferManager(application),
     private val ensureMetadata: suspend (Long) -> Book? = bookLibraryService::ensureBookMetadata,
-    private val ensureIllustrations: suspend (Long) -> Book? = bookLibraryService::ensureBookIllustrations
+    private val ensureIllustrations: suspend (Long) -> Book? = bookLibraryService::ensureBookIllustrations,
+    private val reparseBookAction: suspend (Long) -> Book? = bookLibraryService::reparseBook
 ) : AndroidViewModel(application) {
 
     companion object {
@@ -683,6 +693,68 @@ class BookDetailViewModel(
             )
         }
     }
+
+    fun markAsFinished() {
+        val targetId = _activeBookId.value
+        viewModelScope.launch {
+            bookRepository.markAsFinished(targetId)
+            val progress = bookRepository.getProgress(targetId)
+            val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@launch
+            if (currentReady.book.id != targetId) return@launch
+            _uiState.value = _uiState.value.copy(
+                loadState = currentReady.copy(progress = progress)
+            )
+        }
+    }
+
+    fun removeFromShelf(onRemoved: () -> Unit) {
+        val targetId = _activeBookId.value
+        viewModelScope.launch {
+            bookRepository.deleteBook(targetId)
+            onRemoved()
+        }
+    }
+
+    suspend fun reparseBook(): Result<Unit> {
+        val targetId = _activeBookId.value
+        if (_uiState.value.isReparsing) {
+            return Result.failure(IllegalStateException("Already reparsing"))
+        }
+        _uiState.value = _uiState.value.copy(isReparsing = true)
+        return try {
+            reparseBookAction(targetId)
+                ?: return Result.failure(IllegalStateException("Book not found"))
+            if (targetId == _activeBookId.value) {
+                loadData(targetBookId = targetId)
+                loadJob?.join()
+            }
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            if (_uiState.value.isReparsing) {
+                _uiState.value = _uiState.value.copy(isReparsing = false)
+            }
+        }
+    }
+
+    fun resolveExportSpec(book: Book): BookExportSpec = BookExportSpec(
+        bookId = book.id,
+        fileName = BookStorageHelper.resolveExportFileName(
+            title = book.title,
+            originalFileName = book.originalFileName,
+            format = book.format
+        ),
+        mimeType = BookStorageHelper.resolveBookMimeType(book.format)
+    )
+
+    suspend fun exportBookToUri(bookId: Long, destinationUri: Uri): Result<Unit> =
+        bookRepository.exportBookToUri(bookId, destinationUri)
+
+    suspend fun prepareShareBook(bookId: Long): Result<PreparedShareBook> =
+        bookRepository.prepareShareableBookFile(bookId)
 
     fun purgeBook(onPurged: () -> Unit) {
         val targetId = _activeBookId.value

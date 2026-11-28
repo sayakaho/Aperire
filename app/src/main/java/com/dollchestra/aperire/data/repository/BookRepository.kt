@@ -22,6 +22,7 @@ import com.dollchestra.aperire.data.parser.mobi.MobiParser
 import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookFileNotFoundException
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
@@ -50,6 +51,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+
+data class PreparedShareBook(
+    val file: File,
+    val fileName: String,
+    val mimeType: String
+)
 
 /**
  * 核心图书实体、伴生清单、章节索引、双游标阅读进度、历史会话与正文/封面资源的统一持久化与一级热缓存仓储。
@@ -454,6 +461,79 @@ class BookRepository internal constructor(
                 cache.putAndMarkPersistedProgress(resetEntity.toDomain(), now)
             }
         }
+    }
+
+    suspend fun markAsFinished(bookId: Long) {
+        val seq = progressSequenceCounter.incrementAndGet()
+        withContext(ioDispatcher) {
+            progressMutexFor(bookId).withLock {
+                val latestSeq = latestAppliedProgressSeqs[bookId] ?: 0L
+                if (seq < latestSeq) {
+                    return@withLock
+                }
+                val book = bookDao.getBookById(bookId)
+                val chapters = cache.getChapters(bookId)
+                    ?: bookDao.getChapters(bookId).map { it.toDomain() }
+                val totalChapters = chapters.size.takeIf { it > 0 } ?: (book?.totalChapters ?: 1)
+                val lastChapterIndex = (totalChapters - 1).coerceAtLeast(0)
+                val lastChapterOffset = chapters.getOrNull(lastChapterIndex)
+                    ?.charCount
+                    ?.toInt()
+                    ?.coerceAtLeast(0)
+                    ?: 0
+                val now = clock()
+                val finishedEntity = ReadingProgressEntity(
+                    bookId = bookId,
+                    resumeChapterIndex = lastChapterIndex,
+                    resumeCharOffset = lastChapterOffset,
+                    resumeChapterProgress = 1f,
+                    resumeProgressPercent = 1f,
+                    readChapterIndex = lastChapterIndex,
+                    readCharOffset = lastChapterOffset,
+                    readChapterProgress = 1f,
+                    readProgressPercent = 1f,
+                    updatedAt = now
+                )
+                bookDao.upsertProgress(finishedEntity)
+                latestAppliedProgressSeqs[bookId] = seq
+                cache.putAndMarkPersistedProgress(finishedEntity.toDomain(), now)
+            }
+        }
+    }
+
+    suspend fun exportBookToUri(bookId: Long, destinationUri: Uri): Result<Unit> = withContext(ioDispatcher) {
+        runCatching {
+            val book = getBook(bookId) ?: throw BookFileNotFoundException("book:$bookId")
+            if (book.isRemovedFromShelf || book.fileUri.isBlank()) {
+                throw BookFileNotFoundException(book.fileUri.ifBlank { "book:$bookId" })
+            }
+            BookStorageHelper.exportBookToUri(context, book.fileUri, destinationUri)
+        }
+    }
+
+    suspend fun prepareShareableBookFile(bookId: Long): Result<PreparedShareBook> = withContext(ioDispatcher) {
+        runCatching {
+            val book = getBook(bookId) ?: throw BookFileNotFoundException("book:$bookId")
+            if (book.isRemovedFromShelf || book.fileUri.isBlank()) {
+                throw BookFileNotFoundException(book.fileUri.ifBlank { "book:$bookId" })
+            }
+            val fileName = BookStorageHelper.resolveExportFileName(
+                title = book.title,
+                originalFileName = book.originalFileName,
+                format = book.format
+            )
+            val mimeType = BookStorageHelper.resolveBookMimeType(book.format)
+            val stagedFile = BookStorageHelper.stageShareableBookFile(context, book.fileUri, fileName)
+            PreparedShareBook(
+                file = stagedFile,
+                fileName = fileName,
+                mimeType = mimeType
+            )
+        }
+    }
+
+    internal fun evictCoverBitmap(bookId: Long) {
+        coverBitmapCache.remove(bookId)
     }
 
     fun observeReadingSessions(): Flow<List<ReadingSession>> {

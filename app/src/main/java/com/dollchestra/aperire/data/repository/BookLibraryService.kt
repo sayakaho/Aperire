@@ -337,30 +337,50 @@ class BookLibraryService(
         knownProbe: FileProbe? = null
     ): Book? = withContext(Dispatchers.IO) {
         bookLockFor(bookId).withLock {
-            ensureFreshBookUnlocked(bookId, knownProbe)
+            ensureFreshBookUnlocked(bookId, knownProbe, forceReparse = false)
+        }
+    }
+
+    /**
+     * 强制重新解析指定书籍的章节结构、元数据与目录，并按原章节标题重锚定阅读进度。
+     */
+    suspend fun reparseBook(bookId: Long): Book? = withContext(Dispatchers.IO) {
+        bookLockFor(bookId).withLock {
+            ensureFreshBookUnlocked(bookId, knownProbe = null, forceReparse = true)
         }
     }
 
     private suspend fun ensureFreshBookUnlocked(
         bookId: Long,
-        knownProbe: FileProbe?
+        knownProbe: FileProbe?,
+        forceReparse: Boolean
     ): Book? {
         currentCoroutineContext().ensureActive()
         val entity = bookDao.getBookById(bookId) ?: return null
+        if (entity.removedAt != null) {
+            return if (forceReparse) null else ensureBookMetadataUnlocked(bookId)
+        }
         val probe = knownProbe ?: BookStorageHelper.probeFile(context, entity.fileUri)
-            ?: return ensureBookMetadataUnlocked(bookId)
+        if (probe == null) {
+            if (forceReparse) {
+                throw BookFileNotFoundException(entity.fileUri)
+            }
+            return ensureBookMetadataUnlocked(bookId)
+        }
 
         val isSizeChanged = probe.size != entity.fileSize
         val isMtimeChanged = probe.lastModified > 0L &&
             entity.fileLastModified > 0L &&
             probe.lastModified != entity.fileLastModified
 
-        if (!isSizeChanged && !isMtimeChanged) {
+        if (!forceReparse && !isSizeChanged && !isMtimeChanged) {
             return ensureBookMetadataUnlocked(bookId)
         }
 
         val probeSignature = probe.size to probe.lastModified
-        if (failedProbeSignatures[bookId] == probeSignature) {
+        if (forceReparse) {
+            failedProbeSignatures.remove(bookId)
+        } else if (failedProbeSignatures[bookId] == probeSignature) {
             throw IllegalStateException("Content re-parse previously failed for changed book $bookId (${entity.fileUri}) with probe signature $probeSignature")
         }
 
@@ -379,6 +399,10 @@ class BookLibraryService(
         val verifiedFallbackCoverPath = entity.coverPath?.takeIf { path ->
             val file = File(context.filesDir, path)
             file.isFile && file.length() > 0L
+        }
+        val preserveCustomCoverPath = verifiedFallbackCoverPath?.takeIf { path ->
+            entity.bookUuid.isNotBlank() &&
+                path != BookStorageHelper.resolveCoverRelativePath(entity.bookUuid)
         }
         val fallbackCoverProbeState = when {
             verifiedFallbackCoverPath != null -> CoverProbeState.READY
@@ -411,7 +435,16 @@ class BookLibraryService(
             throw t
         }
 
-        val committedPayload = commitPendingCover(payload)
+        val committedPayload = if (preserveCustomCoverPath != null) {
+            cleanupPendingCover(payload)
+            payload.copy(
+                coverRelativePath = preserveCustomCoverPath,
+                coverProbeState = CoverProbeState.READY,
+                pendingCoverFile = null
+            )
+        } else {
+            commitPendingCover(payload)
+        }
         val newlyCreatedCoverFile = if (
             verifiedFallbackCoverPath == null &&
             committedPayload.coverProbeState == CoverProbeState.READY &&
@@ -453,7 +486,8 @@ class BookLibraryService(
                                 if (parsed.chapters.isNotEmpty()) newChapterIndex.toFloat() / parsed.chapters.size else 0f
                             } else {
                                 oldProgress.resumeProgressPercent
-                            }
+                            },
+                            readChapterIndex = oldProgress.readChapterIndex.coerceIn(0, maxChapterIdx)
                         )
                     )
                 }
@@ -463,6 +497,7 @@ class BookLibraryService(
                     fileHash = newHash,
                     fileSize = probe.size,
                     fileLastModified = probe.lastModified,
+                    charset = parsed.charset.ifBlank { entity.charset },
                     totalChapters = parsed.chapters.size,
                     wordCount = parsed.wordCount,
                     coverPath = committedPayload.coverRelativePath,
@@ -474,8 +509,14 @@ class BookLibraryService(
                 val existingManifest = bookDao.getManifest(bookId)
                 val updatedManifest = BookManifestEntity(
                     bookId = bookId,
-                    tocJson = if (parsed.tocTree.isNotEmpty()) Json.encodeToString(parsed.tocTree) else existingManifest?.tocJson,
-                    illustrationsJson = existingManifest?.illustrationsJson
+                    tocJson = if (parsed.tocTree.isNotEmpty()) {
+                        Json.encodeToString(parsed.tocTree)
+                    } else if (forceReparse) {
+                        null
+                    } else {
+                        existingManifest?.tocJson
+                    },
+                    illustrationsJson = if (forceReparse) null else existingManifest?.illustrationsJson
                 )
                 bookDao.upsertManifest(updatedManifest)
                 updatedEntity to updatedManifest
@@ -491,6 +532,9 @@ class BookLibraryService(
         failedProbeSignatures.remove(bookId)
 
         bookRepository.cache.evictChaptersAndProgress(bookId)
+        if (preserveCustomCoverPath == null) {
+            bookRepository.evictCoverBitmap(bookId)
+        }
         BookSessionPool.evict(bookId)
         val domain = finalEntity.toDomain(finalManifest)
         bookRepository.cache.putBook(domain, includesManifest = true)

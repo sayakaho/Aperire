@@ -1,12 +1,16 @@
 package com.dollchestra.aperire.ui.library
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.util.Patterns
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.collection.LruCache
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -55,6 +59,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
@@ -62,11 +67,16 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
@@ -137,9 +147,11 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.repository.PreparedShareBook
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.BookImportOrigin
@@ -151,11 +163,13 @@ import com.dollchestra.aperire.domain.book.extractCloudDirectoryPath
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestionKind
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.parseBookSubjects
+import com.dollchestra.aperire.domain.library.resolveReadingStatus
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import com.dollchestra.aperire.ui.components.category.CategoryAssignmentDialog
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
@@ -180,6 +194,9 @@ import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
 import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogConfirmButton
+import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogDismissButton
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItemVariant
@@ -254,7 +271,9 @@ sealed interface BookDetailAction {
     data class SelectSeriesBook(val bookId: Long) : BookDetailAction
     data object ToggleDescription : BookDetailAction
     data object ToggleBookmarks : BookDetailAction
+    data object MarkAsFinished : BookDetailAction
     data object ResetProgress : BookDetailAction
+    data object RemoveFromShelf : BookDetailAction
     data object PurgeBook : BookDetailAction
     data class CopyText(val label: String, val text: String) : BookDetailAction
     data class SetCategories(val categoryIds: List<Long>) : BookDetailAction
@@ -405,34 +424,76 @@ fun BookDetailScreen(
         onApplyCoverFromBytes = viewModel::applyCoverFromBytes,
         onApplyCoverFromRemoteCandidate = viewModel::applyCoverFromRemoteCandidate,
         onRestoreOriginalCover = viewModel::restoreOriginalCover,
+        onReparseBook = viewModel::reparseBook,
+        onResolveExportSpec = viewModel::resolveExportSpec,
+        onExportBookToUri = viewModel::exportBookToUri,
+        onPrepareShareBook = viewModel::prepareShareBook,
         onAction = { action ->
-            when (action) {
-                BookDetailAction.Back -> onBack()
-                is BookDetailAction.OpenChapter -> {
-                    val readyBook = (uiState.loadState as? BookDetailLoadState.Ready)?.book
-                    val targetBook = action.bookId?.let { id ->
-                        seriesBooks.firstOrNull { it.id == id } ?: readyBook?.takeIf { it.id == id }
-                    } ?: readyBook
-                    if (targetBook?.isRemovedFromShelf == true) return@BookDetailContent
-                    val resolvedBookId = targetBook?.id ?: action.bookId ?: viewModel.activeBookId
-                    onOpenReader(resolvedBookId, action.chapterIndex)
-                }
-                is BookDetailAction.SelectSeriesBook -> viewModel.selectBook(action.bookId)
-                BookDetailAction.ToggleDescription -> viewModel.toggleDescriptionExpanded()
-                BookDetailAction.ToggleBookmarks -> viewModel.toggleBookmarksExpanded()
-                BookDetailAction.ResetProgress -> viewModel.resetProgress()
-                BookDetailAction.PurgeBook -> viewModel.purgeBook(onPurged = onBack)
-                is BookDetailAction.CopyText -> copyToClipboard(context, action.label, action.text)
-                is BookDetailAction.SetCategories -> viewModel.setBookCategories(action.categoryIds)
-                is BookDetailAction.CreateAndAssignCategory -> viewModel.createAndAssignCategory(
-                    name = action.name,
-                    autoRule = action.autoRule
-                )
-                is BookDetailAction.DeleteBookmark -> viewModel.deleteBookmark(action.bookmarkId)
-                is BookDetailAction.SearchByEntity -> onSearchByEntity(action.entity)
-            }
+            dispatchBookDetailAction(
+                action = action,
+                context = context,
+                viewModel = viewModel,
+                uiState = uiState,
+                seriesBooks = seriesBooks,
+                onBack = onBack,
+                onOpenReader = onOpenReader,
+                onSearchByEntity = onSearchByEntity
+            )
         }
     )
+}
+
+private fun dispatchBookDetailAction(
+    action: BookDetailAction,
+    context: Context,
+    viewModel: BookDetailViewModel,
+    uiState: BookDetailUiState,
+    seriesBooks: List<Book>,
+    onBack: () -> Unit,
+    onOpenReader: (bookId: Long, chapterIndex: Int) -> Unit,
+    onSearchByEntity: (BookshelfSearchEntityFilter) -> Unit
+) {
+    when (action) {
+        BookDetailAction.Back -> onBack()
+        is BookDetailAction.OpenChapter -> {
+            val resolvedBookId = resolveOpenChapterBookId(
+                requestedBookId = action.bookId,
+                uiState = uiState,
+                seriesBooks = seriesBooks,
+                fallbackBookId = viewModel.activeBookId
+            ) ?: return
+            onOpenReader(resolvedBookId, action.chapterIndex)
+        }
+        is BookDetailAction.SelectSeriesBook -> viewModel.selectBook(action.bookId)
+        BookDetailAction.ToggleDescription -> viewModel.toggleDescriptionExpanded()
+        BookDetailAction.ToggleBookmarks -> viewModel.toggleBookmarksExpanded()
+        BookDetailAction.MarkAsFinished -> viewModel.markAsFinished()
+        BookDetailAction.ResetProgress -> viewModel.resetProgress()
+        BookDetailAction.RemoveFromShelf -> viewModel.removeFromShelf(onRemoved = onBack)
+        BookDetailAction.PurgeBook -> viewModel.purgeBook(onPurged = onBack)
+        is BookDetailAction.CopyText -> copyToClipboard(context, action.label, action.text)
+        is BookDetailAction.SetCategories -> viewModel.setBookCategories(action.categoryIds)
+        is BookDetailAction.CreateAndAssignCategory -> viewModel.createAndAssignCategory(
+            name = action.name,
+            autoRule = action.autoRule
+        )
+        is BookDetailAction.DeleteBookmark -> viewModel.deleteBookmark(action.bookmarkId)
+        is BookDetailAction.SearchByEntity -> onSearchByEntity(action.entity)
+    }
+}
+
+private fun resolveOpenChapterBookId(
+    requestedBookId: Long?,
+    uiState: BookDetailUiState,
+    seriesBooks: List<Book>,
+    fallbackBookId: Long
+): Long? {
+    val readyBook = (uiState.loadState as? BookDetailLoadState.Ready)?.book
+    val targetBook = requestedBookId?.let { id ->
+        seriesBooks.firstOrNull { it.id == id } ?: readyBook?.takeIf { it.id == id }
+    } ?: readyBook
+    if (targetBook?.isRemovedFromShelf == true) return null
+    return targetBook?.id ?: requestedBookId ?: fallbackBookId
 }
 
 @Composable
@@ -456,18 +517,46 @@ fun BookDetailContent(
     onApplyCoverFromUri: (suspend (Uri) -> Result<Book>)? = null,
     onApplyCoverFromBytes: (suspend (ByteArray) -> Result<Book>)? = null,
     onApplyCoverFromRemoteCandidate: (suspend (RemoteCoverCandidate) -> Result<Book>)? = null,
-    onRestoreOriginalCover: (suspend () -> Result<Book>)? = null
+    onRestoreOriginalCover: (suspend () -> Result<Book>)? = null,
+    onReparseBook: (suspend () -> Result<Unit>)? = null,
+    onResolveExportSpec: ((Book) -> BookExportSpec)? = null,
+    onExportBookToUri: (suspend (bookId: Long, destinationUri: Uri) -> Result<Unit>)? = null,
+    onPrepareShareBook: (suspend (bookId: Long) -> Result<PreparedShareBook>)? = null
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
+    var showRemoveDialog by remember { mutableStateOf(false) }
     var showPurgeDialog by remember { mutableStateOf(false) }
     var showUploadToCloudSheet by remember { mutableStateOf(false) }
     var showCategoryDialog by remember { mutableStateOf(false) }
     var showCreateCategorySheet by remember { mutableStateOf(false) }
     var showFullTocSheet by remember { mutableStateOf(false) }
     var activeImagePreview by remember { mutableStateOf<BookImagePreview?>(null) }
+    var pendingExportBookId by remember { mutableStateOf<Long?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
     val currentSnackbarResources by rememberUpdatedState(LocalResources.current)
+    val currentOnExportBookToUri by rememberUpdatedState(onExportBookToUri)
+
+    val exportBookLauncher = rememberLauncherForActivityResult(
+        contract = CreateBookDocumentContract()
+    ) { destinationUri ->
+        val bookId = pendingExportBookId
+        pendingExportBookId = null
+        if (destinationUri == null || bookId == null) return@rememberLauncherForActivityResult
+        snackbarScope.launch {
+            val result = currentOnExportBookToUri?.invoke(bookId, destinationUri)
+                ?: Result.failure(IllegalStateException("Export handler unavailable"))
+            val msgRes = if (result.isSuccess) {
+                R.string.book_detail_export_success
+            } else {
+                R.string.book_detail_export_failed
+            }
+            snackbarHostState.showSnackbar(
+                message = currentSnackbarResources.getString(msgRes),
+                duration = SnackbarDuration.Short
+            )
+        }
+    }
 
     if (showResetDialog) {
         AperireConfirmDialog(
@@ -484,6 +573,16 @@ fun BookDetailContent(
     }
 
     val readyState = uiState.loadState as? BookDetailLoadState.Ready
+    if (showRemoveDialog && readyState != null) {
+        BookDetailRemoveDialog(
+            book = readyState.book,
+            onConfirm = {
+                showRemoveDialog = false
+                onAction(BookDetailAction.RemoveFromShelf)
+            },
+            onDismiss = { showRemoveDialog = false }
+        )
+    }
     if (showPurgeDialog && readyState != null) {
         AperireConfirmDialog(
             title = stringResource(R.string.book_purge_confirm_title),
@@ -1019,13 +1118,24 @@ fun BookDetailContent(
                         },
                         pinnedCardContent = {
                             val remotePathLabel = stringResource(R.string.book_detail_remote_path)
-                            val canUploadToCloud = isSameAsCommitted &&
-                                !displayBook.isRemovedFromShelf &&
+                            val canOperateOnShelfFile = isSameAsCommitted && !displayBook.isRemovedFromShelf
+                            val canUploadToCloud = canOperateOnShelfFile &&
                                 displayBook.resolveImportOrigin() == BookImportOrigin.Local
+                            val headerProgress = if (isSameAsCommitted) {
+                                loadState.progress
+                            } else {
+                                allReadingProgressMap[displayBook.id]
+                            }
+                            val isBookFinished = remember(displayBook, headerProgress) {
+                                displayBook.resolveReadingStatus(headerProgress) ==
+                                    BookshelfReadingStatusFilter.Finished
+                            }
                             BookDetailPinnedHeader(
                                 book = displayBook,
                                 isUploadingToCloud = if (isSameAsCommitted) loadState.isUploadingToCloud else false,
                                 uploadProgress = if (isSameAsCommitted) loadState.uploadProgress else null,
+                                isFinished = isBookFinished,
+                                isReparsing = uiState.isReparsing,
                                 collapseProgress = { collapseState.collapseProgress },
                                 isInteractive = isPinnedInteractive,
                                 onExpandToTop = {
@@ -1038,13 +1148,90 @@ fun BookDetailContent(
                                 onCopyTitle = { onAction(BookDetailAction.CopyText(displayBook.title, displayBook.title)) },
                                 onCopyRemotePath = { path -> onAction(BookDetailAction.CopyText(remotePathLabel, path)) },
                                 onOpenCloudTransfers = onOpenCloudTransfers,
+                                onMarkComplete = if (isSameAsCommitted) {
+                                    {
+                                        onAction(BookDetailAction.MarkAsFinished)
+                                        snackbarScope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                message = currentSnackbarResources.getString(
+                                                    R.string.book_detail_mark_finished_done
+                                                ),
+                                                duration = SnackbarDuration.Short
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
                                 onResetProgress = if (isSameAsCommitted) {
                                     { showResetDialog = true }
                                 } else {
                                     null
                                 },
+                                onReparseBook = if (canOperateOnShelfFile && onReparseBook != null) {
+                                    {
+                                        snackbarScope.launch {
+                                            val result = onReparseBook()
+                                            val msgRes = if (result.isSuccess) {
+                                                R.string.book_detail_reparse_success
+                                            } else {
+                                                R.string.book_detail_reparse_failed
+                                            }
+                                            snackbarHostState.showSnackbar(
+                                                message = currentSnackbarResources.getString(msgRes),
+                                                duration = SnackbarDuration.Short
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                onExportBook = if (
+                                    canOperateOnShelfFile &&
+                                    onExportBookToUri != null &&
+                                    onResolveExportSpec != null
+                                ) {
+                                    {
+                                        val spec = onResolveExportSpec(displayBook)
+                                        pendingExportBookId = spec.bookId
+                                        exportBookLauncher.launch(spec)
+                                    }
+                                } else {
+                                    null
+                                },
+                                onShareBook = if (canOperateOnShelfFile && onPrepareShareBook != null) {
+                                    {
+                                        val targetId = displayBook.id
+                                        snackbarScope.launch {
+                                            val shareResult = onPrepareShareBook(targetId).mapCatching { prepared ->
+                                                sharePreparedBookFile(
+                                                    context = context,
+                                                    prepared = prepared,
+                                                    chooserTitle = currentSnackbarResources.getString(
+                                                        R.string.book_detail_share_file
+                                                    )
+                                                )
+                                            }
+                                            if (shareResult.isFailure) {
+                                                snackbarHostState.showSnackbar(
+                                                    message = currentSnackbarResources.getString(
+                                                        R.string.book_detail_share_failed
+                                                    ),
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
                                 onUploadToCloud = if (canUploadToCloud) {
                                     { showUploadToCloudSheet = true }
+                                } else {
+                                    null
+                                },
+                                onRequestRemove = if (canOperateOnShelfFile) {
+                                    { showRemoveDialog = true }
                                 } else {
                                     null
                                 },
@@ -1343,6 +1530,8 @@ private fun BookDetailPinnedHeader(
     book: Book,
     isUploadingToCloud: Boolean,
     uploadProgress: Float?,
+    isFinished: Boolean,
+    isReparsing: Boolean,
     collapseProgress: () -> Float,
     isInteractive: Boolean,
     onExpandToTop: () -> Unit,
@@ -1351,8 +1540,13 @@ private fun BookDetailPinnedHeader(
     onCopyRemotePath: (String) -> Unit,
     onOpenCloudTransfers: () -> Unit,
     modifier: Modifier = Modifier,
+    onMarkComplete: (() -> Unit)? = null,
     onResetProgress: (() -> Unit)? = null,
+    onReparseBook: (() -> Unit)? = null,
+    onExportBook: (() -> Unit)? = null,
+    onShareBook: (() -> Unit)? = null,
     onUploadToCloud: (() -> Unit)? = null,
+    onRequestRemove: (() -> Unit)? = null,
     onRequestPurge: (() -> Unit)? = null
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -1627,9 +1821,16 @@ private fun BookDetailPinnedHeader(
                 BookDetailMoreDropdownMenu(
                     expanded = showMoreMenu,
                     onDismissRequest = { showMoreMenu = false },
+                    isFinished = isFinished,
+                    isReparsing = isReparsing,
                     onCopyTitle = onCopyTitle,
+                    onMarkComplete = onMarkComplete,
                     onResetProgress = onResetProgress,
+                    onReparseBook = onReparseBook,
+                    onExportBook = onExportBook,
+                    onShareBook = onShareBook,
                     onUploadToCloud = onUploadToCloud,
+                    onRequestRemove = onRequestRemove,
                     onRequestPurge = onRequestPurge
                 )
             }
@@ -3059,20 +3260,105 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
     }
 }
 
+private class CreateBookDocumentContract : ActivityResultContract<BookExportSpec, Uri?>() {
+    override fun createIntent(context: Context, input: BookExportSpec): Intent =
+        Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = input.mimeType
+            putExtra(Intent.EXTRA_TITLE, input.fileName)
+        }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+        if (resultCode == Activity.RESULT_OK) intent?.data else null
+}
+
+private fun sharePreparedBookFile(
+    context: Context,
+    prepared: PreparedShareBook,
+    chooserTitle: String
+) {
+    val contentUri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        prepared.file
+    )
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = prepared.mimeType
+        putExtra(Intent.EXTRA_STREAM, contentUri)
+        putExtra(Intent.EXTRA_SUBJECT, prepared.fileName)
+        clipData = ClipData.newRawUri(prepared.fileName, contentUri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val chooser = Intent.createChooser(sendIntent, chooserTitle).apply {
+        if (context !is Activity) {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+    context.startActivity(chooser)
+}
+
 @Composable
 private fun BookDetailMoreDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
+    isFinished: Boolean,
+    isReparsing: Boolean,
     onCopyTitle: () -> Unit,
+    onMarkComplete: (() -> Unit)? = null,
     onResetProgress: (() -> Unit)? = null,
+    onReparseBook: (() -> Unit)? = null,
+    onExportBook: (() -> Unit)? = null,
+    onShareBook: (() -> Unit)? = null,
     onUploadToCloud: (() -> Unit)? = null,
+    onRequestRemove: (() -> Unit)? = null,
     onRequestPurge: (() -> Unit)? = null
 ) {
+    val hasProgressSection = onMarkComplete != null || onResetProgress != null
+    val hasDestructiveFooter = onRequestRemove != null || onRequestPurge != null
     AperirePopoverMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         alignment = PopoverAlignment.End,
-        width = 180.dp
+        width = 220.dp,
+        maxHeight = 420.dp,
+        footer = if (hasDestructiveFooter) {
+            {
+                if (onRequestRemove != null) {
+                    AperireMenuItem(
+                        text = stringResource(R.string.book_detail_remove_from_shelf),
+                        variant = AperireMenuItemVariant.Destructive,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            onDismissRequest()
+                            onRequestRemove()
+                        }
+                    )
+                }
+                if (onRequestPurge != null) {
+                    AperireMenuItem(
+                        text = stringResource(R.string.book_purge_record_action),
+                        variant = AperireMenuItemVariant.Destructive,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            onDismissRequest()
+                            onRequestPurge()
+                        }
+                    )
+                }
+            }
+        } else {
+            null
+        }
     ) {
         if (onUploadToCloud != null) {
             AperireMenuItem(
@@ -3102,6 +3388,74 @@ private fun BookDetailMoreDropdownMenu(
                 onCopyTitle()
             }
         )
+        if (onExportBook != null) {
+            AperireMenuItem(
+                text = stringResource(R.string.book_detail_export_file),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.SaveAlt,
+                        contentDescription = null
+                    )
+                },
+                onClick = {
+                    onDismissRequest()
+                    onExportBook()
+                }
+            )
+        }
+        if (onShareBook != null) {
+            AperireMenuItem(
+                text = stringResource(R.string.book_detail_share_file),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Share,
+                        contentDescription = null
+                    )
+                },
+                onClick = {
+                    onDismissRequest()
+                    onShareBook()
+                }
+            )
+        }
+        if (onReparseBook != null) {
+            AperireMenuItem(
+                text = stringResource(R.string.book_detail_reparse_book),
+                enabled = !isReparsing,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = null
+                    )
+                },
+                onClick = {
+                    onDismissRequest()
+                    onReparseBook()
+                }
+            )
+        }
+        if (hasProgressSection) {
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        }
+        if (onMarkComplete != null) {
+            AperireMenuItem(
+                text = stringResource(R.string.book_detail_mark_finished),
+                enabled = !isFinished,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircleOutline,
+                        contentDescription = null
+                    )
+                },
+                onClick = {
+                    onDismissRequest()
+                    onMarkComplete()
+                }
+            )
+        }
         if (onResetProgress != null) {
             AperireMenuItem(
                 text = stringResource(R.string.book_detail_reset_progress),
@@ -3117,22 +3471,147 @@ private fun BookDetailMoreDropdownMenu(
                 }
             )
         }
-        if (onRequestPurge != null) {
-            AperireMenuItem(
-                text = stringResource(R.string.book_purge_record_action),
-                variant = AperireMenuItemVariant.Destructive,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = null
-                    )
-                },
-                onClick = {
-                    onDismissRequest()
-                    onRequestPurge()
-                }
+    }
+}
+
+@Composable
+private fun BookDetailRemoveDialog(
+    book: Book,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val density = LocalDensity.current
+    val coverWidth = 44.dp
+    val coverTargetSizePx = remember(density) {
+        resolveCoverTargetSizePx(coverWidth, density)
+    }
+    val metaLine = remember(book.author, book.format) {
+        buildList {
+            book.author?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+            book.format.trim().takeIf { it.isNotEmpty() }?.uppercase(Locale.ROOT)?.let(::add)
+        }.joinToString(" · ")
+    }
+
+    AperireDialog(
+        title = stringResource(R.string.book_detail_remove_confirm_title),
+        icon = Icons.Default.DeleteOutline,
+        isDestructive = true,
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            AperireDialogConfirmButton(
+                text = stringResource(R.string.book_detail_remove_action),
+                isDestructive = true,
+                onClick = onConfirm
+            )
+        },
+        dismissButton = {
+            AperireDialogDismissButton(
+                text = stringResource(R.string.action_cancel),
+                onClick = onDismiss
             )
         }
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Surface(
+                shape = ExpressiveShapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(
+                    width = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp)
+                ) {
+                    BookCover(
+                        book = book,
+                        skeuomorphic = false,
+                        border = BorderStroke(
+                            width = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                        ),
+                        targetSizePx = coverTargetSizePx,
+                        modifier = Modifier
+                            .width(coverWidth)
+                            .clip(FlatBookShape)
+                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = book.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (metaLine.isNotEmpty()) {
+                            Text(
+                                text = metaLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(16.dp)
+                )
+                Text(
+                    text = stringResource(R.string.book_detail_remove_confirm_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 18.sp
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun BookDetailRemoveDialogPreview() {
+    MaterialTheme {
+        BookDetailRemoveDialog(
+            book = Book(
+                id = 1L,
+                title = "银河铁道之夜",
+                author = "宫泽贤治",
+                format = "epub",
+                totalChapters = 12,
+                fileUri = "content://preview/book.epub",
+                fileSize = 1024L * 1024L,
+                charset = "UTF-8"
+            ),
+            onConfirm = {},
+            onDismiss = {}
+        )
     }
 }
 

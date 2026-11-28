@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
+import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.util.Base64
@@ -36,10 +37,13 @@ import java.security.MessageDigest
 object BookStorageHelper {
 
     const val SANDBOX_BOOKS_DIR = "books"
+    const val SHARED_BOOKS_CACHE_DIR = "shared_books"
     const val COVERS_DIR = "covers"
     const val COVER_IMAGE_EXTENSION = "webp"
     const val TEMP_FILE_SUFFIX = ".tmp"
 
+    private val ILLEGAL_FILE_NAME_CHARS = Regex("""[/\\:*?"<>|\r\n\t]+""")
+    private const val STREAM_COPY_BUFFER_BYTES = 16 * 1024
     private const val FINGERPRINT_SAMPLE_BYTES = 64 * 1024
     private const val CONTENT_URI_SCHEME_PREFIX = "content://"
     private const val FILE_SIZE_BUFFER_BYTES = 8
@@ -276,6 +280,76 @@ object BookStorageHelper {
             } catch (e: FileNotFoundException) {
                 throw BookFileNotFoundException(fileUri, e)
             }
+        }
+    }
+
+    fun resolveBookMimeType(format: String): String = when (format.trim().lowercase()) {
+        "epub" -> "application/epub+zip"
+        "txt" -> "text/plain"
+        "mobi" -> "application/x-mobipocket-ebook"
+        "azw3" -> "application/vnd.amazon.ebook"
+        else -> "application/octet-stream"
+    }
+
+    fun resolveExportFileName(
+        title: String,
+        originalFileName: String,
+        format: String
+    ): String {
+        val normalizedExt = format.trim().lowercase().trimStart('.')
+        val rawCandidate = originalFileName.trim().ifEmpty { title.trim() }.ifEmpty { "book" }
+        val sanitized = rawCandidate
+            .replace(ILLEGAL_FILE_NAME_CHARS, "_")
+            .trim()
+            .trim('.')
+            .ifEmpty { "book" }
+        return if (normalizedExt.isNotEmpty() && !sanitized.endsWith(".$normalizedExt", ignoreCase = true)) {
+            "$sanitized.$normalizedExt"
+        } else {
+            sanitized
+        }
+    }
+
+    fun exportBookToUri(
+        context: Context,
+        fileUri: String,
+        destinationUri: Uri
+    ) {
+        openInputStream(context, fileUri).use { input ->
+            val output = context.contentResolver.openOutputStream(destinationUri, "w")
+                ?: throw IOException("Failed to open output stream for $destinationUri")
+            output.use { out ->
+                input.copyTo(out, STREAM_COPY_BUFFER_BYTES)
+                out.flush()
+            }
+        }
+    }
+
+    fun stageShareableBookFile(
+        context: Context,
+        fileUri: String,
+        fileName: String
+    ): File {
+        val shareDir = File(context.cacheDir, SHARED_BOOKS_CACHE_DIR).apply { mkdirs() }
+        shareDir.listFiles()?.forEach { stale ->
+            if (stale.isFile) stale.delete()
+        }
+        val targetFile = File(shareDir, fileName)
+        val stagingFile = File(shareDir, "$fileName$TEMP_FILE_SUFFIX")
+        try {
+            openInputStream(context, fileUri).use { input ->
+                FileOutputStream(stagingFile).use { output ->
+                    input.copyTo(output, STREAM_COPY_BUFFER_BYTES)
+                    output.flush()
+                }
+            }
+            if (!commitStagingFile(stagingFile, targetFile)) {
+                throw IOException("Failed to stage shareable book file: ${targetFile.name}")
+            }
+            return targetFile
+        } catch (t: Throwable) {
+            stagingFile.delete()
+            throw t
         }
     }
 
