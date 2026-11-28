@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.remote.CloudTransferManager
 import com.dollchestra.aperire.data.remote.CoverSearchService
 import com.dollchestra.aperire.data.repository.AnnotationRepository
@@ -35,7 +36,9 @@ import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.BookReadingHistorySummary
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import com.dollchestra.aperire.domain.library.GroupAliasIndex
 import com.dollchestra.aperire.domain.library.buildBookReadingHistorySummary
+import com.dollchestra.aperire.domain.library.resolveSeriesBooks
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.book.BOOK_COVER_VIRTUAL_URL
@@ -45,13 +48,17 @@ import com.dollchestra.aperire.ui.components.book.flattenAllNodes
 import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -60,6 +67,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 sealed interface BookDetailMetadataItem {
     val labelRes: Int
@@ -161,6 +169,7 @@ private data class ProcessedDetailData(
     val illustrations: List<BookIllustration>
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class BookDetailViewModel(
     application: Application,
     val bookId: Long,
@@ -170,6 +179,7 @@ class BookDetailViewModel(
     private val annotationRepository: AnnotationRepository = AppDataRegistry.annotationRepository(application),
     private val bookLibraryService: BookLibraryService = AppDataRegistry.bookLibraryService(application),
     private val categoryRepository: CategoryRepository = AppDataRegistry.categoryRepository(application),
+    private val bookshelfSettingsStore: BookshelfSettingsStore = AppDataRegistry.bookshelfSettingsStore(application),
     private val coverSearchService: CoverSearchService? = AppDataRegistry.coverSearchService(application),
     private val cloudTransferManager: CloudTransferManager = AppDataRegistry.cloudTransferManager(application),
     private val ensureMetadata: suspend (Long) -> Book? = bookLibraryService::ensureBookMetadata
@@ -184,35 +194,55 @@ class BookDetailViewModel(
             }
     }
 
+    private val _activeBookId = MutableStateFlow(bookId)
+    val activeBookId: Long
+        get() = _activeBookId.value
+
+    private val loadEpoch = AtomicLong(0L)
+    private var loadJob: Job? = null
+
+    private fun buildOptimisticReadyState(
+        targetBookId: Long,
+        book: Book,
+        progressOverride: ReadingProgress? = null,
+        categoriesOverride: List<Category>? = null
+    ): BookDetailLoadState.Ready {
+        val cachedChapters = bookRepository.peekChapters(targetBookId).orEmpty()
+        val progress = progressOverride ?: bookRepository.peekProgress(targetBookId)
+        val initialTree = if (cachedChapters.isNotEmpty() || book.tocTree.isNotEmpty()) {
+            buildFullTocTree(book.tocTree, cachedChapters)
+        } else {
+            emptyList()
+        }
+        val initialFlats = if (initialTree.isNotEmpty()) flattenAllNodes(initialTree) else emptyList()
+        val initialTotal = if (initialFlats.isNotEmpty()) {
+            val navigableCount = initialFlats.count { it.node.targetChapterIndex != null }
+            if (navigableCount > 0) navigableCount else initialFlats.size
+        } else {
+            book.totalChapters
+        }
+        val activeUploads = cloudTransferManager.snapshot.value.activeUploadProgressByBookId()
+        return BookDetailLoadState.Ready(
+            book = book,
+            metadataItems = buildMetadataItems(book),
+            fileItems = buildFileItems(book, cachedChapters),
+            chapters = cachedChapters,
+            tocTree = initialTree,
+            flatItems = initialFlats,
+            totalChapters = initialTotal,
+            progress = progress,
+            bookCategories = categoriesOverride.orEmpty(),
+            illustrations = book.illustrations,
+            isUploadingToCloud = activeUploads.containsKey(targetBookId),
+            uploadProgress = activeUploads[targetBookId]
+        )
+    }
+
     private val _uiState = MutableStateFlow(
         run {
             val book = initialBook ?: bookRepository.peekBook(bookId)
-            val cachedChapters = bookRepository.peekChapters(bookId).orEmpty()
-            val progress = initialProgress ?: bookRepository.peekProgress(bookId)
-            val initialTree = if (book != null && (cachedChapters.isNotEmpty() || book.tocTree.isNotEmpty())) {
-                buildFullTocTree(book.tocTree, cachedChapters)
-            } else {
-                emptyList()
-            }
-            val initialFlats = if (initialTree.isNotEmpty()) flattenAllNodes(initialTree) else emptyList()
-            val initialTotal = if (initialFlats.isNotEmpty()) {
-                val navigableCount = initialFlats.count { it.node.targetChapterIndex != null }
-                if (navigableCount > 0) navigableCount else initialFlats.size
-            } else {
-                book?.totalChapters ?: 0
-            }
             val initialLoadState = if (book != null) {
-                BookDetailLoadState.Ready(
-                    book = book,
-                    metadataItems = buildMetadataItems(book),
-                    fileItems = buildFileItems(book, cachedChapters),
-                    chapters = cachedChapters,
-                    tocTree = initialTree,
-                    flatItems = initialFlats,
-                    totalChapters = initialTotal,
-                    progress = progress,
-                    illustrations = book.illustrations
-                )
+                buildOptimisticReadyState(bookId, book, initialProgress)
             } else {
                 BookDetailLoadState.Loading
             }
@@ -239,6 +269,58 @@ class BookDetailViewModel(
             initialValue = emptyMap()
         )
 
+    val allBookCategoriesMap: StateFlow<Map<Long, List<Category>>> = combine(
+        categoryRepository.getAllCategories(),
+        categoryRepository.observeCategoryBookIdMap()
+    ) { categories, categoryBookIds ->
+        val byBook = HashMap<Long, MutableList<Category>>()
+        for (category in categories) {
+            val bookIds = categoryBookIds[category.id].orEmpty()
+            for (id in bookIds) {
+                byBook.getOrPut(id) { ArrayList() }.add(category)
+            }
+        }
+        byBook
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyMap()
+    )
+
+    private val groupAliasIndex: StateFlow<GroupAliasIndex> = bookshelfSettingsStore.settingsState
+        .map { GroupAliasIndex.build(it.groupAliasRules) }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = GroupAliasIndex.EMPTY
+        )
+
+    val seriesBooks: StateFlow<List<Book>> = combine(
+        _uiState
+            .map { (it.loadState as? BookDetailLoadState.Ready)?.book }
+            .distinctUntilChangedBy { it?.id to it?.series },
+        allBooks,
+        groupAliasIndex
+    ) { currentBook, books, aliasIndex ->
+        if (currentBook == null) {
+            emptyList()
+        } else {
+            resolveSeriesBooks(
+                currentBook = currentBook,
+                allBooks = books,
+                aliasIndex = aliasIndex
+            )
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    @Volatile
+    private var latestSnapshotBookId: Long = bookId
+
     @Volatile
     private var latestSnapshot: LiveDetailSnapshot? = null
 
@@ -248,66 +330,107 @@ class BookDetailViewModel(
         observeBookAndUploadState()
     }
 
+    fun selectBook(targetBookId: Long) {
+        if (targetBookId == _activeBookId.value) return
+        val nextEpoch = loadEpoch.incrementAndGet()
+        loadJob?.cancel()
+        latestSnapshot = null
+        latestSnapshotBookId = targetBookId
+        _activeBookId.value = targetBookId
+
+        val optimisticBook = bookRepository.peekBook(targetBookId)
+            ?: seriesBooks.value.firstOrNull { it.id == targetBookId }
+            ?: allBooks.value.firstOrNull { it.id == targetBookId }
+        if (optimisticBook != null) {
+            _uiState.value = BookDetailUiState(
+                loadState = buildOptimisticReadyState(
+                    targetBookId = targetBookId,
+                    book = optimisticBook,
+                    categoriesOverride = allBookCategoriesMap.value[targetBookId]
+                ),
+                isDescriptionExpanded = false,
+                isBookmarksExpanded = false
+            )
+        } else {
+            _uiState.value = BookDetailUiState(
+                loadState = BookDetailLoadState.Loading,
+                isDescriptionExpanded = false,
+                isBookmarksExpanded = false
+            )
+        }
+
+        loadData(targetBookId = targetBookId, epoch = nextEpoch)
+    }
+
     private fun observeBookAndUploadState() {
         viewModelScope.launch {
-            bookRepository.getAllBooks()
-                .map { books -> books.firstOrNull { it.id == bookId } }
-                .distinctUntilChanged()
-                .collect { updatedBook ->
-                    if (updatedBook == null) return@collect
-                    val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@collect
-                    if (currentReady.book == updatedBook) return@collect
-                    _uiState.value = _uiState.value.copy(
-                        loadState = currentReady.copy(
-                            book = updatedBook,
-                            metadataItems = buildMetadataItems(updatedBook),
-                            fileItems = buildFileItems(updatedBook, currentReady.chapters),
-                            illustrations = updatedBook.illustrations
-                        )
+            _activeBookId.flatMapLatest { targetId ->
+                bookRepository.getAllBooks()
+                    .map { books -> targetId to books.firstOrNull { it.id == targetId } }
+                    .distinctUntilChanged()
+            }.collect { (targetId, updatedBook) ->
+                if (updatedBook == null || targetId != _activeBookId.value) return@collect
+                val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@collect
+                if (currentReady.book.id != targetId || currentReady.book == updatedBook) return@collect
+                _uiState.value = _uiState.value.copy(
+                    loadState = currentReady.copy(
+                        book = updatedBook,
+                        metadataItems = buildMetadataItems(updatedBook),
+                        fileItems = buildFileItems(updatedBook, currentReady.chapters),
+                        illustrations = updatedBook.illustrations
                     )
-                }
+                )
+            }
         }
         viewModelScope.launch {
-            cloudTransferManager.snapshot
-                .map { snapshot ->
-                    val uploads = snapshot.activeUploadProgressByBookId()
-                    uploads.containsKey(bookId) to uploads[bookId]
-                }
-                .distinctUntilChanged()
-                .collect { (isUploading, progress) ->
-                    val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@collect
-                    if (currentReady.isUploadingToCloud == isUploading && currentReady.uploadProgress == progress) {
-                        return@collect
+            _activeBookId.flatMapLatest { targetId ->
+                cloudTransferManager.snapshot
+                    .map { snapshot ->
+                        val uploads = snapshot.activeUploadProgressByBookId()
+                        Triple(targetId, uploads.containsKey(targetId), uploads[targetId])
                     }
-                    _uiState.value = _uiState.value.copy(
-                        loadState = currentReady.copy(
-                            isUploadingToCloud = isUploading,
-                            uploadProgress = progress
-                        )
-                    )
+                    .distinctUntilChanged()
+            }.collect { (targetId, isUploading, progress) ->
+                if (targetId != _activeBookId.value) return@collect
+                val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@collect
+                if (currentReady.book.id != targetId) return@collect
+                if (currentReady.isUploadingToCloud == isUploading && currentReady.uploadProgress == progress) {
+                    return@collect
                 }
+                _uiState.value = _uiState.value.copy(
+                    loadState = currentReady.copy(
+                        isUploadingToCloud = isUploading,
+                        uploadProgress = progress
+                    )
+                )
+            }
         }
     }
 
     private fun observeLiveDetails() {
         viewModelScope.launch {
-            combine(
-                bookRepository.observeProgress(bookId),
-                annotationRepository.getBookmarks(bookId),
-                bookRepository.observeReadingSessionsForBook(bookId),
-                categoryRepository.getCategoriesForBook(bookId),
-                categoryRepository.getAllCategories()
-            ) { progress, bookmarks, sessions, bookCategories, allCategories ->
-                LiveDetailSnapshot(
-                    progress = progress,
-                    bookmarks = bookmarks,
-                    historySummary = buildBookReadingHistorySummary(sessions, ZoneId.systemDefault()),
-                    bookCategories = bookCategories,
-                    allCategories = allCategories
-                )
-            }.collect { snapshot ->
+            _activeBookId.flatMapLatest { targetId ->
+                combine(
+                    bookRepository.observeProgress(targetId),
+                    annotationRepository.getBookmarks(targetId),
+                    bookRepository.observeReadingSessionsForBook(targetId),
+                    categoryRepository.getCategoriesForBook(targetId),
+                    categoryRepository.getAllCategories()
+                ) { progress, bookmarks, sessions, bookCategories, allCategories ->
+                    targetId to LiveDetailSnapshot(
+                        progress = progress,
+                        bookmarks = bookmarks,
+                        historySummary = buildBookReadingHistorySummary(sessions, ZoneId.systemDefault()),
+                        bookCategories = bookCategories,
+                        allCategories = allCategories
+                    )
+                }
+            }.collect { (targetId, snapshot) ->
+                if (targetId != _activeBookId.value) return@collect
+                latestSnapshotBookId = targetId
                 latestSnapshot = snapshot
                 val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@collect
+                if (currentReady.book.id != targetId) return@collect
                 _uiState.value = _uiState.value.copy(
                     loadState = currentReady.withSnapshot(snapshot)
                 )
@@ -315,34 +438,22 @@ class BookDetailViewModel(
         }
     }
 
-    fun loadData() {
-        viewModelScope.launch {
+    fun loadData(
+        targetBookId: Long = _activeBookId.value,
+        epoch: Long = loadEpoch.incrementAndGet()
+    ) {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             val currentLoadState = _uiState.value.loadState
-            if (currentLoadState !is BookDetailLoadState.Ready) {
+            val isSameBookReady = currentLoadState is BookDetailLoadState.Ready &&
+                currentLoadState.book.id == targetBookId
+            if (!isSameBookReady) {
                 _uiState.value = _uiState.value.copy(loadState = BookDetailLoadState.Loading)
             }
 
             try {
-                val loaded = withContext(Dispatchers.IO) {
-                    val loadedBook = ensureMetadata(bookId)
-                    val loadedChapters = bookRepository.getChapters(bookId)
-                    val loadedProgress = bookRepository.getProgress(bookId)
-                    val loadedBookmarks = annotationRepository.getBookmarks(bookId).first()
-                    val loadedSessions = bookRepository.observeReadingSessionsForBook(bookId).first()
-                    val loadedBookCategories = categoryRepository.getCategoriesForBook(bookId).first()
-                    val loadedAllCategories = categoryRepository.getAllCategories().first()
-                    IoLoadedDetailData(
-                        book = loadedBook,
-                        chapters = loadedChapters,
-                        snapshot = LiveDetailSnapshot(
-                            progress = loadedProgress,
-                            bookmarks = loadedBookmarks,
-                            historySummary = buildBookReadingHistorySummary(loadedSessions, ZoneId.systemDefault()),
-                            bookCategories = loadedBookCategories,
-                            allCategories = loadedAllCategories
-                        )
-                    )
-                }
+                val loaded = withContext(Dispatchers.IO) { loadIoDetailData(targetBookId) }
+                if (!isEpochActive(targetBookId, epoch)) return@launch
 
                 val book = loaded.book
                 if (book == null) {
@@ -354,46 +465,17 @@ class BookDetailViewModel(
 
                 val chapters = loaded.chapters
                 val processed = withContext(Dispatchers.Default) {
-                    val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready
-                    val canReuseMetaAndFiles = currentReady != null &&
-                        currentReady.book === book &&
-                        currentReady.chapters === chapters &&
-                        currentReady.metadataItems.isNotEmpty() &&
-                        currentReady.fileItems.isNotEmpty()
-                    val meta = if (canReuseMetaAndFiles) {
-                        currentReady.metadataItems
-                    } else {
-                        buildMetadataItems(book)
-                    }
-                    val files = if (canReuseMetaAndFiles) {
-                        currentReady.fileItems
-                    } else {
-                        buildFileItems(book, chapters)
-                    }
-                    val canReuseToc = currentReady != null &&
-                        currentReady.book === book &&
-                        currentReady.chapters === chapters &&
-                        currentReady.flatItems.isNotEmpty()
-                    val tree = if (canReuseToc) {
-                        currentReady.tocTree
-                    } else {
-                        buildFullTocTree(book.tocTree, chapters)
-                    }
-                    val flats = if (canReuseToc) {
-                        currentReady.flatItems
-                    } else {
-                        flattenAllNodes(tree)
-                    }
-                    val total = if (canReuseToc) {
-                        currentReady.totalChapters
-                    } else {
-                        val navigableCount = flats.count { it.node.targetChapterIndex != null }
-                        if (navigableCount > 0) navigableCount else flats.size
-                    }
-                    ProcessedDetailData(meta, files, tree, flats, total, book.illustrations)
+                    val currentReady = (_uiState.value.loadState as? BookDetailLoadState.Ready)
+                        ?.takeIf { it.book.id == targetBookId }
+                    processLoadedDetailData(book, chapters, currentReady)
                 }
+                if (!isEpochActive(targetBookId, epoch)) return@launch
 
-                val effectiveSnapshot = latestSnapshot ?: loaded.snapshot
+                val effectiveSnapshot = if (latestSnapshotBookId == targetBookId) {
+                    latestSnapshot ?: loaded.snapshot
+                } else {
+                    loaded.snapshot
+                }
                 val activeUploads = cloudTransferManager.snapshot.value.activeUploadProgressByBookId()
                 _uiState.value = _uiState.value.copy(
                     loadState = BookDetailLoadState.Ready(
@@ -405,18 +487,69 @@ class BookDetailViewModel(
                         flatItems = processed.flatItems,
                         totalChapters = processed.totalChapters,
                         illustrations = processed.illustrations,
-                        isUploadingToCloud = activeUploads.containsKey(bookId),
-                        uploadProgress = activeUploads[bookId]
+                        isUploadingToCloud = activeUploads.containsKey(targetBookId),
+                        uploadProgress = activeUploads[targetBookId]
                     ).withSnapshot(effectiveSnapshot)
                 )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
+                if (!isEpochActive(targetBookId, epoch)) return@launch
                 _uiState.value = _uiState.value.copy(
                     loadState = BookDetailLoadState.Error(e.message ?: "Failed to load book")
                 )
             }
         }
+    }
+
+    private fun isEpochActive(targetBookId: Long, epoch: Long): Boolean =
+        epoch == loadEpoch.get() && targetBookId == _activeBookId.value
+
+    private suspend fun loadIoDetailData(targetBookId: Long): IoLoadedDetailData {
+        val loadedBook = ensureMetadata(targetBookId)
+        val loadedChapters = bookRepository.getChapters(targetBookId)
+        val loadedProgress = bookRepository.getProgress(targetBookId)
+        val loadedBookmarks = annotationRepository.getBookmarks(targetBookId).first()
+        val loadedSessions = bookRepository.observeReadingSessionsForBook(targetBookId).first()
+        val loadedBookCategories = categoryRepository.getCategoriesForBook(targetBookId).first()
+        val loadedAllCategories = categoryRepository.getAllCategories().first()
+        return IoLoadedDetailData(
+            book = loadedBook,
+            chapters = loadedChapters,
+            snapshot = LiveDetailSnapshot(
+                progress = loadedProgress,
+                bookmarks = loadedBookmarks,
+                historySummary = buildBookReadingHistorySummary(loadedSessions, ZoneId.systemDefault()),
+                bookCategories = loadedBookCategories,
+                allCategories = loadedAllCategories
+            )
+        )
+    }
+
+    private fun processLoadedDetailData(
+        book: Book,
+        chapters: List<Chapter>,
+        currentReady: BookDetailLoadState.Ready?
+    ): ProcessedDetailData {
+        val isSameBookData = currentReady != null &&
+            currentReady.book === book &&
+            currentReady.chapters === chapters
+        val canReuseMeta = isSameBookData &&
+            currentReady.metadataItems.isNotEmpty() &&
+            currentReady.fileItems.isNotEmpty()
+        val meta = if (canReuseMeta) currentReady.metadataItems else buildMetadataItems(book)
+        val files = if (canReuseMeta) currentReady.fileItems else buildFileItems(book, chapters)
+
+        val canReuseToc = isSameBookData && currentReady.flatItems.isNotEmpty()
+        val tree = if (canReuseToc) currentReady.tocTree else buildFullTocTree(book.tocTree, chapters)
+        val flats = if (canReuseToc) currentReady.flatItems else flattenAllNodes(tree)
+        val total = if (canReuseToc) {
+            currentReady.totalChapters
+        } else {
+            val navigableCount = flats.count { it.node.targetChapterIndex != null }
+            if (navigableCount > 0) navigableCount else flats.size
+        }
+        return ProcessedDetailData(meta, files, tree, flats, total, book.illustrations)
     }
 
     fun toggleDescriptionExpanded() {
@@ -428,8 +561,9 @@ class BookDetailViewModel(
     }
 
     fun setBookCategories(categoryIds: List<Long>) {
+        val targetId = _activeBookId.value
         viewModelScope.launch {
-            categoryRepository.setBookCategories(bookId, categoryIds)
+            categoryRepository.setBookCategories(targetId, categoryIds)
         }
     }
 
@@ -439,12 +573,13 @@ class BookDetailViewModel(
     ) {
         val sanitized = Category.sanitizeName(name)
         if (sanitized.isEmpty()) return
+        val targetId = _activeBookId.value
         viewModelScope.launch {
             val saved = categoryRepository.createCategory(
                 name = sanitized,
                 autoRule = autoRule
             )
-            categoryRepository.addBookToCategory(bookId, saved.id)
+            categoryRepository.addBookToCategory(targetId, saved.id)
         }
     }
 
@@ -455,10 +590,12 @@ class BookDetailViewModel(
     }
 
     fun resetProgress() {
+        val targetId = _activeBookId.value
         viewModelScope.launch {
-            bookRepository.resetProgress(bookId)
-            val progress = bookRepository.getProgress(bookId)
+            bookRepository.resetProgress(targetId)
+            val progress = bookRepository.getProgress(targetId)
             val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@launch
+            if (currentReady.book.id != targetId) return@launch
             _uiState.value = _uiState.value.copy(
                 loadState = currentReady.copy(progress = progress)
             )
@@ -466,15 +603,17 @@ class BookDetailViewModel(
     }
 
     fun purgeBook(onPurged: () -> Unit) {
+        val targetId = _activeBookId.value
         viewModelScope.launch {
-            bookRepository.purgeBook(bookId)
+            bookRepository.purgeBook(targetId)
             onPurged()
         }
     }
 
     suspend fun resolveImageBytes(urlOrPath: String): ByteArray? {
+        val targetId = _activeBookId.value
         if (urlOrPath == BOOK_COVER_VIRTUAL_URL) {
-            return bookRepository.readCoverBytes(bookId)
+            return bookRepository.readCoverBytes(targetId)
         }
         val targetPath = ReaderPathMath.normalizePath(
             if (urlOrPath.contains(".epub.local/")) {
@@ -486,7 +625,7 @@ class BookDetailViewModel(
         if (targetPath.isEmpty()) return null
         return withContext(Dispatchers.IO) {
             readPooledArchiveEntryBytes(targetPath)
-                ?: bookRepository.readEpubEntryBytes(bookId, targetPath)
+                ?: bookRepository.readEpubEntryBytes(targetId, targetPath)
         }
     }
 
@@ -505,11 +644,11 @@ class BookDetailViewModel(
     }
 
     suspend fun applyCoverFromUri(sourceUri: Uri): Result<Book> {
-        return bookRepository.replaceBookCoverFromUri(bookId, sourceUri).onSuccess(::applyUpdatedBook)
+        return bookRepository.replaceBookCoverFromUri(_activeBookId.value, sourceUri).onSuccess(::applyUpdatedBook)
     }
 
     suspend fun applyCoverFromBytes(rawBytes: ByteArray): Result<Book> {
-        return bookRepository.replaceBookCoverFromBytes(bookId, rawBytes).onSuccess(::applyUpdatedBook)
+        return bookRepository.replaceBookCoverFromBytes(_activeBookId.value, rawBytes).onSuccess(::applyUpdatedBook)
     }
 
     suspend fun applyCoverFromRemoteCandidate(candidate: RemoteCoverCandidate): Result<Book> {
@@ -520,24 +659,25 @@ class BookDetailViewModel(
     }
 
     suspend fun restoreOriginalCover(): Result<Book> {
-        return bookRepository.restoreOriginalBookCover(bookId).onSuccess(::applyUpdatedBook)
+        return bookRepository.restoreOriginalBookCover(_activeBookId.value).onSuccess(::applyUpdatedBook)
     }
 
-    fun peekCoverBitmap(): ImageBitmap? =
-        bookRepository.peekCoverBitmaps(bookId)?.cover?.asImageBitmap()
+    fun peekCoverBitmap(targetBookId: Long = _activeBookId.value): ImageBitmap? =
+        bookRepository.peekCoverBitmaps(targetBookId)?.cover?.asImageBitmap()
 
-    fun peekBackdropBitmap(): ImageBitmap? =
-        bookRepository.peekCoverBitmaps(bookId)?.backdrop?.asImageBitmap()
+    fun peekBackdropBitmap(targetBookId: Long = _activeBookId.value): ImageBitmap? =
+        bookRepository.peekCoverBitmaps(targetBookId)?.backdrop?.asImageBitmap()
 
-    suspend fun loadBackdropBitmap(): ImageBitmap? {
+    suspend fun loadBackdropBitmap(targetBookId: Long = _activeBookId.value): ImageBitmap? {
         val metrics = getApplication<Application>().resources.displayMetrics
         val reqWidth = metrics.widthPixels.coerceAtLeast(720)
         val reqHeight = metrics.heightPixels.coerceAtLeast(1280)
-        return bookRepository.loadCoverBitmaps(bookId, reqWidth, reqHeight)?.backdrop?.asImageBitmap()
+        return bookRepository.loadCoverBitmaps(targetBookId, reqWidth, reqHeight)?.backdrop?.asImageBitmap()
     }
 
     private fun applyUpdatedBook(updatedBook: Book) {
         val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return
+        if (currentReady.book.id != updatedBook.id) return
         _uiState.value = _uiState.value.copy(
             loadState = currentReady.copy(book = updatedBook)
         )
@@ -557,7 +697,7 @@ private fun BookDetailLoadState.Ready.withSnapshot(snapshot: LiveDetailSnapshot)
     allCategories = snapshot.allCategories
 )
 
-private fun buildMetadataItems(book: Book): List<BookDetailMetadataItem> {
+internal fun buildMetadataItems(book: Book): List<BookDetailMetadataItem> {
     return buildList {
         if (!book.publisher.isNullOrBlank()) {
             add(BookDetailMetadataItem.Text(R.string.book_detail_publisher, book.publisher))

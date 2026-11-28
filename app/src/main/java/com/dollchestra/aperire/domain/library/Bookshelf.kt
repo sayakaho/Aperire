@@ -982,6 +982,41 @@ private fun partitionBooksByGroup(
 }
 
 /**
+ * 解析与 [currentBook] 同属一个系列的有序卷次列表，复用书架的系列别名归一与卷号排序口径。
+ * 默认过滤已移出书架的同系列书籍（当前打开的书籍本身除外）。
+ */
+fun resolveSeriesBooks(
+    currentBook: Book,
+    allBooks: List<Book>,
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+    indexLocale: BookshelfIndexLocale = resolveBookshelfIndexLocale(),
+    textBucketResolver: BookshelfTextBucketResolver = bookshelfTextBucketResolver(indexLocale),
+): List<Book> {
+    val rawSeries = currentBook.series?.trim()?.takeIf { it.isNotEmpty() } ?: return listOf(currentBook)
+    val targetKey = aliasIndex.resolveGroupIdentity(GroupAliasScope.Series, rawSeries).key
+    val matched = allBooks.filter { candidate ->
+        if (candidate.id == currentBook.id) return@filter true
+        if (candidate.isRemovedFromShelf) return@filter false
+        val series = candidate.series?.trim()?.takeIf { it.isNotEmpty() } ?: return@filter false
+        aliasIndex.resolveGroupIdentity(GroupAliasScope.Series, series).key == targetKey
+    }.let { list ->
+        if (list.any { it.id == currentBook.id }) list else list + currentBook
+    }
+    if (matched.size <= 1) return matched
+    val titleComparator = bookshelfTextComparator(indexLocale, textBucketResolver)
+    return matched.sortedWith(
+        compareBy<Book, Float?>(nullsLast()) { it.seriesPosition }
+            .thenComparing { a, b ->
+                titleComparator.compare(
+                    resolveBookSortText(a, BookshelfSortBy.Title, indexLocale),
+                    resolveBookSortText(b, BookshelfSortBy.Title, indexLocale),
+                )
+            }
+            .thenBy { it.id }
+    )
+}
+
+/**
  * 在一级分组内按 [BookshelfSettings.effectiveSubGroupBy] 与 [BookshelfSettings.subGroupStyle] 构建二级展示条目。
  *
  * 仅含单本书的二级组自动解包为单书，避免文件夹套娃；分区模式下若不存在任何多书二级组则直接退化为平铺。

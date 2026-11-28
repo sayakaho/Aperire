@@ -16,6 +16,10 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.library.GroupAliasIndex
+import com.dollchestra.aperire.domain.library.GroupAliasRule
+import com.dollchestra.aperire.domain.library.GroupAliasScope
+import com.dollchestra.aperire.domain.library.resolveSeriesBooks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -65,7 +69,10 @@ class BookDetailViewModelTest {
     private fun seedBook(
         title: String = "测试书名",
         format: String = "epub",
-        totalChapters: Int = 3
+        totalChapters: Int = 3,
+        series: String? = null,
+        seriesPosition: Float? = null,
+        removedAt: Long? = null
     ): Long = runBlocking(Dispatchers.IO) {
         val uuid = UUID.randomUUID().toString()
         val bookId = database.bookDao().insertBook(
@@ -74,6 +81,9 @@ class BookDetailViewModelTest {
                 title = title,
                 author = "测试作者",
                 publisher = "测试出版社",
+                series = series,
+                seriesPosition = seriesPosition,
+                removedAt = removedAt,
                 originalFileName = "$title.$format",
                 fileUri = "/sandbox/$uuid.$format",
                 fileSize = 4096L,
@@ -448,5 +458,112 @@ class BookDetailViewModelTest {
         assertTrue(ready.isFirstChapterCover)
         assertEquals(1, ready.galleryIllustrations.size)
         assertEquals("OEBPS/Images/scene1.jpg", ready.galleryIllustrations.first().path)
+    }
+
+    @Test
+    fun resolveSeriesBooks_sortsBySeriesPositionAppliesAliasesAndFiltersRemovedSiblings() {
+        val vol3 = Book(
+            id = 3L,
+            title = "物语 3",
+            series = "Monogatari",
+            seriesPosition = 3f,
+            totalChapters = 5,
+            fileUri = "/sandbox/3.epub",
+            fileSize = 100L,
+            charset = "UTF-8"
+        )
+        val vol1 = Book(
+            id = 1L,
+            title = "物语 1",
+            series = "物语系列",
+            seriesPosition = 1f,
+            totalChapters = 5,
+            fileUri = "/sandbox/1.epub",
+            fileSize = 100L,
+            charset = "UTF-8"
+        )
+        val volRemoved = Book(
+            id = 2L,
+            title = "物语 2（已移除）",
+            series = "物语系列",
+            seriesPosition = 2f,
+            removedAt = 12345L,
+            totalChapters = 5,
+            fileUri = "/sandbox/2.epub",
+            fileSize = 100L,
+            charset = "UTF-8"
+        )
+        val unrelated = Book(
+            id = 9L,
+            title = "其他书",
+            series = "其他系列",
+            seriesPosition = 1f,
+            totalChapters = 5,
+            fileUri = "/sandbox/9.epub",
+            fileSize = 100L,
+            charset = "UTF-8"
+        )
+        val aliasIndex = GroupAliasIndex.build(
+            rules = listOf(
+                GroupAliasRule(
+                    id = "r1",
+                    scope = GroupAliasScope.Series,
+                    canonicalName = "物语系列",
+                    aliases = listOf("Monogatari")
+                )
+            )
+        )
+
+        val resolved = resolveSeriesBooks(
+            currentBook = vol3,
+            allBooks = listOf(vol3, unrelated, volRemoved, vol1),
+            aliasIndex = aliasIndex
+        )
+
+        assertEquals(listOf(1L, 3L), resolved.map { it.id })
+    }
+
+    @Test
+    fun selectBook_switchesActiveVolumeInPlaceAndResetsExpandedFlags() {
+        val vol2Id = seedBook(title = "星辰卷 2", totalChapters = 4, series = "星辰系列", seriesPosition = 2f)
+        val vol1Id = seedBook(title = "星辰卷 1", totalChapters = 2, series = "星辰系列", seriesPosition = 1f)
+        runBlocking(Dispatchers.IO) {
+            annotationRepository.insertBookmarks(
+                listOf(Bookmark(bookId = vol2Id, chapterIndex = 1, charOffset = 12, title = "卷二书签"))
+            )
+        }
+
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = vol1Id,
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService
+        )
+
+        drainUntil {
+            val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
+            state?.book?.id == vol1Id && state.chapters.size == 2
+        }
+
+        viewModel.toggleDescriptionExpanded()
+        viewModel.toggleBookmarksExpanded()
+        assertTrue(viewModel.uiState.value.isDescriptionExpanded)
+        assertTrue(viewModel.uiState.value.isBookmarksExpanded)
+
+        viewModel.selectBook(vol2Id)
+
+        drainUntil {
+            val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
+            state?.book?.id == vol2Id && state.chapters.size == 4 && state.bookmarkCount == 1
+        }
+
+        val ready = viewModel.uiState.value.loadState as BookDetailLoadState.Ready
+        assertEquals(vol2Id, viewModel.activeBookId)
+        assertEquals("星辰卷 2", ready.book.title)
+        assertEquals(4, ready.chapters.size)
+        assertEquals(1, ready.bookmarkCount)
+        assertFalse(viewModel.uiState.value.isDescriptionExpanded)
+        assertFalse(viewModel.uiState.value.isBookmarksExpanded)
     }
 }
