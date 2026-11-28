@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.data.db
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -8,6 +9,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Relation
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import com.dollchestra.aperire.domain.book.Book
@@ -288,6 +291,18 @@ data class ReadingProgressEntity(
     }
 }
 
+data class BookWithManifest(
+    @Embedded
+    val book: BookEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "bookId"
+    )
+    val manifest: BookManifestEntity?
+) {
+    fun toDomain(): Book = book.toDomain(manifest)
+}
+
 data class BookFingerprintProjection(
     val sourceUri: String?,
     val originalFileName: String,
@@ -331,6 +346,10 @@ interface BookDao {
 
     @Query("SELECT * FROM books WHERE id = :id LIMIT 1")
     suspend fun getBookById(id: Long): BookEntity?
+
+    @Transaction
+    @Query("SELECT * FROM books WHERE id = :id LIMIT 1")
+    fun observeBookWithManifest(id: Long): Flow<BookWithManifest?>
 
     @Query("SELECT * FROM books WHERE sourceUri = :sourceUri LIMIT 1")
     suspend fun getBookBySourceUri(sourceUri: String): BookEntity?

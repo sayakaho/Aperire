@@ -43,6 +43,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -165,6 +166,22 @@ class BookRepository internal constructor(
         val domain = entity.toDomain(manifest)
         cache.putBook(domain, includesManifest = true)
         domain
+    }
+
+    fun observeBook(bookId: Long): Flow<Book?> {
+        return bookDao.observeBookWithManifest(bookId)
+            .map { relation ->
+                val domain = relation?.toDomain()
+                if (domain != null) {
+                    // 仅在清单已落盘或书籍已移出书架时标记 includesManifest，避免阻断 ensureBookMetadata 的按需回填
+                    cache.putBook(
+                        domain,
+                        includesManifest = relation.manifest != null || domain.isRemovedFromShelf
+                    )
+                }
+                domain
+            }
+            .distinctUntilChanged()
     }
 
     suspend fun deleteBook(bookId: Long) = deleteBooks(listOf(bookId))
@@ -645,7 +662,7 @@ class BookRepository internal constructor(
      */
     suspend fun restoreOriginalBookCover(bookId: Long): Result<Book> = withContext(ioDispatcher) {
         runCatching {
-            val book = bookDao.getBookById(bookId)?.toDomain()
+            val book = getBook(bookId)
                 ?: throw IllegalStateException("Book $bookId not found")
             val uuid = book.bookUuid.ifBlank { "book_$bookId" }
 
@@ -696,7 +713,7 @@ class BookRepository internal constructor(
         bookId: Long,
         writeStaging: (File) -> Unit
     ): Result<Book> = runCatching {
-        val book = bookDao.getBookById(bookId)?.toDomain()
+        val book = getBook(bookId)
             ?: throw IllegalStateException("Book $bookId not found")
         val uuid = book.bookUuid.ifBlank { "book_$bookId" }
         val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }

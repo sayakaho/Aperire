@@ -73,33 +73,36 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
-private val CAROUSEL_PAGE_SPACING = 22.dp
-private const val SIDE_COVER_MIN_SCALE = 0.78f
-private const val SIDE_COVER_MIN_ALPHA = 0.64f
-private const val SIDE_COVER_TILT_DEGREES = 14f
-private const val SIDE_COVER_CAMERA_DISTANCE = 14f
-private val SIDE_COVER_DROP_OFFSET = 8.dp
-private val SIDE_COVER_MAX_BLUR = 3.dp
-private const val SIDE_COVER_BLUR_LEVELS = 6
 internal const val COLLAPSE_HANDOFF_EPSILON = 0.001f
-private const val COLLAPSE_SIDE_FADE_END = 0.24f
-private const val CAROUSEL_SNAP_POSITIONAL_THRESHOLD = 0.35f
 
-private const val MAX_VISIBLE_INDICATOR_SLOTS = 9
-private val INDICATOR_REST_DOT_SIZE = 5.dp
-private val INDICATOR_SCRUB_DOT_SIZE = 6.dp
-private val INDICATOR_REST_PILL_WIDTH = 18.dp
-private val INDICATOR_SCRUB_PILL_WIDTH = 22.dp
-private val INDICATOR_REST_SPACING = 6.dp
-private val INDICATOR_SCRUB_SPACING = 9.dp
-private val INDICATOR_CAPSULE_HORIZONTAL_PADDING = 16.dp
-private val INDICATOR_CAPSULE_HEIGHT = 28.dp
-private val INDICATOR_TOUCH_HEIGHT = 40.dp
-private val INDICATOR_MIN_SCRUB_SPAN = 110.dp
-private val INDICATOR_MAX_TOUCH_WIDTH = 260.dp
-private val INDICATOR_EDGE_MARGIN = 36.dp
-private const val SCRUB_HOLD_TIMEOUT_MS = 140L
-private val SCRUB_MIN_ANCHOR_SPAN = 20.dp
+private object CarouselDefaults {
+    val PageSpacing = 22.dp
+    const val SideCoverMinScale = 0.78f
+    const val SideCoverMinAlpha = 0.64f
+    const val SideCoverTiltDegrees = 14f
+    const val SideCoverCameraDistance = 14f
+    val SideCoverDropOffset = 8.dp
+    val SideCoverMaxBlur = 3.dp
+    const val SideCoverBlurLevels = 6
+    const val CollapseSideFadeEnd = 0.24f
+    const val SnapPositionalThreshold = 0.35f
+
+    const val MaxVisibleIndicatorSlots = 9
+    val IndicatorRestDotSize = 5.dp
+    val IndicatorScrubDotSize = 6.dp
+    val IndicatorRestPillWidth = 18.dp
+    val IndicatorScrubPillWidth = 22.dp
+    val IndicatorRestSpacing = 6.dp
+    val IndicatorScrubSpacing = 9.dp
+    val IndicatorCapsuleHorizontalPadding = 16.dp
+    val IndicatorCapsuleHeight = 28.dp
+    val IndicatorTouchHeight = 40.dp
+    val IndicatorMinScrubSpan = 110.dp
+    val IndicatorMaxTouchWidth = 260.dp
+    val IndicatorEdgeMargin = 36.dp
+    const val ScrubHoldTimeoutMs = 140L
+    val ScrubMinAnchorSpan = 20.dp
+}
 
 @Composable
 internal fun rememberBookDetailCarouselFlingBehavior(
@@ -107,7 +110,7 @@ internal fun rememberBookDetailCarouselFlingBehavior(
 ): TargetedFlingBehavior = PagerDefaults.flingBehavior(
     state = pagerState,
     pagerSnapDistance = PagerSnapDistance.atMost(1),
-    snapPositionalThreshold = CAROUSEL_SNAP_POSITIONAL_THRESHOLD
+    snapPositionalThreshold = CarouselDefaults.SnapPositionalThreshold
 )
 
 /**
@@ -120,6 +123,7 @@ internal fun BookDetailCoverCarousel(
     pagerState: PagerState,
     coverWidth: Dp,
     collapseProgress: () -> Float,
+    canSwipeCarousel: Boolean,
     isPinnedInteractive: Boolean,
     isScrubbing: Boolean,
     imageAnchorRegistry: BookImageAnchorRegistry,
@@ -135,9 +139,6 @@ internal fun BookDetailCoverCarousel(
     }
     val latestPeekCover by rememberUpdatedState(onPeekCoverBitmap)
     val blurEffectLevels = rememberSideCoverBlurLevels(density)
-    val canSwipeCarousel by remember(isPinnedInteractive, collapseProgress) {
-        derivedStateOf { !isPinnedInteractive && collapseProgress() <= COLLAPSE_HANDOFF_EPSILON }
-    }
     val flingBehavior = rememberBookDetailCarouselFlingBehavior(pagerState)
 
     BoxWithConstraints(
@@ -149,7 +150,7 @@ internal fun BookDetailCoverCarousel(
             state = pagerState,
             pageSize = PageSize.Fixed(coverWidth),
             contentPadding = PaddingValues(horizontal = horizontalContentPadding),
-            pageSpacing = CAROUSEL_PAGE_SPACING,
+            pageSpacing = CarouselDefaults.PageSpacing,
             beyondViewportPageCount = 2,
             flingBehavior = flingBehavior,
             userScrollEnabled = canSwipeCarousel,
@@ -181,12 +182,12 @@ private fun rememberSideCoverBlurLevels(
     density: androidx.compose.ui.unit.Density
 ): Array<BlurEffect?> = remember(density) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val maxBlurPx = with(density) { SIDE_COVER_MAX_BLUR.toPx() }
-        Array<BlurEffect?>(SIDE_COVER_BLUR_LEVELS + 1) { level ->
+        val maxBlurPx = with(density) { CarouselDefaults.SideCoverMaxBlur.toPx() }
+        Array<BlurEffect?>(CarouselDefaults.SideCoverBlurLevels + 1) { level ->
             if (level == 0) {
                 null
             } else {
-                val radius = (maxBlurPx * level / SIDE_COVER_BLUR_LEVELS).coerceAtLeast(0.5f)
+                val radius = (maxBlurPx * level / CarouselDefaults.SideCoverBlurLevels).coerceAtLeast(0.5f)
                 BlurEffect(radius, radius, TileMode.Clamp)
             }
         }
@@ -254,10 +255,10 @@ private fun BookDetailCoverCarouselPage(
                 val sideCollapseFade = if (isActiveInDraw) {
                     1f
                 } else {
-                    1f - (t / COLLAPSE_SIDE_FADE_END).coerceIn(0f, 1f)
+                    1f - (t / CarouselDefaults.CollapseSideFadeEnd).coerceIn(0f, 1f)
                 }
 
-                val baseScale = lerp(1f, SIDE_COVER_MIN_SCALE, absDist)
+                val baseScale = lerp(1f, CarouselDefaults.SideCoverMinScale, absDist)
                 val collapseScale = if (isActiveInDraw) 1f else lerp(0.84f, 1f, sideCollapseFade)
                 val finalScale = baseScale * collapseScale
                 val shadowStrength = lerp(1f, 0.2f, absDist) * sideCollapseFade
@@ -265,13 +266,13 @@ private fun BookDetailCoverCarouselPage(
                 alpha = if (isHandedOffToFlyingLayer || isHiddenForViewerFlight) {
                     0f
                 } else {
-                    lerp(1f, SIDE_COVER_MIN_ALPHA, absDist) * sideCollapseFade
+                    lerp(1f, CarouselDefaults.SideCoverMinAlpha, absDist) * sideCollapseFade
                 }
                 scaleX = finalScale
                 scaleY = finalScale
-                rotationY = pageOffset.coerceIn(-1.25f, 1.25f) * SIDE_COVER_TILT_DEGREES
-                cameraDistance = SIDE_COVER_CAMERA_DISTANCE * this.density
-                translationY = absDist * SIDE_COVER_DROP_OFFSET.toPx()
+                rotationY = pageOffset.coerceIn(-1.25f, 1.25f) * CarouselDefaults.SideCoverTiltDegrees
+                cameraDistance = CarouselDefaults.SideCoverCameraDistance * this.density
+                translationY = absDist * CarouselDefaults.SideCoverDropOffset.toPx()
                 shadowElevation = 10.dp.toPx() * shadowStrength
                 ambientShadowColor = Color.Black.copy(alpha = 0.24f * shadowStrength)
                 spotShadowColor = Color.Black.copy(alpha = 0.38f * shadowStrength)
@@ -298,9 +299,9 @@ private fun BookDetailCoverCarouselPage(
                     if (blurEffectLevels.isNotEmpty()) {
                         val pageOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                         val absDist = abs(pageOffset).coerceIn(0f, 1f)
-                        val level = (absDist * SIDE_COVER_BLUR_LEVELS)
+                        val level = (absDist * CarouselDefaults.SideCoverBlurLevels)
                             .roundToInt()
-                            .coerceIn(0, SIDE_COVER_BLUR_LEVELS)
+                            .coerceIn(0, CarouselDefaults.SideCoverBlurLevels)
                         renderEffect = blurEffectLevels[level]
                     }
                 }
@@ -358,7 +359,7 @@ internal fun BookDetailCarouselIndicator(
     val gestureScope = rememberCoroutineScope()
 
     val maxIndex = (count - 1).coerceAtLeast(1)
-    val slotCount = count.coerceAtMost(MAX_VISIBLE_INDICATOR_SLOTS)
+    val slotCount = count.coerceAtMost(CarouselDefaults.MaxVisibleIndicatorSlots)
     val latestOnScrubbingChange by rememberUpdatedState(onScrubbingChange)
     val latestOnScrubToExactPage by rememberUpdatedState(onScrubToExactPage)
     val latestOnFinishScrub by rememberUpdatedState(onFinishScrub)
@@ -375,25 +376,25 @@ internal fun BookDetailCarouselIndicator(
     val capsuleColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val capsuleBorderColor = MaterialTheme.colorScheme.outlineVariant
 
-    val expandedDotsWidth = (INDICATOR_SCRUB_DOT_SIZE + INDICATOR_SCRUB_SPACING) * (slotCount - 1) +
-        INDICATOR_SCRUB_PILL_WIDTH
-    val expandedCapsuleWidth = expandedDotsWidth + INDICATOR_CAPSULE_HORIZONTAL_PADDING * 2
+    val expandedDotsWidth = (CarouselDefaults.IndicatorScrubDotSize + CarouselDefaults.IndicatorScrubSpacing) *
+        (slotCount - 1) + CarouselDefaults.IndicatorScrubPillWidth
+    val expandedCapsuleWidth = expandedDotsWidth + CarouselDefaults.IndicatorCapsuleHorizontalPadding * 2
 
     BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = modifier.fillMaxWidth()
     ) {
-        val availableWidth = (maxWidth - INDICATOR_EDGE_MARGIN * 2).coerceAtLeast(140.dp)
-        val touchWidth = availableWidth.coerceAtMost(INDICATOR_MAX_TOUCH_WIDTH)
+        val availableWidth = (maxWidth - CarouselDefaults.IndicatorEdgeMargin * 2).coerceAtLeast(140.dp)
+        val touchWidth = availableWidth.coerceAtMost(CarouselDefaults.IndicatorMaxTouchWidth)
         val scrubSpanWidth = expandedCapsuleWidth
-            .coerceAtLeast(INDICATOR_MIN_SCRUB_SPAN)
+            .coerceAtLeast(CarouselDefaults.IndicatorMinScrubSpan)
             .coerceAtMost(touchWidth)
 
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .width(touchWidth)
-                .height(INDICATOR_TOUCH_HEIGHT)
+                .height(CarouselDefaults.IndicatorTouchHeight)
                 .carouselScrubGesture(
                     count = count,
                     scrubSpanWidth = scrubSpanWidth,
@@ -418,26 +419,30 @@ internal fun BookDetailCarouselIndicator(
                     .drawBehind {
                         val expand = scrubExpandState.value.coerceIn(0f, 1f)
                         val dotSizePx = lerp(
-                            INDICATOR_REST_DOT_SIZE.toPx(),
-                            INDICATOR_SCRUB_DOT_SIZE.toPx(),
+                            CarouselDefaults.IndicatorRestDotSize.toPx(),
+                            CarouselDefaults.IndicatorScrubDotSize.toPx(),
                             expand
                         )
                         val pillWidthPx = lerp(
-                            INDICATOR_REST_PILL_WIDTH.toPx(),
-                            INDICATOR_SCRUB_PILL_WIDTH.toPx(),
+                            CarouselDefaults.IndicatorRestPillWidth.toPx(),
+                            CarouselDefaults.IndicatorScrubPillWidth.toPx(),
                             expand
                         )
                         val spacingPx = lerp(
-                            INDICATOR_REST_SPACING.toPx(),
-                            INDICATOR_SCRUB_SPACING.toPx(),
+                            CarouselDefaults.IndicatorRestSpacing.toPx(),
+                            CarouselDefaults.IndicatorScrubSpacing.toPx(),
                             expand
                         )
-                        val hPadPx = INDICATOR_CAPSULE_HORIZONTAL_PADDING.toPx()
+                        val hPadPx = CarouselDefaults.IndicatorCapsuleHorizontalPadding.toPx()
                         val dotsTotalW = (slotCount - 1) * (dotSizePx + spacingPx) + pillWidthPx
 
                         if (expand > 0.01f) {
                             val capsuleW = dotsTotalW + hPadPx * 2f
-                            val capsuleH = lerp(dotSizePx * 3.2f, INDICATOR_CAPSULE_HEIGHT.toPx(), expand)
+                            val capsuleH = lerp(
+                                dotSizePx * 3.2f,
+                                CarouselDefaults.IndicatorCapsuleHeight.toPx(),
+                                expand
+                            )
                             val capsuleLeft = (size.width - capsuleW) / 2f
                             val capsuleTop = (size.height - capsuleH) / 2f
                             val capsuleCorner = CornerRadius(capsuleH / 2f, capsuleH / 2f)
@@ -578,7 +583,7 @@ private fun Modifier.carouselScrubGesture(
     onStepToIndex: (Int) -> Unit
 ): Modifier = pointerInput(count, scrubSpanWidth, density) {
     val maxIndex = (count - 1).coerceAtLeast(1)
-    val minAnchorSpanPx = with(density) { SCRUB_MIN_ANCHOR_SPAN.toPx() }
+    val minAnchorSpanPx = with(density) { CarouselDefaults.ScrubMinAnchorSpan.toPx() }
     val spanPx = with(density) { scrubSpanWidth.toPx() }
     val slopPx = touchSlop * 0.4f
 
@@ -593,12 +598,13 @@ private fun Modifier.carouselScrubGesture(
         val anchorX = down.position.x.coerceIn(trackLeft, trackRight)
 
         var activeScrub = false
+        var gestureFinished = false
         var lastTickIndex = startIndex
         var lastExactPage = continuousPageProvider()
 
         val holdJob = gestureScope.launch {
-            delay(SCRUB_HOLD_TIMEOUT_MS)
-            if (!activeScrub) {
+            delay(CarouselDefaults.ScrubHoldTimeoutMs)
+            if (!gestureFinished && !activeScrub) {
                 activeScrub = true
                 onScrubbingChange(true)
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -652,6 +658,7 @@ private fun Modifier.carouselScrubGesture(
                 }
             }
         } finally {
+            gestureFinished = true
             holdJob.cancel()
             if (activeScrub) {
                 val finalIndex = lastExactPage.roundToInt().coerceIn(0, maxIndex)

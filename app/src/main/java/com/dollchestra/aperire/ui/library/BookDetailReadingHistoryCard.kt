@@ -56,9 +56,9 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-private fun createSessionFormatter(pattern: String): DateTimeFormatter = DateTimeFormatter
-    .ofPattern(pattern, Locale.getDefault())
-    .withZone(ZoneId.systemDefault())
+private val SESSION_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+private val SESSION_MONTH_DAY_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd", Locale.ROOT)
+private val SESSION_FULL_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
 
 private val HOUR_AXIS_TICKS = listOf("00:00", "06:00", "12:00", "18:00", "24:00")
 private const val PROGRESS_DIVERGENCE_THRESHOLD = 0.01f
@@ -322,10 +322,9 @@ private fun RecentSessionSegmentedItem(
         today = today,
         zone = zone
     )
-    val timeRange = remember(session.startedAt, session.endedAt) {
-        val formatter = createSessionFormatter("HH:mm")
-        val startStr = formatter.format(Instant.ofEpochMilli(session.startedAt))
-        val endStr = formatter.format(Instant.ofEpochMilli(session.endedAt))
+    val timeRange = remember(session.startedAt, session.endedAt, zone) {
+        val startStr = SESSION_TIME_FORMATTER.format(Instant.ofEpochMilli(session.startedAt).atZone(zone))
+        val endStr = SESSION_TIME_FORMATTER.format(Instant.ofEpochMilli(session.endedAt).atZone(zone))
         "$startStr–$endStr"
     }
     val chapterSpan = formatSessionChapterSpan(
@@ -519,9 +518,9 @@ private fun formatSessionDayLabel(
     return when (date) {
         today -> stringResource(R.string.history_day_today)
         today.minusDays(1) -> stringResource(R.string.history_day_yesterday)
-        else -> remember(timestampMs, today.year) {
-            val pattern = if (date.year == today.year) "MM-dd" else "yyyy-MM-dd"
-            createSessionFormatter(pattern).format(Instant.ofEpochMilli(timestampMs))
+        else -> remember(date, today.year) {
+            val formatter = if (date.year == today.year) SESSION_MONTH_DAY_FORMATTER else SESSION_FULL_DATE_FORMATTER
+            formatter.format(date)
         }
     }
 }

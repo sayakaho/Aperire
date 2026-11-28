@@ -31,6 +31,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -448,6 +450,10 @@ class BookDetailViewModelTest {
 
     @Test
     fun readyState_galleryIllustrationsDeduplicatesFirstChapterCover() {
+        val illustrations = listOf(
+            BookIllustration(path = "OEBPS/Images/cover.jpg", chapterIndex = 0, chapterTitle = "封面", blockIndex = 0),
+            BookIllustration(path = "OEBPS/Images/scene1.jpg", chapterIndex = 1, chapterTitle = "第一章", width = 1200, height = 800, blockIndex = 0)
+        )
         val coverBook = Book(
             id = 201L,
             title = "带封面插画书",
@@ -456,21 +462,17 @@ class BookDetailViewModelTest {
             fileUri = "/sandbox/illustrated.epub",
             fileSize = 2048L,
             charset = "UTF-8",
-            coverPath = "covers/201.jpg"
+            coverPath = "covers/201.jpg",
+            illustrationsJson = Json.encodeToString(illustrations)
         )
         val chapters = listOf(
             Chapter(bookId = 201L, index = 0, title = "封面", startByteOffset = 0L, byteLength = 100L, resourcePath = "text/cover.xhtml"),
             Chapter(bookId = 201L, index = 1, title = "第一章", startByteOffset = 100L, byteLength = 1000L, resourcePath = "text/ch1.xhtml")
         )
-        val illustrations = listOf(
-            BookIllustration(path = "OEBPS/Images/cover.jpg", chapterIndex = 0, chapterTitle = "封面", blockIndex = 0),
-            BookIllustration(path = "OEBPS/Images/scene1.jpg", chapterIndex = 1, chapterTitle = "第一章", width = 1200, height = 800, blockIndex = 0)
-        )
 
         val ready = BookDetailLoadState.Ready(
             book = coverBook,
-            chapters = chapters,
-            illustrations = illustrations
+            chapters = chapters
         )
 
         assertTrue(ready.isFirstChapterCover)
