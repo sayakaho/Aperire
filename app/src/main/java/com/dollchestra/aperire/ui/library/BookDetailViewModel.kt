@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.remote.CloudTransferManager
 import com.dollchestra.aperire.data.remote.CoverSearchService
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
@@ -20,7 +21,6 @@ import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookIllustration
-import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.CoverSearchSource
@@ -37,6 +37,7 @@ import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.buildBookReadingHistorySummary
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
+import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.book.BOOK_COVER_VIRTUAL_URL
 import com.dollchestra.aperire.ui.components.book.FlatTocItem
 import com.dollchestra.aperire.ui.components.book.filterBookGalleryIllustrations
@@ -49,7 +50,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -99,7 +102,9 @@ sealed interface BookDetailLoadState {
         val historySummary: BookReadingHistorySummary = BookReadingHistorySummary(),
         val bookCategories: List<Category> = emptyList(),
         val allCategories: List<Category> = emptyList(),
-        val illustrations: List<BookIllustration> = emptyList()
+        val illustrations: List<BookIllustration> = emptyList(),
+        val isUploadingToCloud: Boolean = false,
+        val uploadProgress: Float? = null
     ) : BookDetailLoadState {
         val bookmarkCount: Int
             get() = bookmarks.size
@@ -166,6 +171,7 @@ class BookDetailViewModel(
     private val bookLibraryService: BookLibraryService = AppDataRegistry.bookLibraryService(application),
     private val categoryRepository: CategoryRepository = AppDataRegistry.categoryRepository(application),
     private val coverSearchService: CoverSearchService? = AppDataRegistry.coverSearchService(application),
+    private val cloudTransferManager: CloudTransferManager = AppDataRegistry.cloudTransferManager(application),
     private val ensureMetadata: suspend (Long) -> Book? = bookLibraryService::ensureBookMetadata
 ) : AndroidViewModel(application) {
 
@@ -239,6 +245,48 @@ class BookDetailViewModel(
     init {
         loadData()
         observeLiveDetails()
+        observeBookAndUploadState()
+    }
+
+    private fun observeBookAndUploadState() {
+        viewModelScope.launch {
+            bookRepository.getAllBooks()
+                .map { books -> books.firstOrNull { it.id == bookId } }
+                .distinctUntilChanged()
+                .collect { updatedBook ->
+                    if (updatedBook == null) return@collect
+                    val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@collect
+                    if (currentReady.book == updatedBook) return@collect
+                    _uiState.value = _uiState.value.copy(
+                        loadState = currentReady.copy(
+                            book = updatedBook,
+                            metadataItems = buildMetadataItems(updatedBook),
+                            fileItems = buildFileItems(updatedBook, currentReady.chapters),
+                            illustrations = updatedBook.illustrations
+                        )
+                    )
+                }
+        }
+        viewModelScope.launch {
+            cloudTransferManager.snapshot
+                .map { snapshot ->
+                    val uploads = snapshot.activeUploadProgressByBookId()
+                    uploads.containsKey(bookId) to uploads[bookId]
+                }
+                .distinctUntilChanged()
+                .collect { (isUploading, progress) ->
+                    val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@collect
+                    if (currentReady.isUploadingToCloud == isUploading && currentReady.uploadProgress == progress) {
+                        return@collect
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        loadState = currentReady.copy(
+                            isUploadingToCloud = isUploading,
+                            uploadProgress = progress
+                        )
+                    )
+                }
+        }
     }
 
     private fun observeLiveDetails() {
@@ -346,6 +394,7 @@ class BookDetailViewModel(
                 }
 
                 val effectiveSnapshot = latestSnapshot ?: loaded.snapshot
+                val activeUploads = cloudTransferManager.snapshot.value.activeUploadProgressByBookId()
                 _uiState.value = _uiState.value.copy(
                     loadState = BookDetailLoadState.Ready(
                         book = book,
@@ -355,7 +404,9 @@ class BookDetailViewModel(
                         tocTree = processed.tocTree,
                         flatItems = processed.flatItems,
                         totalChapters = processed.totalChapters,
-                        illustrations = processed.illustrations
+                        illustrations = processed.illustrations,
+                        isUploadingToCloud = activeUploads.containsKey(bookId),
+                        uploadProgress = activeUploads[bookId]
                     ).withSnapshot(effectiveSnapshot)
                 )
             } catch (ce: CancellationException) {
@@ -587,13 +638,6 @@ private fun formatImportDateTime(timestampMs: Long): String = DateTimeFormatter
     .withZone(ZoneId.systemDefault())
     .format(Instant.ofEpochMilli(timestampMs))
 
-@StringRes
-private fun BookImportOrigin.labelRes(): Int = when (this) {
-    BookImportOrigin.Local -> R.string.book_detail_import_source_local
-    BookImportOrigin.WebDAV -> R.string.book_detail_import_source_webdav
-    BookImportOrigin.GoogleDrive -> R.string.book_detail_import_source_google_drive
-}
-
 private fun buildFileItems(
     book: Book,
     chapters: List<Chapter>
@@ -616,7 +660,7 @@ private fun buildFileItems(
             BookDetailFileItem(
                 labelRes = R.string.book_detail_import_source,
                 value = "",
-                valueRes = importOrigin.labelRes()
+                valueRes = importOrigin.labelRes
             )
         )
         if (importOrigin.isCloud) {

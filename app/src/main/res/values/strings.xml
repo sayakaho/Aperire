@@ -46,7 +46,6 @@
     <string name="search_filter_status_unread">Unread</string>
     <string name="search_filter_status_finished">Finished</string>
     <string name="search_filter_origin_local">Local</string>
-    <string name="search_filter_origin_cloud">Cloud</string>
     <string name="search_remove_entity">Remove filter</string>
     <string name="search_remove_history">Remove search history</string>
 

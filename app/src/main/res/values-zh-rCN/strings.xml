@@ -45,7 +45,6 @@
     <string name="search_filter_status_unread">未读</string>
     <string name="search_filter_status_finished">已读完</string>
     <string name="search_filter_origin_local">本地</string>
-    <string name="search_filter_origin_cloud">云端</string>
     <string name="search_remove_entity">移除筛选条件</string>
     <string name="search_remove_history">移除搜索记录</string>
 

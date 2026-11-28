@@ -60,7 +60,22 @@ fun Book.resolveReadingStatus(progress: ReadingProgress?): BookshelfReadingStatu
 
 enum class BookshelfOriginFilter {
     Local,
-    Cloud
+    WebDAV,
+    GoogleDrive;
+
+    fun matches(origin: com.dollchestra.aperire.domain.book.BookImportOrigin): Boolean = when (this) {
+        Local -> origin == com.dollchestra.aperire.domain.book.BookImportOrigin.Local
+        WebDAV -> origin == com.dollchestra.aperire.domain.book.BookImportOrigin.WebDAV
+        GoogleDrive -> origin == com.dollchestra.aperire.domain.book.BookImportOrigin.GoogleDrive
+    }
+
+    companion object {
+        fun fromImportOrigin(origin: com.dollchestra.aperire.domain.book.BookImportOrigin): BookshelfOriginFilter = when (origin) {
+            com.dollchestra.aperire.domain.book.BookImportOrigin.Local -> Local
+            com.dollchestra.aperire.domain.book.BookImportOrigin.WebDAV -> WebDAV
+            com.dollchestra.aperire.domain.book.BookImportOrigin.GoogleDrive -> GoogleDrive
+        }
+    }
 }
 
 enum class BookshelfSearchSuggestionKind {
@@ -304,11 +319,7 @@ fun Book.matchesSearchFilter(
     }
 
     filter.origin?.let { expectedOrigin ->
-        val isCloud = resolveImportOrigin().isCloud
-        when (expectedOrigin) {
-            BookshelfOriginFilter.Local -> if (isCloud) return false
-            BookshelfOriginFilter.Cloud -> if (!isCloud) return false
-        }
+        if (!expectedOrigin.matches(resolveImportOrigin())) return false
     }
 
     filter.readingStatus?.let { expectedStatus ->
@@ -643,7 +654,8 @@ enum class BookshelfGroupBy {
     None,
     Author,
     Series,
-    Directory;
+    Directory,
+    Origin;
 
     fun availableSubGroups(): List<BookshelfGroupBy> {
         if (this == None) return emptyList()
@@ -734,6 +746,7 @@ data class BookshelfSettings(
     val resumeReaderOnLaunch: Boolean = true,
     val skeuomorphicCover: Boolean = true,
     val showProgressIndicator: Boolean = true,
+    val showImportOriginBadge: Boolean = true,
     val gridColumns: Int = 0,
     val sortBy: BookshelfSortBy = BookshelfSortBy.DateAdded,
     val sortOrder: BookshelfSortOrder = BookshelfSortOrder.Descending,
@@ -838,73 +851,14 @@ fun buildBookshelfDisplayItems(
         return books.map { BookshelfDisplayItem.SingleBook(it) }
     }
 
-    val (rawGroups, ungroupedBooks) = when (settings.groupBy) {
-        BookshelfGroupBy.None -> emptyList<BookGroup>() to books
-        BookshelfGroupBy.Author -> {
-            val (withAuthor, noAuthor) = books.partition { !it.author.isNullOrBlank() }
-            val canonicalOverrides = HashMap<String, String>()
-            val groups = withAuthor.groupBy { book ->
-                val identity = aliasIndex.resolveGroupIdentity(GroupAliasScope.Author, book.author!!)
-                identity.canonicalNameOverride?.let { canonicalOverrides.putIfAbsent(identity.key, it) }
-                identity.key
-            }.map { (groupKey, groupBooks) ->
-                val displayName = canonicalOverrides[groupKey] ?: resolveCanonicalGroupName(
-                    rawValues = groupBooks.mapNotNull { it.author },
-                    preferSimplifiedScript = preferSimplifiedDisplay
-                )
-                BookGroup(
-                    type = BookshelfGroupBy.Author,
-                    name = displayName,
-                    books = groupBooks,
-                    key = groupKey
-                )
-            }
-            groups to noAuthor
-        }
-        BookshelfGroupBy.Series -> {
-            val (withSeries, noSeries) = books.partition { !it.series.isNullOrBlank() }
-            val canonicalOverrides = HashMap<String, String>()
-            val titleComparator = bookshelfTextComparator(indexLocale, textBucketResolver)
-            val groups = withSeries.groupBy { book ->
-                val identity = aliasIndex.resolveGroupIdentity(GroupAliasScope.Series, book.series!!)
-                identity.canonicalNameOverride?.let { canonicalOverrides.putIfAbsent(identity.key, it) }
-                identity.key
-            }.map { (groupKey, groupBooks) ->
-                val sortedSeriesBooks = groupBooks.sortedWith(
-                    compareBy<Book, Float?>(nullsLast()) { it.seriesPosition }
-                        .thenComparing { a, b ->
-                            titleComparator.compare(
-                                resolveBookSortText(a, BookshelfSortBy.Title, indexLocale),
-                                resolveBookSortText(b, BookshelfSortBy.Title, indexLocale),
-                            )
-                        }
-                )
-                val displayName = canonicalOverrides[groupKey] ?: resolveCanonicalGroupName(
-                    rawValues = sortedSeriesBooks.mapNotNull { it.series },
-                    preferSimplifiedScript = preferSimplifiedDisplay
-                )
-                BookGroup(
-                    type = BookshelfGroupBy.Series,
-                    name = displayName,
-                    books = sortedSeriesBooks,
-                    key = groupKey
-                )
-            }
-            groups to noSeries
-        }
-        BookshelfGroupBy.Directory -> {
-            val (withDir, noDir) = books.partition { !it.extractOriginalDirectoryName().isNullOrBlank() }
-            val groups = withDir.groupBy { it.extractOriginalDirectoryName()!!.trim() }.map { (dir, groupBooks) ->
-                BookGroup(
-                    type = BookshelfGroupBy.Directory,
-                    name = dir,
-                    books = groupBooks,
-                    key = dir
-                )
-            }
-            groups to noDir
-        }
-    }
+    val (rawGroups, ungroupedBooks) = partitionBooksByGroup(
+        books = books,
+        groupBy = settings.groupBy,
+        preferSimplifiedDisplay = preferSimplifiedDisplay,
+        aliasIndex = aliasIndex,
+        indexLocale = indexLocale,
+        textBucketResolver = textBucketResolver,
+    )
 
     val (keptGroups, singleBooks) = if (unwrapSingleBookGroups) {
         val (multiGroups, soloGroups) = rawGroups.partition { it.books.size >= 2 }
@@ -934,6 +888,96 @@ fun buildBookshelfDisplayItems(
             is BookshelfDisplayItem.Group -> item.group.books.maxOfOrNull { relevanceScores[it.id] ?: 0 } ?: 0
             is BookshelfDisplayItem.SectionHeader -> 0
         }
+    }
+}
+
+private fun partitionBooksByGroup(
+    books: List<Book>,
+    groupBy: BookshelfGroupBy,
+    preferSimplifiedDisplay: Boolean,
+    aliasIndex: GroupAliasIndex,
+    indexLocale: BookshelfIndexLocale,
+    textBucketResolver: BookshelfTextBucketResolver,
+): Pair<List<BookGroup>, List<Book>> = when (groupBy) {
+    BookshelfGroupBy.None -> emptyList<BookGroup>() to books
+    BookshelfGroupBy.Author -> {
+        val (withAuthor, noAuthor) = books.partition { !it.author.isNullOrBlank() }
+        val canonicalOverrides = HashMap<String, String>()
+        val groups = withAuthor.groupBy { book ->
+            val identity = aliasIndex.resolveGroupIdentity(GroupAliasScope.Author, book.author!!)
+            identity.canonicalNameOverride?.let { canonicalOverrides.putIfAbsent(identity.key, it) }
+            identity.key
+        }.map { (groupKey, groupBooks) ->
+            val displayName = canonicalOverrides[groupKey] ?: resolveCanonicalGroupName(
+                rawValues = groupBooks.mapNotNull { it.author },
+                preferSimplifiedScript = preferSimplifiedDisplay
+            )
+            BookGroup(
+                type = BookshelfGroupBy.Author,
+                name = displayName,
+                books = groupBooks,
+                key = groupKey
+            )
+        }
+        groups to noAuthor
+    }
+    BookshelfGroupBy.Series -> {
+        val (withSeries, noSeries) = books.partition { !it.series.isNullOrBlank() }
+        val canonicalOverrides = HashMap<String, String>()
+        val titleComparator = bookshelfTextComparator(indexLocale, textBucketResolver)
+        val groups = withSeries.groupBy { book ->
+            val identity = aliasIndex.resolveGroupIdentity(GroupAliasScope.Series, book.series!!)
+            identity.canonicalNameOverride?.let { canonicalOverrides.putIfAbsent(identity.key, it) }
+            identity.key
+        }.map { (groupKey, groupBooks) ->
+            val sortedSeriesBooks = groupBooks.sortedWith(
+                compareBy<Book, Float?>(nullsLast()) { it.seriesPosition }
+                    .thenComparing { a, b ->
+                        titleComparator.compare(
+                            resolveBookSortText(a, BookshelfSortBy.Title, indexLocale),
+                            resolveBookSortText(b, BookshelfSortBy.Title, indexLocale),
+                        )
+                    }
+            )
+            val displayName = canonicalOverrides[groupKey] ?: resolveCanonicalGroupName(
+                rawValues = sortedSeriesBooks.mapNotNull { it.series },
+                preferSimplifiedScript = preferSimplifiedDisplay
+            )
+            BookGroup(
+                type = BookshelfGroupBy.Series,
+                name = displayName,
+                books = sortedSeriesBooks,
+                key = groupKey
+            )
+        }
+        groups to noSeries
+    }
+    BookshelfGroupBy.Directory -> {
+        val (withDir, noDir) = books.partition { !it.extractOriginalDirectoryName().isNullOrBlank() }
+        val groups = withDir.groupBy { it.extractOriginalDirectoryName()!!.trim() }.map { (dir, groupBooks) ->
+            BookGroup(
+                type = BookshelfGroupBy.Directory,
+                name = dir,
+                books = groupBooks,
+                key = dir
+            )
+        }
+        groups to noDir
+    }
+    BookshelfGroupBy.Origin -> {
+        val groups = books
+            .groupBy { it.resolveImportOrigin() }
+            .entries
+            .sortedBy { it.key.ordinal }
+            .map { (origin, groupBooks) ->
+                BookGroup(
+                    type = BookshelfGroupBy.Origin,
+                    name = origin.name,
+                    books = groupBooks,
+                    key = origin.name
+                )
+            }
+        groups to emptyList()
     }
 }
 

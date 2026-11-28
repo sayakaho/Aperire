@@ -1400,7 +1400,7 @@ private fun DockSearchAccessoryStrip(
     val showBrowseSuggestions = queryBlank && activeScope != null && searchBarState.suggestions.isNotEmpty()
     val showScopes = searchBarState.availableScopes.isNotEmpty() || activeScope != null
     val showFormats = searchBarState.availableFormats.size >= 2 || searchBarState.filter.format != null
-    val showOrigins = searchBarState.hasCloudBooks || searchBarState.filter.origin != null
+    val showOrigins = searchBarState.availableOrigins.size >= 2 || searchBarState.filter.origin != null
     val showHistory = queryBlank && searchBarState.recentQueries.isNotEmpty()
     val removeEntityLabel = stringResource(R.string.search_remove_entity)
     val onSelectSuggestion: (BookshelfSearchSuggestion) -> Unit = { suggestion ->
@@ -1494,7 +1494,7 @@ private fun DockSearchAccessoryStrip(
                 DockSearchMenuFilterChip(
                     placeholderLabel = stringResource(R.string.search_filter_origin),
                     selectedValue = searchBarState.filter.origin,
-                    options = BookshelfOriginFilter.entries,
+                    options = mergeActiveOption(searchBarState.availableOrigins, searchBarState.filter.origin),
                     optionLabel = { stringResource(it.labelRes) },
                     onSelect = searchActions.onSelectOrigin,
                 )

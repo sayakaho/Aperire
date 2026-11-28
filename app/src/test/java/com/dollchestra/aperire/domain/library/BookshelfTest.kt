@@ -381,13 +381,20 @@ class BookshelfTest {
         assertTrue(finishedLocalEpub.matchesSearchFilter(finishedFilter, finishedProgress))
         assertFalse(readingCloudEpub.matchesSearchFilter(finishedFilter, readingProgress))
 
-        val cloudEpubFilter = BookshelfSearchFilter(
+        val webDavEpubFilter = BookshelfSearchFilter(
             format = BookFormat.EPUB,
-            origin = BookshelfOriginFilter.Cloud
+            origin = BookshelfOriginFilter.WebDAV
         )
-        assertTrue(readingCloudEpub.matchesSearchFilter(cloudEpubFilter, readingProgress))
-        assertFalse(finishedLocalEpub.matchesSearchFilter(cloudEpubFilter, finishedProgress))
-        assertFalse(unreadLocalTxt.matchesSearchFilter(cloudEpubFilter, null))
+        assertTrue(readingCloudEpub.matchesSearchFilter(webDavEpubFilter, readingProgress))
+        assertFalse(finishedLocalEpub.matchesSearchFilter(webDavEpubFilter, finishedProgress))
+        assertFalse(unreadLocalTxt.matchesSearchFilter(webDavEpubFilter, null))
+
+        val driveFilter = BookshelfSearchFilter(origin = BookshelfOriginFilter.GoogleDrive)
+        assertFalse(readingCloudEpub.matchesSearchFilter(driveFilter, readingProgress))
+        assertTrue(
+            readingCloudEpub.copy(sourceUri = "gdrive://file-123")
+                .matchesSearchFilter(driveFilter, readingProgress)
+        )
     }
 
     @Test
@@ -432,7 +439,9 @@ class BookshelfTest {
         assertEquals(R.string.search_filter_status_unread, BookshelfReadingStatusFilter.Unread.labelRes)
         assertEquals(R.string.search_filter_status_finished, BookshelfReadingStatusFilter.Finished.labelRes)
         assertEquals(R.string.search_filter_origin_local, BookshelfOriginFilter.Local.labelRes)
-        assertEquals(R.string.search_filter_origin_cloud, BookshelfOriginFilter.Cloud.labelRes)
+        assertEquals(R.string.book_detail_import_source_webdav, BookshelfOriginFilter.WebDAV.labelRes)
+        assertEquals(R.string.book_detail_import_source_google_drive, BookshelfOriginFilter.GoogleDrive.labelRes)
+        assertEquals(R.string.bookshelf_group_by_origin, BookshelfGroupBy.Origin.labelRes)
     }
 
     @Test
@@ -946,7 +955,7 @@ class BookshelfTest {
     fun subGroupOptionsAndSanitization_enforceTwoLayerInvariants() {
         assertTrue(BookshelfGroupBy.None.availableSubGroups().isEmpty())
         assertEquals(
-            listOf(BookshelfGroupBy.None, BookshelfGroupBy.Series, BookshelfGroupBy.Directory),
+            listOf(BookshelfGroupBy.None, BookshelfGroupBy.Series, BookshelfGroupBy.Directory, BookshelfGroupBy.Origin),
             BookshelfGroupBy.Author.availableSubGroups()
         )
         assertEquals(BookshelfGroupBy.None, sanitizeSubGroupBy(BookshelfGroupBy.None, BookshelfGroupBy.Series))

@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.BookImportOrigin
+import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.Category
@@ -432,11 +434,16 @@ private fun ConditionEditorSegmentedRow(
                             BookFormat.fromExtension(condition.trimmedValue)?.extension
                                 ?: BookFormat.EPUB.extension
                         }
+                        nextField == CategoryRuleField.ImportOrigin -> {
+                            BookImportOrigin.fromRuleValue(condition.trimmedValue)?.ruleValue
+                                ?: BookImportOrigin.Local.ruleValue
+                        }
                         nextField == CategoryRuleField.ReadingStatus -> {
                             BookshelfReadingStatusFilter.fromRuleValue(condition.trimmedValue)?.ruleValue
                                 ?: BookshelfReadingStatusFilter.Reading.ruleValue
                         }
                         condition.field == CategoryRuleField.Format ||
+                            condition.field == CategoryRuleField.ImportOrigin ||
                             condition.field == CategoryRuleField.ReadingStatus -> ""
                         else -> condition.value
                     }
@@ -509,6 +516,20 @@ private fun ConditionEditorSegmentedRow(
                     },
                     variant = ButtonGroupVariant.Connected,
                     itemLabel = { it.displayName },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            CategoryRuleField.ImportOrigin -> {
+                val selectedOrigin = BookImportOrigin.fromRuleValue(condition.trimmedValue)
+                    ?: BookImportOrigin.Local
+                ButtonGroup(
+                    items = BookImportOrigin.entries,
+                    selectedItem = selectedOrigin,
+                    onItemSelected = { origin ->
+                        onConditionChange(condition.copy(value = origin.ruleValue))
+                    },
+                    variant = ButtonGroupVariant.Connected,
+                    itemLabel = { stringResource(it.labelRes) },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -785,6 +806,7 @@ val CategoryRuleField.labelRes: Int
         CategoryRuleField.Publisher -> R.string.bookshelf_category_rule_field_publisher
         CategoryRuleField.Format -> R.string.bookshelf_category_rule_field_format
         CategoryRuleField.SourcePath -> R.string.bookshelf_category_rule_field_source_path
+        CategoryRuleField.ImportOrigin -> R.string.bookshelf_category_rule_field_import_origin
         CategoryRuleField.ReadingStatus -> R.string.bookshelf_category_rule_field_reading_status
     }
 

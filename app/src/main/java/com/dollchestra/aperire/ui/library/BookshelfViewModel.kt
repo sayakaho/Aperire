@@ -97,7 +97,7 @@ data class BookshelfSearchBarState(
     val suggestions: List<BookshelfSearchSuggestion> = emptyList(),
     val availableScopes: List<BookshelfSearchScope> = emptyList(),
     val availableFormats: List<BookFormat> = emptyList(),
-    val hasCloudBooks: Boolean = false,
+    val availableOrigins: List<BookshelfOriginFilter> = emptyList(),
     val matchedCount: Int = 0
 ) {
     val isFiltering: Boolean
@@ -112,6 +112,7 @@ data class BookshelfUiState(
     val books: List<Book> = emptyList(),
     val displayItems: List<BookshelfDisplayItem> = emptyList(),
     val readingProgressMap: Map<Long, ReadingProgress> = emptyMap(),
+    val uploadingBookProgressMap: Map<Long, Float?> = emptyMap(),
     val selectedCategory: BookshelfCategory = BookshelfCategory.All,
     val allCategories: List<BookshelfCategory> = BookshelfCategory.BUILT_IN,
     val categoryBookCounts: Map<String, Int> = emptyMap(),
@@ -140,6 +141,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val cloudSyncRepository by lazy(LazyThreadSafetyMode.NONE) {
         AppDataRegistry.cloudSyncRepository(application)
     }
+    private val cloudTransferManager = AppDataRegistry.cloudTransferManager(application)
 
     private val _snapshot = MutableStateFlow(BookshelfSnapshot())
 
@@ -410,7 +412,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     .mapNotNull { BookFormat.fromExtension(it.format) }
                     .distinct()
                     .sortedBy { it.ordinal }
-                val hasCloudBooks = allBooks.any { it.resolveImportOrigin().isCloud }
+                val availableOrigins = allBooks
+                    .map { BookshelfOriginFilter.fromImportOrigin(it.resolveImportOrigin()) }
+                    .distinct()
+                    .sortedBy { it.ordinal }
                 val suggestions = when {
                     normalizedTerms.isNotEmpty() -> buildBookshelfSearchSuggestions(
                         matchedBooks = searchMatchedBooks,
@@ -442,7 +447,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     isInitialDataLoaded = true,
                     availableScopes = availableScopes,
                     availableFormats = availableFormats,
-                    hasCloudBooks = hasCloudBooks,
+                    availableOrigins = availableOrigins,
                     searchSuggestions = suggestions
                 )
             }.flowOn(Dispatchers.Default).collect { snapshot ->
@@ -468,7 +473,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 suggestions = snap.searchSuggestions,
                 availableScopes = snap.availableScopes,
                 availableFormats = snap.availableFormats,
-                hasCloudBooks = snap.hasCloudBooks,
+                availableOrigins = snap.availableOrigins,
                 matchedCount = snap.books.size
             )
         }.distinctUntilChanged()
@@ -480,7 +485,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             suggestions = slice.suggestions,
             availableScopes = slice.availableScopes,
             availableFormats = slice.availableFormats,
-            hasCloudBooks = slice.hasCloudBooks,
+            availableOrigins = slice.availableOrigins,
             matchedCount = slice.matchedCount
         )
     }.distinctUntilChanged().stateIn(
@@ -651,17 +656,27 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         return if (secondaryExists) listOf(primaryKey, secondaryKey) else listOf(primaryKey)
     }
 
+    private val uploadingBookProgressMap: StateFlow<Map<Long, Float?>> = cloudTransferManager.snapshot
+        .map { it.activeUploadProgressByBookId() }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptyMap()
+        )
+
     val uiState: StateFlow<BookshelfUiState> = combine(
         _snapshot,
-        readingProgressMap,
+        combine(readingProgressMap, uploadingBookProgressMap) { progress, uploads -> progress to uploads },
         _isRefreshing,
         _activeGroupPath,
         combine(_searchQuery, _searchFilter) { query, filter -> query to filter }
-    ) { snap, progressMap, refreshing, activePath, (query, filter) ->
+    ) { snap, (progressMap, uploadProgressMap), refreshing, activePath, (query, filter) ->
         BookshelfUiState(
             books = snap.books,
             displayItems = snap.displayItems,
             readingProgressMap = progressMap,
+            uploadingBookProgressMap = uploadProgressMap,
             selectedCategory = snap.selectedCategory,
             allCategories = snap.allCategories,
             categoryBookCounts = snap.categoryBookCounts,
@@ -999,7 +1014,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val suggestions: List<BookshelfSearchSuggestion>,
         val availableScopes: List<BookshelfSearchScope>,
         val availableFormats: List<BookFormat>,
-        val hasCloudBooks: Boolean,
+        val availableOrigins: List<BookshelfOriginFilter>,
         val matchedCount: Int
     )
 
@@ -1015,7 +1030,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val isInitialDataLoaded: Boolean = false,
         val availableScopes: List<BookshelfSearchScope> = emptyList(),
         val availableFormats: List<BookFormat> = emptyList(),
-        val hasCloudBooks: Boolean = false,
+        val availableOrigins: List<BookshelfOriginFilter> = emptyList(),
         val searchSuggestions: List<BookshelfSearchSuggestion> = emptyList()
     )
 

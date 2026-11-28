@@ -18,6 +18,7 @@
     <string name="bookshelf_group_by_author">Author</string>
     <string name="bookshelf_group_by_series">Series</string>
     <string name="bookshelf_group_by_directory">Folder</string>
+    <string name="bookshelf_group_by_origin">Source</string>
     <string name="bookshelf_subgroup_by_title">Subgroup by</string>
     <string name="bookshelf_subgroup_style_title">Subgroup layout</string>
     <string name="bookshelf_subgroup_style_section">Sections</string>
@@ -84,6 +85,7 @@
     <string name="bookshelf_category_rule_field_publisher">Publisher</string>
     <string name="bookshelf_category_rule_field_format">Format</string>
     <string name="bookshelf_category_rule_field_source_path">File or folder</string>
+    <string name="bookshelf_category_rule_field_import_origin">Source</string>
     <string name="bookshelf_category_rule_field_reading_status">Reading status</string>
     <string name="bookshelf_category_rule_op_contains">Contains</string>
     <string name="bookshelf_category_rule_op_equals">Equals</string>
@@ -223,6 +225,7 @@
     <string name="bookshelf_settings_resume_reader_on_launch">Resume reading on launch</string>
     <string name="bookshelf_settings_resume_reader_on_launch_desc">Reopen your last book if the app closed in the reader</string>
     <string name="bookshelf_settings_show_progress_indicator">Show reading progress</string>
+    <string name="bookshelf_settings_show_import_origin_badge">Show source badge</string>
     <string name="bookshelf_settings_sort_book_title">Title</string>
     <string name="bookshelf_settings_sort_author">Author</string>
     <string name="bookshelf_settings_sort_series">Series</string>

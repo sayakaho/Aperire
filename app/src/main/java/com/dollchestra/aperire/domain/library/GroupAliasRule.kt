@@ -20,7 +20,8 @@ fun BookshelfGroupBy.toAliasScope(): GroupAliasScope? = when (this) {
     BookshelfGroupBy.Author -> GroupAliasScope.Author
     BookshelfGroupBy.Series -> GroupAliasScope.Series
     BookshelfGroupBy.None,
-    BookshelfGroupBy.Directory -> null
+    BookshelfGroupBy.Directory,
+    BookshelfGroupBy.Origin -> null
 }
 
 /**

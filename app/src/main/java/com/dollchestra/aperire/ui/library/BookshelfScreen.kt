@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Explore
@@ -190,6 +191,8 @@ import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.ui.components.category.CategoryAssignmentDialog
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.ui.components.library.MergeGroupsSheet
+import com.dollchestra.aperire.ui.components.resolveDisplayName
+import com.dollchestra.aperire.ui.components.resolveDisplayTitle
 import com.dollchestra.aperire.ui.components.ungroupedSectionLabelRes
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.domain.library.GroupAliasIndex
@@ -862,9 +865,10 @@ fun BookshelfContent(
     }
     var cachedActiveGroup by remember { mutableStateOf<BookGroup?>(null) }
     var cachedParentGroupName by remember { mutableStateOf<String?>(null) }
+    val resolvedParentGroupName = activeParentGroup?.resolveDisplayName()
     if (currentActiveGroup != null) {
         cachedActiveGroup = currentActiveGroup
-        cachedParentGroupName = activeParentGroup?.name
+        cachedParentGroupName = resolvedParentGroupName
     }
 
     val haptic = LocalHapticFeedback.current
@@ -954,7 +958,7 @@ fun BookshelfContent(
                 selectedCount = selectedBookIds.size,
                 activeGroup = currentActiveGroup,
                 cachedGroup = cachedActiveGroup,
-                parentGroupName = activeParentGroup?.name,
+                parentGroupName = resolvedParentGroupName,
                 cachedParentGroupName = cachedParentGroupName,
                 drillDownGestureProgress = activeDrillDownGestureProgress,
                 selectionBackProgress = selectionBackProgress,
@@ -1023,11 +1027,13 @@ fun BookshelfContent(
             val cardStyle = remember(
                 settings.skeuomorphicCover,
                 settings.showProgressIndicator,
+                settings.showImportOriginBadge,
                 settings.gridTitleDisplay
             ) {
                 BookCardStyle(
                     skeuomorphicCover = settings.skeuomorphicCover,
                     showProgressIndicator = settings.showProgressIndicator,
+                    showImportOriginBadge = settings.showImportOriginBadge,
                     gridTitleDisplay = settings.gridTitleDisplay
                 )
             }
@@ -1189,6 +1195,7 @@ fun BookshelfContent(
                                         },
                                         fastScrollerEnabled = !isMasterRevealActive && !isContentEmpty,
                                         readingProgressMap = readingProgressMap,
+                                        uploadingBookProgressMap = uiState.uploadingBookProgressMap,
                                         selectedBookIds = selectedBookIds,
                                         isInSelectionMode = isInSelectionMode,
                                         directReading = settings.directReading,
@@ -1475,6 +1482,7 @@ fun BookshelfContent(
                                                     fastScrollMode = primaryFastScrollMode,
                                                     fastScrollerEnabled = isPrimaryLayerActive,
                                                     readingProgressMap = readingProgressMap,
+                                                    uploadingBookProgressMap = uiState.uploadingBookProgressMap,
                                                     selectedBookIds = selectedBookIds,
                                                     isInSelectionMode = isInSelectionMode,
                                                     directReading = settings.directReading,
@@ -1567,6 +1575,7 @@ fun BookshelfContent(
                                                             fastScrollMode = secondaryFastScrollMode,
                                                             fastScrollerEnabled = isSecondaryLayerActive,
                                                             readingProgressMap = readingProgressMap,
+                                                            uploadingBookProgressMap = uiState.uploadingBookProgressMap,
                                                             selectedBookIds = selectedBookIds,
                                                             isInSelectionMode = isInSelectionMode,
                                                             directReading = settings.directReading,
@@ -1915,7 +1924,7 @@ private fun BookshelfTopBarTitle(
                         }
                     ) {
                         Text(
-                            text = grp.name,
+                            text = grp.resolveDisplayName(),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -2855,6 +2864,7 @@ private fun BookshelfItemCanvas(
     fastScrollMode: BookshelfFastScrollMode,
     fastScrollerEnabled: Boolean,
     readingProgressMap: Map<Long, ReadingProgress>,
+    uploadingBookProgressMap: Map<Long, Float?>,
     selectedBookIds: Set<Long>,
     isInSelectionMode: Boolean,
     directReading: Boolean,
@@ -3074,6 +3084,8 @@ private fun BookshelfItemCanvas(
                                 null
                             }
                         }
+                        val isUploading = uploadingBookProgressMap.containsKey(book.id)
+                        val uploadProgress = uploadingBookProgressMap[book.id]
                         BookCard(
                             book = book,
                             onClick = itemOnClick,
@@ -3082,6 +3094,8 @@ private fun BookshelfItemCanvas(
                             viewMode = BookshelfViewMode.Grid,
                             style = cardStyle,
                             progressPercent = progress,
+                            isUploading = isUploading,
+                            uploadProgress = uploadProgress,
                             isOpeningAsCover = isOpeningAsCover,
                             isSelected = isSelected,
                             isInSelectionMode = isInSelectionMode,
@@ -3184,6 +3198,8 @@ private fun BookshelfItemCanvas(
                                 null
                             }
                         }
+                        val isUploading = uploadingBookProgressMap.containsKey(book.id)
+                        val uploadProgress = uploadingBookProgressMap[book.id]
                         BookCard(
                             book = book,
                             onClick = itemOnClick,
@@ -3192,6 +3208,8 @@ private fun BookshelfItemCanvas(
                             viewMode = BookshelfViewMode.List,
                             style = cardStyle,
                             progressPercent = progress,
+                            isUploading = isUploading,
+                            uploadProgress = uploadProgress,
                             isOpeningAsCover = isOpeningAsCover,
                             isSelected = isSelected,
                             isInSelectionMode = isInSelectionMode,
@@ -3257,6 +3275,7 @@ private fun BookshelfItemCanvas(
                             isInSelectionMode = isInSelectionMode,
                             viewMode = BookshelfViewMode.List,
                             style = cardStyle,
+                            uploadingBookProgressMap = uploadingBookProgressMap,
                             modifier = Modifier.animateItem(
                                 fadeInSpec = MotionTokens.SmoothPlacementFloat,
                                 placementSpec = MotionTokens.ItemReorderPlacement,
@@ -3289,7 +3308,7 @@ private fun BookshelfSectionHeader(
     horizontalPadding: Dp,
     modifier: Modifier = Modifier
 ) {
-    val sectionTitle = header.title ?: stringResource(header.subGroupType.ungroupedSectionLabelRes)
+    val sectionTitle = header.resolveDisplayTitle()
     val sectionGroup = header.group
     val isAllSelected = sectionGroup != null &&
         sectionGroup.books.isNotEmpty() &&
@@ -3298,6 +3317,7 @@ private fun BookshelfSectionHeader(
         BookshelfGroupBy.Author -> Icons.Default.Person
         BookshelfGroupBy.Series -> Icons.AutoMirrored.Filled.LibraryBooks
         BookshelfGroupBy.Directory -> Icons.Default.Folder
+        BookshelfGroupBy.Origin -> Icons.Default.Cloud
         BookshelfGroupBy.None -> null
     }
     val canToggleSelection = isInSelectionMode && sectionGroup != null && onToggleGroupSelection != null

@@ -234,6 +234,31 @@ class CategoryAutoRuleTest {
     }
 
     @Test
+    fun `matches ImportOrigin field with equals and not-equals`() {
+        val localBook = sampleBook(id = 1L, title = "Local", sourceUri = "content://books/local.epub")
+        val webDavBook = sampleBook(id = 2L, title = "WebDAV", sourceUri = "webdav://books/a.epub")
+        val driveBook = sampleBook(id = 3L, title = "Drive", sourceUri = "gdrive://file-99")
+
+        val driveOnlyRule = CategoryAutoRule(
+            conditions = listOf(
+                CategoryRuleCondition(CategoryRuleField.ImportOrigin, CategoryRuleOperator.EQUALS, "google_drive")
+            )
+        )
+        assertFalse(driveOnlyRule.matches(localBook, progress = null))
+        assertFalse(driveOnlyRule.matches(webDavBook, progress = null))
+        assertTrue(driveOnlyRule.matches(driveBook, progress = null))
+
+        val cloudRule = CategoryAutoRule(
+            conditions = listOf(
+                CategoryRuleCondition(CategoryRuleField.ImportOrigin, CategoryRuleOperator.NOT_EQUALS, "local")
+            )
+        )
+        assertFalse(cloudRule.matches(localBook, progress = null))
+        assertTrue(cloudRule.matches(webDavBook, progress = null))
+        assertTrue(cloudRule.matches(driveBook, progress = null))
+    }
+
+    @Test
     fun `resolveEffectiveCategoryBookMap unions manual bindings with live rules and drops non-matching dynamic books`() {
         val book1 = sampleBook(id = 1L, title = "Book 1")
         val book2 = sampleBook(id = 2L, title = "Book 2")

@@ -2,8 +2,10 @@ package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
+import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import java.util.regex.PatternSyntaxException
 import kotlinx.serialization.Serializable
 
@@ -24,11 +26,13 @@ enum class CategoryRuleField {
     Publisher,
     Format,
     SourcePath,
+    ImportOrigin,
     ReadingStatus;
 
     val supportedOperators: List<CategoryRuleOperator>
         get() = when (this) {
             Format -> listOf(CategoryRuleOperator.EQUALS)
+            ImportOrigin,
             ReadingStatus -> listOf(CategoryRuleOperator.EQUALS, CategoryRuleOperator.NOT_EQUALS)
             else -> listOf(
                 CategoryRuleOperator.CONTAINS,
@@ -59,6 +63,7 @@ data class CategoryRuleCondition(
 
     val isEffective: Boolean
         get() = when (this.field) {
+            CategoryRuleField.ImportOrigin -> BookImportOrigin.fromRuleValue(trimmedValue) != null
             CategoryRuleField.ReadingStatus -> BookshelfReadingStatusFilter.fromRuleValue(trimmedValue) != null
             else -> trimmedValue.isNotEmpty()
         }
@@ -78,6 +83,7 @@ data class CategoryRuleCondition(
         }
         val normalizedValue = when (field) {
             CategoryRuleField.Format -> BookFormat.fromExtension(cleaned)?.extension ?: cleaned.lowercase()
+            CategoryRuleField.ImportOrigin -> BookImportOrigin.fromRuleValue(cleaned)?.ruleValue ?: return null
             CategoryRuleField.ReadingStatus -> BookshelfReadingStatusFilter.fromRuleValue(cleaned)?.ruleValue ?: return null
             else -> cleaned
         }
@@ -107,6 +113,14 @@ data class CategoryRuleCondition(
                     book.extractOriginalDirectoryName()?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
                 }
                 matchMultiValues(candidates, target)
+            }
+            CategoryRuleField.ImportOrigin -> {
+                val expected = BookImportOrigin.fromRuleValue(target) ?: return false
+                val actual = book.resolveImportOrigin()
+                when (operator) {
+                    CategoryRuleOperator.NOT_EQUALS -> actual != expected
+                    else -> actual == expected
+                }
             }
             CategoryRuleField.ReadingStatus -> {
                 val expected = BookshelfReadingStatusFilter.fromRuleValue(target) ?: return false
@@ -244,6 +258,7 @@ data class CategoryRuleSuggestions(
         CategoryRuleField.SourcePath -> directories
         CategoryRuleField.Title,
         CategoryRuleField.Format,
+        CategoryRuleField.ImportOrigin,
         CategoryRuleField.ReadingStatus -> emptyList()
     }
 

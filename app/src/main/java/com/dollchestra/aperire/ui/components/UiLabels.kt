@@ -4,6 +4,9 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.BookImportOrigin
+import com.dollchestra.aperire.domain.library.BookGroup
+import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfOriginFilter
@@ -99,6 +102,7 @@ val BookshelfGroupBy.labelRes: Int
         BookshelfGroupBy.Author -> R.string.bookshelf_group_by_author
         BookshelfGroupBy.Series -> R.string.bookshelf_group_by_series
         BookshelfGroupBy.Directory -> R.string.bookshelf_group_by_directory
+        BookshelfGroupBy.Origin -> R.string.bookshelf_group_by_origin
     }
 
 @get:StringRes
@@ -114,6 +118,7 @@ val BookshelfGroupBy.ungroupedSectionLabelRes: Int
         BookshelfGroupBy.Series -> R.string.bookshelf_subgroup_ungrouped_series
         BookshelfGroupBy.Author -> R.string.bookshelf_subgroup_ungrouped_author
         BookshelfGroupBy.Directory,
+        BookshelfGroupBy.Origin,
         BookshelfGroupBy.None -> R.string.bookshelf_subgroup_ungrouped_other
     }
 
@@ -163,11 +168,35 @@ val BookshelfReadingStatusFilter.labelRes: Int
     }
 
 @get:StringRes
+val BookImportOrigin.labelRes: Int
+    get() = when (this) {
+        BookImportOrigin.Local -> R.string.book_detail_import_source_local
+        BookImportOrigin.WebDAV -> R.string.book_detail_import_source_webdav
+        BookImportOrigin.GoogleDrive -> R.string.book_detail_import_source_google_drive
+    }
+
+@get:StringRes
 val BookshelfOriginFilter.labelRes: Int
     get() = when (this) {
         BookshelfOriginFilter.Local -> R.string.search_filter_origin_local
-        BookshelfOriginFilter.Cloud -> R.string.search_filter_origin_cloud
+        BookshelfOriginFilter.WebDAV -> R.string.book_detail_import_source_webdav
+        BookshelfOriginFilter.GoogleDrive -> R.string.book_detail_import_source_google_drive
     }
+
+@Composable
+fun BookGroup.resolveDisplayName(): String {
+    if (type != BookshelfGroupBy.Origin) return name
+    val origin = BookImportOrigin.fromRuleValue(key) ?: return name
+    return stringResource(origin.labelRes)
+}
+
+@Composable
+fun BookshelfDisplayItem.SectionHeader.resolveDisplayTitle(): String {
+    val rawTitle = title ?: return stringResource(subGroupType.ungroupedSectionLabelRes)
+    if (subGroupType != BookshelfGroupBy.Origin) return rawTitle
+    val origin = BookImportOrigin.fromRuleValue(group?.key ?: rawTitle) ?: return rawTitle
+    return stringResource(origin.labelRes)
+}
 
 // 阅读器排版与样式过滤
 

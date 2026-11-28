@@ -143,8 +143,10 @@ import com.dollchestra.aperire.domain.book.CoverSearchSource
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.RemoteCoverCandidate
 import com.dollchestra.aperire.domain.book.TocNode
+import com.dollchestra.aperire.domain.book.extractCloudDirectoryPath
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
+import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestionKind
 import com.dollchestra.aperire.domain.library.Category
@@ -157,6 +159,7 @@ import com.dollchestra.aperire.ui.components.import.CloudUploadDestinationSheet
 import com.dollchestra.aperire.ui.components.book.BOOK_COVER_VIRTUAL_URL
 import com.dollchestra.aperire.ui.components.book.BookCardDefaults
 import com.dollchestra.aperire.ui.components.book.BookCover
+import com.dollchestra.aperire.ui.components.book.BookImportOriginStatusGlyph
 import com.dollchestra.aperire.ui.components.book.BookImageAnchorRegistry
 import com.dollchestra.aperire.ui.components.book.BookImagePreview
 import com.dollchestra.aperire.ui.components.book.BookImageViewer
@@ -782,8 +785,11 @@ fun BookDetailContent(
                             )
                         },
                         pinnedCardContent = {
+                            val remotePathLabel = stringResource(R.string.book_detail_remote_path)
                             BookDetailPinnedHeader(
                                 book = book,
+                                isUploadingToCloud = loadState.isUploadingToCloud,
+                                uploadProgress = loadState.uploadProgress,
                                 collapseProgress = { collapseState.collapseProgress },
                                 isInteractive = isPinnedInteractive,
                                 onExpandToTop = {
@@ -794,6 +800,8 @@ fun BookDetailContent(
                                 },
                                 onBack = { onAction(BookDetailAction.Back) },
                                 onCopyTitle = { onAction(BookDetailAction.CopyText(book.title, book.title)) },
+                                onCopyRemotePath = { path -> onAction(BookDetailAction.CopyText(remotePathLabel, path)) },
+                                onOpenCloudTransfers = onOpenCloudTransfers,
                                 onResetProgress = { showResetDialog = true },
                                 onUploadToCloud = if (!book.isRemovedFromShelf && book.resolveImportOrigin() == BookImportOrigin.Local) {
                                     { showUploadToCloudSheet = true }
@@ -1020,23 +1028,29 @@ private fun BookDetailCollapsingStage(
 @Composable
 private fun BookDetailPinnedHeader(
     book: Book,
+    isUploadingToCloud: Boolean,
+    uploadProgress: Float?,
     collapseProgress: () -> Float,
     isInteractive: Boolean,
     onExpandToTop: () -> Unit,
     onBack: () -> Unit,
     onCopyTitle: () -> Unit,
+    onCopyRemotePath: (String) -> Unit,
+    onOpenCloudTransfers: () -> Unit,
     onResetProgress: () -> Unit,
     modifier: Modifier = Modifier,
     onUploadToCloud: (() -> Unit)? = null,
     onRequestPurge: (() -> Unit)? = null
 ) {
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showOriginMenu by remember { mutableStateOf(false) }
     val cutEdgeColor = BookCardDefaults.rememberCutEdgeColor()
     val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
     val creatorSummary = rememberPinnedCreatorText(book)
     val seriesLabel = rememberBookSeriesLabel(book)
     val importOrigin = remember(book.sourceUri) { book.resolveImportOrigin() }
+    val cloudRemotePath = remember(book.sourceUri, book.sourceDisplayPath) { book.extractCloudDirectoryPath() }
     val subtitle = book.subtitle?.takeIf { it.isNotBlank() }
     val originalTitle = book.originalTitle?.takeIf { it.isNotBlank() }
 
@@ -1150,37 +1164,22 @@ private fun BookDetailPinnedHeader(
                                 }
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
+                            if (seriesLabel != null) {
                                 Box(
-                                    contentAlignment = Alignment.CenterStart,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .clip(PillShape)
+                                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
                                 ) {
-                                    if (seriesLabel != null) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(PillShape)
-                                                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f))
-                                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                                        ) {
-                                            Text(
-                                                text = seriesLabel,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Medium,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        text = seriesLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                BookImportOriginIcon(
-                                    origin = importOrigin,
-                                    modifier = Modifier.size(16.dp)
-                                )
                             }
                         }
                     }
@@ -1231,6 +1230,75 @@ private fun BookDetailPinnedHeader(
             }
 
             Box {
+                val originClickHandler: (() -> Unit)? = when {
+                    isUploadingToCloud -> onOpenCloudTransfers
+                    importOrigin == BookImportOrigin.Local -> onUploadToCloud
+                    else -> {
+                        { showOriginMenu = true }
+                    }
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .then(
+                            if (originClickHandler != null) {
+                                Modifier.clickable(onClick = originClickHandler)
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
+                    BookImportOriginStatusGlyph(
+                        origin = importOrigin,
+                        isUploading = isUploadingToCloud,
+                        uploadProgress = uploadProgress,
+                        iconSize = 20.dp,
+                        progressSize = 22.dp,
+                        progressStrokeWidth = 2.2.dp,
+                        progressWavelength = 8.dp,
+                        progressWaveSpeed = 8.dp,
+                        iconTint = MaterialTheme.colorScheme.onSurface,
+                        progressColor = MaterialTheme.colorScheme.primary,
+                        progressTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+                    )
+                }
+
+                if (importOrigin.isCloud && !isUploadingToCloud) {
+                    AperirePopoverMenu(
+                        expanded = showOriginMenu,
+                        onDismissRequest = { showOriginMenu = false },
+                        alignment = PopoverAlignment.End
+                    ) {
+                        AperireMenuItem(
+                            text = stringResource(importOrigin.labelRes),
+                            onClick = { showOriginMenu = false },
+                            enabled = false
+                        )
+                        if (!cloudRemotePath.isNullOrBlank()) {
+                            AperireMenuItem(
+                                text = cloudRemotePath,
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                onClick = {
+                                    showOriginMenu = false
+                                    onCopyRemotePath(cloudRemotePath)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            Box {
                 HeaderFloatingIconButton(
                     buttonColor = containerColor,
                     cutEdgeColor = cutEdgeColor,
@@ -1253,39 +1321,6 @@ private fun BookDetailPinnedHeader(
                     onRequestPurge = onRequestPurge
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun BookImportOriginIcon(
-    origin: BookImportOrigin,
-    modifier: Modifier = Modifier
-) {
-    when (origin) {
-        BookImportOrigin.GoogleDrive -> {
-            Icon(
-                painter = painterResource(R.drawable.ic_google_drive),
-                contentDescription = stringResource(R.string.book_detail_import_source_google_drive),
-                tint = Color.Unspecified,
-                modifier = modifier
-            )
-        }
-        BookImportOrigin.WebDAV -> {
-            Icon(
-                imageVector = Icons.Rounded.Cloud,
-                contentDescription = stringResource(R.string.book_detail_import_source_webdav),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = modifier
-            )
-        }
-        BookImportOrigin.Local -> {
-            Icon(
-                imageVector = Icons.Rounded.Smartphone,
-                contentDescription = stringResource(R.string.book_detail_import_source_local),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = modifier
-            )
         }
     }
 }

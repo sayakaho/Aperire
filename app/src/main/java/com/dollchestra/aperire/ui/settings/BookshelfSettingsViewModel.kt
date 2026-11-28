@@ -37,6 +37,9 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
     fun setShowProgressIndicator(enabled: Boolean) =
         updateSetting("showProgressIndicator") { settingsStore.updateShowProgressIndicator(enabled) }
 
+    fun setShowImportOriginBadge(enabled: Boolean) =
+        updateSetting("showImportOriginBadge") { settingsStore.updateShowImportOriginBadge(enabled) }
+
     fun setGridColumns(columns: Int) =
         updateSetting("gridColumns") { settingsStore.updateGridColumns(columns) }
 

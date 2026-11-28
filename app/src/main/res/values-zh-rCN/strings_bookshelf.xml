@@ -17,6 +17,7 @@
     <string name="bookshelf_group_by_author">按作者</string>
     <string name="bookshelf_group_by_series">按系列</string>
     <string name="bookshelf_group_by_directory">按目录</string>
+    <string name="bookshelf_group_by_origin">按来源</string>
     <string name="bookshelf_subgroup_by_title">二级分组</string>
     <string name="bookshelf_subgroup_style_title">二级展示</string>
     <string name="bookshelf_subgroup_style_section">分区</string>
@@ -78,6 +79,7 @@
     <string name="bookshelf_category_rule_field_publisher">出版社</string>
     <string name="bookshelf_category_rule_field_format">格式</string>
     <string name="bookshelf_category_rule_field_source_path">文件名或目录</string>
+    <string name="bookshelf_category_rule_field_import_origin">来源</string>
     <string name="bookshelf_category_rule_field_reading_status">阅读状态</string>
     <string name="bookshelf_category_rule_op_contains">包含</string>
     <string name="bookshelf_category_rule_op_equals">等于</string>
@@ -207,6 +209,7 @@
     <string name="bookshelf_settings_resume_reader_on_launch">启动时继续上次阅读</string>
     <string name="bookshelf_settings_resume_reader_on_launch_desc">上次在阅读器中退出时，启动后自动回到该书</string>
     <string name="bookshelf_settings_show_progress_indicator">显示阅读进度</string>
+    <string name="bookshelf_settings_show_import_origin_badge">显示来源角标</string>
     <string name="bookshelf_settings_sort_book_title">书名</string>
     <string name="bookshelf_settings_sort_author">作者</string>
     <string name="bookshelf_settings_sort_series">系列</string>

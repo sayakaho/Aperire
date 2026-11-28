@@ -17,6 +17,7 @@
     <string name="bookshelf_group_by_author">作者別</string>
     <string name="bookshelf_group_by_series">シリーズ別</string>
     <string name="bookshelf_group_by_directory">フォルダ別</string>
+    <string name="bookshelf_group_by_origin">保存先別</string>
     <string name="bookshelf_subgroup_by_title">サブグループ</string>
     <string name="bookshelf_subgroup_style_title">サブグループ表示</string>
     <string name="bookshelf_subgroup_style_section">セクション</string>
@@ -78,6 +79,7 @@
     <string name="bookshelf_category_rule_field_publisher">出版社</string>
     <string name="bookshelf_category_rule_field_format">形式</string>
     <string name="bookshelf_category_rule_field_source_path">ファイル名・フォルダ</string>
+    <string name="bookshelf_category_rule_field_import_origin">保存先</string>
     <string name="bookshelf_category_rule_field_reading_status">読書状態</string>
     <string name="bookshelf_category_rule_op_contains">次を含む</string>
     <string name="bookshelf_category_rule_op_equals">次と一致</string>
@@ -207,6 +209,7 @@
     <string name="bookshelf_settings_resume_reader_on_launch">起動時に前回の読書を再開</string>
     <string name="bookshelf_settings_resume_reader_on_launch_desc">前回リーダー画面で終了した場合、起動時に自動で開きます</string>
     <string name="bookshelf_settings_show_progress_indicator">読書進捗を表示</string>
+    <string name="bookshelf_settings_show_import_origin_badge">保存先バッジを表示</string>
     <string name="bookshelf_settings_sort_book_title">タイトル</string>
     <string name="bookshelf_settings_sort_author">作者</string>
     <string name="bookshelf_settings_sort_series">シリーズ</string>

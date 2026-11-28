@@ -67,6 +67,7 @@ class BookshelfSettingsStore(context: Context) {
         val RESUME_READER_ON_LAUNCH = booleanPreferencesKey("resume_reader_on_launch")
         val SKEUOMORPHIC_COVER = booleanPreferencesKey("skeuomorphic_cover")
         val SHOW_PROGRESS_INDICATOR = booleanPreferencesKey("show_progress_indicator")
+        val SHOW_IMPORT_ORIGIN_BADGE = booleanPreferencesKey("show_import_origin_badge")
         val GRID_COLUMNS = intPreferencesKey("grid_columns")
         val SORT_BY = stringPreferencesKey("sort_by")
         val SORT_ORDER = stringPreferencesKey("sort_order")
@@ -99,6 +100,7 @@ class BookshelfSettingsStore(context: Context) {
             val resumeReaderOnLaunch = preferences[Keys.RESUME_READER_ON_LAUNCH] ?: BookshelfSettings.DEFAULT.resumeReaderOnLaunch
             val skeuomorphicCover = preferences[Keys.SKEUOMORPHIC_COVER] ?: BookshelfSettings.DEFAULT.skeuomorphicCover
             val showProgressIndicator = preferences[Keys.SHOW_PROGRESS_INDICATOR] ?: BookshelfSettings.DEFAULT.showProgressIndicator
+            val showImportOriginBadge = preferences[Keys.SHOW_IMPORT_ORIGIN_BADGE] ?: BookshelfSettings.DEFAULT.showImportOriginBadge
             val gridColumns = preferences[Keys.GRID_COLUMNS] ?: BookshelfSettings.DEFAULT.gridColumns
             val sortBy = preferences[Keys.SORT_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.sortBy)
             val sortOrder = preferences[Keys.SORT_ORDER].toEnumOrDefault(BookshelfSettings.DEFAULT.sortOrder)
@@ -117,6 +119,7 @@ class BookshelfSettingsStore(context: Context) {
                 resumeReaderOnLaunch = resumeReaderOnLaunch,
                 skeuomorphicCover = skeuomorphicCover,
                 showProgressIndicator = showProgressIndicator,
+                showImportOriginBadge = showImportOriginBadge,
                 gridColumns = gridColumns,
                 sortBy = sortBy,
                 sortOrder = sortOrder,
@@ -201,23 +204,7 @@ class BookshelfSettingsStore(context: Context) {
             val effectiveSubGroupBy = settings.effectiveSubGroupBy
             val encodedAliases = recentSearchJson.encodeToString(settings.groupAliasRules)
             val encodedCategoryViews = recentSearchJson.encodeToString(settings.categoryViewConfigs)
-            if (preferences[Keys.VIEW_MODE] == settings.viewMode.name &&
-                preferences[Keys.GROUP_BY] == settings.groupBy.name &&
-                preferences[Keys.SUB_GROUP_BY] == effectiveSubGroupBy.name &&
-                preferences[Keys.SUB_GROUP_STYLE] == settings.subGroupStyle.name &&
-                preferences[Keys.GRID_TITLE_DISPLAY] == settings.gridTitleDisplay.name &&
-                preferences[Keys.DIRECT_READING] == settings.directReading &&
-                preferences[Keys.RESUME_READER_ON_LAUNCH] == settings.resumeReaderOnLaunch &&
-                preferences[Keys.SKEUOMORPHIC_COVER] == settings.skeuomorphicCover &&
-                preferences[Keys.SHOW_PROGRESS_INDICATOR] == settings.showProgressIndicator &&
-                preferences[Keys.GRID_COLUMNS] == settings.gridColumns &&
-                preferences[Keys.SORT_BY] == settings.sortBy.name &&
-                preferences[Keys.SORT_ORDER] == settings.sortOrder.name &&
-                preferences[Keys.SHOW_CATEGORY_COUNT] == settings.showCategoryCount &&
-                preferences[Keys.REMEMBER_CATEGORY_VIEW] == settings.rememberCategoryView &&
-                preferences[Keys.CATEGORY_VIEW_CONFIGS] == encodedCategoryViews &&
-                preferences[Keys.GROUP_ALIAS_RULES] == encodedAliases
-            ) {
+            if (preferences.matchesSettings(settings, effectiveSubGroupBy, encodedCategoryViews, encodedAliases)) {
                 return@edit
             }
             preferences[Keys.VIEW_MODE] = settings.viewMode.name
@@ -229,6 +216,7 @@ class BookshelfSettingsStore(context: Context) {
             preferences[Keys.RESUME_READER_ON_LAUNCH] = settings.resumeReaderOnLaunch
             preferences[Keys.SKEUOMORPHIC_COVER] = settings.skeuomorphicCover
             preferences[Keys.SHOW_PROGRESS_INDICATOR] = settings.showProgressIndicator
+            preferences[Keys.SHOW_IMPORT_ORIGIN_BADGE] = settings.showImportOriginBadge
             preferences[Keys.GRID_COLUMNS] = settings.gridColumns
             preferences[Keys.SORT_BY] = settings.sortBy.name
             preferences[Keys.SORT_ORDER] = settings.sortOrder.name
@@ -253,6 +241,36 @@ class BookshelfSettingsStore(context: Context) {
     suspend fun updateSkeuomorphicCover(enabled: Boolean) = updateKey(Keys.SKEUOMORPHIC_COVER, enabled)
 
     suspend fun updateShowProgressIndicator(enabled: Boolean) = updateKey(Keys.SHOW_PROGRESS_INDICATOR, enabled)
+
+    suspend fun updateShowImportOriginBadge(enabled: Boolean) = updateKey(Keys.SHOW_IMPORT_ORIGIN_BADGE, enabled)
+
+    private fun Preferences.matchesSettings(
+        settings: BookshelfSettings,
+        effectiveSubGroupBy: BookshelfGroupBy,
+        encodedCategoryViews: String,
+        encodedAliases: String
+    ): Boolean {
+        val checks = listOf(
+            this[Keys.VIEW_MODE] == settings.viewMode.name,
+            this[Keys.GROUP_BY] == settings.groupBy.name,
+            this[Keys.SUB_GROUP_BY] == effectiveSubGroupBy.name,
+            this[Keys.SUB_GROUP_STYLE] == settings.subGroupStyle.name,
+            this[Keys.GRID_TITLE_DISPLAY] == settings.gridTitleDisplay.name,
+            this[Keys.DIRECT_READING] == settings.directReading,
+            this[Keys.RESUME_READER_ON_LAUNCH] == settings.resumeReaderOnLaunch,
+            this[Keys.SKEUOMORPHIC_COVER] == settings.skeuomorphicCover,
+            this[Keys.SHOW_PROGRESS_INDICATOR] == settings.showProgressIndicator,
+            this[Keys.SHOW_IMPORT_ORIGIN_BADGE] == settings.showImportOriginBadge,
+            this[Keys.GRID_COLUMNS] == settings.gridColumns,
+            this[Keys.SORT_BY] == settings.sortBy.name,
+            this[Keys.SORT_ORDER] == settings.sortOrder.name,
+            this[Keys.SHOW_CATEGORY_COUNT] == settings.showCategoryCount,
+            this[Keys.REMEMBER_CATEGORY_VIEW] == settings.rememberCategoryView,
+            this[Keys.CATEGORY_VIEW_CONFIGS] == encodedCategoryViews,
+            this[Keys.GROUP_ALIAS_RULES] == encodedAliases
+        )
+        return checks.all { it }
+    }
 
     suspend fun updateGridColumns(columns: Int) = updateKey(Keys.GRID_COLUMNS, columns.coerceAtLeast(0))
 

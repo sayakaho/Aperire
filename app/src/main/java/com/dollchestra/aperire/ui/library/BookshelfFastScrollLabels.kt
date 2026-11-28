@@ -399,6 +399,7 @@ internal fun rememberBookshelfFastScrollLabels(
     val ungroupedAuthor = stringResource(BookshelfGroupBy.Author.ungroupedSectionLabelRes)
     val ungroupedSeries = stringResource(BookshelfGroupBy.Series.ungroupedSectionLabelRes)
     val ungroupedDirectory = stringResource(BookshelfGroupBy.Directory.ungroupedSectionLabelRes)
+    val ungroupedOrigin = stringResource(BookshelfGroupBy.Origin.ungroupedSectionLabelRes)
     val ungroupedDefault = stringResource(BookshelfGroupBy.None.ungroupedSectionLabelRes)
 
     return remember(
@@ -411,6 +412,7 @@ internal fun rememberBookshelfFastScrollLabels(
         ungroupedAuthor,
         ungroupedSeries,
         ungroupedDirectory,
+        ungroupedOrigin,
         ungroupedDefault,
     ) {
         buildBookshelfFastScrollLabels(
@@ -425,6 +427,7 @@ internal fun rememberBookshelfFastScrollLabels(
                     BookshelfGroupBy.Author -> ungroupedAuthor
                     BookshelfGroupBy.Series -> ungroupedSeries
                     BookshelfGroupBy.Directory -> ungroupedDirectory
+                    BookshelfGroupBy.Origin -> ungroupedOrigin
                     BookshelfGroupBy.None -> ungroupedDefault
                 }
             },

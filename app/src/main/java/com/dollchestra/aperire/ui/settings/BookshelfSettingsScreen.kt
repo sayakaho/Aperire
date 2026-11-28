@@ -43,6 +43,7 @@ sealed interface BookshelfSettingsAction {
     data class ToggleSkeuomorphicCover(val enabled: Boolean) : BookshelfSettingsAction
     data class SetGridColumns(val columns: Int) : BookshelfSettingsAction
     data class ToggleShowProgressIndicator(val enabled: Boolean) : BookshelfSettingsAction
+    data class ToggleShowImportOriginBadge(val enabled: Boolean) : BookshelfSettingsAction
     data class ToggleShowCategoryCount(val enabled: Boolean) : BookshelfSettingsAction
     data object NavigateToCategoryManagement : BookshelfSettingsAction
     data object NavigateToGroupAliasManagement : BookshelfSettingsAction
@@ -74,6 +75,7 @@ fun BookshelfSettingsScreen(
                 is BookshelfSettingsAction.ToggleSkeuomorphicCover -> viewModel.setSkeuomorphicCover(action.enabled)
                 is BookshelfSettingsAction.SetGridColumns -> viewModel.setGridColumns(action.columns)
                 is BookshelfSettingsAction.ToggleShowProgressIndicator -> viewModel.setShowProgressIndicator(action.enabled)
+                is BookshelfSettingsAction.ToggleShowImportOriginBadge -> viewModel.setShowImportOriginBadge(action.enabled)
                 is BookshelfSettingsAction.ToggleShowCategoryCount -> viewModel.setShowCategoryCount(action.enabled)
             }
         }
@@ -146,6 +148,14 @@ fun BookshelfSettingsContent(
                                 title = stringResource(R.string.bookshelf_settings_show_progress_indicator),
                                 checked = settings.showProgressIndicator,
                                 onCheckedChange = { onAction(BookshelfSettingsAction.ToggleShowProgressIndicator(it)) }
+                            )
+                        }
+
+                        item(key = "showImportOriginBadge") {
+                            SegmentedSwitchItem(
+                                title = stringResource(R.string.bookshelf_settings_show_import_origin_badge),
+                                checked = settings.showImportOriginBadge,
+                                onCheckedChange = { onAction(BookshelfSettingsAction.ToggleShowImportOriginBadge(it)) }
                             )
                         }
 

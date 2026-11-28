@@ -78,12 +78,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.components.resolveDisplayName
 import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -130,6 +132,7 @@ object BookCardDefaults {
 data class BookCardStyle(
     val skeuomorphicCover: Boolean = true,
     val showProgressIndicator: Boolean = true,
+    val showImportOriginBadge: Boolean = true,
     val gridTitleDisplay: BookshelfGridTitleDisplay = BookshelfGridTitleDisplay.SingleLine
 ) {
     companion object {
@@ -150,6 +153,8 @@ fun BookCard(
     viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
     style: BookCardStyle = BookCardStyle.Default,
     progressPercent: Float = 0f,
+    isUploading: Boolean = false,
+    uploadProgress: Float? = null,
     isOpeningAsCover: Boolean = false,
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
@@ -163,6 +168,8 @@ fun BookCard(
             style = style,
             isOpeningAsCover = isOpeningAsCover,
             progressPercent = progressPercent,
+            isUploading = isUploading,
+            uploadProgress = uploadProgress,
             isSelected = isSelected,
             isInSelectionMode = isInSelectionMode,
             onLongClick = onLongClick,
@@ -175,6 +182,8 @@ fun BookCard(
             modifier = modifier,
             style = style,
             progressPercent = progressPercent,
+            isUploading = isUploading,
+            uploadProgress = uploadProgress,
             isOpeningAsCover = isOpeningAsCover,
             isSelected = isSelected,
             isInSelectionMode = isInSelectionMode,
@@ -202,6 +211,7 @@ fun BookGroupCard(
     isInSelectionMode: Boolean = false,
     viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
     style: BookCardStyle = BookCardStyle.Default,
+    uploadingBookProgressMap: Map<Long, Float?> = emptyMap(),
     coverTargetSizePx: IntSize? = null
 ) {
     val selectionState = remember(group.books, selectedBookIds) {
@@ -231,7 +241,8 @@ fun BookGroupCard(
             selectionState = selectionState,
             selectedBookIds = selectedBookIds,
             isInSelectionMode = isInSelectionMode,
-            style = style
+            style = style,
+            uploadingBookProgressMap = uploadingBookProgressMap
         )
     }
 }
@@ -320,12 +331,17 @@ private fun GridBookCard(
     style: BookCardStyle = BookCardStyle.Default,
     isOpeningAsCover: Boolean = false,
     progressPercent: Float = 0f,
+    isUploading: Boolean = false,
+    uploadProgress: Float? = null,
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onPressDown: (() -> Unit)? = null,
     coverTargetSizePx: IntSize? = null
 ) {
+    val importOrigin = remember(book.sourceUri) { book.resolveImportOrigin() }
+    val showOriginBadge = style.showImportOriginBadge || isUploading
+
     GridCardShell(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -343,6 +359,20 @@ private fun GridBookCard(
                 isOpeningAsCover = isOpeningAsCover,
                 targetSizePx = coverTargetSizePx
             )
+        },
+        coverFaceOverlay = if (showOriginBadge) {
+            {
+                BookCoverOriginBadge(
+                    origin = importOrigin,
+                    isUploading = isUploading,
+                    uploadProgress = uploadProgress,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                )
+            }
+        } else {
+            null
         },
         subtitleContent = {
             val authorText = book.author?.takeIf { it.isNotBlank() } ?: book.format.uppercase()
@@ -374,6 +404,8 @@ private fun ListBookCard(
     modifier: Modifier = Modifier,
     style: BookCardStyle = BookCardStyle.Default,
     progressPercent: Float = 0f,
+    isUploading: Boolean = false,
+    uploadProgress: Float? = null,
     isOpeningAsCover: Boolean = false,
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
@@ -387,6 +419,9 @@ private fun ListBookCard(
     val resolvedCoverSizePx = coverTargetSizePx ?: remember(density) {
         BookCardDefaults.resolveListCoverSizePx(density)
     }
+    val importOrigin = remember(book.sourceUri) { book.resolveImportOrigin() }
+    val showOriginBadge = style.showImportOriginBadge || isUploading
+    val faceInset = if (style.skeuomorphicCover) PageBlockDepth else 0.dp
 
     ListCardShell(
         onClick = onClick,
@@ -403,13 +438,26 @@ private fun ListBookCard(
                 .fillMaxSize()
                 .padding(6.dp)
         ) {
-            BookCover(
-                book = book,
-                modifier = Modifier.fillMaxHeight(),
-                skeuomorphic = style.skeuomorphicCover,
-                isOpeningAsCover = isOpeningAsCover,
-                targetSizePx = resolvedCoverSizePx
-            )
+            Box(modifier = Modifier.fillMaxHeight()) {
+                BookCover(
+                    book = book,
+                    modifier = Modifier.fillMaxHeight(),
+                    skeuomorphic = style.skeuomorphicCover,
+                    isOpeningAsCover = isOpeningAsCover,
+                    targetSizePx = resolvedCoverSizePx
+                )
+                if (showOriginBadge) {
+                    BookCoverOriginBadge(
+                        origin = importOrigin,
+                        isUploading = isUploading,
+                        uploadProgress = uploadProgress,
+                        compact = true,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = faceInset + 4.dp, bottom = faceInset + 4.dp)
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -560,7 +608,7 @@ private fun GridBookGroupCard(
     coverTargetSizePx: IntSize? = null
 ) {
     GridCardShell(
-        title = group.name,
+        title = group.resolveDisplayName(),
         onClick = onClick,
         onLongClick = onLongClick,
         selectionState = selectionState,
@@ -601,7 +649,8 @@ private fun ListBookGroupCard(
     selectionState: CardSelectionState = CardSelectionState.None,
     selectedBookIds: Set<Long> = emptySet(),
     isInSelectionMode: Boolean = false,
-    style: BookCardStyle = BookCardStyle.Default
+    style: BookCardStyle = BookCardStyle.Default,
+    uploadingBookProgressMap: Map<Long, Float?> = emptyMap()
 ) {
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnBookClick by rememberUpdatedState(onBookClick)
@@ -629,7 +678,7 @@ private fun ListBookGroupCard(
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
             ) {
                 Text(
-                    text = group.name,
+                    text = group.resolveDisplayName(),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -707,6 +756,8 @@ private fun ListBookGroupCard(
                     val itemOnPressDown = remember(book, isOpeningAsCover, hasPrewarm) {
                         if (hasPrewarm) ({ currentOnBookPrewarm?.invoke(book, isOpeningAsCover); Unit }) else null
                     }
+                    val isBookUploading = uploadingBookProgressMap.containsKey(book.id)
+                    val bookUploadProgress = uploadingBookProgressMap[book.id]
                     GalleryBookItem(
                         book = book,
                         onClick = itemOnClick,
@@ -716,6 +767,9 @@ private fun ListBookGroupCard(
                         isSelected = book.id in selectedBookIds,
                         isInSelectionMode = isInSelectionMode,
                         skeuomorphic = style.skeuomorphicCover,
+                        showImportOriginBadge = style.showImportOriginBadge,
+                        isUploading = isBookUploading,
+                        uploadProgress = bookUploadProgress,
                         targetSizePx = galleryTargetSizePx,
                         modifier = Modifier.animateItem(
                             fadeInSpec = MotionTokens.SmoothPlacementFloat,
@@ -746,6 +800,7 @@ private fun GridCardShell(
     onPressDown: (() -> Unit)? = null,
     titleFontWeight: FontWeight = FontWeight.Medium,
     coverContent: @Composable BoxScope.() -> Unit,
+    coverFaceOverlay: (@Composable BoxScope.() -> Unit)? = null,
     subtitleContent: @Composable RowScope.() -> Unit
 ) {
     val coverShape = bookCoverShape(style.skeuomorphicCover)
@@ -775,7 +830,8 @@ private fun GridCardShell(
                 selectionState = selectionState,
                 isInSelectionMode = isInSelectionMode,
                 coverShape = coverShape,
-                coverContent = coverContent
+                coverContent = coverContent,
+                coverFaceOverlay = coverFaceOverlay
             )
         }
     } else {
@@ -785,7 +841,8 @@ private fun GridCardShell(
                 selectionState = selectionState,
                 isInSelectionMode = isInSelectionMode,
                 coverShape = coverShape,
-                coverContent = coverContent
+                coverContent = coverContent,
+                coverFaceOverlay = coverFaceOverlay
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -815,7 +872,8 @@ private fun GridCardCoverSlot(
     selectionState: CardSelectionState,
     isInSelectionMode: Boolean,
     coverShape: Shape,
-    coverContent: @Composable BoxScope.() -> Unit
+    coverContent: @Composable BoxScope.() -> Unit,
+    coverFaceOverlay: (@Composable BoxScope.() -> Unit)? = null
 ) {
     Box(modifier = Modifier.fillMaxWidth()) {
         coverContent()
@@ -826,6 +884,8 @@ private fun GridCardCoverSlot(
                 .matchParentSize()
                 .padding(end = faceInset, bottom = faceInset)
         ) {
+            coverFaceOverlay?.invoke(this)
+
             CardSelectionOverlay(
                 selectionState = selectionState,
                 isInSelectionMode = isInSelectionMode,
@@ -927,11 +987,16 @@ private fun GalleryBookItem(
     isSelected: Boolean,
     isInSelectionMode: Boolean,
     skeuomorphic: Boolean,
+    showImportOriginBadge: Boolean,
+    isUploading: Boolean,
+    uploadProgress: Float?,
     targetSizePx: IntSize,
     modifier: Modifier = Modifier
 ) {
     val coverShape = bookCoverShape(skeuomorphic)
     val transitionState = rememberCoverTransitionVisualState(book.id, isOpeningAsCover)
+    val importOrigin = remember(book.sourceUri) { book.resolveImportOrigin() }
+    val showOriginBadge = showImportOriginBadge || isUploading
 
     Box(
         modifier = modifier
@@ -966,6 +1031,18 @@ private fun GalleryBookItem(
                     }
                 }
         )
+
+        if (showOriginBadge) {
+            BookCoverOriginBadge(
+                origin = importOrigin,
+                isUploading = isUploading,
+                uploadProgress = uploadProgress,
+                compact = true,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+            )
+        }
 
         CardSelectionOverlay(
             selectionState = CardSelectionState.fromBoolean(isSelected),

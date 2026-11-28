@@ -312,4 +312,25 @@ data class CloudTransferSnapshot(
             batchCompletionToken > acknowledgedCompletionToken -> CloudTopBarIndicatorState.Completed
             else -> CloudTopBarIndicatorState.Hidden
         }
+
+    /**
+     * 提取当前处于排队或上传中状态的本地书籍上传进度映射（`null` 表示不确定进度）。
+     */
+    fun activeUploadProgressByBookId(): Map<Long, Float?> {
+        if (tasks.isEmpty()) return emptyMap()
+        val result = HashMap<Long, Float?>()
+        for (task in tasks) {
+            val isActiveUpload = task.direction == CloudTransferDirection.Upload &&
+                (task.status == CloudTransferStatus.Queued || task.status == CloudTransferStatus.Uploading)
+            val bookId = if (isActiveUpload) task.bookId else null
+            if (bookId != null) {
+                val existing = result[bookId]
+                val candidate = if (task.status == CloudTransferStatus.Uploading) task.progress else null
+                if (!result.containsKey(bookId) || (existing == null && candidate != null)) {
+                    result[bookId] = candidate
+                }
+            }
+        }
+        return result
+    }
 }

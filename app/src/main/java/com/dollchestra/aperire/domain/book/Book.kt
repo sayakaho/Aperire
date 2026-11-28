@@ -64,13 +64,22 @@ enum class CoverProbeState {
     MISSING
 }
 
-enum class BookImportOrigin {
-    Local,
-    WebDAV,
-    GoogleDrive;
+enum class BookImportOrigin(val ruleValue: String) {
+    Local("local"),
+    WebDAV("webdav"),
+    GoogleDrive("google_drive");
 
     val isCloud: Boolean
         get() = this != Local
+
+    companion object {
+        fun fromRuleValue(raw: String): BookImportOrigin? {
+            val cleaned = raw.trim().lowercase(Locale.ROOT)
+            return entries.firstOrNull {
+                it.ruleValue == cleaned || it.name.equals(cleaned, ignoreCase = true)
+            }
+        }
+    }
 }
 
 /**

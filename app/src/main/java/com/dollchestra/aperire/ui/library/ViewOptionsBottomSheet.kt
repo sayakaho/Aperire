@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.GridView
@@ -213,6 +214,7 @@ private fun groupByIcon(groupBy: BookshelfGroupBy): ImageVector = when (groupBy)
     BookshelfGroupBy.Author -> Icons.Default.Person
     BookshelfGroupBy.Series -> Icons.AutoMirrored.Filled.LibraryBooks
     BookshelfGroupBy.Directory -> Icons.Default.Folder
+    BookshelfGroupBy.Origin -> Icons.Default.Cloud
 }
 
 private fun subGroupStyleIcon(style: BookshelfSubGroupStyle): ImageVector = when (style) {
