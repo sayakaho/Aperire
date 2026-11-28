@@ -3,6 +3,7 @@ package com.dollchestra.aperire.ui.reader.engine
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -18,10 +19,10 @@ class BookWebViewClient(
     private val bookVirtualBase: String,
     private val chaptersProvider: () -> List<Chapter>,
     private val assetProvider: BookAssetProvider,
-    var onSelectChapter: ((Int) -> Unit)? = null,
-    var onPageFinished: ((view: WebView?, url: String?) -> Unit)? = null,
-    var onMainFrameError: ((url: String?) -> Unit)? = null,
-    var onRenderProcessCrashed: ((didCrash: Boolean) -> Unit)? = null
+    private val onSelectChapter: ((Int) -> Unit)? = null,
+    private val onPageFinished: ((view: WebView?, url: String?) -> Unit)? = null,
+    private val onMainFrameError: ((url: String?) -> Unit)? = null,
+    private val onRenderProcessCrashed: ((didCrash: Boolean) -> Unit)? = null
 ) : WebViewClient() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -29,7 +30,7 @@ class BookWebViewClient(
     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
         val didCrash = detail?.didCrash() ?: true
         Log.e(TAG, "Chromium render process gone (didCrash=$didCrash), self-healing initiated")
-        (view?.parent as? android.view.ViewGroup)?.removeView(view)
+        (view?.parent as? ViewGroup)?.removeView(view)
         view?.destroy()
         mainHandler.post {
             onRenderProcessCrashed?.invoke(didCrash)
@@ -58,8 +59,7 @@ class BookWebViewClient(
         request: WebResourceRequest?
     ): WebResourceResponse? {
         return assetProvider.provideAsset(
-            request?.url?.toString(),
-            isForMainFrame = request?.isForMainFrame ?: true,
+            url = request?.url?.toString(),
             requestHeaders = request?.requestHeaders
         )
     }

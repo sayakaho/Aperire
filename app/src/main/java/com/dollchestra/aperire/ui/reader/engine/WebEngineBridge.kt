@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object WebBridgeCommander {
     private const val TAG = "WebBridgeCommander"
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     fun sendCommand(webView: WebView?, command: ReaderInboundCommand) {
         if (webView == null) return
@@ -35,7 +36,7 @@ object WebBridgeCommander {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             run.run()
         } else {
-            Handler(Looper.getMainLooper()).post(run)
+            mainHandler.post(run)
         }
     }
 }
@@ -61,7 +62,7 @@ class WebBridgeHandler(
 
     private val progressLock = Any()
     private var pendingProgressPayload: String? = null
-    private val isProgressScheduled = AtomicBoolean(false)
+    private var isProgressScheduled = false
     private val dispatchToken = Any()
     private val hasPostedToMainHandler = AtomicBoolean(false)
 
@@ -69,7 +70,7 @@ class WebBridgeHandler(
         synchronized(progressLock) {
             activeFlag.set(false)
             pendingProgressPayload = null
-            isProgressScheduled.set(false)
+            isProgressScheduled = false
         }
         if (dispatchToMain == null && hasPostedToMainHandler.getAndSet(false)) {
             runCatching { mainHandler.removeCallbacksAndMessages(dispatchToken) }
@@ -89,12 +90,17 @@ class WebBridgeHandler(
             val shouldSchedule = synchronized(progressLock) {
                 if (!activeFlag.get()) return
                 pendingProgressPayload = payloadJson
-                isProgressScheduled.compareAndSet(false, true)
+                if (isProgressScheduled) {
+                    false
+                } else {
+                    isProgressScheduled = true
+                    true
+                }
             }
             if (shouldSchedule) {
                 postToMain {
                     val latestPayload = synchronized(progressLock) {
-                        isProgressScheduled.set(false)
+                        isProgressScheduled = false
                         val payload = pendingProgressPayload
                         pendingProgressPayload = null
                         if (activeFlag.get()) payload else null
@@ -142,19 +148,13 @@ class WebBridgeHandler(
 
     private fun parseAndDispatch(rawType: String, payloadJson: String?) {
         if (!activeFlag.get()) return
-        val event = runCatching { parseEvent(rawType, payloadJson) }
+        val event = runCatching { decodeEvent(rawType, payloadJson) }
             .getOrElse { e ->
                 runCatching {
-                    Log.e(TAG, "Failed to parse outbound event type='$rawType', payload='$payloadJson'", e)
+                    Log.w(TAG, "Dropped malformed payload for outbound event type='$rawType', payload='$payloadJson'", e)
                 }
                 return
             }
-        if (event is ReaderOutboundEvent.UnknownEvent && isKnownEventType(rawType)) {
-            runCatching {
-                Log.w(TAG, "Dropped malformed payload for known outbound event type='$rawType', payload='$payloadJson'")
-            }
-            return
-        }
         if (activeFlag.get()) {
             onEvent(event)
         }
@@ -177,64 +177,48 @@ class WebBridgeHandler(
         const val EVENT_HAPTIC = "HAPTIC"
         const val EVENT_ERROR = "ERROR"
 
-        val KNOWN_EVENT_TYPES: Set<String> = setOf(
-            EVENT_NAV_ACK,
-            EVENT_PROGRESS_CHANGED,
-            EVENT_TEXT_SELECTION_CHANGED,
-            EVENT_INIT_READY,
-            EVENT_TAP_CENTER,
-            EVENT_TAP_ACTION,
-            EVENT_DOUBLE_TAP,
-            EVENT_IMAGE_LONG_PRESS,
-            EVENT_PREV_CHAPTER,
-            EVENT_NEXT_CHAPTER,
-            EVENT_HAPTIC,
-            EVENT_ERROR
-        )
-
-        fun isKnownEventType(type: String): Boolean = type in KNOWN_EVENT_TYPES
-
         fun parseEvent(type: String, payloadJson: String?): ReaderOutboundEvent {
             val rawType = type.trim()
+            return runCatching { decodeEvent(rawType, payloadJson) }
+                .getOrElse { ReaderOutboundEvent.UnknownEvent(rawType) }
+        }
+
+        private fun decodeEvent(rawType: String, payloadJson: String?): ReaderOutboundEvent {
             val jsonStr = payloadJson?.trim().orEmpty()
             val safeJsonStr = if (jsonStr.isEmpty()) "{}" else jsonStr
 
-            return runCatching {
-                when (rawType) {
-                    EVENT_NAV_ACK -> {
-                        val ack = ReaderJson.decodeFromString<ReaderOutboundEvent.NavigationAck>(safeJsonStr)
-                        require(ack.chapterIndex >= 0) { "NAV_ACK chapterIndex cannot be negative: ${ack.chapterIndex}" }
-                        ack
-                    }
-                    EVENT_PROGRESS_CHANGED -> {
-                        val progress = ReaderJson.decodeFromString<ReaderOutboundEvent.ProgressChanged>(safeJsonStr)
-                        require(progress.chapterIndex >= 0) { "PROGRESS_CHANGED chapterIndex cannot be negative: ${progress.chapterIndex}" }
-                        progress
-                    }
-                    EVENT_TEXT_SELECTION_CHANGED -> {
-                        ReaderJson.decodeFromString<ReaderOutboundEvent.TextSelectionChanged>(safeJsonStr)
-                    }
-                    EVENT_INIT_READY -> ReaderOutboundEvent.InitReady
-                    EVENT_TAP_CENTER -> ReaderOutboundEvent.TapCenter
-                    EVENT_TAP_ACTION -> {
-                        val tapAction = ReaderJson.decodeFromString<ReaderOutboundEvent.TapAction>(safeJsonStr)
-                        require(tapAction.action.isNotEmpty()) { "TAP_ACTION action cannot be empty" }
-                        tapAction
-                    }
-                    EVENT_DOUBLE_TAP -> ReaderOutboundEvent.DoubleTap
-                    EVENT_IMAGE_LONG_PRESS -> {
-                        val img = ReaderJson.decodeFromString<ReaderOutboundEvent.ImageLongPress>(safeJsonStr)
-                        require(img.url.isNotEmpty()) { "IMAGE_LONG_PRESS url cannot be empty" }
-                        img
-                    }
-                    EVENT_PREV_CHAPTER -> ReaderOutboundEvent.PrevChapter
-                    EVENT_NEXT_CHAPTER -> ReaderOutboundEvent.NextChapter
-                    EVENT_HAPTIC -> ReaderJson.decodeFromString<ReaderOutboundEvent.Haptic>(safeJsonStr)
-                    EVENT_ERROR -> ReaderJson.decodeFromString<ReaderOutboundEvent.Error>(safeJsonStr)
-                    else -> ReaderOutboundEvent.UnknownEvent(rawType)
+            return when (rawType) {
+                EVENT_NAV_ACK -> {
+                    val ack = ReaderJson.decodeFromString<ReaderOutboundEvent.NavigationAck>(safeJsonStr)
+                    require(ack.chapterIndex >= 0) { "NAV_ACK chapterIndex cannot be negative: ${ack.chapterIndex}" }
+                    ack
                 }
-            }.getOrElse {
-                ReaderOutboundEvent.UnknownEvent(rawType)
+                EVENT_PROGRESS_CHANGED -> {
+                    val progress = ReaderJson.decodeFromString<ReaderOutboundEvent.ProgressChanged>(safeJsonStr)
+                    require(progress.chapterIndex >= 0) { "PROGRESS_CHANGED chapterIndex cannot be negative: ${progress.chapterIndex}" }
+                    progress
+                }
+                EVENT_TEXT_SELECTION_CHANGED -> {
+                    ReaderJson.decodeFromString<ReaderOutboundEvent.TextSelectionChanged>(safeJsonStr)
+                }
+                EVENT_INIT_READY -> ReaderOutboundEvent.InitReady
+                EVENT_TAP_CENTER -> ReaderOutboundEvent.TapCenter
+                EVENT_TAP_ACTION -> {
+                    val tapAction = ReaderJson.decodeFromString<ReaderOutboundEvent.TapAction>(safeJsonStr)
+                    require(tapAction.action.isNotEmpty()) { "TAP_ACTION action cannot be empty" }
+                    tapAction
+                }
+                EVENT_DOUBLE_TAP -> ReaderOutboundEvent.DoubleTap
+                EVENT_IMAGE_LONG_PRESS -> {
+                    val img = ReaderJson.decodeFromString<ReaderOutboundEvent.ImageLongPress>(safeJsonStr)
+                    require(img.url.isNotEmpty()) { "IMAGE_LONG_PRESS url cannot be empty" }
+                    img
+                }
+                EVENT_PREV_CHAPTER -> ReaderOutboundEvent.PrevChapter
+                EVENT_NEXT_CHAPTER -> ReaderOutboundEvent.NextChapter
+                EVENT_HAPTIC -> ReaderJson.decodeFromString<ReaderOutboundEvent.Haptic>(safeJsonStr)
+                EVENT_ERROR -> ReaderJson.decodeFromString<ReaderOutboundEvent.Error>(safeJsonStr)
+                else -> ReaderOutboundEvent.UnknownEvent(rawType)
             }
         }
     }

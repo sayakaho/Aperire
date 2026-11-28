@@ -64,8 +64,7 @@ data class ReaderCanvasState(
     val onChaptersHarvested: ((illustrations: List<BookIllustration>, wordCount: Long) -> Unit)? = null,
     val onTextSelectionChanged: ((ReaderOutboundEvent.TextSelectionChanged) -> Unit)? = null,
     val onBindController: ((ReaderEngineHandle) -> Unit)? = null,
-    val onCanvasBoundsChanged: ((Rect) -> Unit)? = null,
-    val onBack: (() -> Unit)? = null
+    val onCanvasBoundsChanged: ((Rect) -> Unit)? = null
 )
 
 @Composable
@@ -102,17 +101,13 @@ fun ReaderCanvas(
     if (!hasChapters && !isCover) return
     if (isLoading && !isCover) return
 
-    val coverDampedPullController = remember(book.id) { DampedPullController() }
-    val webDampedPullController = remember(book.id) { DampedPullController() }
-
-    val activeDampedPullController = if (isCover) coverDampedPullController else webDampedPullController
+    val dampedPullController = remember(book.id) { DampedPullController() }
 
     LaunchedEffect(state.uiState.currentChapterIndex, state.settings.pageMode, isCover) {
-        coverDampedPullController.reset()
-        webDampedPullController.reset()
+        dampedPullController.reset()
     }
 
-    val webViewAlpha by animateFloatAsState(
+    val webViewAlphaState = animateFloatAsState(
         targetValue = if (isCover) 0f else 1f,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "reader_web_alpha"
@@ -130,12 +125,12 @@ fun ReaderCanvas(
             if (isWebWarmupReady && hasChapters) {
                 ReaderWebCanvas(
                     state = state,
-                    dampedPullController = webDampedPullController,
+                    dampedPullController = dampedPullController,
                     onEngineReady = onWebEngineReady,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            alpha = webViewAlpha
+                            alpha = webViewAlphaState.value
                         }
                 )
             }
@@ -149,7 +144,7 @@ fun ReaderCanvas(
             ReaderCoverCanvas(
                 book = book,
                 settings = state.settings,
-                dampedPullController = coverDampedPullController,
+                dampedPullController = dampedPullController,
                 isInteractive = isCover && hasChapters,
                 onPeekCoverBitmaps = state.onPeekCoverBitmaps,
                 onResolveCoverBitmaps = state.onResolveCoverBitmaps,
@@ -165,7 +160,7 @@ fun ReaderCanvas(
             )
         }
 
-        DampedPullOverlay(controller = activeDampedPullController)
+        DampedPullOverlay(controller = dampedPullController)
     }
 }
 

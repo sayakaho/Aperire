@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -34,6 +33,8 @@ import com.dollchestra.aperire.ui.reader.LocalReadingColors
 import com.dollchestra.aperire.ui.reader.ReaderAutoTurnEffect
 import com.dollchestra.aperire.ui.reader.ReaderNavigationPhase
 import com.dollchestra.aperire.ui.reader.ReaderVolumeKeyEffect
+
+private class AcquiredWebViewHolder(var value: AcquiredReaderWebView? = null)
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -67,18 +68,16 @@ fun ReaderWebCanvas(
     val haptic = LocalHapticFeedback.current
     val readingColors = LocalReadingColors.current
 
-    val bgHex = remember(readingColors.background) {
-        String.format("#%06X", 0xFFFFFF and readingColors.background.toArgb())
-    }
-    val fgHex = remember(readingColors.onBackground) {
-        String.format("#%06X", 0xFFFFFF and readingColors.onBackground.toArgb())
-    }
+    val bgHex = remember(readingColors.background) { readingColors.background.toRgbHex() }
+    val fgHex = remember(readingColors.onBackground) { readingColors.onBackground.toRgbHex() }
 
     val bookVirtualBase = remember(book.bookUuid) {
         BookAssetProvider.getVirtualDomain(book.bookUuid)
     }
 
-    val latestState by rememberUpdatedState(state)
+    val latestStateRef = rememberUpdatedState(state)
+    val latestContextRef = rememberUpdatedState(context)
+    val latestHapticRef = rememberUpdatedState(haptic)
 
     var webViewRecreateEpoch by remember { mutableIntStateOf(0) }
     var renderProcessCrashed by remember(webViewRecreateEpoch) { mutableStateOf(false) }
@@ -98,44 +97,41 @@ fun ReaderWebCanvas(
                 resolvedLayout = resolvedLayout,
                 virtualOrigin = READER_VIRTUAL_ORIGIN
             )
+            bindHost(
+                object : WebHostBridge {
+                    override val state: ReaderCanvasState get() = latestStateRef.value
+                    override val virtualOrigin: String get() = READER_VIRTUAL_ORIGIN
+
+                    override fun resolveCustomCss(): String =
+                        ReaderResourceStorage.readCustomCss(latestContextRef.value)
+
+                    override fun onHaptic(type: String) {
+                        val currentSettings = latestStateRef.value.settings
+                        if (type == "turn") {
+                            if (currentSettings.hapticFeedback) {
+                                latestHapticRef.value.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        } else {
+                            if (currentSettings.boundaryHapticFeedback) {
+                                latestHapticRef.value.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                        }
+                    }
+                }
+            )
         }
     }
 
     LaunchedEffect(controller) {
-        state.onBindController?.invoke(controller)
+        latestStateRef.value.onBindController?.invoke(controller)
     }
-
-    controller.bindHost(
-        object : WebHostBridge {
-            override val state: ReaderCanvasState get() = state
-            override val bgHex: String get() = bgHex
-            override val fgHex: String get() = fgHex
-            override val isDark: Boolean get() = readingColors.isDark
-            override val virtualOrigin: String get() = READER_VIRTUAL_ORIGIN
-
-            override fun resolveCustomCss(): String =
-                ReaderResourceStorage.readCustomCss(context)
-
-            override fun onHaptic(type: String) {
-                if (type == "turn") {
-                    if (state.settings.hapticFeedback) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    }
-                } else {
-                    if (state.settings.boundaryHapticFeedback) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    }
-                }
-            }
-        }
-    )
 
     val assetProvider = remember(book.id, book.fileUri) {
         BookAssetProvider(
             context = context,
             book = book,
-            chaptersProvider = { latestState.uiState.chapters },
-            chineseConversionProvider = { latestState.settings.chineseConversion }
+            chaptersProvider = { latestStateRef.value.uiState.chapters },
+            chineseConversionProvider = { latestStateRef.value.settings.chineseConversion }
         )
     }
 
@@ -167,6 +163,7 @@ fun ReaderWebCanvas(
 
     var lastDispatchedSeekId by remember(controller) { mutableLongStateOf(0L) }
     val enginePhase by controller.phase.collectAsState()
+    val isSelectionActive by controller.selectionActive.collectAsState()
     val latestOnEngineReady by rememberUpdatedState(onEngineReady)
     LaunchedEffect(enginePhase) {
         if (enginePhase is WebEnginePhase.Ready) {
@@ -272,7 +269,7 @@ fun ReaderWebCanvas(
             scope = this,
             initialCenterChapterIndex = warmupChapter.index,
             onHarvestComplete = { illustrations, totalWords ->
-                latestState.onChaptersHarvested?.invoke(illustrations, totalWords)
+                latestStateRef.value.onChaptersHarvested?.invoke(illustrations, totalWords)
             }
         )
     }
@@ -286,28 +283,28 @@ fun ReaderWebCanvas(
     ReaderAutoTurnEffect(
         enabled = settings.autoTurnEnabled,
         intervalSeconds = settings.autoTurnIntervalSeconds,
-        paused = showControls || isCover || state.isTtsPlaying || enginePhase !is WebEnginePhase.Ready || controller.isSelectionActive,
+        paused = showControls || isCover || state.isTtsPlaying || enginePhase !is WebEnginePhase.Ready || isSelectionActive,
         onTurnPage = {
             controller.turnPage(forward = true)
         }
     )
 
-    var acquiredWebViewRef by remember(webViewRecreateEpoch, controller) {
-        mutableStateOf<AcquiredReaderWebView?>(null)
+    val acquiredWebViewHolder = remember(webViewRecreateEpoch, controller) {
+        AcquiredWebViewHolder()
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coordinates ->
-                state.onCanvasBoundsChanged?.invoke(coordinates.boundsInRoot())
+                latestStateRef.value.onCanvasBoundsChanged?.invoke(coordinates.boundsInRoot())
             }
     ) {
         key(webViewRecreateEpoch, controller) {
             AndroidView(
                 factory = { ctx ->
                     val acquired = ReaderEngineWarmup.acquireWebView(ctx, controller.bridgeHandler)
-                    acquiredWebViewRef = acquired
+                    acquiredWebViewHolder.value = acquired
                     acquired.webView.apply {
                         onOverscrollPullDelta = { rawDeltaPx, dir, thresholdPx ->
                             val step = dampedPullController.onPullDelta(
@@ -315,8 +312,8 @@ fun ReaderWebCanvas(
                                 pullDirection = dir,
                                 thresholdPx = thresholdPx,
                                 onBoundaryHaptic = {
-                                    if (latestState.settings.boundaryHapticFeedback) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    if (latestStateRef.value.settings.boundaryHapticFeedback) {
+                                        latestHapticRef.value.performHapticFeedback(HapticFeedbackType.LongPress)
                                     }
                                 }
                             )
@@ -329,12 +326,12 @@ fun ReaderWebCanvas(
                             dampedPullController.onRelease(
                                 isRtl = latestResolvedLayout.isRtl,
                                 onTurnHaptic = {
-                                    if (latestState.settings.hapticFeedback) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (latestStateRef.value.settings.hapticFeedback) {
+                                        latestHapticRef.value.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                 },
-                                onPrevChapter = latestState.onPrevChapter,
-                                onNextChapter = latestState.onNextChapter
+                                onPrevChapter = latestStateRef.value.onPrevChapter,
+                                onNextChapter = latestStateRef.value.onNextChapter
                             )
                         }
                         onOverscrollReset = {
@@ -350,10 +347,10 @@ fun ReaderWebCanvas(
 
                         webViewClient = BookWebViewClient(
                             bookVirtualBase = bookVirtualBase,
-                            chaptersProvider = { latestState.uiState.chapters },
+                            chaptersProvider = { latestStateRef.value.uiState.chapters },
                             assetProvider = assetProvider,
                             onSelectChapter = { index ->
-                                latestState.onSelectChapter?.invoke(index)
+                                latestStateRef.value.onSelectChapter?.invoke(index)
                             },
                             onPageFinished = { view, url ->
                                 if (url != null && url.startsWith(READER_VIRTUAL_ORIGIN, ignoreCase = true)) {
@@ -401,8 +398,8 @@ fun ReaderWebCanvas(
                     val (activeBookUuid, activeChapterCount) = controller.exportConfiguredBookInfo()
                     controller.bridgeHandler.deactivate()
                     controller.detachWebView()
-                    val acquired = acquiredWebViewRef
-                    acquiredWebViewRef = null
+                    val acquired = acquiredWebViewHolder.value
+                    acquiredWebViewHolder.value = null
                     if (acquired != null && acquired.webView === webView) {
                         ReaderEngineWarmup.releaseWebView(
                             acquired = acquired,

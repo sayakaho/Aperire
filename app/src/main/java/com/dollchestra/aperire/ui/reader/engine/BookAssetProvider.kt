@@ -3,8 +3,8 @@ package com.dollchestra.aperire.ui.reader.engine
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.Log
 import android.webkit.WebResourceResponse
 import androidx.collection.LruCache
 import com.dollchestra.aperire.data.parser.BookArchive
@@ -26,7 +26,6 @@ import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import java.io.ByteArrayInputStream
 import java.io.FileInputStream
 import java.nio.channels.FileChannel
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
@@ -381,27 +380,9 @@ class BookAssetProvider(
     val virtualDomain: String = getVirtualDomain(book.bookUuid)
     val resourcePrefix: String = getResourcePrefix(book.bookUuid)
 
-    private var cachedChapterUrls: List<String?>? = null
-    private var cachedChapterUrlsSource: List<Chapter>? = null
-
     internal fun hasOpenArchive(): Boolean = session.hasOpenArchive()
 
     internal fun hasOpenTxtChannel(): Boolean = session.hasOpenTxtChannel()
-
-    fun resolveChapterUrls(): List<String?> {
-        val chapters = chaptersProvider()
-        if (cachedChapterUrls != null && cachedChapterUrlsSource === chapters) {
-            return cachedChapterUrls!!
-        }
-        val urls = resolveChapterUrls(book, chapters)
-        cachedChapterUrls = urls
-        cachedChapterUrlsSource = chapters
-        return urls
-    }
-
-    fun clearCache() {
-        session.trimCaches(targetEpubBytes = 0, targetTxtChapters = 0)
-    }
 
     fun preloadWindowAsync(
         scope: CoroutineScope,
@@ -433,7 +414,7 @@ class BookAssetProvider(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        android.util.Log.w("BookAssetProvider", "Preload chapter window bundle failed for idx=$idx: ${e.message}")
+                        Log.w(TAG, "Preload chapter window bundle failed for idx=$idx: ${e.message}")
                     }
                 }
             } else if (book.format.equals("txt", ignoreCase = true)) {
@@ -454,8 +435,8 @@ class BookAssetProvider(
     ): Job {
         return scope.launch(Dispatchers.IO) {
             if (!isActive || isClosed.get() || onHarvestComplete == null) return@launch
-            val needsHarvest = book.wordCount <= 0L ||
-                (BookFormat.isArchiveFormat(book.format) && book.illustrationsJson == null)
+            if (!BookFormat.isArchiveFormat(book.format)) return@launch
+            val needsHarvest = book.wordCount <= 0L || book.illustrationsJson == null
             if (!needsHarvest) return@launch
 
             if (initialDelayMs > 0L) {
@@ -467,54 +448,41 @@ class BookAssetProvider(
             if (chapters.isEmpty()) return@launch
 
             val orderedIndices = chapters.indices.sortedBy { abs(it - initialCenterChapterIndex) }
-            if (BookFormat.isArchiveFormat(book.format)) {
-                val archive = session.resolveArchive() ?: return@launch
-                val chapterIllustrations = ConcurrentHashMap<Int, List<BookIllustration>>()
-                val chapterWordCounts = ConcurrentHashMap<Int, Long>()
+            val archive = session.resolveArchive() ?: return@launch
+            val chapterIllustrations = Array<List<BookIllustration>>(chapters.size) { emptyList() }
+            var totalWords = 0L
 
-                for (idx in orderedIndices) {
-                    if (!isActive || isClosed.get()) return@launch
-                    while (archive.hasPendingForegroundRead() && isActive && !isClosed.get()) {
-                        delay(FOREGROUND_YIELD_HARVEST_MS)
-                    }
-                    if (!isActive || isClosed.get()) return@launch
-                    val ch = chapters[idx]
-                    try {
-                        val (_, harvest) = session.pipeline.processAndHarvestBundle(
-                            archive = archive,
-                            bookId = book.id,
-                            targetPath = ch.primaryResourcePath,
-                            chapters = chapters,
-                            resourcePrefix = resourcePrefix,
-                            resolvedChapter = ch
-                        )
-                        chapterIllustrations[idx] = harvest.illustrations
-                        chapterWordCounts[idx] = harvest.wordCount
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        android.util.Log.w("BookAssetProvider", "Harvest chapter bundle failed for idx=$idx: ${e.message}")
-                    }
+            for (idx in orderedIndices) {
+                if (!isActive || isClosed.get()) return@launch
+                while (archive.hasPendingForegroundRead() && isActive && !isClosed.get()) {
+                    delay(FOREGROUND_YIELD_HARVEST_MS)
                 }
-
-                if (isActive && !isClosed.get()) {
-                    val orderedChapterIllustrations = chapters.indices.map { chapterIllustrations[it].orEmpty() }
-                    val allIllustrations = EpubChapterPipeline.aggregateBookIllustrations(
-                        chapterIllustrations = orderedChapterIllustrations,
-                        coverPath = book.coverPath
+                if (!isActive || isClosed.get()) return@launch
+                val ch = chapters[idx]
+                try {
+                    val (_, harvest) = session.pipeline.processAndHarvestBundle(
+                        archive = archive,
+                        bookId = book.id,
+                        targetPath = ch.primaryResourcePath,
+                        chapters = chapters,
+                        resourcePrefix = resourcePrefix,
+                        resolvedChapter = ch
                     )
-                    val totalWords = chapterWordCounts.values.sum()
-                    onHarvestComplete(allIllustrations, totalWords)
+                    chapterIllustrations[idx] = harvest.illustrations
+                    totalWords += harvest.wordCount
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Harvest chapter bundle failed for idx=$idx: ${e.message}")
                 }
-            } else if (book.format.equals("txt", ignoreCase = true)) {
-                val channel = session.resolveTxtChannel() ?: return@launch
-                for (idx in orderedIndices) {
-                    if (!isActive || isClosed.get()) return@launch
-                    session.getOrLoadTxtBundleJson(channel, chapters[idx])
-                }
-                if (isActive && !isClosed.get()) {
-                    onHarvestComplete(emptyList(), book.wordCount)
-                }
+            }
+
+            if (isActive && !isClosed.get()) {
+                val allIllustrations = EpubChapterPipeline.aggregateBookIllustrations(
+                    chapterIllustrations = chapterIllustrations.asList(),
+                    coverPath = book.coverPath
+                )
+                onHarvestComplete(allIllustrations, totalWords)
             }
         }
     }
@@ -542,7 +510,6 @@ class BookAssetProvider(
 
     fun provideAsset(
         url: String?,
-        isForMainFrame: Boolean = true,
         requestHeaders: Map<String, String>? = null
     ): WebResourceResponse? {
         val reqUrl = url ?: return null
@@ -624,15 +591,13 @@ class BookAssetProvider(
                     }
                 }
                 val encoding = if (mimeType.startsWith("text/")) "UTF-8" else null
-                return WebResourceResponse(mimeType, encoding, ByteArrayInputStream(bytes)).apply {
-                    setStatusCodeAndReasonPhrase(200, "OK")
-                    responseHeaders = mapOf(
-                        "Content-Length" to bytes.size.toString(),
-                        "Accept-Ranges" to "bytes",
-                        "Access-Control-Allow-Origin" to "*",
-                        "Cache-Control" to MEDIA_CACHE_CONTROL
-                    )
-                }
+                return ReaderAssetCache.createBytesResponse(
+                    mimeType = mimeType,
+                    encoding = encoding,
+                    bytes = bytes,
+                    cacheControl = MEDIA_CACHE_CONTROL,
+                    extraHeaders = ACCEPT_RANGES_HEADER
+                )
             }
 
             return ReaderAssetCache.createNotFoundResponse()
@@ -646,7 +611,9 @@ class BookAssetProvider(
                 return ReaderAssetCache.createNotFoundResponse()
             }
             val chapters = chaptersProvider()
-            val matchedChapter = chapterParam?.let { idx -> chapters.find { it.index == idx } }
+            val matchedChapter = chapterParam?.let { idx ->
+                chapters.getOrNull(idx)?.takeIf { it.index == idx } ?: chapters.find { it.index == idx }
+            }
                 ?: chapters.find { it.primaryResourcePath.equals(targetPath, ignoreCase = true) }
                 ?: return ReaderAssetCache.createNotFoundResponse()
 
@@ -663,14 +630,12 @@ class BookAssetProvider(
     private fun buildJsonResponse(json: String): WebResourceResponse {
         val converted = ChineseScriptConverter.convertBundleJson(json, chineseConversionProvider())
         val bytes = converted.toByteArray(Charsets.UTF_8)
-        return WebResourceResponse("application/json", "UTF-8", ByteArrayInputStream(bytes)).apply {
-            setStatusCodeAndReasonPhrase(200, "OK")
-            responseHeaders = mapOf(
-                "Content-Length" to bytes.size.toString(),
-                "Access-Control-Allow-Origin" to "*",
-                "Cache-Control" to "no-cache"
-            )
-        }
+        return ReaderAssetCache.createBytesResponse(
+            mimeType = "application/json",
+            encoding = "UTF-8",
+            bytes = bytes,
+            cacheControl = "no-cache"
+        )
     }
 
     private fun extractChapterQueryParam(url: String): Int? {
@@ -686,10 +651,12 @@ class BookAssetProvider(
     }
 
     companion object {
+        private const val TAG = "BookAssetProvider"
         private const val MEDIA_CACHE_CONTROL = "public, max-age=86400, immutable"
         private const val DEFAULT_HARVEST_START_DELAY_MS = 1_500L
         private const val FOREGROUND_YIELD_WINDOW_MS = 16L
         private const val FOREGROUND_YIELD_HARVEST_MS = 25L
+        private val ACCEPT_RANGES_HEADER = mapOf("Accept-Ranges" to "bytes")
 
         fun getResourcePrefix(bookUuid: String): String = "/books/${bookUuid.lowercase()}/"
 
@@ -701,10 +668,6 @@ class BookAssetProvider(
                 .substringBefore('#')
                 .removePrefix("/")
             return "$base$entryPath?$READER_CHAPTER_QUERY_PARAM=${chapter.index}"
-        }
-
-        fun resolveChapterUrls(book: Book, chapters: List<Chapter>): List<String?> {
-            return resolveChapterUrls(book.bookUuid, chapters)
         }
 
         fun resolveChapterUrls(bookUuid: String, chapters: List<Chapter>): List<String?> {

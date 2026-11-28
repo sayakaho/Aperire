@@ -20,6 +20,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.toArgb
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
@@ -41,6 +42,7 @@ import com.dollchestra.aperire.domain.reader.WritingDirection
 import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.ui.reader.resolveColors
 import java.io.ByteArrayInputStream
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.CRC32
@@ -52,6 +54,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+
+internal const val COVER_DECODE_MIN_WIDTH = 720
+internal const val COVER_DECODE_MIN_HEIGHT = 1280
+
+internal fun ComposeColor.toRgbHex(): String =
+    String.format(Locale.US, "#%06X", 0xFFFFFF and toArgb())
 
 /**
  * 阅读器全局核心静态资源与 App Shell 缓存。
@@ -111,40 +119,31 @@ object ReaderAssetCache {
         val relPath = Uri.decode(rawRelPath) ?: rawRelPath
 
         if (relPath == "${READER_INTERNAL_PREFIX}shell.html") {
-            val bytes = getShellHtmlBytes(context)
-            return WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(bytes)).apply {
-                setStatusCodeAndReasonPhrase(200, "OK")
-                responseHeaders = mapOf(
-                    "Content-Length" to bytes.size.toString(),
-                    "Cache-Control" to "no-cache",
-                    "Access-Control-Allow-Origin" to "*"
-                )
-            }
+            return createBytesResponse(
+                mimeType = "text/html",
+                encoding = "UTF-8",
+                bytes = getShellHtmlBytes(context),
+                cacheControl = "no-cache"
+            )
         }
 
         if (relPath.startsWith(READER_INTERNAL_PREFIX)) {
             val suffix = relPath.substring(READER_INTERNAL_PREFIX.length)
             if (suffix.endsWith("/theme.css")) {
-                val bytes = getThemeCssBytes(context)
-                return WebResourceResponse("text/css", "UTF-8", ByteArrayInputStream(bytes)).apply {
-                    setStatusCodeAndReasonPhrase(200, "OK")
-                    responseHeaders = mapOf(
-                        "Content-Length" to bytes.size.toString(),
-                        "Cache-Control" to IMMUTABLE_CACHE_CONTROL,
-                        "Access-Control-Allow-Origin" to "*"
-                    )
-                }
+                return createBytesResponse(
+                    mimeType = "text/css",
+                    encoding = "UTF-8",
+                    bytes = getThemeCssBytes(context),
+                    cacheControl = IMMUTABLE_CACHE_CONTROL
+                )
             }
             if (suffix.endsWith("/bridge.js")) {
-                val bytes = getBridgeJsBytes(context)
-                return WebResourceResponse("application/javascript", "UTF-8", ByteArrayInputStream(bytes)).apply {
-                    setStatusCodeAndReasonPhrase(200, "OK")
-                    responseHeaders = mapOf(
-                        "Content-Length" to bytes.size.toString(),
-                        "Cache-Control" to IMMUTABLE_CACHE_CONTROL,
-                        "Access-Control-Allow-Origin" to "*"
-                    )
-                }
+                return createBytesResponse(
+                    mimeType = "application/javascript",
+                    encoding = "UTF-8",
+                    bytes = getBridgeJsBytes(context),
+                    cacheControl = IMMUTABLE_CACHE_CONTROL
+                )
             }
         }
 
@@ -152,12 +151,8 @@ object ReaderAssetCache {
             val fontFileName = relPath.substringAfter(READER_FONTS_PREFIX)
             val fontFile = ReaderResourceStorage.resolveFontFile(context, fontFileName)
             if (fontFile.exists() && fontFile.isFile) {
-                val mimeType = when {
-                    fontFileName.endsWith(".otf", ignoreCase = true) -> "font/otf"
-                    fontFileName.endsWith(".woff2", ignoreCase = true) -> "font/woff2"
-                    fontFileName.endsWith(".woff", ignoreCase = true) -> "font/woff"
-                    else -> "font/ttf"
-                }
+                val detectedMime = BookAssetProvider.getMimeType(fontFileName)
+                val mimeType = if (detectedMime.startsWith("font/")) detectedMime else "font/ttf"
                 return WebResourceResponse(mimeType, null, fontFile.inputStream()).apply {
                     setStatusCodeAndReasonPhrase(200, "OK")
                     responseHeaders = mapOf(
@@ -170,6 +165,25 @@ object ReaderAssetCache {
         }
 
         return null
+    }
+
+    internal fun createBytesResponse(
+        mimeType: String,
+        encoding: String?,
+        bytes: ByteArray,
+        cacheControl: String,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): WebResourceResponse {
+        val headers = buildMap(extraHeaders.size + 3) {
+            put("Content-Length", bytes.size.toString())
+            put("Cache-Control", cacheControl)
+            put("Access-Control-Allow-Origin", "*")
+            putAll(extraHeaders)
+        }
+        return WebResourceResponse(mimeType, encoding, ByteArrayInputStream(bytes)).apply {
+            setStatusCodeAndReasonPhrase(200, "OK")
+            responseHeaders = headers
+        }
     }
 
     internal fun createNotFoundResponse(): WebResourceResponse {
@@ -242,7 +256,28 @@ data class WarmedShellStyleSnapshot(
     val typographyCommand: ReaderInboundCommand.ApplyTypography? = null,
     val pageModeCommand: ReaderInboundCommand.SetPageMode? = null,
     val gesturesCommand: ReaderInboundCommand.UpdateGestures? = null
-)
+) {
+    internal fun diffCommandsFrom(
+        previous: WarmedShellStyleSnapshot?,
+        force: Boolean,
+        resolveCustomCss: () -> String
+    ): List<ReaderInboundCommand> = buildList(6) {
+        val sendAll = force || previous == null
+        if (sendAll || previous.customCssTimestamp != customCssTimestamp) {
+            add(ReaderInboundCommand.ApplyCustomCss(resolveCustomCss()))
+        }
+        fun addIfChanged(current: ReaderInboundCommand?, prev: ReaderInboundCommand?) {
+            if (current != null && (sendAll || prev != current)) add(current)
+        }
+        addIfChanged(paletteCommand, previous?.paletteCommand)
+        addIfChanged(typographyCommand, previous?.typographyCommand)
+        addIfChanged(pageModeCommand, previous?.pageModeCommand)
+        addIfChanged(gesturesCommand, previous?.gesturesCommand)
+        if (!force && previous != null && previous.chineseConversion != chineseConversion) {
+            add(ReaderInboundCommand.ReloadChapter)
+        }
+    }
+}
 
 data class AcquiredReaderWebView(
     val webView: ReaderWebView,
@@ -288,7 +323,9 @@ object ReaderEngineWarmup {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val isStaticWarmed = AtomicBoolean(false)
+    @Volatile
     private var isIdleShellScheduled = false
+    @Volatile
     private var pooledShell: PooledShellEntry? = null
 
     private val inFlightPrewarms = ConcurrentHashMap<Long, Job>()
@@ -381,8 +418,8 @@ object ReaderEngineWarmup {
                     if (effectiveOpeningAsCover) {
                         launch {
                             val metrics = appContext.resources.displayMetrics
-                            val reqWidth = metrics.widthPixels.coerceAtLeast(720)
-                            val reqHeight = metrics.heightPixels.coerceAtLeast(1280)
+                            val reqWidth = metrics.widthPixels.coerceAtLeast(COVER_DECODE_MIN_WIDTH)
+                            val reqHeight = metrics.heightPixels.coerceAtLeast(COVER_DECODE_MIN_HEIGHT)
                             repository.loadCoverBitmaps(bookId, reqWidth, reqHeight)
                         }
                     }
@@ -467,13 +504,7 @@ object ReaderEngineWarmup {
             val retainCache = !activeBookUuid.isNullOrEmpty() && activeChapterCount > 0
             WebBridgeCommander.sendCommand(webView, ReaderInboundCommand.ResetStage(preserveCache = retainCache))
             val entryHolder = arrayOfNulls<PooledShellEntry>(1)
-            val newPoolHandler = WebBridgeHandler(onEvent = { event ->
-                if (event is ReaderOutboundEvent.InitReady) {
-                    val entry = entryHolder[0] ?: return@WebBridgeHandler
-                    entry.isInitReady = true
-                    prewarmShellStylesIfReady(appContext, entry)
-                }
-            })
+            val newPoolHandler = createPoolBridgeHandler(appContext, entryHolder)
             val entry = PooledShellEntry(
                 webView = webView,
                 bridgeRouter = acquired.bridgeRouter,
@@ -492,12 +523,7 @@ object ReaderEngineWarmup {
             (webView.context as? MutableContextWrapper)?.baseContext = appContext
             pooledShell = entry
         } else {
-            acquired.bridgeRouter.delegate = null
-            webView.stopLoading()
-            webView.webChromeClient = null
-            webView.webViewClient = blankWebViewClient
-            webView.removeAllViews()
-            webView.destroy()
+            destroyWebView(webView, acquired.bridgeRouter)
             if (pooledShell == null) {
                 schedulePooledWebViewCreation(appContext)
             }
@@ -512,12 +538,7 @@ object ReaderEngineWarmup {
                 pooledShell = null
                 entry.closePrewarmedProvider()
                 entry.poolBridgeHandler.deactivate()
-                entry.bridgeRouter.delegate = null
-                entry.webView.stopLoading()
-                entry.webView.webChromeClient = null
-                entry.webView.webViewClient = blankWebViewClient
-                entry.webView.removeAllViews()
-                entry.webView.destroy()
+                destroyWebView(entry.webView, entry.bridgeRouter)
             }
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 dispose.run()
@@ -566,23 +587,13 @@ object ReaderEngineWarmup {
                 if (pooledShell !== entry || !entry.isInitReady) return@post
                 val prev = entry.warmedStyleSnapshot
                 if (!forceInitial && prev == targetSnapshot) return@post
-                if (prev == null || prev.customCssTimestamp != targetSnapshot.customCssTimestamp) {
-                    WebBridgeCommander.sendCommand(entry.webView, ReaderInboundCommand.ApplyCustomCss(customCss))
-                }
-                if (prev == null || prev.paletteCommand != paletteCmd) {
-                    WebBridgeCommander.sendCommand(entry.webView, paletteCmd)
-                }
-                if (prev == null || prev.typographyCommand != typographyCmd) {
-                    WebBridgeCommander.sendCommand(entry.webView, typographyCmd)
-                }
-                if (prev == null || prev.pageModeCommand != pageModeCmd) {
-                    WebBridgeCommander.sendCommand(entry.webView, pageModeCmd)
-                }
-                if (prev == null || prev.gesturesCommand != gesturesCmd) {
-                    WebBridgeCommander.sendCommand(entry.webView, gesturesCmd)
-                }
-                if (prev != null && prev.chineseConversion != targetSnapshot.chineseConversion) {
-                    WebBridgeCommander.sendCommand(entry.webView, ReaderInboundCommand.ReloadChapter)
+                val commands = targetSnapshot.diffCommandsFrom(
+                    previous = prev,
+                    force = false,
+                    resolveCustomCss = { customCss }
+                )
+                for (command in commands) {
+                    WebBridgeCommander.sendCommand(entry.webView, command)
                 }
                 entry.warmedStyleSnapshot = targetSnapshot
             }
@@ -596,9 +607,11 @@ object ReaderEngineWarmup {
         val systemIsDark = (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
         val colors = settings.resolveColors(systemIsDark)
-        val bgHex = String.format("#%06X", 0xFFFFFF and colors.background.toArgb())
-        val fgHex = String.format("#%06X", 0xFFFFFF and colors.onBackground.toArgb())
-        return EpubSliceMapper.createPaletteCommand(bgHex, fgHex, colors.isDark)
+        return EpubSliceMapper.createPaletteCommand(
+            bgHex = colors.background.toRgbHex(),
+            fgHex = colors.onBackground.toRgbHex(),
+            isDark = colors.isDark
+        )
     }
 
     private fun resolveDefaultWarmLayout(writingMode: WritingMode): ResolvedWritingLayout =
@@ -679,6 +692,27 @@ object ReaderEngineWarmup {
         mainHandler.post(pending)
     }
 
+    private fun createPoolBridgeHandler(
+        appContext: Context,
+        entryHolder: Array<PooledShellEntry?>
+    ): WebBridgeHandler = WebBridgeHandler(onEvent = { event ->
+        if (event is ReaderOutboundEvent.InitReady) {
+            val entry = entryHolder[0] ?: return@WebBridgeHandler
+            entry.isInitReady = true
+            prewarmShellStylesIfReady(appContext, entry)
+            flushPendingChapterPrewarmIfReady(entry)
+        }
+    })
+
+    private fun destroyWebView(webView: ReaderWebView, bridgeRouter: ReaderBridgeRouter) {
+        bridgeRouter.delegate = null
+        webView.stopLoading()
+        webView.webChromeClient = null
+        webView.webViewClient = blankWebViewClient
+        webView.removeAllViews()
+        webView.destroy()
+    }
+
     private fun schedulePooledWebViewCreation(appContext: Context) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post { schedulePooledWebViewCreation(appContext) }
@@ -691,14 +725,7 @@ object ReaderEngineWarmup {
             if (pooledShell == null) {
                 runCatching {
                     val entryHolder = arrayOfNulls<PooledShellEntry>(1)
-                    val poolHandler = WebBridgeHandler(onEvent = { event ->
-                        if (event is ReaderOutboundEvent.InitReady) {
-                            val entry = entryHolder[0] ?: return@WebBridgeHandler
-                            entry.isInitReady = true
-                            prewarmShellStylesIfReady(appContext, entry)
-                            flushPendingChapterPrewarmIfReady(entry)
-                        }
-                    })
+                    val poolHandler = createPoolBridgeHandler(appContext, entryHolder)
                     val router = ReaderBridgeRouter(poolHandler)
                     val webView = createConfiguredWebView(MutableContextWrapper(appContext), router)
                     val entry = PooledShellEntry(webView, router, poolHandler)
@@ -724,7 +751,6 @@ object ReaderEngineWarmup {
             ReaderAssetCache.provideGlobalAsset(appContext, url)?.let { return it }
             entry.prewarmedAssetProvider?.provideAsset(
                 url = url,
-                isForMainFrame = request?.isForMainFrame == true,
                 requestHeaders = request?.requestHeaders
             )?.let { return it }
             return if (url?.startsWith(READER_VIRTUAL_ORIGIN, ignoreCase = true) == true) {

@@ -24,9 +24,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,16 +43,23 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 
-private val INDICATOR_EDGE_MARGIN = 32.dp
-private const val BASE_OFFSET_DP = 28f
-private const val ELASTIC_OVERSHOOT_GAIN = 12f
-private const val HIDDEN_OFFSET_DP = 36f
-private val CONTAINER_SIZE = 56.dp
-private val CONTAINER_PADDING = 6.dp
-private val PROGRESS_SIZE = 44.dp
-private val ARROW_SIZE = 20.dp
-private val ELEVATION_ACTIVE = 10.dp
-private val ELEVATION_REST = 6.dp
+private object DampedPullDefaults {
+    val IndicatorEdgeMargin = 32.dp
+    const val BaseOffsetDp = 28f
+    const val ElasticOvershootGain = 12f
+    const val HiddenOffsetDp = 36f
+    const val ActiveScaleThreshold = 0.05f
+    const val RestScale = 0.85f
+    const val PullingScaleBase = 0.90f
+    const val PullingScaleSpan = 0.10f
+    const val ThresholdScaleBoost = 1.12f
+    val ContainerSize = 56.dp
+    val ContainerPadding = 6.dp
+    val ProgressSize = 44.dp
+    val ArrowSize = 20.dp
+    val ElevationActive = 10.dp
+    val ElevationRest = 6.dp
+}
 
 @Stable
 class DampedPullController(
@@ -122,14 +131,14 @@ fun BoxScope.DampedPullOverlay(
         DampedPullDirection.Left -> Alignment.CenterEnd
     }
     val edgePaddingModifier = when (dir) {
-        DampedPullDirection.Down -> Modifier.statusBarsPadding().padding(top = INDICATOR_EDGE_MARGIN)
-        DampedPullDirection.Up -> Modifier.navigationBarsPadding().padding(bottom = INDICATOR_EDGE_MARGIN)
-        DampedPullDirection.Right -> Modifier.padding(start = INDICATOR_EDGE_MARGIN)
-        DampedPullDirection.Left -> Modifier.padding(end = INDICATOR_EDGE_MARGIN)
+        DampedPullDirection.Down -> Modifier.statusBarsPadding().padding(top = DampedPullDefaults.IndicatorEdgeMargin)
+        DampedPullDirection.Up -> Modifier.navigationBarsPadding().padding(bottom = DampedPullDefaults.IndicatorEdgeMargin)
+        DampedPullDirection.Right -> Modifier.padding(start = DampedPullDefaults.IndicatorEdgeMargin)
+        DampedPullDirection.Left -> Modifier.padding(end = DampedPullDefaults.IndicatorEdgeMargin)
     }
 
     DampedPullIndicator(
-        progress = controller.progress,
+        progressProvider = { controller.progress },
         visible = controller.isVisible,
         direction = dir,
         modifier = modifier
@@ -140,21 +149,19 @@ fun BoxScope.DampedPullOverlay(
 
 @Composable
 fun DampedPullIndicator(
-    progress: Float,
+    progressProvider: () -> Float,
     visible: Boolean,
     direction: DampedPullDirection,
     modifier: Modifier = Modifier
 ) {
-    val isThresholdReached = progress >= 1f
+    val isThresholdReached by remember(progressProvider) {
+        derivedStateOf { progressProvider() >= 1f }
+    }
     val isVertical = direction.isVertical
     val isPositiveEdge = direction.isPositiveEdge
 
-    val scaleFactor by animateFloatAsState(
-        targetValue = when {
-            isThresholdReached -> 1.12f
-            progress > 0.05f -> 0.90f + progress.coerceIn(0f, 1f) * 0.10f
-            else -> 0.85f
-        },
+    val thresholdScaleBoostState = animateFloatAsState(
+        targetValue = if (isThresholdReached) DampedPullDefaults.ThresholdScaleBoost else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -168,30 +175,13 @@ fun DampedPullIndicator(
         DampedPullDirection.Left -> 270f
         DampedPullDirection.Right -> 90f
     }
-    val targetRotation = if (isThresholdReached) baseRotation + 180f else baseRotation
-    val arrowRotation by animateFloatAsState(
-        targetValue = targetRotation,
+    val arrowRotationState = animateFloatAsState(
+        targetValue = if (isThresholdReached) baseRotation + 180f else baseRotation,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "DampedArrowRotation"
-    )
-
-    val visualOffsetDp by animateFloatAsState(
-        targetValue = if (visible) {
-            val baseOffset = (1f - progress.coerceIn(0f, 1f)) * BASE_OFFSET_DP
-            val elasticOvershoot = if (progress > 1f) (progress - 1f) * ELASTIC_OVERSHOOT_GAIN else 0f
-            val netOffset = baseOffset - elasticOvershoot
-            if (isPositiveEdge) netOffset else -netOffset
-        } else {
-            if (isPositiveEdge) HIDDEN_OFFSET_DP else -HIDDEN_OFFSET_DP
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "DampedOffset"
     )
 
     val surfaceColor by animateColorAsState(
@@ -234,7 +224,7 @@ fun DampedPullIndicator(
                 stiffness = Spring.StiffnessMediumLow
             )
         ) + scaleIn(
-            initialScale = 0.85f,
+            initialScale = DampedPullDefaults.RestScale,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioMediumBouncy,
                 stiffness = Spring.StiffnessMediumLow
@@ -246,28 +236,52 @@ fun DampedPullIndicator(
                 stiffness = Spring.StiffnessMediumLow
             )
         ) + scaleOut(
-            targetScale = 0.85f,
+            targetScale = DampedPullDefaults.RestScale,
             animationSpec = spring(
                 dampingRatio = Spring.DampingRatioNoBouncy,
                 stiffness = Spring.StiffnessMediumLow
             )
         ),
         modifier = modifier.graphicsLayer {
+            val rawProgress = progressProvider()
+            val clamped = rawProgress.coerceIn(0f, 1f)
+            val offsetDp = if (visible) {
+                val baseOffset = (1f - clamped) * DampedPullDefaults.BaseOffsetDp
+                val elasticOvershoot = if (rawProgress > 1f) {
+                    (rawProgress - 1f) * DampedPullDefaults.ElasticOvershootGain
+                } else {
+                    0f
+                }
+                val netOffset = baseOffset - elasticOvershoot
+                if (isPositiveEdge) netOffset else -netOffset
+            } else {
+                if (isPositiveEdge) DampedPullDefaults.HiddenOffsetDp else -DampedPullDefaults.HiddenOffsetDp
+            }
             if (isVertical) {
-                translationY = visualOffsetDp.dp.toPx()
+                translationY = offsetDp.dp.toPx()
                 translationX = 0f
             } else {
-                translationX = visualOffsetDp.dp.toPx()
+                translationX = offsetDp.dp.toPx()
                 translationY = 0f
             }
-            scaleX = scaleFactor
-            scaleY = scaleFactor
+            val continuousScale = if (rawProgress > DampedPullDefaults.ActiveScaleThreshold) {
+                DampedPullDefaults.PullingScaleBase + clamped * DampedPullDefaults.PullingScaleSpan
+            } else {
+                DampedPullDefaults.RestScale
+            }
+            val scale = continuousScale * thresholdScaleBoostState.value
+            scaleX = scale
+            scaleY = scale
         }
     ) {
         Surface(
             shape = CircleShape,
             color = surfaceColor,
-            tonalElevation = if (isThresholdReached) ELEVATION_ACTIVE else ELEVATION_REST,
+            tonalElevation = if (isThresholdReached) {
+                DampedPullDefaults.ElevationActive
+            } else {
+                DampedPullDefaults.ElevationRest
+            },
             modifier = Modifier
                 .padding(16.dp)
                 .aperireDropShadow(
@@ -283,24 +297,24 @@ fun DampedPullIndicator(
         ) {
             Box(
                 modifier = Modifier
-                    .size(CONTAINER_SIZE)
-                    .padding(CONTAINER_PADDING),
+                    .size(DampedPullDefaults.ContainerSize)
+                    .padding(DampedPullDefaults.ContainerPadding),
                 contentAlignment = Alignment.Center
             ) {
                 CircularWavyProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) },
+                    progress = { progressProvider().coerceIn(0f, 1f) },
                     color = contentColor,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
-                    modifier = Modifier.size(PROGRESS_SIZE)
+                    modifier = Modifier.size(DampedPullDefaults.ProgressSize)
                 )
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowUp,
                     contentDescription = null,
                     tint = contentColor,
                     modifier = Modifier
-                        .size(ARROW_SIZE)
+                        .size(DampedPullDefaults.ArrowSize)
                         .graphicsLayer {
-                            rotationZ = arrowRotation
+                            rotationZ = arrowRotationState.value
                         }
                 )
             }
@@ -314,7 +328,7 @@ private fun DampedPullIndicatorPullingPreview() {
     AperireTheme {
         Box(modifier = Modifier.padding(24.dp)) {
             DampedPullIndicator(
-                progress = 0.75f,
+                progressProvider = { 0.75f },
                 visible = true,
                 direction = DampedPullDirection.Down
             )
@@ -328,7 +342,7 @@ private fun DampedPullIndicatorThresholdReachedPreview() {
     AperireTheme {
         Box(modifier = Modifier.padding(24.dp)) {
             DampedPullIndicator(
-                progress = 1.2f,
+                progressProvider = { 1.2f },
                 visible = true,
                 direction = DampedPullDirection.Up
             )

@@ -86,8 +86,8 @@ fun ReaderCoverCanvas(
     ) {
         if (value == null) {
             val displayMetrics = currentResources.displayMetrics
-            val reqWidth = displayMetrics.widthPixels.coerceAtLeast(720)
-            val reqHeight = displayMetrics.heightPixels.coerceAtLeast(1280)
+            val reqWidth = displayMetrics.widthPixels.coerceAtLeast(COVER_DECODE_MIN_WIDTH)
+            val reqHeight = displayMetrics.heightPixels.coerceAtLeast(COVER_DECODE_MIN_HEIGHT)
             value = onResolveCoverBitmaps?.invoke(reqWidth, reqHeight)
         }
     }
@@ -107,35 +107,51 @@ fun ReaderCoverCanvas(
         else -> DampedPullDirection.Left
     }
 
+    val latestSettings by rememberUpdatedState(settings)
+    val latestIsRtl by rememberUpdatedState(isRtl)
+    val latestIsVerticalScroll by rememberUpdatedState(isVerticalScroll)
+    val latestPullThresholdPx by rememberUpdatedState(pullThresholdPx)
+    val latestEdgeSlopPx by rememberUpdatedState(edgeSlopPx)
+    val latestForwardPullDirection by rememberUpdatedState(forwardPullDirection)
+    val latestDampedPullController by rememberUpdatedState(dampedPullController)
+    val latestHaptic by rememberUpdatedState(haptic)
+    val latestCoverBitmap by rememberUpdatedState(coverBitmap)
+    val latestOnToggleControls by rememberUpdatedState(onToggleControls)
+    val latestOnTapAction by rememberUpdatedState(onTapAction)
+    val latestOnDoubleTap by rememberUpdatedState(onDoubleTap)
+    val latestOnLongPress by rememberUpdatedState(onLongPress)
+    val latestOnNextChapter by rememberUpdatedState(onNextChapter)
+    val latestOnPrevChapter by rememberUpdatedState(onPrevChapter)
+
     fun performHaptic(type: HapticFeedbackType) {
-        if (settings.hapticFeedback) {
-            haptic.performHapticFeedback(type)
+        if (latestSettings.hapticFeedback) {
+            latestHaptic.performHapticFeedback(type)
         }
     }
 
     fun handleDragStart() {
-        dampedPullController.reset()
+        latestDampedPullController.reset()
     }
 
     fun handleDragDelta(rawPullDeltaPx: Float) {
-        dampedPullController.onPullDelta(
+        latestDampedPullController.onPullDelta(
             rawDeltaPx = rawPullDeltaPx,
-            pullDirection = forwardPullDirection,
-            thresholdPx = pullThresholdPx,
+            pullDirection = latestForwardPullDirection,
+            thresholdPx = latestPullThresholdPx,
             onBoundaryHaptic = {
-                if (settings.boundaryHapticFeedback) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (latestSettings.boundaryHapticFeedback) {
+                    latestHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
             }
         )
     }
 
     fun handleDragFinish() {
-        dampedPullController.onRelease(
-            isRtl = isRtl,
+        latestDampedPullController.onRelease(
+            isRtl = latestIsRtl,
             onTurnHaptic = { performHaptic(HapticFeedbackType.TextHandleMove) },
-            onPrevChapter = onPrevChapter,
-            onNextChapter = onNextChapter
+            onPrevChapter = latestOnPrevChapter,
+            onNextChapter = latestOnNextChapter
         )
     }
 
@@ -147,13 +163,14 @@ fun ReaderCoverCanvas(
 
     // 退场淡出期不挂载 pointerInput，避免中止后的残余修饰符阻挡底层 WebView 命中测试
     val gestureModifier = if (isInteractive) {
-        Modifier.pointerInput(isVerticalScroll, isRtl, edgeSlopPx, pullThresholdPx) {
+        Modifier.pointerInput(book.id) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val screenWidth = size.width
+                val currentEdgeSlopPx = latestEdgeSlopPx
 
                 // 边缘 36dp 彻底放行，完整保障系统原生双侧侧滑返回（含 Predictive Back）
-                if (down.position.x <= edgeSlopPx || down.position.x >= (screenWidth - edgeSlopPx)) {
+                if (down.position.x <= currentEdgeSlopPx || down.position.x >= (screenWidth - currentEdgeSlopPx)) {
                     return@awaitEachGesture
                 }
 
@@ -175,8 +192,8 @@ fun ReaderCoverCanvas(
 
                         // 统一映射为沿翻入正文方向的正向增量：上拉 (-dy)、左拉 (-dx)、RTL 右拉 (+dx)
                         val pullDelta = when {
-                            isVerticalScroll -> -(change.position.y - change.previousPosition.y)
-                            isRtl -> change.position.x - change.previousPosition.x
+                            latestIsVerticalScroll -> -(change.position.y - change.previousPosition.y)
+                            latestIsRtl -> change.position.x - change.previousPosition.x
                             else -> -(change.position.x - change.previousPosition.x)
                         }
 
@@ -196,7 +213,7 @@ fun ReaderCoverCanvas(
                     }
                 } finally {
                     if (isDragging && !isFinished) {
-                        dampedPullController.reset()
+                        latestDampedPullController.reset()
                     }
                 }
             }
@@ -207,39 +224,42 @@ fun ReaderCoverCanvas(
 
     val targetCoordinates = remember { CoordinatesRef() }
 
+    val hasDoubleTap = settings.doubleTapAction != DoubleTapAction.None
+    val hasLongPress = onLongPress != null
     val tapModifier = if (isInteractive) {
-        Modifier.pointerInput(settings, isRtl, onLongPress, coverBitmap) {
+        Modifier.pointerInput(book.id, hasDoubleTap, hasLongPress) {
             detectTapGestures(
-                onDoubleTap = if (settings.doubleTapAction != DoubleTapAction.None) {
-                    { onDoubleTap?.invoke() }
+                onDoubleTap = if (hasDoubleTap) {
+                    { latestOnDoubleTap?.invoke() }
                 } else null,
-                onLongPress = if (onLongPress != null) {
+                onLongPress = if (hasLongPress) {
                     {
                         performHaptic(HapticFeedbackType.LongPress)
                         val rect = targetCoordinates.coords?.takeIf { it.isAttached }?.boundsInRoot()
-                        onLongPress.invoke(rect, coverBitmap)
+                        latestOnLongPress?.invoke(rect, latestCoverBitmap)
                     }
                 } else null,
                 onTap = { offset ->
-                    when (val action = resolveTapAction(offset, size, settings, isRtl = isRtl)) {
+                    val currentSettings = latestSettings
+                    when (val action = resolveTapAction(offset, size, currentSettings, isRtl = latestIsRtl)) {
                         ReaderTapAction.None -> Unit
                         ReaderTapAction.PrevPage -> {
-                            if (settings.boundaryHapticFeedback) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (currentSettings.boundaryHapticFeedback) {
+                                latestHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             }
                         }
                         ReaderTapAction.NextPage -> {
                             performHaptic(HapticFeedbackType.TextHandleMove)
-                            onNextChapter()
+                            latestOnNextChapter()
                         }
                         ReaderTapAction.ToggleControls -> {
-                            onToggleControls()
+                            latestOnToggleControls()
                         }
                         ReaderTapAction.ToggleBookmark,
                         ReaderTapAction.ToggleTheme,
                         ReaderTapAction.ToggleTts,
                         ReaderTapAction.ToggleAutoTurn -> {
-                            onTapAction?.invoke(action)
+                            latestOnTapAction?.invoke(action)
                         }
                     }
                 }

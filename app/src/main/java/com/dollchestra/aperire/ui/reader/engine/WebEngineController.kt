@@ -3,7 +3,6 @@ package com.dollchestra.aperire.ui.reader.engine
 import android.util.Log
 import android.webkit.WebView
 import com.dollchestra.aperire.domain.book.Chapter
-import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.HapticFeedbackType
 import com.dollchestra.aperire.domain.reader.NavigationDirection
@@ -22,9 +21,6 @@ import kotlinx.coroutines.flow.asStateFlow
 // region 1. Protocol & Phase Contracts
 interface WebHostBridge {
     val state: ReaderCanvasState
-    val bgHex: String
-    val fgHex: String
-    val isDark: Boolean
     val virtualOrigin: String get() = READER_VIRTUAL_ORIGIN
     fun resolveCustomCss(): String = ""
     fun onHaptic(type: String)
@@ -85,7 +81,7 @@ internal interface WebViewTransport {
 }
 
 private class AndroidWebViewTransport(
-    private val webView: WebView
+    val webView: WebView
 ) : WebViewTransport {
     override fun loadUrl(url: String) {
         webView.loadUrl(url)
@@ -108,6 +104,14 @@ private class AndroidWebViewTransport(
         }
     }
 }
+
+private data class PendingSettingsInput(
+    val settings: ReadingSettings,
+    val bgHex: String,
+    val fgHex: String,
+    val isDark: Boolean,
+    val resolvedLayout: ResolvedWritingLayout
+)
 // endregion
 
 // region 2. Controller State & Lifecycle
@@ -119,12 +123,14 @@ class WebEngineController : ReaderEngineHandle {
         this.hostBridge = bridge
     }
 
-    private var webView: WebView? = null
     private var transport: WebViewTransport? = null
     private var nextGeneration: Long = 1L
 
     private val _phase = MutableStateFlow<WebEnginePhase>(WebEnginePhase.Detached())
     val phase: StateFlow<WebEnginePhase> = _phase.asStateFlow()
+
+    private val _selectionActive = MutableStateFlow(false)
+    val selectionActive: StateFlow<Boolean> = _selectionActive.asStateFlow()
 
     val currentPhase: WebEnginePhase
         get() = _phase.value
@@ -133,7 +139,7 @@ class WebEngineController : ReaderEngineHandle {
         get() = _phase.value is WebEnginePhase.Ready
 
     val isSelectionActive: Boolean
-        get() = transport?.isSelectionActive == true
+        get() = _selectionActive.value
 
     private fun allocateGeneration(): Long = nextGeneration++
 
@@ -191,7 +197,8 @@ class WebEngineController : ReaderEngineHandle {
             is WebEnginePhase.Ready -> {
                 if (forceReload) {
                     allocateGeneration()
-                    resetSettingsCommandSnapshots()
+                    appliedStyleSnapshot = null
+                    _selectionActive.value = false
                     configuredBookUuid = null
                     configuredChapterCount = -1
                     WebEnginePhase.AwaitingLoad(
@@ -208,26 +215,21 @@ class WebEngineController : ReaderEngineHandle {
         }
     }
 
-    internal var lastPaletteCommand: ReaderInboundCommand.ApplyPalette? = null
-        private set
-    internal var lastTypographyCommand: ReaderInboundCommand.ApplyTypography? = null
-        private set
-    internal var lastPageModeCommand: ReaderInboundCommand.SetPageMode? = null
-        private set
-    internal var lastGesturesCommand: ReaderInboundCommand.UpdateGestures? = null
-        private set
+    private var appliedStyleSnapshot: WarmedShellStyleSnapshot? = null
+    private var lastSettingsInput: PendingSettingsInput? = null
+
+    internal val lastPaletteCommand: ReaderInboundCommand.ApplyPalette?
+        get() = appliedStyleSnapshot?.paletteCommand
+    internal val lastTypographyCommand: ReaderInboundCommand.ApplyTypography?
+        get() = appliedStyleSnapshot?.typographyCommand
+    internal val lastPageModeCommand: ReaderInboundCommand.SetPageMode?
+        get() = appliedStyleSnapshot?.pageModeCommand
+    internal val lastGesturesCommand: ReaderInboundCommand.UpdateGestures?
+        get() = appliedStyleSnapshot?.gesturesCommand
     internal var lastSearchHighlightsCommand: ReaderInboundCommand.SetSearchHighlights? = null
         private set
     internal var lastTtsHighlightCommand: ReaderInboundCommand.SetTtsHighlight? = null
         private set
-    private var lastCustomCssTimestamp: Long = 0L
-    private var lastChineseConversion: ChineseConversionMode = ChineseConversionMode.None
-
-    private var lastSettings: ReadingSettings? = null
-    private var lastBgHex: String? = null
-    private var lastFgHex: String? = null
-    private var lastIsDark: Boolean = false
-    private var lastResolvedLayout: ResolvedWritingLayout = ResolvedWritingLayout.HORIZONTAL_LTR
 
     private var configuredBookUuid: String? = null
     private var configuredChapterCount: Int = -1
@@ -244,10 +246,9 @@ class WebEngineController : ReaderEngineHandle {
         prewarmedBookUuid: String? = null,
         prewarmedChapterCount: Int = -1
     ) {
-        if (this.webView === view && _phase.value !is WebEnginePhase.Detached) {
+        if ((transport as? AndroidWebViewTransport)?.webView === view && _phase.value !is WebEnginePhase.Detached) {
             return
         }
-        this.webView = view
         attachTransportInternal(
             newTransport = AndroidWebViewTransport(view),
             isPageFinished = isPageFinished,
@@ -268,7 +269,6 @@ class WebEngineController : ReaderEngineHandle {
         prewarmedBookUuid: String? = null,
         prewarmedChapterCount: Int = -1
     ) {
-        this.webView = null
         attachTransportInternal(
             newTransport = transport,
             isPageFinished = isPageFinished,
@@ -287,28 +287,7 @@ class WebEngineController : ReaderEngineHandle {
 
     fun exportAppliedStyleSnapshot(): WarmedShellStyleSnapshot? {
         if (!isReady) return null
-        return WarmedShellStyleSnapshot(
-            customCssTimestamp = lastCustomCssTimestamp,
-            chineseConversion = lastChineseConversion,
-            paletteCommand = lastPaletteCommand,
-            typographyCommand = lastTypographyCommand,
-            pageModeCommand = lastPageModeCommand,
-            gesturesCommand = lastGesturesCommand
-        )
-    }
-
-    private fun applyWarmedStyleSnapshot(snapshot: WarmedShellStyleSnapshot?) {
-        if (snapshot == null) {
-            resetSettingsCommandSnapshots()
-            lastCustomCssTimestamp = -1L
-            return
-        }
-        lastCustomCssTimestamp = snapshot.customCssTimestamp
-        lastChineseConversion = snapshot.chineseConversion
-        lastPaletteCommand = snapshot.paletteCommand
-        lastTypographyCommand = snapshot.typographyCommand
-        lastPageModeCommand = snapshot.pageModeCommand
-        lastGesturesCommand = snapshot.gesturesCommand
+        return appliedStyleSnapshot
     }
 
     private fun attachTransportInternal(
@@ -324,6 +303,7 @@ class WebEngineController : ReaderEngineHandle {
             bridgeHandler = WebBridgeHandler(onEvent = ::handleOutboundEvent)
         }
         this.transport = newTransport
+        _selectionActive.value = newTransport.isSelectionActive
 
         val (pending, queued, lastChapter) = when (val current = _phase.value) {
             is WebEnginePhase.Detached -> Triple(
@@ -335,7 +315,7 @@ class WebEngineController : ReaderEngineHandle {
             is WebEnginePhase.LoadingDocument,
             is WebEnginePhase.Ready -> {
                 allocateGeneration()
-                resetSettingsCommandSnapshots()
+                appliedStyleSnapshot = null
                 configuredBookUuid = null
                 configuredChapterCount = -1
                 Triple(null, emptyList(), currentKnownChapterIndex())
@@ -343,44 +323,15 @@ class WebEngineController : ReaderEngineHandle {
         }
 
         if (isPageFinished && isInitReady) {
-            val generation = allocateGeneration()
-            if (!prewarmedBookUuid.isNullOrEmpty() && prewarmedChapterCount > 0) {
-                configuredBookUuid = prewarmedBookUuid
-                configuredChapterCount = prewarmedChapterCount
-            }
-            _phase.value = WebEnginePhase.Ready(
-                generation = generation,
-                activeChapterIndex = pending?.chapter?.index ?: lastChapter ?: 0,
-                activeBookUuid = ""
+            attachReadyTransport(
+                newTransport = newTransport,
+                pending = pending,
+                queued = queued,
+                lastChapter = lastChapter,
+                warmedStyleSnapshot = warmedStyleSnapshot,
+                prewarmedBookUuid = prewarmedBookUuid,
+                prewarmedChapterCount = prewarmedChapterCount
             )
-            applyWarmedStyleSnapshot(warmedStyleSnapshot)
-            lastSettings?.let { settings ->
-                dispatchSettings(
-                    settings = settings,
-                    bgHex = lastBgHex.orEmpty(),
-                    fgHex = lastFgHex.orEmpty(),
-                    isDark = lastIsDark,
-                    resolvedLayout = lastResolvedLayout,
-                    force = false,
-                    virtualOrigin = READER_VIRTUAL_ORIGIN
-                )
-            }
-            lastSearchHighlightsCommand?.let(newTransport::sendCommand)
-            lastTtsHighlightCommand?.let(newTransport::sendCommand)
-            for (cmd in queued.sortedBy(::commandTopologicalOrder)) {
-                newTransport.sendCommand(cmd)
-            }
-            if (pending != null) {
-                performSeek(
-                    bookUuid = pending.bookUuid,
-                    chapter = pending.chapter,
-                    chapters = pending.chapters,
-                    seekRequestId = pending.seekRequestId,
-                    initialProgress = pending.initialProgress,
-                    initialCharOffset = pending.initialCharOffset,
-                    targetImagePath = pending.targetImagePath
-                )
-            }
             return
         }
 
@@ -411,24 +362,76 @@ class WebEngineController : ReaderEngineHandle {
             lastKnownChapterIndex = lastChapter
         )
         if (pending != null) {
-            performSeek(
-                bookUuid = pending.bookUuid,
-                chapter = pending.chapter,
-                chapters = pending.chapters,
-                seekRequestId = pending.seekRequestId,
-                initialProgress = pending.initialProgress,
-                initialCharOffset = pending.initialCharOffset,
-                targetImagePath = pending.targetImagePath
-            )
+            dispatchPendingSeek(pending)
         }
     }
 
+    private fun attachReadyTransport(
+        newTransport: WebViewTransport,
+        pending: PendingChapterDispatch?,
+        queued: List<ReaderInboundCommand>,
+        lastChapter: Int?,
+        warmedStyleSnapshot: WarmedShellStyleSnapshot?,
+        prewarmedBookUuid: String?,
+        prewarmedChapterCount: Int
+    ) {
+        val generation = allocateGeneration()
+        if (!prewarmedBookUuid.isNullOrEmpty() && prewarmedChapterCount > 0) {
+            configuredBookUuid = prewarmedBookUuid
+            configuredChapterCount = prewarmedChapterCount
+        }
+        _phase.value = WebEnginePhase.Ready(
+            generation = generation,
+            activeChapterIndex = pending?.chapter?.index ?: lastChapter ?: 0,
+            activeBookUuid = ""
+        )
+        appliedStyleSnapshot = warmedStyleSnapshot
+        lastSettingsInput?.let { input ->
+            dispatchSettings(
+                settings = input.settings,
+                bgHex = input.bgHex,
+                fgHex = input.fgHex,
+                isDark = input.isDark,
+                resolvedLayout = input.resolvedLayout,
+                force = false,
+                virtualOrigin = hostBridge?.virtualOrigin ?: READER_VIRTUAL_ORIGIN
+            )
+        }
+        val commandsToFlush = buildList {
+            addAll(queued)
+            lastSearchHighlightsCommand?.let { cmd ->
+                if (none { it is ReaderInboundCommand.SetSearchHighlights }) add(cmd)
+            }
+            lastTtsHighlightCommand?.let { cmd ->
+                if (none { it is ReaderInboundCommand.SetTtsHighlight }) add(cmd)
+            }
+        }.sortedBy(::commandTopologicalOrder)
+        for (cmd in commandsToFlush) {
+            newTransport.sendCommand(cmd)
+        }
+        if (pending != null) {
+            dispatchPendingSeek(pending)
+        }
+    }
+
+    private fun dispatchPendingSeek(pending: PendingChapterDispatch) {
+        performSeek(
+            bookUuid = pending.bookUuid,
+            chapter = pending.chapter,
+            chapters = pending.chapters,
+            seekRequestId = pending.seekRequestId,
+            initialProgress = pending.initialProgress,
+            initialCharOffset = pending.initialCharOffset,
+            targetImagePath = pending.targetImagePath
+        )
+    }
+
     fun detachWebView() {
-        this.webView = null
         this.transport = null
+        _selectionActive.value = false
         val lastChapter = currentKnownChapterIndex()
         allocateGeneration()
-        resetSettingsCommandSnapshots()
+        appliedStyleSnapshot = null
         configuredBookUuid = null
         configuredChapterCount = -1
         _phase.value = WebEnginePhase.Detached(
@@ -483,18 +486,8 @@ class WebEngineController : ReaderEngineHandle {
         resolvedLayout: ResolvedWritingLayout = ResolvedWritingLayout.HORIZONTAL_LTR,
         virtualOrigin: String = READER_VIRTUAL_ORIGIN
     ) {
-        lastSettings = settings
-        lastBgHex = bgHex
-        lastFgHex = fgHex
-        lastIsDark = isDark
-        lastResolvedLayout = resolvedLayout
-        lastCustomCssTimestamp = settings.customCssTimestamp
-        lastChineseConversion = settings.chineseConversion
-
-        lastPaletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark)
-        lastTypographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualOrigin)
-        lastPageModeCommand = EpubSliceMapper.createPageModeCommand(settings, resolvedLayout)
-        lastGesturesCommand = EpubSliceMapper.createGesturesCommand(settings)
+        lastSettingsInput = PendingSettingsInput(settings, bgHex, fgHex, isDark, resolvedLayout)
+        appliedStyleSnapshot = buildStyleSnapshot(settings, bgHex, fgHex, isDark, resolvedLayout, virtualOrigin)
     }
 
     fun dispatchSettings(
@@ -502,56 +495,38 @@ class WebEngineController : ReaderEngineHandle {
         bgHex: String,
         fgHex: String,
         isDark: Boolean,
-        resolvedLayout: ResolvedWritingLayout = lastResolvedLayout,
+        resolvedLayout: ResolvedWritingLayout = lastSettingsInput?.resolvedLayout ?: ResolvedWritingLayout.HORIZONTAL_LTR,
         force: Boolean = false,
         virtualOrigin: String = hostBridge?.virtualOrigin ?: READER_VIRTUAL_ORIGIN
     ) {
-        lastSettings = settings
-        lastBgHex = bgHex
-        lastFgHex = fgHex
-        lastIsDark = isDark
-        lastResolvedLayout = resolvedLayout
-
-        if (force || lastCustomCssTimestamp != settings.customCssTimestamp) {
-            lastCustomCssTimestamp = settings.customCssTimestamp
-            val cssText = hostBridge?.resolveCustomCss().orEmpty()
-            sendCommandOrQueue(ReaderInboundCommand.ApplyCustomCss(cssText))
-        }
-
-        val paletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark)
-        if (force || lastPaletteCommand != paletteCommand) {
-            lastPaletteCommand = paletteCommand
-            sendCommandOrQueue(paletteCommand)
-        }
-
-        val typographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualOrigin)
-        if (force || lastTypographyCommand != typographyCommand) {
-            lastTypographyCommand = typographyCommand
-            sendCommandOrQueue(typographyCommand)
-        }
-
-        val pageModeCommand = EpubSliceMapper.createPageModeCommand(
-            settings = settings,
-            resolvedLayout = resolvedLayout
+        lastSettingsInput = PendingSettingsInput(settings, bgHex, fgHex, isDark, resolvedLayout)
+        val targetSnapshot = buildStyleSnapshot(settings, bgHex, fgHex, isDark, resolvedLayout, virtualOrigin)
+        val commands = targetSnapshot.diffCommandsFrom(
+            previous = appliedStyleSnapshot,
+            force = force,
+            resolveCustomCss = { hostBridge?.resolveCustomCss().orEmpty() }
         )
-        if (force || lastPageModeCommand != pageModeCommand) {
-            lastPageModeCommand = pageModeCommand
-            sendCommandOrQueue(pageModeCommand)
-        }
-
-        val gesturesCommand = EpubSliceMapper.createGesturesCommand(settings)
-        if (force || lastGesturesCommand != gesturesCommand) {
-            lastGesturesCommand = gesturesCommand
-            sendCommandOrQueue(gesturesCommand)
-        }
-
-        if (lastChineseConversion != settings.chineseConversion) {
-            lastChineseConversion = settings.chineseConversion
-            if (!force) {
-                sendCommandOrQueue(ReaderInboundCommand.ReloadChapter)
-            }
+        appliedStyleSnapshot = targetSnapshot
+        for (command in commands) {
+            sendCommandOrQueue(command)
         }
     }
+
+    private fun buildStyleSnapshot(
+        settings: ReadingSettings,
+        bgHex: String,
+        fgHex: String,
+        isDark: Boolean,
+        resolvedLayout: ResolvedWritingLayout,
+        virtualOrigin: String
+    ): WarmedShellStyleSnapshot = WarmedShellStyleSnapshot(
+        customCssTimestamp = settings.customCssTimestamp,
+        chineseConversion = settings.chineseConversion,
+        paletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark),
+        typographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualOrigin),
+        pageModeCommand = EpubSliceMapper.createPageModeCommand(settings, resolvedLayout),
+        gesturesCommand = EpubSliceMapper.createGesturesCommand(settings)
+    )
 
     fun setSearchHighlights(
         query: String,
@@ -785,6 +760,7 @@ class WebEngineController : ReaderEngineHandle {
             }
             is ReaderOutboundEvent.TextSelectionChanged -> {
                 transport?.isSelectionActive = event.active
+                _selectionActive.value = event.active
                 bridge?.state?.onTextSelectionChanged?.invoke(event)
             }
             is ReaderOutboundEvent.Error -> {
@@ -798,16 +774,23 @@ class WebEngineController : ReaderEngineHandle {
         if (!loading.isPageFinished || !loading.isInitReady) return
         val activeTransport = transport ?: return
 
-        lastSettings?.let { settings ->
-            dispatchSettings(
-                settings = settings,
-                bgHex = lastBgHex.orEmpty(),
-                fgHex = lastFgHex.orEmpty(),
-                isDark = lastIsDark,
-                force = true,
-                virtualOrigin = READER_VIRTUAL_ORIGIN
+        val forcedStyleCommands = lastSettingsInput?.let { input ->
+            val virtualOrigin = hostBridge?.virtualOrigin ?: READER_VIRTUAL_ORIGIN
+            val snapshot = buildStyleSnapshot(
+                settings = input.settings,
+                bgHex = input.bgHex,
+                fgHex = input.fgHex,
+                isDark = input.isDark,
+                resolvedLayout = input.resolvedLayout,
+                virtualOrigin = virtualOrigin
             )
-        }
+            appliedStyleSnapshot = snapshot
+            snapshot.diffCommandsFrom(
+                previous = null,
+                force = true,
+                resolveCustomCss = { hostBridge?.resolveCustomCss().orEmpty() }
+            )
+        }.orEmpty()
 
         val settledLoading = _phase.value as? WebEnginePhase.LoadingDocument ?: return
         if (settledLoading.generation != loading.generation) return
@@ -828,8 +811,9 @@ class WebEngineController : ReaderEngineHandle {
             )
         }
 
+        val mergedQueue = forcedStyleCommands.fold(settledLoading.queuedCommands, ::upsertCommand)
         val commandsToFlush = buildList {
-            addAll(settledLoading.queuedCommands)
+            addAll(mergedQueue)
             lastSearchHighlightsCommand?.let { highlightCmd ->
                 if (none { it is ReaderInboundCommand.SetSearchHighlights }) {
                     add(highlightCmd)
@@ -930,15 +914,6 @@ class WebEngineController : ReaderEngineHandle {
             is WebEnginePhase.AwaitingLoad,
             is WebEnginePhase.Ready -> Unit
         }
-    }
-
-    private fun resetSettingsCommandSnapshots() {
-        lastPaletteCommand = null
-        lastTypographyCommand = null
-        lastPageModeCommand = null
-        lastGesturesCommand = null
-        lastCustomCssTimestamp = 0L
-        lastChineseConversion = ChineseConversionMode.None
     }
 
     private fun commandTopologicalOrder(command: ReaderInboundCommand): Int = when (command) {

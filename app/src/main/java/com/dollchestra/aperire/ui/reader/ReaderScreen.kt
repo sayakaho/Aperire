@@ -909,8 +909,7 @@ fun ReaderScreen(
                             },
                             onCanvasBoundsChanged = { bounds ->
                                 canvasBoundsInRoot = bounds
-                            },
-                            onBack = handleBack
+                            }
                         )
                     }
 

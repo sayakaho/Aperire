@@ -144,7 +144,6 @@ open class ReaderWebView(context: Context) : WebView(context) {
             maxOverScrollX, maxOverScrollY, isTouchEvent
         )
 
-        val tracking = touchCoordinator.currentPhase as? TouchPipelinePhase.Tracking
         val activatedDir = touchCoordinator.onOverScrollBy(
             deltaX = deltaX,
             deltaY = deltaY,
@@ -152,7 +151,6 @@ open class ReaderWebView(context: Context) : WebView(context) {
             scrollY = scrollY,
             scrollRangeX = scrollRangeX,
             scrollRangeY = scrollRangeY,
-            isTouchEvent = isTouchEvent,
             currentTouchX = currentTouchX,
             currentTouchY = currentTouchY,
             isScrollMode = isScrollMode,
@@ -162,7 +160,7 @@ open class ReaderWebView(context: Context) : WebView(context) {
             canPullNext = canPullNext,
             isSelectionActive = isSelectionActive
         )
-        if (activatedDir != null && tracking != null) {
+        if (activatedDir != null) {
             dispatchSyntheticWebCancel(currentTouchX, currentTouchY)
         }
 
@@ -191,13 +189,13 @@ open class ReaderWebView(context: Context) : WebView(context) {
 
             MotionEvent.ACTION_POINTER_DOWN -> {
                 return when (touchCoordinator.onActionPointerDown(event.x, event.y)) {
-                    PointerDownDecision.ForwardToWeb -> forwardTouchToWebView(event)
-                    PointerDownDecision.ConsumeAndAbortDamped -> {
+                    MoveDecision.ForwardToWeb -> forwardTouchToWebView(event)
+                    MoveDecision.ConsumeAndAbortDamped -> {
                         onOverscrollReset?.invoke()
                         releaseAllEdgeEffects()
                         true
                     }
-                    PointerDownDecision.ConsumeOnly -> true
+                    MoveDecision.ConsumeOnly -> true
                 }
             }
 
@@ -371,9 +369,6 @@ internal class ReaderWebViewTouchCoordinator {
     var currentPhase: TouchPipelinePhase = TouchPipelinePhase.Idle
         private set
 
-    val isFingerTracking: Boolean
-        get() = currentPhase is TouchPipelinePhase.Tracking
-
     fun onActionDown(x: Float, y: Float): DownCleanupAction {
         val cleanup = when (currentPhase) {
             is TouchPipelinePhase.DampedNative -> DownCleanupAction.RESET_AND_FINISH_EDGES
@@ -390,31 +385,7 @@ internal class ReaderWebViewTouchCoordinator {
         return cleanup
     }
 
-    fun onActionPointerDown(x: Float, y: Float): PointerDownDecision = when (val phase = currentPhase) {
-        is TouchPipelinePhase.Idle -> PointerDownDecision.ForwardToWeb
-        is TouchPipelinePhase.Tracking -> {
-            currentPhase = phase.copy(horizontalDecided = true, multiTouchSeen = true)
-            PointerDownDecision.ForwardToWeb
-        }
-        is TouchPipelinePhase.DampedNative -> {
-            currentPhase = TouchPipelinePhase.NativePostCancelIdle(
-                lastDirection = null,
-                lastX = x,
-                lastY = y,
-                multiTouchLocked = true
-            )
-            PointerDownDecision.ConsumeAndAbortDamped
-        }
-        is TouchPipelinePhase.NativePostCancelIdle -> {
-            currentPhase = phase.copy(
-                lastDirection = null,
-                lastX = x,
-                lastY = y,
-                multiTouchLocked = true
-            )
-            PointerDownDecision.ConsumeOnly
-        }
-    }
+    fun onActionPointerDown(x: Float, y: Float): MultiTouchDecision = handleMultiTouch(x, y)
 
     fun onActionPointerUp(): Boolean = !currentPhase.webCancelled
 
@@ -425,7 +396,6 @@ internal class ReaderWebViewTouchCoordinator {
         scrollY: Int = 0,
         scrollRangeX: Int = 0,
         scrollRangeY: Int = 0,
-        isTouchEvent: Boolean,
         currentTouchX: Float = 0f,
         currentTouchY: Float = 0f,
         isScrollMode: Boolean,
@@ -436,8 +406,7 @@ internal class ReaderWebViewTouchCoordinator {
         isSelectionActive: Boolean
     ): DampedPullDirection? {
         val tracking = currentPhase as? TouchPipelinePhase.Tracking ?: return null
-        val isTouch = isTouchEvent || isFingerTracking
-        if (!isScrollMode || !isTouch || isSelectionActive || tracking.multiTouchSeen) {
+        if (!isScrollMode || isSelectionActive || tracking.multiTouchSeen) {
             return null
         }
 
@@ -484,36 +453,7 @@ internal class ReaderWebViewTouchCoordinator {
         touchSlop: Float
     ): MoveDecision {
         if (pointerCount > 1) {
-            return when (val phase = currentPhase) {
-                is TouchPipelinePhase.Idle -> MoveDecision.ForwardToWeb
-                is TouchPipelinePhase.Tracking -> {
-                    currentPhase = phase.copy(
-                        lastX = x,
-                        lastY = y,
-                        horizontalDecided = true,
-                        multiTouchSeen = true
-                    )
-                    MoveDecision.ForwardToWeb
-                }
-                is TouchPipelinePhase.DampedNative -> {
-                    currentPhase = TouchPipelinePhase.NativePostCancelIdle(
-                        lastDirection = null,
-                        lastX = x,
-                        lastY = y,
-                        multiTouchLocked = true
-                    )
-                    MoveDecision.ConsumeAndAbortDamped
-                }
-                is TouchPipelinePhase.NativePostCancelIdle -> {
-                    currentPhase = phase.copy(
-                        lastDirection = null,
-                        lastX = x,
-                        lastY = y,
-                        multiTouchLocked = true
-                    )
-                    MoveDecision.ConsumeOnly
-                }
-            }
+            return handleMultiTouch(x, y)
         }
 
         return when (val phase = currentPhase) {
@@ -666,6 +606,37 @@ internal class ReaderWebViewTouchCoordinator {
     fun reset() {
         currentPhase = TouchPipelinePhase.Idle
     }
+
+    private fun handleMultiTouch(x: Float, y: Float): MultiTouchDecision = when (val phase = currentPhase) {
+        is TouchPipelinePhase.Idle -> MoveDecision.ForwardToWeb
+        is TouchPipelinePhase.Tracking -> {
+            currentPhase = phase.copy(
+                lastX = x,
+                lastY = y,
+                horizontalDecided = true,
+                multiTouchSeen = true
+            )
+            MoveDecision.ForwardToWeb
+        }
+        is TouchPipelinePhase.DampedNative -> {
+            currentPhase = TouchPipelinePhase.NativePostCancelIdle(
+                lastDirection = null,
+                lastX = x,
+                lastY = y,
+                multiTouchLocked = true
+            )
+            MoveDecision.ConsumeAndAbortDamped
+        }
+        is TouchPipelinePhase.NativePostCancelIdle -> {
+            currentPhase = phase.copy(
+                lastDirection = null,
+                lastX = x,
+                lastY = y,
+                multiTouchLocked = true
+            )
+            MoveDecision.ConsumeOnly
+        }
+    }
 }
 // endregion
 
@@ -718,22 +689,18 @@ internal enum class DownCleanupAction {
     RESET_AND_FINISH_EDGES
 }
 
-internal sealed interface PointerDownDecision {
-    data object ForwardToWeb : PointerDownDecision
-    data object ConsumeOnly : PointerDownDecision
-    data object ConsumeAndAbortDamped : PointerDownDecision
-}
-
 internal sealed interface MoveDecision {
-    data object ForwardToWeb : MoveDecision
-    data object ConsumeOnly : MoveDecision
-    data object ConsumeAndAbortDamped : MoveDecision
+    data object ForwardToWeb : MultiTouchDecision
+    data object ConsumeOnly : MultiTouchDecision
+    data object ConsumeAndAbortDamped : MultiTouchDecision
     data class PullDamped(
         val direction: DampedPullDirection,
         val framePullPx: Float,
         val sendWebCancel: Boolean
     ) : MoveDecision
 }
+
+internal sealed interface MultiTouchDecision : MoveDecision
 
 internal enum class EndDecision {
     FORWARD_TO_WEB,

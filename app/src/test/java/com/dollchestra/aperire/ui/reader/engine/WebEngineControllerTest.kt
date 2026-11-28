@@ -83,9 +83,6 @@ class WebEngineControllerTest {
         )
         controller.bindHost(object : WebHostBridge {
             override val state: ReaderCanvasState = mockState
-            override val bgHex: String = "#FFFFFF"
-            override val fgHex: String = "#000000"
-            override val isDark: Boolean = false
             override fun onHaptic(type: String) = onHaptic(type)
         })
         return controller
