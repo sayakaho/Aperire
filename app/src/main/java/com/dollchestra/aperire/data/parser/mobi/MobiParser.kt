@@ -61,6 +61,8 @@ object MobiParser {
             chapters = chapters,
             tocTree = tocTree,
             coverPath = archive.coverPath,
+            titleSort = meta.titleSort,
+            authorSort = meta.authorSort,
             publisher = meta.publisher,
             publishDate = meta.publishDate,
             sourceUrl = meta.sourceUrl,

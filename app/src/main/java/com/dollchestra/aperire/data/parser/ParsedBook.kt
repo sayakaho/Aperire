@@ -20,6 +20,8 @@ data class ParsedBook(
     val tocTree: List<TocNode> = emptyList(),
     val coverPath: String? = null,
     val originalTitle: String? = null,
+    val titleSort: String? = null,
+    val authorSort: String? = null,
     val subtitle: String? = null,
     val illustrator: String? = null,
     val translator: String? = null,

@@ -1,0 +1,355 @@
+package com.dollchestra.aperire.ui.designsystem.kit
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h915dp-xxhdpi")
+class AperireFastScrollerUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun buildFastScrollRowMap_accountsForFullSpanHeadersAndListItemKinds() {
+        // 3 列布局：[Header0, Book1, Book2, Book3, Book4, Header5, Book6]
+        val fullSpanSet = setOf(0, 5)
+        val gridRowMap = buildFastScrollRowMap(
+            itemCount = 7,
+            columns = 3,
+            itemKindForIndex = { idx ->
+                if (idx in fullSpanSet) FastScrollItemKind.SectionHeader else FastScrollItemKind.Standard
+            },
+        )
+
+        assertEquals(5, gridRowMap.rowCount)
+        assertEquals(listOf(0, 1, 4, 5, 6), gridRowMap.rowFirstDataIndex.toList())
+        assertEquals(listOf(0, 1, 1, 1, 2, 3, 4), gridRowMap.dataIndexToRow.toList())
+        assertEquals(
+            listOf(
+                FastScrollItemKind.SectionHeader,
+                FastScrollItemKind.Standard,
+                FastScrollItemKind.Standard,
+                FastScrollItemKind.SectionHeader,
+                FastScrollItemKind.Standard,
+            ),
+            gridRowMap.rowKind.toList(),
+        )
+
+        val listRowMap = buildFastScrollRowMap(
+            itemCount = 3,
+            columns = 1,
+            itemKindForIndex = { idx ->
+                when (idx) {
+                    0 -> FastScrollItemKind.SectionHeader
+                    1 -> FastScrollItemKind.ExpandedGroup
+                    else -> FastScrollItemKind.Standard
+                }
+            },
+        )
+        assertEquals(
+            listOf(
+                FastScrollItemKind.SectionHeader,
+                FastScrollItemKind.ExpandedGroup,
+                FastScrollItemKind.Standard,
+            ),
+            listRowMap.rowKind.toList(),
+        )
+
+        val geom = buildLockedDragGeometry(
+            rowMap = gridRowMap,
+            topAnchorStepPx = 0f,
+            standardRowStepPx = 200f,
+            sectionRowStepPx = 60f,
+            beforePaddingPx = 150f,
+            afterPaddingPx = 110f,
+            viewportHeightPx = 500f,
+        )
+        assertEquals(0, resolveDataIndexForPixelFraction(gridRowMap, geom, 0f))
+        assertEquals(6, resolveDataIndexForPixelFraction(gridRowMap, geom, 1f))
+        assertEquals(0 to 0, geom.locateRowForScrollPx(0f))
+        assertEquals(1 to 40, geom.locateRowForScrollPx(100f))
+    }
+
+    @Test
+    fun lockedDragGeometry_piecewiseAnchorPreventsBottomReversalAndJump() {
+        val rowMap = buildFastScrollRowMap(
+            itemCount = 40,
+            columns = 1,
+            itemKindForIndex = { FastScrollItemKind.Standard },
+        )
+        val base = buildLockedDragGeometry(
+            rowMap = rowMap,
+            topAnchorStepPx = 40f,
+            standardRowStepPx = 300f,
+            sectionRowStepPx = 80f,
+            beforePaddingPx = 100f,
+            afterPaddingPx = 100f,
+            viewportHeightPx = 1000f,
+        )
+
+        // 模拟底部实际滚动高度小于估算 maxScrollPx 时起拖向上：绝不可产生反向滚动
+        val bottomAnchored = base.withDragAnchor(
+            startFraction = 1f,
+            rawCurrentScrollPx = 7200f,
+            canScrollBackward = true,
+            canScrollForward = false,
+        )
+        assertEquals(7200f, bottomAnchored.targetScrollPxForFraction(1f), 0.1f)
+        val slightlyUp = bottomAnchored.targetScrollPxForFraction(0.95f)
+        assertTrue("Expected strictly upward target from bottom (got $slightlyUp)", slightlyUp < 7200f)
+        assertEquals(0f, bottomAnchored.targetScrollPxForFraction(0f), 0.1f)
+
+        // 模拟中部起拖：起拖点零跳变，全程单调递增
+        val midAnchored = base.withDragAnchor(
+            startFraction = 0.4f,
+            rawCurrentScrollPx = 5000f,
+            canScrollBackward = true,
+            canScrollForward = true,
+        )
+        assertEquals(5000f, midAnchored.targetScrollPxForFraction(0.4f), 0.1f)
+        var prev = -1f
+        for (step in 0..20) {
+            val current = midAnchored.targetScrollPxForFraction(step / 20f)
+            assertTrue("Expected monotonic targetScrollPx at step $step ($prev -> $current)", current >= prev)
+            prev = current
+        }
+    }
+
+    @Test
+    fun computePixelScrollFraction_pinsToEndsAndInterpolatesMiddle() {
+        assertEquals(0f, computePixelScrollFraction(false, true, 0f, 1000f), 0.0001f)
+        assertEquals(1f, computePixelScrollFraction(true, false, 950f, 1000f), 0.0001f)
+        assertEquals(0.5f, computePixelScrollFraction(true, true, 500f, 1000f), 0.0001f)
+    }
+
+    @Test
+    fun fastScroller_appearsOnScroll_dragsToLastBubbleLabel_andHidesAfterIdle() {
+        lateinit var gridState: LazyGridState
+        lateinit var fastScrollState: AperireFastScrollState
+        val itemCount = 78
+        val labels = List(itemCount) { idx ->
+            val bucket = ('A'.code + (idx / 3).coerceAtMost(25)).toChar()
+            bucket.toString()
+        }
+
+        composeRule.setContent {
+            AperireTheme {
+                gridState = rememberLazyGridState()
+                fastScrollState = rememberLazyGridFastScrollState(
+                    gridState = gridState,
+                    itemCount = itemCount,
+                    columns = 3,
+                    headerItemCount = 1,
+                    topAnchorHeightPx = 0f,
+                )
+                val labelForIndex = remember(labels) { { i: Int -> labels.getOrNull(i) } }
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Fixed(3),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("test_fast_scroll_grid"),
+                    ) {
+                        item(key = "top_anchor", span = { GridItemSpan(maxLineSpan) }) {
+                            Spacer(modifier = Modifier.fillMaxWidth().height(0.dp))
+                        }
+                        items(itemCount) { index ->
+                            Box(modifier = Modifier.height(140.dp)) {
+                                Text("Book $index")
+                            }
+                        }
+                    }
+                    AperireFastScrollerOverlay(
+                        state = fastScrollState,
+                        labelForIndex = labelForIndex,
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(FAST_SCROLLER_THUMB_TEST_TAG).assertDoesNotExist()
+
+        composeRule.mainClock.autoAdvance = false
+
+        // 主动滑动列表后显现手柄
+        composeRule.onNodeWithTag("test_fast_scroll_grid").performTouchInput {
+            swipeUp(startY = height * 0.8f, endY = height * 0.2f, durationMillis = 120)
+        }
+        composeRule.mainClock.advanceTimeBy(200)
+        assertTrue(
+            "Expected grid to scroll after swipeUp",
+            fastScrollState.scrollFraction > 0f,
+        )
+        composeRule.onNodeWithTag(FAST_SCROLLER_THUMB_TEST_TAG).assertIsDisplayed()
+
+        // 按住握把分段拖动到底部：全程单调且最终气泡精确命中末尾标签 "Z"
+        fun scrollCursor(): Long =
+            gridState.firstVisibleItemIndex.toLong() * 10_000L + gridState.firstVisibleItemScrollOffset.toLong()
+
+        var prevCursor = scrollCursor()
+        composeRule.onNodeWithTag(FAST_SCROLLER_THUMB_TEST_TAG).performTouchInput {
+            down(Offset(width * 0.7f, height * 0.5f))
+            advanceEventTime(30)
+        }
+        val dragSteps = listOf(180f, 420f, 760f, 1600f, 2600f)
+        for (dy in dragSteps) {
+            composeRule.onNodeWithTag(FAST_SCROLLER_THUMB_TEST_TAG).performTouchInput {
+                moveTo(Offset(width * 0.7f, height * 0.5f + dy))
+                advanceEventTime(32)
+            }
+            composeRule.mainClock.advanceTimeBy(48)
+            val nextCursor = scrollCursor()
+            assertTrue(
+                "Expected monotonic downward scroll without jitter at dy=$dy (prev=$prevCursor, next=$nextCursor)",
+                nextCursor >= prevCursor,
+            )
+            prevCursor = nextCursor
+        }
+        composeRule.mainClock.advanceTimeBy(150)
+        composeRule.onNodeWithTag(FAST_SCROLLER_BUBBLE_TEST_TAG)
+            .assertIsDisplayed()
+            .assertTextEquals("Z")
+
+        // 松手并静置超过 1.3s 自动收起
+        composeRule.onNodeWithTag(FAST_SCROLLER_THUMB_TEST_TAG).performTouchInput {
+            up()
+        }
+        composeRule.mainClock.advanceTimeBy(2500)
+        composeRule.onNodeWithTag(FAST_SCROLLER_BUBBLE_TEST_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(FAST_SCROLLER_THUMB_TEST_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun listFastScroller_withMixedRowHeights_dragsUpMonotonicallyFromBottom() {
+        lateinit var listState: LazyListState
+        lateinit var fastScrollState: AperireFastScrollState
+        // 混合分区标题（矮）、分组卡片（高）、普通书籍（中）
+        val itemCount = 36
+        val kinds = List(itemCount) { idx ->
+            when {
+                idx % 9 == 0 -> FastScrollItemKind.SectionHeader
+                idx % 9 == 1 -> FastScrollItemKind.ExpandedGroup
+                else -> FastScrollItemKind.Standard
+            }
+        }
+        val labels = List(itemCount) { idx -> "S${idx / 9 + 1}" }
+
+        composeRule.setContent {
+            AperireTheme {
+                listState = rememberLazyListState()
+                fastScrollState = rememberLazyListFastScrollState(
+                    listState = listState,
+                    itemCount = itemCount,
+                    itemKindForIndex = { idx -> kinds.getOrElse(idx) { FastScrollItemKind.Standard } },
+                    headerItemCount = 1,
+                    topAnchorHeightPx = 96f,
+                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("test_fast_scroll_list"),
+                    ) {
+                        item(key = "top_anchor") {
+                            Spacer(modifier = Modifier.fillMaxWidth().height(32.dp))
+                        }
+                        items(itemCount) { idx ->
+                            val rowHeight = when (kinds[idx]) {
+                                FastScrollItemKind.SectionHeader -> 36.dp
+                                FastScrollItemKind.ExpandedGroup -> 180.dp
+                                FastScrollItemKind.Standard -> 108.dp
+                            }
+                            Box(modifier = Modifier.fillMaxWidth().height(rowHeight)) {
+                                Text("Item $idx")
+                            }
+                        }
+                    }
+                    AperireFastScrollerOverlay(
+                        state = fastScrollState,
+                        labelForIndex = { i -> labels.getOrNull(i) },
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        // 先滚到列表最底部，呼出手柄
+        composeRule.runOnIdle {
+            runBlocking {
+                listState.scrollToItem(itemCount, 10_000)
+            }
+        }
+        composeRule.mainClock.autoAdvance = false
+        composeRule.mainClock.advanceTimeBy(150)
+        composeRule.onNodeWithTag(FAST_SCROLLER_THUMB_TEST_TAG).assertIsDisplayed()
+
+        fun scrollCursor(): Long =
+            listState.firstVisibleItemIndex.toLong() * 10_000L + listState.firstVisibleItemScrollOffset.toLong()
+
+        var prevCursor = scrollCursor()
+        composeRule.onNodeWithTag(FAST_SCROLLER_THUMB_TEST_TAG).performTouchInput {
+            down(Offset(width * 0.7f, height * 0.5f))
+            advanceEventTime(30)
+        }
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.onNodeWithTag(FAST_SCROLLER_BUBBLE_TEST_TAG)
+            .assertIsDisplayed()
+            .assertTextEquals("S4")
+
+        // 从底部向上拖动：每步必须严格单调向上（cursor <= prevCursor），无反向抖动，并回到 S1
+        val upwardSteps = listOf(-120f, -360f, -800f, -1800f, -2600f)
+        for (dy in upwardSteps) {
+            composeRule.onNodeWithTag(FAST_SCROLLER_THUMB_TEST_TAG).performTouchInput {
+                moveTo(Offset(width * 0.7f, height * 0.5f + dy))
+                advanceEventTime(32)
+            }
+            composeRule.mainClock.advanceTimeBy(48)
+            val nextCursor = scrollCursor()
+            assertTrue(
+                "Expected monotonic upward scroll from bottom at dy=$dy (prev=$prevCursor, next=$nextCursor)",
+                nextCursor <= prevCursor,
+            )
+            prevCursor = nextCursor
+        }
+        composeRule.mainClock.advanceTimeBy(150)
+        composeRule.onNodeWithTag(FAST_SCROLLER_BUBBLE_TEST_TAG).assertTextEquals("S1")
+        assertEquals(0, listState.firstVisibleItemIndex)
+    }
+}

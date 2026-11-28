@@ -1477,6 +1477,8 @@ class BookLibraryService(
                 coverProbeState = payload.coverProbeState,
                 wordCount = parsed.wordCount,
                 originalTitle = parsed.originalTitle,
+                titleSort = parsed.titleSort,
+                authorSort = parsed.authorSort,
                 subtitle = parsed.subtitle,
                 illustrator = parsed.illustrator,
                 translator = parsed.translator,
@@ -1534,15 +1536,23 @@ class BookLibraryService(
         )
     }
 
-    private fun BookEntity.mergeParsedMetadata(parsed: ParsedBook): BookEntity = copy(
+    private fun BookEntity.mergeParsedMetadata(parsed: ParsedBook): BookEntity =
+        mergeCoreMetadata(parsed).mergePublicationMetadata(parsed)
+
+    private fun BookEntity.mergeCoreMetadata(parsed: ParsedBook): BookEntity = copy(
         author = parsed.author ?: author,
         description = parsed.description ?: description,
         series = parsed.series ?: series,
         seriesPosition = parsed.seriesPosition ?: seriesPosition,
         originalTitle = parsed.originalTitle ?: originalTitle,
+        titleSort = parsed.titleSort ?: titleSort,
+        authorSort = parsed.authorSort ?: authorSort,
         subtitle = parsed.subtitle ?: subtitle,
         illustrator = parsed.illustrator ?: illustrator,
         translator = parsed.translator ?: translator,
+    )
+
+    private fun BookEntity.mergePublicationMetadata(parsed: ParsedBook): BookEntity = copy(
         publisher = parsed.publisher ?: publisher,
         publishDate = parsed.publishDate ?: publishDate,
         extent = parsed.extent ?: extent,
@@ -1553,7 +1563,7 @@ class BookLibraryService(
         subjects = parsed.subjects ?: subjects,
         rights = parsed.rights ?: rights,
         pageProgressionDirection = parsed.pageProgressionDirection ?: pageProgressionDirection,
-        primaryWritingMode = parsed.primaryWritingMode ?: primaryWritingMode
+        primaryWritingMode = parsed.primaryWritingMode ?: primaryWritingMode,
     )
 
     private fun ParsedBook.toChapterEntities(bookId: Long): List<ChapterEntity> =

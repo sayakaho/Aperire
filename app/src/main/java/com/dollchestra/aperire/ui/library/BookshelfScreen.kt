@@ -195,18 +195,23 @@ import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.domain.library.GroupAliasIndex
 import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.library.buildSubGroupDisplayItems
+import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
 import com.dollchestra.aperire.domain.library.toAliasScope
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireFastScrollerOverlay
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
+import com.dollchestra.aperire.ui.designsystem.kit.FastScrollItemKind
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
 import com.dollchestra.aperire.ui.designsystem.kit.aperireTopEdgeFade
 import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
+import com.dollchestra.aperire.ui.designsystem.kit.rememberLazyGridFastScrollState
+import com.dollchestra.aperire.ui.designsystem.kit.rememberLazyListFastScrollState
 import com.dollchestra.aperire.ui.designsystem.kit.scrollToTopSmoothly
 import com.dollchestra.aperire.ui.components.book.BookCard
 import com.dollchestra.aperire.ui.components.book.BookCardDefaults
@@ -221,6 +226,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.currentJavaLocale
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
@@ -237,7 +243,9 @@ import com.dollchestra.aperire.ui.navigation.windowCornerRadius
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -565,6 +573,11 @@ fun BookshelfScreen(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val uiState by viewModel.uiState.collectAsState()
+    val currentLocale = currentJavaLocale
+
+    LaunchedEffect(currentLocale) {
+        viewModel.updateIndexLocale(resolveBookshelfIndexLocale(currentLocale))
+    }
 
     val refreshCloudSyncedMsg = stringResource(R.string.bookshelf_refresh_cloud_synced)
     val refreshCloudFailedMsg = stringResource(R.string.bookshelf_refresh_cloud_failed)
@@ -747,15 +760,19 @@ fun BookshelfContent(
                 ?.group
         }
     }
+    val currentIndexLocale = resolveBookshelfIndexLocale(currentJavaLocale)
+    val textBucketResolver = androidBookshelfTextBucketResolver(currentIndexLocale)
     val aliasIndex = remember(settings.groupAliasRules) {
         GroupAliasIndex.build(settings.groupAliasRules)
     }
-    val primaryGroupSubItems = remember(currentPrimaryGroup, settings, aliasIndex) {
+    val primaryGroupSubItems = remember(currentPrimaryGroup, settings, aliasIndex, currentIndexLocale, textBucketResolver) {
         if (currentPrimaryGroup == null) emptyList()
         else buildSubGroupDisplayItems(
             parentGroup = currentPrimaryGroup,
             settings = settings,
-            aliasIndex = aliasIndex
+            aliasIndex = aliasIndex,
+            indexLocale = currentIndexLocale,
+            textBucketResolver = textBucketResolver,
         )
     }
     val currentSecondaryGroup = remember(
@@ -1162,6 +1179,15 @@ fun BookshelfContent(
                                         viewMode = settings.viewMode,
                                         gridColumns = columnCount,
                                         cardStyle = cardStyle,
+                                        fastScrollMode = if (trimmedSearchQuery.isNotEmpty()) {
+                                            BookshelfFastScrollMode.SearchRelevance
+                                        } else {
+                                            BookshelfFastScrollMode.Sorted(
+                                                sortBy = settings.sortBy,
+                                                groupBy = settings.groupBy,
+                                            )
+                                        },
+                                        fastScrollerEnabled = !isMasterRevealActive && !isContentEmpty,
                                         readingProgressMap = readingProgressMap,
                                         selectedBookIds = selectedBookIds,
                                         isInSelectionMode = isInSelectionMode,
@@ -1193,15 +1219,14 @@ fun BookshelfContent(
                                             onAction(BookshelfAction.OpenPrimaryGroup(group))
                                         },
                                         onGroupLongClick = onGroupLongClick,
-                                        modifier = Modifier
-                                            .nestedScroll(dismissKeyboardOnScroll)
-                                            .aperireTopEdgeFade(
-                                                scrollOffsetPxProvider = masterFeatherScrollOffsetProvider,
-                                                headerHeightPxProvider = {
-                                                    if (showCategoryDock) topBarHeightPx + categoryDockHeightPx else topBarHeightPx
-                                                },
-                                                topBarHeightPxProvider = { topBarHeightPx },
-                                            )
+                                        modifier = Modifier.nestedScroll(dismissKeyboardOnScroll),
+                                        scrollContainerModifier = Modifier.aperireTopEdgeFade(
+                                            scrollOffsetPxProvider = masterFeatherScrollOffsetProvider,
+                                            headerHeightPxProvider = {
+                                                if (showCategoryDock) topBarHeightPx + categoryDockHeightPx else topBarHeightPx
+                                            },
+                                            topBarHeightPxProvider = { topBarHeightPx },
+                                        )
                                     )
 
                                     AnimatedVisibility(
@@ -1322,7 +1347,8 @@ fun BookshelfContent(
                                     currentPrimaryGroup,
                                     primaryGroupSubItems,
                                     settings,
-                                    aliasIndex
+                                    aliasIndex,
+                                    currentIndexLocale,
                                 ) {
                                     if (primaryGroupToRender == currentPrimaryGroup) {
                                         primaryGroupSubItems
@@ -1330,7 +1356,9 @@ fun BookshelfContent(
                                         buildSubGroupDisplayItems(
                                             parentGroup = primaryGroupToRender,
                                             settings = settings,
-                                            aliasIndex = aliasIndex
+                                            aliasIndex = aliasIndex,
+                                            indexLocale = currentIndexLocale,
+                                            textBucketResolver = textBucketResolver,
                                         )
                                     }
                                 }
@@ -1415,11 +1443,37 @@ fun BookshelfContent(
                                                 },
                                                 modifier = Modifier.fillMaxSize()
                                             ) {
+                                                val primaryFastScrollMode = remember(
+                                                    primaryGroupToRender.type,
+                                                    primaryItemsToRender,
+                                                    settings.sortBy,
+                                                    settings.effectiveSubGroupBy,
+                                                    settings.subGroupStyle,
+                                                ) {
+                                                    val isFlatSeriesList = primaryGroupToRender.type == BookshelfGroupBy.Series &&
+                                                        primaryItemsToRender.none {
+                                                            it is BookshelfDisplayItem.Group || it is BookshelfDisplayItem.SectionHeader
+                                                        }
+                                                    if (isFlatSeriesList) {
+                                                        BookshelfFastScrollMode.SeriesVolume
+                                                    } else {
+                                                        BookshelfFastScrollMode.Sorted(
+                                                            sortBy = settings.sortBy,
+                                                            groupBy = if (settings.subGroupStyle == BookshelfSubGroupStyle.Folder) {
+                                                                settings.effectiveSubGroupBy
+                                                            } else {
+                                                                BookshelfGroupBy.None
+                                                            },
+                                                        )
+                                                    }
+                                                }
                                                 BookshelfItemCanvas(
                                                     items = primaryItemsToRender,
                                                     viewMode = settings.viewMode,
                                                     gridColumns = columnCount,
                                                     cardStyle = cardStyle,
+                                                    fastScrollMode = primaryFastScrollMode,
+                                                    fastScrollerEnabled = isPrimaryLayerActive,
                                                     readingProgressMap = readingProgressMap,
                                                     selectedBookIds = selectedBookIds,
                                                     isInSelectionMode = isInSelectionMode,
@@ -1435,12 +1489,11 @@ fun BookshelfContent(
                                                         onAction(BookshelfAction.OpenSecondaryGroup(subGroup))
                                                     },
                                                     onGroupLongClick = onGroupLongClick,
-                                                    modifier = Modifier
-                                                        .nestedScroll(dismissKeyboardOnScroll)
-                                                        .aperireTopEdgeFade(
-                                                            scrollOffsetPxProvider = detailFeatherScrollOffsetProvider,
-                                                            headerHeightPxProvider = { topBarHeightPx },
-                                                        )
+                                                    modifier = Modifier.nestedScroll(dismissKeyboardOnScroll),
+                                                    scrollContainerModifier = Modifier.aperireTopEdgeFade(
+                                                        scrollOffsetPxProvider = detailFeatherScrollOffsetProvider,
+                                                        headerHeightPxProvider = { topBarHeightPx },
+                                                    )
                                                 )
                                             }
                                         }
@@ -1493,11 +1546,26 @@ fun BookshelfContent(
                                                         },
                                                         modifier = Modifier.fillMaxSize()
                                                     ) {
+                                                        val secondaryItemsToRender = remember(secondaryGroupToRender.books) {
+                                                            secondaryGroupToRender.books.map { BookshelfDisplayItem.SingleBook(it) }
+                                                        }
+                                                        val secondaryFastScrollMode = remember(
+                                                            secondaryGroupToRender.type,
+                                                            settings.sortBy,
+                                                        ) {
+                                                            if (secondaryGroupToRender.type == BookshelfGroupBy.Series) {
+                                                                BookshelfFastScrollMode.SeriesVolume
+                                                            } else {
+                                                                BookshelfFastScrollMode.Sorted(sortBy = settings.sortBy)
+                                                            }
+                                                        }
                                                         BookshelfItemCanvas(
-                                                            items = secondaryGroupToRender.books.map { BookshelfDisplayItem.SingleBook(it) },
+                                                            items = secondaryItemsToRender,
                                                             viewMode = settings.viewMode,
                                                             gridColumns = columnCount,
                                                             cardStyle = cardStyle,
+                                                            fastScrollMode = secondaryFastScrollMode,
+                                                            fastScrollerEnabled = isSecondaryLayerActive,
                                                             readingProgressMap = readingProgressMap,
                                                             selectedBookIds = selectedBookIds,
                                                             isInSelectionMode = isInSelectionMode,
@@ -1510,12 +1578,11 @@ fun BookshelfContent(
                                                             onBookLongClick = onBookLongClick,
                                                             onGroupClick = null,
                                                             onGroupLongClick = null,
-                                                            modifier = Modifier
-                                                                .nestedScroll(dismissKeyboardOnScroll)
-                                                                .aperireTopEdgeFade(
-                                                                    scrollOffsetPxProvider = secondaryFeatherScrollOffsetProvider,
-                                                                    headerHeightPxProvider = { topBarHeightPx },
-                                                                )
+                                                            modifier = Modifier.nestedScroll(dismissKeyboardOnScroll),
+                                                            scrollContainerModifier = Modifier.aperireTopEdgeFade(
+                                                                scrollOffsetPxProvider = secondaryFeatherScrollOffsetProvider,
+                                                                headerHeightPxProvider = { topBarHeightPx },
+                                                            )
                                                         )
                                                     }
                                                 }
@@ -2785,6 +2852,8 @@ private fun BookshelfItemCanvas(
     viewMode: BookshelfViewMode,
     gridColumns: Int,
     cardStyle: BookCardStyle,
+    fastScrollMode: BookshelfFastScrollMode,
+    fastScrollerEnabled: Boolean,
     readingProgressMap: Map<Long, ReadingProgress>,
     selectedBookIds: Set<Long>,
     isInSelectionMode: Boolean,
@@ -2795,6 +2864,7 @@ private fun BookshelfItemCanvas(
     onBookClick: (Book, lastChapter: Int, isOpeningAsCover: Boolean) -> Unit,
     onBookLongClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    scrollContainerModifier: Modifier = Modifier,
     onBookPrewarm: ((Book, isOpeningAsCover: Boolean) -> Unit)? = null,
     onGroupClick: ((BookGroup) -> Unit)? = null,
     onGroupLongClick: ((BookGroup) -> Unit)? = null
@@ -2809,6 +2879,7 @@ private fun BookshelfItemCanvas(
     val currentOnGroupClick by rememberUpdatedState(onGroupClick)
     val currentOnGroupLongClick by rememberUpdatedState(onGroupLongClick)
     val currentReadingProgressMap by rememberUpdatedState(readingProgressMap)
+    var isFastScrollDragging by remember { mutableStateOf(false) }
 
     val gridCoverSizePx = remember(containerWidthPx, gridColumns, density) {
         val horizontalPaddingPx = with(density) {
@@ -2829,21 +2900,26 @@ private fun BookshelfItemCanvas(
         if (items.isEmpty()) return@LaunchedEffect
         val targetSize = if (viewMode == BookshelfViewMode.Grid) gridCoverSizePx else listCoverSizePx
         val lookaheadCount = if (viewMode == BookshelfViewMode.Grid) gridColumns * 3 else 8
-        var highestPrefetched = -1
+        val prefetchedIndices = HashSet<Int>(lookaheadCount * 2)
         snapshotFlow {
-            val rawLastVisible = if (viewMode == BookshelfViewMode.Grid) {
-                gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: (gridColumns * 2)
+            val visibleIndices = if (viewMode == BookshelfViewMode.Grid) {
+                gridState.layoutInfo.visibleItemsInfo.map { it.index - 1 }.filter { it >= 0 }
             } else {
-                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 6
+                listState.layoutInfo.visibleItemsInfo.map { it.index - 1 }.filter { it >= 0 }
             }
-            (rawLastVisible - 1).coerceAtLeast(0)
-        }.collect { lastVisible ->
+            val firstVisible = visibleIndices.firstOrNull() ?: 0
+            val lastVisible = visibleIndices.lastOrNull() ?: if (viewMode == BookshelfViewMode.Grid) gridColumns * 2 else 6
+            Triple(isFastScrollDragging, firstVisible, lastVisible)
+        }.collectLatest { (dragging, firstVisible, lastVisible) ->
+            if (dragging) {
+                delay(80L)
+            }
+            val startIndex = firstVisible.coerceIn(0, items.lastIndex)
             val endExclusive = (lastVisible + 1 + lookaheadCount).coerceAtMost(items.size)
-            if (endExclusive <= highestPrefetched + 1) return@collect
-            val startIndex = (highestPrefetched + 1).coerceAtLeast(0)
             val singleCoverFiles = mutableListOf<java.io.File>()
             val collageTileFiles = mutableListOf<java.io.File>()
             for (index in startIndex until endExclusive) {
+                if (!prefetchedIndices.add(index)) continue
                 when (val displayItem = items[index]) {
                     is BookshelfDisplayItem.SingleBook -> {
                         resolveCoverFileHandle(context, displayItem.book.coverPath)?.let(singleCoverFiles::add)
@@ -2861,7 +2937,6 @@ private fun BookshelfItemCanvas(
                     is BookshelfDisplayItem.SectionHeader -> Unit
                 }
             }
-            highestPrefetched = endExclusive - 1
             if (singleCoverFiles.isNotEmpty()) {
                 preloadBookCovers(context, singleCoverFiles, targetSize)
             }
@@ -2873,6 +2948,45 @@ private fun BookshelfItemCanvas(
                 preloadBookCovers(context, collageTileFiles, tileTargetSize)
             }
         }
+    }
+
+    val fastScrollLabels = rememberBookshelfFastScrollLabels(
+        items = items,
+        mode = fastScrollMode,
+    )
+    val isFullSpanItem = remember(items) {
+        { index: Int -> items.getOrNull(index) is BookshelfDisplayItem.SectionHeader }
+    }
+    val listItemKindForIndex = remember(items) {
+        { index: Int ->
+            when (items.getOrNull(index)) {
+                is BookshelfDisplayItem.SectionHeader -> FastScrollItemKind.SectionHeader
+                is BookshelfDisplayItem.Group -> FastScrollItemKind.ExpandedGroup
+                else -> FastScrollItemKind.Standard
+            }
+        }
+    }
+    val listTopAnchorHeightPx = with(density) { BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT.toPx() }
+    val fastScrollState = if (viewMode == BookshelfViewMode.Grid) {
+        rememberLazyGridFastScrollState(
+            gridState = gridState,
+            itemCount = items.size,
+            columns = gridColumns,
+            isFullSpanItem = isFullSpanItem,
+            headerItemCount = 1,
+            topAnchorHeightPx = 0f,
+        )
+    } else {
+        rememberLazyListFastScrollState(
+            listState = listState,
+            itemCount = items.size,
+            itemKindForIndex = listItemKindForIndex,
+            headerItemCount = 1,
+            topAnchorHeightPx = listTopAnchorHeightPx,
+        )
+    }
+    val fastScrollLabelForIndex = remember(fastScrollLabels) {
+        { dataIndex: Int -> fastScrollLabels.getOrNull(dataIndex) }
     }
 
     val anchoredGridPadding = remember(contentPadding, layoutDirection) {
@@ -2892,14 +3006,15 @@ private fun BookshelfItemCanvas(
         )
     }
 
-    if (viewMode == BookshelfViewMode.Grid) {
+    Box(modifier = modifier.fillMaxSize()) {
+        if (viewMode == BookshelfViewMode.Grid) {
         LazyVerticalGrid(
             state = gridState,
             columns = GridCells.Fixed(gridColumns),
             contentPadding = anchoredGridPadding,
             horizontalArrangement = Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING),
             verticalArrangement = Arrangement.spacedBy(BOOKSHELF_GRID_ITEM_SPACING),
-            modifier = modifier.fillMaxSize()
+            modifier = scrollContainerModifier.fillMaxSize()
         ) {
             // 零高度稳定顶部锚点，防止排序/搜索导致首项移位时 LazyGrid 追随旧首项 key 瞬移滚动位置，确保重排动画完整播放。
             item(
@@ -3016,7 +3131,7 @@ private fun BookshelfItemCanvas(
         LazyColumn(
             state = listState,
             contentPadding = anchoredListPadding,
-            modifier = modifier.fillMaxSize()
+            modifier = scrollContainerModifier.fillMaxSize()
         ) {
             // 高度匹配顶栏羽化阈值，同时稳定首项锚点并保持顶部羽化滚动偏移连续递进。
             item(key = BOOKSHELF_TOP_ANCHOR_KEY, contentType = "top_anchor") {
@@ -3152,6 +3267,15 @@ private fun BookshelfItemCanvas(
                 }
             }
         }
+        }
+
+        AperireFastScrollerOverlay(
+            state = fastScrollState,
+            enabled = fastScrollerEnabled && items.isNotEmpty(),
+            trackPadding = contentPadding,
+            labelForIndex = fastScrollLabelForIndex,
+            onDraggingChange = { isFastScrollDragging = it },
+        )
     }
 }
 

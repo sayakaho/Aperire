@@ -97,6 +97,8 @@ data class Book(
     val coverProbeState: CoverProbeState = CoverProbeState.UNPROBED,
     val wordCount: Long = 0L,
     val originalTitle: String? = null,
+    val titleSort: String? = null,
+    val authorSort: String? = null,
     val subtitle: String? = null,
     val illustrator: String? = null,
     val translator: String? = null,

@@ -68,6 +68,8 @@ object EpubParser {
             tocTree = result.tocTree,
             coverPath = pkg.coverPath,
             originalTitle = pkg.originalTitle,
+            titleSort = pkg.fileAsTitle,
+            authorSort = pkg.fileAsAuthor,
             subtitle = pkg.subtitle,
             illustrator = pkg.illustrator,
             translator = pkg.translator,

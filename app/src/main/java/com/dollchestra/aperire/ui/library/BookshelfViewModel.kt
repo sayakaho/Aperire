@@ -14,6 +14,7 @@ import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfIndexLocale
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfInspectionResult
@@ -29,6 +30,13 @@ import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfSubGroupStyle
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
+import com.dollchestra.aperire.domain.library.bookshelfTextComparator
+import com.dollchestra.aperire.domain.library.compareBookshelfSortText
+import com.dollchestra.aperire.domain.library.compareEpochMillis
+import com.dollchestra.aperire.domain.library.comparePublishDateKeys
+import com.dollchestra.aperire.domain.library.parsePublishDateSortKey
+import com.dollchestra.aperire.domain.library.resolveBookSortText
+import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
@@ -176,6 +184,14 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _searchFilter = MutableStateFlow(BookshelfSearchFilter.EMPTY)
     val searchFilter: StateFlow<BookshelfSearchFilter> = _searchFilter.asStateFlow()
 
+    private val _indexLocale = MutableStateFlow(resolveBookshelfIndexLocale())
+
+    fun updateIndexLocale(indexLocale: BookshelfIndexLocale) {
+        if (_indexLocale.value != indexLocale) {
+            _indexLocale.value = indexLocale
+        }
+    }
+
     private val _searchLaunchRequests = MutableSharedFlow<BookshelfSearchLaunchRequest>(extraBufferCapacity = 2)
     val searchLaunchRequests: SharedFlow<BookshelfSearchLaunchRequest> = _searchLaunchRequests.asSharedFlow()
 
@@ -302,12 +318,14 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             val searchCriteriaFlow = combine(
                 categoryRepository.observeSelectedCategoryId(),
                 _searchQuery,
-                _searchFilter
-            ) { selectedId, query, filter ->
+                _searchFilter,
+                _indexLocale,
+            ) { selectedId, query, filter, indexLocale ->
                 SearchCriteria(
                     selectedCategoryId = selectedId,
                     query = query.trim(),
-                    filter = filter
+                    filter = filter,
+                    indexLocale = indexLocale,
                 )
             }.distinctUntilChanged()
 
@@ -367,20 +385,24 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 )
 
                 val effectiveSettings = currentSettings.resolveForCategory(selectedCat)
+                val bucketResolver = androidBookshelfTextBucketResolver(criteria.indexLocale)
 
                 val fullList = filterAndSortBooks(
                     books = searchMatchedBooks,
                     categoryBookMap = effectiveCategoryBookMap,
                     selectedCat = selectedCat,
                     currentSettings = effectiveSettings,
-                    relevanceScores = scoreMap
+                    relevanceScores = scoreMap,
+                    indexLocale = criteria.indexLocale,
                 )
                 val displayItems = buildBookshelfDisplayItems(
                     books = fullList,
                     settings = effectiveSettings,
                     aliasIndex = aliasIndex,
                     unwrapSingleBookGroups = isSearchFiltering,
-                    relevanceScores = scoreMap
+                    relevanceScores = scoreMap,
+                    indexLocale = criteria.indexLocale,
+                    textBucketResolver = bucketResolver,
                 )
                 val counts = calculateCategoryBookCounts(searchMatchedBooks, categories, effectiveCategoryBookMap)
                 val availableScopes = resolveAvailableSearchScopes(allBooks)
@@ -493,7 +515,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         categoryBookMap: Map<Long, Set<Long>>,
         selectedCat: BookshelfCategory,
         currentSettings: BookshelfSettings,
-        relevanceScores: Map<Long, Int> = emptyMap()
+        relevanceScores: Map<Long, Int> = emptyMap(),
+        indexLocale: BookshelfIndexLocale = resolveBookshelfIndexLocale(),
     ): List<Book> {
         val filteredBooks = when (selectedCat) {
             is BookshelfCategory.All -> books
@@ -503,17 +526,47 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
 
-        val baseComparator: Comparator<Book> = when (currentSettings.sortBy) {
-            BookshelfSortBy.Title -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
-            BookshelfSortBy.Author -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.author.orEmpty() }
-            BookshelfSortBy.Series -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.series.orEmpty() }
-            BookshelfSortBy.DateAdded -> compareBy { it.createdAt }
-            BookshelfSortBy.PublishDate -> compareBy(nullsLast()) { it.publishDate }
-        }
-        val orderedComparator = if (currentSettings.sortOrder == BookshelfSortOrder.Descending) {
-            baseComparator.reversed()
-        } else {
-            baseComparator
+        val bucketResolver = androidBookshelfTextBucketResolver(indexLocale)
+        val textComparator = bookshelfTextComparator(indexLocale, bucketResolver)
+        val descending = currentSettings.sortOrder == BookshelfSortOrder.Descending
+        val orderedComparator = Comparator<Book> { a, b ->
+            val primary = when (currentSettings.sortBy) {
+                BookshelfSortBy.Title -> compareBookshelfSortText(
+                    a = resolveBookSortText(a, BookshelfSortBy.Title, indexLocale),
+                    b = resolveBookSortText(b, BookshelfSortBy.Title, indexLocale),
+                    textComparator = textComparator,
+                    descending = descending,
+                    blankLast = false,
+                )
+                BookshelfSortBy.Author -> compareBookshelfSortText(
+                    a = resolveBookSortText(a, BookshelfSortBy.Author, indexLocale),
+                    b = resolveBookSortText(b, BookshelfSortBy.Author, indexLocale),
+                    textComparator = textComparator,
+                    descending = descending,
+                    blankLast = true,
+                )
+                BookshelfSortBy.Series -> compareBookshelfSortText(
+                    a = resolveBookSortText(a, BookshelfSortBy.Series, indexLocale),
+                    b = resolveBookSortText(b, BookshelfSortBy.Series, indexLocale),
+                    textComparator = textComparator,
+                    descending = descending,
+                    blankLast = true,
+                )
+                BookshelfSortBy.DateAdded -> compareEpochMillis(a.createdAt, b.createdAt, descending = descending)
+                BookshelfSortBy.PublishDate -> comparePublishDateKeys(
+                    a = parsePublishDateSortKey(a.publishDate),
+                    b = parsePublishDateSortKey(b.publishDate),
+                    descending = descending,
+                )
+            }
+            if (primary != 0) {
+                primary
+            } else {
+                textComparator.compare(
+                    resolveBookSortText(a, BookshelfSortBy.Title, indexLocale),
+                    resolveBookSortText(b, BookshelfSortBy.Title, indexLocale),
+                )
+            }
         }
         if (relevanceScores.isNotEmpty()) {
             val relevanceComparator = compareByDescending<Book> { relevanceScores[it.id] ?: 0 }
@@ -586,7 +639,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
         val subItems = buildSubGroupDisplayItems(
             parentGroup = primaryGroup,
-            settings = snapshot.settings
+            settings = snapshot.settings,
+            indexLocale = _indexLocale.value,
+            textBucketResolver = androidBookshelfTextBucketResolver(_indexLocale.value),
         )
         val secondaryExists = subItems.any { item ->
             item is BookshelfDisplayItem.Group &&
@@ -936,7 +991,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private data class SearchCriteria(
         val selectedCategoryId: Long?,
         val query: String,
-        val filter: BookshelfSearchFilter
+        val filter: BookshelfSearchFilter,
+        val indexLocale: BookshelfIndexLocale,
     )
 
     private data class SearchBarSnapshotSlice(

@@ -6,6 +6,7 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import kotlinx.serialization.Serializable
+import java.text.Collator
 import java.text.Normalizer
 import java.util.Locale
 
@@ -829,7 +830,9 @@ fun buildBookshelfDisplayItems(
     preferSimplifiedDisplay: Boolean = isDefaultLocaleSimplifiedChinese(),
     aliasIndex: GroupAliasIndex = GroupAliasIndex.build(settings.groupAliasRules),
     unwrapSingleBookGroups: Boolean = false,
-    relevanceScores: Map<Long, Int> = emptyMap()
+    relevanceScores: Map<Long, Int> = emptyMap(),
+    indexLocale: BookshelfIndexLocale = resolveBookshelfIndexLocale(),
+    textBucketResolver: BookshelfTextBucketResolver = bookshelfTextBucketResolver(indexLocale),
 ): List<BookshelfDisplayItem> {
     if (settings.groupBy == BookshelfGroupBy.None) {
         return books.map { BookshelfDisplayItem.SingleBook(it) }
@@ -861,6 +864,7 @@ fun buildBookshelfDisplayItems(
         BookshelfGroupBy.Series -> {
             val (withSeries, noSeries) = books.partition { !it.series.isNullOrBlank() }
             val canonicalOverrides = HashMap<String, String>()
+            val titleComparator = bookshelfTextComparator(indexLocale, textBucketResolver)
             val groups = withSeries.groupBy { book ->
                 val identity = aliasIndex.resolveGroupIdentity(GroupAliasScope.Series, book.series!!)
                 identity.canonicalNameOverride?.let { canonicalOverrides.putIfAbsent(identity.key, it) }
@@ -868,7 +872,12 @@ fun buildBookshelfDisplayItems(
             }.map { (groupKey, groupBooks) ->
                 val sortedSeriesBooks = groupBooks.sortedWith(
                     compareBy<Book, Float?>(nullsLast()) { it.seriesPosition }
-                        .thenBy { it.createdAt }
+                        .thenComparing { a, b ->
+                            titleComparator.compare(
+                                resolveBookSortText(a, BookshelfSortBy.Title, indexLocale),
+                                resolveBookSortText(b, BookshelfSortBy.Title, indexLocale),
+                            )
+                        }
                 )
                 val displayName = canonicalOverrides[groupKey] ?: resolveCanonicalGroupName(
                     rawValues = sortedSeriesBooks.mapNotNull { it.series },
@@ -912,7 +921,7 @@ fun buildBookshelfDisplayItems(
         rawGroups to ungroupedBooks
     }
 
-    val sortedGroups = sortBookGroups(keptGroups, settings)
+    val sortedGroups = sortBookGroups(keptGroups, settings, indexLocale, textBucketResolver)
     val baseItems: List<BookshelfDisplayItem> =
         sortedGroups.map { BookshelfDisplayItem.Group(it) } +
             singleBooks.map { BookshelfDisplayItem.SingleBook(it) }
@@ -937,7 +946,9 @@ fun buildSubGroupDisplayItems(
     parentGroup: BookGroup,
     settings: BookshelfSettings,
     preferSimplifiedDisplay: Boolean = isDefaultLocaleSimplifiedChinese(),
-    aliasIndex: GroupAliasIndex = GroupAliasIndex.build(settings.groupAliasRules)
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.build(settings.groupAliasRules),
+    indexLocale: BookshelfIndexLocale = resolveBookshelfIndexLocale(),
+    textBucketResolver: BookshelfTextBucketResolver = bookshelfTextBucketResolver(indexLocale),
 ): List<BookshelfDisplayItem> {
     val effectiveSubGroupBy = sanitizeSubGroupBy(parentGroup.type, settings.subGroupBy)
     if (effectiveSubGroupBy == BookshelfGroupBy.None) {
@@ -952,7 +963,9 @@ fun buildSubGroupDisplayItems(
         ),
         preferSimplifiedDisplay = preferSimplifiedDisplay,
         aliasIndex = aliasIndex,
-        unwrapSingleBookGroups = true
+        unwrapSingleBookGroups = true,
+        indexLocale = indexLocale,
+        textBucketResolver = textBucketResolver,
     )
 
     if (settings.subGroupStyle == BookshelfSubGroupStyle.Folder) {
@@ -993,24 +1006,354 @@ fun buildSubGroupDisplayItems(
     }
 }
 
+private const val LEADING_SORT_DECORATIONS = "《》〈〉「」『』【】〔〕（）()[]\"'“”‘’·•"
+private const val PINYIN_BUCKET_ORDER_KANA_BASE = 26
+private const val PINYIN_BUCKET_ORDER_KANA_END = 35
+private const val PINYIN_BUCKET_ORDER_SYMBOL = 36
+private const val JP_BUCKET_ORDER_HAN = 10
+private const val JP_BUCKET_ORDER_LATIN_BASE = 11
+private const val JP_BUCKET_ORDER_SYMBOL = 37
+private const val JP_HAN_LABEL = "漢"
+private const val SYMBOL_BUCKET_LABEL = "#"
+private const val KATAKANA_TO_HIRAGANA_DELTA = 0x60
+private val PUBLISH_YEAR_MONTH_DAY_REGEX = Regex("""(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})""")
+private val PUBLISH_YEAR_MONTH_REGEX = Regex("""(\d{4})[-/.](\d{1,2})""")
+private val PUBLISH_YEAR_REGEX = Regex("""(\d{4})""")
+
+private val BookshelfPinyinCollator: ThreadLocal<Collator> = ThreadLocal.withInitial {
+    Collator.getInstance(Locale.SIMPLIFIED_CHINESE).apply {
+        strength = Collator.PRIMARY
+    }
+}
+
+private val BookshelfJapaneseCollator: ThreadLocal<Collator> = ThreadLocal.withInitial {
+    Collator.getInstance(Locale.JAPANESE).apply {
+        strength = Collator.PRIMARY
+    }
+}
+
+/**
+ * 书架文本排序与索引分桶体系：中/英文界面走 `A–Z → かな → #`，日文界面走 `あ..わ → 漢 → A–Z → #`。
+ */
+enum class BookshelfIndexLocale {
+    Pinyin,
+    Japanese,
+}
+
+fun resolveBookshelfIndexLocale(locale: Locale = Locale.getDefault()): BookshelfIndexLocale =
+    if (locale.language.equals("ja", ignoreCase = true)) {
+        BookshelfIndexLocale.Japanese
+    } else {
+        BookshelfIndexLocale.Pinyin
+    }
+
+data class BookshelfIndexBucket(
+    val order: Int,
+    val label: String,
+)
+
+fun interface BookshelfTextBucketResolver {
+    fun resolveBucket(raw: String): BookshelfIndexBucket
+}
+
+data class PublishDateSortKey(
+    val year: Int,
+    val month: Int? = null,
+    val day: Int? = null,
+) : Comparable<PublishDateSortKey> {
+    val sortValue: Int
+        get() = year * 10_000 + (month ?: 0) * 100 + (day ?: 0)
+
+    fun formatBucketLabel(): String = if (month != null) {
+        "${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}"
+    } else {
+        year.toString().padStart(4, '0')
+    }
+
+    override fun compareTo(other: PublishDateSortKey): Int = sortValue.compareTo(other.sortValue)
+}
+
+fun parsePublishDateSortKey(raw: String?): PublishDateSortKey? {
+    val trimmed = raw?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    PUBLISH_YEAR_MONTH_DAY_REGEX.find(trimmed)?.let { match ->
+        val year = match.groupValues[1].toIntOrNull()
+        val month = match.groupValues[2].toIntOrNull()
+        val day = match.groupValues[3].toIntOrNull()
+        if (year != null && month in 1..12 && day in 1..31) {
+            return PublishDateSortKey(year = year, month = month, day = day)
+        }
+    }
+    PUBLISH_YEAR_MONTH_REGEX.find(trimmed)?.let { match ->
+        val year = match.groupValues[1].toIntOrNull()
+        val month = match.groupValues[2].toIntOrNull()
+        if (year != null && month in 1..12) {
+            return PublishDateSortKey(year = year, month = month)
+        }
+    }
+    PUBLISH_YEAR_REGEX.find(trimmed)?.let { match ->
+        val year = match.groupValues[1].toIntOrNull()
+        if (year != null) {
+            return PublishDateSortKey(year = year)
+        }
+    }
+    return null
+}
+
+fun comparePublishDateKeys(
+    a: PublishDateSortKey?,
+    b: PublishDateSortKey?,
+    descending: Boolean,
+): Int {
+    if (a == null && b == null) return 0
+    if (a == null) return 1
+    if (b == null) return -1
+    return if (descending) b.compareTo(a) else a.compareTo(b)
+}
+
+/**
+ * 剥离书名/作者开头常见装饰标点与空白（如 `《三体》` -> `三体》`），确保排序与索引归桶一致。
+ */
+fun stripLeadingSortDecoration(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    var start = 0
+    while (start < trimmed.length) {
+        val ch = trimmed[start]
+        if (ch.isWhitespace() || ch in LEADING_SORT_DECORATIONS) {
+            start++
+        } else {
+            break
+        }
+    }
+    return if (start < trimmed.length) trimmed.substring(start) else trimmed
+}
+
+/**
+ * 将文本首字归入中/英文书架索引桶：`A`..`Z`（英文与汉字拼音同桶）→ `あ`..`わ`（日文五十音行）→ `#`（数字与符号）。
+ */
+fun resolvePinyinIndexBucket(
+    raw: String,
+    latinInitialResolver: (Char) -> Char? = ::resolveDefaultLatinInitial,
+): BookshelfIndexBucket {
+    val cleaned = stripLeadingSortDecoration(raw)
+    if (cleaned.isEmpty()) return BookshelfIndexBucket(PINYIN_BUCKET_ORDER_SYMBOL, SYMBOL_BUCKET_LABEL)
+    val normalized = Normalizer.normalize(cleaned, Normalizer.Form.NFKC)
+    val first = normalized.firstOrNull() ?: return BookshelfIndexBucket(PINYIN_BUCKET_ORDER_SYMBOL, SYMBOL_BUCKET_LABEL)
+    if (first in 'a'..'z' || first in 'A'..'Z') {
+        val upper = first.uppercaseChar()
+        return BookshelfIndexBucket(upper - 'A', upper.toString())
+    }
+    if (first.isDigit()) return BookshelfIndexBucket(PINYIN_BUCKET_ORDER_SYMBOL, SYMBOL_BUCKET_LABEL)
+    resolveJapaneseKanaRow(first)?.let { kanaRow ->
+        return BookshelfIndexBucket(PINYIN_BUCKET_ORDER_KANA_BASE + kanaRow.order, kanaRow.label)
+    }
+    val resolved = latinInitialResolver(first)?.uppercaseChar()
+    if (resolved != null && resolved in 'A'..'Z') {
+        return BookshelfIndexBucket(resolved - 'A', resolved.toString())
+    }
+    return BookshelfIndexBucket(PINYIN_BUCKET_ORDER_SYMBOL, SYMBOL_BUCKET_LABEL)
+}
+
+private fun resolveDefaultLatinInitial(ch: Char): Char? {
+    val decomposed = Normalizer.normalize(ch.toString(), Normalizer.Form.NFD)
+    return decomposed.firstOrNull { it in 'a'..'z' || it in 'A'..'Z' }?.uppercaseChar()
+}
+
+/**
+ * 将文本首字归入日文五十音行（`あ`..`わ`）、无注音汉字（`漢`）、拉丁字母（`A`..`Z`）或 `#`。
+ */
+fun resolveJapaneseIndexBucket(raw: String): BookshelfIndexBucket {
+    val cleaned = stripLeadingSortDecoration(raw)
+    if (cleaned.isEmpty()) return BookshelfIndexBucket(JP_BUCKET_ORDER_SYMBOL, SYMBOL_BUCKET_LABEL)
+    val normalized = Normalizer.normalize(cleaned, Normalizer.Form.NFKC)
+    val first = normalized.firstOrNull() ?: return BookshelfIndexBucket(JP_BUCKET_ORDER_SYMBOL, SYMBOL_BUCKET_LABEL)
+    resolveJapaneseKanaRow(first)?.let { return it }
+    if (isHanIdeograph(first)) return BookshelfIndexBucket(JP_BUCKET_ORDER_HAN, JP_HAN_LABEL)
+    if (first in 'a'..'z' || first in 'A'..'Z') {
+        val upper = first.uppercaseChar()
+        return BookshelfIndexBucket(JP_BUCKET_ORDER_LATIN_BASE + (upper - 'A'), upper.toString())
+    }
+    return BookshelfIndexBucket(JP_BUCKET_ORDER_SYMBOL, SYMBOL_BUCKET_LABEL)
+}
+
+private fun resolveJapaneseKanaRow(ch: Char): BookshelfIndexBucket? {
+    val hira = when {
+        ch == '\u30F4' -> '\u3046' // ヴ -> う (あ行)
+        ch in '\u30A1'..'\u30F6' -> (ch.code - KATAKANA_TO_HIRAGANA_DELTA).toChar()
+        else -> ch
+    }
+    return when (hira) {
+        in '\u3041'..'\u304A', '\u3094' -> BookshelfIndexBucket(0, "あ")
+        in '\u304B'..'\u3054', '\u3095', '\u3096' -> BookshelfIndexBucket(1, "か")
+        in '\u3055'..'\u305E' -> BookshelfIndexBucket(2, "さ")
+        in '\u305F'..'\u3069' -> BookshelfIndexBucket(3, "た")
+        in '\u306A'..'\u306E' -> BookshelfIndexBucket(4, "な")
+        in '\u306F'..'\u307D' -> BookshelfIndexBucket(5, "は")
+        in '\u307E'..'\u3082' -> BookshelfIndexBucket(6, "ま")
+        in '\u3083'..'\u3088' -> BookshelfIndexBucket(7, "や")
+        in '\u3089'..'\u308D' -> BookshelfIndexBucket(8, "ら")
+        in '\u308E'..'\u3093' -> BookshelfIndexBucket(9, "わ")
+        else -> null
+    }
+}
+
+private fun isHanIdeograph(ch: Char): Boolean =
+    ch in '\u4E00'..'\u9FFF' || ch in '\u3400'..'\u4DBF' || ch in '\uF900'..'\uFAFF'
+
+fun bookshelfTextBucketResolver(
+    indexLocale: BookshelfIndexLocale,
+    latinInitialResolver: (Char) -> Char? = ::resolveDefaultLatinInitial,
+): BookshelfTextBucketResolver = when (indexLocale) {
+    BookshelfIndexLocale.Pinyin -> BookshelfTextBucketResolver { raw ->
+        resolvePinyinIndexBucket(raw, latinInitialResolver)
+    }
+    BookshelfIndexLocale.Japanese -> BookshelfTextBucketResolver(::resolveJapaneseIndexBucket)
+}
+
+/**
+ * Bucket-First 书架文本比较器：第一关键字严格按 [bucketResolver] 桶序排列，确保与快滚索引单调一致；
+ * 同桶内按目标语言 Collator 与大小写不敏感字典序稳定破平。
+ */
+fun bookshelfTextComparator(
+    indexLocale: BookshelfIndexLocale,
+    bucketResolver: BookshelfTextBucketResolver = bookshelfTextBucketResolver(indexLocale),
+): Comparator<String> = Comparator { a, b ->
+    val bucketA = bucketResolver.resolveBucket(a)
+    val bucketB = bucketResolver.resolveBucket(b)
+    if (bucketA.order != bucketB.order) {
+        return@Comparator bucketA.order.compareTo(bucketB.order)
+    }
+    val keyA = Normalizer.normalize(stripLeadingSortDecoration(a), Normalizer.Form.NFKC)
+    val keyB = Normalizer.normalize(stripLeadingSortDecoration(b), Normalizer.Form.NFKC)
+    val collator = when {
+        indexLocale == BookshelfIndexLocale.Japanese ||
+            bucketA.order in PINYIN_BUCKET_ORDER_KANA_BASE..PINYIN_BUCKET_ORDER_KANA_END ->
+            BookshelfJapaneseCollator.get()
+        else -> BookshelfPinyinCollator.get()
+    }
+    val primary = collator?.compare(keyA, keyB) ?: 0
+    if (primary != 0) primary else String.CASE_INSENSITIVE_ORDER.compare(keyA, keyB)
+}
+
+/**
+ * 带空值沉底语义的文本比较：空白字符串在升序与降序下均固定排在末尾。
+ */
+fun compareBookshelfSortText(
+    a: String,
+    b: String,
+    textComparator: Comparator<String>,
+    descending: Boolean,
+    blankLast: Boolean,
+): Int {
+    if (blankLast) {
+        val blankA = a.isBlank()
+        val blankB = b.isBlank()
+        if (blankA && blankB) return 0
+        if (blankA) return 1
+        if (blankB) return -1
+    }
+    val cmp = textComparator.compare(a, b)
+    return if (descending) -cmp else cmp
+}
+
+/**
+ * 解析单本书在指定排序维度与索引语言下的排序/分桶键（日文模式下优先使用 EPUB/MOBI `file-as` 假名注音）。
+ */
+fun resolveBookSortText(
+    book: Book,
+    sortBy: BookshelfSortBy,
+    indexLocale: BookshelfIndexLocale,
+): String = when (sortBy) {
+    BookshelfSortBy.Title -> if (indexLocale == BookshelfIndexLocale.Japanese) {
+        book.titleSort?.takeIf { it.isNotBlank() } ?: book.title
+    } else {
+        book.title
+    }
+    BookshelfSortBy.Author -> if (indexLocale == BookshelfIndexLocale.Japanese) {
+        book.authorSort?.takeIf { it.isNotBlank() } ?: book.author.orEmpty()
+    } else {
+        book.author.orEmpty()
+    }
+    BookshelfSortBy.Series -> book.series.orEmpty()
+    BookshelfSortBy.DateAdded, BookshelfSortBy.PublishDate -> book.title
+}
+
+/**
+ * 解析书籍分组在指定排序维度与索引语言下的排序/分桶键。
+ */
+fun resolveGroupSortText(
+    group: BookGroup,
+    sortBy: BookshelfSortBy,
+    indexLocale: BookshelfIndexLocale,
+): String = when (sortBy) {
+    BookshelfSortBy.Author -> {
+        if (indexLocale == BookshelfIndexLocale.Japanese) {
+            group.books.firstNotNullOfOrNull { it.authorSort?.takeIf(String::isNotBlank) }
+                ?: if (group.type == BookshelfGroupBy.Author) group.name else group.books.firstOrNull()?.author.orEmpty()
+        } else if (group.type == BookshelfGroupBy.Author) {
+            group.name
+        } else {
+            group.books.firstOrNull()?.author.orEmpty()
+        }
+    }
+    BookshelfSortBy.Title, BookshelfSortBy.Series, BookshelfSortBy.DateAdded, BookshelfSortBy.PublishDate -> group.name
+}
+
 private fun sortBookGroups(
     groups: List<BookGroup>,
-    settings: BookshelfSettings
+    settings: BookshelfSettings,
+    indexLocale: BookshelfIndexLocale,
+    textBucketResolver: BookshelfTextBucketResolver,
 ): List<BookGroup> {
-    val comparator: Comparator<BookGroup> = when (settings.sortBy) {
-        BookshelfSortBy.Title -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-        BookshelfSortBy.Author -> compareBy(String.CASE_INSENSITIVE_ORDER) { group ->
-            if (group.type == BookshelfGroupBy.Author) group.name else group.books.firstOrNull()?.author.orEmpty()
+    val textComparator = bookshelfTextComparator(indexLocale, textBucketResolver)
+    val descending = settings.sortOrder == BookshelfSortOrder.Descending
+    val comparator = Comparator<BookGroup> { a, b ->
+        val primary = when (settings.sortBy) {
+            BookshelfSortBy.Title -> compareBookshelfSortText(
+                a = resolveGroupSortText(a, BookshelfSortBy.Title, indexLocale),
+                b = resolveGroupSortText(b, BookshelfSortBy.Title, indexLocale),
+                textComparator = textComparator,
+                descending = descending,
+                blankLast = false,
+            )
+            BookshelfSortBy.Author -> compareBookshelfSortText(
+                a = resolveGroupSortText(a, BookshelfSortBy.Author, indexLocale),
+                b = resolveGroupSortText(b, BookshelfSortBy.Author, indexLocale),
+                textComparator = textComparator,
+                descending = descending,
+                blankLast = true,
+            )
+            BookshelfSortBy.Series -> compareBookshelfSortText(
+                a = resolveGroupSortText(a, BookshelfSortBy.Series, indexLocale),
+                b = resolveGroupSortText(b, BookshelfSortBy.Series, indexLocale),
+                textComparator = textComparator,
+                descending = descending,
+                blankLast = true,
+            )
+            BookshelfSortBy.DateAdded -> {
+                val createdA = a.books.maxOfOrNull { it.createdAt } ?: 0L
+                val createdB = b.books.maxOfOrNull { it.createdAt } ?: 0L
+                compareEpochMillis(createdA, createdB, descending = descending)
+            }
+            BookshelfSortBy.PublishDate -> {
+                val dateA = a.books.mapNotNull { parsePublishDateSortKey(it.publishDate) }.maxOrNull()
+                val dateB = b.books.mapNotNull { parsePublishDateSortKey(it.publishDate) }.maxOrNull()
+                comparePublishDateKeys(dateA, dateB, descending = descending)
+            }
         }
-        BookshelfSortBy.Series -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-        BookshelfSortBy.DateAdded -> compareBy { it.books.maxOfOrNull { b -> b.createdAt } ?: 0L }
-        BookshelfSortBy.PublishDate -> compareBy(nullsLast()) { it.books.maxOfOrNull { b -> b.publishDate.orEmpty() } }
+        if (primary != 0) primary else textComparator.compare(a.name, b.name)
     }
-    return if (settings.sortOrder == BookshelfSortOrder.Descending) {
-        groups.sortedWith(comparator.reversed())
-    } else {
-        groups.sortedWith(comparator)
-    }
+    return groups.sortedWith(comparator)
+}
+
+fun compareEpochMillis(a: Long, b: Long, descending: Boolean): Int {
+    val validA = a > 0L
+    val validB = b > 0L
+    if (!validA && !validB) return 0
+    if (!validA) return 1
+    if (!validB) return -1
+    return if (descending) b.compareTo(a) else a.compareTo(b)
 }
 
 /**

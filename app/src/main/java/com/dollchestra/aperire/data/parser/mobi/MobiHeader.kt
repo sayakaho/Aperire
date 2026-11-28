@@ -7,6 +7,8 @@ import java.nio.charset.Charset
 internal data class MobiMetadata(
     val title: String,
     val author: String?,
+    val titleSort: String? = null,
+    val authorSort: String? = null,
     val publisher: String?,
     val publishDate: String?,
     val description: String?,
@@ -219,6 +221,8 @@ internal object MobiHeaderParser {
         val metadata = MobiMetadata(
             title = title,
             author = exth.authors.takeIf { it.isNotEmpty() }?.joinToString(", "),
+            titleSort = exth.titleSort,
+            authorSort = exth.authorSort,
             publisher = exth.publisher,
             publishDate = exth.publishDate,
             description = exth.description,
@@ -270,6 +274,8 @@ internal object MobiHeaderParser {
         var rights: String? = null,
         var source: String? = null,
         var updatedTitle: String? = null,
+        var titleSort: String? = null,
+        var authorSort: String? = null,
         var language: String? = null,
         var kf8Boundary: Int? = null,
         var resourceCount: Int? = null,
@@ -311,6 +317,8 @@ internal object MobiHeaderParser {
                 202 -> readExthU32(record, payloadStart, payloadLen)?.let { result.thumbnailOffset = it }
                 203 -> readExthU32(record, payloadStart, payloadLen)?.let { result.hasFakeCover = (it == 1) }
                 503 -> result.updatedTitle = decodeExthString(record, payloadStart, payloadLen, charset)
+                508 -> result.titleSort = decodeExthString(record, payloadStart, payloadLen, charset)
+                517 -> result.authorSort = decodeExthString(record, payloadStart, payloadLen, charset)
                 524 -> result.language = decodeExthString(record, payloadStart, payloadLen, charset)
             }
             pos += len
@@ -348,6 +356,8 @@ internal object MobiHeaderParser {
         return MobiMetadata(
             title = primary.title.ifBlank { fallback.title },
             author = primary.author ?: fallback.author,
+            titleSort = primary.titleSort ?: fallback.titleSort,
+            authorSort = primary.authorSort ?: fallback.authorSort,
             publisher = primary.publisher ?: fallback.publisher,
             publishDate = primary.publishDate ?: fallback.publishDate,
             description = primary.description ?: fallback.description,
