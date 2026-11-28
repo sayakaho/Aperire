@@ -25,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,7 +74,6 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -88,6 +88,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -108,10 +109,15 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -132,6 +138,11 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -142,7 +153,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -247,9 +261,19 @@ private object BookDetailDefaults {
     val HeaderCardHeight = HeaderActionRowHeight + HeaderInfoHeight
     val HeaderCardHorizontalPadding = 16.dp
     val HeaderInfoStartPadding = 12.dp
+    val HeaderInfoEndPadding = 12.dp
     val SheetPinnedGap = 12.dp
     val HeroCoverWidth = 128.dp
     val HeroTopPadding = 60.dp
+    val HeroHorizontalPadding = 20.dp
+    val HeroBottomPadding = 16.dp
+    val HeroCtaTopSpacing = 16.dp
+    val ReadCtaHeight = 48.dp
+    val ReadCtaPinnedSize = 48.dp
+    // 与吸顶卡片 ExpressiveShapes.large(24.dp) 减去 12.dp 右下内边距构成同心圆角
+    val ReadCtaPinnedCornerRadius = 12.dp
+    val ReadCtaExpandedCornerRadius = ReadCtaHeight / 2
+    val ReadCtaExpandedShadowElevation = 4.dp
     const val TocPreviewLimit = 5
     const val TocSheetHeightFraction = 0.85f
     val IllustrationStripHeight = 144.dp
@@ -263,6 +287,7 @@ private object BookDetailDefaults {
     const val SlotPinnedHeader = 2
     const val SlotCover = 3
     const val SlotCarousel = 4
+    const val SlotReadCta = 5
 }
 
 sealed interface BookDetailAction {
@@ -300,6 +325,11 @@ private class BookDetailCollapseState(
     val coverSlotTopPx: Float,
     val coverSlotHeightPx: Float,
     val heroCoverWidthPx: Float,
+    val heroHorizontalPaddingPx: Float,
+    val heroBottomPaddingPx: Float,
+    val ctaHeightPx: Float,
+    val ctaPinnedSizePx: Float,
+    val ctaPinnedRightInsetPx: Float,
     private val coroutineScope: CoroutineScope
 ) {
     var heroHeightPx by mutableFloatStateOf(0f)
@@ -311,6 +341,7 @@ private class BookDetailCollapseState(
     private val heroCoverHeightPx: Float = heroCoverWidthPx / BUNKOBON_ASPECT_RATIO
     val coverTargetScale: Float = if (heroCoverHeightPx > 0f) coverSlotHeightPx / heroCoverHeightPx else 1f
     val coverDeltaY: Float = (coverSlotTopPx + coverSlotHeightPx / 2f) - (heroTopPaddingPx + heroCoverHeightPx / 2f)
+    val ctaPinnedTopPx: Float = coverSlotTopPx + coverSlotHeightPx - ctaPinnedSizePx
 
     private var viewportWidthPx: Float = 0f
 
@@ -857,6 +888,14 @@ fun BookDetailContent(
                         coverSlotTopPx = slotTop.toPx(),
                         coverSlotHeightPx = BookDetailDefaults.HeaderCoverSlotHeight.toPx(),
                         heroCoverWidthPx = BookDetailDefaults.HeroCoverWidth.toPx(),
+                        heroHorizontalPaddingPx = BookDetailDefaults.HeroHorizontalPadding.toPx(),
+                        heroBottomPaddingPx = BookDetailDefaults.HeroBottomPadding.toPx(),
+                        ctaHeightPx = BookDetailDefaults.ReadCtaHeight.toPx(),
+                        ctaPinnedSizePx = BookDetailDefaults.ReadCtaPinnedSize.toPx(),
+                        ctaPinnedRightInsetPx = (
+                            BookDetailDefaults.HeaderCardHorizontalPadding +
+                                BookDetailDefaults.HeaderInfoEndPadding
+                        ).toPx(),
                         coroutineScope = coroutineScope
                     )
                 }
@@ -1000,6 +1039,18 @@ fun BookDetailContent(
                     )
 
                     val isSameAsCommitted = displayBook.id == loadState.book.id
+                    val previewProgress = if (isSameAsCommitted) {
+                        loadState.progress
+                    } else {
+                        allReadingProgressMap[displayBook.id]
+                    }
+                    val previewResumeChapterIndex = previewProgress?.resumeChapterIndex ?: 0
+                    val previewHasStartedReading = previewProgress != null && (
+                        previewProgress.resumeChapterIndex > 0 ||
+                            previewProgress.resumeCharOffset > 0 ||
+                            previewProgress.readProgressPercent > 0f
+                    )
+                    val showReadCta = !displayBook.isRemovedFromShelf
 
                     BookDetailCollapsingStage(
                         collapseState = collapseState,
@@ -1009,6 +1060,7 @@ fun BookDetailContent(
                                 seriesBooks = effectiveSeriesBooks,
                                 pagerState = pagerState,
                                 canSwipeHero = isMultiVolumeSeries && canSwipeSeries,
+                                showReadCtaSlot = showReadCta,
                                 isScrubbingSeries = isScrubbingSeries,
                                 onScrubbingSeriesChange = { isScrubbingSeries = it },
                                 onScrubToExactPage = { exactPage -> scrubPageChannel.trySend(exactPage) },
@@ -1062,12 +1114,35 @@ fun BookDetailContent(
                         } else {
                             null
                         },
-                        sheetContent = {
-                            val previewProgress = if (isSameAsCommitted) {
-                                loadState.progress
-                            } else {
-                                allReadingProgressMap[displayBook.id]
+                        readCtaContent = if (showReadCta) {
+                            {
+                                BookDetailMorphingReadCta(
+                                    hasStartedReading = previewHasStartedReading,
+                                    collapseProgress = { collapseState.collapseProgress },
+                                    heroHorizontalPaddingPx = collapseState.heroHorizontalPaddingPx,
+                                    pinnedRightInsetPx = collapseState.ctaPinnedRightInsetPx,
+                                    onClick = {
+                                        onAction(
+                                            BookDetailAction.OpenChapter(
+                                                chapterIndex = previewResumeChapterIndex,
+                                                bookId = displayBook.id
+                                            )
+                                        )
+                                    },
+                                    onPressDown = {
+                                        ReaderEngineWarmup.prewarmBook(
+                                            context = context,
+                                            bookId = displayBook.id,
+                                            isOpeningAsCover = false,
+                                            chapterIndexOverride = previewResumeChapterIndex
+                                        )
+                                    }
+                                )
                             }
+                        } else {
+                            null
+                        },
+                        sheetContent = {
                             val previewCategories = if (isSameAsCommitted) {
                                 loadState.bookCategories
                             } else {
@@ -1121,17 +1196,13 @@ fun BookDetailContent(
                             val canOperateOnShelfFile = isSameAsCommitted && !displayBook.isRemovedFromShelf
                             val canUploadToCloud = canOperateOnShelfFile &&
                                 displayBook.resolveImportOrigin() == BookImportOrigin.Local
-                            val headerProgress = if (isSameAsCommitted) {
-                                loadState.progress
-                            } else {
-                                allReadingProgressMap[displayBook.id]
-                            }
-                            val isBookFinished = remember(displayBook, headerProgress) {
-                                displayBook.resolveReadingStatus(headerProgress) ==
+                            val isBookFinished = remember(displayBook, previewProgress) {
+                                displayBook.resolveReadingStatus(previewProgress) ==
                                     BookshelfReadingStatusFilter.Finished
                             }
                             BookDetailPinnedHeader(
                                 book = displayBook,
+                                showReadCtaSlot = showReadCta,
                                 isUploadingToCloud = if (isSameAsCommitted) loadState.isUploadingToCloud else false,
                                 uploadProgress = if (isSameAsCommitted) loadState.uploadProgress else null,
                                 isFinished = isBookFinished,
@@ -1462,16 +1533,19 @@ private fun BookDetailCollapsingStage(
     pinnedCardContent: @Composable () -> Unit,
     coverContent: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    carouselContent: (@Composable () -> Unit)? = null
+    carouselContent: (@Composable () -> Unit)? = null,
+    readCtaContent: (@Composable () -> Unit)? = null
 ) {
     val hasCarousel = carouselContent != null
+    val hasReadCta = readCtaContent != null
     Layout(
         contents = listOf(
             heroContent,
             sheetContent,
             pinnedCardContent,
             coverContent,
-            carouselContent ?: {}
+            carouselContent ?: {},
+            readCtaContent ?: {}
         ),
         modifier = modifier.onSizeChanged { size ->
             collapseState.updateViewportWidth(size.width.toFloat())
@@ -1498,6 +1572,13 @@ private fun BookDetailCollapsingStage(
         } else {
             null
         }
+        val readCtaHeightPx = collapseState.ctaHeightPx.roundToInt().coerceAtLeast(0)
+        val readCtaPlaceable = if (hasReadCta) {
+            measurables[BookDetailDefaults.SlotReadCta].firstOrNull()
+                ?.measure(Constraints.fixed(constraints.maxWidth, readCtaHeightPx))
+        } else {
+            null
+        }
 
         val coverW = coverPlaceable?.width?.toFloat() ?: 0f
         val coverStartX = ((constraints.maxWidth - coverW) / 2f).coerceAtLeast(0f)
@@ -1505,6 +1586,7 @@ private fun BookDetailCollapsingStage(
 
         layout(constraints.maxWidth, constraints.maxHeight) {
             val currentOffset = collapseState.collapseOffsetPx
+            val progress = collapseState.collapseProgress
             val currentSheetTop = (measuredHeroHeight - currentOffset)
                 .coerceAtLeast(collapseState.minSheetTopPx)
                 .roundToInt()
@@ -1521,6 +1603,191 @@ private fun BookDetailCollapsingStage(
             if (!hasCarousel || !isExpanded) {
                 coverPlaceable?.placeRelative(coverStartX.roundToInt(), coverStartY.roundToInt(), zIndex = 4f)
             }
+            if (readCtaPlaceable != null && measuredHeroHeight > 0f) {
+                val ctaStartTop = measuredHeroHeight - collapseState.heroBottomPaddingPx - collapseState.ctaHeightPx
+                val ctaTop = lerp(ctaStartTop, collapseState.ctaPinnedTopPx, progress).roundToInt()
+                readCtaPlaceable.placeRelative(0, ctaTop, zIndex = 4f)
+            }
+        }
+    }
+}
+
+private class DynamicRoundedRectShape(
+    private val cornerRadiusPx: () -> Float
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density
+    ): Outline {
+        val radius = cornerRadiusPx().coerceIn(0f, minOf(size.width, size.height) / 2f)
+        return Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                cornerRadius = CornerRadius(radius, radius)
+            )
+        )
+    }
+}
+
+@Composable
+private fun BookDetailMorphingReadCta(
+    hasStartedReading: Boolean,
+    collapseProgress: () -> Float,
+    heroHorizontalPaddingPx: Float,
+    pinnedRightInsetPx: Float,
+    onClick: () -> Unit,
+    onPressDown: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val label = stringResource(
+        if (hasStartedReading) {
+            R.string.book_detail_action_continue_reading
+        } else {
+            R.string.book_detail_action_start_reading
+        }
+    )
+    val density = LocalDensity.current
+    val containerColor = MaterialTheme.colorScheme.primary
+    val contentColor = MaterialTheme.colorScheme.onPrimary
+    val pinnedSizePx = with(density) { BookDetailDefaults.ReadCtaPinnedSize.toPx() }
+    val startRadiusPx = with(density) { BookDetailDefaults.ReadCtaExpandedCornerRadius.toPx() }
+    val endRadiusPx = with(density) { BookDetailDefaults.ReadCtaPinnedCornerRadius.toPx() }
+    val maxShadowPx = with(density) { BookDetailDefaults.ReadCtaExpandedShadowElevation.toPx() }
+    val iconTextGapPx = with(density) { 8.dp.toPx() }
+    val textExitShiftPx = with(density) { 6.dp.toPx() }
+
+    val widthMorphProgress = remember(collapseProgress) {
+        {
+            val raw = (collapseProgress().coerceIn(0f, 1f) / 0.85f).coerceIn(0f, 1f)
+            1f - (1f - raw) * (1f - raw)
+        }
+    }
+    val dynamicShape = remember(startRadiusPx, endRadiusPx, widthMorphProgress) {
+        DynamicRoundedRectShape {
+            lerp(startRadiusPx, endRadiusPx, widthMorphProgress())
+        }
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+
+    // 外层满宽透明载体仅作 relayout 边界隔离与右缘对齐，不拦截非按钮区域的触摸事件
+    Layout(
+        content = {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer {
+                        val t = collapseProgress().coerceIn(0f, 1f)
+                        val shadowProgress = 1f - ((t - 0.50f) / (0.84f - 0.50f)).coerceIn(0f, 1f)
+                        shadowElevation = maxShadowPx * shadowProgress
+                        ambientShadowColor = Color.Black.copy(alpha = 0.20f * shadowProgress)
+                        spotShadowColor = Color.Black.copy(alpha = 0.30f * shadowProgress)
+                        shape = dynamicShape
+                        clip = true
+                    }
+                    .background(containerColor)
+                    .semantics {
+                        contentDescription = label
+                        role = Role.Button
+                    }
+                    .onPressDownPrewarm(
+                        onPressDown = onPressDown,
+                        guardScroll = true
+                    )
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(color = contentColor),
+                        onClick = onClick
+                    )
+            ) {
+                Layout(
+                    content = {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = contentColor,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    val t = collapseProgress().coerceIn(0f, 1f)
+                                    val iconProgress = MotionTokens.M3DecelerateEasing.transform(
+                                        (t / 0.55f).coerceIn(0f, 1f)
+                                    )
+                                    val scale = lerp(1f, 1.1f, iconProgress)
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                        )
+                        Crossfade(
+                            targetState = label,
+                            animationSpec = tween(durationMillis = 160),
+                            label = "book_detail_read_cta_label",
+                            modifier = Modifier.graphicsLayer {
+                                val t = collapseProgress().coerceIn(0f, 1f)
+                                val textAlpha = 1f - (t / 0.26f).coerceIn(0f, 1f)
+                                alpha = textAlpha
+                                translationX = -(1f - textAlpha) * textExitShiftPx
+                            }
+                        ) { currentLabel ->
+                            Text(
+                                text = currentLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = contentColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.clearAndSetSemantics {}
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                ) { innerMeasurables, innerConstraints ->
+                    val iconPlaceable = innerMeasurables[0].measure(Constraints())
+                    val textPlaceable = innerMeasurables[1].measure(Constraints())
+                    val boxWidth = innerConstraints.maxWidth
+                    val boxHeight = innerConstraints.maxHeight
+
+                    layout(boxWidth, boxHeight) {
+                        val t = collapseProgress().coerceIn(0f, 1f)
+                        val iconProgress = MotionTokens.M3DecelerateEasing.transform(
+                            (t / 0.55f).coerceIn(0f, 1f)
+                        )
+                        val groupWidth = iconPlaceable.width + iconTextGapPx + textPlaceable.width
+                        val iconStartX = (boxWidth - groupWidth) / 2f
+                        val iconEndX = (boxWidth - iconPlaceable.width) / 2f
+                        val iconX = lerp(iconStartX, iconEndX, iconProgress)
+                        val iconY = (boxHeight - iconPlaceable.height) / 2
+                        val textX = iconX + iconPlaceable.width + iconTextGapPx
+                        val textY = (boxHeight - textPlaceable.height) / 2
+
+                        iconPlaceable.placeRelative(iconX.roundToInt(), iconY)
+                        textPlaceable.placeRelative(textX.roundToInt(), textY)
+                    }
+                }
+            }
+        },
+        modifier = modifier
+    ) { measurables, constraints ->
+        val maxWidth = constraints.maxWidth.toFloat()
+        val heightPx = constraints.maxHeight
+        val t = collapseProgress().coerceIn(0f, 1f)
+        val morphT = widthMorphProgress()
+        val startWidth = (maxWidth - heroHorizontalPaddingPx * 2f).coerceAtLeast(pinnedSizePx)
+        val currentWidth = lerp(startWidth, pinnedSizePx, morphT)
+            .roundToInt()
+            .coerceIn(pinnedSizePx.roundToInt(), constraints.maxWidth.coerceAtLeast(pinnedSizePx.roundToInt()))
+        val buttonPlaceable = measurables[0].measure(
+            Constraints.fixed(width = currentWidth, height = heightPx)
+        )
+        val startRight = maxWidth - heroHorizontalPaddingPx
+        val endRight = maxWidth - pinnedRightInsetPx
+        val currentRight = lerp(startRight, endRight, t)
+        val currentLeft = (currentRight - currentWidth).roundToInt().coerceAtLeast(0)
+
+        layout(constraints.maxWidth, heightPx) {
+            buttonPlaceable.placeRelative(currentLeft, 0)
         }
     }
 }
@@ -1528,6 +1795,7 @@ private fun BookDetailCollapsingStage(
 @Composable
 private fun BookDetailPinnedHeader(
     book: Book,
+    showReadCtaSlot: Boolean,
     isUploadingToCloud: Boolean,
     uploadProgress: Float?,
     isFinished: Boolean,
@@ -1612,7 +1880,7 @@ private fun BookDetailPinnedHeader(
                             .weight(1f)
                             .padding(
                                 start = BookDetailDefaults.HeaderInfoStartPadding,
-                                end = 14.dp,
+                                end = BookDetailDefaults.HeaderInfoEndPadding,
                                 top = BookDetailDefaults.HeaderInfoTopPadding,
                                 bottom = BookDetailDefaults.HeaderInfoBottomPadding
                             )
@@ -1626,68 +1894,17 @@ private fun BookDetailPinnedHeader(
 
                         Spacer(modifier = Modifier.width(12.dp))
 
-                        Column(
-                            verticalArrangement = Arrangement.SpaceBetween,
+                        BookDetailPinnedInfoMeta(
+                            subtitle = subtitle,
+                            originalTitle = originalTitle,
+                            creatorSummary = creatorSummary,
+                            formatLabel = book.format.uppercase(),
+                            seriesLabel = seriesLabel,
+                            showReadCtaSlot = showReadCtaSlot,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                if (subtitle != null) {
-                                    Text(
-                                        text = subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (originalTitle != null) {
-                                    Text(
-                                        text = originalTitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.outline,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                if (creatorSummary != null) {
-                                    Text(
-                                        text = creatorSummary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = if (subtitle == null && originalTitle == null) 2 else 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                } else if (subtitle == null && originalTitle == null) {
-                                    Text(
-                                        text = book.format.uppercase(),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-
-                            if (seriesLabel != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(PillShape)
-                                        .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f))
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = seriesLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
+                        )
                     }
                 }
             }
@@ -1839,6 +2056,95 @@ private fun BookDetailPinnedHeader(
 }
 
 @Composable
+private fun BookDetailPinnedInfoMeta(
+    subtitle: String?,
+    originalTitle: String?,
+    creatorSummary: String?,
+    formatLabel: String,
+    seriesLabel: String?,
+    showReadCtaSlot: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val readCtaClearance = if (showReadCtaSlot) {
+        BookDetailDefaults.ReadCtaPinnedSize + 12.dp
+    } else {
+        0.dp
+    }
+    // 按钮位于 86.dp 信息区底部 48.dp 区域；仅当副标题与原标题同时存在时，第 3 行创作者才会进入按钮上沿高度区间
+    val creatorClearance = if (subtitle != null && originalTitle != null) {
+        readCtaClearance
+    } else {
+        0.dp
+    }
+
+    Box(modifier = modifier) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+        ) {
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (originalTitle != null) {
+                Text(
+                    text = originalTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (creatorSummary != null) {
+                Text(
+                    text = creatorSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (subtitle == null && originalTitle == null) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(end = creatorClearance)
+                )
+            } else if (subtitle == null && originalTitle == null) {
+                Text(
+                    text = formatLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+
+        if (seriesLabel != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(end = readCtaClearance)
+                    .clip(PillShape)
+                    .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.8f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = seriesLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HeaderFloatingIconButton(
     buttonColor: Color,
     cutEdgeColor: Color,
@@ -1958,8 +2264,6 @@ private fun BookDetailSheet(
     val book = animatedLoadState.book
     val progress = animatedLoadState.progress
     val resumeChapterIndex = progress?.resumeChapterIndex ?: 0
-    val hasStartedReading = progress != null &&
-        (progress.resumeChapterIndex > 0 || progress.resumeCharOffset > 0 || progress.readProgressPercent > 0f)
 
     val previewTocItems = remember(animatedLoadState.flatItems, resumeChapterIndex) {
         selectTocPreviewItems(
@@ -2075,36 +2379,6 @@ private fun BookDetailSheet(
                                             )
                                         }
                                     }
-                                }
-                            } else {
-                                Button(
-                                    onClick = { onSelectChapter(resumeChapterIndex) },
-                                    shape = PillShape,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(50.dp)
-                                        .onPressDownPrewarm(
-                                            onPressDown = { onPrewarmChapter(resumeChapterIndex) },
-                                            guardScroll = true
-                                        )
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = stringResource(
-                                            if (hasStartedReading) {
-                                                R.string.book_detail_action_continue_reading
-                                            } else {
-                                                R.string.book_detail_action_start_reading
-                                            }
-                                        ),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
                                 }
                             }
 
@@ -2803,6 +3077,7 @@ private fun BookDetailHeroSection(
     seriesBooks: List<Book>,
     pagerState: PagerState,
     canSwipeHero: Boolean,
+    showReadCtaSlot: Boolean,
     isScrubbingSeries: Boolean,
     onScrubbingSeriesChange: (Boolean) -> Unit,
     onScrubToExactPage: (Float) -> Unit,
@@ -2847,10 +3122,10 @@ private fun BookDetailHeroSection(
                 alpha = 1f - (progress / 0.48f).coerceIn(0f, 1f)
             }
             .padding(
-                start = 20.dp,
-                end = 20.dp,
+                start = BookDetailDefaults.HeroHorizontalPadding,
+                end = BookDetailDefaults.HeroHorizontalPadding,
                 top = statusBarTop + BookDetailDefaults.HeroTopPadding,
-                bottom = 20.dp
+                bottom = BookDetailDefaults.HeroBottomPadding
             )
     ) {
         // 占位尺寸与顶层独立飞行的 BookCover 起始尺寸严格对齐
@@ -2889,6 +3164,16 @@ private fun BookDetailHeroSection(
                     maxShiftDp = 40.dp
                 )
         )
+
+        if (showReadCtaSlot) {
+            Spacer(modifier = Modifier.height(BookDetailDefaults.HeroCtaTopSpacing))
+            // 占位尺寸与顶层独立飞行的继续阅读按钮起始尺寸严格对齐
+            Spacer(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(BookDetailDefaults.ReadCtaHeight)
+            )
+        }
     }
 }
 
@@ -3475,6 +3760,25 @@ private fun BookDetailMoreDropdownMenu(
 }
 
 @Composable
+private fun formatRelativeTime(timestamp: Long): String {
+    val now = System.currentTimeMillis()
+    val diff = now - timestamp
+    return when {
+        diff < 60_000 -> stringResource(R.string.time_just_now)
+        diff < 3600_000 -> {
+            val minutes = (diff / 60_000).toInt()
+            pluralStringResource(R.plurals.time_minutes_ago, minutes, minutes)
+        }
+        diff < 86400_000 -> {
+            val hours = (diff / 3600_000).toInt()
+            pluralStringResource(R.plurals.time_hours_ago, hours, hours)
+        }
+        diff < 86400_000 * 2 -> stringResource(R.string.time_yesterday)
+        else -> formatDateOnly(timestamp)
+    }
+}
+
+@Composable
 private fun BookDetailRemoveDialog(
     book: Book,
     onConfirm: () -> Unit,
@@ -3612,25 +3916,6 @@ private fun BookDetailRemoveDialogPreview() {
             onConfirm = {},
             onDismiss = {}
         )
-    }
-}
-
-@Composable
-private fun formatRelativeTime(timestamp: Long): String {
-    val now = System.currentTimeMillis()
-    val diff = now - timestamp
-    return when {
-        diff < 60_000 -> stringResource(R.string.time_just_now)
-        diff < 3600_000 -> {
-            val minutes = (diff / 60_000).toInt()
-            pluralStringResource(R.plurals.time_minutes_ago, minutes, minutes)
-        }
-        diff < 86400_000 -> {
-            val hours = (diff / 3600_000).toInt()
-            pluralStringResource(R.plurals.time_hours_ago, hours, hours)
-        }
-        diff < 86400_000 * 2 -> stringResource(R.string.time_yesterday)
-        else -> formatDateOnly(timestamp)
     }
 }
 
