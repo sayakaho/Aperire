@@ -9,8 +9,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.swipe
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
+import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestionKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -81,6 +87,182 @@ class BookDetailCoverCarouselUiTest {
         composeRule.waitForIdle()
 
         assertEquals(listOf(2L), selectedBookIds)
+    }
+
+    @Test
+    fun multiVolumeCarousel_swipeLeftOnHeroMetaArea_commitsNextVolume() {
+        val vol1 = sampleBook(1L, "星辰物语 第一卷", 1f)
+        val vol2 = sampleBook(2L, "星辰物语 第二卷", 2f)
+        val vol3 = sampleBook(3L, "星辰物语 第三卷", 3f)
+        val series = listOf(vol1, vol2, vol3)
+
+        var uiState by mutableStateOf(
+            BookDetailUiState(loadState = BookDetailLoadState.Ready(book = vol1))
+        )
+        val selectedBookIds = mutableListOf<Long>()
+
+        composeRule.setContent {
+            MaterialTheme {
+                BookDetailContent(
+                    uiState = uiState,
+                    seriesBooks = series,
+                    onAction = { action ->
+                        if (action is BookDetailAction.SelectSeriesBook) {
+                            selectedBookIds.add(action.bookId)
+                            val next = series.first { it.id == action.bookId }
+                            uiState = BookDetailUiState(loadState = BookDetailLoadState.Ready(book = next))
+                        }
+                    }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        // 在 Hero 区域的书名文本行（封面与指示器下方）自然左滑一卷的距离，应同样切至第 2 卷
+        composeRule.onAllNodesWithText("星辰物语 第一卷")[0].performTouchInput {
+            swipe(
+                start = Offset(x = width * 0.62f, y = height * 0.5f),
+                end = Offset(x = width * 0.22f, y = height * 0.5f),
+                durationMillis = 260L
+            )
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf(2L), selectedBookIds)
+
+        // 再在书名文本行自然右滑一卷的距离，应切回第 1 卷
+        composeRule.onAllNodesWithText("星辰物语 第二卷")[0].performTouchInput {
+            swipe(
+                start = Offset(x = width * 0.22f, y = height * 0.5f),
+                end = Offset(x = width * 0.62f, y = height * 0.5f),
+                durationMillis = 260L
+            )
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(2L, 1L), selectedBookIds)
+    }
+
+    @Test
+    fun multiVolumeCarousel_swipeFromHeroAuthor_commitsNextVolumeWithoutSearch() {
+        val vol1 = sampleBook(1L, "星辰物语 第一卷", 1f)
+        val vol2 = sampleBook(2L, "星辰物语 第二卷", 2f)
+        val series = listOf(vol1, vol2)
+
+        var uiState by mutableStateOf(
+            BookDetailUiState(loadState = BookDetailLoadState.Ready(book = vol1))
+        )
+        val selectedBookIds = mutableListOf<Long>()
+        val searchedEntities = mutableListOf<BookshelfSearchEntityFilter>()
+
+        composeRule.setContent {
+            MaterialTheme {
+                BookDetailContent(
+                    uiState = uiState,
+                    seriesBooks = series,
+                    onAction = { action ->
+                        when (action) {
+                            is BookDetailAction.SelectSeriesBook -> {
+                                selectedBookIds.add(action.bookId)
+                                val next = series.first { it.id == action.bookId }
+                                uiState = BookDetailUiState(loadState = BookDetailLoadState.Ready(book = next))
+                            }
+                            is BookDetailAction.SearchByEntity -> searchedEntities.add(action.entity)
+                            else -> Unit
+                        }
+                    }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val authorBounds = composeRule.onNode(hasText("测试作者") and hasClickAction())
+            .fetchSemanticsNode()
+            .boundsInRoot
+        composeRule.onRoot().performTouchInput {
+            val authorY = authorBounds.center.y
+            swipe(
+                start = Offset(x = authorBounds.center.x, y = authorY),
+                end = Offset(x = width * 0.12f, y = authorY),
+                durationMillis = 260L
+            )
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(2L), selectedBookIds)
+        assertTrue(searchedEntities.isEmpty())
+    }
+
+    @Test
+    fun multiVolumeCarousel_swipeLeftAboveCoverInHero_commitsNextVolume() {
+        val vol1 = sampleBook(1L, "星辰物语 第一卷", 1f)
+        val vol2 = sampleBook(2L, "星辰物语 第二卷", 2f)
+        val series = listOf(vol1, vol2)
+
+        var uiState by mutableStateOf(
+            BookDetailUiState(loadState = BookDetailLoadState.Ready(book = vol1))
+        )
+        val selectedBookIds = mutableListOf<Long>()
+
+        composeRule.setContent {
+            MaterialTheme {
+                BookDetailContent(
+                    uiState = uiState,
+                    seriesBooks = series,
+                    onAction = { action ->
+                        if (action is BookDetailAction.SelectSeriesBook) {
+                            selectedBookIds.add(action.bookId)
+                            val next = series.first { it.id == action.bookId }
+                            uiState = BookDetailUiState(loadState = BookDetailLoadState.Ready(book = next))
+                        }
+                    }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        // 封面顶边位于 60dp，在封面正上方留白区（y ≈ 32dp）居中横向左滑也应切至第 2 卷
+        composeRule.onRoot().performTouchInput {
+            val topAreaY = 32f * density
+            swipe(
+                start = Offset(x = width * 0.65f, y = topAreaY),
+                end = Offset(x = width * 0.25f, y = topAreaY),
+                durationMillis = 260L
+            )
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(2L), selectedBookIds)
+    }
+
+    @Test
+    fun multiVolumeCarousel_tapAuthorInHero_stillTriggersEntitySearch() {
+        val vol1 = sampleBook(1L, "星辰物语 第一卷", 1f)
+        val vol2 = sampleBook(2L, "星辰物语 第二卷", 2f)
+        val series = listOf(vol1, vol2)
+        val searchedEntities = mutableListOf<BookshelfSearchEntityFilter>()
+
+        composeRule.setContent {
+            MaterialTheme {
+                BookDetailContent(
+                    uiState = BookDetailUiState(loadState = BookDetailLoadState.Ready(book = vol1)),
+                    seriesBooks = series,
+                    onAction = { action ->
+                        if (action is BookDetailAction.SearchByEntity) {
+                            searchedEntities.add(action.entity)
+                        }
+                    }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText("测试作者") and hasClickAction()).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(
+            listOf(BookshelfSearchEntityFilter(BookshelfSearchSuggestionKind.Author, "测试作者")),
+            searchedEntities
+        )
     }
 
     @Test

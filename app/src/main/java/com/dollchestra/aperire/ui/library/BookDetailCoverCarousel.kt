@@ -4,6 +4,7 @@ import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -80,8 +81,9 @@ private const val SIDE_COVER_CAMERA_DISTANCE = 14f
 private val SIDE_COVER_DROP_OFFSET = 8.dp
 private val SIDE_COVER_MAX_BLUR = 3.dp
 private const val SIDE_COVER_BLUR_LEVELS = 6
-private const val COLLAPSE_HANDOFF_EPSILON = 0.001f
+internal const val COLLAPSE_HANDOFF_EPSILON = 0.001f
 private const val COLLAPSE_SIDE_FADE_END = 0.24f
+private const val CAROUSEL_SNAP_POSITIONAL_THRESHOLD = 0.35f
 
 private const val MAX_VISIBLE_INDICATOR_SLOTS = 9
 private val INDICATOR_REST_DOT_SIZE = 5.dp
@@ -98,6 +100,15 @@ private val INDICATOR_MAX_TOUCH_WIDTH = 260.dp
 private val INDICATOR_EDGE_MARGIN = 36.dp
 private const val SCRUB_HOLD_TIMEOUT_MS = 140L
 private val SCRUB_MIN_ANCHOR_SPAN = 20.dp
+
+@Composable
+internal fun rememberBookDetailCarouselFlingBehavior(
+    pagerState: PagerState
+): TargetedFlingBehavior = PagerDefaults.flingBehavior(
+    state = pagerState,
+    pagerSnapDistance = PagerSnapDistance.atMost(1),
+    snapPositionalThreshold = CAROUSEL_SNAP_POSITIONAL_THRESHOLD
+)
 
 /**
  * Hero 区域同系列或同分组多卷纯封面轮播：居中主封面保持完整清晰度与投影，左右相邻卷次以轻微 3D 翻折与高斯景深微模糊呈现。
@@ -127,6 +138,7 @@ internal fun BookDetailCoverCarousel(
     val canSwipeCarousel by remember(isPinnedInteractive, collapseProgress) {
         derivedStateOf { !isPinnedInteractive && collapseProgress() <= COLLAPSE_HANDOFF_EPSILON }
     }
+    val flingBehavior = rememberBookDetailCarouselFlingBehavior(pagerState)
 
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth()
@@ -139,11 +151,7 @@ internal fun BookDetailCoverCarousel(
             contentPadding = PaddingValues(horizontal = horizontalContentPadding),
             pageSpacing = CAROUSEL_PAGE_SPACING,
             beyondViewportPageCount = 2,
-            flingBehavior = PagerDefaults.flingBehavior(
-                state = pagerState,
-                pagerSnapDistance = PagerSnapDistance.atMost(1),
-                snapPositionalThreshold = 0.35f
-            ),
+            flingBehavior = flingBehavior,
             userScrollEnabled = canSwipeCarousel,
             modifier = Modifier.fillMaxWidth()
         ) { page ->

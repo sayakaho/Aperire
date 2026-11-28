@@ -18,6 +18,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -121,6 +124,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -908,6 +912,7 @@ fun BookDetailContent(
                                 },
                                 collapseOffset = { collapseState.collapseOffsetPx },
                                 collapseProgress = { collapseState.collapseProgress },
+                                isPinnedInteractive = isPinnedInteractive,
                                 statusBarTop = statusBarTop,
                                 onSearchByEntity = { entity -> onAction(BookDetailAction.SearchByEntity(entity)) }
                             )
@@ -2520,17 +2525,44 @@ private fun BookDetailHeroSection(
     onStepToIndex: (Int) -> Unit,
     collapseOffset: () -> Float,
     collapseProgress: () -> Float,
+    isPinnedInteractive: Boolean,
     statusBarTop: Dp,
     onSearchByEntity: (BookshelfSearchEntityFilter) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val searchByEntityLabel = stringResource(R.string.book_detail_search_by_entity)
     val isMultiVolumeSeries = seriesBooks.size >= 2
+    val canSwipeHero by remember(isMultiVolumeSeries, isPinnedInteractive, collapseProgress) {
+        derivedStateOf {
+            isMultiVolumeSeries &&
+                !isPinnedInteractive &&
+                collapseProgress() <= COLLAPSE_HANDOFF_EPSILON
+        }
+    }
+    val heroSwipeFlingBehavior = rememberBookDetailCarouselFlingBehavior(pagerState)
+    val reverseSwipeDirection = ScrollableDefaults.reverseDirection(
+        layoutDirection = LocalLayoutDirection.current,
+        orientation = Orientation.Horizontal,
+        reverseScrolling = false
+    )
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (isMultiVolumeSeries) {
+                    Modifier.scrollable(
+                        state = pagerState,
+                        orientation = Orientation.Horizontal,
+                        enabled = canSwipeHero,
+                        reverseDirection = reverseSwipeDirection,
+                        flingBehavior = heroSwipeFlingBehavior
+                    )
+                } else {
+                    Modifier
+                }
+            )
             .graphicsLayer {
                 val offset = collapseOffset()
                 val progress = collapseProgress()
