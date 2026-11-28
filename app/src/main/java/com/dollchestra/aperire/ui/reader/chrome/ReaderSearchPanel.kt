@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,64 +95,39 @@ fun ReaderSearchPanel(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(
-                imageVector = Icons.Default.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                text = stringResource(R.string.reader_action_search),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            if (hasQuery) {
-                val statusText = when {
-                    searchState.isSearching -> pluralStringResource(
-                        R.plurals.reader_search_progress,
-                        searchState.totalChapters,
-                        searchState.searchedChapters,
-                        searchState.totalChapters
-                    )
-                    activeIndex >= 0 -> pluralStringResource(
-                        R.plurals.reader_search_active_position,
-                        searchState.results.size,
-                        activeIndex + 1,
-                        searchState.results.size
-                    )
-                    searchState.hasMoreTruncated -> pluralStringResource(
-                        R.plurals.reader_search_results_truncated,
-                        searchState.results.size,
-                        searchState.results.size
-                    )
-                    else -> pluralStringResource(
-                        R.plurals.reader_search_results_count,
-                        searchState.results.size,
-                        searchState.results.size
-                    )
-                }
-                Surface(
-                    shape = PillShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
+        ChromePanelHeader(
+            title = stringResource(R.string.reader_action_search),
+            icon = Icons.Default.Search,
+            badges = {
+                if (hasQuery) {
+                    val statusText = when {
+                        searchState.isSearching -> pluralStringResource(
+                            R.plurals.reader_search_progress,
+                            searchState.totalChapters,
+                            searchState.searchedChapters,
+                            searchState.totalChapters
+                        )
+                        activeIndex >= 0 -> pluralStringResource(
+                            R.plurals.reader_search_active_position,
+                            searchState.results.size,
+                            activeIndex + 1,
+                            searchState.results.size
+                        )
+                        searchState.hasMoreTruncated -> pluralStringResource(
+                            R.plurals.reader_search_results_truncated,
+                            searchState.results.size,
+                            searchState.results.size
+                        )
+                        else -> pluralStringResource(
+                            R.plurals.reader_search_results_count,
+                            searchState.results.size,
+                            searchState.results.size
+                        )
+                    }
+                    ChromePanelBadge(text = statusText)
                 }
             }
-        }
+        )
 
         SearchInputField(
             query = searchState.query,
@@ -345,6 +319,7 @@ private fun SearchMatchCard(
     val chapterProgressPercent = (match.chapterProgress * 100f).roundToInt().coerceIn(0, 100)
 
     Surface(
+        onClick = onClick,
         shape = ExpressiveShapes.medium,
         color = if (isActive) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f)
@@ -352,10 +327,7 @@ private fun SearchMatchCard(
             MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
         },
         border = if (isActive) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(ExpressiveShapes.medium)
-            .clickable(onClick = onClick)
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(4.dp),

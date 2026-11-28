@@ -295,26 +295,22 @@ private fun OrbitTitleNode(
     isPrimary: Boolean,
     onClick: () -> Unit
 ) {
-    val targetY = if (isPrimary) 0.dp else 26.dp
-    val targetScale = if (isPrimary) 1f else 0.72f
-    val targetAlpha = if (isPrimary) 1f else 0.48f
-
-    val offsetY by animateDpAsState(
-        targetValue = targetY,
+    val offsetYState = animateDpAsState(
+        targetValue = if (isPrimary) 0.dp else 26.dp,
         animationSpec = MotionTokens.smoothPlacement(),
         label = "OrbitOffsetY"
     )
-    val scale by animateFloatAsState(
-        targetValue = targetScale,
+    val scaleState = animateFloatAsState(
+        targetValue = if (isPrimary) 1f else 0.72f,
         animationSpec = MotionTokens.smoothPlacement(),
         label = "OrbitScale"
     )
-    val alpha by animateFloatAsState(
-        targetValue = targetAlpha,
+    val alphaState = animateFloatAsState(
+        targetValue = if (isPrimary) 1f else 0.48f,
         animationSpec = MotionTokens.SmoothPlacementFloat,
         label = "OrbitAlpha"
     )
-    val affordanceAlpha by animateFloatAsState(
+    val affordanceAlphaState = animateFloatAsState(
         targetValue = if (isPrimary) 0f else 0.7f,
         animationSpec = MotionTokens.SmoothPlacementFloat,
         label = "AffordanceAlpha"
@@ -322,7 +318,7 @@ private fun OrbitTitleNode(
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
+    val pressScaleState = animateFloatAsState(
         targetValue = if (!isPrimary && isPressed) 0.94f else 1f,
         animationSpec = MotionTokens.snappyToggle(),
         label = "OrbitPressScale"
@@ -331,27 +327,22 @@ private fun OrbitTitleNode(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .offset { IntOffset(x = 0, y = offsetY.roundToPx()) }
+            .offset { IntOffset(x = 0, y = offsetYState.value.roundToPx()) }
             .graphicsLayer {
-                scaleX = scale * pressScale
-                scaleY = scale * pressScale
+                val combinedScale = scaleState.value * pressScaleState.value
+                scaleX = combinedScale
+                scaleY = combinedScale
                 transformOrigin = TransformOrigin(0f, 0f)
-                this.alpha = alpha
+                alpha = alphaState.value
             }
             .clip(RoundedCornerShape(6.dp))
-            .then(
-                if (!isPrimary) {
-                    Modifier
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            onClick = onClick
-                        )
-                        .padding(horizontal = 2.dp, vertical = 2.dp)
-                } else {
-                    Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
-                }
+            .clickable(
+                enabled = !isPrimary,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
             )
+            .padding(2.dp)
     ) {
         Text(
             text = title,
@@ -361,17 +352,15 @@ private fun OrbitTitleNode(
             maxLines = 1
         )
 
-        if (affordanceAlpha > 0.05f) {
-            Spacer(modifier = Modifier.width(4.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .size(13.dp)
-                    .graphicsLayer { this.alpha = affordanceAlpha }
-            )
-        }
+        Spacer(modifier = Modifier.width(4.dp))
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .size(13.dp)
+                .graphicsLayer { alpha = affordanceAlphaState.value }
+        )
     }
 }
 

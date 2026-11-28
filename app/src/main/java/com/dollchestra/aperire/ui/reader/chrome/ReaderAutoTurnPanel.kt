@@ -2,30 +2,20 @@ package com.dollchestra.aperire.ui.reader.chrome
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -77,115 +67,52 @@ fun ReaderAutoTurnPanel(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = if (enabled) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
+        ChromePanelHeader(
+            title = stringResource(R.string.reader_action_auto_turn),
+            icon = if (enabled) Icons.Default.Pause else Icons.Default.PlayArrow,
+            badges = {
+                ChromePanelBadge(
+                    text = stringResource(R.string.reader_settings_auto_turn_interval_val, previewInterval)
                 )
-                Text(
-                    text = stringResource(R.string.reader_action_auto_turn),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Surface(
-                    shape = PillShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = stringResource(R.string.reader_settings_auto_turn_interval_val, previewInterval),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            AutoTurnToggleButton(
-                enabled = enabled,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    if (previewInterval != clamped) {
-                        onCommitIntervalSeconds(previewInterval)
-                    }
-                    onToggleEnabled(!enabled)
-                }
-            )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            IconButton(
-                onClick = { commitStep(previewInterval - 1) },
-                enabled = previewInterval > ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Remove,
-                    contentDescription = stringResource(R.string.reader_auto_turn_decrease_interval),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-            val intervalSliderState = rememberSliderState(
-                value = previewInterval.toFloat(),
-                trackRange = ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS.toFloat()..ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS.toFloat()
-            )
-            LaunchedEffect(previewInterval) {
-                val target = previewInterval.toFloat()
-                if (intervalSliderState.value != target) {
-                    intervalSliderState.value = target
-                }
-            }
-            Slider(
-                state = intervalSliderState,
-                onValueChange = { raw ->
-                    val next = raw.roundToInt().coerceIn(
-                        ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS,
-                        ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS
-                    )
-                    intervalSliderState.value = next.toFloat()
-                    if (next != previewInterval) {
+            },
+            trailing = {
+                AutoTurnToggleButton(
+                    enabled = enabled,
+                    onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        previewInterval = next
+                        if (previewInterval != clamped) {
+                            onCommitIntervalSeconds(previewInterval)
+                        }
+                        onToggleEnabled(!enabled)
                     }
-                },
-                onValueChangeFinished = {
-                    onCommitIntervalSeconds(previewInterval)
-                },
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                ),
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            IconButton(
-                onClick = { commitStep(previewInterval + 1) },
-                enabled = previewInterval < ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(R.string.reader_auto_turn_increase_interval),
-                    modifier = Modifier.size(18.dp)
                 )
             }
-        }
+        )
+
+        ChromeStepperSliderRow(
+            value = previewInterval.toFloat(),
+            valueRange = ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS.toFloat()..ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS.toFloat(),
+            valueMapper = { raw ->
+                raw.roundToInt().coerceIn(
+                    ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS,
+                    ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS
+                ).toFloat()
+            },
+            onValueChange = { mapped ->
+                val next = mapped.roundToInt()
+                if (next != previewInterval) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    previewInterval = next
+                }
+            },
+            onValueChangeFinished = { onCommitIntervalSeconds(previewInterval) },
+            onDecrease = { commitStep(previewInterval - 1) },
+            onIncrease = { commitStep(previewInterval + 1) },
+            canDecrease = previewInterval > ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS,
+            canIncrease = previewInterval < ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS,
+            decreaseContentDescription = stringResource(R.string.reader_auto_turn_decrease_interval),
+            increaseContentDescription = stringResource(R.string.reader_auto_turn_increase_interval)
+        )
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),

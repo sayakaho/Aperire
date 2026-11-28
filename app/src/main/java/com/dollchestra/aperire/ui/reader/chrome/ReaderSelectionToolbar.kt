@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,10 +47,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -62,6 +65,8 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ReaderSelectionToolbar(
@@ -85,12 +90,21 @@ fun ReaderSelectionToolbar(
     }
 
     val context = LocalContext.current
-    val processTextActions = remember(context) {
-        ProcessTextHelper.queryProcessTextActions(context)
+    val processTextActions by produceState(
+        initialValue = ProcessTextHelper.peekCachedActions().orEmpty(),
+        key1 = context
+    ) {
+        if (ProcessTextHelper.peekCachedActions() == null) {
+            value = withContext(Dispatchers.IO) {
+                ProcessTextHelper.queryProcessTextActions(context)
+            }
+        }
     }
 
     val primaryAction = processTextActions.firstOrNull()
-    val secondaryActions = if (processTextActions.size > 1) processTextActions.drop(1) else emptyList()
+    val secondaryActions = remember(processTextActions) {
+        if (processTextActions.size > 1) processTextActions.drop(1) else emptyList()
+    }
 
     val transformOrigin = when (position.placement) {
         SelectionAnchorMath.VerticalPlacement.ABOVE -> TransformOrigin(0.5f, 1f)
@@ -129,167 +143,168 @@ fun ReaderSelectionToolbar(
                     .aperireDropShadow(shape = PillShape, level = shadowLevel)
                     .onSizeChanged { onSizeMeasured?.invoke(it) }
             ) {
-            Row(
-                modifier = Modifier
-                    .height(44.dp)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                IconButton(
-                    onClick = onCopy,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = stringResource(R.string.reader_selection_copy),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = onReadAloud,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Headphones,
-                        contentDescription = stringResource(R.string.reader_selection_read_aloud),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                if (primaryAction != null) {
-                    IconButton(
-                        onClick = { onProcessTextAction(primaryAction) },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        if (primaryAction.icon != null) {
-                            Image(
-                                bitmap = primaryAction.icon,
-                                contentDescription = primaryAction.label,
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Translate,
-                                contentDescription = primaryAction.label,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-
-                IconButton(
-                    onClick = onSearch,
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = stringResource(R.string.reader_selection_search),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                VerticalDivider(
+                Row(
                     modifier = Modifier
-                        .height(16.dp)
-                        .padding(horizontal = 2.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                )
+                        .height(44.dp)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    SelectionToolbarIconButton(
+                        icon = Icons.Default.ContentCopy,
+                        contentDescription = stringResource(R.string.reader_selection_copy),
+                        onClick = onCopy
+                    )
 
-                Box {
-                    IconButton(
-                        onClick = { showMoreMenu = true },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = stringResource(R.string.reader_selection_more),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    SelectionToolbarIconButton(
+                        icon = Icons.Default.Headphones,
+                        contentDescription = stringResource(R.string.reader_selection_read_aloud),
+                        onClick = onReadAloud
+                    )
 
-                    AperirePopoverMenu(
-                        expanded = showMoreMenu,
-                        onDismissRequest = { showMoreMenu = false },
-                        alignment = PopoverAlignment.End,
-                        width = 200.dp
-                    ) {
-                        if (secondaryActions.isNotEmpty()) {
-                            secondaryActions.forEach { action ->
-                                AperireMenuItem(
-                                    text = action.label,
-                                    leadingIcon = {
-                                        if (action.icon != null) {
-                                            Image(
-                                                bitmap = action.icon,
-                                                contentDescription = null,
-                                                modifier = Modifier
-                                                    .size(22.dp)
-                                                    .clip(CircleShape)
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Default.Translate,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        onProcessTextAction(action)
-                                    }
-                                )
-                            }
-
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                                modifier = Modifier.padding(vertical = 4.dp)
+                    if (primaryAction != null) {
+                        IconButton(
+                            onClick = { onProcessTextAction(primaryAction) },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            ProcessTextActionIcon(
+                                action = primaryAction,
+                                contentDescription = primaryAction.label,
+                                bitmapSize = 20.dp,
+                                fallbackIconSize = 18.dp
                             )
                         }
+                    }
 
-                        AperireMenuItem(
-                            text = stringResource(R.string.reader_selection_web_search),
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Language,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onWebSearch()
-                            }
+                    SelectionToolbarIconButton(
+                        icon = Icons.Default.Search,
+                        contentDescription = stringResource(R.string.reader_selection_search),
+                        onClick = onSearch
+                    )
+
+                    VerticalDivider(
+                        modifier = Modifier
+                            .height(16.dp)
+                            .padding(horizontal = 2.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    )
+
+                    Box {
+                        SelectionToolbarIconButton(
+                            icon = Icons.Default.MoreVert,
+                            contentDescription = stringResource(R.string.reader_selection_more),
+                            onClick = { showMoreMenu = true }
                         )
 
-                        AperireMenuItem(
-                            text = stringResource(R.string.reader_selection_share),
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Default.Share,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        AperirePopoverMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                            alignment = PopoverAlignment.End,
+                            width = 200.dp
+                        ) {
+                            if (secondaryActions.isNotEmpty()) {
+                                secondaryActions.forEach { action ->
+                                    AperireMenuItem(
+                                        text = action.label,
+                                        leadingIcon = {
+                                            ProcessTextActionIcon(
+                                                action = action,
+                                                contentDescription = null,
+                                                bitmapSize = 22.dp,
+                                                fallbackIconSize = 24.dp
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            onProcessTextAction(action)
+                                        }
+                                    )
+                                }
+
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                                    modifier = Modifier.padding(vertical = 4.dp)
                                 )
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                onShare()
                             }
-                        )
+
+                            AperireMenuItem(
+                                text = stringResource(R.string.reader_selection_web_search),
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Language,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onWebSearch()
+                                }
+                            )
+
+                            AperireMenuItem(
+                                text = stringResource(R.string.reader_selection_share),
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Share,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onShare()
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
-        }
+    }
+}
+
+@Composable
+private fun SelectionToolbarIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(36.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun ProcessTextActionIcon(
+    action: ProcessTextAction,
+    contentDescription: String?,
+    bitmapSize: Dp,
+    fallbackIconSize: Dp
+) {
+    if (action.icon != null) {
+        Image(
+            bitmap = action.icon,
+            contentDescription = contentDescription,
+            modifier = Modifier
+                .size(bitmapSize)
+                .clip(CircleShape)
+        )
+    } else {
+        Icon(
+            imageVector = Icons.Default.Translate,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(fallbackIconSize)
+        )
     }
 }
 
@@ -302,13 +317,19 @@ data class ProcessTextAction(
 
 object ProcessTextHelper {
 
+    @Volatile
+    private var cachedActions: List<ProcessTextAction>? = null
+
+    fun peekCachedActions(): List<ProcessTextAction>? = cachedActions
+
     fun queryProcessTextActions(context: Context): List<ProcessTextAction> {
+        cachedActions?.let { return it }
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain")
         val resolvedList = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
         val selfPackage = context.packageName
 
-        return resolvedList.mapNotNull { info ->
+        val actions = resolvedList.mapNotNull { info ->
             val activityInfo = info.activityInfo ?: return@mapNotNull null
             if (activityInfo.packageName == selfPackage) return@mapNotNull null
 
@@ -325,6 +346,8 @@ object ProcessTextHelper {
                 component = ComponentName(activityInfo.packageName, activityInfo.name)
             )
         }
+        cachedActions = actions
+        return actions
     }
 
     fun executeProcessText(context: Context, text: String, component: ComponentName) {

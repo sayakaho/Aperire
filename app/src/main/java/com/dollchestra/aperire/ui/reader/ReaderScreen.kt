@@ -1247,61 +1247,77 @@ fun ReaderScreen(
                 )
             }
 
-            val currentSelection = (chromeMode as? ReaderChromeMode.TextSelection)?.event
-            val rawSelectionRect = currentSelection?.rect
-            if (isContentReady &&
-                currentSelection != null &&
-                currentSelection.active &&
-                rawSelectionRect != null &&
-                !currentSelection.isScrolling &&
-                !isCoverChapter
-            ) {
+            if (isContentReady) {
+                val currentSelection = (chromeMode as? ReaderChromeMode.TextSelection)?.event
+                val activeSelectionRect = currentSelection
+                    ?.takeIf { it.active && !it.isScrolling && !isCoverChapter }
+                    ?.rect
+                val isSelectionToolbarVisible = activeSelectionRect != null
+
                 var measuredToolbarSize by remember { mutableStateOf(IntSize.Zero) }
-
-                val absoluteRect = remember(rawSelectionRect, canvasBoundsInRoot) {
-                    val canvasOffset = canvasBoundsInRoot.topLeft
-                    rawSelectionRect.copy(
-                        left = rawSelectionRect.left + canvasOffset.x,
-                        top = rawSelectionRect.top + canvasOffset.y,
-                        right = rawSelectionRect.right + canvasOffset.x,
-                        bottom = rawSelectionRect.bottom + canvasOffset.y,
-                        firstLineTop = rawSelectionRect.firstLineTop + canvasOffset.y,
-                        firstLineBottom = rawSelectionRect.firstLineBottom + canvasOffset.y,
-                        lastLineTop = rawSelectionRect.lastLineTop + canvasOffset.y,
-                        lastLineBottom = rawSelectionRect.lastLineBottom + canvasOffset.y
-                    )
+                // 缓存最后一次有效选区与锚点，确保退出动画期间工具栏停留在原位平滑收起。
+                val lastToolbarCache = remember {
+                    object {
+                        var position = SelectionAnchorMath.ToolbarPosition(
+                            x = 0f,
+                            y = 0f,
+                            placement = SelectionAnchorMath.VerticalPlacement.ABOVE
+                        )
+                        var selection: ReaderOutboundEvent.TextSelectionChanged? = null
+                    }
                 }
 
-                val topInset = with(density) { WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx() }
-                val bottomInset = with(density) { WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx() }
-                val toolbarWidthPx = if (measuredToolbarSize.width > 0) {
-                    measuredToolbarSize.width.toFloat()
+                val toolbarPos = if (activeSelectionRect != null) {
+                    val absoluteRect = remember(activeSelectionRect, canvasBoundsInRoot) {
+                        val canvasOffset = canvasBoundsInRoot.topLeft
+                        activeSelectionRect.copy(
+                            left = activeSelectionRect.left + canvasOffset.x,
+                            top = activeSelectionRect.top + canvasOffset.y,
+                            right = activeSelectionRect.right + canvasOffset.x,
+                            bottom = activeSelectionRect.bottom + canvasOffset.y,
+                            firstLineTop = activeSelectionRect.firstLineTop + canvasOffset.y,
+                            firstLineBottom = activeSelectionRect.firstLineBottom + canvasOffset.y,
+                            lastLineTop = activeSelectionRect.lastLineTop + canvasOffset.y,
+                            lastLineBottom = activeSelectionRect.lastLineBottom + canvasOffset.y
+                        )
+                    }
+
+                    val topInset = with(density) { WindowInsets.statusBars.asPaddingValues().calculateTopPadding().toPx() }
+                    val bottomInset = with(density) { WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().toPx() }
+                    val toolbarWidthPx = if (measuredToolbarSize.width > 0) {
+                        measuredToolbarSize.width.toFloat()
+                    } else {
+                        with(density) { DEFAULT_SELECTION_TOOLBAR_WIDTH.toPx() }
+                    }
+                    val toolbarHeightPx = if (measuredToolbarSize.height > 0) {
+                        measuredToolbarSize.height.toFloat()
+                    } else {
+                        with(density) { DEFAULT_SELECTION_TOOLBAR_HEIGHT.toPx() }
+                    }
+
+                    remember(absoluteRect, toolbarWidthPx, toolbarHeightPx, screenWidthPx, screenHeightPx, topInset, bottomInset) {
+                        SelectionAnchorMath.calculatePosition(
+                            selectionRect = absoluteRect,
+                            toolbarWidthPx = toolbarWidthPx,
+                            toolbarHeightPx = toolbarHeightPx,
+                            viewportWidthPx = screenWidthPx,
+                            viewportHeightPx = screenHeightPx,
+                            topSafeInsetPx = topInset,
+                            bottomSafeInsetPx = bottomInset
+                        )
+                    }.also { computed ->
+                        lastToolbarCache.position = computed
+                        lastToolbarCache.selection = currentSelection
+                    }
                 } else {
-                    with(density) { DEFAULT_SELECTION_TOOLBAR_WIDTH.toPx() }
-                }
-                val toolbarHeightPx = if (measuredToolbarSize.height > 0) {
-                    measuredToolbarSize.height.toFloat()
-                } else {
-                    with(density) { DEFAULT_SELECTION_TOOLBAR_HEIGHT.toPx() }
-                }
-
-                val toolbarPos = remember(absoluteRect, toolbarWidthPx, toolbarHeightPx, screenWidthPx, screenHeightPx, topInset, bottomInset) {
-                    SelectionAnchorMath.calculatePosition(
-                        selectionRect = absoluteRect,
-                        toolbarWidthPx = toolbarWidthPx,
-                        toolbarHeightPx = toolbarHeightPx,
-                        viewportWidthPx = screenWidthPx,
-                        viewportHeightPx = screenHeightPx,
-                        topSafeInsetPx = topInset,
-                        bottomSafeInsetPx = bottomInset
-                    )
+                    lastToolbarCache.position
                 }
 
                 ReaderSelectionToolbar(
-                    visible = true,
+                    visible = isSelectionToolbarVisible,
                     position = toolbarPos,
                     onCopy = {
-                        val text = currentSelection.selectedText.orEmpty()
+                        val text = (currentSelection ?: lastToolbarCache.selection)?.selectedText.orEmpty()
                         clipboardManager.setText(AnnotatedString(text))
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         Toast.makeText(context, resources.getString(R.string.reader_selection_copied_toast), Toast.LENGTH_SHORT).show()
@@ -1309,7 +1325,7 @@ fun ReaderScreen(
                         engineController?.clearSelection()
                     },
                     onReadAloud = {
-                        val anchor = currentSelection.anchor
+                        val anchor = (currentSelection ?: lastToolbarCache.selection)?.anchor
                         engineController?.clearSelection()
                         chromeMode = chromeMode.reduce(ChromeEvent.ClearSelection)
                         viewModel.startTtsFromAnchor(
@@ -1318,7 +1334,7 @@ fun ReaderScreen(
                         )
                     },
                     onSearch = {
-                        val query = currentSelection.selectedText.orEmpty().trim()
+                        val query = (currentSelection ?: lastToolbarCache.selection)?.selectedText.orEmpty().trim()
                         engineController?.clearSelection()
                         if (query.isNotEmpty()) {
                             viewModel.updateSearchQuery(query, immediate = true)
@@ -1328,19 +1344,19 @@ fun ReaderScreen(
                         }
                     },
                     onShare = {
-                        val text = currentSelection.selectedText.orEmpty()
+                        val text = (currentSelection ?: lastToolbarCache.selection)?.selectedText.orEmpty()
                         ProcessTextHelper.executeShare(context, text)
                         chromeMode = chromeMode.reduce(ChromeEvent.ClearSelection)
                         engineController?.clearSelection()
                     },
                     onWebSearch = {
-                        val text = currentSelection.selectedText.orEmpty()
+                        val text = (currentSelection ?: lastToolbarCache.selection)?.selectedText.orEmpty()
                         ProcessTextHelper.executeWebSearch(context, text)
                         chromeMode = chromeMode.reduce(ChromeEvent.ClearSelection)
                         engineController?.clearSelection()
                     },
                     onProcessTextAction = { action ->
-                        val text = currentSelection.selectedText.orEmpty()
+                        val text = (currentSelection ?: lastToolbarCache.selection)?.selectedText.orEmpty()
                         ProcessTextHelper.executeProcessText(context, text, action.component)
                         chromeMode = chromeMode.reduce(ChromeEvent.ClearSelection)
                         engineController?.clearSelection()

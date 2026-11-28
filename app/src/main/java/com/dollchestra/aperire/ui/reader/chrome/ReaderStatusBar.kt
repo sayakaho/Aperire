@@ -8,12 +8,12 @@ import android.os.BatteryManager
 import android.text.format.DateFormat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -100,7 +101,6 @@ data class ReaderStatusBarMetrics(
     val currentPage: Int,
     val totalPages: Int,
     val progressPercent: Float,
-    val chapterProgress: Float = 0f,
     val currentStandardPage: Int,
     val totalStandardPages: Int
 ) {
@@ -113,7 +113,6 @@ data class ReaderStatusBarMetrics(
             val bookTitle = uiState.book?.title.orEmpty()
             val currentChapterTitle = uiState.chapters.getOrNull(uiState.currentChapterIndex)?.title ?: ""
             val currentProgressPercent = uiState.currentProgressPercent
-            val currentChapterProgress = uiState.currentChapterProgress
             val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
 
             val totalChars = if ((uiState.book?.wordCount ?: 0L) > 0L) {
@@ -145,7 +144,6 @@ data class ReaderStatusBarMetrics(
                 currentPage = uiState.currentPage,
                 totalPages = uiState.totalPages,
                 progressPercent = currentProgressPercent,
-                chapterProgress = currentChapterProgress,
                 currentStandardPage = currentStandardPage,
                 totalStandardPages = totalStandardPages
             )
@@ -184,14 +182,48 @@ fun ReaderStatusBarOverlay(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val context = LocalContext.current
     val readingColors = LocalReadingColors.current
     val fontFamily = rememberStatusBarFontFamily(settings)
+    val needsTime = remember(settings) { settings.containsStatusBarComponent(StatusBarComponent.Time) }
+    val needsBattery = remember(settings) { settings.containsStatusBarComponent(StatusBarComponent.Battery) }
+    val systemState = rememberSystemBarState(
+        visible = visible,
+        needsTime = needsTime,
+        needsBattery = needsBattery
+    )
 
-    var currentTime by remember(context) { mutableStateOf(getFormattedTime(context)) }
+    val alpha = if (settings.statusBarDimmed) 0.55f else 0.88f
+    val contentColor = readingColors.onBackground.copy(alpha = alpha)
+    val lowBatteryColor = MaterialTheme.colorScheme.error.copy(alpha = alpha.coerceAtLeast(0.75f))
 
-    DisposableEffect(visible, context) {
-        if (!visible) return@DisposableEffect onDispose {}
+    ReaderStatusBarContent(
+        visible = visible,
+        metrics = metrics,
+        settings = settings,
+        time = systemState.time,
+        batteryLevel = systemState.batteryLevel,
+        isCharging = systemState.isCharging,
+        contentColor = contentColor,
+        lowBatteryColor = lowBatteryColor,
+        fontFamily = fontFamily,
+        modifier = modifier,
+        content = content
+    )
+}
+
+@Composable
+private fun rememberSystemBarState(
+    visible: Boolean,
+    needsTime: Boolean,
+    needsBattery: Boolean
+): SystemBarState {
+    val context = LocalContext.current
+    var currentTime by remember(context) { mutableStateOf(if (needsTime) getFormattedTime(context) else "") }
+    var batteryLevel by remember { mutableIntStateOf(100) }
+    var isCharging by remember { mutableStateOf(false) }
+
+    DisposableEffect(visible, needsTime, context) {
+        if (!visible || !needsTime) return@DisposableEffect onDispose {}
 
         currentTime = getFormattedTime(context)
         val receiver = object : BroadcastReceiver() {
@@ -216,16 +248,8 @@ fun ReaderStatusBarOverlay(
         }
     }
 
-    val initialBatteryState = remember(context) {
-        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        val stickyIntent = context.registerReceiver(null, filter)
-        parseBatteryState(stickyIntent)
-    }
-    var batteryLevel by remember { mutableIntStateOf(initialBatteryState.level) }
-    var isCharging by remember { mutableStateOf(initialBatteryState.isCharging) }
-
-    DisposableEffect(visible, context) {
-        if (!visible) return@DisposableEffect onDispose {}
+    DisposableEffect(visible, needsBattery, context) {
+        if (!visible || !needsBattery) return@DisposableEffect onDispose {}
 
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -236,72 +260,29 @@ fun ReaderStatusBarOverlay(
                 }
             }
         }
-        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        val stickyIntent = context.registerReceiver(receiver, filter)
-        if (stickyIntent != null) {
-            val state = parseBatteryState(stickyIntent)
-            batteryLevel = state.level
-            isCharging = state.isCharging
-        }
+        val stickyIntent = context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val initialState = parseBatteryState(stickyIntent)
+        batteryLevel = initialState.level
+        isCharging = initialState.isCharging
         onDispose {
             context.unregisterReceiver(receiver)
         }
     }
 
-    val alpha = if (settings.statusBarDimmed) 0.55f else 0.88f
-    val contentColor = readingColors.onBackground.copy(alpha = alpha)
-    val lowBatteryColor = MaterialTheme.colorScheme.error.copy(alpha = alpha.coerceAtLeast(0.75f))
-
-    ReaderStatusBarContent(
-        visible = visible,
-        metrics = metrics,
-        settings = settings,
+    return SystemBarState(
         time = currentTime,
-        batteryLevel = batteryLevel,
-        isCharging = isCharging,
-        contentColor = contentColor,
-        lowBatteryColor = lowBatteryColor,
-        fontFamily = fontFamily,
-        modifier = modifier,
-        content = content
-    )
-}
-
-@Composable
-fun ReaderStatusBarRow(
-    leftComponents: List<StatusBarComponent>,
-    centerComponents: List<StatusBarComponent>,
-    rightComponents: List<StatusBarComponent>,
-    metrics: ReaderStatusBarMetrics,
-    settings: ReadingSettings,
-    contentColor: Color,
-    modifier: Modifier = Modifier,
-    lowBatteryColor: Color = MaterialTheme.colorScheme.error.copy(alpha = contentColor.alpha),
-    fontSize: TextUnit = settings.statusBarFontSizeSp.sp,
-    fontFamily: FontFamily = FontFamily.Default,
-    time: String = getFormattedTime(LocalContext.current),
-    batteryLevel: Int = 85,
-    isCharging: Boolean = false
-) {
-    val systemState = SystemBarState(
-        time = time,
         batteryLevel = batteryLevel,
         isCharging = isCharging
     )
-    StatusBarThreeSlotRow(
-        leftComponents = leftComponents,
-        centerComponents = centerComponents,
-        rightComponents = rightComponents,
-        metrics = metrics,
-        systemState = systemState,
-        settings = settings,
-        contentColor = contentColor,
-        lowBatteryColor = lowBatteryColor,
-        fontSize = fontSize,
-        fontFamily = fontFamily,
-        modifier = modifier
-    )
 }
+
+private fun ReadingSettings.containsStatusBarComponent(target: StatusBarComponent): Boolean =
+    target in headerLeftComponents ||
+        target in headerCenterComponents ||
+        target in headerRightComponents ||
+        target in footerLeftComponents ||
+        target in footerCenterComponents ||
+        target in footerRightComponents
 
 @Composable
 fun StatusBarSlotPreview(
@@ -391,10 +372,15 @@ internal fun ReaderStatusBarContent(
         settings.pagePaddingBottomDp.dp
     }
 
-    val statusBarAlpha by animateFloatAsState(
+    val statusBarAlphaState = animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(durationMillis = 150),
         label = "reader_status_bar_alpha"
+    )
+    val systemState = SystemBarState(
+        time = time,
+        batteryLevel = batteryLevel,
+        isCharging = isCharging
     )
 
     Column(
@@ -402,19 +388,17 @@ internal fun ReaderStatusBarContent(
             .fillMaxSize()
             .displayCutoutPadding()
     ) {
-        ReaderStatusBarRow(
+        StatusBarThreeSlotRow(
             leftComponents = settings.headerLeftComponents,
             centerComponents = settings.headerCenterComponents,
             rightComponents = settings.headerRightComponents,
             metrics = metrics,
+            systemState = systemState,
             settings = settings,
             contentColor = contentColor,
             lowBatteryColor = lowBatteryColor,
             fontSize = fontSize,
             fontFamily = fontFamily,
-            time = time,
-            batteryLevel = batteryLevel,
-            isCharging = isCharging,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(headerHeight)
@@ -422,7 +406,7 @@ internal fun ReaderStatusBarContent(
                     start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
                     end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
                 )
-                .graphicsLayer { this.alpha = statusBarAlpha }
+                .graphicsLayer { alpha = statusBarAlphaState.value }
         )
 
         Box(
@@ -437,19 +421,17 @@ internal fun ReaderStatusBarContent(
             content()
         }
 
-        ReaderStatusBarRow(
+        StatusBarThreeSlotRow(
             leftComponents = settings.footerLeftComponents,
             centerComponents = settings.footerCenterComponents,
             rightComponents = settings.footerRightComponents,
             metrics = metrics,
+            systemState = systemState,
             settings = settings,
             contentColor = contentColor,
             lowBatteryColor = lowBatteryColor,
             fontSize = fontSize,
             fontFamily = fontFamily,
-            time = time,
-            batteryLevel = batteryLevel,
-            isCharging = isCharging,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(footerHeight)
@@ -457,7 +439,7 @@ internal fun ReaderStatusBarContent(
                     start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
                     end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
                 )
-                .graphicsLayer { this.alpha = statusBarAlpha }
+                .graphicsLayer { alpha = statusBarAlphaState.value }
         )
     }
 }
@@ -479,9 +461,70 @@ private fun StatusBarThreeSlotRow(
     val leftHasFlex = leftComponents.any { it.isFlexibleTitle }
     val centerHasFlex = centerComponents.any { it.isFlexibleTitle }
     val rightHasFlex = rightComponents.any { it.isFlexibleTitle }
+    val measurePolicy = remember(leftHasFlex, centerHasFlex, rightHasFlex) {
+        MeasurePolicy { measurables, constraints ->
+            val totalWidth = constraints.maxWidth
+            val maxHeight = constraints.maxHeight
+            val gapPx = STATUS_BAR_SLOT_GAP.roundToPx()
+
+            val leftMeasurable = measurables.firstOrNull { it.layoutId == SLOT_ID_LEFT }
+            val centerMeasurable = measurables.firstOrNull { it.layoutId == SLOT_ID_CENTER }
+            val rightMeasurable = measurables.firstOrNull { it.layoutId == SLOT_ID_RIGHT }
+
+            val intrinsicHeight = if (constraints.hasBoundedHeight) maxHeight else Constraints.Infinity
+            val leftSpec = leftMeasurable.toWidthSpec(intrinsicHeight, leftHasFlex)
+            val centerSpec = centerMeasurable.toWidthSpec(intrinsicHeight, centerHasFlex)
+            val rightSpec = rightMeasurable.toWidthSpec(intrinsicHeight, rightHasFlex)
+
+            val plan = computeThreeSlotLayout(
+                totalWidth = totalWidth,
+                gap = gapPx,
+                left = leftSpec,
+                center = centerSpec,
+                right = rightSpec
+            )
+
+            val leftPlaceable = leftMeasurable?.measure(
+                Constraints(minWidth = 0, maxWidth = plan.leftWidth, minHeight = 0, maxHeight = maxHeight)
+            )
+            val centerPlaceable = centerMeasurable?.measure(
+                Constraints(minWidth = 0, maxWidth = plan.centerWidth, minHeight = 0, maxHeight = maxHeight)
+            )
+            val rightPlaceable = rightMeasurable?.measure(
+                Constraints(minWidth = 0, maxWidth = plan.rightWidth, minHeight = 0, maxHeight = maxHeight)
+            )
+
+            val layoutHeight = if (constraints.hasFixedHeight) {
+                constraints.maxHeight
+            } else {
+                maxOf(
+                    constraints.minHeight,
+                    leftPlaceable?.height ?: 0,
+                    centerPlaceable?.height ?: 0,
+                    rightPlaceable?.height ?: 0
+                ).coerceAtMost(maxHeight)
+            }
+
+            layout(totalWidth, layoutHeight) {
+                leftPlaceable?.placeRelative(
+                    x = plan.leftX,
+                    y = (layoutHeight - leftPlaceable.height) / 2
+                )
+                centerPlaceable?.placeRelative(
+                    x = plan.centerX + (plan.centerWidth - centerPlaceable.width) / 2,
+                    y = (layoutHeight - centerPlaceable.height) / 2
+                )
+                rightPlaceable?.placeRelative(
+                    x = plan.rightX + (plan.rightWidth - rightPlaceable.width),
+                    y = (layoutHeight - rightPlaceable.height) / 2
+                )
+            }
+        }
+    }
 
     Layout(
         modifier = modifier,
+        measurePolicy = measurePolicy,
         content = {
             if (leftComponents.isNotEmpty()) {
                 StatusBarSlotGroup(
@@ -526,64 +569,7 @@ private fun StatusBarThreeSlotRow(
                 )
             }
         }
-    ) { measurables, constraints ->
-        val totalWidth = constraints.maxWidth
-        val maxHeight = constraints.maxHeight
-        val gapPx = STATUS_BAR_SLOT_GAP.roundToPx()
-
-        val leftMeasurable = measurables.firstOrNull { it.layoutId == SLOT_ID_LEFT }
-        val centerMeasurable = measurables.firstOrNull { it.layoutId == SLOT_ID_CENTER }
-        val rightMeasurable = measurables.firstOrNull { it.layoutId == SLOT_ID_RIGHT }
-
-        val intrinsicHeight = if (constraints.hasBoundedHeight) maxHeight else Constraints.Infinity
-        val leftSpec = leftMeasurable.toWidthSpec(intrinsicHeight, leftHasFlex)
-        val centerSpec = centerMeasurable.toWidthSpec(intrinsicHeight, centerHasFlex)
-        val rightSpec = rightMeasurable.toWidthSpec(intrinsicHeight, rightHasFlex)
-
-        val plan = computeThreeSlotLayout(
-            totalWidth = totalWidth,
-            gap = gapPx,
-            left = leftSpec,
-            center = centerSpec,
-            right = rightSpec
-        )
-
-        val leftPlaceable = leftMeasurable?.measure(
-            Constraints(minWidth = 0, maxWidth = plan.leftWidth, minHeight = 0, maxHeight = maxHeight)
-        )
-        val centerPlaceable = centerMeasurable?.measure(
-            Constraints(minWidth = 0, maxWidth = plan.centerWidth, minHeight = 0, maxHeight = maxHeight)
-        )
-        val rightPlaceable = rightMeasurable?.measure(
-            Constraints(minWidth = 0, maxWidth = plan.rightWidth, minHeight = 0, maxHeight = maxHeight)
-        )
-
-        val layoutHeight = if (constraints.hasFixedHeight) {
-            constraints.maxHeight
-        } else {
-            maxOf(
-                constraints.minHeight,
-                leftPlaceable?.height ?: 0,
-                centerPlaceable?.height ?: 0,
-                rightPlaceable?.height ?: 0
-            ).coerceAtMost(maxHeight)
-        }
-
-        layout(totalWidth, layoutHeight) {
-            leftPlaceable?.placeRelative(
-                x = plan.leftX,
-                y = (layoutHeight - leftPlaceable.height) / 2
-            )
-            centerPlaceable?.placeRelative(
-                x = plan.centerX + (plan.centerWidth - centerPlaceable.width) / 2,
-                y = (layoutHeight - centerPlaceable.height) / 2
-            )
-            rightPlaceable?.placeRelative(
-                x = plan.rightX + (plan.rightWidth - rightPlaceable.width),
-                y = (layoutHeight - rightPlaceable.height) / 2
-            )
-        }
-    }
+    )
 }
 
 private fun Measurable?.toWidthSpec(height: Int, hasFlexible: Boolean): SlotWidthSpec {
@@ -660,19 +646,17 @@ private fun StatusBarSlotGroup(
                         maxLines = 1
                     )
                 }
-                Box {
-                    RenderSlotComponent(
-                        component = component,
-                        metrics = metrics,
-                        systemState = systemState,
-                        settings = settings,
-                        contentColor = contentColor,
-                        lowBatteryColor = lowBatteryColor,
-                        fontSize = fontSize,
-                        fontFamily = fontFamily,
-                        textAlign = textAlign
-                    )
-                }
+                RenderSlotComponent(
+                    component = component,
+                    metrics = metrics,
+                    systemState = systemState,
+                    settings = settings,
+                    contentColor = contentColor,
+                    lowBatteryColor = lowBatteryColor,
+                    fontSize = fontSize,
+                    fontFamily = fontFamily,
+                    textAlign = textAlign
+                )
             }
         }
     )
@@ -850,7 +834,6 @@ private fun RenderSlotComponent(
             )
         }
         StatusBarComponent.ChapterPages -> {
-            if (metrics.totalPages <= 0) return
             val pagesText = when (settings.chapterPagesVariant) {
                 ChapterPagesVariant.CurrentAndTotal -> stringResource(
                     R.string.status_bar_chapter_pages_current_total_val,
@@ -957,63 +940,75 @@ private fun MicroBatteryIcon(
     modifier: Modifier = Modifier,
     isCharging: Boolean = false
 ) {
-    Canvas(modifier = modifier.size(width = 18.dp, height = 9.dp)) {
-        val strokeWidthPx = 1.dp.toPx()
-        val cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-        val bodyWidth = size.width - 2.5.dp.toPx()
-        val bodyHeight = size.height
+    Spacer(
+        modifier = modifier
+            .size(width = 18.dp, height = 9.dp)
+            .drawWithCache {
+                val stroke = Stroke(width = 1.dp.toPx())
+                val bodyCornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                val bodyWidth = size.width - 2.5.dp.toPx()
+                val bodyHeight = size.height
+                val bodySize = Size(bodyWidth, bodyHeight)
 
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(0f, 0f),
-            size = Size(bodyWidth, bodyHeight),
-            cornerRadius = cornerRadius,
-            style = Stroke(width = strokeWidthPx)
-        )
+                val capWidth = 1.5.dp.toPx()
+                val capHeight = bodyHeight * 0.45f
+                val capTopLeft = Offset(bodyWidth + 0.5.dp.toPx(), (bodyHeight - capHeight) / 2f)
+                val capSize = Size(capWidth, capHeight)
+                val capCornerRadius = CornerRadius(0.8.dp.toPx(), 0.8.dp.toPx())
 
-        val capWidth = 1.5.dp.toPx()
-        val capHeight = bodyHeight * 0.45f
-        val capTop = (bodyHeight - capHeight) / 2f
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(bodyWidth + 0.5.dp.toPx(), capTop),
-            size = Size(capWidth, capHeight),
-            cornerRadius = CornerRadius(0.8.dp.toPx(), 0.8.dp.toPx())
-        )
+                val fillPadding = 1.5.dp.toPx()
+                val fillTopLeft = Offset(fillPadding, fillPadding)
+                val maxFillWidth = (bodyWidth - fillPadding * 2f).coerceAtLeast(0f)
+                val fillHeight = (bodyHeight - fillPadding * 2f).coerceAtLeast(0f)
+                val fillCornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
 
-        val fillPadding = 1.5.dp.toPx()
-        val maxFillWidth = (bodyWidth - fillPadding * 2f).coerceAtLeast(0f)
-        val fillWidth = (maxFillWidth * (level / 100f)).coerceIn(0f, maxFillWidth)
-        val fillHeight = (bodyHeight - fillPadding * 2f).coerceAtLeast(0f)
+                val cx = bodyWidth / 2f
+                val cy = bodyHeight / 2f
+                val boltHalfH = bodyHeight * 0.40f
+                val boltHalfW = bodyHeight * 0.24f
+                val boltPath = Path().apply {
+                    moveTo(cx + boltHalfW * 0.30f, cy - boltHalfH)
+                    lineTo(cx - boltHalfW, cy + boltHalfH * 0.12f)
+                    lineTo(cx - boltHalfW * 0.05f, cy + boltHalfH * 0.12f)
+                    lineTo(cx - boltHalfW * 0.30f, cy + boltHalfH)
+                    lineTo(cx + boltHalfW, cy - boltHalfH * 0.12f)
+                    lineTo(cx + boltHalfW * 0.05f, cy - boltHalfH * 0.12f)
+                    close()
+                }
 
-        if (fillWidth > 0f && fillHeight > 0f) {
-            // 充电态降低底色填充透明度，确保居中闪电符号在 9dp 高度下保持锐利对比。
-            val fillColor = if (isCharging) color.copy(alpha = color.alpha * 0.30f) else color
-            drawRoundRect(
-                color = fillColor,
-                topLeft = Offset(fillPadding, fillPadding),
-                size = Size(fillWidth, fillHeight),
-                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
-            )
-        }
+                onDrawBehind {
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset.Zero,
+                        size = bodySize,
+                        cornerRadius = bodyCornerRadius,
+                        style = stroke
+                    )
+                    drawRoundRect(
+                        color = color,
+                        topLeft = capTopLeft,
+                        size = capSize,
+                        cornerRadius = capCornerRadius
+                    )
 
-        if (isCharging) {
-            val cx = bodyWidth / 2f
-            val cy = bodyHeight / 2f
-            val boltHalfH = bodyHeight * 0.40f
-            val boltHalfW = bodyHeight * 0.24f
-            val boltPath = Path().apply {
-                moveTo(cx + boltHalfW * 0.30f, cy - boltHalfH)
-                lineTo(cx - boltHalfW, cy + boltHalfH * 0.12f)
-                lineTo(cx - boltHalfW * 0.05f, cy + boltHalfH * 0.12f)
-                lineTo(cx - boltHalfW * 0.30f, cy + boltHalfH)
-                lineTo(cx + boltHalfW, cy - boltHalfH * 0.12f)
-                lineTo(cx + boltHalfW * 0.05f, cy - boltHalfH * 0.12f)
-                close()
+                    val fillWidth = (maxFillWidth * (level / 100f)).coerceIn(0f, maxFillWidth)
+                    if (fillWidth > 0f && fillHeight > 0f) {
+                        // 充电态降低底色填充透明度，确保居中闪电符号在 9dp 高度下保持锐利对比。
+                        val fillColor = if (isCharging) color.copy(alpha = color.alpha * 0.30f) else color
+                        drawRoundRect(
+                            color = fillColor,
+                            topLeft = fillTopLeft,
+                            size = Size(fillWidth, fillHeight),
+                            cornerRadius = fillCornerRadius
+                        )
+                    }
+
+                    if (isCharging) {
+                        drawPath(path = boltPath, color = color)
+                    }
+                }
             }
-            drawPath(path = boltPath, color = color)
-        }
-    }
+    )
 }
 
 // endregion

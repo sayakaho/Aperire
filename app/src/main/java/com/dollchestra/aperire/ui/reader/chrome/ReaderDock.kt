@@ -5,10 +5,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -66,6 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -115,13 +115,19 @@ import kotlinx.coroutines.launch
 
 // region 1. 对外契约与 Dock 主入口
 
-private object ReorderTokens {
+private object DockTokens {
+    val HorizontalMargin = 20.dp
+    val ContainerMaxWidth = 560.dp
+    val SubPanelMaxWidth = 480.dp
+    val SubPanelBottomGap = 10.dp
+    val SubPanelPadding = 14.dp
+    val ActionSlotSize = 48.dp
+    val ActionIconSize = 24.dp
     val CardCorner = 16.dp
     val CardShape = RoundedCornerShape(CardCorner)
     val CardHeight = 52.dp
     val CardHorizontalPadding = 14.dp
     val CardIconLabelGap = 10.dp
-    val IconSize = 24.dp
     const val PANEL_COLUMNS = 2
     const val PANEL_ROWS_PER_PAGE = 3
     const val PANEL_ITEMS_PER_PAGE = PANEL_COLUMNS * PANEL_ROWS_PER_PAGE
@@ -137,6 +143,8 @@ private object ReorderTokens {
     const val EDGE_COOLDOWN_DURATION_NS = 300_000_000L
     const val EDGE_SCROLL_DURATION_MS = 280
 }
+
+private class MutableRef<T>(var value: T)
 
 sealed interface ReaderDockPanel {
     data object Progress : ReaderDockPanel
@@ -240,10 +248,16 @@ fun ReaderDock(
         }
         LaunchedEffect(actionOrder) { reorderState.syncExternal(actionOrder) }
 
-        val orderedActions = reorderState.order.mapNotNull(itemsByAction::get)
+        val orderedActions = remember(reorderState.order, itemsByAction) {
+            reorderState.order.mapNotNull(itemsByAction::get)
+        }
         val hasOverflow = orderedActions.size > ReaderDockMath.PINNED_SLOT_COUNT
-        val pinnedActions = orderedActions.take(ReaderDockMath.PINNED_SLOT_COUNT)
-        val overflowActions = orderedActions.drop(ReaderDockMath.PINNED_SLOT_COUNT)
+        val pinnedActions = remember(orderedActions) {
+            orderedActions.take(ReaderDockMath.PINNED_SLOT_COUNT)
+        }
+        val overflowActions = remember(orderedActions) {
+            orderedActions.drop(ReaderDockMath.PINNED_SLOT_COUNT)
+        }
 
         val resolvedPanel = if (activePanel == ReaderDockPanel.MoreActions && !hasOverflow) {
             ReaderDockPanel.Progress
@@ -271,14 +285,14 @@ fun ReaderDock(
                 .displayCutoutPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp - panelShadowBleedH, vertical = DockMetrics.BottomMargin)
+                .padding(horizontal = DockTokens.HorizontalMargin - panelShadowBleedH, vertical = DockMetrics.BottomMargin)
                 .onPlaced { reorderState.root = it },
             contentAlignment = Alignment.BottomCenter
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .widthIn(max = 560.dp + panelShadowBleedH * 2)
+                    .widthIn(max = DockTokens.ContainerMaxWidth + panelShadowBleedH * 2)
                     .fillMaxWidth()
             ) {
                 AnimatedContent(
@@ -356,47 +370,22 @@ fun ReaderDock(
                             )
                         }
                         ReaderDockPanel.MoreActions -> {
-                            Box(
-                                contentAlignment = Alignment.BottomCenter,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        start = panelShadowBleedH,
-                                        end = panelShadowBleedH,
-                                        top = AperireShadowLevel.Panel.bleedTop,
-                                        bottom = 10.dp
-                                    )
-                            ) {
-                                ActionPanelSection(
-                                    overflowActions = overflowActions,
-                                    reorderState = reorderState,
-                                    reorderEnabled = isReorderActive,
-                                    onDismissRequest = { onSelectPanel(ReaderDockPanel.Progress) },
-                                    modifier = Modifier
-                                        .widthIn(max = 480.dp)
-                                        .fillMaxWidth()
-                                )
-                            }
+                            ActionPanelSection(
+                                overflowActions = overflowActions,
+                                reorderState = reorderState,
+                                reorderEnabled = isReorderActive,
+                                onDismissRequest = { onSelectPanel(ReaderDockPanel.Progress) }
+                            )
                         }
                         is ReaderDockPanel.ActionConfig -> {
-                            Box(
-                                contentAlignment = Alignment.BottomCenter,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        start = panelShadowBleedH,
-                                        end = panelShadowBleedH,
-                                        top = AperireShadowLevel.Panel.bleedTop,
-                                        bottom = 10.dp
-                                    )
-                            ) {
-                                ActionConfigPanelContainer(
-                                    action = panel.action,
-                                    content = actionConfigContent,
+                            DockSubPanelSurface {
+                                Box(
                                     modifier = Modifier
-                                        .widthIn(max = 480.dp)
                                         .fillMaxWidth()
-                                )
+                                        .padding(DockTokens.SubPanelPadding)
+                                ) {
+                                    actionConfigContent?.invoke(panel.action)
+                                }
                             }
                         }
                     }
@@ -406,7 +395,7 @@ fun ReaderDock(
                     FloatingDockSurface(
                         modifier = Modifier
                             .padding(horizontal = panelShadowBleedH)
-                            .widthIn(max = 480.dp)
+                            .widthIn(max = DockTokens.SubPanelMaxWidth)
                             .fillMaxWidth()
                     ) {
                         Row(
@@ -423,7 +412,7 @@ fun ReaderDock(
                                     action = action.action,
                                     enabled = isReorderActive,
                                     wellShape = CircleShape,
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier.size(DockTokens.ActionSlotSize)
                                 ) {
                                     DockActionButton(action = action)
                                 }
@@ -464,28 +453,46 @@ fun ReaderDock(
 // region 2. 动作按钮与二级面板容器
 
 @Composable
-private fun ActionConfigPanelContainer(
-    action: ReaderDockAction,
-    content: (@Composable (ReaderDockAction) -> Unit)?,
-    modifier: Modifier = Modifier
+private fun DockSubPanelSurface(
+    modifier: Modifier = Modifier,
+    surfaceModifier: Modifier = Modifier,
+    content: @Composable () -> Unit
 ) {
-    Surface(
-        shape = ExpressiveShapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        modifier = modifier.aperireDropShadow(
-            shape = ExpressiveShapes.large,
-            level = AperireShadowLevel.Panel
-        )
+    val panelShadowBleedH = AperireShadowLevel.Panel.bleedHorizontal
+    Box(
+        contentAlignment = Alignment.BottomCenter,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = panelShadowBleedH,
+                end = panelShadowBleedH,
+                top = AperireShadowLevel.Panel.bleedTop,
+                bottom = DockTokens.SubPanelBottomGap
+            )
     ) {
-        Box(
-            modifier = Modifier
+        Surface(
+            shape = ExpressiveShapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+            modifier = surfaceModifier
+                .widthIn(max = DockTokens.SubPanelMaxWidth)
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp)
-        ) {
-            content?.invoke(action)
-        }
+                .aperireDropShadow(
+                    shape = ExpressiveShapes.large,
+                    level = AperireShadowLevel.Panel
+                ),
+            content = content
+        )
+    }
+}
+
+internal fun DockActionItem.invoke() {
+    when (this) {
+        is DockActionItem.SheetLauncher -> onClick()
+        is DockActionItem.PanelLauncher -> onOpenPanel()
+        is DockActionItem.ToggleShortcut -> onToggle()
+        is DockActionItem.CycleShortcut -> onCycle()
     }
 }
 
@@ -520,32 +527,32 @@ private fun ActionPanelSection(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val pages = remember(overflowActions) {
-        overflowActions.chunked(ReorderTokens.PANEL_ITEMS_PER_PAGE)
+        overflowActions.chunked(DockTokens.PANEL_ITEMS_PER_PAGE)
     }
     val pageCount = pages.size.coerceAtLeast(1)
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pageCount })
     val rowsToReserve = if (pageCount > 1) {
-        ReorderTokens.PANEL_ROWS_PER_PAGE
+        DockTokens.PANEL_ROWS_PER_PAGE
     } else {
-        ((overflowActions.size + ReorderTokens.PANEL_COLUMNS - 1) / ReorderTokens.PANEL_COLUMNS)
+        ((overflowActions.size + DockTokens.PANEL_COLUMNS - 1) / DockTokens.PANEL_COLUMNS)
             .coerceAtLeast(1)
     }
-    val pagerHeight = ReorderTokens.CardHeight * rowsToReserve +
-        ReorderTokens.PanelRowSpacing * (rowsToReserve - 1)
+    val pagerHeight = DockTokens.CardHeight * rowsToReserve +
+        DockTokens.PanelRowSpacing * (rowsToReserve - 1)
 
-    var panelCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var pageTurnJob by remember { mutableStateOf<Job?>(null) }
+    val panelCoordinatesRef = remember { MutableRef<LayoutCoordinates?>(null) }
+    val pageTurnJobRef = remember { MutableRef<Job?>(null) }
 
-    val edgeWidthPx = with(density) { ReorderTokens.EdgeTriggerWidth.toPx() }
-    val topSlopPx = with(density) { ReorderTokens.EdgeTopSlop.toPx() }
-    val bottomSlopPx = with(density) { ReorderTokens.EdgeBottomSlop.toPx() }
-    val verticalPaddingPx = with(density) { ReorderTokens.PanelVerticalPadding.toPx() }
-    val rowPitchPx = with(density) { (ReorderTokens.CardHeight + ReorderTokens.PanelRowSpacing).toPx() }
+    val edgeWidthPx = with(density) { DockTokens.EdgeTriggerWidth.toPx() }
+    val topSlopPx = with(density) { DockTokens.EdgeTopSlop.toPx() }
+    val bottomSlopPx = with(density) { DockTokens.EdgeBottomSlop.toPx() }
+    val verticalPaddingPx = with(density) { DockTokens.PanelVerticalPadding.toPx() }
+    val rowPitchPx = with(density) { (DockTokens.CardHeight + DockTokens.PanelRowSpacing).toPx() }
 
     val resolvePanelBounds: () -> Rect? = remember(reorderState) {
         {
             val root = reorderState.root
-            val coords = panelCoordinates
+            val coords = panelCoordinatesRef.value
             if (root != null && coords != null && root.isAttached && coords.isAttached) {
                 root.localBoundingBoxOf(coords, clipBounds = false)
             } else {
@@ -554,19 +561,23 @@ private fun ActionPanelSection(
         }
     }
 
-    SideEffect {
-        reorderState.overflowItemsPerPage = ReorderTokens.PANEL_ITEMS_PER_PAGE
-        reorderState.hitTestSuspended = pagerState.isScrollInProgress || pageTurnJob?.isActive == true
-        if (pageTurnJob?.isActive != true && !pagerState.isScrollInProgress) {
-            reorderState.activeOverflowPage = pagerState.currentPage
-        }
-        reorderState.onBeforeSettle = { pageTurnJob?.join() }
+    LaunchedEffect(pagerState, reorderState) {
+        snapshotFlow { pagerState.isScrollInProgress to pagerState.currentPage }
+            .collect { (isScrolling, currentPage) ->
+                val isPageTurning = pageTurnJobRef.value?.isActive == true
+                reorderState.hitTestSuspended = isScrolling || isPageTurning
+                if (!isScrolling && !isPageTurning) {
+                    reorderState.activeOverflowPage = currentPage
+                }
+            }
     }
 
     DisposableEffect(reorderState) {
+        reorderState.overflowItemsPerPage = DockTokens.PANEL_ITEMS_PER_PAGE
+        reorderState.onBeforeSettle = { pageTurnJobRef.value?.join() }
         onDispose {
-            pageTurnJob?.cancel()
-            pageTurnJob = null
+            pageTurnJobRef.value?.cancel()
+            pageTurnJobRef.value = null
             reorderState.activeOverflowPage = 0
             reorderState.hitTestSuspended = false
             reorderState.onBeforeSettle = null
@@ -583,7 +594,7 @@ private fun ActionPanelSection(
         while (reorderState.isDragging) {
             val triggerDir = withFrameNanos { frameNs ->
                 if (!reorderState.isDragging) return@withFrameNanos 0
-                if (pageTurnJob?.isActive == true || pagerState.isScrollInProgress || frameNs < cooldownUntilNs) {
+                if (pageTurnJobRef.value?.isActive == true || pagerState.isScrollInProgress || frameNs < cooldownUntilNs) {
                     activeDir = 0
                     dwellStartNs = 0L
                     return@withFrameNanos 0
@@ -607,7 +618,7 @@ private fun ActionPanelSection(
                     dwellStartNs = if (dir != 0) frameNs else 0L
                     return@withFrameNanos 0
                 }
-                if (frameNs - dwellStartNs >= ReorderTokens.EDGE_DWELL_DURATION_NS) {
+                if (frameNs - dwellStartNs >= DockTokens.EDGE_DWELL_DURATION_NS) {
                     activeDir = 0
                     dwellStartNs = 0L
                     return@withFrameNanos dir
@@ -622,7 +633,7 @@ private fun ActionPanelSection(
                     val desiredRow = if (bounds != null && rowPitchPx > 0f) {
                         ((reorderState.currentPointer.y - bounds.top - verticalPaddingPx) / rowPitchPx)
                             .toInt()
-                            .coerceIn(0, ReorderTokens.PANEL_ROWS_PER_PAGE - 1)
+                            .coerceIn(0, DockTokens.PANEL_ROWS_PER_PAGE - 1)
                     } else {
                         0
                     }
@@ -631,52 +642,55 @@ private fun ActionPanelSection(
                         desiredRow = desiredRow,
                         flipDirection = triggerDir
                     )
-                    val previousJob = pageTurnJob
+                    val previousJob = pageTurnJobRef.value
+                    reorderState.hitTestSuspended = true
                     val newJob = scope.launch {
                         previousJob?.cancelAndJoin()
                         pagerState.animateScrollToPage(
                             page = targetPage,
                             animationSpec = tween(
-                                durationMillis = ReorderTokens.EDGE_SCROLL_DURATION_MS,
+                                durationMillis = DockTokens.EDGE_SCROLL_DURATION_MS,
                                 easing = MotionTokens.M3EmphasizedEasing
                             )
                         )
                     }
-                    pageTurnJob = newJob
-                    newJob.join()
+                    pageTurnJobRef.value = newJob
+                    try {
+                        newJob.join()
+                    } finally {
+                        if (pageTurnJobRef.value === newJob) {
+                            pageTurnJobRef.value = null
+                        }
+                        reorderState.hitTestSuspended = pagerState.isScrollInProgress
+                        if (!pagerState.isScrollInProgress) {
+                            reorderState.activeOverflowPage = pagerState.currentPage
+                        }
+                    }
                     withFrameNanos { finishNs ->
-                        cooldownUntilNs = finishNs + ReorderTokens.EDGE_COOLDOWN_DURATION_NS
+                        cooldownUntilNs = finishNs + DockTokens.EDGE_COOLDOWN_DURATION_NS
                     }
                 }
             }
         }
     }
 
-    Surface(
-        shape = ExpressiveShapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-        modifier = modifier
-            .aperireDropShadow(
-                shape = ExpressiveShapes.large,
-                level = AperireShadowLevel.Panel
-            )
-            .onPlaced { panelCoordinates = it }
+    DockSubPanelSurface(
+        modifier = modifier,
+        surfaceModifier = Modifier.onPlaced { panelCoordinatesRef.value = it }
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = ReorderTokens.PanelVerticalPadding)
+                .padding(vertical = DockTokens.PanelVerticalPadding)
         ) {
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = pageCount,
                 userScrollEnabled = !reorderState.isDragging && !reorderState.isSettling,
-                contentPadding = PaddingValues(horizontal = ReorderTokens.PanelHorizontalPadding),
-                pageSpacing = ReorderTokens.PanelPageSpacing,
+                contentPadding = PaddingValues(horizontal = DockTokens.PanelHorizontalPadding),
+                pageSpacing = DockTokens.PanelPageSpacing,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(pagerHeight)
@@ -684,20 +698,20 @@ private fun ActionPanelSection(
                 val pageActions = pages.getOrElse(pageIndex) { emptyList() }
                 val isPageActive = pageIndex == pagerState.currentPage
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(ReorderTokens.PanelRowSpacing),
+                    verticalArrangement = Arrangement.spacedBy(DockTokens.PanelRowSpacing),
                     modifier = Modifier
                         .fillMaxWidth()
                         .fillMaxHeight()
                 ) {
-                    pageActions.chunked(ReorderTokens.PANEL_COLUMNS).forEachIndexed { row, rowActions ->
+                    pageActions.chunked(DockTokens.PANEL_COLUMNS).forEachIndexed { row, rowActions ->
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(ReorderTokens.PanelColSpacing),
+                            horizontalArrangement = Arrangement.spacedBy(DockTokens.PanelColSpacing),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             rowActions.forEachIndexed { col, action ->
                                 val slotIndex = ReaderDockMath.PINNED_SLOT_COUNT +
-                                    pageIndex * ReorderTokens.PANEL_ITEMS_PER_PAGE +
-                                    row * ReorderTokens.PANEL_COLUMNS +
+                                    pageIndex * DockTokens.PANEL_ITEMS_PER_PAGE +
+                                    row * DockTokens.PANEL_COLUMNS +
                                     col
                                 ReorderSlot(
                                     state = reorderState,
@@ -705,10 +719,10 @@ private fun ActionPanelSection(
                                     action = action.action,
                                     enabled = reorderEnabled,
                                     canStartDrag = isPageActive && !pagerState.isScrollInProgress,
-                                    wellShape = ReorderTokens.CardShape,
+                                    wellShape = DockTokens.CardShape,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(ReorderTokens.CardHeight)
+                                        .height(DockTokens.CardHeight)
                                 ) {
                                     ActionPanelCard(
                                         action = action,
@@ -718,12 +732,7 @@ private fun ActionPanelSection(
                                             if (action.dismissOnInvoke) {
                                                 onDismissRequest()
                                             }
-                                            when (action) {
-                                                is DockActionItem.SheetLauncher -> action.onClick()
-                                                is DockActionItem.PanelLauncher -> action.onOpenPanel()
-                                                is DockActionItem.ToggleShortcut -> action.onToggle()
-                                                is DockActionItem.CycleShortcut -> action.onCycle()
-                                            }
+                                            action.invoke()
                                         }
                                     )
                                 }
@@ -810,35 +819,26 @@ private fun ActionPanelCard(
     }
 
     Surface(
-        shape = ReorderTokens.CardShape,
+        shape = DockTokens.CardShape,
         color = containerColor,
         modifier = modifier
-            .clip(ReorderTokens.CardShape)
+            .clip(DockTokens.CardShape)
             .clickable(enabled = action.enabled, onClick = onClick)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = ReorderTokens.CardHorizontalPadding)
+                .padding(horizontal = DockTokens.CardHorizontalPadding)
         ) {
-            AnimatedContent(
-                targetState = action.displayIcon(),
-                transitionSpec = {
-                    (fadeIn(MotionTokens.smoothPlacement()) + scaleIn(MotionTokens.smoothPlacement(), initialScale = 0.82f))
-                        .togetherWith(fadeOut(MotionTokens.smoothPlacement()) + scaleOut(MotionTokens.smoothPlacement(), targetScale = 0.82f))
-                },
+            AnimatedActionIcon(
+                icon = action.displayIcon(),
+                contentDescription = action.contentDescription,
+                tint = contentColor,
                 label = "action_panel_icon_anim_${action.action.name}"
-            ) { iconVector ->
-                Icon(
-                    imageVector = iconVector,
-                    contentDescription = action.contentDescription,
-                    tint = contentColor,
-                    modifier = Modifier.size(ReorderTokens.IconSize)
-                )
-            }
+            )
 
-            Spacer(modifier = Modifier.width(ReorderTokens.CardIconLabelGap))
+            Spacer(modifier = Modifier.width(DockTokens.CardIconLabelGap))
 
             AnimatedContent(
                 targetState = action.label,
@@ -863,7 +863,7 @@ private fun ActionPanelCard(
 }
 
 @Composable
-fun DockActionButton(
+private fun DockActionButton(
     action: DockActionItem,
     modifier: Modifier = Modifier
 ) {
@@ -880,89 +880,60 @@ fun DockActionButton(
         label = "dock_action_icon_color"
     )
 
+    val supportsIconMorph = when (action) {
+        is DockActionItem.SheetLauncher -> false
+        is DockActionItem.ToggleShortcut -> action.activeIcon != action.inactiveIcon
+        is DockActionItem.PanelLauncher,
+        is DockActionItem.CycleShortcut -> true
+    }
+
     IconButton(
         enabled = action.enabled,
         onClick = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            when (action) {
-                is DockActionItem.SheetLauncher -> action.onClick()
-                is DockActionItem.PanelLauncher -> action.onOpenPanel()
-                is DockActionItem.ToggleShortcut -> action.onToggle()
-                is DockActionItem.CycleShortcut -> action.onCycle()
-            }
+            action.invoke()
         },
-        modifier = modifier.size(48.dp)
+        modifier = modifier.size(DockTokens.ActionSlotSize)
     ) {
-        when (action) {
-            is DockActionItem.SheetLauncher -> {
-                Icon(
-                    imageVector = action.icon,
-                    contentDescription = action.contentDescription,
-                    tint = iconColor,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            is DockActionItem.PanelLauncher -> {
-                AnimatedContent(
-                    targetState = action.icon,
-                    transitionSpec = {
-                        (fadeIn(MotionTokens.smoothPlacement()) + scaleIn(MotionTokens.smoothPlacement(), initialScale = 0.82f))
-                            .togetherWith(fadeOut(MotionTokens.smoothPlacement()) + scaleOut(MotionTokens.smoothPlacement(), targetScale = 0.82f))
-                    },
-                    label = "dock_panel_anim_${action.action.name}"
-                ) { iconVector ->
-                    Icon(
-                        imageVector = iconVector,
-                        contentDescription = action.contentDescription,
-                        tint = iconColor,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-            is DockActionItem.ToggleShortcut -> {
-                if (action.activeIcon == action.inactiveIcon) {
-                    Icon(
-                        imageVector = action.activeIcon,
-                        contentDescription = action.contentDescription,
-                        tint = iconColor,
-                        modifier = Modifier.size(24.dp)
-                    )
-                } else {
-                    AnimatedContent(
-                        targetState = action.isActive,
-                        transitionSpec = {
-                            (fadeIn(MotionTokens.smoothPlacement()) + scaleIn(MotionTokens.smoothPlacement(), initialScale = 0.82f))
-                                .togetherWith(fadeOut(MotionTokens.smoothPlacement()) + scaleOut(MotionTokens.smoothPlacement(), targetScale = 0.82f))
-                        },
-                        label = "dock_toggle_anim_${action.action.name}"
-                    ) { active ->
-                        Icon(
-                            imageVector = if (active) action.activeIcon else action.inactiveIcon,
-                            contentDescription = action.contentDescription,
-                            tint = iconColor,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-            }
-            is DockActionItem.CycleShortcut -> {
-                AnimatedContent(
-                    targetState = action.icon,
-                    transitionSpec = {
-                        (fadeIn(MotionTokens.smoothPlacement()) + scaleIn(MotionTokens.smoothPlacement(), initialScale = 0.82f))
-                            .togetherWith(fadeOut(MotionTokens.smoothPlacement()) + scaleOut(MotionTokens.smoothPlacement(), targetScale = 0.82f))
-                    },
-                    label = "dock_cycle_anim_${action.action.name}"
-                ) { iconVector ->
-                    Icon(
-                        imageVector = iconVector,
-                        contentDescription = action.contentDescription,
-                        tint = iconColor,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
+        if (supportsIconMorph) {
+            AnimatedActionIcon(
+                icon = action.displayIcon(),
+                contentDescription = action.contentDescription,
+                tint = iconColor,
+                label = "dock_action_anim_${action.action.name}"
+            )
+        } else {
+            Icon(
+                imageVector = action.displayIcon(),
+                contentDescription = action.contentDescription,
+                tint = iconColor,
+                modifier = Modifier.size(DockTokens.ActionIconSize)
+            )
         }
+    }
+}
+
+@Composable
+private fun AnimatedActionIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    label: String
+) {
+    AnimatedContent(
+        targetState = icon,
+        transitionSpec = {
+            (fadeIn(MotionTokens.smoothPlacement()) + scaleIn(MotionTokens.smoothPlacement(), initialScale = 0.82f))
+                .togetherWith(fadeOut(MotionTokens.smoothPlacement()) + scaleOut(MotionTokens.smoothPlacement(), targetScale = 0.82f))
+        },
+        label = label
+    ) { iconVector ->
+        Icon(
+            imageVector = iconVector,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(DockTokens.ActionIconSize)
+        )
     }
 }
 
@@ -988,13 +959,13 @@ private fun MoreActionButton(
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         },
-        modifier = modifier.size(48.dp)
+        modifier = modifier.size(DockTokens.ActionSlotSize)
     ) {
         Icon(
             imageVector = Icons.Default.MoreHoriz,
             contentDescription = stringResource(R.string.reader_dock_more_actions),
             tint = iconColor,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(DockTokens.ActionIconSize)
         )
     }
 }
@@ -1026,8 +997,8 @@ private fun MorphingGhost(
     }
 
     fun Density.iconX(): Float {
-        val centeredX = (state.ghostSize().width - ReorderTokens.IconSize.toPx()) / 2f
-        return lerp(ReorderTokens.CardHorizontalPadding.toPx(), centeredX, state.morph.value)
+        val centeredX = (state.ghostSize().width - DockTokens.ActionIconSize.toPx()) / 2f
+        return lerp(DockTokens.CardHorizontalPadding.toPx(), centeredX, state.morph.value)
     }
 
     Box(
@@ -1053,7 +1024,7 @@ private fun MorphingGhost(
                 scaleX = 1f + 0.06f * l
                 scaleY = 1f + 0.06f * l
                 shadowElevation = 12.dp.toPx() * l
-                shape = RoundedCornerShape(lerp(ReorderTokens.CardCorner.toPx(), size.height / 2f, state.morph.value))
+                shape = RoundedCornerShape(lerp(DockTokens.CardCorner.toPx(), size.height / 2f, state.morph.value))
                 clip = true
             }
             .background(containerColor)
@@ -1065,7 +1036,7 @@ private fun MorphingGhost(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .offset { IntOffset(iconX().roundToInt(), 0) }
-                .size(ReorderTokens.IconSize)
+                .size(DockTokens.ActionIconSize)
         )
         Text(
             text = item.label,
@@ -1078,7 +1049,7 @@ private fun MorphingGhost(
                 .align(Alignment.CenterStart)
                 .wrapContentWidth(Alignment.Start, unbounded = true)
                 .offset {
-                    val x = iconX() + ReorderTokens.IconSize.toPx() + ReorderTokens.CardIconLabelGap.toPx()
+                    val x = iconX() + DockTokens.ActionIconSize.toPx() + DockTokens.CardIconLabelGap.toPx()
                     IntOffset(x.roundToInt(), 0)
                 }
                 .graphicsLayer { alpha = (1f - state.morph.value * 2f).coerceIn(0f, 1f) }
@@ -1166,7 +1137,7 @@ internal class DockReorderState internal constructor(
         private set
 
     internal var activeOverflowPage by mutableIntStateOf(0)
-    internal var overflowItemsPerPage: Int = ReorderTokens.PANEL_ITEMS_PER_PAGE
+    internal var overflowItemsPerPage: Int = DockTokens.PANEL_ITEMS_PER_PAGE
     internal var hitTestSuspended: Boolean = false
     internal var onBeforeSettle: (suspend () -> Unit)? = null
 
@@ -1202,6 +1173,12 @@ internal class DockReorderState internal constructor(
 
     internal fun registerSlot(index: Int, coordinates: LayoutCoordinates) {
         slotCoordinates[index] = coordinates
+    }
+
+    internal fun unregisterSlot(index: Int, coordinates: LayoutCoordinates) {
+        if (slotCoordinates[index] === coordinates) {
+            slotCoordinates.remove(index)
+        }
     }
 
     internal fun boundsOf(index: Int): Rect? {
@@ -1305,9 +1282,9 @@ internal class DockReorderState internal constructor(
         val pageStart = overflowStart + targetPage * pageSize
         if (pageStart > order.lastIndex) return
         val pageEnd = (pageStart + pageSize - 1).coerceAtMost(order.lastIndex)
-        val entryCol = if (flipDirection > 0) 0 else ReorderTokens.PANEL_COLUMNS - 1
-        val clampedRow = desiredRow.coerceIn(0, ReorderTokens.PANEL_ROWS_PER_PAGE - 1)
-        val targetSlot = (pageStart + clampedRow * ReorderTokens.PANEL_COLUMNS + entryCol)
+        val entryCol = if (flipDirection > 0) 0 else DockTokens.PANEL_COLUMNS - 1
+        val clampedRow = desiredRow.coerceIn(0, DockTokens.PANEL_ROWS_PER_PAGE - 1)
+        val targetSlot = (pageStart + clampedRow * DockTokens.PANEL_COLUMNS + entryCol)
             .coerceIn(pageStart, pageEnd)
 
         activeOverflowPage = targetPage
@@ -1431,12 +1408,23 @@ private fun ReorderSlot(
 
     val currentSlotIndex by rememberUpdatedState(index)
     val latestCanStartDrag by rememberUpdatedState(canStartDrag)
+    val placedCoordsRef = remember { MutableRef<LayoutCoordinates?>(null) }
+
+    DisposableEffect(state, index) {
+        onDispose {
+            placedCoordsRef.value?.let { state.unregisterSlot(index, it) }
+            placedCoordsRef.value = null
+        }
+    }
 
     Box(
         contentAlignment = Alignment.Center,
         propagateMinConstraints = true,
         modifier = modifier
-            .onPlaced { state.registerSlot(index, it) }
+            .onPlaced {
+                placedCoordsRef.value = it
+                state.registerSlot(index, it)
+            }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectDragGesturesAfterLongPress(

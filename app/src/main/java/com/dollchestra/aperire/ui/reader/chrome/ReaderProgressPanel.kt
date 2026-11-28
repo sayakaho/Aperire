@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -162,213 +163,22 @@ fun ReaderProgressPanel(
         ReaderSeekMath.buildSeekDividers(activeDividers, chapterBreakpoints)
     }
 
-    val infoIslandBgColor by animateColorAsState(
-        targetValue = if (isDragging) {
-            MaterialTheme.colorScheme.inverseSurface
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        },
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "info_island_bg"
-    )
-
-    val infoIslandTextColor by animateColorAsState(
-        targetValue = if (isDragging) {
-            MaterialTheme.colorScheme.inverseOnSurface
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "info_island_text"
-    )
-
-    val infoIslandPercentColor by animateColorAsState(
-        targetValue = if (isDragging) {
-            MaterialTheme.colorScheme.inversePrimary
-        } else {
-            MaterialTheme.colorScheme.primary
-        },
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "info_island_percent"
-    )
-
-    val infoIslandScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.05f else 1.0f,
-        animationSpec = MotionTokens.bouncyInteractive(),
-        label = "info_island_scale"
-    )
-
-    val infoIslandDragElevation by animateFloatAsState(
-        targetValue = if (isDragging) 1f else 0f,
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "info_island_drag_elevation"
-    )
-
-    val tapeTransitionSpec: AnimatedContentTransitionScope<Int>.() -> ContentTransform = {
-        if (targetState > initialState) {
-            (slideInHorizontally(
-                animationSpec = MotionTokens.smoothPlacement(),
-                initialOffsetX = { (it * 0.45f).toInt() }
-            ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()))
-            .togetherWith(
-                slideOutHorizontally(
-                    animationSpec = MotionTokens.smoothPlacement(),
-                    targetOffsetX = { -(it * 0.45f).toInt() }
-                ) + fadeOut(animationSpec = MotionTokens.smoothPlacement())
-            )
-        } else {
-            (slideInHorizontally(
-                animationSpec = MotionTokens.smoothPlacement(),
-                initialOffsetX = { -(it * 0.45f).toInt() }
-            ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()))
-            .togetherWith(
-                slideOutHorizontally(
-                    animationSpec = MotionTokens.smoothPlacement(),
-                    targetOffsetX = { (it * 0.45f).toInt() }
-                ) + fadeOut(animationSpec = MotionTokens.smoothPlacement())
-            )
-        }
-    }
-
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
             .fillMaxWidth()
             .padding(top = AperireShadowLevel.Floating.bleedTop)
     ) {
-        Box(modifier = Modifier.padding(bottom = 8.dp)) {
-            Surface(
-                shape = PillShape,
-                color = infoIslandBgColor,
-                modifier = Modifier
-                    .graphicsLayer {
-                        scaleX = infoIslandScale
-                        scaleY = infoIslandScale
-                    }
-                    .aperireDropShadow(
-                        shape = PillShape,
-                        level = AperireShadowLevel.Card,
-                        alpha = 1f - infoIslandDragElevation
-                    )
-                    .aperireDropShadow(
-                        shape = PillShape,
-                        level = AperireShadowLevel.Floating,
-                        alpha = infoIslandDragElevation
-                    )
-            ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(
-                    horizontal = if (isDragging) 8.dp else 14.dp,
-                    vertical = if (isDragging) 4.dp else 6.dp
-                )
-            ) {
-                AnimatedVisibility(
-                    visible = isDragging && (prevChapter != null),
-                    enter = fadeIn(MotionTokens.smoothPlacement()) + expandHorizontally(),
-                    exit = fadeOut(MotionTokens.smoothPlacement()) + shrinkHorizontally(),
-                    modifier = Modifier.weight(1f, fill = false)
-                ) {
-                    AnimatedContent(
-                        targetState = activeChapterIndex - 1,
-                        transitionSpec = tapeTransitionSpec,
-                        label = "prev_chapter_title_anim"
-                    ) { prevIdx ->
-                        val ch = chapters.getOrNull(prevIdx)
-                        if (ch != null) {
-                            Surface(
-                                shape = PillShape,
-                                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.12f),
-                                modifier = Modifier.padding(end = 4.dp)
-                            ) {
-                                Text(
-                                    text = ch.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = infoIslandTextColor.copy(alpha = 0.65f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.End,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Surface(
-                    shape = PillShape,
-                    color = if (isDragging) MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.16f) else Color.Transparent,
-                    modifier = Modifier.padding(horizontal = 2.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(
-                            horizontal = if (isDragging) 10.dp else 0.dp,
-                            vertical = if (isDragging) 4.dp else 0.dp
-                        )
-                    ) {
-                        AnimatedContent(
-                            targetState = activeChapterIndex,
-                            transitionSpec = tapeTransitionSpec,
-                            label = "center_chapter_title_anim",
-                            modifier = Modifier.weight(1f, fill = false)
-                        ) { curIdx ->
-                            val curCh = chapters.getOrNull(curIdx)
-                            val title = curCh?.title ?: currentChapterTitle
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Normal,
-                                color = infoIslandTextColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "${(displayProgress * 100f).roundToInt().coerceIn(0, 100)}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = infoIslandPercentColor
-                        )
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = isDragging && (nextChapter != null),
-                    enter = fadeIn(MotionTokens.smoothPlacement()) + expandHorizontally(),
-                    exit = fadeOut(MotionTokens.smoothPlacement()) + shrinkHorizontally(),
-                    modifier = Modifier.weight(1f, fill = false)
-                ) {
-                    AnimatedContent(
-                        targetState = activeChapterIndex + 1,
-                        transitionSpec = tapeTransitionSpec,
-                        label = "next_chapter_title_anim"
-                    ) { nextIdx ->
-                        val ch = chapters.getOrNull(nextIdx)
-                        if (ch != null) {
-                            Surface(
-                                shape = PillShape,
-                                color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.12f),
-                                modifier = Modifier.padding(start = 4.dp)
-                            ) {
-                                Text(
-                                    text = ch.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = infoIslandTextColor.copy(alpha = 0.65f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Start,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        }
+        ProgressInfoIsland(
+            isDragging = isDragging,
+            activeChapterIndex = activeChapterIndex,
+            currentChapterTitle = currentChapterTitle,
+            displayProgress = displayProgress,
+            chapters = chapters,
+            hasPrevChapter = prevChapter != null,
+            hasNextChapter = nextChapter != null,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -377,48 +187,16 @@ fun ReaderProgressPanel(
                 .fillMaxWidth(0.96f)
                 .padding(bottom = 10.dp)
         ) {
-            Surface(
-                onClick = {
-                    if (canPrevChapter) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        seekController.onChapterStep()
-                        onPrevChapter()
-                    }
-                },
+            ChapterStepButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(R.string.reader_prev_chapter),
                 enabled = canPrevChapter,
-                shape = CircleShape,
-                color = if (canPrevChapter) {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.50f)
-                },
-                tonalElevation = if (canPrevChapter) 4.dp else 0.dp,
-                modifier = Modifier
-                    .size(40.dp)
-                    .then(
-                        if (canPrevChapter) {
-                            Modifier.aperireDropShadow(shape = CircleShape, level = AperireShadowLevel.Panel)
-                        } else {
-                            Modifier
-                        }
-                    )
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.reader_prev_chapter),
-                        tint = if (canPrevChapter) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                        },
-                        modifier = Modifier.size(20.dp)
-                    )
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    seekController.onChapterStep()
+                    onPrevChapter()
                 }
-            }
+            )
 
             Surface(
                 shape = PillShape,
@@ -474,11 +252,12 @@ fun ReaderProgressPanel(
                                     val baseDividerWidthPx = 1.5.dp.toPx()
                                     val baseCornerRadiusPx = 1.5.dp.toPx()
                                     val baseDividerHeightPx = (trackHeight * 1.4f).coerceAtLeast(8.dp.toPx())
+                                    val thumbPercent = sliderState.value
 
                                     for (divider in activeSeekDividers) {
                                         val metrics = ReaderSeekMath.calculateDividerMetrics(
                                             divider = divider,
-                                            thumbPercent = displayProgress
+                                            thumbPercent = thumbPercent
                                         )
 
                                         val dividerWidth = baseDividerWidthPx * metrics.widthMultiplier
@@ -506,50 +285,265 @@ fun ReaderProgressPanel(
                 )
             }
 
-            Surface(
-                onClick = {
-                    if (canNextChapter) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        seekController.onChapterStep()
-                        onNextChapter()
-                    }
-                },
+            ChapterStepButton(
+                icon = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = stringResource(R.string.reader_next_chapter),
                 enabled = canNextChapter,
-                shape = CircleShape,
-                color = if (canNextChapter) {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.50f)
-                },
-                tonalElevation = if (canNextChapter) 4.dp else 0.dp,
-                modifier = Modifier
-                    .size(40.dp)
-                    .then(
-                        if (canNextChapter) {
-                            Modifier.aperireDropShadow(shape = CircleShape, level = AperireShadowLevel.Panel)
-                        } else {
-                            Modifier
-                        }
-                    )
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    seekController.onChapterStep()
+                    onNextChapter()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProgressInfoIsland(
+    isDragging: Boolean,
+    activeChapterIndex: Int,
+    currentChapterTitle: String,
+    displayProgress: Float,
+    chapters: List<Chapter>,
+    hasPrevChapter: Boolean,
+    hasNextChapter: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val infoIslandBgColor by animateColorAsState(
+        targetValue = if (isDragging) {
+            MaterialTheme.colorScheme.inverseSurface
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        },
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "info_island_bg"
+    )
+    val infoIslandTextColor by animateColorAsState(
+        targetValue = if (isDragging) {
+            MaterialTheme.colorScheme.inverseOnSurface
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "info_island_text"
+    )
+    val infoIslandPercentColor by animateColorAsState(
+        targetValue = if (isDragging) {
+            MaterialTheme.colorScheme.inversePrimary
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "info_island_percent"
+    )
+    val infoIslandScaleState = animateFloatAsState(
+        targetValue = if (isDragging) 1.05f else 1.0f,
+        animationSpec = MotionTokens.bouncyInteractive(),
+        label = "info_island_scale"
+    )
+    val infoIslandDragElevation by animateFloatAsState(
+        targetValue = if (isDragging) 1f else 0f,
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "info_island_drag_elevation"
+    )
+
+    Box(modifier = modifier) {
+        Surface(
+            shape = PillShape,
+            color = infoIslandBgColor,
+            modifier = Modifier
+                .graphicsLayer {
+                    val scale = infoIslandScaleState.value
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .aperireDropShadow(
+                    shape = PillShape,
+                    level = AperireShadowLevel.Card,
+                    alpha = 1f - infoIslandDragElevation
+                )
+                .aperireDropShadow(
+                    shape = PillShape,
+                    level = AperireShadowLevel.Floating,
+                    alpha = infoIslandDragElevation
+                )
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(
+                    horizontal = if (isDragging) 8.dp else 14.dp,
+                    vertical = if (isDragging) 4.dp else 6.dp
+                )
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
+                AdjacentChapterPill(
+                    visible = isDragging && hasPrevChapter,
+                    targetChapterIndex = activeChapterIndex - 1,
+                    chapters = chapters,
+                    textColor = infoIslandTextColor,
+                    isLeading = true,
+                    label = "prev_chapter_title_anim",
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+
+                Surface(
+                    shape = PillShape,
+                    color = if (isDragging) MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.16f) else Color.Transparent,
+                    modifier = Modifier.padding(horizontal = 2.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = stringResource(R.string.reader_next_chapter),
-                        tint = if (canNextChapter) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-                        },
-                        modifier = Modifier.size(20.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(
+                            horizontal = if (isDragging) 10.dp else 0.dp,
+                            vertical = if (isDragging) 4.dp else 0.dp
+                        )
+                    ) {
+                        AnimatedContent(
+                            targetState = activeChapterIndex,
+                            transitionSpec = { tapeTransitionSpec() },
+                            label = "center_chapter_title_anim",
+                            modifier = Modifier.weight(1f, fill = false)
+                        ) { curIdx ->
+                            val curCh = chapters.getOrNull(curIdx)
+                            val title = curCh?.title ?: currentChapterTitle
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Normal,
+                                color = infoIslandTextColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${(displayProgress * 100f).roundToInt().coerceIn(0, 100)}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = infoIslandPercentColor
+                        )
+                    }
+                }
+
+                AdjacentChapterPill(
+                    visible = isDragging && hasNextChapter,
+                    targetChapterIndex = activeChapterIndex + 1,
+                    chapters = chapters,
+                    textColor = infoIslandTextColor,
+                    isLeading = false,
+                    label = "next_chapter_title_anim",
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdjacentChapterPill(
+    visible: Boolean,
+    targetChapterIndex: Int,
+    chapters: List<Chapter>,
+    textColor: Color,
+    isLeading: Boolean,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(MotionTokens.smoothPlacement()) + expandHorizontally(),
+        exit = fadeOut(MotionTokens.smoothPlacement()) + shrinkHorizontally(),
+        modifier = modifier
+    ) {
+        AnimatedContent(
+            targetState = targetChapterIndex,
+            transitionSpec = { tapeTransitionSpec() },
+            label = label
+        ) { chapterIdx ->
+            val chapter = chapters.getOrNull(chapterIdx)
+            if (chapter != null) {
+                Surface(
+                    shape = PillShape,
+                    color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.12f),
+                    modifier = Modifier.padding(
+                        start = if (isLeading) 0.dp else 4.dp,
+                        end = if (isLeading) 4.dp else 0.dp
+                    )
+                ) {
+                    Text(
+                        text = chapter.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = textColor.copy(alpha = 0.65f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = if (isLeading) TextAlign.End else TextAlign.Start,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ChapterStepButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = if (enabled) {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.50f)
+        },
+        tonalElevation = if (enabled) 4.dp else 0.dp,
+        modifier = modifier
+            .size(40.dp)
+            .then(
+                if (enabled) {
+                    Modifier.aperireDropShadow(shape = CircleShape, level = AperireShadowLevel.Panel)
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                },
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+private fun AnimatedContentTransitionScope<Int>.tapeTransitionSpec(): ContentTransform {
+    val direction = if (targetState > initialState) 1 else -1
+    return (slideInHorizontally(
+        animationSpec = MotionTokens.smoothPlacement(),
+        initialOffsetX = { (it * 0.45f * direction).toInt() }
+    ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()))
+        .togetherWith(
+            slideOutHorizontally(
+                animationSpec = MotionTokens.smoothPlacement(),
+                targetOffsetX = { -(it * 0.45f * direction).toInt() }
+            ) + fadeOut(animationSpec = MotionTokens.smoothPlacement())
+        )
 }
 
 // endregion

@@ -11,7 +11,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +29,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
@@ -40,7 +38,6 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
@@ -50,12 +47,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSliderState
-import com.dollchestra.aperire.ui.designsystem.kit.AperireCompactFilterChip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,18 +58,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TtsErrorReason
 import com.dollchestra.aperire.domain.reader.TtsPlaybackState
 import com.dollchestra.aperire.domain.reader.TtsPlaybackStatus
+import com.dollchestra.aperire.ui.designsystem.kit.AperireCompactFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -93,6 +88,12 @@ private enum class TtsExpandedPicker {
     Engine,
     Voice
 }
+
+private data class TtsPickerOption(
+    val id: String,
+    val title: String,
+    val subtitle: String?
+)
 
 // region 1. Dock 内联朗读控制面板
 
@@ -123,6 +124,17 @@ fun ReaderTtsPanel(
     )
     var previewRate by remember(clampedRate) { mutableFloatStateOf(clampedRate) }
     var expandedPicker by remember { mutableStateOf(TtsExpandedPicker.None) }
+    // 保留收起前最后展开的选项卡类型，防止 AnimatedVisibility 退出动画帧内内容瞬间清空。
+    var renderedPicker by remember { mutableStateOf(TtsExpandedPicker.Engine) }
+
+    val togglePicker: (TtsExpandedPicker) -> Unit = { target ->
+        if (expandedPicker == target) {
+            expandedPicker = TtsExpandedPicker.None
+        } else {
+            renderedPicker = target
+            expandedPicker = target
+        }
+    }
 
     val commitRate: (Float) -> Unit = { raw ->
         val snapped = snapSpeechRate(raw)
@@ -140,67 +152,41 @@ fun ReaderTtsPanel(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = stringResource(R.string.reader_action_read_aloud),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+        ChromePanelHeader(
+            title = stringResource(R.string.reader_action_read_aloud),
+            badges = {
+                ChromePanelBadge(
+                    text = stringResource(R.string.reader_tts_speed_val, formatSpeechRate(previewRate))
                 )
-                Surface(
-                    shape = PillShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = stringResource(R.string.reader_tts_speed_val, formatSpeechRate(previewRate)),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                if (state.sleepTimerRemainingSec > 0) {
+                    ChromePanelBadge(
+                        text = formatTimerRemaining(state.sleepTimerRemainingSec),
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                     )
                 }
-                if (state.sleepTimerRemainingSec > 0) {
-                    Surface(
-                        shape = PillShape,
-                        color = MaterialTheme.colorScheme.tertiaryContainer
+            },
+            trailing = if (state.isActive) {
+                {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onStop()
+                        },
+                        modifier = Modifier.size(32.dp)
                     ) {
-                        Text(
-                            text = formatTimerRemaining(state.sleepTimerRemainingSec),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        Icon(
+                            imageVector = Icons.Default.Stop,
+                            contentDescription = stringResource(R.string.reader_tts_stop),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
+            } else {
+                null
             }
-
-            if (state.isActive) {
-                IconButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onStop()
-                    },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Stop,
-                        contentDescription = stringResource(R.string.reader_tts_stop),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-        }
+        )
 
         val currentSegmentText = if (isCurrentBookActive) state.currentSegment?.text.orEmpty() else ""
         when {
@@ -260,64 +246,25 @@ fun ReaderTtsPanel(
             }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            IconButton(
-                onClick = { commitRate(previewRate - TTS_SPEED_STEP) },
-                enabled = previewRate > ReadingSettings.MIN_TTS_SPEECH_RATE,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Remove,
-                    contentDescription = stringResource(R.string.reader_tts_decrease_speed),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-            val speedSliderState = rememberSliderState(
-                value = previewRate,
-                trackRange = ReadingSettings.MIN_TTS_SPEECH_RATE..ReadingSettings.MAX_TTS_SPEECH_RATE
-            )
-            LaunchedEffect(previewRate) {
-                if (speedSliderState.value != previewRate) {
-                    speedSliderState.value = previewRate
+        ChromeStepperSliderRow(
+            value = previewRate,
+            valueRange = ReadingSettings.MIN_TTS_SPEECH_RATE..ReadingSettings.MAX_TTS_SPEECH_RATE,
+            valueMapper = ::snapSpeechRate,
+            onValueChange = { snapped ->
+                if (snapped != previewRate) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    previewRate = snapped
                 }
-            }
-            Slider(
-                state = speedSliderState,
-                onValueChange = { raw ->
-                    val snapped = snapSpeechRate(raw)
-                    speedSliderState.value = snapped
-                    if (snapped != previewRate) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        previewRate = snapped
-                    }
-                },
-                onValueChangeFinished = {
-                    onCommitSpeechRate(previewRate)
-                },
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                ),
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            IconButton(
-                onClick = { commitRate(previewRate + TTS_SPEED_STEP) },
-                enabled = previewRate < ReadingSettings.MAX_TTS_SPEECH_RATE,
-                modifier = Modifier.size(34.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(R.string.reader_tts_increase_speed),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
+            },
+            onValueChangeFinished = { onCommitSpeechRate(previewRate) },
+            onDecrease = { commitRate(previewRate - TTS_SPEED_STEP) },
+            onIncrease = { commitRate(previewRate + TTS_SPEED_STEP) },
+            canDecrease = previewRate > ReadingSettings.MIN_TTS_SPEECH_RATE,
+            canIncrease = previewRate < ReadingSettings.MAX_TTS_SPEECH_RATE,
+            decreaseContentDescription = stringResource(R.string.reader_tts_decrease_speed),
+            increaseContentDescription = stringResource(R.string.reader_tts_increase_speed),
+            buttonSize = 34.dp
+        )
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -391,14 +338,19 @@ fun ReaderTtsPanel(
             }
         }
 
-        val currentEngineLabel = state.availableEngines
-            .firstOrNull { it.packageName == state.activeEnginePackage }
-            ?.label
-            ?: stringResource(R.string.reader_tts_system_default)
-        val currentVoiceLabel = state.availableVoices
-            .firstOrNull { it.id == state.activeVoiceId }
-            ?.displayName
-            ?: stringResource(R.string.reader_tts_system_default)
+        val systemDefaultLabel = stringResource(R.string.reader_tts_system_default)
+        val currentEngineLabel = remember(state.availableEngines, state.activeEnginePackage, systemDefaultLabel) {
+            state.availableEngines
+                .firstOrNull { it.packageName == state.activeEnginePackage }
+                ?.label
+                ?: systemDefaultLabel
+        }
+        val currentVoiceLabel = remember(state.availableVoices, state.activeVoiceId, systemDefaultLabel) {
+            state.availableVoices
+                .firstOrNull { it.id == state.activeVoiceId }
+                ?.displayName
+                ?: systemDefaultLabel
+        }
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -409,13 +361,7 @@ fun ReaderTtsPanel(
                 label = stringResource(R.string.reader_tts_engine),
                 value = currentEngineLabel,
                 expanded = expandedPicker == TtsExpandedPicker.Engine,
-                onClick = {
-                    expandedPicker = if (expandedPicker == TtsExpandedPicker.Engine) {
-                        TtsExpandedPicker.None
-                    } else {
-                        TtsExpandedPicker.Engine
-                    }
-                },
+                onClick = { togglePicker(TtsExpandedPicker.Engine) },
                 modifier = Modifier.weight(1f)
             )
             TtsPickerTrigger(
@@ -423,13 +369,7 @@ fun ReaderTtsPanel(
                 label = stringResource(R.string.reader_tts_voice),
                 value = currentVoiceLabel,
                 expanded = expandedPicker == TtsExpandedPicker.Voice,
-                onClick = {
-                    expandedPicker = if (expandedPicker == TtsExpandedPicker.Voice) {
-                        TtsExpandedPicker.None
-                    } else {
-                        TtsExpandedPicker.Voice
-                    }
-                },
+                onClick = { togglePicker(TtsExpandedPicker.Voice) },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -441,84 +381,52 @@ fun ReaderTtsPanel(
             exit = shrinkVertically(animationSpec = MotionTokens.smoothPlacement()) +
                 fadeOut(animationSpec = MotionTokens.smoothPlacement())
         ) {
+            val onlineTag = stringResource(R.string.reader_tts_voice_online_tag)
+            val engineOptions = remember(state.availableEngines) {
+                state.availableEngines.map { TtsPickerOption(it.packageName, it.label, it.packageName) }
+            }
+            val voiceOptions = remember(state.availableVoices, onlineTag) {
+                state.availableVoices.map { voice ->
+                    val subtitle = if (voice.isNetworkRequired) {
+                        "${voice.localeTag} · $onlineTag"
+                    } else {
+                        voice.localeTag
+                    }
+                    TtsPickerOption(voice.id, voice.displayName, subtitle)
+                }
+            }
+
             Column(modifier = Modifier.fillMaxWidth()) {
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
-                when (expandedPicker) {
+                when (renderedPicker) {
                     TtsExpandedPicker.Engine -> {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 160.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            item(key = "engine_default") {
-                                TtsPickerOptionRow(
-                                    title = stringResource(R.string.reader_tts_system_default),
-                                    subtitle = null,
-                                    selected = state.activeEnginePackage.isBlank(),
-                                    onClick = {
-                                        onSelectEngine("")
-                                        expandedPicker = TtsExpandedPicker.None
-                                    }
-                                )
+                        TtsPickerOptionList(
+                            defaultItemKey = "engine_default",
+                            defaultLabel = systemDefaultLabel,
+                            options = engineOptions,
+                            selectedId = state.activeEnginePackage,
+                            maxHeight = 160.dp,
+                            onSelect = { id ->
+                                onSelectEngine(id)
+                                expandedPicker = TtsExpandedPicker.None
                             }
-                            items(
-                                items = state.availableEngines,
-                                key = { it.packageName }
-                            ) { engine ->
-                                TtsPickerOptionRow(
-                                    title = engine.label,
-                                    subtitle = engine.packageName,
-                                    selected = state.activeEnginePackage == engine.packageName,
-                                    onClick = {
-                                        onSelectEngine(engine.packageName)
-                                        expandedPicker = TtsExpandedPicker.None
-                                    }
-                                )
-                            }
-                        }
+                        )
                     }
                     TtsExpandedPicker.Voice -> {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 180.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            item(key = "voice_default") {
-                                TtsPickerOptionRow(
-                                    title = stringResource(R.string.reader_tts_system_default),
-                                    subtitle = null,
-                                    selected = state.activeVoiceId.isBlank(),
-                                    onClick = {
-                                        onSelectVoice("")
-                                        expandedPicker = TtsExpandedPicker.None
-                                    }
-                                )
+                        TtsPickerOptionList(
+                            defaultItemKey = "voice_default",
+                            defaultLabel = systemDefaultLabel,
+                            options = voiceOptions,
+                            selectedId = state.activeVoiceId,
+                            maxHeight = 180.dp,
+                            onSelect = { id ->
+                                onSelectVoice(id)
+                                expandedPicker = TtsExpandedPicker.None
                             }
-                            items(
-                                items = state.availableVoices,
-                                key = { it.id }
-                            ) { voice ->
-                                val subtitle = if (voice.isNetworkRequired) {
-                                    "${voice.localeTag} · ${stringResource(R.string.reader_tts_voice_online_tag)}"
-                                } else {
-                                    voice.localeTag
-                                }
-                                TtsPickerOptionRow(
-                                    title = voice.displayName,
-                                    subtitle = subtitle,
-                                    selected = state.activeVoiceId == voice.id,
-                                    onClick = {
-                                        onSelectVoice(voice.id)
-                                        expandedPicker = TtsExpandedPicker.None
-                                    }
-                                )
-                            }
-                        }
+                        )
                     }
                     TtsExpandedPicker.None -> Unit
                 }
@@ -644,6 +552,43 @@ fun ReaderTtsMiniBar(
 // region 3. 子控件与格式化工具
 
 @Composable
+private fun TtsPickerOptionList(
+    defaultItemKey: String,
+    defaultLabel: String,
+    options: List<TtsPickerOption>,
+    selectedId: String,
+    maxHeight: Dp,
+    onSelect: (String) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        item(key = defaultItemKey) {
+            TtsPickerOptionRow(
+                title = defaultLabel,
+                subtitle = null,
+                selected = selectedId.isBlank(),
+                onClick = { onSelect("") }
+            )
+        }
+        items(
+            items = options,
+            key = { it.id }
+        ) { option ->
+            TtsPickerOptionRow(
+                title = option.title,
+                subtitle = option.subtitle,
+                selected = selectedId == option.id,
+                onClick = { onSelect(option.id) }
+            )
+        }
+    }
+}
+
+@Composable
 private fun TtsPrimaryPlayButton(
     isPlaying: Boolean,
     onClick: () -> Unit,
@@ -705,7 +650,7 @@ private fun TtsPrimaryPlayButton(
 
 @Composable
 private fun TtsPickerTrigger(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     value: String,
     expanded: Boolean,
@@ -829,10 +774,10 @@ private fun snapSpeechRate(raw: Float): Float {
 
 private fun formatSpeechRate(rate: Float): String {
     val rounded = (rate * 100f).roundToInt()
-    return when {
-        rounded % 100 == 0 -> String.format(Locale.US, "%.1f", rate)
-        rounded % 10 == 0 -> String.format(Locale.US, "%.1f", rate)
-        else -> String.format(Locale.US, "%.2f", rate)
+    return if (rounded % 10 == 0) {
+        String.format(Locale.US, "%.1f", rate)
+    } else {
+        String.format(Locale.US, "%.2f", rate)
     }
 }
 
