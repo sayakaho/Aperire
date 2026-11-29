@@ -99,13 +99,6 @@ class AppDatabaseTest {
     }
 
     @Test
-    fun testBookCategoryCrossRef() {
-        val ref = BookCategoryCrossRef(bookId = 100L, categoryId = 200L)
-        assertEquals(100L, ref.bookId)
-        assertEquals(200L, ref.categoryId)
-    }
-
-    @Test
     fun testBookEntityMapping() {
         val domain = Book(
             id = 1L,

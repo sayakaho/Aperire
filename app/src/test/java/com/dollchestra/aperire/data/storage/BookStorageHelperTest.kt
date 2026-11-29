@@ -81,97 +81,82 @@ class BookStorageHelperTest {
     }
 
     @Test
-    fun writeNormalizedCover_downscalesOversizedImageToWebpAndPreservesSmallImage() {
-        val tempDir = Files.createTempDirectory("cover-normalize-test").toFile()
-        try {
-            val largePngBytes = createSolidImageBytes(1200, 1800, Color.rgb(40, 120, 200), Bitmap.CompressFormat.PNG)
-            val normalizedLarge = File(tempDir, "large.webp")
-            BookStorageHelper.writeNormalizedCover(
-                rawBytes = largePngBytes,
-                outputFile = normalizedLarge,
-                maxDimensionPx = 600
-            )
-            assertTrue(normalizedLarge.isFile && normalizedLarge.length() > 0L)
-            val decodedLarge = BookStorageHelper.decodeSampledBitmap(
-                bytes = normalizedLarge.readBytes(),
-                reqWidth = 1000,
-                reqHeight = 1000,
-                allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            )
-            assertNotNull(decodedLarge)
-            assertEquals(400, decodedLarge!!.width)
-            assertEquals(600, decodedLarge.height)
+    fun writeNormalizedCover_downscalesOversizedImageToWebpAndPreservesSmallImage() = withTempDir("cover-normalize-test") { tempDir ->
+        val largePngBytes = createSolidImageBytes(1200, 1800, Color.rgb(40, 120, 200), Bitmap.CompressFormat.PNG)
+        val normalizedLarge = File(tempDir, "large.webp")
+        BookStorageHelper.writeNormalizedCover(
+            rawBytes = largePngBytes,
+            outputFile = normalizedLarge,
+            maxDimensionPx = 600
+        )
+        assertTrue(normalizedLarge.isFile && normalizedLarge.length() > 0L)
+        val decodedLarge = BookStorageHelper.decodeSampledBitmap(
+            bytes = normalizedLarge.readBytes(),
+            reqWidth = 1000,
+            reqHeight = 1000,
+            allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        )
+        assertNotNull(decodedLarge)
+        assertEquals(400, decodedLarge!!.width)
+        assertEquals(600, decodedLarge.height)
 
-            val smallPngBytes = createSolidImageBytes(240, 360, Color.argb(128, 20, 80, 160), Bitmap.CompressFormat.PNG)
-            val normalizedSmall = File(tempDir, "small.webp")
-            BookStorageHelper.writeNormalizedCover(
-                rawBytes = smallPngBytes,
-                outputFile = normalizedSmall,
-                maxDimensionPx = 600
-            )
-            val decodedSmall = BookStorageHelper.decodeSampledBitmap(
-                bytes = normalizedSmall.readBytes(),
-                reqWidth = 1000,
-                reqHeight = 1000,
-                allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            )
-            assertNotNull(decodedSmall)
-            assertEquals(240, decodedSmall!!.width)
-            assertEquals(360, decodedSmall.height)
-            assertFalse(decodedSmall.hasAlpha())
-        } finally {
-            tempDir.deleteRecursively()
-        }
+        val smallPngBytes = createSolidImageBytes(240, 360, Color.argb(128, 20, 80, 160), Bitmap.CompressFormat.PNG)
+        val normalizedSmall = File(tempDir, "small.webp")
+        BookStorageHelper.writeNormalizedCover(
+            rawBytes = smallPngBytes,
+            outputFile = normalizedSmall,
+            maxDimensionPx = 600
+        )
+        val decodedSmall = BookStorageHelper.decodeSampledBitmap(
+            bytes = normalizedSmall.readBytes(),
+            reqWidth = 1000,
+            reqHeight = 1000,
+            allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        )
+        assertNotNull(decodedSmall)
+        assertEquals(240, decodedSmall!!.width)
+        assertEquals(360, decodedSmall.height)
+        assertFalse(decodedSmall.hasAlpha())
     }
 
     @Test
-    fun writeNormalizedCover_passesThroughSimpleOpaqueLossyWebpWithinBounds() {
-        val tempDir = Files.createTempDirectory("cover-webp-passthrough").toFile()
-        try {
-            val output = File(tempDir, "passthrough.webp")
-            BookStorageHelper.writeNormalizedCover(
-                rawBytes = MINIMAL_1X1_VP8_WEBP,
-                outputFile = output,
-                maxDimensionPx = 1000
-            )
-            assertArrayEquals(MINIMAL_1X1_VP8_WEBP, output.readBytes())
-        } finally {
-            tempDir.deleteRecursively()
-        }
+    fun writeNormalizedCover_passesThroughSimpleOpaqueLossyWebpWithinBounds() = withTempDir("cover-webp-passthrough") { tempDir ->
+        val output = File(tempDir, "passthrough.webp")
+        BookStorageHelper.writeNormalizedCover(
+            rawBytes = MINIMAL_1X1_VP8_WEBP,
+            outputFile = output,
+            maxDimensionPx = 1000
+        )
+        assertArrayEquals(MINIMAL_1X1_VP8_WEBP, output.readBytes())
     }
 
     @Test
-    fun decodeSampledBitmap_scalesProportionallyToFitWithoutUpscaling() {
-        val tempDir = Files.createTempDirectory("cover-decode-fit").toFile()
-        try {
-            val imageFile = File(tempDir, "sample.webp")
-            val bytes = createSolidImageBytes(800, 1200, Color.rgb(60, 140, 90), Bitmap.CompressFormat.PNG)
-            BookStorageHelper.writeNormalizedCover(bytes, imageFile, maxDimensionPx = 2048)
+    fun decodeSampledBitmap_scalesProportionallyToFitWithoutUpscaling() = withTempDir("cover-decode-fit") { tempDir ->
+        val imageFile = File(tempDir, "sample.webp")
+        val bytes = createSolidImageBytes(800, 1200, Color.rgb(60, 140, 90), Bitmap.CompressFormat.PNG)
+        BookStorageHelper.writeNormalizedCover(bytes, imageFile, maxDimensionPx = 2048)
 
-            val fitted = BookStorageHelper.decodeSampledBitmap(
-                file = imageFile,
-                reqWidth = 400,
-                reqHeight = 1000,
-                allocator = ImageDecoder.ALLOCATOR_SOFTWARE,
-                mutable = true
-            )
-            assertNotNull(fitted)
-            assertEquals(400, fitted!!.width)
-            assertEquals(600, fitted.height)
-            assertTrue(fitted.isMutable)
+        val fitted = BookStorageHelper.decodeSampledBitmap(
+            file = imageFile,
+            reqWidth = 400,
+            reqHeight = 1000,
+            allocator = ImageDecoder.ALLOCATOR_SOFTWARE,
+            mutable = true
+        )
+        assertNotNull(fitted)
+        assertEquals(400, fitted!!.width)
+        assertEquals(600, fitted.height)
+        assertTrue(fitted.isMutable)
 
-            val notUpscaled = BookStorageHelper.decodeSampledBitmap(
-                file = imageFile,
-                reqWidth = 2000,
-                reqHeight = 2000,
-                allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            )
-            assertNotNull(notUpscaled)
-            assertEquals(800, notUpscaled!!.width)
-            assertEquals(1200, notUpscaled.height)
-        } finally {
-            tempDir.deleteRecursively()
-        }
+        val notUpscaled = BookStorageHelper.decodeSampledBitmap(
+            file = imageFile,
+            reqWidth = 2000,
+            reqHeight = 2000,
+            allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        )
+        assertNotNull(notUpscaled)
+        assertEquals(800, notUpscaled!!.width)
+        assertEquals(1200, notUpscaled.height)
     }
 
     @Test
@@ -239,6 +224,15 @@ class BookStorageHelperTest {
         }
     }
 
+    private inline fun withTempDir(prefix: String, block: (File) -> Unit) {
+        val dir = Files.createTempDirectory(prefix).toFile()
+        try {
+            block(dir)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     companion object {
         // 最小合法 1x1 静态有损 VP8 WebP（无 VP8X / EXIF / Alpha）
         private val MINIMAL_1X1_VP8_WEBP = byteArrayOf(
@@ -252,37 +246,27 @@ class BookStorageHelperTest {
     }
 
     @Test
-    fun commitStagingFile_movesAtomicallyAndOverwritesExistingTarget() {
-        val tempDir = Files.createTempDirectory("staging-commit-test").toFile()
-        try {
-            val staging = File(tempDir, "cover.jpg.tmp").apply { writeText("new-cover-bytes") }
-            val target = File(tempDir, "cover.jpg").apply { writeText("old-cover-bytes") }
+    fun commitStagingFile_movesAtomicallyAndOverwritesExistingTarget() = withTempDir("staging-commit-test") { tempDir ->
+        val staging = File(tempDir, "cover.jpg.tmp").apply { writeText("new-cover-bytes") }
+        val target = File(tempDir, "cover.jpg").apply { writeText("old-cover-bytes") }
 
-            val committed = BookStorageHelper.commitStagingFile(staging, target)
+        val committed = BookStorageHelper.commitStagingFile(staging, target)
 
-            assertTrue(committed)
-            assertFalse(staging.exists())
-            assertEquals("new-cover-bytes", target.readText())
-        } finally {
-            tempDir.deleteRecursively()
-        }
+        assertTrue(committed)
+        assertFalse(staging.exists())
+        assertEquals("new-cover-bytes", target.readText())
     }
 
     @Test
-    fun commitStagingFile_emptyOrMissingStaging_cleansStagingAndPreservesTarget() {
-        val tempDir = Files.createTempDirectory("staging-invalid-test").toFile()
-        try {
-            val target = File(tempDir, "cover.jpg").apply { writeText("valid-cover") }
-            val missingStaging = File(tempDir, "missing.jpg.tmp")
-            assertFalse(BookStorageHelper.commitStagingFile(missingStaging, target))
-            assertEquals("valid-cover", target.readText())
+    fun commitStagingFile_emptyOrMissingStaging_cleansStagingAndPreservesTarget() = withTempDir("staging-invalid-test") { tempDir ->
+        val target = File(tempDir, "cover.jpg").apply { writeText("valid-cover") }
+        val missingStaging = File(tempDir, "missing.jpg.tmp")
+        assertFalse(BookStorageHelper.commitStagingFile(missingStaging, target))
+        assertEquals("valid-cover", target.readText())
 
-            val emptyStaging = File(tempDir, "empty.jpg.tmp").apply { writeBytes(ByteArray(0)) }
-            assertFalse(BookStorageHelper.commitStagingFile(emptyStaging, target))
-            assertFalse(emptyStaging.exists())
-            assertEquals("valid-cover", target.readText())
-        } finally {
-            tempDir.deleteRecursively()
-        }
+        val emptyStaging = File(tempDir, "empty.jpg.tmp").apply { writeBytes(ByteArray(0)) }
+        assertFalse(BookStorageHelper.commitStagingFile(emptyStaging, target))
+        assertFalse(emptyStaging.exists())
+        assertEquals("valid-cover", target.readText())
     }
 }
