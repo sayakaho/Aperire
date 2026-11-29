@@ -11,6 +11,7 @@ import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.resolveReadingStatus
+import com.dollchestra.aperire.testutil.pumpUntil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -95,18 +96,6 @@ class BookDetailActionsViewModelTest {
         bookId
     }
 
-    private fun drainUntil(timeoutMs: Long = 3000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (!predicate() && System.currentTimeMillis() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        if (!predicate()) {
-            throw AssertionError("Condition was not satisfied within ${timeoutMs}ms")
-        }
-    }
-
     @Test
     fun markAsFinished_updatesProgressToCompletedLastChapter() {
         val bookId = seedBook(title = "完读测试书", totalChapters = 4)
@@ -118,11 +107,11 @@ class BookDetailActionsViewModelTest {
             bookLibraryService = bookLibraryService
         )
 
-        drainUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
+        pumpUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
 
         viewModel.markAsFinished()
 
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.progress?.readProgressPercent == 1f
         }
@@ -147,10 +136,10 @@ class BookDetailActionsViewModelTest {
             bookLibraryService = bookLibraryService
         )
 
-        drainUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
+        pumpUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
 
         viewModel.removeFromShelf { removedCallbackInvoked = true }
-        drainUntil { removedCallbackInvoked }
+        pumpUntil { removedCallbackInvoked }
 
         val storedBook = runBlocking(Dispatchers.IO) { database.bookDao().getBookById(bookId) }
         assertNotNull(storedBook)
@@ -177,21 +166,21 @@ class BookDetailActionsViewModelTest {
             }
         )
 
-        drainUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
+        pumpUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
 
         var result: Result<Unit>? = null
         val job = CoroutineScope(Dispatchers.Default).launch {
             result = viewModel.reparseBook()
         }
         try {
-            drainUntil { result != null }
+            pumpUntil { result != null }
         } finally {
             job.cancel()
         }
         assertTrue(result?.isSuccess == true)
         assertFalse(viewModel.uiState.value.isReparsing)
 
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.book?.title == "重解析新标题"
         }
@@ -226,7 +215,7 @@ class BookDetailActionsViewModelTest {
             bookLibraryService = bookLibraryService
         )
 
-        drainUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
+        pumpUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
         val ready = viewModel.uiState.value.loadState as BookDetailLoadState.Ready
 
         val spec = viewModel.resolveExportSpec(ready.book)

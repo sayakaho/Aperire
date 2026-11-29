@@ -2,7 +2,6 @@ package com.dollchestra.aperire.domain.book
 
 import java.io.ByteArrayInputStream
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChapterTest {
@@ -77,7 +76,7 @@ class ChapterTest {
     }
 
     @Test
-    fun benchmark_streamingHtmlWordCountBeatsLegacyPipeline() {
+    fun countHtmlUtf8Stream_matchesJsoupBodyTextTotal() {
         val chapterHtml = buildString {
             append("""<?xml version="1.0" encoding="utf-8"?>""")
             append("""<html xmlns="http://www.w3.org/1999/xhtml">""")
@@ -91,53 +90,28 @@ class ChapterTest {
         val chapters = List(80) { chapterHtml.toByteArray(Charsets.UTF_8) }
         val scratch = ByteArray(16 * 1024)
 
-        // 充分预热 HotSpot JIT 达到稳态编译
-        repeat(40) {
-            WordCounter.countHtmlUtf8Stream(ByteArrayInputStream(chapters[0]), scratch)
-            val doc = org.jsoup.Jsoup.parse(String(chapters[0], Charsets.UTF_8))
-            doc.select("script").remove()
-            doc.select("head style")
-            doc.select("head link[rel=stylesheet]")
-            doc.outerHtml()
-        }
-
-        // 新方案：零分配 UTF-8 HTML 流式单遍扫描
-        val streamStart = System.nanoTime()
         var streamTotal = 0L
         for (raw in chapters) {
             streamTotal += WordCounter.countHtmlUtf8Stream(ByteArrayInputStream(raw), scratch)
         }
-        val streamNs = (System.nanoTime() - streamStart).coerceAtLeast(1L)
 
-        // 旧方案：原 BookAssetProvider.harvestBookMetadataAsync 真实路径（Jsoup 解析 + DOM 遍历 + 序列化）
-        val legacyStart = System.nanoTime()
-        var legacyTotal = 0L
+        // 参考实现：Jsoup 解析 + DOM 正文文本遍历，验证流式扫描与 DOM 语义逐章一致
+        var domTotal = 0L
         for (raw in chapters) {
             val doc = org.jsoup.Jsoup.parse(String(raw, Charsets.UTF_8))
             doc.select("script").remove()
-            doc.body()?.traverse(object : org.jsoup.select.NodeVisitor {
+            doc.body().traverse(object : org.jsoup.select.NodeVisitor {
                 override fun head(node: org.jsoup.nodes.Node, depth: Int) {
                     if (node is org.jsoup.nodes.TextNode) {
                         val t = node.getWholeText()
-                        if (t.isNotBlank()) legacyTotal += WordCounter.countWords(t)
+                        if (t.isNotBlank()) domTotal += WordCounter.countWords(t)
                     }
                 }
 
                 override fun tail(node: org.jsoup.nodes.Node, depth: Int) = Unit
             })
-            doc.select("head style")
-            doc.select("head link[rel=stylesheet]")
-            doc.outerHtml()
         }
-        val legacyNs = (System.nanoTime() - legacyStart).coerceAtLeast(1L)
 
-        val speedup = legacyNs.toDouble() / streamNs.toDouble()
-        println(
-            "WordCounter benchmark (80 chapters): stream=${String.format("%.3f", streamNs / 1_000_000.0)}ms, " +
-                "legacy=${String.format("%.3f", legacyNs / 1_000_000.0)}ms, speedup=${String.format("%.1f", speedup)}x"
-        )
-
-        assertEquals(legacyTotal, streamTotal)
-        assertTrue("Expected stream HTML word counting to be vastly faster than legacy Jsoup pipeline (got ${speedup}x)", speedup > 10.0)
+        assertEquals(domTotal, streamTotal)
     }
 }

@@ -19,6 +19,7 @@ import com.dollchestra.aperire.domain.book.CoverProbeState
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.matchesOffset
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.testutil.pumpUntil
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
@@ -171,15 +172,7 @@ class ReaderViewModelTest {
     }
 
     private fun drainMainUntil(timeoutMs: Long = 5000L, predicate: () -> Boolean) {
-        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
-        while (!predicate() && System.nanoTime() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        if (!predicate()) {
-            throw AssertionError("Condition was not satisfied within ${timeoutMs}ms")
-        }
+        pumpUntil(timeoutMs, predicate)
     }
 
     @Test

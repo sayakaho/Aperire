@@ -27,6 +27,7 @@ import com.dollchestra.aperire.domain.library.GroupAliasIndex
 import com.dollchestra.aperire.domain.library.GroupAliasRule
 import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.library.resolveSeriesBooks
+import com.dollchestra.aperire.testutil.pumpUntil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -127,18 +128,6 @@ class BookDetailViewModelTest {
         bookId
     }
 
-    private fun drainUntil(timeoutMs: Long = 3000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (!predicate() && System.currentTimeMillis() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        if (!predicate()) {
-            throw AssertionError("Condition was not satisfied within ${timeoutMs}ms")
-        }
-    }
-
     @Test
     fun initialState_startsInLoadingState_whenNotCached() {
         val viewModel = BookDetailViewModel(
@@ -214,7 +203,7 @@ class BookDetailViewModelTest {
             bookLibraryService = bookLibraryService
         )
 
-        drainUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
+        pumpUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
 
         val ready = viewModel.uiState.value.loadState as BookDetailLoadState.Ready
         assertEquals(bookId, ready.book.id)
@@ -238,7 +227,7 @@ class BookDetailViewModelTest {
             bookLibraryService = bookLibraryService
         )
 
-        drainUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Error }
+        pumpUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Error }
 
         val error = viewModel.uiState.value.loadState as BookDetailLoadState.Error
         assertEquals("Book not found", error.message)
@@ -255,7 +244,7 @@ class BookDetailViewModelTest {
             ensureMetadata = { throw IllegalStateException("IO read failure") }
         )
 
-        drainUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Error }
+        pumpUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Error }
 
         val error = viewModel.uiState.value.loadState as BookDetailLoadState.Error
         assertEquals("IO read failure", error.message)
@@ -302,14 +291,14 @@ class BookDetailViewModelTest {
             bookLibraryService = bookLibraryService
         )
 
-        drainUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
+        pumpUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
 
         val readyBefore = viewModel.uiState.value.loadState as BookDetailLoadState.Ready
         assertEquals(2, readyBefore.progress?.resumeChapterIndex)
 
         viewModel.resetProgress()
 
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.progress?.readProgressPercent == 0f && state.progress.resumeChapterIndex == 0
         }
@@ -355,7 +344,7 @@ class BookDetailViewModelTest {
             categoryRepository = categoryRepository
         )
 
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state != null && state.readingSessionCount == 2 && state.bookCategories.isNotEmpty()
         }
@@ -395,20 +384,20 @@ class BookDetailViewModelTest {
             categoryRepository = categoryRepository
         )
 
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state != null && state.bookmarks.size == 2
         }
 
         viewModel.createAndAssignCategory("经典文学")
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.bookCategories?.any { it.name == "经典文学" } == true
         }
 
         val firstBookmarkId = (viewModel.uiState.value.loadState as BookDetailLoadState.Ready).bookmarks.first().id
         viewModel.deleteBookmark(firstBookmarkId)
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.bookmarks?.size == 1
         }
@@ -561,7 +550,7 @@ class BookDetailViewModelTest {
             bookLibraryService = bookLibraryService
         )
 
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.book?.id == vol1Id && state.chapters.size == 2
         }
@@ -573,7 +562,7 @@ class BookDetailViewModelTest {
 
         viewModel.selectBook(vol2Id)
 
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.book?.id == vol2Id && state.chapters.size == 4 && state.bookmarkCount == 1
         }
@@ -632,11 +621,11 @@ class BookDetailViewModelTest {
             viewModel.seriesBooks.collect {}
         }
         try {
-            drainUntil { viewModel.seriesBooks.value.size == 2 }
+            pumpUntil { viewModel.seriesBooks.value.size == 2 }
             assertEquals(listOf(dirNoSeriesId, dirWithSeriesId), viewModel.seriesBooks.value.map { it.id })
 
             viewModel.selectBook(dirWithSeriesId)
-            drainUntil {
+            pumpUntil {
                 val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
                 state?.book?.id == dirWithSeriesId
             }
@@ -690,7 +679,7 @@ class BookDetailViewModelTest {
             viewModel.seriesBooks.collect {}
         }
         try {
-            drainUntil { viewModel.seriesBooks.value.size == 2 }
+            pumpUntil { viewModel.seriesBooks.value.size == 2 }
             val resolved = viewModel.seriesBooks.value
             assertEquals(listOf(inCat1, inCat2), resolved.map { it.id })
             assertFalse(resolved.any { it.id == outCat })

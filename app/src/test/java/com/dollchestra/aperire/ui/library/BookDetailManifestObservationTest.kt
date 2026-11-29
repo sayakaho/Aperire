@@ -13,6 +13,7 @@ import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.domain.book.BookIllustration
+import com.dollchestra.aperire.testutil.pumpUntil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -122,18 +123,6 @@ class BookDetailManifestObservationTest {
         bookId
     }
 
-    private fun drainUntil(timeoutMs: Long = 3000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (!predicate() && System.currentTimeMillis() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(10)
-        }
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        if (!predicate()) {
-            throw AssertionError("Condition was not satisfied within ${timeoutMs}ms")
-        }
-    }
-
     @Test
     fun loadData_preservesManifestIllustrationsAcrossBookAndManifestUpdates() {
         val initialIllustrations = listOf(
@@ -159,7 +148,7 @@ class BookDetailManifestObservationTest {
             bookLibraryService = bookLibraryService
         )
 
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state != null && state.illustrations.size == 1
         }
@@ -168,7 +157,7 @@ class BookDetailManifestObservationTest {
             val current = database.bookDao().getBookById(bookId)!!
             database.bookDao().updateBook(current.copy(wordCount = 88_000L))
         }
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.book?.wordCount == 88_000L
         }
@@ -188,7 +177,7 @@ class BookDetailManifestObservationTest {
         runBlocking(Dispatchers.IO) {
             bookRepository.saveIllustrations(bookId, harvestedIllustrations)
         }
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.illustrations?.size == 2
         }
@@ -227,26 +216,26 @@ class BookDetailManifestObservationTest {
             bookLibraryService = bookLibraryService
         )
 
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.book?.id == vol1Id && state.illustrations == vol1Illustrations
         }
 
         viewModel.selectBook(vol2Id)
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.book?.id == vol2Id && state.illustrations == vol2Illustrations
         }
 
         viewModel.selectBook(vol1Id)
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.book?.id == vol1Id && state.illustrations == vol1Illustrations
         }
         runBlocking(Dispatchers.IO) {
             database.bookDao().updateLastRead(vol1Id, 999_999L)
         }
-        drainUntil {
+        pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
             state?.book?.lastReadAt == 999_999L
         }
@@ -286,7 +275,7 @@ class BookDetailManifestObservationTest {
                 bookLibraryService = bookLibraryService
             )
 
-            drainUntil {
+            pumpUntil {
                 val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
                 state != null && state.illustrations.size == 1
             }
@@ -311,7 +300,7 @@ class BookDetailManifestObservationTest {
                     bookLibraryService.ensureBookIllustrations(id)
                 }
             )
-            drainUntil {
+            pumpUntil {
                 val state = reopenedVm.uiState.value.loadState as? BookDetailLoadState.Ready
                 state != null && state.illustrations.size == 1
             }
@@ -346,7 +335,7 @@ class BookDetailManifestObservationTest {
                 bookLibraryService = bookLibraryService
             )
 
-            drainUntil {
+            pumpUntil {
                 val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
                 state?.book?.illustrationsJson == "[]"
             }
@@ -397,12 +386,12 @@ class BookDetailManifestObservationTest {
                 annotationRepository = annotationRepository,
                 bookLibraryService = bookLibraryService
             )
-            drainUntil {
+            pumpUntil {
                 (viewModel.uiState.value.loadState as? BookDetailLoadState.Ready)?.book?.id == vol1Id
             }
 
             viewModel.selectBook(vol2Id)
-            drainUntil {
+            pumpUntil {
                 (viewModel.uiState.value.loadState as? BookDetailLoadState.Ready)?.book?.id == vol2Id
             }
 

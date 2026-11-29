@@ -1,9 +1,9 @@
 package com.dollchestra.aperire.ui.settings
 
 import android.app.Application
-import android.os.Looper
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.testutil.pumpUntil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -16,7 +16,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows
 
 @RunWith(RobolectricTestRunner::class)
 class CategoryManagementStateTest {
@@ -28,16 +27,6 @@ class CategoryManagementStateTest {
     fun setUp() {
         application = RuntimeEnvironment.getApplication()
         viewModel = CategoryManagementViewModel(application)
-    }
-
-    private fun awaitMainCondition(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
-        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
-        while (System.nanoTime() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            if (predicate()) return
-            Thread.sleep(10)
-        }
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
     }
 
     @Test
@@ -58,7 +47,7 @@ class CategoryManagementStateTest {
         try {
             viewModel.addCategory("   ")
             viewModel.addCategory("测试分类")
-            awaitMainCondition {
+            pumpUntil {
                 viewModel.categories.value.any { it.name == "测试分类" }
             }
             val categories = viewModel.categories.value
@@ -76,12 +65,12 @@ class CategoryManagementStateTest {
         val eventCollector = launch(Dispatchers.Unconfined) { viewModel.uiEvent.collect { events.add(it) } }
         try {
             viewModel.addCategory("科幻")
-            awaitMainCondition {
+            pumpUntil {
                 viewModel.categories.value.any { it.name == "科幻" }
             }
 
             viewModel.addCategory("科幻")
-            awaitMainCondition { events.isNotEmpty() }
+            pumpUntil { events.isNotEmpty() }
             assertEquals(CategoryUiEvent.ShowMessage(R.string.bookshelf_settings_category_exists), events.firstOrNull())
         } finally {
             categoryCollector.cancel()

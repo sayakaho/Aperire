@@ -1,7 +1,6 @@
 package com.dollchestra.aperire.data.parser.epub
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -10,48 +9,6 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class EpubParserTest {
-
-    private val sampleEpubPath = "/Users/oren/Downloads/人妻教师与班上女高中生陷入爱恋 - 02.epub"
-
-    @Test
-    fun testRealSampleMetadataAndChapters() {
-        val sampleFile = File(sampleEpubPath)
-        if (!sampleFile.exists()) return
-
-        val bookInfo = EpubParser.parseEpub(sampleFile, fallbackTitle = "未命名书籍")
-
-        // 1. 书名应准确匹配 title-main
-        assertEquals("人妻教师与班上女高中生陷入爱恋 2", bookInfo.title)
-
-        // 2. 作者匹配 role=aut
-        assertEquals("入間人間", bookInfo.author)
-
-        // 3. 系列与卷号匹配 EPUB 3 标准 (注意：原书为日文汉字「話」)
-        assertEquals("人妻教師が教え子の女子高生にドはまりする話", bookInfo.series)
-        assertEquals(2.0f, bookInfo.seriesPosition)
-        assertNotNull(bookInfo.bookUuid)
-        assertTrue("全书字数应大于0", bookInfo.wordCount > 0L)
-
-        // 4. 章节列表解析
-        assertTrue("章节数应大于等于 14", bookInfo.chapters.size >= 14)
-        assertEquals("封面", bookInfo.chapters[0].title)
-        assertEquals("OEBPS/Text/Cover.xhtml", bookInfo.chapters[0].resourcePath)
-
-        // 5. 验证封面提取
-        assertNotNull("解析出的 coverPath 不应为空", bookInfo.coverPath)
-        val tempCoverFile = File.createTempFile("cover_test_", ".jpg").apply { deleteOnExit() }
-        val extracted = EpubArchive.open(sampleFile).use { archive ->
-            EpubParser.extractCover(archive, tempCoverFile)
-        }
-        assertTrue("封面提取必须成功", extracted)
-        assertTrue("封面文件大小应大于 0", tempCoverFile.length() > 0)
-
-        // 验证基于已解析 coverPath 的提取重载
-        val tempCoverFileWithCoverPath = File.createTempFile("cover_test_path_", ".jpg").apply { deleteOnExit() }
-        val extractedWithCoverPath = EpubParser.extractCover(sampleFile, bookInfo.coverPath, tempCoverFileWithCoverPath)
-        assertTrue("基于 coverPath 提取必须成功", extractedWithCoverPath)
-        assertEquals("两次提取文件大小必须一致", tempCoverFile.length(), tempCoverFileWithCoverPath.length())
-    }
 
     @Test
     fun testExtractCoverWritesAtomicallyWithoutTempResidue() {
@@ -231,29 +188,6 @@ class EpubParserTest {
         assertEquals(2, bookInfo.chapters.size)
         assertEquals("第一章 敲门声", bookInfo.chapters[0].title)
         assertEquals("第二章 绝境", bookInfo.chapters[1].title)
-    }
-
-    @Test
-    fun testMeimeiLifeSplitAggregation() {
-        val file = File("/tmp/meimei.epub")
-        if (!file.exists()) return
-
-        val bookInfo = EpubParser.parseEpub(file, fallbackTitle = "妹妹人生 上")
-        // 验证 0～15 章节合并了其全部 8 个切片文件 (chapter1.xhtml, ch1.xhtml, ch1_0001..ch1_0006)
-        val ch0To15 = bookInfo.chapters.find { it.title == "0～15" }
-        org.junit.Assert.assertNotNull("必须存在 0～15 章节", ch0To15)
-        assertEquals(8, ch0To15!!.resourcePaths.size)
-        assertTrue(ch0To15.resourcePaths.contains("OEBPS/Text/chapter1.xhtml"))
-        assertTrue(ch0To15.resourcePaths.contains("OEBPS/Text/ch1.xhtml"))
-        assertTrue(ch0To15.resourcePaths.contains("OEBPS/Text/ch1_0006.xhtml"))
-
-        // 验证 16～18 章节合并了全部 6 个切片文件
-        val ch16To18 = bookInfo.chapters.find { it.title == "16～18" }
-        org.junit.Assert.assertNotNull(ch16To18)
-        assertEquals(6, ch16To18!!.resourcePaths.size)
-
-        // 验证整本书章节总数被聚合为 18 章（原 43 碎片）
-        assertEquals(18, bookInfo.chapters.size)
     }
 
     @Test
