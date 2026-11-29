@@ -64,6 +64,11 @@ fun ReaderCoverCanvas(
     onPrevChapter: () -> Unit,
     modifier: Modifier = Modifier,
     isInteractive: Boolean = true,
+    hasNextChapter: Boolean = true,
+    prevBook: Book? = null,
+    nextBook: Book? = null,
+    onPrevBook: (() -> Unit)? = null,
+    onNextBook: (() -> Unit)? = null,
     onPeekCoverBitmaps: (() -> BookRepository.CoverBitmapBundle?)? = null,
     onResolveCoverBitmaps: (suspend (reqWidth: Int, reqHeight: Int) -> BookRepository.CoverBitmapBundle?)? = null,
     onTapAction: ((ReaderTapAction) -> Unit)? = null,
@@ -108,6 +113,11 @@ fun ReaderCoverCanvas(
         isRtl -> DampedPullDirection.Right
         else -> DampedPullDirection.Left
     }
+    val backwardPullDirection = when {
+        isVerticalScroll -> DampedPullDirection.Down
+        isRtl -> DampedPullDirection.Left
+        else -> DampedPullDirection.Right
+    }
 
     val latestSettings by rememberUpdatedState(settings)
     val latestIsRtl by rememberUpdatedState(isRtl)
@@ -115,6 +125,10 @@ fun ReaderCoverCanvas(
     val latestPullThresholdPx by rememberUpdatedState(pullThresholdPx)
     val latestEdgeSlopPx by rememberUpdatedState(edgeSlopPx)
     val latestForwardPullDirection by rememberUpdatedState(forwardPullDirection)
+    val latestBackwardPullDirection by rememberUpdatedState(backwardPullDirection)
+    val latestHasNextChapter by rememberUpdatedState(hasNextChapter)
+    val latestPrevBook by rememberUpdatedState(prevBook)
+    val latestNextBook by rememberUpdatedState(nextBook)
     val latestDampedPullController by rememberUpdatedState(dampedPullController)
     val latestHaptic by rememberUpdatedState(haptic)
     val latestCoverBitmap by rememberUpdatedState(coverBitmap)
@@ -124,6 +138,8 @@ fun ReaderCoverCanvas(
     val latestOnLongPress by rememberUpdatedState(onLongPress)
     val latestOnNextChapter by rememberUpdatedState(onNextChapter)
     val latestOnPrevChapter by rememberUpdatedState(onPrevChapter)
+    val latestOnPrevBook by rememberUpdatedState(onPrevBook)
+    val latestOnNextBook by rememberUpdatedState(onNextBook)
 
     fun performHaptic(type: HapticFeedbackType) {
         if (latestSettings.hapticFeedback) {
@@ -135,16 +151,26 @@ fun ReaderCoverCanvas(
         latestDampedPullController.reset()
     }
 
-    fun handleDragDelta(rawPullDeltaPx: Float) {
+    fun handleDragDelta(
+        rawPullDeltaPx: Float,
+        pullDirection: DampedPullDirection,
+        bookTarget: DampedPullBookTarget?
+    ) {
+        val effectiveThresholdPx = if (bookTarget != null) {
+            latestPullThresholdPx * BOOK_SWITCH_PULL_THRESHOLD_MULTIPLIER
+        } else {
+            latestPullThresholdPx
+        }
         latestDampedPullController.onPullDelta(
             rawDeltaPx = rawPullDeltaPx,
-            pullDirection = latestForwardPullDirection,
-            thresholdPx = latestPullThresholdPx,
+            pullDirection = pullDirection,
+            thresholdPx = effectiveThresholdPx,
             onBoundaryHaptic = {
                 if (latestSettings.boundaryHapticFeedback) {
                     latestHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
-            }
+            },
+            bookTarget = bookTarget
         )
     }
 
@@ -153,7 +179,9 @@ fun ReaderCoverCanvas(
             isRtl = latestIsRtl,
             onTurnHaptic = { performHaptic(HapticFeedbackType.TextHandleMove) },
             onPrevChapter = latestOnPrevChapter,
-            onNextChapter = latestOnNextChapter
+            onNextChapter = latestOnNextChapter,
+            onPrevBook = latestOnPrevBook,
+            onNextBook = latestOnNextBook
         )
     }
 
@@ -176,8 +204,11 @@ fun ReaderCoverCanvas(
                     return@awaitEachGesture
                 }
 
-                var accumulatedPull = 0f
-                var isDragging = false
+                var accumulatedForward = 0f
+                var accumulatedBackward = 0f
+                var activeDirection: DampedPullDirection? = null
+                var activeIsForward = true
+                var activeBookTarget: DampedPullBookTarget? = null
                 var isFinished = false
 
                 try {
@@ -185,7 +216,7 @@ fun ReaderCoverCanvas(
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
-                            if (isDragging) {
+                            if (activeDirection != null) {
                                 handleDragFinish()
                                 isFinished = true
                             }
@@ -193,28 +224,59 @@ fun ReaderCoverCanvas(
                         }
 
                         // 统一映射为沿翻入正文方向的正向增量：上拉 (-dy)、左拉 (-dx)、RTL 右拉 (+dx)
-                        val pullDelta = when {
+                        val signedDelta = when {
                             latestIsVerticalScroll -> -(change.position.y - change.previousPosition.y)
                             latestIsRtl -> change.position.x - change.previousPosition.x
                             else -> -(change.position.x - change.previousPosition.x)
                         }
 
-                        if (!isDragging) {
-                            if (pullDelta < 0f) continue
-                            accumulatedPull += pullDelta
-                            if (accumulatedPull > viewConfiguration.touchSlop) {
-                                isDragging = true
-                                handleDragStart()
-                                change.consume()
-                                handleDragDelta(accumulatedPull)
+                        val lockedDir = activeDirection
+                        if (lockedDir == null) {
+                            if (signedDelta > 0f) {
+                                accumulatedBackward = 0f
+                                val canPullForward = latestHasNextChapter || latestNextBook != null
+                                if (!canPullForward) continue
+                                accumulatedForward += signedDelta
+                                if (accumulatedForward > viewConfiguration.touchSlop) {
+                                    activeDirection = latestForwardPullDirection
+                                    activeIsForward = true
+                                    activeBookTarget = if (!latestHasNextChapter) {
+                                        latestNextBook?.let {
+                                            DampedPullBookTarget(it.id, it.title, it.coverPath, isNext = true)
+                                        }
+                                    } else {
+                                        null
+                                    }
+                                    handleDragStart()
+                                    change.consume()
+                                    handleDragDelta(accumulatedForward, latestForwardPullDirection, activeBookTarget)
+                                }
+                            } else if (signedDelta < 0f) {
+                                accumulatedForward = 0f
+                                val prevCandidate = latestPrevBook ?: continue
+                                accumulatedBackward += -signedDelta
+                                if (accumulatedBackward > viewConfiguration.touchSlop) {
+                                    activeDirection = latestBackwardPullDirection
+                                    activeIsForward = false
+                                    activeBookTarget = DampedPullBookTarget(
+                                        bookId = prevCandidate.id,
+                                        title = prevCandidate.title,
+                                        coverPath = prevCandidate.coverPath,
+                                        isNext = false
+                                    )
+                                    handleDragStart()
+                                    change.consume()
+                                    handleDragDelta(accumulatedBackward, latestBackwardPullDirection, activeBookTarget)
+                                }
                             }
                         } else {
                             change.consume()
-                            handleDragDelta(pullDelta)
+                            val directionalDelta = if (activeIsForward) signedDelta else -signedDelta
+                            handleDragDelta(directionalDelta, lockedDir, activeBookTarget)
                         }
                     }
                 } finally {
-                    if (isDragging && !isFinished) {
+                    if (activeDirection != null && !isFinished) {
                         latestDampedPullController.reset()
                     }
                 }

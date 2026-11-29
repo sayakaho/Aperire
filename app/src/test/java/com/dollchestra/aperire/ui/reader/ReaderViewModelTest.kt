@@ -18,6 +18,9 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.CoverProbeState
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.matchesOffset
+import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfSortBy
+import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.testutil.pumpUntil
 import java.util.UUID
@@ -29,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -91,6 +95,10 @@ class ReaderViewModelTest {
     }
 
     private fun seedBookWithChapters(
+        title: String = "测试书名",
+        author: String? = null,
+        series: String? = null,
+        seriesPosition: Float? = null,
         chapterTitles: List<String> = listOf("封面", "第一章", "第二章", "第三章"),
         format: String = "txt",
         coverPath: String? = null,
@@ -101,13 +109,16 @@ class ReaderViewModelTest {
             val bookId = database.bookDao().insertBook(
                 BookEntity(
                     bookUuid = uuid,
-                    title = "测试书名",
+                    title = title,
                     originalFileName = "test.$format",
                     fileUri = "/nonexistent/$uuid.$format",
                     fileSize = 4096L,
                     format = format,
                     charset = "UTF-8",
                     totalChapters = chapterTitles.size,
+                    author = author,
+                    series = series,
+                    seriesPosition = seriesPosition,
                     coverPath = coverPath,
                     coverProbeState = coverProbeState
                 )
@@ -1218,5 +1229,128 @@ class ReaderViewModelTest {
         val afterThreshold = runBlocking(Dispatchers.IO) { bookRepository.getProgress(bookId) }
         assertEquals(2, afterThreshold?.readChapterIndex)
         assertEquals(220, afterThreshold?.readCharOffset)
+    }
+
+    @Test
+    fun testSeriesAdjacentBookSwitchingStartEndAndResumeLandings() {
+        val vol1Id = seedBookWithChapters(
+            title = "风之谷 第一卷",
+            series = "风之谷",
+            seriesPosition = 1f,
+            chapterTitles = listOf("封面", "第一章", "第二章"),
+            coverPath = "covers/v1.jpg",
+            coverProbeState = CoverProbeState.READY
+        )
+        val vol2Id = seedBookWithChapters(
+            title = "风之谷 第二卷",
+            series = "风之谷",
+            seriesPosition = 2f,
+            chapterTitles = listOf("封面", "序章", "终章"),
+            coverPath = "covers/v2.jpg",
+            coverProbeState = CoverProbeState.READY
+        )
+        runBlocking(Dispatchers.IO) {
+            bookRepository.saveProgress(
+                ReadingProgress(
+                    bookId = vol2Id,
+                    resumeChapterIndex = 2,
+                    resumeCharOffset = 180,
+                    resumeChapterProgress = 0.5f,
+                    resumeProgressPercent = 0.8f,
+                    readChapterIndex = 2,
+                    readCharOffset = 180,
+                    readChapterProgress = 0.5f,
+                    readProgressPercent = 0.8f
+                )
+            )
+        }
+
+        val (vm, _, _) = createViewModel(bookId = vol1Id, initialChapterIndex = 2)
+        val collectorScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        collectorScope.launch { vm.adjacentBooksState.collect { } }
+        try {
+            drainMainUntil { vm.adjacentBooksState.value.books.size == 2 }
+            assertEquals(listOf(vol1Id, vol2Id), vm.adjacentBooksState.value.books.map { it.id })
+            assertNull(vm.adjacentBooksState.value.prevBook)
+            assertEquals(vol2Id, vm.adjacentBooksState.value.nextBook?.id)
+
+            // 1. 向后跨书：落在下一卷开头（封面 chapter 0），且不破坏其既有最远阅读进度
+            assertTrue(vm.switchToNextBook())
+            drainMainUntil {
+                vm.activeBookId == vol2Id &&
+                    vm.uiState.value.book?.id == vol2Id &&
+                    vm.uiState.value.contentState == BookContentState.Ready
+            }
+            assertEquals(0, vm.uiState.value.currentChapterIndex)
+            assertTrue(vm.uiState.value.isCurrentChapterCover)
+            drainMainUntil {
+                val saved = runBlocking(Dispatchers.IO) { bookRepository.getProgress(vol2Id) }
+                saved?.resumeChapterIndex == 0 && saved.readChapterIndex == 2
+            }
+
+            // 2. 向前跨书：落在上一卷末章末页（Seeking + Int.MAX_VALUE）
+            drainMainUntil { vm.adjacentBooksState.value.prevBook?.id == vol1Id }
+            assertTrue(vm.switchToPrevBook())
+            drainMainUntil {
+                vm.activeBookId == vol1Id &&
+                    vm.uiState.value.book?.id == vol1Id &&
+                    vm.uiState.value.contentState == BookContentState.Ready
+            }
+            assertEquals(2, vm.uiState.value.currentChapterIndex)
+            assertEquals(Int.MAX_VALUE, vm.uiState.value.initialCharOffset)
+            val endSeeking = vm.uiState.value.navigationPhase as? ReaderNavigationPhase.Seeking
+            assertEquals(2, endSeeking?.targetChapterIndex)
+
+            // 3. 书单主动点选：恢复目标书保存的阅读进度
+            runBlocking(Dispatchers.IO) {
+                bookRepository.saveProgress(
+                    ReadingProgress(
+                        bookId = vol2Id,
+                        resumeChapterIndex = 1,
+                        resumeCharOffset = 90,
+                        resumeChapterProgress = 0.25f,
+                        resumeProgressPercent = 0.4f,
+                        readChapterIndex = 2,
+                        readCharOffset = 180,
+                        readChapterProgress = 0.5f,
+                        readProgressPercent = 0.8f
+                    )
+                )
+            }
+            vm.selectRelatedBook(vol2Id)
+            drainMainUntil {
+                vm.activeBookId == vol2Id &&
+                    vm.uiState.value.book?.id == vol2Id &&
+                    vm.uiState.value.contentState == BookContentState.Ready &&
+                    vm.uiState.value.currentChapterIndex == 1
+            }
+            assertEquals(90, vm.uiState.value.currentCharOffset)
+            assertEquals(ReaderNavigationPhase.Idle(1), vm.uiState.value.navigationPhase)
+        } finally {
+            collectorScope.cancel()
+        }
+    }
+
+    @Test
+    fun testNonSeriesBookFallsBackToBookshelfAuthorGroup() {
+        runBlocking(Dispatchers.IO) {
+            bookshelfSettingsStore.updateGroupBy(BookshelfGroupBy.Author)
+            bookshelfSettingsStore.updateSortBy(BookshelfSortBy.Title)
+            bookshelfSettingsStore.updateSortOrder(BookshelfSortOrder.Ascending)
+        }
+        val bookA = seedBookWithChapters(title = "Alpha", author = "Author X")
+        val bookB = seedBookWithChapters(title = "Beta", author = "Author X")
+        seedBookWithChapters(title = "Series Book", author = "Author X", series = "My Series", seriesPosition = 1f)
+
+        val (vm, _, _) = createViewModel(bookId = bookA, initialChapterIndex = 1)
+        val collectorScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        collectorScope.launch { vm.adjacentBooksState.collect { } }
+        try {
+            drainMainUntil { vm.adjacentBooksState.value.books.size == 2 }
+            assertEquals(listOf(bookA, bookB), vm.adjacentBooksState.value.books.map { it.id })
+            assertEquals(bookB, vm.adjacentBooksState.value.nextBook?.id)
+        } finally {
+            collectorScope.cancel()
+        }
     }
 }

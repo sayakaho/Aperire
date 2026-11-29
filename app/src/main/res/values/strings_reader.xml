@@ -243,6 +243,8 @@
     <string name="reader_settings_damped_pull_low">Low</string>
     <string name="reader_settings_damped_pull_medium">Medium</string>
     <string name="reader_settings_damped_pull_high">High</string>
+    <string name="reader_settings_pull_to_switch_book">Pull to switch books</string>
+    <string name="reader_settings_pull_to_switch_book_desc">Pull at book start or end to jump to adjacent books in the same series or group</string>
 
     <!-- Page Turn Animation -->
     <string name="reader_settings_animation">Page animation</string>
@@ -366,10 +368,20 @@
     <!-- Reader Chapter Drawer & Bookmarks -->
     <string name="reader_drawer_tab_toc">Table of contents</string>
     <string name="reader_drawer_tab_bookmarks">Bookmarks</string>
+    <string name="reader_drawer_tab_books">Books</string>
     <plurals name="reader_bookmark_count">
         <item quantity="one">%1$d bookmark</item>
         <item quantity="other">%1$d bookmarks</item>
     </plurals>
+    <plurals name="reader_related_books_count">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <string name="reader_related_book_reading">Reading</string>
+    <string name="reader_pull_prev_book">Previous book</string>
+    <string name="reader_pull_next_book">Next book</string>
+    <string name="reader_pull_release_prev_book">Release for previous book</string>
+    <string name="reader_pull_release_next_book">Release for next book</string>
     <string name="reader_bookmark_empty_title">No bookmarks</string>
     <string name="reader_bookmark_empty_desc">Tap the bookmark icon in the top bar to save locations here</string>
     <string name="reader_bookmark_delete">Delete</string>

@@ -105,6 +105,7 @@ sealed interface ControlsAction {
     data class ToggleReverseVolumeKeys(val enabled: Boolean) : ControlsAction
     data class ToggleHapticFeedback(val enabled: Boolean) : ControlsAction
     data class ToggleBoundaryHapticFeedback(val enabled: Boolean) : ControlsAction
+    data class TogglePullToSwitchBook(val enabled: Boolean) : ControlsAction
     data class ToggleKeepScreenOn(val enabled: Boolean) : ControlsAction
     data object CommitControlsChanges : ControlsAction
 }
@@ -564,6 +565,10 @@ class ReaderSettingsViewModel internal constructor(
             is ControlsAction.ToggleBoundaryHapticFeedback -> updateAndPersist(
                 transform = { copy(boundaryHapticFeedback = action.enabled) },
                 persist = { updateBoundaryHapticFeedback(action.enabled) }
+            )
+            is ControlsAction.TogglePullToSwitchBook -> updateAndPersist(
+                transform = { copy(pullToSwitchBook = action.enabled) },
+                persist = { updatePullToSwitchBook(action.enabled) }
             )
             is ControlsAction.ToggleKeepScreenOn -> updateAndPersist(
                 transform = { copy(keepScreenOn = action.enabled) },

@@ -1,7 +1,6 @@
 package com.dollchestra.aperire.ui.reader.chrome
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,29 +9,36 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,17 +47,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.Bookmark
+import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.TocNode
+import com.dollchestra.aperire.domain.library.COMPLETED_PROGRESS_THRESHOLD
+import com.dollchestra.aperire.ui.components.book.BookCoverArtwork
 import com.dollchestra.aperire.ui.components.book.BookmarkPane
 import com.dollchestra.aperire.ui.components.book.TocPane
 import com.dollchestra.aperire.ui.components.book.TopNodeRail
@@ -60,10 +69,12 @@ import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import kotlin.math.roundToInt
 
 enum class ReaderNavigationTab {
     Toc,
-    Bookmarks
+    Bookmarks,
+    Books
 }
 
 @Composable
@@ -78,7 +89,11 @@ fun ReaderNavigationSheet(
     onSelectChapter: (Int) -> Unit,
     onSelectBookmark: (Bookmark) -> Unit,
     onDeleteBookmark: (Long) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    relatedBooks: List<Book> = emptyList(),
+    currentBookId: Long = 0L,
+    progressByBookId: Map<Long, ReadingProgress> = emptyMap(),
+    onSelectBook: ((Long) -> Unit)? = null
 ) {
     AperireInWindowModalSheet(
         visible = visible,
@@ -101,6 +116,15 @@ fun ReaderNavigationSheet(
                 onDismiss()
             },
             onDeleteBookmark = onDeleteBookmark,
+            relatedBooks = relatedBooks,
+            currentBookId = currentBookId,
+            progressByBookId = progressByBookId,
+            onSelectBook = { targetId ->
+                if (targetId != currentBookId) {
+                    onSelectBook?.invoke(targetId)
+                }
+                onDismiss()
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -120,9 +144,19 @@ fun ReaderNavigationSheetContent(
     onSelectChapter: (Int) -> Unit,
     onSelectBookmark: (Bookmark) -> Unit,
     onDeleteBookmark: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    relatedBooks: List<Book> = emptyList(),
+    currentBookId: Long = 0L,
+    progressByBookId: Map<Long, ReadingProgress> = emptyMap(),
+    onSelectBook: (Long) -> Unit = {}
 ) {
+    val hasRelatedBooks = relatedBooks.size > 1
     var currentTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
+    val effectiveTab = if (!hasRelatedBooks && currentTab == ReaderNavigationTab.Books) {
+        ReaderNavigationTab.Toc
+    } else {
+        currentTab
+    }
 
     val flatItems = remember(tocTree) { flattenAllNodes(tocTree) }
     val tocNavigationState = rememberTocNavigationState(
@@ -141,19 +175,19 @@ fun ReaderNavigationSheetContent(
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
-        // 同轴字阶升降梯两行式 Header
         TypographicLiftOrbitHeader(
-            currentTab = currentTab,
+            currentTab = effectiveTab,
             totalChapters = totalChapters,
             bookmarksCount = bookmarks.size,
+            relatedBooksCount = relatedBooks.size,
+            showRelatedBooksTab = hasRelatedBooks,
             onTabChange = { currentTab = it }
         )
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // 内容区基于当前 Tab 平滑左右切页
         AnimatedContent(
-            targetState = currentTab,
+            targetState = effectiveTab,
             transitionSpec = {
                 val direction = when {
                     targetState.ordinal > initialState.ordinal -> 1
@@ -211,6 +245,15 @@ fun ReaderNavigationSheetContent(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+                ReaderNavigationTab.Books -> {
+                    RelatedBooksPane(
+                        books = relatedBooks,
+                        currentBookId = currentBookId,
+                        progressByBookId = progressByBookId,
+                        onSelectBook = onSelectBook,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
     }
@@ -221,31 +264,61 @@ private fun TypographicLiftOrbitHeader(
     currentTab: ReaderNavigationTab,
     totalChapters: Int,
     bookmarksCount: Int,
+    relatedBooksCount: Int,
+    showRelatedBooksTab: Boolean,
     onTabChange: (ReaderNavigationTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val tocTitle = stringResource(R.string.reader_drawer_tab_toc)
-    val bookmarkTitle = stringResource(R.string.reader_drawer_tab_bookmarks)
+    val availableTabs = remember(showRelatedBooksTab) {
+        if (showRelatedBooksTab) {
+            listOf(ReaderNavigationTab.Toc, ReaderNavigationTab.Bookmarks, ReaderNavigationTab.Books)
+        } else {
+            listOf(ReaderNavigationTab.Toc, ReaderNavigationTab.Bookmarks)
+        }
+    }
+    val inactiveTabs = availableTabs.filter { it != currentTab }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
             .padding(horizontal = 4.dp)
     ) {
-        // 第一行右侧：数量纵向流式切换
         Row(
-            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(26.dp)
+                .height(30.dp)
         ) {
             AnimatedContent(
-                targetState = currentTab to if (currentTab == ReaderNavigationTab.Toc) {
-                    totalChapters
-                } else {
-                    bookmarksCount
+                targetState = currentTab,
+                transitionSpec = {
+                    (slideInVertically(
+                        animationSpec = MotionTokens.smoothPlacement(),
+                        initialOffsetY = { it / 3 }
+                    ) + fadeIn(MotionTokens.SmoothPlacementFloat)).togetherWith(
+                        slideOutVertically(
+                            animationSpec = MotionTokens.smoothPlacement(),
+                            targetOffsetY = { -it / 3 }
+                        ) + fadeOut(MotionTokens.SmoothPlacementFloat)
+                    )
+                },
+                label = "ActiveTabTitle"
+            ) { tab ->
+                Text(
+                    text = tabTitle(tab),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
+                )
+            }
+
+            AnimatedContent(
+                targetState = currentTab to when (currentTab) {
+                    ReaderNavigationTab.Toc -> totalChapters
+                    ReaderNavigationTab.Bookmarks -> bookmarksCount
+                    ReaderNavigationTab.Books -> relatedBooksCount
                 },
                 transitionSpec = {
                     (slideInVertically(
@@ -261,10 +334,10 @@ private fun TypographicLiftOrbitHeader(
                 label = "HeaderCountRollingTicker"
             ) { (tab, count) ->
                 Text(
-                    text = if (tab == ReaderNavigationTab.Toc) {
-                        pluralStringResource(R.plurals.book_total_chapters, count, count)
-                    } else {
-                        pluralStringResource(R.plurals.reader_bookmark_count, count, count)
+                    text = when (tab) {
+                        ReaderNavigationTab.Toc -> pluralStringResource(R.plurals.book_total_chapters, count, count)
+                        ReaderNavigationTab.Bookmarks -> pluralStringResource(R.plurals.reader_bookmark_count, count, count)
+                        ReaderNavigationTab.Books -> pluralStringResource(R.plurals.reader_related_books_count, count, count)
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
@@ -273,53 +346,39 @@ private fun TypographicLiftOrbitHeader(
             }
         }
 
-        // 同轴字阶升降项：目录
-        OrbitTitleNode(
-            title = tocTitle,
-            isPrimary = currentTab == ReaderNavigationTab.Toc,
-            onClick = { onTabChange(ReaderNavigationTab.Toc) }
-        )
-
-        // 同轴字阶升降项：书签
-        OrbitTitleNode(
-            title = bookmarkTitle,
-            isPrimary = currentTab == ReaderNavigationTab.Bookmarks,
-            onClick = { onTabChange(ReaderNavigationTab.Bookmarks) }
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(24.dp)
+        ) {
+            inactiveTabs.forEach { tab ->
+                OrbitSecondaryTabNode(
+                    title = tabTitle(tab),
+                    onClick = { onTabChange(tab) }
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun OrbitTitleNode(
+private fun tabTitle(tab: ReaderNavigationTab): String = when (tab) {
+    ReaderNavigationTab.Toc -> stringResource(R.string.reader_drawer_tab_toc)
+    ReaderNavigationTab.Bookmarks -> stringResource(R.string.reader_drawer_tab_bookmarks)
+    ReaderNavigationTab.Books -> stringResource(R.string.reader_drawer_tab_books)
+}
+
+@Composable
+private fun OrbitSecondaryTabNode(
     title: String,
-    isPrimary: Boolean,
     onClick: () -> Unit
 ) {
-    val offsetYState = animateDpAsState(
-        targetValue = if (isPrimary) 0.dp else 26.dp,
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "OrbitOffsetY"
-    )
-    val scaleState = animateFloatAsState(
-        targetValue = if (isPrimary) 1f else 0.72f,
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "OrbitScale"
-    )
-    val alphaState = animateFloatAsState(
-        targetValue = if (isPrimary) 1f else 0.48f,
-        animationSpec = MotionTokens.SmoothPlacementFloat,
-        label = "OrbitAlpha"
-    )
-    val affordanceAlphaState = animateFloatAsState(
-        targetValue = if (isPrimary) 0f else 0.7f,
-        animationSpec = MotionTokens.SmoothPlacementFloat,
-        label = "AffordanceAlpha"
-    )
-
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScaleState = animateFloatAsState(
-        targetValue = if (!isPrimary && isPressed) 0.94f else 1f,
+        targetValue = if (isPressed) 0.94f else 1f,
         animationSpec = MotionTokens.snappyToggle(),
         label = "OrbitPressScale"
     )
@@ -327,40 +386,171 @@ private fun OrbitTitleNode(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .offset { IntOffset(x = 0, y = offsetYState.value.roundToPx()) }
             .graphicsLayer {
-                val combinedScale = scaleState.value * pressScaleState.value
-                scaleX = combinedScale
-                scaleY = combinedScale
-                transformOrigin = TransformOrigin(0f, 0f)
-                alpha = alphaState.value
+                scaleX = pressScaleState.value
+                scaleY = pressScaleState.value
             }
             .clip(RoundedCornerShape(6.dp))
             .clickable(
-                enabled = !isPrimary,
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(2.dp)
+            .padding(vertical = 2.dp, horizontal = 2.dp)
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f),
             maxLines = 1
         )
-
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(3.dp))
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .size(13.dp)
-                .graphicsLayer { alpha = affordanceAlphaState.value }
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+            modifier = Modifier.size(12.dp)
         )
+    }
+}
+
+@Composable
+private fun RelatedBooksPane(
+    books: List<Book>,
+    currentBookId: Long,
+    progressByBookId: Map<Long, ReadingProgress>,
+    onSelectBook: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val listState = rememberLazyListState()
+    val currentIndex = remember(books, currentBookId) {
+        books.indexOfFirst { it.id == currentBookId }
+    }
+    LaunchedEffect(currentIndex) {
+        if (currentIndex > 0) {
+            listState.scrollToItem((currentIndex - 1).coerceAtLeast(0))
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+    ) {
+        items(items = books, key = { it.id }) { book ->
+            val isCurrent = book.id == currentBookId
+            val progress = progressByBookId[book.id]
+            RelatedBookRow(
+                book = book,
+                isCurrent = isCurrent,
+                progress = progress,
+                onClick = { onSelectBook(book.id) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun RelatedBookRow(
+    book: Book,
+    isCurrent: Boolean,
+    progress: ReadingProgress?,
+    onClick: () -> Unit
+) {
+    val rowShape = RoundedCornerShape(14.dp)
+    val rowBackground = if (isCurrent) {
+        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+    }
+    val readPercent = (progress?.readProgressPercent ?: 0f).coerceIn(0f, 1f)
+    val isFinished = readPercent >= COMPLETED_PROGRESS_THRESHOLD
+    val metaSubtitle = remember(book.seriesPosition, book.author) {
+        buildList {
+            book.seriesPosition?.let { pos ->
+                val formatted = if (pos % 1f == 0f) pos.toInt().toString() else pos.toString()
+                add("#$formatted")
+            }
+            book.author?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+        }.joinToString(" · ")
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(rowShape)
+            .background(rowBackground)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        BookCoverArtwork(
+            title = book.title,
+            bookId = book.id,
+            coverPath = book.coverPath,
+            shape = RoundedCornerShape(8.dp),
+            showSpineLine = false,
+            enforceAspectRatio = false,
+            modifier = Modifier.size(width = 40.dp, height = 56.dp)
+        )
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = book.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (isCurrent) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (metaSubtitle.isNotEmpty()) {
+                Text(
+                    text = metaSubtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (isCurrent) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primaryContainer
+            ) {
+                Text(
+                    text = stringResource(R.string.reader_related_book_reading),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        } else if (isFinished) {
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                modifier = Modifier.size(18.dp)
+            )
+        } else if (readPercent > 0f) {
+            Text(
+                text = "${(readPercent * 100f).roundToInt()}%",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

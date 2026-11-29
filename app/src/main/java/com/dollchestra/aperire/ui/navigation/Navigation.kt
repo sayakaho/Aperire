@@ -245,7 +245,12 @@ fun AperireNavigation(
         { action ->
             when (action) {
                 is MainNavAction.OpenBook -> navigateTo(
-                    ReaderRoute(action.bookId, action.chapterIndex, action.isOpeningAsCover)
+                    ReaderRoute(
+                        bookId = action.bookId,
+                        initialChapterIndex = action.chapterIndex,
+                        isOpeningAsCover = action.isOpeningAsCover,
+                        categoryKey = action.categoryKey,
+                    )
                 )
                 is MainNavAction.OpenBookDetail -> navigateTo(
                     BookDetailRoute(action.bookId, action.categoryKey)
@@ -676,6 +681,8 @@ internal class NavigationState(
     var activeCoverSourceRectSnapshot: Rect? by mutableStateOf(null)
         private set
 
+    private var activeReaderBookIdOverride: Long? = null
+
     val isCoverFlightActive: Boolean get() = readerStageState.isCoverFlightActive
     val activeRoute: ReaderRoute? get() = readerStageState.activeRoute
     val visibleRoute: ReaderRoute? get() = readerStageState.visibleRoute
@@ -789,15 +796,44 @@ internal class NavigationState(
             ReaderStageState.Content(current.route)
         }
         transitionReaderStage(next)
-        onActiveReaderBookIdChanged(current.route.bookId)
+        onActiveReaderBookIdChanged(activeReaderBookIdOverride ?: current.route.bookId)
     }
 
     fun cleanupReaderRoute(readerRoute: ReaderRoute) {
         if (visibleRoute != readerRoute) return
         activeCoverSourceRectSnapshot = null
+        activeReaderBookIdOverride = null
         readerBackStack.remove(readerRoute)
         transitionReaderStage(ReaderStageState.Closed)
         onActiveReaderBookIdChanged(null)
+    }
+
+    /**
+     * 阅读器内原位切换至相邻书籍时同步活跃书目 ID；
+     * 若偏离最初启动封面飞书的书籍，则主动解除封面宿主状态以确保退场走标准 AOSP 过渡动画。
+     */
+    fun onReaderActiveBookChanged(activeBookId: Long) {
+        val currentRoute = visibleRoute ?: return
+        activeReaderBookIdOverride = activeBookId
+        if (!isSuspendedUnderRegular && !isReaderTransitioningOut) {
+            onActiveReaderBookIdChanged(activeBookId)
+        }
+        if (activeBookId != currentRoute.bookId && isReaderInCoverHost) {
+            activeCoverSourceRectSnapshot = null
+            coverController.snapClosed()
+            when (val current = readerStageState) {
+                is ReaderStageState.Cover -> {
+                    transitionReaderStage(ReaderStageState.Content(current.route), isCoverHost = false)
+                }
+                is ReaderStageState.Content -> {
+                    transitionReaderStage(current, isCoverHost = false)
+                }
+                is ReaderStageState.Suspended -> {
+                    transitionReaderStage(current.copy(isCover = false), isCoverHost = false)
+                }
+                ReaderStageState.Closed -> Unit
+            }
+        }
     }
 
     fun openReader(
@@ -820,6 +856,7 @@ internal class NavigationState(
         readerBackStack.add(sessionRoute)
 
         activeCoverSourceRectSnapshot = if (useCoverHost) coverSourceRect else null
+        activeReaderBookIdOverride = sessionRoute.bookId
         onActiveReaderBookIdChanged(sessionRoute.bookId)
 
         if (useCoverHost) {
@@ -1216,7 +1253,15 @@ private fun EntryProviderScope<NavKey>.libraryEntries(
         BookDetailScreen(
             viewModel = detailViewModel,
             onBack = popBackStack,
-            onOpenReader = { bookId, chapterIndex -> navigateTo(ReaderRoute(bookId, chapterIndex)) },
+            onOpenReader = { bookId, chapterIndex ->
+                navigateTo(
+                    ReaderRoute(
+                        bookId = bookId,
+                        initialChapterIndex = chapterIndex,
+                        categoryKey = route.categoryKey,
+                    )
+                )
+            },
             onSearchByEntity = onSearchBookshelfByEntity,
             onOpenCloudTransfers = { navigateTo(CloudTransfersRoute) },
             onOpenAccounts = { navigateTo(AccountsSettingsRoute) },
@@ -1301,8 +1346,13 @@ private fun EntryProviderScope<NavKey>.readerEntry(
 ) {
     entry<ReaderRoute> { route ->
         val readerViewModel: ReaderViewModel = viewModel(
-            key = "ReaderViewModel_${route.bookId}_${route.initialChapterIndex}",
-            factory = ReaderViewModel.provideFactory(application, route.bookId, route.initialChapterIndex),
+            key = "ReaderViewModel_${route.bookId}_${route.initialChapterIndex}_${route.categoryKey.orEmpty()}",
+            factory = ReaderViewModel.provideFactory(
+                application = application,
+                bookId = route.bookId,
+                initialChapterIndex = route.initialChapterIndex,
+                bookshelfCategoryKey = route.categoryKey,
+            ),
         )
         val isCoverHost = navigator.isReaderInCoverHost
         ReaderScreen(
@@ -1311,8 +1361,12 @@ private fun EntryProviderScope<NavKey>.readerEntry(
             isOpeningAsCover = route.isOpeningAsCover,
             onBack = { navigator.closeReaderByClick(transitionContextProvider()) },
             onNavigateToBookDetail = { bookId ->
-                navigator.suspendReaderAndNavigate(BookDetailRoute(bookId), transitionContextProvider())
+                navigator.suspendReaderAndNavigate(
+                    BookDetailRoute(bookId, route.categoryKey),
+                    transitionContextProvider(),
+                )
             },
+            onActiveBookChange = navigator::onReaderActiveBookChanged,
             onNavigateToCustomCss = {
                 navigator.suspendReaderAndNavigate(CustomCssEditorRoute, transitionContextProvider())
             },

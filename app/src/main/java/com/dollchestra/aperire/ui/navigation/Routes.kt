@@ -12,6 +12,7 @@ sealed interface MainNavAction {
         val bookId: Long,
         val chapterIndex: Int? = null,
         val isOpeningAsCover: Boolean = false,
+        val categoryKey: String? = null,
     ) : MainNavAction
 
     data class OpenBookDetail(
@@ -66,6 +67,7 @@ data class ReaderRoute(
     val initialChapterIndex: Int? = null,
     val isOpeningAsCover: Boolean = false,
     val sessionId: Int = 0,
+    val categoryKey: String? = null,
 ) : AperireRoute
 
 @Serializable

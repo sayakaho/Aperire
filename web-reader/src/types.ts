@@ -96,6 +96,8 @@ export interface MetadataState {
     totalChapters: number;
     minChapterIndex: number;
     chapterUrls: (string | null)[];
+    canPullPrevBook?: boolean;
+    canPullNextBook?: boolean;
 }
 
 export interface ReaderState {

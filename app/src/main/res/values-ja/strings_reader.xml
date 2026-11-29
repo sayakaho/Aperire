@@ -240,6 +240,8 @@
     <string name="reader_settings_damped_pull_low">低</string>
     <string name="reader_settings_damped_pull_medium">中</string>
     <string name="reader_settings_damped_pull_high">高</string>
+    <string name="reader_settings_pull_to_switch_book">引っ張って本を切り替え</string>
+    <string name="reader_settings_pull_to_switch_book_desc">本の最初や最後で引っ張って、同じシリーズやグループの前後へ移動します</string>
 
     <!-- ページめくりアニメーション (Page Turn Animation) -->
     <string name="reader_settings_animation">ページめくりアニメーション</string>
@@ -362,9 +364,18 @@
     <!-- リーダー目次ドロワーとしおり (Reader Chapter Drawer & Bookmarks) -->
     <string name="reader_drawer_tab_toc">目次</string>
     <string name="reader_drawer_tab_bookmarks">しおり</string>
+    <string name="reader_drawer_tab_books">本の一覧</string>
     <plurals name="reader_bookmark_count">
         <item quantity="other">全 %1$d 件のしおり</item>
     </plurals>
+    <plurals name="reader_related_books_count">
+        <item quantity="other">全 %1$d 冊</item>
+    </plurals>
+    <string name="reader_related_book_reading">閲覧中</string>
+    <string name="reader_pull_prev_book">前の本</string>
+    <string name="reader_pull_next_book">次の本</string>
+    <string name="reader_pull_release_prev_book">離して前の本へ</string>
+    <string name="reader_pull_release_next_book">離して次の本へ</string>
     <string name="reader_bookmark_empty_title">しおりはありません</string>
     <string name="reader_bookmark_empty_desc">上部のしおりアイコンをタップして保存できます</string>
     <string name="reader_bookmark_delete">削除</string>

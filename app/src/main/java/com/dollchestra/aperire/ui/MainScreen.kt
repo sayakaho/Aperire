@@ -537,6 +537,13 @@ fun MainScreen(
             onAction(MainNavAction.OpenBook(bookId, chapter, cover))
         }
     }
+    val onOpenBookshelfBook = remember(onAction, focusManager, bookshelfViewModel) {
+        { bookId: Long, chapter: Int?, cover: Boolean ->
+            prepareBookNavigation(isSearchActive, currentSearchQuery, bookshelfViewModel, focusManager)
+            val categoryKey = bookshelfViewModel.uiState.value.selectedCategory.key
+            onAction(MainNavAction.OpenBook(bookId, chapter, cover, categoryKey = categoryKey))
+        }
+    }
     val onOpenBookDetail = remember(onAction, focusManager, bookshelfViewModel) {
         { bookId: Long ->
             prepareBookNavigation(isSearchActive, currentSearchQuery, bookshelfViewModel, focusManager)
@@ -658,7 +665,7 @@ fun MainScreen(
                                     when (tab) {
                                         MainNavTab.Bookshelf -> BookshelfScreen(
                                             viewModel = bookshelfViewModel,
-                                            onOpenBook = onOpenBook,
+                                            onOpenBook = onOpenBookshelfBook,
                                             onOpenBookDetail = onOpenBookshelfBookDetail,
                                             onNavigateToImport = onNavigateToImport,
                                             onNavigateToBookManagement = onNavigateToBookManagement,

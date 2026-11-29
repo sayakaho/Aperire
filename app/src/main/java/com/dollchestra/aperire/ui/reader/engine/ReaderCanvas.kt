@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
 import com.dollchestra.aperire.data.repository.BookRepository
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.reader.BookSearchState
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
@@ -56,6 +57,10 @@ data class ReaderCanvasState(
     val onImageLongPress: ((ReaderOutboundEvent.ImageLongPress) -> Unit)? = null,
     val onPrevChapter: () -> Unit,
     val onNextChapter: () -> Unit,
+    val prevBook: Book? = null,
+    val nextBook: Book? = null,
+    val onPrevBook: (() -> Unit)? = null,
+    val onNextBook: (() -> Unit)? = null,
     val onSelectChapter: ((Int) -> Unit)? = null,
     val onProgressUpdate: (chapterIndex: Int, charOffset: Int, chapterProgress: Float, currentPage: Int, totalPages: Int, epoch: Long) -> Unit,
     val onNavigationAck: ((requestId: Long, chapterIndex: Int, success: Boolean, error: String?) -> Unit)? = null,
@@ -64,7 +69,13 @@ data class ReaderCanvasState(
     val onTextSelectionChanged: ((ReaderOutboundEvent.TextSelectionChanged) -> Unit)? = null,
     val onBindController: ((ReaderEngineHandle) -> Unit)? = null,
     val onCanvasBoundsChanged: ((Rect) -> Unit)? = null,
-)
+) {
+    val pullPrevBook: Book?
+        get() = prevBook.takeIf { settings.pullToSwitchBook }
+
+    val pullNextBook: Book?
+        get() = nextBook.takeIf { settings.pullToSwitchBook }
+}
 
 @Composable
 fun ReaderCanvas(
@@ -134,6 +145,9 @@ fun ReaderCanvas(
                 settings = state.settings,
                 dampedPullController = dampedPullController,
                 isInteractive = isCover && hasChapters,
+                hasNextChapter = state.uiState.chapters.size > 1,
+                prevBook = state.pullPrevBook,
+                nextBook = state.pullNextBook,
                 onPeekCoverBitmaps = state.onPeekCoverBitmaps,
                 onResolveCoverBitmaps = state.onResolveCoverBitmaps,
                 onToggleControls = state.onToggleControls,
@@ -142,6 +156,8 @@ fun ReaderCanvas(
                 onLongPress = state.onCoverLongPress,
                 onNextChapter = state.onNextChapter,
                 onPrevChapter = state.onPrevChapter,
+                onPrevBook = state.onPrevBook,
+                onNextBook = state.onNextBook,
                 coverBlurAlphaProvider = coverBlurAlphaProvider,
                 isCoverFlightActive = isCoverFlightActive,
                 modifier = Modifier.fillMaxSize(),

@@ -467,6 +467,16 @@ internal fun ControlsSettingsContent(
                         )
                     }
 
+                    item(key = "pullToSwitchBook") {
+                        val pullToSwitchBook = rememberSetting(settingsProvider) { it.pullToSwitchBook }
+                        SegmentedSwitchItem(
+                            title = stringResource(R.string.reader_settings_pull_to_switch_book),
+                            subtitle = stringResource(R.string.reader_settings_pull_to_switch_book_desc),
+                            checked = pullToSwitchBook,
+                            onCheckedChange = { onAction(ControlsAction.TogglePullToSwitchBook(it)) }
+                        )
+                    }
+
                     item(key = "haptic") {
                         val hapticFeedback = rememberSetting(settingsProvider) { it.hapticFeedback }
                         SegmentedSwitchItem(

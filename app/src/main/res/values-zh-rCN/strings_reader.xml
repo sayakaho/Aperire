@@ -240,6 +240,8 @@
     <string name="reader_settings_damped_pull_low">低</string>
     <string name="reader_settings_damped_pull_medium">中</string>
     <string name="reader_settings_damped_pull_high">高</string>
+    <string name="reader_settings_pull_to_switch_book">边界拉动切书</string>
+    <string name="reader_settings_pull_to_switch_book_desc">在全书首尾继续拉动，切换至同系列或同分组的相邻书籍</string>
 
     <!-- 翻页动画 (Page Turn Animation) -->
     <string name="reader_settings_animation">翻页动画</string>
@@ -362,9 +364,18 @@
     <!-- 阅读器目录抽屉与书签 (Reader Chapter Drawer & Bookmarks) -->
     <string name="reader_drawer_tab_toc">目录</string>
     <string name="reader_drawer_tab_bookmarks">书签</string>
+    <string name="reader_drawer_tab_books">书单</string>
     <plurals name="reader_bookmark_count">
         <item quantity="other">共 %1$d 处书签</item>
     </plurals>
+    <plurals name="reader_related_books_count">
+        <item quantity="other">共 %1$d 本</item>
+    </plurals>
+    <string name="reader_related_book_reading">当前阅读</string>
+    <string name="reader_pull_prev_book">上一本</string>
+    <string name="reader_pull_next_book">下一本</string>
+    <string name="reader_pull_release_prev_book">松手切换上一本</string>
+    <string name="reader_pull_release_next_book">松手切换下一本</string>
     <string name="reader_bookmark_empty_title">暂无书签</string>
     <string name="reader_bookmark_empty_desc">轻触顶栏书签图标，即可将精彩位置保存至此</string>
     <string name="reader_bookmark_delete">删除</string>

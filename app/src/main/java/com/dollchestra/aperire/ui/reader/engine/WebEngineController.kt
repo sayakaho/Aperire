@@ -137,6 +137,8 @@ class WebEngineController : ReaderEngineHandle {
         private set
     internal var lastTtsHighlightCommand: ReaderInboundCommand.SetTtsHighlight? = null
         private set
+    internal var lastBookBoundariesCommand: ReaderInboundCommand.SetBookBoundaries? = null
+        private set
 
     var bridgeHandler = WebBridgeHandler(onEvent = ::handleOutboundEvent)
         private set
@@ -354,6 +356,19 @@ class WebEngineController : ReaderEngineHandle {
         for (command in commands) sendCommandOrQueue(command)
     }
 
+    fun setBookBoundaries(
+        canPullPrevBook: Boolean,
+        canPullNextBook: Boolean,
+    ) {
+        val command = ReaderInboundCommand.SetBookBoundaries(
+            canPullPrevBook = canPullPrevBook,
+            canPullNextBook = canPullNextBook,
+        )
+        if (lastBookBoundariesCommand == command) return
+        lastBookBoundariesCommand = command
+        sendCommandOrQueue(command)
+    }
+
     fun setSearchHighlights(
         query: String,
         activeChapterIndex: Int,
@@ -480,7 +495,10 @@ class WebEngineController : ReaderEngineHandle {
             NavigationDirection.JUMP
         }
         activeTransport.updateBoundaryState(isAtFirstPage = isAtFirstPage, isAtLastPage = toEnd)
-        if (configureCmd != null) activeTransport.sendCommand(configureCmd)
+        if (configureCmd != null) {
+            activeTransport.sendCommand(configureCmd)
+            lastBookBoundariesCommand?.let(activeTransport::sendCommand)
+        }
         if (current.activeBookUuid != dispatch.bookUuid) {
             _paintedBookUuid.value = null
             _phase.value = current.copy(activeBookUuid = dispatch.bookUuid)
@@ -648,6 +666,9 @@ class WebEngineController : ReaderEngineHandle {
     }
 
     private fun MutableList<ReaderInboundCommand>.appendActiveHighlights() {
+        lastBookBoundariesCommand?.let { cmd ->
+            if (none { it is ReaderInboundCommand.SetBookBoundaries }) add(cmd)
+        }
         lastSearchHighlightsCommand?.let { cmd ->
             if (none { it is ReaderInboundCommand.SetSearchHighlights }) add(cmd)
         }
@@ -764,6 +785,7 @@ class WebEngineController : ReaderEngineHandle {
         is ReaderInboundCommand.ApplyTypography,
         is ReaderInboundCommand.SetPageMode,
         is ReaderInboundCommand.UpdateGestures,
+        is ReaderInboundCommand.SetBookBoundaries,
         is ReaderInboundCommand.SetSearchHighlights,
         is ReaderInboundCommand.SetTtsHighlight,
         is ReaderInboundCommand.ReloadChapter -> 2

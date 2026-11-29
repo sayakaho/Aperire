@@ -3,8 +3,26 @@ package com.dollchestra.aperire.ui.reader
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.reader.ReadingAnchor
+
+enum class BookSwitchLanding {
+    Start,
+    End,
+    Resume
+}
+
+data class ReaderAdjacentBooksState(
+    val books: List<Book> = emptyList(),
+    val currentIndex: Int = -1,
+    val prevBook: Book? = null,
+    val nextBook: Book? = null,
+    val progressByBookId: Map<Long, ReadingProgress> = emptyMap()
+) {
+    val hasSiblings: Boolean
+        get() = books.size > 1
+}
 
 sealed interface ReaderNavigationPhase {
     val confirmedChapterIndex: Int

@@ -83,6 +83,7 @@ class ReadingSettingsStore(context: Context) {
 
         // 翻页模式专属 (公共项)
         val DAMPED_PULL_SENSITIVITY = stringPreferencesKey("damped_pull_sensitivity")
+        val PULL_TO_SWITCH_BOOK = booleanPreferencesKey("pull_to_switch_book")
 
         // 分页模式专属
         val PAGE_TURN_ANIMATION = stringPreferencesKey("page_turn_animation")
@@ -330,6 +331,7 @@ class ReadingSettingsStore(context: Context) {
                 pageMode = preferences[Keys.PAGE_MODE].toEnumOrDefault(default.pageMode),
                 writingMode = preferences[Keys.WRITING_MODE].toEnumOrDefault(default.writingMode),
                 dampedPullSensitivity = preferences[Keys.DAMPED_PULL_SENSITIVITY].toEnumOrDefault(default.dampedPullSensitivity),
+                pullToSwitchBook = preferences[Keys.PULL_TO_SWITCH_BOOK] ?: default.pullToSwitchBook,
                 pageTurnAnimation = preferences[Keys.PAGE_TURN_ANIMATION].toEnumOrDefault(default.pageTurnAnimation),
                 pagedColumnMode = preferences[Keys.PAGED_COLUMN_MODE].toEnumOrDefault(default.pagedColumnMode),
                 screenOrientation = preferences[Keys.SCREEN_ORIENTATION].toEnumOrDefault(default.screenOrientation),
@@ -473,6 +475,7 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.PAGE_MODE] = settings.pageMode.name
             preferences[Keys.WRITING_MODE] = settings.writingMode.name
             preferences[Keys.DAMPED_PULL_SENSITIVITY] = settings.dampedPullSensitivity.name
+            preferences[Keys.PULL_TO_SWITCH_BOOK] = settings.pullToSwitchBook
             preferences[Keys.PAGE_TURN_ANIMATION] = settings.pageTurnAnimation.name
             preferences[Keys.PAGED_COLUMN_MODE] = settings.pagedColumnMode.name
             preferences[Keys.SCREEN_ORIENTATION] = settings.screenOrientation.name
@@ -822,6 +825,8 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.STANDARD_PAGE_CHAR_COUNT] = standardPageCharCount
         }
     }
+
+    suspend fun updatePullToSwitchBook(enabled: Boolean) = updateKey(Keys.PULL_TO_SWITCH_BOOK, enabled)
 
     suspend fun updateCustomCssTimestamp(timestamp: Long) = updateKey(Keys.CUSTOM_CSS_TIMESTAMP, timestamp)
 

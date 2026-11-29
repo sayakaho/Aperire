@@ -683,6 +683,46 @@ describe('WebReader Gestures Paged Touch & Slop Synchronization Tests', () => {
         expect(nextSpy).not.toHaveBeenCalled();
         expect(prevSpy).not.toHaveBeenCalled();
     });
+
+    it('enters boundary mode at book start and book end when adjacent book pull is enabled', () => {
+        (globalThis as any).window.__MR_DRAG_SLOP_CSS_PX__ = 10;
+        readerStore.update('metadata', {
+            totalChapters: 3,
+            canPullPrevBook: true,
+            canPullNextBook: true
+        });
+
+        const dragSpy = stageManager.dragFollow as unknown as ReturnType<typeof spyOn>;
+        const cancelSpy = stageManager.cancelDrag as unknown as ReturnType<typeof spyOn>;
+        const endSpy = stageManager.handleDragEnd as unknown as ReturnType<typeof spyOn>;
+
+        // 第一章第一页向右拉，命中上一本跨书边界
+        mockChapterIndex = 0;
+        mockOffsetX = 0;
+        mockMaxScroll = 720;
+        harness.dispatchTouch('touchstart', [{ identifier: 7, clientX: 160, clientY: 300 }]);
+        harness.dispatchTouch('touchmove', [{ identifier: 7, clientX: 200, clientY: 300 }]);
+        harness.dispatchTouch('touchend', [], [{ identifier: 7, clientX: 200, clientY: 300 }]);
+
+        expect(cancelSpy).toHaveBeenCalledTimes(1);
+        expect(dragSpy).not.toHaveBeenCalled();
+        expect(endSpy).not.toHaveBeenCalled();
+
+        // 最后一章最后一页向左拉，命中下一本跨书边界
+        cancelSpy.mockClear();
+        mockChapterIndex = 2;
+        mockOffsetX = 720;
+        mockMaxScroll = 720;
+        harness.dispatchTouch('touchstart', [{ identifier: 8, clientX: 240, clientY: 300 }]);
+        harness.dispatchTouch('touchmove', [{ identifier: 8, clientX: 200, clientY: 300 }]);
+        harness.dispatchTouch('touchend', [], [{ identifier: 8, clientX: 200, clientY: 300 }]);
+
+        expect(cancelSpy).toHaveBeenCalledTimes(1);
+        expect(dragSpy).not.toHaveBeenCalled();
+        expect(endSpy).not.toHaveBeenCalled();
+
+        readerStore.update('metadata', { canPullPrevBook: false, canPullNextBook: false });
+    });
 });
 
 describe('WebReader Gestures Idempotency & Teardown Lifecycle Tests', () => {

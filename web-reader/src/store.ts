@@ -57,6 +57,8 @@ export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
         totalChapters: 0,
         minChapterIndex: 0,
         chapterUrls: [],
+        canPullPrevBook: false,
+        canPullNextBook: false,
     }),
 });
 

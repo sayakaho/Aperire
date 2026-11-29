@@ -157,7 +157,8 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
     switch (cmd.type) {
         case 'CONFIGURE_BOOK': {
             const prevUuid = getMetadata().bookUuid;
-            if (prevUuid && prevUuid !== cmd.bookUuid) {
+            const isBookChanged = Boolean(prevUuid && prevUuid !== cmd.bookUuid);
+            if (isBookChanged) {
                 cancelPendingReanchor();
                 stageManager.resetStage();
             }
@@ -166,6 +167,14 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 totalChapters: cmd.totalChapters,
                 minChapterIndex: cmd.minChapterIndex,
                 chapterUrls: cmd.chapterUrls,
+                ...(isBookChanged ? { canPullPrevBook: false, canPullNextBook: false } : {}),
+            });
+            break;
+        }
+        case 'SET_BOOK_BOUNDARIES': {
+            readerStore.update('metadata', {
+                canPullPrevBook: Boolean(cmd.canPullPrevBook),
+                canPullNextBook: Boolean(cmd.canPullNextBook),
             });
             break;
         }
@@ -179,6 +188,8 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                     totalChapters: 0,
                     minChapterIndex: 0,
                     chapterUrls: [],
+                    canPullPrevBook: false,
+                    canPullNextBook: false,
                 });
             }
             break;

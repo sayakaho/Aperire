@@ -196,6 +196,15 @@ fun ReaderWebCanvas(
         }
     }
 
+    val canPullPrevBook = settings.pullToSwitchBook && state.prevBook != null
+    val canPullNextBook = settings.pullToSwitchBook && state.nextBook != null
+    LaunchedEffect(controller, canPullPrevBook, canPullNextBook) {
+        controller.setBookBoundaries(
+            canPullPrevBook = canPullPrevBook,
+            canPullNextBook = canPullNextBook,
+        )
+    }
+
     val searchHighlightQuery = state.searchState.query.trim()
     val activeSearchMatch = state.searchState.activeMatch
     LaunchedEffect(controller, searchHighlightQuery, activeSearchMatch) {
@@ -287,15 +296,46 @@ fun ReaderWebCanvas(
                     acquiredWebViewHolder.value = acquired
                     acquired.webView.apply {
                         onOverscrollPullDelta = { rawDeltaPx, dir, thresholdPx ->
+                            val currentState = latestStateRef.value
+                            val isNext = dir.isNextChapter(latestResolvedLayout.isRtl)
+                            val currentChapterIndex = currentState.uiState.currentChapterIndex
+                            val totalChapters = currentState.uiState.chapters.size
+                            val pullBookEnabled = currentState.settings.pullToSwitchBook
+                            val isAtLastChapter = totalChapters > 0 && currentChapterIndex >= totalChapters - 1
+                            val bookTarget = when {
+                                !isNext && currentChapterIndex == 0 && pullBookEnabled -> currentState.prevBook?.let {
+                                    DampedPullBookTarget(
+                                        bookId = it.id,
+                                        title = it.title,
+                                        coverPath = it.coverPath,
+                                        isNext = false,
+                                    )
+                                }
+                                isNext && isAtLastChapter && pullBookEnabled -> currentState.nextBook?.let {
+                                    DampedPullBookTarget(
+                                        bookId = it.id,
+                                        title = it.title,
+                                        coverPath = it.coverPath,
+                                        isNext = true,
+                                    )
+                                }
+                                else -> null
+                            }
+                            val effectiveThresholdPx = if (bookTarget != null) {
+                                thresholdPx * BOOK_SWITCH_PULL_THRESHOLD_MULTIPLIER
+                            } else {
+                                thresholdPx
+                            }
                             val step = dampedPullController.onPullDelta(
                                 rawDeltaPx = rawDeltaPx,
                                 pullDirection = dir,
-                                thresholdPx = thresholdPx,
+                                thresholdPx = effectiveThresholdPx,
                                 onBoundaryHaptic = {
-                                    if (latestStateRef.value.settings.boundaryHapticFeedback) {
+                                    if (currentState.settings.boundaryHapticFeedback) {
                                         latestHapticRef.value.performHapticFeedback(HapticFeedbackType.LongPress)
                                     }
                                 },
+                                bookTarget = bookTarget,
                             )
                             if (!step.isActive) notifyOverscrollExited()
                             step.deltaDampedOffsetPx
@@ -310,6 +350,8 @@ fun ReaderWebCanvas(
                                 },
                                 onPrevChapter = latestStateRef.value.onPrevChapter,
                                 onNextChapter = latestStateRef.value.onNextChapter,
+                                onPrevBook = latestStateRef.value.onPrevBook,
+                                onNextBook = latestStateRef.value.onNextBook,
                             )
                         }
                         onOverscrollReset = { dampedPullController.reset() }
@@ -360,8 +402,8 @@ fun ReaderWebCanvas(
                     webView.isVerticalWriting = resolvedLayout.isVertical
                     webView.isRtlProgression = resolvedLayout.isRtl
                     webView.pullThresholdDp = settings.dampedPullSensitivity.thresholdDp
-                    webView.canPullPrev = warmupChapter.index > 0
-                    webView.canPullNext = chapters.isEmpty() || warmupChapter.index < chapters.size - 1
+                    webView.canPullPrev = warmupChapter.index > 0 || canPullPrevBook
+                    webView.canPullNext = chapters.isEmpty() || warmupChapter.index < chapters.size - 1 || canPullNextBook
                 },
                 onRelease = { webView ->
                     val shellReadyNow = controller.isReady

@@ -154,6 +154,7 @@ fun ReaderScreen(
     isOpeningAsCover: Boolean = false,
     onBack: () -> Unit,
     onNavigateToBookDetail: ((Long) -> Unit)? = null,
+    onActiveBookChange: (Long) -> Unit = {},
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
     coverBackdropAlphaProvider: () -> Float = { 1f },
@@ -166,10 +167,15 @@ fun ReaderScreen(
     onInitialContentReady: () -> Unit = {},
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val adjacentBooksState by viewModel.adjacentBooksState.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val bookmarks by viewModel.bookmarks.collectAsState()
     val searchState by viewModel.searchState.collectAsState()
     val ttsState by viewModel.ttsState.collectAsState()
+    val latestOnActiveBookChange by rememberUpdatedState(onActiveBookChange)
+    LaunchedEffect(uiState.book?.id) {
+        uiState.book?.id?.let(latestOnActiveBookChange)
+    }
     val isCurrentBookTtsActive = ttsState.isActive && ttsState.bookId == uiState.book?.id
     val activeTtsHighlight = remember(ttsState, uiState.book?.id) {
         ttsState.highlightTargetFor(uiState.book?.id)
@@ -792,7 +798,9 @@ fun ReaderScreen(
                         activeTtsHighlight,
                         ttsState.autoFollow,
                         isCurrentBookTtsActive,
-                        ttsState.isPlaying
+                        ttsState.isPlaying,
+                        adjacentBooksState.prevBook,
+                        adjacentBooksState.nextBook
                     ) {
                         ReaderCanvasState(
                             uiState = uiState,
@@ -886,6 +894,20 @@ fun ReaderScreen(
                                 if (uiState.contentState is BookContentState.Ready && uiState.currentChapterIndex < uiState.chapters.size - 1) {
                                     chromeMode = chromeMode.reduce(ChromeEvent.ChapterChanged)
                                     viewModel.switchChapter(uiState.currentChapterIndex + 1, isJump = false)
+                                }
+                            },
+                            prevBook = adjacentBooksState.prevBook,
+                            nextBook = adjacentBooksState.nextBook,
+                            onPrevBook = {
+                                if (uiState.contentState is BookContentState.Ready && settings.pullToSwitchBook) {
+                                    chromeMode = chromeMode.reduce(ChromeEvent.ChapterChanged)
+                                    viewModel.switchToPrevBook()
+                                }
+                            },
+                            onNextBook = {
+                                if (uiState.contentState is BookContentState.Ready && settings.pullToSwitchBook) {
+                                    chromeMode = chromeMode.reduce(ChromeEvent.ChapterChanged)
+                                    viewModel.switchToNextBook()
                                 }
                             },
                             onSelectChapter = { newIndex ->
@@ -1217,6 +1239,13 @@ fun ReaderScreen(
                     },
                     onDeleteBookmark = { bookmarkId ->
                         viewModel.deleteBookmark(bookmarkId)
+                    },
+                    relatedBooks = adjacentBooksState.books,
+                    currentBookId = uiState.book?.id ?: 0L,
+                    progressByBookId = adjacentBooksState.progressByBookId,
+                    onSelectBook = { targetBookId ->
+                        chromeMode = chromeMode.reduce(ChromeEvent.ChapterChanged)
+                        viewModel.selectRelatedBook(targetBookId)
                     },
                     onDismiss = { chromeMode = chromeMode.reduce(ChromeEvent.DismissModal) }
                 )

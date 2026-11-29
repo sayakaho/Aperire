@@ -388,6 +388,7 @@ data class ReadingSettings(
     val writingMode: WritingMode = WritingMode.Auto,
 
     val dampedPullSensitivity: DampedPullSensitivity = DampedPullSensitivity.Medium,
+    val pullToSwitchBook: Boolean = true,
     val pageTurnAnimation: PageTurnAnimation = PageTurnAnimation.Slide,
     val pagedColumnMode: PagedColumnMode = PagedColumnMode.Auto,
     val screenOrientation: ScreenOrientation = ScreenOrientation.System,
