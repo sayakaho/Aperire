@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -21,8 +22,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -33,7 +40,9 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.util.lerp
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.ui.components.book.BookCoverArtwork
@@ -43,6 +52,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 internal object BookCoverTransitionDefaults {
     const val VISIBILITY_THRESHOLD = 0.001f
@@ -54,7 +64,9 @@ internal object BookCoverTransitionDefaults {
     const val SOURCE_REVEAL_START_PROGRESS = 0.70f
     const val MIN_ASPECT_RATIO = 0.1f
     const val NANOS_PER_SECOND = 1_000_000_000f
-    const val CLIP_RELEASE_PROGRESS = 0.90f
+    const val MIN_LAYER_SCALE = 0.01f
+    const val MIN_CLIP_RADIUS_PX = 0.1f
+    const val CIRCULAR_RADIUS_EPSILON_PX = 0.05f
 
     // 高阻尼消除落位过冲，高刚度保证开书轻快起飞、退书临近卡片疾速吸入。
     val StateSpring: FiniteAnimationSpec<Float> = spring(
@@ -355,15 +367,31 @@ internal fun CoverFlightOverlay(
                     val width = lerp(sourceRect.width, targetRect.width, progress).coerceAtLeast(1f)
                     val height = lerp(sourceRect.height, targetRect.height, progress).coerceAtLeast(1f)
 
+                    val layerScaleX = width / size.width.coerceAtLeast(1f)
+                    val layerScaleY = height / size.height.coerceAtLeast(1f)
+
                     transformOrigin = TransformOrigin(0f, 0f)
                     translationX = left
                     translationY = top
-                    scaleX = width / size.width.coerceAtLeast(1f)
-                    scaleY = height / size.height.coerceAtLeast(1f)
-                    if (progress < BookCoverTransitionDefaults.CLIP_RELEASE_PROGRESS) {
-                        shape = baseShape
+                    scaleX = layerScaleX
+                    scaleY = layerScaleY
+
+                    val cornerShape = resolveScaledCoverCornerShape(
+                        baseShape = baseShape,
+                        sourceSize = Size(
+                            sourceRect.width.coerceAtLeast(1f),
+                            sourceRect.height.coerceAtLeast(1f),
+                        ),
+                        density = this,
+                        expandProgress = progress,
+                        scaleX = layerScaleX,
+                        scaleY = layerScaleY,
+                    )
+                    if (cornerShape != null) {
+                        shape = cornerShape
                         clip = true
                     } else {
+                        shape = RectangleShape
                         clip = false
                     }
                 }
@@ -382,8 +410,8 @@ internal fun CoverFlightOverlay(
                         title = book.title,
                         bookId = bookId,
                         coverPath = book.coverPath,
-                        shape = baseShape,
-                        showSpineLine = skeuomorphicCover,
+                        shape = RectangleShape,
+                        showSpineLine = false,
                         enforceAspectRatio = false,
                         crossfadeMillis = 0,
                         modifier = Modifier.fillMaxSize(),
@@ -461,6 +489,116 @@ internal fun computeCoverSourceBaseAlpha(expandProgress: Float): Float {
     if (bookshelfProgress <= start) return 0f
     val t = (bookshelfProgress - start) / (1f - start)
     return (t * t).coerceIn(0f, 1f)
+}
+
+internal fun computeCoverCornerFactor(expandProgress: Float): Float {
+    val remaining = 1f - expandProgress.coerceIn(0f, 1f)
+    return remaining * remaining
+}
+
+/**
+ * 将屏幕空间的渐进目标圆角按图层缩放比逆向换算到未缩放的图层局部坐标，
+ * 使 GPU 施加 [scaleX]/[scaleY] 后屏幕上呈现出平滑且无纵横比畸变的真实圆角。
+ */
+internal fun resolveScaledCoverCornerShape(
+    baseShape: RoundedCornerShape,
+    sourceSize: Size,
+    density: Density,
+    expandProgress: Float,
+    scaleX: Float,
+    scaleY: Float,
+): ScaledCoverCornerShape? {
+    val factor = computeCoverCornerFactor(expandProgress)
+    if (factor <= 0f) return null
+
+    val topStartPx = baseShape.topStart.toPx(sourceSize, density) * factor
+    val topEndPx = baseShape.topEnd.toPx(sourceSize, density) * factor
+    val bottomEndPx = baseShape.bottomEnd.toPx(sourceSize, density) * factor
+    val bottomStartPx = baseShape.bottomStart.toPx(sourceSize, density) * factor
+
+    if (maxOf(topStartPx, topEndPx, bottomEndPx, bottomStartPx) <= BookCoverTransitionDefaults.MIN_CLIP_RADIUS_PX) {
+        return null
+    }
+
+    val invScaleX = 1f / scaleX.coerceAtLeast(BookCoverTransitionDefaults.MIN_LAYER_SCALE)
+    val invScaleY = 1f / scaleY.coerceAtLeast(BookCoverTransitionDefaults.MIN_LAYER_SCALE)
+    return ScaledCoverCornerShape(
+        topStartX = topStartPx * invScaleX,
+        topStartY = topStartPx * invScaleY,
+        topEndX = topEndPx * invScaleX,
+        topEndY = topEndPx * invScaleY,
+        bottomEndX = bottomEndPx * invScaleX,
+        bottomEndY = bottomEndPx * invScaleY,
+        bottomStartX = bottomStartPx * invScaleX,
+        bottomStartY = bottomStartPx * invScaleY,
+    )
+}
+
+internal data class ScaledCoverCornerShape(
+    val topStartX: Float,
+    val topStartY: Float,
+    val topEndX: Float,
+    val topEndY: Float,
+    val bottomEndX: Float,
+    val bottomEndY: Float,
+    val bottomStartX: Float,
+    val bottomStartY: Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val maxX = size.width * 0.5f
+        val maxY = size.height * 0.5f
+        val isLtr = layoutDirection == LayoutDirection.Ltr
+        val topLeft = buildCornerRadius(
+            x = if (isLtr) topStartX else topEndX,
+            y = if (isLtr) topStartY else topEndY,
+            maxX = maxX,
+            maxY = maxY,
+        )
+        val topRight = buildCornerRadius(
+            x = if (isLtr) topEndX else topStartX,
+            y = if (isLtr) topEndY else topStartY,
+            maxX = maxX,
+            maxY = maxY,
+        )
+        val bottomRight = buildCornerRadius(
+            x = if (isLtr) bottomEndX else bottomStartX,
+            y = if (isLtr) bottomEndY else bottomStartY,
+            maxX = maxX,
+            maxY = maxY,
+        )
+        val bottomLeft = buildCornerRadius(
+            x = if (isLtr) bottomStartX else bottomEndX,
+            y = if (isLtr) bottomStartY else bottomEndY,
+            maxX = maxX,
+            maxY = maxY,
+        )
+        return Outline.Rounded(
+            RoundRect(
+                left = 0f,
+                top = 0f,
+                right = size.width,
+                bottom = size.height,
+                topLeftCornerRadius = topLeft,
+                topRightCornerRadius = topRight,
+                bottomRightCornerRadius = bottomRight,
+                bottomLeftCornerRadius = bottomLeft,
+            )
+        )
+    }
+
+    private fun buildCornerRadius(x: Float, y: Float, maxX: Float, maxY: Float): CornerRadius {
+        val cx = x.coerceIn(0f, maxX)
+        val cy = y.coerceIn(0f, maxY)
+        return if (abs(cx - cy) < BookCoverTransitionDefaults.CIRCULAR_RADIUS_EPSILON_PX) {
+            CornerRadius((cx + cy) * 0.5f)
+        } else {
+            CornerRadius(cx, cy)
+        }
+    }
 }
 
 private fun computeCenteredCoverRect(
