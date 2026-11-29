@@ -410,7 +410,6 @@ class WebEngineControllerTest {
         assertEquals(listOf(ReaderAssetCache.SHELL_URL), transport.loadedUrls)
         val loading = controller.currentPhase as WebEnginePhase.LoadingDocument
         assertEquals(1, loading.chapterIndex)
-        assertEquals(ReaderAssetCache.SHELL_URL, loading.expectedUrl)
     }
 
     @Test
@@ -457,7 +456,6 @@ class WebEngineControllerTest {
 
         val loadingAfterSeek = controller.currentPhase as WebEnginePhase.LoadingDocument
         assertEquals(gen1, loadingAfterSeek.generation)
-        assertEquals(ReaderAssetCache.SHELL_URL, loadingAfterSeek.expectedUrl)
         assertEquals(2, loadingAfterSeek.pendingNavigate?.chapter?.index)
         assertEquals(listOf(ReaderAssetCache.SHELL_URL), transport.loadedUrls)
         assertTrue("No commands may be sent while loading", transport.sentCommands.isEmpty())
@@ -569,8 +567,7 @@ class WebEngineControllerTest {
 
         controller.onMainFrameError(ReaderAssetCache.SHELL_URL)
 
-        val awaiting = controller.currentPhase as WebEnginePhase.AwaitingLoad
-        assertEquals(ReaderAssetCache.SHELL_URL, awaiting.failureUrl)
+        assertTrue(controller.currentPhase is WebEnginePhase.AwaitingLoad)
         assertFalse(controller.isReady)
         assertEquals(2, acks.size)
         assertEquals(AckRecord(20L, 1, false, acks[0].error), acks[0])
@@ -961,6 +958,24 @@ class WebEngineControllerTest {
 
         controller.detachWebView()
         assertNull(controller.paintedBookUuid.value)
+    }
+
+    @Test
+    fun testInitialEmptySearchAndTtsHighlightsSkipRedundantIpc() {
+        val controller = createTestController()
+        val transport = RecordingTransport()
+        val chapters = sampleChapters()
+        bootToReady(controller, transport, chapters[1], chapters)
+        transport.sentCommands.clear()
+
+        controller.setSearchHighlights("", -1, -1, 0, -1)
+        controller.setTtsHighlight(-1, -1, 0, 0, false)
+        assertTrue(transport.sentCommands.isEmpty())
+
+        controller.setSearchHighlights("hello", 1, 2, 0, 0)
+        assertEquals(1, transport.sentCommands.size)
+        controller.setSearchHighlights("", -1, -1, 0, -1)
+        assertEquals(2, transport.sentCommands.size)
     }
 
     companion object {

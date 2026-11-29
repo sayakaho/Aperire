@@ -77,7 +77,6 @@ private const val ZINE_SPREAD_KEY_PREFIX = "zine_spread_"
 fun HistoryScreen(
     onOpenBook: (Long, Int?, Boolean) -> Unit,
     viewModel: HistoryViewModel = viewModel(),
-    onPrewarmBook: ((Long, Boolean) -> Unit)? = null,
     onOpenBookDetail: (Long) -> Unit = {},
     onOpenStats: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
@@ -93,7 +92,6 @@ fun HistoryScreen(
         skeuomorphicCover = uiState.skeuomorphicCover,
         showProgressIndicator = uiState.showProgressIndicator,
         onOpenBook = onOpenBook,
-        onPrewarmBook = onPrewarmBook,
         onOpenBookDetail = onOpenBookDetail,
         onOpenStats = onOpenStats,
         onPrewarmStats = viewModel::warmupStatsSummary,
@@ -114,7 +112,6 @@ fun HistoryContent(
     showProgressIndicator: Boolean,
     onOpenBook: (Long, Int?, Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    onPrewarmBook: ((Long, Boolean) -> Unit)? = null,
     onOpenBookDetail: (Long) -> Unit = {},
     onOpenStats: () -> Unit = {},
     onPrewarmStats: (() -> Unit)? = null,
@@ -131,11 +128,10 @@ fun HistoryContent(
     )
     val formatters = rememberZineDateFormatters()
     var pendingPurgeBook by remember { mutableStateOf<Book?>(null) }
-    val zineCallbacks = remember(progressMap, onOpenBook, onPrewarmBook, onOpenBookDetail) {
+    val zineCallbacks = remember(progressMap, onOpenBook, onOpenBookDetail) {
         HistoryZineCallbacks(
             resumeChapterProvider = { bookId -> progressMap[bookId]?.resumeChapterIndex ?: 0 },
             onOpenBook = onOpenBook,
-            onPrewarmBook = onPrewarmBook,
             onOpenBookDetail = onOpenBookDetail,
             onRequestPurgeBook = { book -> pendingPurgeBook = book },
         )

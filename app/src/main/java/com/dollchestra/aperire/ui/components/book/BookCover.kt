@@ -151,7 +151,7 @@ fun BookCover(
     val shape = bookCoverShape(skeuomorphic)
     val transitionState = rememberCoverTransitionVisualState(book.id, isOpeningAsCover)
     val anchorModifier = if (isOpeningAsCover) {
-        Modifier.coverAnchor(book.id, targetSizePx)
+        Modifier.coverAnchor(book.id)
     } else {
         Modifier
     }

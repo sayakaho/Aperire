@@ -75,7 +75,6 @@ import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
-import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -856,20 +855,8 @@ private fun CloudTransferTaskRow(
                         }
                     }
                     CloudTransferStatus.Completed -> {
-                        val context = LocalContext.current
                         task.bookId?.let { bookId ->
-                            IconButton(
-                                onClick = { onOpenBook(bookId) },
-                                modifier = Modifier.onPressDownPrewarm(
-                                    onPressDown = {
-                                        ReaderEngineWarmup.prewarmBook(
-                                            context = context,
-                                            bookId = bookId,
-                                            isOpeningAsCover = false
-                                        )
-                                    }
-                                )
-                            ) {
+                            IconButton(onClick = { onOpenBook(bookId) }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                     contentDescription = stringResource(R.string.cloud_transfers_action_open_book),

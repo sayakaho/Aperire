@@ -206,7 +206,6 @@ fun BookGroupCard(
     onBookClick: ((Book) -> Unit)? = null,
     onBookLongClick: ((Book) -> Unit)? = null,
     isBookOpeningAsCover: ((Book) -> Boolean)? = null,
-    onBookPrewarm: ((Book, Boolean) -> Unit)? = null,
     selectedBookIds: Set<Long> = emptySet(),
     isInSelectionMode: Boolean = false,
     viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
@@ -237,7 +236,6 @@ fun BookGroupCard(
             onBookClick = onBookClick,
             onBookLongClick = onBookLongClick,
             isBookOpeningAsCover = isBookOpeningAsCover,
-            onBookPrewarm = onBookPrewarm,
             selectionState = selectionState,
             selectedBookIds = selectedBookIds,
             isInSelectionMode = isInSelectionMode,
@@ -645,7 +643,6 @@ private fun ListBookGroupCard(
     onBookClick: ((Book) -> Unit)? = null,
     onBookLongClick: ((Book) -> Unit)? = null,
     isBookOpeningAsCover: ((Book) -> Boolean)? = null,
-    onBookPrewarm: ((Book, Boolean) -> Unit)? = null,
     selectionState: CardSelectionState = CardSelectionState.None,
     selectedBookIds: Set<Long> = emptySet(),
     isInSelectionMode: Boolean = false,
@@ -655,7 +652,6 @@ private fun ListBookGroupCard(
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnBookClick by rememberUpdatedState(onBookClick)
     val currentOnBookLongClick by rememberUpdatedState(onBookLongClick)
-    val currentOnBookPrewarm by rememberUpdatedState(onBookPrewarm)
 
     val density = LocalDensity.current
     val galleryTargetSizePx = remember(density) {
@@ -743,7 +739,6 @@ private fun ListBookGroupCard(
                 items(group.books, key = { it.id }, contentType = { "gallery_book" }) { book ->
                     val isOpeningAsCover = isBookOpeningAsCover?.invoke(book) ?: false
                     val hasLongClick = onBookLongClick != null
-                    val hasPrewarm = onBookPrewarm != null
                     val itemOnClick = remember(book) {
                         {
                             val handler = currentOnBookClick
@@ -753,16 +748,12 @@ private fun ListBookGroupCard(
                     val itemOnLongClick = remember(book, hasLongClick) {
                         if (hasLongClick) ({ currentOnBookLongClick?.invoke(book); Unit }) else null
                     }
-                    val itemOnPressDown = remember(book, isOpeningAsCover, hasPrewarm) {
-                        if (hasPrewarm) ({ currentOnBookPrewarm?.invoke(book, isOpeningAsCover); Unit }) else null
-                    }
                     val isBookUploading = uploadingBookProgressMap.containsKey(book.id)
                     val bookUploadProgress = uploadingBookProgressMap[book.id]
                     GalleryBookItem(
                         book = book,
                         onClick = itemOnClick,
                         onLongClick = itemOnLongClick,
-                        onPressDown = itemOnPressDown,
                         isOpeningAsCover = isOpeningAsCover,
                         isSelected = book.id in selectedBookIds,
                         isInSelectionMode = isInSelectionMode,
@@ -982,7 +973,6 @@ private fun GalleryBookItem(
     book: Book,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
-    onPressDown: (() -> Unit)?,
     isOpeningAsCover: Boolean,
     isSelected: Boolean,
     isInSelectionMode: Boolean,
@@ -1002,12 +992,8 @@ private fun GalleryBookItem(
         modifier = modifier
             .width(BookCardTokens.GalleryItemWidth)
             .aspectRatio(BUNKOBON_ASPECT_RATIO)
-            .then(if (isOpeningAsCover) Modifier.coverAnchor(book.id, targetSizePx) else Modifier)
+            .then(if (isOpeningAsCover) Modifier.coverAnchor(book.id) else Modifier)
             .clip(coverShape)
-            .onPressDownPrewarm(
-                onPressDown = onPressDown,
-                guardScroll = true
-            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick

@@ -24,9 +24,8 @@ import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.toArgb
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
-import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
-import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.READER_FONTS_PREFIX
@@ -64,48 +63,39 @@ internal fun ComposeColor.toRgbHex(): String =
 /**
  * 阅读器全局核心静态资源与 App Shell 缓存。
  *
- * 通过单次内容指纹 [assetVersion] 对静态 CSS/JS 签名并下发长效不可变缓存头，
+ * 通过单次内容指纹 [assetVersion] 对静态 CSS/JS 签名并下发不可变缓存头，
  * 使 Chromium HTTP 与 V8 字节码缓存在多本书之间永久复用。
  */
 object ReaderAssetCache {
     const val SHELL_URL: String = "${READER_VIRTUAL_ORIGIN}${READER_INTERNAL_PREFIX}shell.html"
+    private const val IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
 
-    @Volatile
-    private var themeCssBytes: ByteArray? = null
-    @Volatile
-    private var bridgeJsBytes: ByteArray? = null
-    @Volatile
-    private var assetVersion: String? = null
-    @Volatile
-    private var shellHtmlBytes: ByteArray? = null
+    @Volatile private var themeCssBytes: ByteArray? = null
+    @Volatile private var bridgeJsBytes: ByteArray? = null
+    @Volatile private var assetVersion: String? = null
+    @Volatile private var shellHtmlBytes: ByteArray? = null
 
-    fun getThemeCssBytes(context: Context): ByteArray {
-        return themeCssBytes ?: synchronized(this) {
+    fun getThemeCssBytes(context: Context): ByteArray =
+        themeCssBytes ?: synchronized(this) {
             themeCssBytes ?: readAsset(context, "reader/reader-theme.css").also { themeCssBytes = it }
         }
-    }
 
-    fun getBridgeJsBytes(context: Context): ByteArray {
-        return bridgeJsBytes ?: synchronized(this) {
+    fun getBridgeJsBytes(context: Context): ByteArray =
+        bridgeJsBytes ?: synchronized(this) {
             bridgeJsBytes ?: readAsset(context, "reader/reader-bridge.js").also { bridgeJsBytes = it }
         }
-    }
 
-    fun getAssetVersion(context: Context): String {
-        return assetVersion ?: synchronized(this) {
-            assetVersion ?: computeAssetVersion(
-                getThemeCssBytes(context),
-                getBridgeJsBytes(context)
-            ).also { assetVersion = it }
+    fun getAssetVersion(context: Context): String =
+        assetVersion ?: synchronized(this) {
+            assetVersion ?: computeAssetVersion(getThemeCssBytes(context), getBridgeJsBytes(context))
+                .also { assetVersion = it }
         }
-    }
 
-    fun getShellHtmlBytes(context: Context): ByteArray {
-        return shellHtmlBytes ?: synchronized(this) {
+    fun getShellHtmlBytes(context: Context): ByteArray =
+        shellHtmlBytes ?: synchronized(this) {
             shellHtmlBytes ?: buildShellHtml(getAssetVersion(context)).toByteArray(Charsets.UTF_8)
                 .also { shellHtmlBytes = it }
         }
-    }
 
     fun warmup(context: Context) {
         getShellHtmlBytes(context)
@@ -119,31 +109,16 @@ object ReaderAssetCache {
         val relPath = Uri.decode(rawRelPath) ?: rawRelPath
 
         if (relPath == "${READER_INTERNAL_PREFIX}shell.html") {
-            return createBytesResponse(
-                mimeType = "text/html",
-                encoding = "UTF-8",
-                bytes = getShellHtmlBytes(context),
-                cacheControl = "no-cache"
-            )
+            return createBytesResponse("text/html", "UTF-8", getShellHtmlBytes(context), "no-cache")
         }
 
         if (relPath.startsWith(READER_INTERNAL_PREFIX)) {
             val suffix = relPath.substring(READER_INTERNAL_PREFIX.length)
             if (suffix.endsWith("/theme.css")) {
-                return createBytesResponse(
-                    mimeType = "text/css",
-                    encoding = "UTF-8",
-                    bytes = getThemeCssBytes(context),
-                    cacheControl = IMMUTABLE_CACHE_CONTROL
-                )
+                return createBytesResponse("text/css", "UTF-8", getThemeCssBytes(context), IMMUTABLE_CACHE_CONTROL)
             }
             if (suffix.endsWith("/bridge.js")) {
-                return createBytesResponse(
-                    mimeType = "application/javascript",
-                    encoding = "UTF-8",
-                    bytes = getBridgeJsBytes(context),
-                    cacheControl = IMMUTABLE_CACHE_CONTROL
-                )
+                return createBytesResponse("application/javascript", "UTF-8", getBridgeJsBytes(context), IMMUTABLE_CACHE_CONTROL)
             }
         }
 
@@ -157,7 +132,7 @@ object ReaderAssetCache {
                     setStatusCodeAndReasonPhrase(200, "OK")
                     responseHeaders = mapOf(
                         "Access-Control-Allow-Origin" to "*",
-                        "Cache-Control" to IMMUTABLE_CACHE_CONTROL
+                        "Cache-Control" to IMMUTABLE_CACHE_CONTROL,
                     )
                 }
             }
@@ -172,7 +147,7 @@ object ReaderAssetCache {
         encoding: String?,
         bytes: ByteArray,
         cacheControl: String,
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
     ): WebResourceResponse {
         val headers = buildMap(extraHeaders.size + 3) {
             put("Content-Length", bytes.size.toString())
@@ -186,15 +161,11 @@ object ReaderAssetCache {
         }
     }
 
-    internal fun createNotFoundResponse(): WebResourceResponse {
-        return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0))).apply {
+    internal fun createNotFoundResponse(): WebResourceResponse =
+        WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0))).apply {
             setStatusCodeAndReasonPhrase(404, "Not Found")
-            responseHeaders = mapOf(
-                "Access-Control-Allow-Origin" to "*",
-                "Cache-Control" to "no-cache"
-            )
+            responseHeaders = mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-cache")
         }
-    }
 
     private fun computeAssetVersion(themeBytes: ByteArray, bridgeBytes: ByteArray): String {
         val crc = CRC32()
@@ -203,42 +174,32 @@ object ReaderAssetCache {
         return java.lang.Long.toHexString(crc.value)
     }
 
-    private fun buildShellHtml(version: String): String {
-        return """
-            <!DOCTYPE html>
-            <html>
-            <head>
-            <meta charset="utf-8"/>
-            <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
-            <style>html,body{background-color:transparent;}</style>
-            <style id="mr-custom-fonts"></style>
-            <link rel="stylesheet" type="text/css" href="/${READER_INTERNAL_PREFIX}v$version/theme.css"/>
-            <style id="mr-chapter-style"></style>
-            <style id="mr-custom-css"></style>
-            <script src="/${READER_INTERNAL_PREFIX}v$version/bridge.js" defer></script>
-            </head>
-            <body></body>
-            </html>
-        """.trimIndent()
-    }
+    private fun buildShellHtml(version: String): String = """
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="utf-8"/>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+        <style>html,body{background-color:transparent;}</style>
+        <style id="mr-custom-fonts"></style>
+        <link rel="stylesheet" type="text/css" href="/${READER_INTERNAL_PREFIX}v$version/theme.css"/>
+        <style id="mr-chapter-style"></style>
+        <style id="mr-custom-css"></style>
+        <script src="/${READER_INTERNAL_PREFIX}v$version/bridge.js" defer></script>
+        </head>
+        <body></body>
+        </html>
+    """.trimIndent()
 
-    private fun readAsset(context: Context, path: String): ByteArray {
-        return runCatching {
-            context.assets.open(path).use { it.readBytes() }
-        }.getOrDefault(ByteArray(0))
-    }
-
-    private const val IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+    private fun readAsset(context: Context, path: String): ByteArray =
+        runCatching { context.assets.open(path).use { it.readBytes() } }.getOrDefault(ByteArray(0))
 }
 
 /**
- * 永久绑定于 WebView 实例的 JS Bridge 路由代理。
- *
- * Android WebView 的 `addJavascriptInterface` 仅在文档导航创建 V8 上下文时注入；
- * 借助该稳定路由器切换底层 [delegate]，跨书复用 App Shell 时无需重载页面或重注接口。
+ * 永久绑定于 WebView 实例的 JS Bridge 路由代理，支持跨书无刷新切换 [delegate]。
  */
 class ReaderBridgeRouter(
-    @Volatile var delegate: WebBridgeHandler? = null
+    @Volatile var delegate: WebBridgeHandler? = null,
 ) {
     @JavascriptInterface
     fun onNativeEvent(type: String, payloadJson: String?) {
@@ -247,7 +208,7 @@ class ReaderBridgeRouter(
 }
 
 /**
- * 记录常驻 App Shell 上已经生效的样式与排版快照，跨书复用时跳过重复下发。
+ * 常驻 App Shell 已生效的样式与排版快照，跨书复用时跳过重复下发。
  */
 data class WarmedShellStyleSnapshot(
     val customCssTimestamp: Long = -1L,
@@ -255,12 +216,12 @@ data class WarmedShellStyleSnapshot(
     val paletteCommand: ReaderInboundCommand.ApplyPalette? = null,
     val typographyCommand: ReaderInboundCommand.ApplyTypography? = null,
     val pageModeCommand: ReaderInboundCommand.SetPageMode? = null,
-    val gesturesCommand: ReaderInboundCommand.UpdateGestures? = null
+    val gesturesCommand: ReaderInboundCommand.UpdateGestures? = null,
 ) {
     internal fun diffCommandsFrom(
         previous: WarmedShellStyleSnapshot?,
         force: Boolean,
-        resolveCustomCss: () -> String
+        resolveCustomCss: () -> String,
     ): List<ReaderInboundCommand> = buildList(6) {
         val sendAll = force || previous == null
         if (sendAll || previous.customCssTimestamp != customCssTimestamp) {
@@ -286,14 +247,15 @@ data class AcquiredReaderWebView(
     val isInitReady: Boolean,
     val isShellLoading: Boolean,
     val warmedStyleSnapshot: WarmedShellStyleSnapshot? = null,
-    val prewarmedBookUuid: String? = null,
-    val prewarmedChapterCount: Int = -1,
-    val onClientAttached: (() -> Unit)? = null
 )
 
+/**
+ * 极简常驻 App Shell 池与后台纯数据预热器。
+ *
+ * 池中只维护单个已加载 `shell.html` 与当前排版样式的常驻 WebView，不托管任何临时书籍资产或半成品章节交接。
+ */
 object ReaderEngineWarmup {
     private const val TAG = "ReaderEngineWarmup"
-    private const val EAGER_POOL_FALLBACK_DELAY_MS = 80L
 
     private class PooledShellEntry(
         val webView: ReaderWebView,
@@ -302,36 +264,16 @@ object ReaderEngineWarmup {
         @Volatile var isPageFinished: Boolean = false,
         @Volatile var isInitReady: Boolean = false,
         @Volatile var warmedStyleSnapshot: WarmedShellStyleSnapshot? = null,
-        @Volatile var prewarmedAssetProvider: BookAssetProvider? = null,
-        @Volatile var prewarmedBookUuid: String? = null,
-        @Volatile var prewarmedChapterCount: Int = -1,
-        @Volatile var pendingChapterPrewarm: (() -> Unit)? = null
-    ) {
-        fun closePrewarmedProvider(clearBookIdentity: Boolean = true) {
-            val provider = prewarmedAssetProvider
-            prewarmedAssetProvider = null
-            pendingChapterPrewarm = null
-            if (clearBookIdentity) {
-                prewarmedBookUuid = null
-                prewarmedChapterCount = -1
-            }
-            runCatching { provider?.close() }
-        }
-    }
+    )
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val blankWebViewClient = WebViewClient()
     private val mainHandler = Handler(Looper.getMainLooper())
-
     private val isStaticWarmed = AtomicBoolean(false)
-    @Volatile
-    private var isIdleShellScheduled = false
-    @Volatile
-    private var eagerPoolFallbackRunnable: Runnable? = null
-    @Volatile
-    private var pooledShell: PooledShellEntry? = null
+    private val inFlightDataPrewarms = ConcurrentHashMap<Long, Job>()
 
-    private val inFlightPrewarms = ConcurrentHashMap<Long, Job>()
+    @Volatile private var isIdleShellScheduled = false
+    @Volatile private var pooledShell: PooledShellEntry? = null
 
     fun warmupStaticAssets(context: Context) {
         val appContext = context.applicationContext
@@ -343,7 +285,7 @@ object ReaderEngineWarmup {
             context = appContext,
             fontPreset = settings.fontPreset,
             customFonts = settings.customFonts,
-            fallbackFontPresets = settings.fallbackFontPresets
+            fallbackFontPresets = settings.fallbackFontPresets,
         )
     }
 
@@ -364,62 +306,40 @@ object ReaderEngineWarmup {
         warmupOnIdle(context)
     }
 
-    /** 冷启动直达阅读器时在主线程尽早初始化常驻壳，将 Chromium 启动与 Room 查询并行藏于 Splash 之下。 */
+    /** 冷启动直达阅读器时尽早建壳，将 Chromium 启动与 Room 查询并行藏于 Splash 之下。 */
     fun warmupForImmediateReader(context: Context) {
         val appContext = context.applicationContext
         if (pooledShell != null) return
         mainHandler.post {
-            if (pooledShell == null) {
-                createPooledWebViewNow(appContext)
-            }
+            if (pooledShell == null) createPooledWebViewNow(appContext)
         }
     }
 
-    fun prewarmBook(
-        context: Context,
-        bookId: Long,
-        isOpeningAsCover: Boolean,
-        chapterIndexOverride: Int? = null
-    ) {
-        if (bookId <= 0L) return
+    /**
+     * 纯 IO 后台预热单本书的 Room 元数据缓存、目标章节解析载荷与封面位图，零主线程与 WebView 侵入。
+     */
+    fun prewarmBookData(context: Context, bookId: Long) {
+        if (bookId <= 0L || inFlightDataPrewarms[bookId]?.isActive == true) return
         val appContext = context.applicationContext
-        schedulePooledWebViewCreation(appContext, eager = true)
-
-        val requestKey = if (chapterIndexOverride != null) {
-            (bookId shl 16) xor (chapterIndexOverride.toLong() and 0xFFFFL)
-        } else {
-            bookId
-        }
-        if (inFlightPrewarms[requestKey]?.isActive == true) return
-
         val job = ioScope.launch {
             try {
                 warmupStaticAssets(appContext)
                 val repository = AppDataRegistry.bookRepository(appContext)
-
                 val (book, chapters, progress) = coroutineScope {
-                    val bookDeferred = async { repository.getBook(bookId) }
-                    val chaptersDeferred = async { repository.getChapters(bookId) }
-                    val progressDeferred = async { repository.getProgress(bookId) }
-                    Triple(bookDeferred.await(), chaptersDeferred.await(), progressDeferred.await())
+                    val bookDef = async { repository.getBook(bookId) }
+                    val chaptersDef = async { repository.getChapters(bookId) }
+                    val progressDef = async { repository.getProgress(bookId) }
+                    Triple(bookDef.await(), chaptersDef.await(), progressDef.await())
                 }
-                if (book == null) return@launch
+                if (book == null || chapters.isEmpty()) return@launch
 
-                val targetIdx = if (chapters.isNotEmpty()) {
-                    (chapterIndexOverride ?: progress?.resumeChapterIndex ?: 0).coerceIn(0, chapters.lastIndex)
-                } else {
-                    0
-                }
-                val minContentIdx = if (chapters.isNotEmpty()) {
-                    ReaderSeekMath.resolveMinChapterIndex(chapters)
-                } else {
-                    0
-                }
-                val effectiveOpeningAsCover = isOpeningAsCover && chapterIndexOverride == null
-                val targetIndices = if (chapters.isNotEmpty() && BookFormat.fromExtension(book.format) != null) {
-                    buildList {
+                val targetIdx = (progress?.resumeChapterIndex ?: 0).coerceIn(0, chapters.lastIndex)
+                val isCover = book.isOpeningAsCover(targetIdx)
+                val minContentIdx = ReaderSeekMath.resolveMinChapterIndex(chapters)
+                val targetIndices = if (BookFormat.fromExtension(book.format) != null) {
+                    buildList(2) {
                         add(targetIdx)
-                        if (effectiveOpeningAsCover && targetIdx < minContentIdx && minContentIdx in chapters.indices) {
+                        if (isCover && targetIdx < minContentIdx && minContentIdx in chapters.indices) {
                             add(minContentIdx)
                         }
                     }
@@ -428,51 +348,36 @@ object ReaderEngineWarmup {
                 }
 
                 coroutineScope {
-                    if (effectiveOpeningAsCover) {
+                    if (isCover) {
                         launch {
                             val metrics = appContext.resources.displayMetrics
-                            val reqWidth = metrics.widthPixels.coerceAtLeast(COVER_DECODE_MIN_WIDTH)
-                            val reqHeight = metrics.heightPixels.coerceAtLeast(COVER_DECODE_MIN_HEIGHT)
-                            repository.loadCoverBitmaps(bookId, reqWidth, reqHeight)
+                            repository.loadCoverBitmaps(
+                                bookId = bookId,
+                                reqWidth = metrics.widthPixels.coerceAtLeast(COVER_DECODE_MIN_WIDTH),
+                                reqHeight = metrics.heightPixels.coerceAtLeast(COVER_DECODE_MIN_HEIGHT),
+                            )
                         }
                     }
                     if (targetIndices.isNotEmpty()) {
                         launch {
                             BookSessionPool.prewarmChapters(appContext, book, chapters, targetIndices)
-                            val webWarmChapterIdx = if (effectiveOpeningAsCover && targetIdx < minContentIdx && minContentIdx in chapters.indices) {
-                                minContentIdx
-                            } else {
-                                targetIdx
-                            }
-                            prewarmChapterInPooledShell(
-                                appContext = appContext,
-                                book = book,
-                                chapters = chapters,
-                                minContentIdx = minContentIdx,
-                                chapterIndex = webWarmChapterIdx
-                            )
                         }
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Prewarm failed for bookId=$bookId: ${e.message}")
+                Log.w(TAG, "Book data prewarm failed for bookId=$bookId: ${e.message}")
             }
         }
-        inFlightPrewarms[requestKey] = job
-        job.invokeOnCompletion {
-            inFlightPrewarms.remove(requestKey, job)
-        }
+        inFlightDataPrewarms[bookId] = job
+        job.invokeOnCompletion { inFlightDataPrewarms.remove(bookId, job) }
     }
 
     fun acquireWebView(context: Context, activeHandler: WebBridgeHandler): AcquiredReaderWebView {
-        cancelEagerPoolFallback()
         val entry = pooledShell
         if (entry != null) {
             pooledShell = null
-            val prewarmedUuid = entry.prewarmedBookUuid
-            val prewarmedChapterCount = entry.prewarmedChapterCount
             val initReady = entry.isInitReady || entry.poolBridgeHandler.hasSeenInitReady
             entry.poolBridgeHandler.deactivate()
             entry.bridgeRouter.delegate = activeHandler
@@ -484,9 +389,6 @@ object ReaderEngineWarmup {
                 isInitReady = initReady,
                 isShellLoading = true,
                 warmedStyleSnapshot = entry.warmedStyleSnapshot,
-                prewarmedBookUuid = prewarmedUuid,
-                prewarmedChapterCount = prewarmedChapterCount,
-                onClientAttached = { entry.closePrewarmedProvider(clearBookIdentity = false) }
             )
         }
         val router = ReaderBridgeRouter(activeHandler)
@@ -497,7 +399,6 @@ object ReaderEngineWarmup {
             isPageFinished = false,
             isInitReady = false,
             isShellLoading = false,
-            warmedStyleSnapshot = null
         )
     }
 
@@ -506,8 +407,6 @@ object ReaderEngineWarmup {
         crashed: Boolean,
         shellReadyNow: Boolean,
         appliedStyleSnapshot: WarmedShellStyleSnapshot? = null,
-        activeBookUuid: String? = null,
-        activeChapterCount: Int = -1
     ) {
         val webView = acquired.webView
         webView.resetOverscrollState()
@@ -515,8 +414,7 @@ object ReaderEngineWarmup {
         val appContext = webView.context.applicationContext
 
         if (!crashed && pooledShell == null && (shellReadyNow || acquired.isShellLoading)) {
-            val retainCache = !activeBookUuid.isNullOrEmpty() && activeChapterCount > 0
-            WebBridgeCommander.sendCommand(webView, ReaderInboundCommand.ResetStage(preserveCache = retainCache))
+            WebBridgeCommander.sendCommand(webView, ReaderInboundCommand.ResetStage(preserveCache = false))
             val entryHolder = arrayOfNulls<PooledShellEntry>(1)
             val newPoolHandler = createPoolBridgeHandler(appContext, entryHolder)
             val entry = PooledShellEntry(
@@ -526,8 +424,6 @@ object ReaderEngineWarmup {
                 isPageFinished = shellReadyNow || acquired.isPageFinished,
                 isInitReady = shellReadyNow || acquired.isInitReady,
                 warmedStyleSnapshot = appliedStyleSnapshot ?: acquired.warmedStyleSnapshot,
-                prewarmedBookUuid = if (retainCache) activeBookUuid else null,
-                prewarmedChapterCount = if (retainCache) activeChapterCount else -1
             )
             entryHolder[0] = entry
             acquired.bridgeRouter.delegate = newPoolHandler
@@ -548,65 +444,54 @@ object ReaderEngineWarmup {
         BookSessionPool.trimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             val dispose = Runnable {
-                cancelEagerPoolFallback()
                 val entry = pooledShell ?: return@Runnable
                 pooledShell = null
-                entry.closePrewarmedProvider()
                 entry.poolBridgeHandler.deactivate()
                 destroyWebView(entry.webView, entry.bridgeRouter)
             }
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                dispose.run()
-            } else {
-                mainHandler.post(dispose)
-            }
+            if (Looper.myLooper() == Looper.getMainLooper()) dispose.run() else mainHandler.post(dispose)
         }
     }
 
     fun syncSettingsToPooledShell(context: Context) {
-        val appContext = context.applicationContext
         val entry = pooledShell ?: return
         if (!entry.isInitReady) return
-        dispatchStyleSyncToPooledShell(appContext, entry, forceInitial = false)
-    }
-
-    private fun prewarmShellStylesIfReady(appContext: Context, entry: PooledShellEntry) {
-        if (pooledShell !== entry || !entry.isInitReady || entry.warmedStyleSnapshot != null) return
-        dispatchStyleSyncToPooledShell(appContext, entry, forceInitial = true)
+        dispatchStyleSyncToPooledShell(context.applicationContext, entry, forceInitial = false)
     }
 
     private fun dispatchStyleSyncToPooledShell(
         appContext: Context,
         entry: PooledShellEntry,
-        forceInitial: Boolean
+        forceInitial: Boolean,
     ) {
         ioScope.launch {
             val settings = AppDataRegistry.readingSettingsStore(appContext).settingsState.value
             val customCss = ReaderResourceStorage.readCustomCss(appContext)
-            val paletteCmd = resolveWarmPaletteCommand(appContext, settings)
-            val typographyCmd = EpubSliceMapper.createTypographyCommand(settings, READER_VIRTUAL_ORIGIN)
-            val pageModeCmd = EpubSliceMapper.createPageModeCommand(
-                settings = settings,
-                resolvedLayout = resolveDefaultWarmLayout(settings.writingMode)
-            )
-            val gesturesCmd = EpubSliceMapper.createGesturesCommand(settings)
+            val systemIsDark = (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+            val colors = settings.resolveColors(systemIsDark)
+            val resolvedLayout = if (settings.writingMode == WritingMode.VerticalRtl) {
+                ResolvedWritingLayout(WritingDirection.VerticalRl, ReadingProgression.Rtl)
+            } else {
+                ResolvedWritingLayout.HORIZONTAL_LTR
+            }
             val targetSnapshot = WarmedShellStyleSnapshot(
                 customCssTimestamp = settings.customCssTimestamp,
                 chineseConversion = settings.chineseConversion,
-                paletteCommand = paletteCmd,
-                typographyCommand = typographyCmd,
-                pageModeCommand = pageModeCmd,
-                gesturesCommand = gesturesCmd
+                paletteCommand = EpubSliceMapper.createPaletteCommand(
+                    bgHex = colors.background.toRgbHex(),
+                    fgHex = colors.onBackground.toRgbHex(),
+                    isDark = colors.isDark,
+                ),
+                typographyCommand = EpubSliceMapper.createTypographyCommand(settings, READER_VIRTUAL_ORIGIN),
+                pageModeCommand = EpubSliceMapper.createPageModeCommand(settings, resolvedLayout),
+                gesturesCommand = EpubSliceMapper.createGesturesCommand(settings),
             )
             mainHandler.post {
                 if (pooledShell !== entry || !entry.isInitReady) return@post
                 val prev = entry.warmedStyleSnapshot
                 if (!forceInitial && prev == targetSnapshot) return@post
-                val commands = targetSnapshot.diffCommandsFrom(
-                    previous = prev,
-                    force = false,
-                    resolveCustomCss = { customCss }
-                )
+                val commands = targetSnapshot.diffCommandsFrom(prev, force = false) { customCss }
                 for (command in commands) {
                     WebBridgeCommander.sendCommand(entry.webView, command)
                 }
@@ -615,107 +500,16 @@ object ReaderEngineWarmup {
         }
     }
 
-    private fun resolveWarmPaletteCommand(
-        appContext: Context,
-        settings: ReadingSettings
-    ): ReaderInboundCommand.ApplyPalette {
-        val systemIsDark = (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val colors = settings.resolveColors(systemIsDark)
-        return EpubSliceMapper.createPaletteCommand(
-            bgHex = colors.background.toRgbHex(),
-            fgHex = colors.onBackground.toRgbHex(),
-            isDark = colors.isDark
-        )
-    }
-
-    private fun resolveDefaultWarmLayout(writingMode: WritingMode): ResolvedWritingLayout =
-        if (writingMode == WritingMode.VerticalRtl) {
-            ResolvedWritingLayout(
-                writingDirection = WritingDirection.VerticalRl,
-                progression = ReadingProgression.Rtl
-            )
-        } else {
-            ResolvedWritingLayout.HORIZONTAL_LTR
-        }
-
-    internal fun prewarmChapterInPooledShell(
-        appContext: Context,
-        book: Book,
-        chapters: List<Chapter>,
-        minContentIdx: Int,
-        chapterIndex: Int
-    ) {
-        val targetChapter = chapters.getOrNull(chapterIndex) ?: return
-        if (targetChapter.isCover || targetChapter.index < minContentIdx) return
-        val chapterUrl = BookAssetProvider.buildChapterUrl(book.bookUuid, targetChapter)
-        val chapterUrls = BookAssetProvider.resolveChapterUrls(book.bookUuid, chapters)
-
-        mainHandler.post {
-            val entry = pooledShell ?: return@post
-            val dispatch = {
-                val activeEntry = pooledShell
-                if (activeEntry === entry && activeEntry.isInitReady && activeEntry.isPageFinished) {
-                    val needsBookConfigure = activeEntry.prewarmedBookUuid != book.bookUuid ||
-                        activeEntry.prewarmedChapterCount != chapters.size
-                    if (activeEntry.prewarmedAssetProvider == null || needsBookConfigure) {
-                        activeEntry.closePrewarmedProvider(clearBookIdentity = false)
-                        activeEntry.prewarmedAssetProvider = BookAssetProvider(
-                            context = appContext,
-                            book = book,
-                            chaptersProvider = { chapters },
-                            chineseConversionProvider = {
-                                AppDataRegistry.readingSettingsStore(appContext).settingsState.value.chineseConversion
-                            }
-                        )
-                    }
-                    if (needsBookConfigure) {
-                        activeEntry.prewarmedBookUuid = book.bookUuid
-                        activeEntry.prewarmedChapterCount = chapters.size
-                        WebBridgeCommander.sendCommand(
-                            activeEntry.webView,
-                            ReaderInboundCommand.ConfigureBook(
-                                bookUuid = book.bookUuid,
-                                totalChapters = chapters.size,
-                                minChapterIndex = minContentIdx,
-                                chapterUrls = chapterUrls
-                            )
-                        )
-                    }
-                    WebBridgeCommander.sendCommand(
-                        activeEntry.webView,
-                        ReaderInboundCommand.PrewarmChapter(
-                            chapterIndex = targetChapter.index,
-                            url = chapterUrl
-                        )
-                    )
-                }
-            }
-            if (entry.isInitReady && entry.isPageFinished) {
-                entry.pendingChapterPrewarm = null
-                dispatch()
-            } else {
-                entry.pendingChapterPrewarm = dispatch
-            }
-        }
-    }
-
-    private fun flushPendingChapterPrewarmIfReady(entry: PooledShellEntry) {
-        if (pooledShell !== entry || !entry.isInitReady || !entry.isPageFinished) return
-        val pending = entry.pendingChapterPrewarm ?: return
-        entry.pendingChapterPrewarm = null
-        mainHandler.post(pending)
-    }
-
     private fun createPoolBridgeHandler(
         appContext: Context,
-        entryHolder: Array<PooledShellEntry?>
+        entryHolder: Array<PooledShellEntry?>,
     ): WebBridgeHandler = WebBridgeHandler(onEvent = { event ->
         if (event is ReaderOutboundEvent.InitReady) {
             val entry = entryHolder[0] ?: return@WebBridgeHandler
             entry.isInitReady = true
-            prewarmShellStylesIfReady(appContext, entry)
-            flushPendingChapterPrewarmIfReady(entry)
+            if (pooledShell === entry && entry.warmedStyleSnapshot == null) {
+                dispatchStyleSyncToPooledShell(appContext, entry, forceInitial = true)
+            }
         }
     })
 
@@ -728,31 +522,21 @@ object ReaderEngineWarmup {
         webView.destroy()
     }
 
-    private fun cancelEagerPoolFallback() {
-        eagerPoolFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
-        eagerPoolFallbackRunnable = null
-    }
-
-    private fun premeasurePooledWebView(appContext: Context, webView: ReaderWebView) {
-        val metrics = appContext.resources.displayMetrics
-        val width = metrics.widthPixels
-        val height = metrics.heightPixels
-        if (width <= 0 || height <= 0) return
-        val wSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
-        val hSpec = View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
-        webView.measure(wSpec, hSpec)
-        webView.layout(0, 0, width, height)
-    }
-
     private fun createPooledWebViewNow(appContext: Context) {
-        cancelEagerPoolFallback()
         if (pooledShell != null) return
         runCatching {
             val entryHolder = arrayOfNulls<PooledShellEntry>(1)
             val poolHandler = createPoolBridgeHandler(appContext, entryHolder)
             val router = ReaderBridgeRouter(poolHandler)
             val webView = createConfiguredWebView(MutableContextWrapper(appContext), router)
-            premeasurePooledWebView(appContext, webView)
+            val metrics = appContext.resources.displayMetrics
+            if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+                webView.measure(
+                    View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(metrics.heightPixels, View.MeasureSpec.EXACTLY),
+                )
+                webView.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
+            }
             val entry = PooledShellEntry(webView, router, poolHandler)
             entryHolder[0] = entry
             webView.webViewClient = createPoolWebViewClient(appContext, entry)
@@ -761,44 +545,27 @@ object ReaderEngineWarmup {
         }
     }
 
-    private fun schedulePooledWebViewCreation(appContext: Context, eager: Boolean = false) {
+    private fun schedulePooledWebViewCreation(appContext: Context) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { schedulePooledWebViewCreation(appContext, eager) }
+            mainHandler.post { schedulePooledWebViewCreation(appContext) }
             return
         }
-        if (pooledShell != null) return
-        if (!isIdleShellScheduled) {
-            isIdleShellScheduled = true
-            Looper.myQueue().addIdleHandler {
-                isIdleShellScheduled = false
-                createPooledWebViewNow(appContext)
-                false
-            }
-        }
-        if (eager && eagerPoolFallbackRunnable == null) {
-            val fallback = Runnable {
-                eagerPoolFallbackRunnable = null
-                createPooledWebViewNow(appContext)
-            }
-            eagerPoolFallbackRunnable = fallback
-            mainHandler.postDelayed(fallback, EAGER_POOL_FALLBACK_DELAY_MS)
+        if (pooledShell != null || isIdleShellScheduled) return
+        isIdleShellScheduled = true
+        Looper.myQueue().addIdleHandler {
+            isIdleShellScheduled = false
+            createPooledWebViewNow(appContext)
+            false
         }
     }
 
     private fun createPoolWebViewClient(
         appContext: Context,
-        entry: PooledShellEntry
+        entry: PooledShellEntry,
     ): WebViewClient = object : WebViewClient() {
-        override fun shouldInterceptRequest(
-            view: WebView?,
-            request: WebResourceRequest?
-        ): WebResourceResponse? {
+        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
             val url = request?.url?.toString()
             ReaderAssetCache.provideGlobalAsset(appContext, url)?.let { return it }
-            entry.prewarmedAssetProvider?.provideAsset(
-                url = url,
-                requestHeaders = request?.requestHeaders
-            )?.let { return it }
             return if (url?.startsWith(READER_VIRTUAL_ORIGIN, ignoreCase = true) == true) {
                 ReaderAssetCache.createNotFoundResponse()
             } else {
@@ -809,16 +576,12 @@ object ReaderEngineWarmup {
         override fun onPageFinished(view: WebView?, url: String?) {
             if (url?.substringBefore('#') == ReaderAssetCache.SHELL_URL) {
                 entry.isPageFinished = true
-                flushPendingChapterPrewarmIfReady(entry)
             }
         }
 
         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
             Log.w(TAG, "Idle pooled shell render process gone (didCrash=${detail?.didCrash()})")
-            if (pooledShell === entry) {
-                pooledShell = null
-            }
-            entry.closePrewarmedProvider()
+            if (pooledShell === entry) pooledShell = null
             entry.poolBridgeHandler.deactivate()
             entry.bridgeRouter.delegate = null
             (view?.parent as? ViewGroup)?.removeView(view)
@@ -831,27 +594,23 @@ object ReaderEngineWarmup {
     @SuppressLint("SetJavaScriptEnabled")
     private fun createConfiguredWebView(
         context: Context,
-        bridgeRouter: ReaderBridgeRouter
-    ): ReaderWebView {
-        return ReaderWebView(context).apply {
-            if ((context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-                WebView.setWebContentsDebuggingEnabled(true)
-            }
-            setBackgroundColor(Color.TRANSPARENT)
-            isVerticalScrollBarEnabled = false
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                useWideViewPort = false
-                loadWithOverviewMode = false
-                cacheMode = WebSettings.LOAD_DEFAULT
-                textZoom = 100
-            }
-
-            addJavascriptInterface(bridgeRouter, "ReaderBridge")
+        bridgeRouter: ReaderBridgeRouter,
+    ): ReaderWebView = ReaderWebView(context).apply {
+        if ((context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true)
         }
+        setBackgroundColor(Color.TRANSPARENT)
+        isVerticalScrollBarEnabled = false
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            useWideViewPort = false
+            loadWithOverviewMode = false
+            cacheMode = WebSettings.LOAD_DEFAULT
+            textZoom = 100
+        }
+        addJavascriptInterface(bridgeRouter, "ReaderBridge")
     }
 }

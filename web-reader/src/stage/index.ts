@@ -447,10 +447,6 @@ export class StageManager implements StageEngine {
         this.cache.scheduleWindowPreload(centerIndex);
     }
 
-    prewarmChapter(chapterIndex: number, url?: string): void {
-        this.cache.prewarmChapter(chapterIndex, url);
-    }
-
     private applyChapterAssets(externalCssUrls: readonly string[], inlineCss: string): void {
         if (typeof document === 'undefined' || !document.head) return;
 

@@ -845,32 +845,10 @@ fun BookDetailContent(
             }
 
             val context = LocalContext.current
-            val resumeChapterIndexForWarmup = loadState.progress?.resumeChapterIndex ?: 0
-            val onPrewarmChapter: (Int) -> Unit = remember(context, book.id, book.isRemovedFromShelf) {
-                { chapterIndex ->
-                    if (!book.isRemovedFromShelf) {
-                        ReaderEngineWarmup.prewarmBook(
-                            context = context,
-                            bookId = book.id,
-                            isOpeningAsCover = false,
-                            chapterIndexOverride = chapterIndex
-                        )
-                    }
-                }
-            }
             LaunchedEffect(displayBook.id, displayBook.isRemovedFromShelf, isScrubbingSeries) {
                 if (!displayBook.isRemovedFromShelf && !isScrubbingSeries) {
                     withFrameNanos { }
-                    val targetResumeIdx = if (displayBook.id == book.id) {
-                        resumeChapterIndexForWarmup
-                    } else {
-                        allReadingProgressMap[displayBook.id]?.resumeChapterIndex ?: 0
-                    }
-                    ReaderEngineWarmup.prewarmBook(
-                        context = context,
-                        bookId = displayBook.id,
-                        isOpeningAsCover = displayBook.isOpeningAsCover(targetResumeIdx)
-                    )
+                    ReaderEngineWarmup.prewarmBookData(context, displayBook.id)
                 }
             }
 
@@ -1133,14 +1111,6 @@ fun BookDetailContent(
                                                 bookId = displayBook.id
                                             )
                                         )
-                                    },
-                                    onPressDown = {
-                                        ReaderEngineWarmup.prewarmBook(
-                                            context = context,
-                                            bookId = displayBook.id,
-                                            isOpeningAsCover = false,
-                                            chapterIndexOverride = previewResumeChapterIndex
-                                        )
                                     }
                                 )
                             }
@@ -1167,7 +1137,6 @@ fun BookDetailContent(
                                 onSelectChapter = { index ->
                                     onAction(BookDetailAction.OpenChapter(index, displayBook.id))
                                 },
-                                onPrewarmChapter = onPrewarmChapter,
                                 onOpenFullToc = { showFullTocSheet = true },
                                 onDeleteBookmark = { bookmarkId -> onAction(BookDetailAction.DeleteBookmark(bookmarkId)) },
                                 onOpenCategoryEditor = {
@@ -1428,7 +1397,6 @@ fun BookDetailContent(
                             showFullTocSheet = false
                             onAction(BookDetailAction.OpenChapter(index))
                         },
-                        onPrewarmChapter = onPrewarmChapter,
                         onDismiss = { showFullTocSheet = false }
                     )
 
@@ -1645,7 +1613,6 @@ private fun BookDetailMorphingReadCta(
     heroHorizontalPaddingPx: Float,
     pinnedRightInsetPx: Float,
     onClick: () -> Unit,
-    onPressDown: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val label = stringResource(
@@ -1697,10 +1664,6 @@ private fun BookDetailMorphingReadCta(
                         contentDescription = label
                         role = Role.Button
                     }
-                    .onPressDownPrewarm(
-                        onPressDown = onPressDown,
-                        guardScroll = true
-                    )
                     .clickable(
                         interactionSource = interactionSource,
                         indication = ripple(color = contentColor),
@@ -2249,8 +2212,7 @@ private fun BookDetailSheet(
     onOpenIllustration: (BookIllustration) -> Unit,
     bottomPadding: Dp,
     listState: LazyListState,
-    modifier: Modifier = Modifier,
-    onPrewarmChapter: (Int) -> Unit = {}
+    modifier: Modifier = Modifier
 ) {
     val horizontalPadding = AperireScaffoldDefaults.ContentHorizontalPadding
     val isLightweightPreview = previewBook.id != loadState.book.id
@@ -2569,7 +2531,6 @@ private fun BookDetailSheet(
                                                 items = previewTocItems,
                                                 currentChapterIndex = resumeChapterIndex,
                                                 onSelectChapter = onSelectChapter,
-                                                onPrewarmChapter = onPrewarmChapter,
                                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                                             )
                                         }
@@ -2994,7 +2955,6 @@ private fun BookDetailTocSheet(
     totalChapters: Int,
     currentChapterIndex: Int,
     onSelectChapter: (Int) -> Unit,
-    onPrewarmChapter: ((Int) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     AperireInWindowModalSheet(
@@ -3049,7 +3009,6 @@ private fun BookDetailTocSheet(
                 flatItems = flatItems,
                 currentChapterIndex = currentChapterIndex,
                 onSelectChapter = onSelectChapter,
-                onPrewarmChapter = onPrewarmChapter,
                 navigationState = tocNavigationState,
                 showLocateFab = true,
                 modifier = Modifier

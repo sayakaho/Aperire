@@ -77,7 +77,7 @@ class StageTransitionTest {
     }
 
     @Test
-    fun `startForwardOpen separates ForwardOpen from ForwardSettleHold before final reset`() {
+    fun `startForwardOpen completes and resets immediately when slide animation ends`() {
         val controller = createController()
         val widthPx = 1080f
 
@@ -103,30 +103,14 @@ class StageTransitionTest {
 
         drainFramesOnly()
 
-        // 450ms 动画结束后进入 200ms ForwardSettleHold，保持底层挂载且不暴露 entering/exiting 语义
-        assertTrue(controller.isActive)
-        assertFalse(controller.isClosing)
-        assertFalse(controller.isEntering("top"))
-        assertFalse(controller.isExiting("top"))
-        assertEquals("bottom", controller.bottomKey)
-        assertEquals("top", controller.topKey)
-        assertEquals(PageLayerTransform.Identity, controller.topTransform)
-        assertEquals(-widthPx * 0.25f, controller.bottomTransform.translationX, 0.01f)
-        assertEquals(1f, controller.bottomTransform.alpha, 0.0001f)
-        assertEquals(0f, controller.scrimAlpha, 0.0001f)
-
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS)
-        assertTrue(controller.isActive)
-        assertFalse(controller.isEntering("top"))
-        assertFalse(controller.isExiting("top"))
-        assertEquals("bottom", controller.bottomKey)
-
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(60, TimeUnit.MILLISECONDS)
         assertFalse(controller.isActive)
         assertFalse(controller.isEntering("top"))
         assertFalse(controller.isExiting("top"))
         assertNull(controller.bottomKey)
         assertNull(controller.topKey)
+        assertEquals(PageLayerTransform.Identity, controller.topTransform)
+        assertEquals(PageLayerTransform.Identity, controller.bottomTransform)
+        assertEquals(0f, controller.scrimAlpha, 0.0001f)
     }
 
     @Test
@@ -324,7 +308,7 @@ class StageTransitionTest {
     }
 
     @Test
-    fun `completePendingCloseNow ignores ForwardSettleHold and completes BackwardClose immediately`() {
+    fun `completePendingCloseNow completes BackwardClose immediately`() {
         val controller = createController()
 
         controller.startForwardOpen(
@@ -333,19 +317,8 @@ class StageTransitionTest {
             context = StageTransitionContext(widthPx = 1080f, darkTheme = false, isRtl = false),
         )
         drainFramesOnly()
-
-        assertTrue(controller.isActive)
-        assertFalse(controller.isEntering("top"))
-        assertFalse(controller.isExiting("top"))
-        assertFalse(controller.completePendingCloseNow())
-        assertTrue(controller.isActive)
-        assertEquals("bottom", controller.bottomKey)
-        assertEquals("top", controller.topKey)
-
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(210, TimeUnit.MILLISECONDS)
         assertFalse(controller.isActive)
-        assertNull(controller.bottomKey)
-        assertNull(controller.topKey)
+        assertFalse(controller.completePendingCloseNow())
 
         var finishedCount = 0
         controller.startBackwardClose(

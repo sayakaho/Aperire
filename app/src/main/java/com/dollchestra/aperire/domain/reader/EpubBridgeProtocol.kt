@@ -287,13 +287,6 @@ sealed class ReaderInboundCommand {
         val endOffset: Int = 0,
         val autoScroll: Boolean = true
     ) : ReaderInboundCommand()
-
-    @Serializable
-    @SerialName("PREWARM_CHAPTER")
-    data class PrewarmChapter(
-        val chapterIndex: Int,
-        val url: String
-    ) : ReaderInboundCommand()
 }
 
 @Serializable

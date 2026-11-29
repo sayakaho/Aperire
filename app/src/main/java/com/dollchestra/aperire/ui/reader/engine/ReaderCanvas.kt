@@ -2,7 +2,6 @@ package com.dollchestra.aperire.ui.reader.engine
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -64,7 +63,7 @@ data class ReaderCanvasState(
     val onChaptersHarvested: ((illustrations: List<BookIllustration>) -> Unit)? = null,
     val onTextSelectionChanged: ((ReaderOutboundEvent.TextSelectionChanged) -> Unit)? = null,
     val onBindController: ((ReaderEngineHandle) -> Unit)? = null,
-    val onCanvasBoundsChanged: ((Rect) -> Unit)? = null
+    val onCanvasBoundsChanged: ((Rect) -> Unit)? = null,
 )
 
 @Composable
@@ -75,7 +74,7 @@ fun ReaderCanvas(
     coverBlurAlphaProvider: () -> Float = { 1f },
     isCoverFlightActive: Boolean = false,
     onWebEngineReady: () -> Unit = {},
-    pageWrapper: @Composable (@Composable () -> Unit) -> Unit = { it() }
+    pageWrapper: @Composable (@Composable () -> Unit) -> Unit = { it() },
 ) {
     val contentState = state.uiState.contentState
     if (contentState is BookContentState.Empty || contentState is BookContentState.Error) return
@@ -93,47 +92,34 @@ fun ReaderCanvas(
     }
     val isLoading = contentState is BookContentState.Loading
     val hasChapters = state.uiState.chapters.isNotEmpty()
-    val isCover = if (hasChapters) {
-        state.uiState.isCurrentChapterCover
-    } else {
-        isOpeningAsCover
-    }
+    val isCover = if (hasChapters) state.uiState.isCurrentChapterCover else isOpeningAsCover
     if (!hasChapters && !isCover) return
     if (isLoading && !isCover) return
 
     val dampedPullController = remember(book.id) { DampedPullController() }
-
     LaunchedEffect(state.uiState.currentChapterIndex, state.settings.pageMode, isCover) {
         dampedPullController.reset()
     }
 
-    // 封面覆盖时保留 0.01f 活跃透明度，避免 HWUI 将底层 WebView 判定为不可见而节流 rAF 预渲染。
-    val webViewAlphaState = animateFloatAsState(
-        targetValue = if (isCover) 0.01f else 1f,
-        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-        label = "reader_web_alpha"
-    )
-
-    var isWebWarmupReady by remember(book.id) { mutableStateOf(!isCover) }
-    val isCoverReadyForWebWarmup = !isCover || (!isLoading && !isCoverFlightActive)
-    LaunchedEffect(book.id, hasChapters, isCoverReadyForWebWarmup) {
-        if (!isWebWarmupReady && hasChapters && isCoverReadyForWebWarmup) {
-            isWebWarmupReady = true
+    // 封面飞书结束后挂载底层 WebView 静默就绪；封面盖在上方时保持 0.01f 避免 HWUI 节流 rAF。
+    var isWebMounted by remember(book.id) { mutableStateOf(!isCover) }
+    val shouldMountWeb = !isCover || (!isLoading && !isCoverFlightActive)
+    LaunchedEffect(book.id, hasChapters, shouldMountWeb) {
+        if (!isWebMounted && hasChapters && shouldMountWeb) {
+            isWebMounted = true
         }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
         pageWrapper {
-            if (isWebWarmupReady && hasChapters) {
+            if (isWebMounted && hasChapters) {
                 ReaderWebCanvas(
                     state = state,
                     dampedPullController = dampedPullController,
                     onEngineReady = onWebEngineReady,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            alpha = webViewAlphaState.value
-                        }
+                        .graphicsLayer { alpha = if (isCover) 0.01f else 1f },
                 )
             }
         }
@@ -141,7 +127,7 @@ fun ReaderCanvas(
         AnimatedVisibility(
             visible = isCover,
             enter = fadeIn(tween(150)),
-            exit = fadeOut(tween(durationMillis = 200, easing = FastOutSlowInEasing))
+            exit = fadeOut(tween(durationMillis = 200, easing = FastOutSlowInEasing)),
         ) {
             ReaderCoverCanvas(
                 book = book,
@@ -158,7 +144,7 @@ fun ReaderCanvas(
                 onPrevChapter = state.onPrevChapter,
                 coverBlurAlphaProvider = coverBlurAlphaProvider,
                 isCoverFlightActive = isCoverFlightActive,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
             )
         }
 
@@ -170,18 +156,14 @@ fun resolveTapAction(
     offset: Offset,
     size: IntSize,
     settings: ReadingSettings,
-    isRtl: Boolean = false
+    isRtl: Boolean = false,
 ): ReaderTapAction {
     if (!settings.tapSidesToTurn || size.width <= 0 || size.height <= 0) {
         return ReaderTapAction.ToggleControls
     }
-
-    val fractionX = offset.x / size.width
-    val fractionY = offset.y / size.height
-
     return ReaderTapZoneMath.resolveTapAction(
-        fractionX = fractionX,
-        fractionY = fractionY,
+        fractionX = offset.x / size.width,
+        fractionY = offset.y / size.height,
         layout = settings.tapZoneLayout,
         tapSidesToTurn = settings.tapSidesToTurn,
         swapTapZones = settings.swapTapZones,
@@ -191,6 +173,6 @@ fun resolveTapAction(
         customGridX2 = settings.customTapGridX2,
         customGridY1 = settings.customTapGridY1,
         customGridY2 = settings.customTapGridY2,
-        customGridActions = settings.customTapGridActions
+        customGridActions = settings.customTapGridActions,
     )
 }

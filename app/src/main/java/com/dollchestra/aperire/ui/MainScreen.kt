@@ -537,11 +537,6 @@ fun MainScreen(
             onAction(MainNavAction.OpenBook(bookId, chapter, cover))
         }
     }
-    val onPrewarmBook = remember(onAction) {
-        { bookId: Long, isOpeningAsCover: Boolean ->
-            onAction(MainNavAction.PrewarmBook(bookId, isOpeningAsCover))
-        }
-    }
     val onOpenBookDetail = remember(onAction, focusManager, bookshelfViewModel) {
         { bookId: Long ->
             prepareBookNavigation(isSearchActive, currentSearchQuery, bookshelfViewModel, focusManager)
@@ -664,7 +659,6 @@ fun MainScreen(
                                         MainNavTab.Bookshelf -> BookshelfScreen(
                                             viewModel = bookshelfViewModel,
                                             onOpenBook = onOpenBook,
-                                            onPrewarmBook = onPrewarmBook,
                                             onOpenBookDetail = onOpenBookshelfBookDetail,
                                             onNavigateToImport = onNavigateToImport,
                                             onNavigateToBookManagement = onNavigateToBookManagement,
@@ -679,7 +673,6 @@ fun MainScreen(
                                         MainNavTab.History -> HistoryScreen(
                                             viewModel = historyViewModel,
                                             onOpenBook = onOpenBook,
-                                            onPrewarmBook = onPrewarmBook,
                                             onOpenBookDetail = onOpenBookDetail,
                                             onOpenStats = onOpenStats,
                                             actions = themeToggleAction,

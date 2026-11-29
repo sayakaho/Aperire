@@ -286,8 +286,6 @@ private val SELECTION_DOCK_BACK_SLIDE = 18.dp
 
 sealed interface BookshelfAction {
     data class OpenBook(val bookId: Long, val chapterIndex: Int?, val isCover: Boolean) : BookshelfAction
-    data class PrewarmBook(val bookId: Long, val isCover: Boolean) : BookshelfAction
-    data class PrewarmBookDetail(val bookId: Long) : BookshelfAction
     data class OpenBookDetail(val bookId: Long) : BookshelfAction
     data object Refresh : BookshelfAction
     data class SelectCategory(val category: BookshelfCategory) : BookshelfAction
@@ -566,7 +564,6 @@ internal fun BookshelfInteractionState.completeModalAction(): BookshelfInteracti
 fun BookshelfScreen(
     viewModel: BookshelfViewModel,
     onOpenBook: (Long, Int?, Boolean) -> Unit,
-    onPrewarmBook: (Long, Boolean) -> Unit = { _, _ -> },
     onOpenBookDetail: (Long) -> Unit = {},
     onNavigateToImport: () -> Unit = {},
     onNavigateToBookManagement: () -> Unit = {},
@@ -621,7 +618,6 @@ fun BookshelfScreen(
     val onBookshelfAction: (BookshelfAction) -> Unit = remember(
         viewModel,
         onOpenBook,
-        onPrewarmBook,
         onOpenBookDetail,
         onNavigateToBookManagement,
         snackbarHostState,
@@ -632,8 +628,6 @@ fun BookshelfScreen(
         { action: BookshelfAction ->
             when (action) {
                 is BookshelfAction.OpenBook -> onOpenBook(action.bookId, action.chapterIndex, action.isCover)
-                is BookshelfAction.PrewarmBook -> onPrewarmBook(action.bookId, action.isCover)
-                is BookshelfAction.PrewarmBookDetail -> AppWarmupCoordinator.prewarmBookDetail(context, action.bookId)
                 is BookshelfAction.OpenBookDetail -> onOpenBookDetail(action.bookId)
                 BookshelfAction.Refresh -> viewModel.refreshBookshelf()
                 is BookshelfAction.SelectCategory -> viewModel.selectCategory(action.category)
@@ -1314,15 +1308,6 @@ fun BookshelfContent(
                                                         onAction(BookshelfAction.OpenBookDetail(book.id))
                                                     }
                                                 },
-                                                onBookPrewarm = { book, isOpeningAsCover ->
-                                                    if (!isInSelectionMode) {
-                                                        if (pageData.settings.directReading) {
-                                                            onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
-                                                        } else {
-                                                            onAction(BookshelfAction.PrewarmBookDetail(book.id))
-                                                        }
-                                                    }
-                                                },
                                                 onBookLongClick = { bookId ->
                                                     if (pageCategory.key != currentSelectedCategory.key) {
                                                         onAction(BookshelfAction.SelectCategory(pageCategory))
@@ -1459,15 +1444,6 @@ fun BookshelfContent(
                                         onAction(BookshelfAction.OpenBookDetail(book.id))
                                     }
                                 }
-                                val onBookPrewarmHandler: (Book, Boolean) -> Unit = { book, isOpeningAsCover ->
-                                    if (!isInSelectionMode) {
-                                        if (settings.directReading) {
-                                            onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
-                                        } else {
-                                            onAction(BookshelfAction.PrewarmBookDetail(book.id))
-                                        }
-                                    }
-                                }
 
                                 BookshelfDrillDownContainer(
                                     isDetailActive = currentSecondaryGroup != null,
@@ -1557,12 +1533,10 @@ fun BookshelfContent(
                                                     uploadingBookProgressMap = uiState.uploadingBookProgressMap,
                                                     selectedBookIds = selectedBookIds,
                                                     isInSelectionMode = isInSelectionMode,
-                                                    directReading = settings.directReading,
                                                     contentPadding = detailContentPadding,
                                                     gridState = detailGridState,
                                                     listState = detailListState,
                                                     onBookClick = onBookClickHandler,
-                                                    onBookPrewarm = onBookPrewarmHandler,
                                                     onBookLongClick = onBookLongClick,
                                                     onGroupClick = { subGroup ->
                                                         focusManager.clearFocus()
@@ -1650,12 +1624,10 @@ fun BookshelfContent(
                                                             uploadingBookProgressMap = uiState.uploadingBookProgressMap,
                                                             selectedBookIds = selectedBookIds,
                                                             isInSelectionMode = isInSelectionMode,
-                                                            directReading = settings.directReading,
                                                             contentPadding = detailContentPadding,
                                                             gridState = secondaryGridState,
                                                             listState = secondaryListState,
                                                             onBookClick = onBookClickHandler,
-                                                            onBookPrewarm = onBookPrewarmHandler,
                                                             onBookLongClick = onBookLongClick,
                                                             onGroupClick = null,
                                                             onGroupLongClick = null,
@@ -2949,7 +2921,6 @@ private fun BookshelfCategoryPage(
     scrollToTopController: DockScrollToTopController?,
     dismissKeyboardOnScroll: NestedScrollConnection,
     onBookClick: (Book, Int, Boolean) -> Unit,
-    onBookPrewarm: (Book, Boolean) -> Unit,
     onBookLongClick: (Long) -> Unit,
     onGroupClick: (BookGroup) -> Unit,
     onGroupLongClick: (BookGroup) -> Unit,
@@ -3043,12 +3014,10 @@ private fun BookshelfCategoryPage(
             uploadingBookProgressMap = uploadingBookProgressMap,
             selectedBookIds = selectedBookIds,
             isInSelectionMode = isInSelectionMode,
-            directReading = pageSettings.directReading,
             contentPadding = contentPadding,
             gridState = pageGridState,
             listState = pageListState,
             onBookClick = onBookClick,
-            onBookPrewarm = onBookPrewarm,
             onBookLongClick = onBookLongClick,
             onGroupClick = onGroupClick,
             onGroupLongClick = onGroupLongClick,
@@ -3155,7 +3124,6 @@ private fun BookshelfItemCanvas(
     uploadingBookProgressMap: Map<Long, Float?>,
     selectedBookIds: Set<Long>,
     isInSelectionMode: Boolean,
-    directReading: Boolean,
     contentPadding: PaddingValues,
     gridState: LazyGridState,
     listState: LazyListState,
@@ -3163,7 +3131,6 @@ private fun BookshelfItemCanvas(
     onBookLongClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
     scrollContainerModifier: Modifier = Modifier,
-    onBookPrewarm: ((Book, isOpeningAsCover: Boolean) -> Unit)? = null,
     onGroupClick: ((BookGroup) -> Unit)? = null,
     onGroupLongClick: ((BookGroup) -> Unit)? = null
 ) {
@@ -3172,7 +3139,6 @@ private fun BookshelfItemCanvas(
     val layoutDirection = LocalLayoutDirection.current
     val containerWidthPx = LocalWindowInfo.current.containerSize.width
     val currentOnBookClick by rememberUpdatedState(onBookClick)
-    val currentOnBookPrewarm by rememberUpdatedState(onBookPrewarm)
     val currentOnBookLongClick by rememberUpdatedState(onBookLongClick)
     val currentOnGroupClick by rememberUpdatedState(onGroupClick)
     val currentOnGroupLongClick by rememberUpdatedState(onGroupLongClick)
@@ -3364,21 +3330,12 @@ private fun BookshelfItemCanvas(
                         val itemOnLongClick = remember(book.id) {
                             { currentOnBookLongClick(book.id) }
                         }
-                        val canPrewarm = directReading && !isInSelectionMode && onBookPrewarm != null
-                        val itemOnPressDown = remember(canPrewarm, book, isOpeningAsCover) {
-                            if (canPrewarm) {
-                                { currentOnBookPrewarm?.invoke(book, isOpeningAsCover); Unit }
-                            } else {
-                                null
-                            }
-                        }
                         val isUploading = uploadingBookProgressMap.containsKey(book.id)
                         val uploadProgress = uploadingBookProgressMap[book.id]
                         BookCard(
                             book = book,
                             onClick = itemOnClick,
                             onLongClick = itemOnLongClick,
-                            onPressDown = itemOnPressDown,
                             viewMode = BookshelfViewMode.Grid,
                             style = cardStyle,
                             progressPercent = progress,
@@ -3478,21 +3435,12 @@ private fun BookshelfItemCanvas(
                         val itemOnLongClick = remember(book.id) {
                             { currentOnBookLongClick(book.id) }
                         }
-                        val canPrewarm = directReading && !isInSelectionMode && onBookPrewarm != null
-                        val itemOnPressDown = remember(canPrewarm, book, isOpeningAsCover) {
-                            if (canPrewarm) {
-                                { currentOnBookPrewarm?.invoke(book, isOpeningAsCover); Unit }
-                            } else {
-                                null
-                            }
-                        }
                         val isUploading = uploadingBookProgressMap.containsKey(book.id)
                         val uploadProgress = uploadingBookProgressMap[book.id]
                         BookCard(
                             book = book,
                             onClick = itemOnClick,
                             onLongClick = itemOnLongClick,
-                            onPressDown = itemOnPressDown,
                             viewMode = BookshelfViewMode.List,
                             style = cardStyle,
                             progressPercent = progress,
@@ -3540,17 +3488,6 @@ private fun BookshelfItemCanvas(
                                 clickedBook.isOpeningAsCover(lastChapter)
                             }
                         }
-                        val canPrewarm = directReading && !isInSelectionMode && onBookPrewarm != null
-                        val itemOnBookPrewarm = remember(canPrewarm, item.id) {
-                            if (canPrewarm) {
-                                { clickedBook: Book, isOpeningAsCover: Boolean ->
-                                    currentOnBookPrewarm?.invoke(clickedBook, isOpeningAsCover)
-                                    Unit
-                                }
-                            } else {
-                                null
-                            }
-                        }
                         BookGroupCard(
                             group = group,
                             onClick = itemOnClick,
@@ -3558,7 +3495,6 @@ private fun BookshelfItemCanvas(
                             onBookClick = itemOnBookClick,
                             onBookLongClick = itemOnBookLongClick,
                             isBookOpeningAsCover = itemIsBookOpeningAsCover,
-                            onBookPrewarm = itemOnBookPrewarm,
                             selectedBookIds = selectedBookIds,
                             isInSelectionMode = isInSelectionMode,
                             viewMode = BookshelfViewMode.List,

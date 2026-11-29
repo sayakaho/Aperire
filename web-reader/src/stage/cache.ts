@@ -127,21 +127,6 @@ export class ChapterCache {
         return promise;
     }
 
-    prewarmChapter(chapterIndex: number, fallbackUrl?: string): void {
-        this.lastAnchorIndex = chapterIndex;
-        const cached = this.bundleCache.get(chapterIndex);
-        if (cached) {
-            this.buildPreparedSection(chapterIndex, cached);
-            return;
-        }
-        if (this.isLoading(chapterIndex)) return;
-        this.loadChapter(chapterIndex, fallbackUrl).then((bundle) => {
-            if (bundle) {
-                this.buildPreparedSection(chapterIndex, bundle);
-            }
-        }).catch(() => {});
-    }
-
     retainPreparedSection(chapterIndex: number, section: HTMLElement): void {
         if (chapterIndex < 0) return;
         if (section.style) {

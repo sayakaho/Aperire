@@ -55,13 +55,11 @@ import com.dollchestra.aperire.ui.designsystem.kit.isNavigationBackScopeEnabled
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
-import kotlin.time.Duration.Companion.milliseconds
 
 // region 1. Contracts & Defaults
 
@@ -82,7 +80,6 @@ private object StageTransitionDefaults {
     const val PREDICTIVE_MIN_COMMIT_PROGRESS = 0.1f
     const val PREDICTIVE_DEFAULT_FLING_VELOCITY = -1.2f
     const val PREDICTIVE_MAX_FLING_VELOCITY = -10f
-    const val FORWARD_SETTLE_HOLD_MS = 200L
     const val DEFAULT_WINDOW_CORNER_RADIUS_DP = 28f
     const val CORNER_CLIP_EPSILON_PX = 0.5f
 
@@ -144,7 +141,6 @@ internal class AospStageTransitionController(
     private enum class Mode {
         Idle,
         ForwardOpen,
-        ForwardSettleHold,
         BackwardClose,
         PredictiveGesture,
         PredictiveCommit,
@@ -188,10 +184,6 @@ internal class AospStageTransitionController(
 
     val isActive: Boolean
         get() = mode != Mode.Idle
-
-    /** 仅在视觉位移或手势驱动期间为 true，不包含落位后的底页错峰卸载保持期（ForwardSettleHold）。 */
-    val isMotionAnimating: Boolean
-        get() = mode != Mode.Idle && mode != Mode.ForwardSettleHold
 
     val isClosing: Boolean
         get() = mode == Mode.BackwardClose || mode == Mode.PredictiveCommit
@@ -263,12 +255,6 @@ internal class AospStageTransitionController(
                 )
                 scrimAlpha = targetScrim * slideFraction
             }
-            topTransform = PageLayerTransform.Identity
-            bottomTransform = PageLayerTransform(translationX = -parallaxShift, alpha = 1f)
-            scrimAlpha = 0f
-            mode = Mode.ForwardSettleHold
-            // 错峰卸载旧页：新页 450ms 落位后再延后 200ms 重置，避免同步析构与末帧叠加掉帧。
-            delay(StageTransitionDefaults.FORWARD_SETTLE_HOLD_MS.milliseconds)
             reset()
         }
     }

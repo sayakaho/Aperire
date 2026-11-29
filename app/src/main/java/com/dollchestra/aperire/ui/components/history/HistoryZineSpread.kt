@@ -59,7 +59,6 @@ data class ZineDateFormatters(
 data class HistoryZineCallbacks(
     val resumeChapterProvider: (Long) -> Int,
     val onOpenBook: (Long, Int?, Boolean) -> Unit,
-    val onPrewarmBook: ((Long, Boolean) -> Unit)? = null,
     val onOpenBookDetail: (Long) -> Unit,
     val onRequestPurgeBook: (Book) -> Unit = {},
 )
@@ -356,7 +355,7 @@ private fun HistoryZineCallbacks.resolveNodeBinding(
     val resumeChapter = resumeChapterProvider(bookId)
     val openAsCover = node.book.isOpeningAsCover(resumeChapter)
     val nodeCallbacks = SpecimenNodeCallbacks(
-        onPressDown = onPrewarmBook?.let { prewarm -> { prewarm(bookId, openAsCover) } },
+        onPressDown = null,
         onClick = { onOpenBook(bookId, resumeChapter, openAsCover) },
         onOpenDetail = { onOpenBookDetail(bookId) },
     )

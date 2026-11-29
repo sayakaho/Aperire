@@ -177,12 +177,6 @@ export interface InboundSetTtsHighlightCommand {
     autoScroll?: boolean;
 }
 
-export interface InboundPrewarmChapterCommand {
-    type: 'PREWARM_CHAPTER';
-    chapterIndex: number;
-    url: string;
-}
-
 export type ReaderInboundCommand =
     | InboundConfigureBookCommand
     | InboundResetStageCommand
@@ -196,8 +190,7 @@ export type ReaderInboundCommand =
     | InboundTurnPageCommand
     | InboundClearSelectionCommand
     | InboundSetSearchHighlightsCommand
-    | InboundSetTtsHighlightCommand
-    | InboundPrewarmChapterCommand;
+    | InboundSetTtsHighlightCommand;
 
 declare global {
     interface Window {
@@ -454,13 +447,6 @@ export function validateInboundCommand(cmd: any): boolean {
                 typeof cmd.blockIndex === 'number' &&
                 typeof cmd.startOffset === 'number' &&
                 typeof cmd.endOffset === 'number'
-            );
-        case 'PREWARM_CHAPTER':
-            return (
-                typeof cmd.chapterIndex === 'number' &&
-                cmd.chapterIndex >= 0 &&
-                typeof cmd.url === 'string' &&
-                cmd.url.length > 0
             );
         default:
             return false;

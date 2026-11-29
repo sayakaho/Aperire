@@ -906,56 +906,49 @@ class ReaderViewModel(
     // region 3. Initialization & Navigation Lifecycle
     private fun loadBook() {
         viewModelScope.launch {
-            if (seededReadySnapshot == null) {
+            var readySnapshot: SeededReadySnapshot? = seededReadySnapshot
+            if (readySnapshot == null) {
                 _uiState.update { it.copy(contentState = BookContentState.Loading) }
             }
-            var fastReadySnapshot: SeededReadySnapshot? = seededReadySnapshot
             try {
-                if (fastReadySnapshot == null) {
-                    fastReadySnapshot = tryFastLoadSnapshot()
+                if (readySnapshot == null) {
+                    val (fastBook, fastChapters, fastProgress) = coroutineScope {
+                        val bookDef = async { repository.getBook(bookId) }
+                        val chaptersDef = async { repository.getChapters(bookId) }
+                        val progressDef = async { repository.getProgress(bookId) }
+                        Triple(bookDef.await(), chaptersDef.await(), progressDef.await())
+                    }
+                    if (fastBook != null && fastChapters.isNotEmpty()) {
+                        applyStageOneReady(fastBook, fastChapters, fastProgress)
+                        readySnapshot = SeededReadySnapshot(fastBook, fastChapters.size, fastProgress)
+                    }
                 }
 
-                val book = ensureBook(bookId)
-                if (book == null) {
+                val freshBook = ensureBook(bookId)
+                if (freshBook == null) {
                     applyBookNotFoundState()
                     return@launch
                 }
-
-                if (fastReadySnapshot != null && fastReadySnapshot.matchesBook(book)) {
+                if (readySnapshot != null && readySnapshot.matchesBook(freshBook)) {
                     beginReadingSessionIfReady()
                     return@launch
                 }
 
                 val (chapters, progress) = coroutineScope {
-                    val chaptersDeferred = async { repository.getChapters(bookId) }
-                    val progressDeferred = async { repository.getProgress(bookId) }
-                    chaptersDeferred.await() to progressDeferred.await()
+                    val chaptersDef = async { repository.getChapters(bookId) }
+                    val progressDef = async { repository.getProgress(bookId) }
+                    chaptersDef.await() to progressDef.await()
                 }
                 if (chapters.isEmpty()) {
-                    applyEmptyChaptersState(book)
+                    applyEmptyChaptersState(freshBook)
                     return@launch
                 }
-
-                if (fastReadySnapshot != null && fastReadySnapshot.matchesLoaded(book, chapters.size, progress)) {
-                    beginReadingSessionIfReady()
-                    return@launch
-                }
-
-                val isSkeuomorphic = bookshelfSettingsStore.settingsState.value.skeuomorphicCover
-                _uiState.value = buildStageOneReadyState(
-                    book = book,
-                    chapters = chapters,
-                    progress = progress,
-                    isSkeuomorphic = isSkeuomorphic
-                )
-
-                beginReadingSessionIfReady()
-                launchStageTwoMetadataEnrichment(book, chapters)
+                applyStageOneReady(freshBook, chapters, progress)
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
                 Log.e(TAG, "Failed to load book $bookId", t)
-                if (fastReadySnapshot == null) {
+                if (readySnapshot == null) {
                     _uiState.update { current ->
                         current.copy(
                             contentState = BookContentState.Error(BookContentErrorReason.LoadFailed(t.message))
@@ -967,28 +960,20 @@ class ReaderViewModel(
         }
     }
 
-    private suspend fun tryFastLoadSnapshot(): SeededReadySnapshot? {
-        val (fastBook, fastChapters, fastProgress) = coroutineScope {
-            val bookDeferred = async { repository.getBook(bookId) }
-            val chaptersDeferred = async { repository.getChapters(bookId) }
-            val progressDeferred = async { repository.getProgress(bookId) }
-            Triple(bookDeferred.await(), chaptersDeferred.await(), progressDeferred.await())
-        }
-        if (fastBook == null || fastChapters.isEmpty()) return null
+    private fun applyStageOneReady(
+        book: Book,
+        chapters: List<Chapter>,
+        progress: ReadingProgress?,
+    ) {
         val isSkeuomorphic = bookshelfSettingsStore.settingsState.value.skeuomorphicCover
         _uiState.value = buildStageOneReadyState(
-            book = fastBook,
-            chapters = fastChapters,
-            progress = fastProgress,
-            isSkeuomorphic = isSkeuomorphic
+            book = book,
+            chapters = chapters,
+            progress = progress,
+            isSkeuomorphic = isSkeuomorphic,
         )
         beginReadingSessionIfReady()
-        launchStageTwoMetadataEnrichment(fastBook, fastChapters)
-        return SeededReadySnapshot(
-            book = fastBook,
-            chapterCount = fastChapters.size,
-            progress = fastProgress
-        )
+        launchStageTwoMetadataEnrichment(book, chapters)
     }
 
     private fun applyBookNotFoundState() {
@@ -1461,11 +1446,6 @@ class ReaderViewModel(
                 book.coverPath == candidate.coverPath &&
                 book.title == candidate.title &&
                 book.totalChapters == candidate.totalChapters
-
-        fun matchesLoaded(candidate: Book, candidateChapterCount: Int, candidateProgress: ReadingProgress?): Boolean =
-            chapterCount == candidateChapterCount &&
-                matchesBook(candidate) &&
-                progress == candidateProgress
     }
 
     private data class ReadingSessionSnapshot(
