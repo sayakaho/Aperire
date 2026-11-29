@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -206,5 +207,85 @@ class BookDetailReadCtaUiTest {
         composeRule.waitForIdle()
         composeRule.onAllNodesWithContentDescription(startLabel).assertCountEquals(0)
         composeRule.onAllNodesWithContentDescription(continueLabel).assertCountEquals(0)
+    }
+
+    @Test
+    fun heroCollapse_shortSlowDrag_autoCollapsesAndExpands() {
+        val book = sampleBook()
+        val startLabel = context.getString(R.string.book_detail_action_start_reading)
+
+        composeRule.setContent {
+            MaterialTheme {
+                BookDetailContent(
+                    uiState = BookDetailUiState(
+                        loadState = BookDetailLoadState.Ready(book = book)
+                    ),
+                    onAction = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val density = composeRule.density
+        val expectedExpandedWidthPx = with(density) { (411.dp - 40.dp).toPx() }
+        val expectedPinnedSizePx = with(density) { 48.dp.toPx() }
+        val shortDragPx = with(density) { 64.dp.toPx() }
+
+        // 短距离慢速上滑即应自动吸附收起（无需划过半屏）
+        composeRule.onRoot().performTouchInput {
+            val startY = height * 0.80f
+            swipe(
+                start = Offset(x = width * 0.5f, y = startY),
+                end = Offset(x = width * 0.5f, y = startY - shortDragPx),
+                durationMillis = 800L
+            )
+        }
+        composeRule.waitForIdle()
+
+        val collapsedBounds = composeRule.onNodeWithContentDescription(startLabel)
+            .fetchSemanticsNode()
+            .boundsInRoot
+        assertTrue(
+            "Short slow upward drag should auto-collapse hero, actualWidth=${collapsedBounds.width}",
+            abs(collapsedBounds.width - expectedPinnedSizePx) <= 2f
+        )
+
+        // 吸顶态下短距离慢速下拉即应自动吸附展开
+        composeRule.onRoot().performTouchInput {
+            val startY = height * 0.45f
+            swipe(
+                start = Offset(x = width * 0.5f, y = startY),
+                end = Offset(x = width * 0.5f, y = startY + shortDragPx),
+                durationMillis = 800L
+            )
+        }
+        composeRule.waitForIdle()
+
+        val expandedBounds = composeRule.onNodeWithContentDescription(startLabel)
+            .fetchSemanticsNode()
+            .boundsInRoot
+        assertTrue(
+            "Short slow downward drag should auto-expand hero, actualWidth=${expandedBounds.width}",
+            abs(expandedBounds.width - expectedExpandedWidthPx) <= 2f
+        )
+    }
+
+    @Test
+    fun resolveCollapseTarget_usesDirectionalLowThresholdAndVelocityOverride() {
+        val max = 720f
+        val snap = 115f
+        val fling = 330f
+
+        // 从展开态上滑超过阈值 -> 收起；未达阈值 -> 回弹展开
+        assertEquals(max, resolveBookDetailCollapseTarget(120f, 0f, max, 0f, snap, fling), 0.01f)
+        assertEquals(0f, resolveBookDetailCollapseTarget(60f, 0f, max, 0f, snap, fling), 0.01f)
+
+        // 从收起态下拉超过阈值 -> 展开；未达阈值 -> 回弹收起
+        assertEquals(0f, resolveBookDetailCollapseTarget(max - 120f, max, max, 0f, snap, fling), 0.01f)
+        assertEquals(max, resolveBookDetailCollapseTarget(max - 60f, max, max, 0f, snap, fling), 0.01f)
+
+        // 轻甩速度覆盖距离判定
+        assertEquals(max, resolveBookDetailCollapseTarget(30f, 0f, max, -350f, snap, fling), 0.01f)
+        assertEquals(0f, resolveBookDetailCollapseTarget(max - 30f, max, max, 350f, snap, fling), 0.01f)
     }
 }

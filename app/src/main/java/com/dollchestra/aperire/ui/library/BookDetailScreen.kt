@@ -267,7 +267,11 @@ private object BookDetailDefaults {
     val HeroTopPadding = 60.dp
     val HeroHorizontalPadding = 20.dp
     val HeroBottomPadding = 16.dp
+    val HeroIndicatorTopSpacing = 2.dp
     val HeroCtaTopSpacing = 16.dp
+    const val CollapseSnapProgressThreshold = 0.16f
+    val CollapseSnapMaxDistance = 40.dp
+    val CollapseFlingVelocityThreshold = 110.dp
     val ReadCtaHeight = 48.dp
     val ReadCtaPinnedSize = 48.dp
     // 与吸顶卡片 ExpressiveShapes.large(24.dp) 减去 12.dp 右下内边距构成同心圆角
@@ -355,6 +359,8 @@ private class BookDetailCollapseState(
 
     private val animatable = Animatable(0f)
     private var animationJob: Job? = null
+    private var isTrackingGesture = false
+    private var gestureStartOffsetPx = 0f
 
     val maxCollapsePx: Float
         get() = (heroHeightPx - minSheetTopPx).coerceAtLeast(0f)
@@ -393,10 +399,24 @@ private class BookDetailCollapseState(
     fun dispatchRawDelta(dy: Float): Float {
         cancelAnimation()
         val current = collapseOffsetPx
+        if (!isTrackingGesture) {
+            gestureStartOffsetPx = current
+            isTrackingGesture = true
+        }
         val target = (current - dy).coerceIn(0f, maxCollapsePx)
         val consumed = current - target
         collapseOffsetPx = target
         return consumed
+    }
+
+    fun consumeGestureStartOffset(): Float {
+        val start = if (isTrackingGesture) gestureStartOffsetPx else collapseOffsetPx
+        isTrackingGesture = false
+        return start
+    }
+
+    fun finishGesture() {
+        isTrackingGesture = false
     }
 
     fun animateTo(
@@ -405,6 +425,7 @@ private class BookDetailCollapseState(
         animationSpec: AnimationSpec<Float> = MotionTokens.smoothPlacement()
     ) {
         cancelAnimation()
+        isTrackingGesture = false
         val clampedTarget = target.coerceIn(0f, maxCollapsePx)
         animationJob = coroutineScope.launch {
             animatable.snapTo(collapseOffsetPx)
@@ -416,6 +437,28 @@ private class BookDetailCollapseState(
                 collapseOffsetPx = value
             }
         }
+    }
+}
+
+internal fun resolveBookDetailCollapseTarget(
+    currentOffsetPx: Float,
+    gestureStartOffsetPx: Float,
+    maxCollapsePx: Float,
+    velocityY: Float,
+    snapDistanceThresholdPx: Float,
+    flingVelocityThresholdPx: Float
+): Float {
+    if (maxCollapsePx <= 0f) return 0f
+    if (velocityY <= -flingVelocityThresholdPx) return maxCollapsePx
+    if (velocityY >= flingVelocityThresholdPx) return 0f
+
+    val effectiveThreshold = snapDistanceThresholdPx.coerceIn(0f, maxCollapsePx * 0.45f)
+    val startedCollapsed = gestureStartOffsetPx >= maxCollapsePx * 0.5f
+    return if (startedCollapsed) {
+        val pulledDownPx = maxCollapsePx - currentOffsetPx
+        if (pulledDownPx >= effectiveThreshold) 0f else maxCollapsePx
+    } else {
+        if (currentOffsetPx >= effectiveThreshold) maxCollapsePx else 0f
     }
 }
 
@@ -910,7 +953,71 @@ fun BookDetailContent(
                 }
             }
 
-            val nestedScrollConnection = remember(collapseState, listState) {
+            val nestedScrollConnection = remember(collapseState, listState, density) {
+                val maxSnapDistancePx = with(density) { BookDetailDefaults.CollapseSnapMaxDistance.toPx() }
+                val flingVelocityThresholdPx = with(density) { BookDetailDefaults.CollapseFlingVelocityThreshold.toPx() }
+
+                fun settleHeroCollapse(velocityY: Float, allowEdgeFlingExpand: Boolean): Boolean {
+                    val current = collapseState.collapseOffsetPx
+                    val max = collapseState.maxCollapsePx
+                    val start = collapseState.consumeGestureStartOffset()
+                    if (max <= 0f) return false
+
+                    if (velocityY <= -flingVelocityThresholdPx && current < max - 0.5f) {
+                        collapseState.animateTo(
+                            target = max,
+                            initialVelocity = -velocityY,
+                            animationSpec = MotionTokens.smoothPlacement()
+                        )
+                        return true
+                    }
+
+                    val canEdgeExpand = allowEdgeFlingExpand && !listState.canScrollBackward
+                    if (canEdgeExpand && velocityY >= flingVelocityThresholdPx && current > 0.5f) {
+                        collapseState.animateTo(
+                            target = 0f,
+                            initialVelocity = -velocityY,
+                            animationSpec = MotionTokens.smoothPlacement()
+                        )
+                        return true
+                    }
+
+                    if (current > 0.5f && current < max - 0.5f) {
+                        val snapDistancePx = minOf(
+                            max * BookDetailDefaults.CollapseSnapProgressThreshold,
+                            maxSnapDistancePx
+                        )
+                        val target = resolveBookDetailCollapseTarget(
+                            currentOffsetPx = current,
+                            gestureStartOffsetPx = start,
+                            maxCollapsePx = max,
+                            velocityY = velocityY,
+                            snapDistanceThresholdPx = snapDistancePx,
+                            flingVelocityThresholdPx = flingVelocityThresholdPx
+                        )
+                        val isFastFling = abs(velocityY) >= flingVelocityThresholdPx
+                        val startedCollapsed = start >= max * 0.5f
+                        val isStateSwitch = (startedCollapsed && target == 0f) || (!startedCollapsed && target == max)
+                        val initialVelocity = when {
+                            target == 0f && velocityY > 0f -> -velocityY
+                            target == max && velocityY < 0f -> -velocityY
+                            else -> 0f
+                        }
+                        collapseState.animateTo(
+                            target = target,
+                            initialVelocity = initialVelocity,
+                            animationSpec = if (isFastFling || isStateSwitch) {
+                                MotionTokens.smoothPlacement()
+                            } else {
+                                MotionTokens.bouncyInteractive()
+                            }
+                        )
+                        return true
+                    }
+
+                    return false
+                }
+
                 object : NestedScrollConnection {
                     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                         if (source == NestedScrollSource.UserInput) {
@@ -939,50 +1046,20 @@ fun BookDetailContent(
                     }
 
                     override suspend fun onPreFling(available: Velocity): Velocity {
-                        val vy = available.y
-                        val current = collapseState.collapseOffsetPx
-                        val max = collapseState.maxCollapsePx
-
-                        if (vy < -500f && current < max - 0.5f) {
-                            collapseState.animateTo(
-                                target = max,
-                                initialVelocity = -vy,
-                                animationSpec = MotionTokens.smoothPlacement()
-                            )
-                            return Velocity(0f, vy)
+                        return if (settleHeroCollapse(available.y, allowEdgeFlingExpand = true)) {
+                            Velocity(0f, available.y)
+                        } else {
+                            Velocity.Zero
                         }
-
-                        if (current > 0.5f && current < max - 0.5f) {
-                            val isFastExpand = vy > 500f
-                            val target = if (isFastExpand || collapseState.collapseProgress <= 0.40f) 0f else max
-                            collapseState.animateTo(
-                                target = target,
-                                initialVelocity = if (target == 0f && vy > 0f) -vy else 0f,
-                                animationSpec = if (isFastExpand) {
-                                    MotionTokens.smoothPlacement()
-                                } else {
-                                    MotionTokens.bouncyInteractive()
-                                }
-                            )
-                            return Velocity(0f, vy)
-                        }
-
-                        return Velocity.Zero
                     }
 
                     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                        val current = collapseState.collapseOffsetPx
-                        val max = collapseState.maxCollapsePx
-                        if (current > 0.5f && current < max - 0.5f) {
-                            val target = if (available.y > 500f || collapseState.collapseProgress <= 0.40f) 0f else max
-                            collapseState.animateTo(
-                                target = target,
-                                initialVelocity = if (available.y > 0f) -available.y else 0f,
-                                animationSpec = MotionTokens.smoothPlacement()
-                            )
-                            return Velocity(0f, available.y)
+                        return if (settleHeroCollapse(available.y, allowEdgeFlingExpand = false)) {
+                            Velocity(0f, available.y)
+                        } else {
+                            collapseState.finishGesture()
+                            Velocity.Zero
                         }
-                        return Velocity.Zero
                     }
                 }
             }
@@ -3100,7 +3177,7 @@ private fun BookDetailHeroSection(
         )
 
         if (isMultiVolumeSeries) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(BookDetailDefaults.HeroIndicatorTopSpacing))
             BookDetailCarouselIndicator(
                 carouselBooks = seriesBooks,
                 pagerState = pagerState,
@@ -3110,7 +3187,6 @@ private fun BookDetailHeroSection(
                 onFinishScrub = onFinishScrub,
                 onStepToIndex = onStepToIndex
             )
-            Spacer(modifier = Modifier.height(4.dp))
         } else {
             Spacer(modifier = Modifier.height(16.dp))
         }

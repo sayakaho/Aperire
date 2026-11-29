@@ -95,8 +95,8 @@ private object CarouselDefaults {
     val IndicatorRestSpacing = 6.dp
     val IndicatorScrubSpacing = 9.dp
     val IndicatorCapsuleHorizontalPadding = 16.dp
-    val IndicatorCapsuleHeight = 28.dp
-    val IndicatorTouchHeight = 40.dp
+    val IndicatorCapsuleHeight = 24.dp
+    val IndicatorTouchHeight = 28.dp
     val IndicatorMinScrubSpan = 110.dp
     val IndicatorMaxTouchWidth = 260.dp
     val IndicatorEdgeMargin = 36.dp
