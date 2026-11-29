@@ -235,15 +235,13 @@ class BookRepositoryTest {
         assertNotNull(loaded)
         assertTrue(repository.cache.isFullyLoaded(bookId))
 
-        repository.saveHarvestedMetadata(
+        repository.saveIllustrations(
             bookId = bookId,
-            illustrations = listOf(BookIllustration(path = "Images/01.jpg", chapterIndex = 0)),
-            wordCount = 12_000L
+            illustrations = listOf(BookIllustration(path = "Images/01.jpg", chapterIndex = 0))
         )
         val afterHarvest = repository.peekBook(bookId)
         assertNotNull(afterHarvest)
-        assertEquals(12_000L, afterHarvest!!.wordCount)
-        assertEquals(loaded!!.tocJson, afterHarvest.tocJson)
+        assertEquals(loaded!!.tocJson, afterHarvest!!.tocJson)
         assertTrue(afterHarvest.illustrationsJson?.contains("Images/01.jpg") == true)
         assertTrue(repository.cache.isFullyLoaded(bookId))
 
@@ -266,7 +264,7 @@ class BookRepositoryTest {
 
         // 驱逐缓存后执行上述所有更新，均不得令已驱逐书籍在内存中复活
         repository.cache.evictBook(bookId)
-        repository.saveHarvestedMetadata(bookId, listOf(BookIllustration(path = "Images/02.jpg", chapterIndex = 1)), 15_000L)
+        repository.saveIllustrations(bookId, listOf(BookIllustration(path = "Images/02.jpg", chapterIndex = 1)))
         repository.updateLastRead(bookId, 11_000L)
         repository.recordReadingSession(ReadingSession(bookId, startedAt = 12_000L, endedAt = 13_000L, startChapterIndex = 2, endChapterIndex = 3))
         repository.insertReadingSessions(listOf(ReadingSession(bookId, startedAt = 14_000L, endedAt = 15_000L, startChapterIndex = 3, endChapterIndex = 4)))
@@ -274,9 +272,9 @@ class BookRepositoryTest {
 
         assertNull(repository.peekBook(bookId))
         val persisted = database.bookDao().getBookById(bookId)!!
-        assertEquals(15_000L, persisted.wordCount)
         assertEquals(15_000L, persisted.lastReadAt)
         assertEquals("covers/new.jpg", persisted.coverPath)
+        assertTrue(database.bookDao().getManifest(bookId)?.illustrationsJson?.contains("Images/02.jpg") == true)
     }
 
     @Test

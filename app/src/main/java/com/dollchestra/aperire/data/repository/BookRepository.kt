@@ -353,37 +353,27 @@ class BookRepository internal constructor(
         }
     }
 
-    suspend fun saveHarvestedMetadata(
+    suspend fun saveIllustrations(
         bookId: Long,
-        illustrations: List<BookIllustration>,
-        wordCount: Long,
-        persistIllustrations: Boolean = true
+        illustrations: List<BookIllustration>
     ) = withContext(ioDispatcher) {
-        val illustrationsJson = if (persistIllustrations) Json.encodeToString(illustrations) else null
+        val illustrationsJson = Json.encodeToString(illustrations)
         db.withTransaction {
-            if (illustrationsJson != null) {
-                val updatedRows = bookDao.updateIllustrations(bookId, illustrationsJson)
-                if (updatedRows == 0) {
-                    val existingTocJson = bookDao.getManifest(bookId)?.tocJson
-                        ?: cache.getBook(bookId)?.tocJson
-                    bookDao.upsertManifest(
-                        BookManifestEntity(
-                            bookId = bookId,
-                            tocJson = existingTocJson,
-                            illustrationsJson = illustrationsJson
-                        )
+            val updatedRows = bookDao.updateIllustrations(bookId, illustrationsJson)
+            if (updatedRows == 0) {
+                val existingTocJson = bookDao.getManifest(bookId)?.tocJson
+                    ?: cache.getBook(bookId)?.tocJson
+                bookDao.upsertManifest(
+                    BookManifestEntity(
+                        bookId = bookId,
+                        tocJson = existingTocJson,
+                        illustrationsJson = illustrationsJson
                     )
-                }
-            }
-            if (wordCount > 0L) {
-                bookDao.updateWordCount(bookId, wordCount)
+                )
             }
         }
         cache.updateBookIfPresent(bookId) { cached ->
-            cached.copy(
-                illustrationsJson = illustrationsJson ?: cached.illustrationsJson,
-                wordCount = if (wordCount > 0L) wordCount else cached.wordCount
-            )
+            cached.copy(illustrationsJson = illustrationsJson)
         }
     }
 

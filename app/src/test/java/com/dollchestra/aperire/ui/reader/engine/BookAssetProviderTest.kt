@@ -91,7 +91,7 @@ class BookAssetProviderTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val windowJob = epubProvider.preloadWindowAsync(scope)
-            val harvestJob = epubProvider.harvestBookMetadataAsync(scope, initialDelayMs = 0L) { _, _ ->
+            val harvestJob = epubProvider.harvestBookIllustrationsAsync(scope, initialDelayMs = 0L) { _ ->
                 epubHarvestCalled.set(true)
             }
             windowJob.join()
@@ -131,7 +131,7 @@ class BookAssetProviderTest {
         val txtScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             val windowJob = txtProvider.preloadWindowAsync(txtScope)
-            val harvestJob = txtProvider.harvestBookMetadataAsync(txtScope, initialDelayMs = 0L) { _, _ ->
+            val harvestJob = txtProvider.harvestBookIllustrationsAsync(txtScope, initialDelayMs = 0L) { _ ->
                 txtHarvestCalled.set(true)
             }
             windowJob.join()
@@ -292,7 +292,7 @@ class BookAssetProviderTest {
         val harvestCalled = AtomicBoolean(false)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            val job = provider.harvestBookMetadataAsync(scope, initialCenterChapterIndex = 2, initialDelayMs = 0L) { _, _ ->
+            val job = provider.harvestBookIllustrationsAsync(scope, initialCenterChapterIndex = 2, initialDelayMs = 0L) { _ ->
                 harvestCalled.set(true)
             }
             job.join()
@@ -545,7 +545,7 @@ class BookAssetProviderTest {
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            val job = provider.harvestBookMetadataAsync(scope, initialCenterChapterIndex = 0, initialDelayMs = 0L) { _: List<BookIllustration>, _: Long ->
+            val job = provider.harvestBookIllustrationsAsync(scope, initialCenterChapterIndex = 0, initialDelayMs = 0L) { _: List<BookIllustration> ->
                 harvestInvoked.set(true)
             }
             assertTrue(enteredOpen.await(5, TimeUnit.SECONDS))

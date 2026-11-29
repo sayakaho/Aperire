@@ -5,6 +5,7 @@ import com.dollchestra.aperire.data.parser.epub.EpubParser
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
+import com.dollchestra.aperire.domain.book.WordCounter
 import java.io.File
 import java.util.UUID
 
@@ -91,29 +92,35 @@ object MobiParser {
         val title: String,
         initialPath: String,
         initialByteLength: Long,
+        initialWordCount: Long,
         initialPhysicalIndex: Int
     ) {
         val paths = ArrayList<String>(4).apply { add(initialPath) }
         val physicalIndices = ArrayList<Int>(4).apply { add(initialPhysicalIndex) }
         var byteLength: Long = initialByteLength
+        var wordCount: Long = initialWordCount
 
-        fun append(sec: MobiChapterDescriptor) {
+        fun append(sec: MobiChapterDescriptor, sectionWords: Long) {
             paths.add(sec.path)
             physicalIndices.add(sec.index)
             byteLength += sec.byteLength
+            wordCount += sectionWords
         }
 
-        fun toChapter(logicalIndex: Int): Chapter {
-            val estimatedWords = (byteLength / 3L).coerceAtLeast(0L)
-            return Chapter(
-                bookId = 0L,
-                index = logicalIndex,
-                title = title,
-                byteLength = byteLength,
-                resourcePath = paths.joinToString("|"),
-                charCount = estimatedWords
-            )
-        }
+        fun toChapter(logicalIndex: Int): Chapter = Chapter(
+            bookId = 0L,
+            index = logicalIndex,
+            title = title,
+            byteLength = byteLength,
+            resourcePath = paths.joinToString("|"),
+            charCount = wordCount
+        )
+    }
+
+    private fun countSectionWords(archive: MobiArchive, path: String): Long {
+        val raw = archive.readBytesOrNull(path) ?: return 0L
+        val utf8Count = WordCounter.countHtmlUtf8Bytes(raw)
+        return if (utf8Count >= 0L) utf8Count else WordCounter.countHtml(String(raw, Charsets.UTF_8))
     }
 
     private fun buildLogicalChapters(
@@ -122,7 +129,7 @@ object MobiParser {
     ): LogicalChaptersResult {
         val physicalSections = archive.chapters
         if (physicalSections.isEmpty()) {
-            return LogicalChaptersResult(emptyList(), emptyList(), 1L)
+            return LogicalChaptersResult(emptyList(), emptyList(), 0L)
         }
 
         val tocTitleByPhysical = LinkedHashMap<Int, String>()
@@ -154,7 +161,7 @@ object MobiParser {
                     title = coverTitle,
                     byteLength = firstSection.byteLength,
                     resourcePath = firstSection.path,
-                    charCount = (firstSection.byteLength / 3L).coerceAtLeast(0L)
+                    charCount = countSectionWords(archive, firstSection.path)
                 )
             )
             physicalToLogical[firstSection.index] = 0
@@ -165,6 +172,7 @@ object MobiParser {
         if (hasNonCoverToc) {
             for (i in startIndex until physicalSections.size) {
                 val sec = physicalSections[i]
+                val secWords = countSectionWords(archive, sec.path)
                 val tocTitle = tocTitleByPhysical[sec.index]
                 if (tocTitle != null) {
                     flushDraft()
@@ -172,12 +180,13 @@ object MobiParser {
                         title = tocTitle.ifBlank { "第 ${chapters.size + 1} 节" },
                         initialPath = sec.path,
                         initialByteLength = sec.byteLength,
+                        initialWordCount = secWords,
                         initialPhysicalIndex = sec.index
                     )
                 } else {
                     val activeDraft = currentDraft
                     if (activeDraft != null) {
-                        activeDraft.append(sec)
+                        activeDraft.append(sec, secWords)
                     } else {
                         val heading = sniffHeading(archive, sec, bookTitle)
                         val fallbackTitle = heading ?: DEFAULT_FRONT_MATTER_TITLE
@@ -185,6 +194,7 @@ object MobiParser {
                             title = fallbackTitle,
                             initialPath = sec.path,
                             initialByteLength = sec.byteLength,
+                            initialWordCount = secWords,
                             initialPhysicalIndex = sec.index
                         )
                     }
@@ -194,9 +204,10 @@ object MobiParser {
         } else {
             for (i in startIndex until physicalSections.size) {
                 val sec = physicalSections[i]
+                val secWords = countSectionWords(archive, sec.path)
                 val activeDraft = currentDraft
                 if (activeDraft != null && isStandaloneImageSlice(archive, sec)) {
-                    activeDraft.append(sec)
+                    activeDraft.append(sec, secWords)
                 } else {
                     flushDraft()
                     val heading = sniffHeading(archive, sec, bookTitle)
@@ -205,6 +216,7 @@ object MobiParser {
                         title = title,
                         initialPath = sec.path,
                         initialByteLength = sec.byteLength,
+                        initialWordCount = secWords,
                         initialPhysicalIndex = sec.index
                     )
                 }
@@ -225,11 +237,10 @@ object MobiParser {
             }
         }
 
-        val totalEstimatedWords = chapters.sumOf { it.charCount }.coerceAtLeast(1L)
         return LogicalChaptersResult(
             chapters = chapters,
             tocTree = remappedToc,
-            wordCount = totalEstimatedWords
+            wordCount = chapters.sumOf { it.charCount }
         )
     }
 

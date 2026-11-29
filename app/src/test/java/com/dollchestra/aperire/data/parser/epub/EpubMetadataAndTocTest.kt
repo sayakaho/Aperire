@@ -578,17 +578,11 @@ class EpubMetadataAndTocTest {
             val chaptersResult = EpubTocParser.buildChapters(pkg, archive)
             val pipeline = EpubChapterPipeline()
 
-            val chapterHarvests = chaptersResult.chapters.map { ch ->
-                val (_, harvest) = pipeline.processAndHarvestChapter(
-                    archive = archive,
-                    bookId = 1L,
-                    targetPath = ch.resourcePath.orEmpty(),
-                    chapters = chaptersResult.chapters,
-                    resolvedChapter = ch
-                )
-                harvest.illustrations
-            }
-            val allIllustrations = EpubChapterPipeline.aggregateBookIllustrations(chapterHarvests)
+            val allIllustrations = pipeline.harvestBookIllustrations(
+                archive = archive,
+                bookId = 1L,
+                chapters = chaptersResult.chapters
+            )
 
             assertEquals(2, allIllustrations.size)
             assertEquals("OEBPS/Images/illust1.png", allIllustrations[0].path)

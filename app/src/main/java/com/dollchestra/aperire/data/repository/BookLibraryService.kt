@@ -241,12 +241,12 @@ class BookLibraryService(
 
             val coroutineContext = currentCoroutineContext()
             try {
-                val (illustrations, totalWords) = BookArchiveOpener.open(
+                val illustrations = BookArchiveOpener.open(
                     context = context,
                     fileUri = book.fileUri,
                     format = book.format
                 ).use { archive ->
-                    EpubChapterPipeline().harvestBook(
+                    EpubChapterPipeline().harvestBookIllustrations(
                         archive = archive,
                         bookId = bookId,
                         chapters = chapters,
@@ -255,16 +255,9 @@ class BookLibraryService(
                     )
                 }
 
-                val wordCountToPersist = if (book.wordCount <= 0L) totalWords else 0L
-                bookRepository.saveHarvestedMetadata(
-                    bookId = bookId,
-                    illustrations = illustrations,
-                    wordCount = wordCountToPersist,
-                    persistIllustrations = true
-                )
+                bookRepository.saveIllustrations(bookId = bookId, illustrations = illustrations)
                 bookRepository.cache.getBook(bookId) ?: book.copy(
-                    illustrationsJson = Json.encodeToString(illustrations),
-                    wordCount = if (wordCountToPersist > 0L) wordCountToPersist else book.wordCount
+                    illustrationsJson = Json.encodeToString(illustrations)
                 )
             } catch (ce: CancellationException) {
                 throw ce

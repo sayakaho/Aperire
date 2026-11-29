@@ -61,7 +61,7 @@ data class ReaderCanvasState(
     val onProgressUpdate: (chapterIndex: Int, charOffset: Int, chapterProgress: Float, currentPage: Int, totalPages: Int, epoch: Long) -> Unit,
     val onNavigationAck: ((requestId: Long, chapterIndex: Int, success: Boolean, error: String?) -> Unit)? = null,
     val onResolveCurrentProgress: (() -> Pair<Int, Float>)? = null,
-    val onChaptersHarvested: ((illustrations: List<BookIllustration>, wordCount: Long) -> Unit)? = null,
+    val onChaptersHarvested: ((illustrations: List<BookIllustration>) -> Unit)? = null,
     val onTextSelectionChanged: ((ReaderOutboundEvent.TextSelectionChanged) -> Unit)? = null,
     val onBindController: ((ReaderEngineHandle) -> Unit)? = null,
     val onCanvasBoundsChanged: ((Rect) -> Unit)? = null

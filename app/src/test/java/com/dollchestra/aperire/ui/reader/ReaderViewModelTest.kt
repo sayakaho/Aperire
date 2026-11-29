@@ -611,12 +611,11 @@ class ReaderViewModelTest {
         val bookId = seedBookWithChapters()
         val (vm, _, _) = createViewModel(bookId = bookId, initialChapterIndex = 1)
         vm.updateProgress(chapterIndex = 1, charOffset = 100, chapterProgress = 0.5f, currentPage = 3, totalPages = 6, immediate = false)
-        assertEquals(6, vm.uiState.value.chapterPageCounts[1])
+        assertEquals(6, vm.cachedChapterPageCount(1))
 
         vm.switchChapter(chapterIndex = 0)
         vm.updateProgress(chapterIndex = 0, charOffset = 0, chapterProgress = 0f, currentPage = 1, totalPages = 1, immediate = true)
-        assertFalse(vm.uiState.value.chapterPageCounts.containsKey(0))
-        assertNull(vm.uiState.value.chapterPageCounts[0])
+        assertNull(vm.cachedChapterPageCount(0))
     }
 
     @Test
@@ -671,7 +670,7 @@ class ReaderViewModelTest {
             immediate = false
         )
         assertEquals(0, vm.uiState.value.currentCharOffset)
-        assertFalse(vm.uiState.value.chapterPageCounts.containsKey(0))
+        assertNull(vm.cachedChapterPageCount(0))
 
         // 3. 切到正文第 1 章进入 Seeking 并确认 ACK 后，再切回第 0 章立即落稳为 Idle(0) 且不触发看门狗
         vm.switchChapter(chapterIndex = 1)

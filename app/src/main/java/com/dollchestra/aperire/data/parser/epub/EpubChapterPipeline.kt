@@ -4,7 +4,6 @@ import androidx.collection.LruCache
 import com.dollchestra.aperire.data.parser.BookArchive
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
-import com.dollchestra.aperire.domain.book.WordCounter
 import com.dollchestra.aperire.domain.reader.ChapterBundlePayload
 import com.dollchestra.aperire.domain.reader.ReaderJson
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
@@ -17,38 +16,16 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 
 /**
- * 单个章节在清洗处理过程中伴随收获的字数与真实有序插画快照。
- */
-data class ChapterHarvest(
-    val chapterIndex: Int,
-    val wordCount: Long,
-    val illustrations: List<BookIllustration>
-)
-
-/**
  * EPUB 章节内容富文本清洗、多分卷切片合并与舞台结构管道。
  *
- * 职责与业务边界：
- * - 负责从 [EpubArchive] 中提取指定章节的 XHTML/HTML 正文；
- * - 负责多分卷切片（如同一个章节拆分为多个 html 文件）的样式提取与正文 DOM 合并；
- * - 负责相对 URL 绝对化变基（以 "/" 绝对根路径重定向）、XML Prolog 剥离、SVG 单图容器升级为 HTML5 <img> 标签；
- * - 负责为未显式标注尺寸的图片提取真实固有像素尺寸并注入宽高属性，杜绝排版渲染累计布局偏移（CLS）；
- * - 负责将章节正文前置包装至规范的标准章节节点结构 (`<section class="mr-chapter">`) 中，避免下游客户端执行二次 DOM 重排；
- * - 不负责拦截 WebView 网络资源请求（由 [com.dollchestra.aperire.ui.reader.engine.BookAssetProvider] 负责）。
- *
- * 生命周期与托管约束：
- * - 通常由单例提供者或仓储层持有，内部维护最大 [maxCacheEntries] 的已清洗 HTML 字符串 LRU 缓存。
- *
- * 并发与线程安全模型：
- * - 内部 LRU 缓存具备线程安全互斥保护，Jsoup DOM 变换为方法内局部实例操作，属于线程安全实现。
+ * 并发与线程安全模型：内部 LRU 缓存与 in-flight 去重表线程安全；Jsoup DOM 变换仅在方法内局部执行。
  */
 class EpubChapterPipeline(
     maxCacheBytes: Int = DEFAULT_CACHE_BYTES
 ) {
     private data class CachedChapter(
         val bundleJson: String,
-        val fullHtml: String?,
-        val harvest: ChapterHarvest
+        val fullHtml: String?
     )
 
     private val processedChapterCache = object : LruCache<String, CachedChapter>(maxCacheBytes) {
@@ -96,25 +73,7 @@ class EpubChapterPipeline(
         resolvedChapter: Chapter? = null,
         resourcePrefix: String = "/"
     ): String {
-        return processAndHarvestBundle(
-            archive = archive,
-            bookId = bookId,
-            targetPath = targetPath,
-            chapters = chapters,
-            resolvedChapter = resolvedChapter,
-            resourcePrefix = resourcePrefix
-        ).first
-    }
-
-    fun processAndHarvestBundle(
-        archive: BookArchive,
-        bookId: Long,
-        targetPath: String,
-        chapters: List<Chapter> = emptyList(),
-        resolvedChapter: Chapter? = null,
-        resourcePrefix: String = "/"
-    ): Pair<String, ChapterHarvest> {
-        val entry = processAndHarvestInternal(
+        return processInternal(
             archive = archive,
             bookId = bookId,
             targetPath = targetPath,
@@ -122,18 +81,17 @@ class EpubChapterPipeline(
             resolvedChapter = resolvedChapter,
             resourcePrefix = normalizeResourcePrefix(resourcePrefix),
             includeFullHtml = false
-        )
-        return entry.bundleJson to entry.harvest
+        ).bundleJson
     }
 
     /**
-     * 轻量提取单章的词素字数与合格插图列表，不生成渲染 HTML/Bundle 且不污染章节缓存。
+     * 轻量提取单章合格插图列表：无图章节零 DOM 分配秒过，且不污染渲染 LRU 缓存。
      */
-    fun harvestChapter(
+    fun harvestChapterIllustrations(
         archive: BookArchive,
         bookId: Long,
         chapter: Chapter
-    ): ChapterHarvest {
+    ): List<BookIllustration> {
         val splitPaths = chapter.resourcePaths
             .map { archive.extractEntryPath(it) }
             .filter { archive.hasEntry(it) }
@@ -143,18 +101,17 @@ class EpubChapterPipeline(
             val primary = archive.extractEntryPath(chapter.primaryResourcePath)
             if (primary.isNotEmpty() && archive.hasEntry(primary)) listOf(primary) else emptyList()
         }
-        if (targetPaths.isEmpty()) {
-            return ChapterHarvest(chapter.index, 0L, emptyList())
-        }
+        if (targetPaths.isEmpty()) return emptyList()
 
-        var totalWords = 0L
         val allIllustrations = mutableListOf<BookIllustration>()
         var nextBlockIndex = 0
         for (path in targetPaths) {
             val rawHtml = archive.readText(path)
+            if (!rawHtml.contains("<img", ignoreCase = true) && !rawHtml.contains("<image", ignoreCase = true)) {
+                continue
+            }
             val doc = Jsoup.parse(transformHtml(rawHtml))
-            doc.select("script").remove()
-            val (words, illusts) = rebaseAndHarvest(
+            val (_, illusts) = rebaseAndCollect(
                 doc = doc,
                 chapterFilePath = path,
                 archive = archive,
@@ -162,46 +119,37 @@ class EpubChapterPipeline(
                 chapterIndex = chapter.index,
                 chapterTitle = chapter.title,
                 rebaseUrls = true,
-                harvest = true,
+                collectIllustrations = true,
                 resourcePrefix = "/",
                 initialBlockIndex = nextBlockIndex
             )
-            totalWords += words
             allIllustrations.addAll(illusts)
             nextBlockIndex += illusts.size
         }
-        return ChapterHarvest(chapter.index, totalWords, allIllustrations)
+        return allIllustrations
     }
 
     /**
-     * 顺序扫描归档全部章节并聚合去重后的全书插图清单与总字数。
+     * 顺序扫描归档全部章节并聚合去重后的全书插图清单。
      */
-    fun harvestBook(
+    fun harvestBookIllustrations(
         archive: BookArchive,
         bookId: Long,
         chapters: List<Chapter>,
         coverPath: String? = null,
         onBeforeChapter: () -> Unit = {}
-    ): Pair<List<BookIllustration>, Long> {
+    ): List<BookIllustration> {
         val perChapterIllustrations = ArrayList<List<BookIllustration>>(chapters.size)
-        var totalWords = 0L
         for (chapter in chapters) {
             onBeforeChapter()
-            val harvested = harvestChapter(archive, bookId, chapter)
-            perChapterIllustrations.add(harvested.illustrations)
-            totalWords += harvested.wordCount
+            perChapterIllustrations.add(harvestChapterIllustrations(archive, bookId, chapter))
         }
-        val aggregated = aggregateBookIllustrations(
+        return aggregateBookIllustrations(
             chapterIllustrations = perChapterIllustrations,
             coverPath = coverPath
         )
-        return aggregated to totalWords
     }
 
-    /**
-     * 获取指定章节处理后的完整 HTML 字符串。
-     * 若已在内存 LRU 缓存中则直接零 I/O 命中返回，未命中时执行清洗、变基与包装。
-     */
     fun processChapterHtml(
         archive: BookArchive,
         bookId: Long,
@@ -210,21 +158,7 @@ class EpubChapterPipeline(
         resolvedChapter: Chapter? = null,
         resourcePrefix: String = "/"
     ): String {
-        return processAndHarvestChapter(archive, bookId, targetPath, chapters, resolvedChapter, resourcePrefix).first
-    }
-
-    /**
-     * 处理章节 HTML，并伴随收获当前章节的精准字数统计与按阅读顺序排列的真实插图列表。
-     */
-    fun processAndHarvestChapter(
-        archive: BookArchive,
-        bookId: Long,
-        targetPath: String,
-        chapters: List<Chapter> = emptyList(),
-        resolvedChapter: Chapter? = null,
-        resourcePrefix: String = "/"
-    ): Pair<String, ChapterHarvest> {
-        val entry = processAndHarvestInternal(
+        val entry = processInternal(
             archive = archive,
             bookId = bookId,
             targetPath = targetPath,
@@ -233,10 +167,10 @@ class EpubChapterPipeline(
             resourcePrefix = normalizeResourcePrefix(resourcePrefix),
             includeFullHtml = true
         )
-        return requireNotNull(entry.fullHtml) to entry.harvest
+        return requireNotNull(entry.fullHtml)
     }
 
-    private fun processAndHarvestInternal(
+    private fun processInternal(
         archive: BookArchive,
         bookId: Long,
         targetPath: String,
@@ -304,7 +238,6 @@ class EpubChapterPipeline(
         resourcePrefix: String,
         includeFullHtml: Boolean
     ): CachedChapter {
-
         val splitPaths = targetChapter?.resourcePaths
             ?.map { archive.extractEntryPath(it) }
             ?.filter { archive.hasEntry(it) }
@@ -313,12 +246,12 @@ class EpubChapterPipeline(
         val chapterTitle = targetChapter?.title.orEmpty()
 
         val doc: Document
-        val wordCount: Long
+        val hasVisibleText: Boolean
         val chapterIllustrations: List<BookIllustration>
 
         if (splitPaths.size > 1) {
             doc = mergeSplitHtml(archive, splitPaths, chapterIndex, bookId, resourcePrefix)
-            val (words, illusts) = rebaseAndHarvest(
+            val (hasText, illusts) = rebaseAndCollect(
                 doc = doc,
                 chapterFilePath = splitPaths.first(),
                 archive = archive,
@@ -326,24 +259,27 @@ class EpubChapterPipeline(
                 chapterIndex = chapterIndex,
                 chapterTitle = chapterTitle,
                 rebaseUrls = false,
+                collectIllustrations = true,
                 resourcePrefix = resourcePrefix
             )
-            wordCount = words
+            hasVisibleText = hasText
             chapterIllustrations = illusts
         } else {
             val rawHtml = archive.readText(normalizedTarget)
             doc = Jsoup.parse(transformHtml(rawHtml))
             doc.select("script").remove()
-            val (words, illusts) = rebaseAndHarvest(
+            val (hasText, illusts) = rebaseAndCollect(
                 doc = doc,
                 chapterFilePath = normalizedTarget,
                 archive = archive,
                 bookId = bookId,
                 chapterIndex = chapterIndex,
                 chapterTitle = chapterTitle,
+                rebaseUrls = true,
+                collectIllustrations = true,
                 resourcePrefix = resourcePrefix
             )
-            wordCount = words
+            hasVisibleText = hasText
             chapterIllustrations = illusts
             for (styleEl in doc.select("head style")) {
                 styleEl.attr("data-chapter-index", chapterIndex.toString())
@@ -353,13 +289,12 @@ class EpubChapterPipeline(
             }
         }
 
-        val harvest = ChapterHarvest(chapterIndex, wordCount, chapterIllustrations)
-        val isSingleIllustration = chapterIllustrations.size == 1 && wordCount == 0L
+        val isSingleIllustration = chapterIllustrations.size == 1 && !hasVisibleText
         val section = ensureStageSection(doc, chapterIndex, isSingleIllustration)
         val bundlePayload = buildBundlePayload(doc, section, chapterIndex)
         val bundleJson = ReaderJson.encodeToString(ChapterBundlePayload.serializer(), bundlePayload)
         val fullHtml = if (includeFullHtml) doc.outerHtml() else null
-        val cached = CachedChapter(bundleJson = bundleJson, fullHtml = fullHtml, harvest = harvest)
+        val cached = CachedChapter(bundleJson = bundleJson, fullHtml = fullHtml)
         processedChapterCache.put(htmlCacheKey, cached)
         return cached
     }
@@ -555,7 +490,7 @@ class EpubChapterPipeline(
         bookId: Long = 0L,
         resourcePrefix: String = "/"
     ) {
-        rebaseAndHarvest(
+        rebaseAndCollect(
             doc = doc,
             chapterFilePath = chapterFilePath,
             archive = archive,
@@ -563,19 +498,15 @@ class EpubChapterPipeline(
             chapterIndex = 0,
             chapterTitle = "",
             rebaseUrls = true,
-            harvest = false,
+            collectIllustrations = false,
             resourcePrefix = resourcePrefix
         )
     }
 
     /**
-     * 单遍深度优先遍历（One-Pass DFS Traversal）：
-     * 1. 相对 URL 绝对化变基与图片固有宽高注入；
-     * 2. 遍历 TextNode 流式累计有效词素字数，消除全章 bodyText 临时字符串拼接分配；
-     * 3. 伴随收集合格插画与说明文本，消除二次 CSS 选择器遍历。
-     * 分卷逐片变基时传入 [harvest] = false 跳过统计与画廊收集；合并后再对整体做 harvest 收集。
+     * 单遍深度优先遍历：执行 URL 变基、图片固有尺寸注入、可见正文存在性短路探测与合格插图收集。
      */
-    internal fun rebaseAndHarvest(
+    internal fun rebaseAndCollect(
         doc: Document,
         chapterFilePath: String,
         archive: BookArchive? = null,
@@ -583,10 +514,10 @@ class EpubChapterPipeline(
         chapterIndex: Int = 0,
         chapterTitle: String = "",
         rebaseUrls: Boolean = true,
-        harvest: Boolean = true,
+        collectIllustrations: Boolean = true,
         resourcePrefix: String = "/",
         initialBlockIndex: Int = 0
-    ): Pair<Long, List<BookIllustration>> {
+    ): Pair<Boolean, List<BookIllustration>> {
         val normPrefix = normalizeResourcePrefix(resourcePrefix)
         val normChapterPath = ReaderPathMath.normalizePath(chapterFilePath)
         val baseDir = if (normChapterPath.contains('/')) {
@@ -595,7 +526,7 @@ class EpubChapterPipeline(
             ""
         }
 
-        var totalWords = 0L
+        var hasVisibleText = false
         val illustrations = mutableListOf<BookIllustration>()
         var blockIdx = initialBlockIndex
         var bodyDepth = -1
@@ -603,11 +534,9 @@ class EpubChapterPipeline(
         doc.traverse(object : org.jsoup.select.NodeVisitor {
             override fun head(node: org.jsoup.nodes.Node, depth: Int) {
                 if (node is org.jsoup.nodes.TextNode) {
-                    if (harvest && bodyDepth >= 0) {
-                        val text = node.getWholeText()
-                        if (text.isNotBlank()) {
-                            totalWords += WordCounter.countWords(text)
-                        }
+                    val needsTextCheck = collectIllustrations && !hasVisibleText && bodyDepth >= 0
+                    if (needsTextCheck && node.getWholeText().isNotBlank()) {
+                        hasVisibleText = true
                     }
                     return
                 }
@@ -663,7 +592,7 @@ class EpubChapterPipeline(
                                 node.attr("height", h.toString())
                             }
                         }
-                        if (harvest) {
+                        if (collectIllustrations) {
                             val combinedClass = "${node.className()} ${node.parent()?.className().orEmpty()}"
                             if (!DECORATIVE_TOKEN_REGEX.containsMatchIn(combinedClass) &&
                                 w > 0 && h > 0 && isQualifyingIllustration(w, h)
@@ -771,7 +700,7 @@ class EpubChapterPipeline(
             override fun tail(node: org.jsoup.nodes.Node, depth: Int) = Unit
         })
 
-        return Pair(totalWords, illustrations)
+        return Pair(hasVisibleText, illustrations)
     }
 
     private fun rebaseAttr(el: org.jsoup.nodes.Element, attr: String, baseDir: String, normPrefix: String) {

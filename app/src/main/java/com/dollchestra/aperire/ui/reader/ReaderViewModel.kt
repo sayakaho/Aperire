@@ -151,6 +151,7 @@ class ReaderViewModel(
     private val bookmarkMutex = Mutex()
     private var sessionState: ReadingSessionState = ReadingSessionState.Inactive
     private val readTracker = ContinuousReadingTracker()
+    private val chapterPageCounts = HashMap<Int, Int>()
 
     init {
         val peekedBook = repository.peekBook(bookId)
@@ -197,7 +198,7 @@ class ReaderViewModel(
             settingsStore.settingsFlow.collect { readingSettings ->
                 val currentSig = readingSettings.computeLayoutSignature()
                 if (lastLayoutSignature != null && lastLayoutSignature != currentSig) {
-                    _uiState.update { it.copy(chapterPageCounts = emptyMap()) }
+                    chapterPageCounts.clear()
                 }
                 lastLayoutSignature = currentSig
             }
@@ -330,8 +331,7 @@ class ReaderViewModel(
         val (initialPage, knownTotalPages) = resolveInitialPageForChapter(
             chapterIndex = chapterIndex,
             targetChapterProgress = if (isCoverChapter) 0f else targetChapterProgress,
-            isToEnd = isToEnd,
-            cachedPageCounts = state.chapterPageCounts
+            isToEnd = isToEnd
         )
 
         if (isCoverChapter) {
@@ -734,11 +734,8 @@ class ReaderViewModel(
             totalBytes = state.totalBytes
         )
 
-        val isTargetCover = state.isChapterCover(chapterIndex)
-        val updatedCounts = if (totalPages > 0 && !isTargetCover && state.chapterPageCounts[chapterIndex] != totalPages) {
-            state.chapterPageCounts + (chapterIndex to totalPages)
-        } else {
-            state.chapterPageCounts
+        if (totalPages > 0 && !state.isChapterCover(chapterIndex)) {
+            chapterPageCounts[chapterIndex] = totalPages
         }
 
         _uiState.update { current ->
@@ -762,8 +759,7 @@ class ReaderViewModel(
                 currentChapterProgress = chapterProgress,
                 currentCharOffset = charOffset,
                 currentPage = resolvedCurrentPage,
-                totalPages = resolvedTotalPages,
-                chapterPageCounts = updatedCounts
+                totalPages = resolvedTotalPages
             )
         }
         updateSessionChapter(chapterIndex)
@@ -887,24 +883,16 @@ class ReaderViewModel(
     suspend fun loadCoverBitmaps(reqWidth: Int, reqHeight: Int): BookRepository.CoverBitmapBundle? =
         repository.loadCoverBitmaps(bookId, reqWidth, reqHeight)
 
-    fun onChaptersHarvested(illustrations: List<BookIllustration>, wordCount: Long) {
+    fun onChaptersHarvested(illustrations: List<BookIllustration>) {
         val isArchiveBook = _uiState.value.book?.let { BookFormat.isArchiveFormat(it.format) } == true
-        val shouldPersistIllustrations = isArchiveBook || illustrations.isNotEmpty()
-        if (shouldPersistIllustrations || wordCount > 0L) {
+        if (!isArchiveBook && illustrations.isEmpty()) return
+        if (illustrations.isNotEmpty()) {
             _uiState.update { current ->
-                current.copy(
-                    illustrations = if (illustrations.isNotEmpty() && current.illustrations.isEmpty()) illustrations else current.illustrations,
-                    book = if (wordCount > 0L && (current.book?.wordCount ?: 0L) <= 0L) current.book?.copy(wordCount = wordCount) else current.book
-                )
+                if (current.illustrations.isEmpty()) current.copy(illustrations = illustrations) else current
             }
-            backgroundScope.launch {
-                repository.saveHarvestedMetadata(
-                    bookId = bookId,
-                    illustrations = illustrations,
-                    wordCount = wordCount,
-                    persistIllustrations = shouldPersistIllustrations
-                )
-            }
+        }
+        backgroundScope.launch {
+            repository.saveIllustrations(bookId = bookId, illustrations = illustrations)
         }
     }
 
@@ -1017,6 +1005,7 @@ class ReaderViewModel(
     }
 
     private fun applyEmptyChaptersState(book: Book) {
+        chapterPageCounts.clear()
         _uiState.update { current ->
             current.copy(
                 book = book,
@@ -1032,7 +1021,6 @@ class ReaderViewModel(
                 navigationPhase = ReaderNavigationPhase.Idle(0),
                 currentPage = 1,
                 totalPages = 0,
-                chapterPageCounts = emptyMap(),
                 currentProgressPercent = 0f,
                 currentChapterProgress = 0f,
                 currentCharOffset = 0,
@@ -1157,8 +1145,7 @@ class ReaderViewModel(
                 resolveInitialPageForChapter(
                     chapterIndex = confirmedChapter,
                     targetChapterProgress = 0f,
-                    isToEnd = false,
-                    cachedPageCounts = current.chapterPageCounts
+                    isToEnd = false
                 )
             }
             val fallbackPercent = ReaderSeekMath.calculateGlobalProgress(
@@ -1210,8 +1197,7 @@ class ReaderViewModel(
                 resolveInitialPageForChapter(
                     chapterIndex = confirmedChapter,
                     targetChapterProgress = 0f,
-                    isToEnd = false,
-                    cachedPageCounts = current.chapterPageCounts
+                    isToEnd = false
                 )
             }
             val fallbackPercent = ReaderSeekMath.calculateGlobalProgress(
@@ -1449,10 +1435,9 @@ class ReaderViewModel(
     private fun resolveInitialPageForChapter(
         chapterIndex: Int,
         targetChapterProgress: Float,
-        isToEnd: Boolean,
-        cachedPageCounts: Map<Int, Int>
+        isToEnd: Boolean
     ): Pair<Int, Int> {
-        val cachedTotal = cachedPageCounts[chapterIndex] ?: 0
+        val cachedTotal = chapterPageCounts[chapterIndex] ?: 0
         if (cachedTotal <= 0) return Pair(1, 0)
         val initialPage = when {
             isToEnd -> cachedTotal
@@ -1461,6 +1446,8 @@ class ReaderViewModel(
         }
         return Pair(initialPage, cachedTotal)
     }
+
+    internal fun cachedChapterPageCount(chapterIndex: Int): Int? = chapterPageCounts[chapterIndex]
 
     private data class SeededReadySnapshot(
         val book: Book,

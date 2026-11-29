@@ -427,54 +427,26 @@ class BookAssetProvider(
         }
     }
 
-    fun harvestBookMetadataAsync(
+    fun harvestBookIllustrationsAsync(
         scope: CoroutineScope,
         initialCenterChapterIndex: Int = 0,
         initialDelayMs: Long = DEFAULT_HARVEST_START_DELAY_MS,
-        onHarvestComplete: ((illustrations: List<BookIllustration>, totalWordCount: Long) -> Unit)? = null
+        onHarvestComplete: ((illustrations: List<BookIllustration>) -> Unit)? = null
     ): Job {
         return scope.launch(Dispatchers.IO) {
-            if (!isActive || isClosed.get() || onHarvestComplete == null) return@launch
-            if (!BookFormat.isArchiveFormat(book.format)) return@launch
-            val needsHarvest = book.wordCount <= 0L || book.illustrationsJson == null
-            if (!needsHarvest) return@launch
-
-            if (initialDelayMs > 0L) {
-                delay(initialDelayMs)
-            }
+            if (!shouldStartIllustrationHarvest(onHarvestComplete)) return@launch
+            if (initialDelayMs > 0L) delay(initialDelayMs)
             if (!isActive || isClosed.get()) return@launch
 
             val chapters = chaptersProvider()
             if (chapters.isEmpty()) return@launch
+            val archive = session.resolveArchive() ?: return@launch
 
             val orderedIndices = chapters.indices.sortedBy { abs(it - initialCenterChapterIndex) }
-            val archive = session.resolveArchive() ?: return@launch
             val chapterIllustrations = Array<List<BookIllustration>>(chapters.size) { emptyList() }
-            var totalWords = 0L
-
             for (idx in orderedIndices) {
-                if (!isActive || isClosed.get()) return@launch
-                while (archive.hasPendingForegroundRead() && isActive && !isClosed.get()) {
-                    delay(FOREGROUND_YIELD_HARVEST_MS)
-                }
-                if (!isActive || isClosed.get()) return@launch
-                val ch = chapters[idx]
-                try {
-                    val (_, harvest) = session.pipeline.processAndHarvestBundle(
-                        archive = archive,
-                        bookId = book.id,
-                        targetPath = ch.primaryResourcePath,
-                        chapters = chapters,
-                        resourcePrefix = resourcePrefix,
-                        resolvedChapter = ch
-                    )
-                    chapterIllustrations[idx] = harvest.illustrations
-                    totalWords += harvest.wordCount
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "Harvest chapter bundle failed for idx=$idx: ${e.message}")
-                }
+                if (!awaitHarvestSlot(archive)) return@launch
+                chapterIllustrations[idx] = harvestChapterSafe(archive, chapters[idx], idx)
             }
 
             if (isActive && !isClosed.get()) {
@@ -482,9 +454,36 @@ class BookAssetProvider(
                     chapterIllustrations = chapterIllustrations.asList(),
                     coverPath = book.coverPath
                 )
-                onHarvestComplete(allIllustrations, totalWords)
+                onHarvestComplete?.invoke(allIllustrations)
             }
         }
+    }
+
+    private fun shouldStartIllustrationHarvest(
+        onHarvestComplete: ((illustrations: List<BookIllustration>) -> Unit)?
+    ): Boolean = !isClosed.get() &&
+        onHarvestComplete != null &&
+        BookFormat.isArchiveFormat(book.format) &&
+        book.illustrationsJson == null
+
+    private suspend fun awaitHarvestSlot(archive: BookArchive): Boolean {
+        while (archive.hasPendingForegroundRead() && !isClosed.get()) {
+            delay(FOREGROUND_YIELD_HARVEST_MS)
+        }
+        return !isClosed.get()
+    }
+
+    private fun harvestChapterSafe(
+        archive: BookArchive,
+        chapter: Chapter,
+        idx: Int
+    ): List<BookIllustration> = try {
+        session.pipeline.harvestChapterIllustrations(archive = archive, bookId = book.id, chapter = chapter)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Harvest chapter illustrations failed for idx=$idx: ${e.message}")
+        emptyList()
     }
 
     private fun buildWindowIndices(centerChapterIndex: Int, validRange: IntRange): List<Int> = buildList {

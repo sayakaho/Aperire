@@ -65,6 +65,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.BatteryVariant
 import com.dollchestra.aperire.domain.reader.ChapterPagesVariant
 import com.dollchestra.aperire.domain.reader.ProgressVariant
+import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -114,27 +115,12 @@ data class ReaderStatusBarMetrics(
             val currentChapterTitle = uiState.chapters.getOrNull(uiState.currentChapterIndex)?.title ?: ""
             val currentProgressPercent = uiState.currentProgressPercent
             val chapterNumber = (uiState.currentChapterIndex + 1).coerceIn(1, totalChapters)
-
-            val totalChars = if ((uiState.book?.wordCount ?: 0L) > 0L) {
-                uiState.book!!.wordCount
-            } else if (uiState.totalBytes > 1L) {
-                uiState.totalBytes / 2L
-            } else {
-                0L
-            }
-
-            val safeCharsPerPage = standardPageCharCount.coerceAtLeast(100)
-            val totalStandardPages = if (totalChars > 0L) {
-                ((totalChars + safeCharsPerPage - 1) / safeCharsPerPage).toInt().coerceAtLeast(1)
-            } else {
-                1
-            }
-            val currentReadChars = (totalChars.toDouble() * currentProgressPercent.toDouble()).toLong()
-            val currentStandardPage = if (totalChars > 0L) {
-                ((currentReadChars / safeCharsPerPage).toInt() + 1).coerceIn(1, totalStandardPages)
-            } else {
-                1
-            }
+            val totalWords = uiState.book?.wordCount?.takeIf { it > 0L } ?: uiState.totalBytes.takeIf { it > 1L } ?: 0L
+            val (currentStandardPage, totalStandardPages) = ReaderSeekMath.calculateStandardPages(
+                totalWords = totalWords,
+                progressPercent = currentProgressPercent,
+                charsPerPage = standardPageCharCount
+            )
 
             return ReaderStatusBarMetrics(
                 bookTitle = bookTitle,
@@ -301,9 +287,11 @@ fun StatusBarSlotPreview(
     val context = LocalContext.current
     val sampleBook = stringResource(R.string.status_bar_sample_book)
     val sampleChapter = stringResource(R.string.status_bar_sample_chapter)
-    val safeCharsPerPage = settings.standardPageCharCount.coerceAtLeast(100)
-    val sampleTotalPages = ((360_000L + safeCharsPerPage - 1) / safeCharsPerPage).toInt().coerceAtLeast(1)
-    val sampleCurrentPage = ((0.275f * sampleTotalPages).toInt() + 1).coerceIn(1, sampleTotalPages)
+    val (sampleCurrentPage, sampleTotalPages) = ReaderSeekMath.calculateStandardPages(
+        totalWords = 360_000L,
+        progressPercent = 0.275f,
+        charsPerPage = settings.standardPageCharCount
+    )
 
     val previewMetrics = remember(sampleBook, sampleChapter, sampleCurrentPage, sampleTotalPages) {
         ReaderStatusBarMetrics(

@@ -84,6 +84,9 @@ export class PagedLayout implements LayoutEngine {
     private animationPhase: AnimationPhase = { kind: 'idle', generation: 0 };
     private callbacks?: LayoutEngineCallbacks;
     private currentSection: HTMLElement | null = null;
+    private preparedSection: HTMLElement | null = null;
+    private preparedColumnWidth = 0;
+    private preparedViewportHeight = 0;
     private cachedBlocks: HTMLElement[] = [];
     private lastVisibleBlockIndex = 0;
     private currentOffsetX = 0;
@@ -183,6 +186,21 @@ export class PagedLayout implements LayoutEngine {
         return this.metrics;
     }
 
+    private ensureSectionPrepared(sec: HTMLElement, columnWidth: number, vh: number): void {
+        if (
+            this.preparedSection === sec &&
+            this.preparedColumnWidth === columnWidth &&
+            this.preparedViewportHeight === vh
+        ) {
+            return;
+        }
+        groupMultiImagePagesForViewport(sec, columnWidth, vh);
+        this.cachedBlocks = Array.from(sec.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+        this.preparedSection = sec;
+        this.preparedColumnWidth = columnWidth;
+        this.preparedViewportHeight = vh;
+    }
+
     /**
      * 唯一的集中只读测量阶段：仅在生命周期边界（挂载就绪、Resize、排版重置）调用
      */
@@ -196,8 +214,7 @@ export class PagedLayout implements LayoutEngine {
         const columnWidth = columnCount === 2 ? Math.max(1, (vw - gap) / 2) : vw;
         if (sec) {
             this.currentSection = sec;
-            groupMultiImagePagesForViewport(sec, columnWidth, vh);
-            this.cachedBlocks = Array.from(sec.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+            this.ensureSectionPrepared(sec, columnWidth, vh);
         }
         const primaryViewport = vertical ? vh : vw;
         const rawExtent = vertical
@@ -256,9 +273,9 @@ export class PagedLayout implements LayoutEngine {
         const columnCount = resolvePagedColumnCount(getPagedColumnMode(), vw, isVerticalWriting());
         const gap = columnCount === 2 ? PAGED_DOUBLE_COLUMN_GAP : PAGED_COLUMN_GAP;
         const columnWidth = columnCount === 2 ? Math.max(1, (vw - gap) / 2) : vw;
-        groupMultiImagePagesForViewport(entry.section, columnWidth, vh);
+        this.preparedSection = null;
+        this.ensureSectionPrepared(entry.section, columnWidth, vh);
         resetAnimationLayers(entry.section, 0, 0);
-        this.cachedBlocks = Array.from(entry.section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
         this.lastVisibleBlockIndex = 0;
         this.markDirty();
     }

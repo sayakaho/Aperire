@@ -403,9 +403,6 @@ interface BookDao {
     @Query("DELETE FROM chapters WHERE bookId IN (:bookIds)")
     suspend fun deleteChaptersByBookIds(bookIds: Collection<Long>): Int
 
-    @Query("UPDATE books SET wordCount = :wordCount WHERE id = :id")
-    suspend fun updateWordCount(id: Long, wordCount: Long): Int
-
     @Query("SELECT * FROM chapters WHERE bookId = :bookId AND `index` = :index LIMIT 1")
     suspend fun getChapter(bookId: Long, index: Int): ChapterEntity?
 

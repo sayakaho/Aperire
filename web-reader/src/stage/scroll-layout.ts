@@ -83,6 +83,7 @@ export class ScrollLayout implements LayoutEngine {
     private scrollRafId = 0;
     private cachedBlocks: HTMLElement[] = [];
     private currentSection: HTMLElement | null = null;
+    private blocksSection: HTMLElement | null = null;
     private lastVisibleBlockIndex = 0;
 
     // 纯内存度量缓存与脏标记
@@ -132,6 +133,7 @@ export class ScrollLayout implements LayoutEngine {
         this.stopSmoothScroll();
         this.cachedBlocks = [];
         this.currentSection = null;
+        this.blocksSection = null;
     }
 
     isScrolling(): boolean {
@@ -271,7 +273,10 @@ export class ScrollLayout implements LayoutEngine {
         const sec = section || this.currentSection;
         if (sec) {
             this.currentSection = sec;
-            this.cachedBlocks = Array.from(sec.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+            if (this.blocksSection !== sec) {
+                this.cachedBlocks = Array.from(sec.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+                this.blocksSection = sec;
+            }
         }
         const vw = Math.max(1, getViewportWidth());
         const vh = Math.max(1, getViewportHeight());
@@ -313,6 +318,7 @@ export class ScrollLayout implements LayoutEngine {
         entry.section.style.opacity = '1';
         syncBodyClasses(entry.newBodyClasses, LAYOUT_MANAGED_CLASSES);
         this.cachedBlocks = Array.from(entry.section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+        this.blocksSection = entry.section;
         this.lastVisibleBlockIndex = 0;
         this.markDirty();
     }

@@ -2,6 +2,7 @@ package com.dollchestra.aperire.data.parser.epub
 
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.TocNode
+import com.dollchestra.aperire.domain.book.WordCounter
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
@@ -187,7 +188,8 @@ internal object EpubTocParser {
             tocItemsBySpine.getOrPut(filePath.lowercase()) { mutableListOf() }.add(item)
         }
 
-        var totalEstimatedWordCount = 0L
+        val scratchBuffer = ByteArray(16 * 1024)
+        var totalWordCount = 0L
 
         val spineMetas = packageInfo.spine.mapIndexed { index, entryPath ->
             val normPath = ReaderPathMath.normalizePath(entryPath)
@@ -199,8 +201,19 @@ internal object EpubTocParser {
                 (packageInfo.coverPath != null && normPath.contains(packageInfo.coverPath.substringAfterLast('/'), ignoreCase = true))
             )
 
-            val estimatedWords = (byteSize / 3).coerceAtLeast(0L)
-            totalEstimatedWordCount += estimatedWords
+            val exactWords = if (archive.hasEntry(normPath)) {
+                val streamed = archive.useEntryStream(normPath) { stream ->
+                    WordCounter.countHtmlUtf8Stream(stream, scratchBuffer)
+                } ?: 0L
+                if (streamed >= 0L) {
+                    streamed
+                } else {
+                    archive.readTextOrNull(normPath)?.let(WordCounter::countHtml) ?: 0L
+                }
+            } else {
+                0L
+            }
+            totalWordCount += exactWords
 
             val heading = if (flatToc.isEmpty() && archive.hasEntry(normPath)) {
                 try {
@@ -223,7 +236,7 @@ internal object EpubTocParser {
                 heading = heading,
                 isCover = isCover,
                 byteSize = byteSize,
-                wordCount = estimatedWords,
+                wordCount = exactWords,
                 tocItems = tocItems
             )
         }
@@ -380,12 +393,6 @@ internal object EpubTocParser {
                 )
             }
         }
-
-        val totalWordCount = if (totalEstimatedWordCount > 0L) {
-            totalEstimatedWordCount
-        } else {
-            chapters.sumOf { it.byteLength } / 3
-        }.coerceAtLeast(1L)
 
         return EpubChaptersResult(
             chapters = chapters,

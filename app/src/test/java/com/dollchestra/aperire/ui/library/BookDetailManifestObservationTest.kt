@@ -165,7 +165,8 @@ class BookDetailManifestObservationTest {
         }
 
         runBlocking(Dispatchers.IO) {
-            database.bookDao().updateWordCount(bookId, 88_000L)
+            val current = database.bookDao().getBookById(bookId)!!
+            database.bookDao().updateBook(current.copy(wordCount = 88_000L))
         }
         drainUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
@@ -185,7 +186,7 @@ class BookDetailManifestObservationTest {
             blockIndex = 1
         )
         runBlocking(Dispatchers.IO) {
-            bookRepository.saveHarvestedMetadata(bookId, harvestedIllustrations, 88_000L)
+            bookRepository.saveIllustrations(bookId, harvestedIllustrations)
         }
         drainUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
@@ -294,7 +295,6 @@ class BookDetailManifestObservationTest {
             assertEquals("OEBPS/Images/plate01.png", ready.illustrations.first().path)
             assertEquals(600, ready.illustrations.first().width)
             assertEquals(900, ready.illustrations.first().height)
-            assertTrue(ready.book.wordCount > 0L)
 
             val persistedManifest = runBlocking(Dispatchers.IO) { database.bookDao().getManifest(bookId) }
             assertTrue(persistedManifest?.illustrationsJson?.contains("OEBPS/Images/plate01.png") == true)

@@ -736,7 +736,17 @@ fun ReaderScreen(
             label = "reader_bg"
         )
 
-        val statusBarMetrics = remember(uiState, settings.standardPageCharCount) {
+        val statusBarMetrics = remember(
+            uiState.book?.title,
+            uiState.book?.wordCount,
+            uiState.chapters,
+            uiState.currentChapterIndex,
+            uiState.currentPage,
+            uiState.totalPages,
+            uiState.currentProgressPercent,
+            uiState.totalBytes,
+            settings.standardPageCharCount
+        ) {
             ReaderStatusBarMetrics.from(uiState, settings.standardPageCharCount)
         }
 

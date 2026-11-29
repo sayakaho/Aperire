@@ -25,9 +25,10 @@ import java.util.regex.Pattern
 object TxtParser {
 
     private const val CHARSET_SAMPLE_SIZE = 8192
-    private const val LINE_READER_BUFFER_SIZE = 16384
-    private const val INITIAL_LINE_BYTES_CAPACITY = 256
+    private const val LINE_READER_BUFFER_SIZE = 64 * 1024
+    private const val INITIAL_LINE_BYTES_CAPACITY = 512
     private const val MAX_TITLE_LENGTH = 50
+    private const val MAX_TITLE_UTF8_BYTES = MAX_TITLE_LENGTH * 4 + 32
     private const val UTF8_BOM = "\uFEFF"
 
     fun parseBook(file: File, fallbackTitle: String): ParsedBook {
@@ -397,7 +398,7 @@ object TxtParser {
     }
 
     /**
-     * 流式扫描文本分章索引，精准计算每行的物理字节边界并统计全书字数。
+     * 流式扫描文本分章索引，精准计算每行的物理字节边界并零分配统计全书与各章字数。
      */
     internal fun extractChaptersWithCount(
         inputStream: InputStream,
@@ -405,6 +406,7 @@ object TxtParser {
     ): TxtChaptersResult {
         val chapters = mutableListOf<Chapter>()
         val lineReader = ByteLineReader(inputStream, charset)
+        val isUtf8 = charset == Charsets.UTF_8
 
         var state = ChapterScanState.SeekingFirstContent
         var currentTitle = "序言"
@@ -415,13 +417,43 @@ object TxtParser {
         var chapterIndex = 0
         var totalWordCount = 0L
 
-        while (true) {
-            val lineContent = lineReader.readNextLine() ?: break
+        while (lineReader.readNextLine()) {
             val lineBytes = lineReader.lastLineByteCount
-            val lineWords = WordCounter.countWords(lineContent)
+            val lineWords: Long
+            val isBlankLine: Boolean
+            val matchedTitle: String?
+
+            if (isUtf8) {
+                val slice = lineReader.currentBytes
+                val sliceOffset = lineReader.currentByteOffset
+                val sliceLen = lineReader.currentByteLength
+                lineWords = WordCounter.countUtf8Bytes(slice, sliceOffset, sliceLen)
+                isBlankLine = isBlankUtf8(slice, sliceOffset, sliceLen)
+                matchedTitle = if (!isBlankLine && sliceLen <= MAX_TITLE_UTF8_BYTES) {
+                    matchChapterTitle(lineReader.decodeCurrentUtf8Line())
+                } else {
+                    null
+                }
+            } else {
+                val charLen = lineReader.decodeCurrentToChars()
+                val chars = lineReader.charBuffer
+                lineWords = WordCounter.countWords(chars, 0, charLen)
+                val firstNonWs = findFirstNonWhitespace(chars, charLen)
+                isBlankLine = firstNonWs < 0
+                matchedTitle = if (!isBlankLine) {
+                    val lastNonWs = findLastNonWhitespace(chars, firstNonWs, charLen)
+                    val trimmedLen = lastNonWs - firstNonWs + 1
+                    if (trimmedLen <= MAX_TITLE_LENGTH && isPossibleChapterStart(chars[firstNonWs])) {
+                        matchChapterTitle(String(chars, firstNonWs, trimmedLen))
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }
+
             totalWordCount += lineWords
-            val matchedTitle = matchChapterTitle(lineContent)
-            val isBlankLine = lineContent.isBlank()
 
             when (state) {
                 ChapterScanState.SeekingFirstContent -> {
@@ -438,7 +470,7 @@ object TxtParser {
                         state = ChapterScanState.InPrologue
                     }
                 }
-                ChapterScanState.InPrologue -> {
+                ChapterScanState.InPrologue, ChapterScanState.InChapter -> {
                     if (matchedTitle != null) {
                         val chIndex = chapterIndex++
                         chapters.add(
@@ -462,64 +494,61 @@ object TxtParser {
                         currentChapterWords += lineWords
                     }
                 }
-                ChapterScanState.InChapter -> {
-                    if (matchedTitle != null) {
-                        val chIndex = chapterIndex++
-                        chapters.add(
-                            Chapter(
-                                bookId = 0L,
-                                index = chIndex,
-                                title = currentTitle,
-                                startByteOffset = currentStartOffset,
-                                byteLength = currentBytes,
-                                resourcePath = "chapter_${chIndex}.html",
-                                charCount = currentChapterWords
-                            )
-                        )
-                        currentTitle = matchedTitle
-                        currentStartOffset = totalBytesRead
-                        currentBytes = lineBytes
-                        currentChapterWords = lineWords
-                    } else {
-                        currentBytes += lineBytes
-                        currentChapterWords += lineWords
-                    }
-                }
             }
 
             totalBytesRead += lineBytes
         }
 
-        when (state) {
-            ChapterScanState.SeekingFirstContent -> {
-                chapters.add(
-                    Chapter(
-                        bookId = 0L,
-                        index = 0,
-                        title = currentTitle,
-                        startByteOffset = 0L,
-                        byteLength = totalBytesRead,
-                        resourcePath = "chapter_0.html",
-                        charCount = totalWordCount
-                    )
-                )
-            }
-            ChapterScanState.InPrologue, ChapterScanState.InChapter -> {
-                chapters.add(
-                    Chapter(
-                        bookId = 0L,
-                        index = chapterIndex,
-                        title = currentTitle,
-                        startByteOffset = currentStartOffset,
-                        byteLength = currentBytes,
-                        resourcePath = "chapter_${chapterIndex}.html",
-                        charCount = currentChapterWords
-                    )
-                )
-            }
-        }
+        val finalIndex = if (state == ChapterScanState.SeekingFirstContent) 0 else chapterIndex
+        chapters.add(
+            Chapter(
+                bookId = 0L,
+                index = finalIndex,
+                title = currentTitle,
+                startByteOffset = if (state == ChapterScanState.SeekingFirstContent) 0L else currentStartOffset,
+                byteLength = if (state == ChapterScanState.SeekingFirstContent) totalBytesRead else currentBytes,
+                resourcePath = "chapter_${finalIndex}.html",
+                charCount = if (state == ChapterScanState.SeekingFirstContent) totalWordCount else currentChapterWords
+            )
+        )
 
         return TxtChaptersResult(chapters, totalWordCount)
+    }
+
+    private fun isBlankUtf8(bytes: ByteArray, offset: Int, length: Int): Boolean {
+        var i = offset
+        val end = offset + length
+        while (i < end) {
+            val b0 = bytes[i].toInt() and 0xFF
+            when {
+                b0 <= 0x20 -> i++
+                // U+3000 全角空格 (E3 80 80) 或 UTF-8 BOM (EF BB BF)
+                b0 == 0xE3 && i + 2 < end &&
+                    (bytes[i + 1].toInt() and 0xFF) == 0x80 &&
+                    (bytes[i + 2].toInt() and 0xFF) == 0x80 -> i += 3
+                b0 == 0xEF && i + 2 < end &&
+                    (bytes[i + 1].toInt() and 0xFF) == 0xBB &&
+                    (bytes[i + 2].toInt() and 0xFF) == 0xBF -> i += 3
+                else -> return false
+            }
+        }
+        return true
+    }
+
+    private fun findFirstNonWhitespace(chars: CharArray, length: Int): Int {
+        for (i in 0 until length) {
+            val c = chars[i]
+            if (!c.isWhitespace() && c.code != 0xFEFF) return i
+        }
+        return -1
+    }
+
+    private fun findLastNonWhitespace(chars: CharArray, start: Int, length: Int): Int {
+        for (i in length - 1 downTo start) {
+            val c = chars[i]
+            if (!c.isWhitespace() && c.code != 0xFEFF) return i
+        }
+        return start
     }
 
     private class ByteLineReader(
@@ -534,11 +563,22 @@ object TxtParser {
         private var lineBuffer = ByteArray(INITIAL_LINE_BYTES_CAPACITY)
         private var lineLen = 0
 
+        var currentBytes: ByteArray = buffer
+            private set
+        var currentByteOffset: Int = 0
+            private set
+        var currentByteLength: Int = 0
+            private set
         var lastLineByteCount: Long = 0L
             private set
 
         private val isUtf16Le = charset == Charsets.UTF_16LE
         private val isUtf16Be = charset == Charsets.UTF_16BE
+        private val decoder = charset.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(CodingErrorAction.REPLACE)
+        var charBuffer = CharArray(INITIAL_LINE_BYTES_CAPACITY)
+            private set
 
         private fun appendToLine(b: Byte) {
             if (lineLen >= lineBuffer.size) {
@@ -558,43 +598,78 @@ object TxtParser {
             lineLen += length
         }
 
-        fun readNextLine(): String? {
-            if (isEof && bufferPos >= bufferLimit) return null
+        fun readNextLine(): Boolean {
+            if (isEof && bufferPos >= bufferLimit) return false
 
             lineLen = 0
             lastLineByteCount = 0L
 
             if (isUtf16Le || isUtf16Be) {
                 readUtf16Line()
-            } else {
-                readSingleByteDelimitedLine()
+                if (lastLineByteCount == 0L && isEof) return false
+                var contentLen = lineLen
+                if (isUtf16Le) {
+                    if (contentLen >= 2 && lineBuffer[contentLen - 2] == '\r'.code.toByte() && lineBuffer[contentLen - 1] == 0.toByte()) {
+                        contentLen -= 2
+                    }
+                } else {
+                    if (contentLen >= 2 && lineBuffer[contentLen - 2] == 0.toByte() && lineBuffer[contentLen - 1] == '\r'.code.toByte()) {
+                        contentLen -= 2
+                    }
+                }
+                currentBytes = lineBuffer
+                currentByteOffset = 0
+                currentByteLength = contentLen
+                return true
             }
 
-            if (lastLineByteCount == 0L && isEof) return null
-
-            var contentLen = lineLen
-            if (isUtf16Le) {
-                if (contentLen >= 2 && lineBuffer[contentLen - 2] == '\r'.code.toByte() && lineBuffer[contentLen - 1] == 0.toByte()) {
-                    contentLen -= 2
-                }
-            } else if (isUtf16Be) {
-                if (contentLen >= 2 && lineBuffer[contentLen - 2] == 0.toByte() && lineBuffer[contentLen - 1] == '\r'.code.toByte()) {
-                    contentLen -= 2
-                }
-            } else {
-                if (contentLen >= 1 && lineBuffer[contentLen - 1] == '\r'.code.toByte()) {
-                    contentLen -= 1
-                }
+            if (!readSingleByteDelimitedLine()) return false
+            if (currentByteLength >= 1 && currentBytes[currentByteOffset + currentByteLength - 1] == '\r'.code.toByte()) {
+                currentByteLength -= 1
             }
-
-            var text = String(lineBuffer, 0, contentLen, charset)
-            if (text.isNotEmpty() && text[0].code == 0xFEFF) {
-                text = text.substring(1)
-            }
-            return text
+            return true
         }
 
-        private fun readSingleByteDelimitedLine() {
+        private fun hasUtf8Bom(bytes: ByteArray, offset: Int, len: Int): Boolean {
+            if (len < 3) return false
+            return (bytes[offset].toInt() and 0xFF) == 0xEF &&
+                (bytes[offset + 1].toInt() and 0xFF) == 0xBB &&
+                (bytes[offset + 2].toInt() and 0xFF) == 0xBF
+        }
+
+        fun decodeCurrentUtf8Line(): String {
+            var offset = currentByteOffset
+            var len = currentByteLength
+            if (hasUtf8Bom(currentBytes, offset, len)) {
+                offset += 3
+                len -= 3
+            }
+            return if (len <= 0) "" else String(currentBytes, offset, len, Charsets.UTF_8)
+        }
+
+        fun decodeCurrentToChars(): Int {
+            if (currentByteLength <= 0) return 0
+            val maxChars = (currentByteLength * decoder.maxCharsPerByte()).toInt() + 2
+            if (charBuffer.size < maxChars) {
+                var newCap = charBuffer.size * 2
+                while (newCap < maxChars) newCap *= 2
+                charBuffer = CharArray(newCap)
+            }
+            decoder.reset()
+            val inBuf = ByteBuffer.wrap(currentBytes, currentByteOffset, currentByteLength)
+            val outBuf = java.nio.CharBuffer.wrap(charBuffer)
+            decoder.decode(inBuf, outBuf, true)
+            decoder.flush(outBuf)
+            val len = outBuf.position()
+            if (len > 0 && charBuffer[0].code == 0xFEFF) {
+                System.arraycopy(charBuffer, 1, charBuffer, 0, len - 1)
+                return len - 1
+            }
+            return len
+        }
+
+        private fun readSingleByteDelimitedLine(): Boolean {
+            var copied = false
             while (true) {
                 if (bufferPos >= bufferLimit) {
                     if (isEof) break
@@ -616,17 +691,32 @@ object TxtParser {
 
                 if (newlineIdx != -1) {
                     val len = newlineIdx - bufferPos
-                    appendRangeToLine(buffer, bufferPos, len)
                     lastLineByteCount += (len + 1)
+                    if (!copied) {
+                        currentBytes = buffer
+                        currentByteOffset = bufferPos
+                        currentByteLength = len
+                    } else {
+                        appendRangeToLine(buffer, bufferPos, len)
+                        currentBytes = lineBuffer
+                        currentByteOffset = 0
+                        currentByteLength = lineLen
+                    }
                     bufferPos = newlineIdx + 1
-                    break
+                    return true
                 } else {
                     val len = bufferLimit - bufferPos
                     appendRangeToLine(buffer, bufferPos, len)
+                    copied = true
                     lastLineByteCount += len
                     bufferPos = bufferLimit
                 }
             }
+            if (lastLineByteCount == 0L) return false
+            currentBytes = lineBuffer
+            currentByteOffset = 0
+            currentByteLength = lineLen
+            return true
         }
 
         private fun readNextByte(): Int {

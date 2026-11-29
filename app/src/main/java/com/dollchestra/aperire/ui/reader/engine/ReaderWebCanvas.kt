@@ -274,11 +274,11 @@ fun ReaderWebCanvas(
     }
 
     LaunchedEffect(assetProvider) {
-        assetProvider.harvestBookMetadataAsync(
+        assetProvider.harvestBookIllustrationsAsync(
             scope = this,
             initialCenterChapterIndex = warmupChapter.index,
-            onHarvestComplete = { illustrations, totalWords ->
-                latestStateRef.value.onChaptersHarvested?.invoke(illustrations, totalWords)
+            onHarvestComplete = { illustrations ->
+                latestStateRef.value.onChaptersHarvested?.invoke(illustrations)
             }
         )
     }
