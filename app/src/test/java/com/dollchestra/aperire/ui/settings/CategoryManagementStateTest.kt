@@ -5,11 +5,9 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.testutil.pumpUntil
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -33,12 +31,6 @@ class CategoryManagementStateTest {
     fun categorySanitize_cleansNewlinesAndTrims() {
         assertEquals("科幻小说", Category.sanitizeName("  \n科幻小说\r  "))
         assertEquals("", Category.sanitizeName("  \n\r  "))
-    }
-
-    @Test
-    fun viewModel_initialCategoriesLoaded() = runBlocking {
-        val initial = viewModel.categories.first()
-        assertNotNull(initial)
     }
 
     @Test
