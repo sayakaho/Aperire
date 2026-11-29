@@ -117,6 +117,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -172,6 +173,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.repository.PreparedShareBook
+import com.dollchestra.aperire.data.storage.BitmapScaleMode
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.BookImportOrigin
@@ -287,11 +289,10 @@ private object BookDetailDefaults {
     val ReadCtaExpandedShadowElevation = 4.dp
     const val TocPreviewLimit = 5
     const val TocSheetHeightFraction = 0.85f
-    val IllustrationStripHeight = 144.dp
+    val IllustrationStripHeight = 188.dp
     const val IllustrationMinAspectRatio = 0.62f
     const val IllustrationMaxAspectRatio = 1.65f
     const val IllustrationThumbCacheSize = 48
-    const val IllustrationThumbReqHeightPx = 400
 
     const val SlotHero = 0
     const val SlotSheet = 1
@@ -2988,34 +2989,46 @@ private fun BookDetailIllustrationCard(
     onLoadImageBytes: (suspend (path: String) -> ByteArray?)?,
     onClick: () -> Unit
 ) {
+    val density = LocalDensity.current
     val normalizedPath = remember(illustration.path) {
         ReaderPathMath.normalizePath(illustration.path)
     }
     val anchorKey = remember(bookId, illustration.chapterIndex, illustration.blockIndex, normalizedPath) {
         bookIllustrationAnchorKey(bookId, illustration.chapterIndex, illustration.blockIndex, normalizedPath)
     }
+    val targetHeightPx = remember(density) {
+        with(density) { BookDetailDefaults.IllustrationStripHeight.toPx() }
+            .roundToInt()
+            .coerceAtLeast(1)
+    }
+    val targetWidthPx = remember(targetHeightPx, illustration.width, illustration.height) {
+        val ratio = if (illustration.width > 0 && illustration.height > 0) {
+            (illustration.width.toFloat() / illustration.height.toFloat()).coerceIn(
+                BookDetailDefaults.IllustrationMinAspectRatio,
+                BookDetailDefaults.IllustrationMaxAspectRatio
+            )
+        } else {
+            BookDetailDefaults.IllustrationMaxAspectRatio
+        }
+        (targetHeightPx * ratio).roundToInt().coerceAtLeast(1)
+    }
+    val cacheKey = "${anchorKey}_${targetWidthPx}x${targetHeightPx}"
     val thumbnailBitmap by produceState<ImageBitmap?>(
-        initialValue = thumbnailCache[anchorKey],
-        key1 = anchorKey,
+        initialValue = thumbnailCache[cacheKey],
+        key1 = cacheKey,
         key2 = onLoadImageBytes
     ) {
         if (value != null || onLoadImageBytes == null) return@produceState
         value = withContext(Dispatchers.IO) {
             val bytes = onLoadImageBytes(normalizedPath) ?: return@withContext null
-            val reqWidth = if (illustration.width > 0 && illustration.height > 0) {
-                ((BookDetailDefaults.IllustrationThumbReqHeightPx * illustration.width.toFloat()) /
-                    illustration.height.toFloat())
-                    .roundToInt()
-                    .coerceIn(220, 680)
-            } else {
-                BookDetailDefaults.IllustrationThumbReqHeightPx
-            }
             decodeBookThumbnailBitmap(
                 bytes = bytes,
-                reqWidth = reqWidth,
-                reqHeight = BookDetailDefaults.IllustrationThumbReqHeightPx
+                reqWidth = targetWidthPx,
+                reqHeight = targetHeightPx,
+                scaleMode = BitmapScaleMode.FILL,
+                sharpenOnDownscale = true
             )?.also { decoded ->
-                thumbnailCache.put(anchorKey, decoded)
+                thumbnailCache.put(cacheKey, decoded)
             }
         }
     }
@@ -3075,6 +3088,7 @@ private fun BookDetailIllustrationCard(
                 bitmap = bitmap,
                 contentDescription = illustration.alt?.takeIf { it.isNotBlank() } ?: illustration.chapterTitle,
                 contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Medium,
                 modifier = Modifier.fillMaxSize()
             )
         }

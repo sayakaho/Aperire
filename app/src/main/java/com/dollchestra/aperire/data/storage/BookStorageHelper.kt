@@ -23,6 +23,7 @@ import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -458,12 +459,14 @@ object BookStorageHelper {
         reqWidth: Int,
         reqHeight: Int,
         allocator: Int = ImageDecoder.ALLOCATOR_HARDWARE,
-        mutable: Boolean = false
+        mutable: Boolean = false,
+        scaleMode: BitmapScaleMode = BitmapScaleMode.FIT,
+        sharpenOnDownscale: Boolean = false
     ): Bitmap? {
         if (reqWidth <= 0 || reqHeight <= 0) return null
         if (!file.exists() || !file.isFile || file.length() <= 0L) return null
         val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
-        return decodeSampledBitmap(bytes, reqWidth, reqHeight, allocator, mutable)
+        return decodeSampledBitmap(bytes, reqWidth, reqHeight, allocator, mutable, scaleMode, sharpenOnDownscale)
     }
 
     /**
@@ -474,13 +477,15 @@ object BookStorageHelper {
         reqWidth: Int,
         reqHeight: Int,
         allocator: Int = ImageDecoder.ALLOCATOR_HARDWARE,
-        mutable: Boolean = false
+        mutable: Boolean = false,
+        scaleMode: BitmapScaleMode = BitmapScaleMode.FIT,
+        sharpenOnDownscale: Boolean = false
     ): Bitmap? {
         if (reqWidth <= 0 || reqHeight <= 0 || bytes.isEmpty()) return null
         if (isLikelySvgBytes(bytes)) {
-            return decodeSvgBitmap(bytes, reqWidth, reqHeight, allocator, mutable)
+            return decodeSvgBitmap(bytes, reqWidth, reqHeight, allocator, mutable, scaleMode, sharpenOnDownscale)
         }
-        return decodeRasterSampledBitmap(bytes, reqWidth, reqHeight, allocator, mutable)
+        return decodeRasterSampledBitmap(bytes, reqWidth, reqHeight, allocator, mutable, scaleMode, sharpenOnDownscale)
     }
 
     private fun decodeRasterSampledBitmap(
@@ -488,10 +493,12 @@ object BookStorageHelper {
         reqWidth: Int,
         reqHeight: Int,
         allocator: Int,
-        mutable: Boolean
+        mutable: Boolean,
+        scaleMode: BitmapScaleMode,
+        sharpenOnDownscale: Boolean
     ): Bitmap? {
         val source = runCatching { ImageDecoder.createSource(ByteBuffer.wrap(bytes)) }.getOrNull() ?: return null
-        return decodeSampledBitmap(source, reqWidth, reqHeight, allocator, mutable)
+        return decodeSampledBitmap(source, reqWidth, reqHeight, allocator, mutable, scaleMode, sharpenOnDownscale)
     }
 
     private fun decodeSvgBitmap(
@@ -499,12 +506,22 @@ object BookStorageHelper {
         reqWidth: Int,
         reqHeight: Int,
         allocator: Int,
-        mutable: Boolean
+        mutable: Boolean,
+        scaleMode: BitmapScaleMode,
+        sharpenOnDownscale: Boolean
     ): Bitmap? {
         extractSingleEmbeddedImageBytes(bytes)?.let { embeddedBytes ->
-            decodeRasterSampledBitmap(embeddedBytes, reqWidth, reqHeight, allocator, mutable)?.let { return it }
+            decodeRasterSampledBitmap(
+                embeddedBytes,
+                reqWidth,
+                reqHeight,
+                allocator,
+                mutable,
+                scaleMode,
+                sharpenOnDownscale
+            )?.let { return it }
         }
-        return renderSvgToBitmap(bytes, reqWidth, reqHeight)
+        return renderSvgToBitmap(bytes, reqWidth, reqHeight, scaleMode)
     }
 
     internal fun isLikelySvgBytes(bytes: ByteArray): Boolean {
@@ -539,7 +556,8 @@ object BookStorageHelper {
     private fun renderSvgToBitmap(
         bytes: ByteArray,
         reqWidth: Int,
-        reqHeight: Int
+        reqHeight: Int,
+        scaleMode: BitmapScaleMode
     ): Bitmap? = runCatching {
         val svg = SVG.getFromInputStream(ByteArrayInputStream(bytes)) ?: return null
         val viewBox = svg.documentViewBox
@@ -553,13 +571,13 @@ object BookStorageHelper {
             svg.documentHeight > 0f -> svg.documentHeight
             else -> reqHeight.toFloat()
         }
-        val scale = minOf(
-            reqWidth.toFloat() / rawWidth,
-            reqHeight.toFloat() / rawHeight,
-            1f
+        val (targetWidth, targetHeight) = computeTargetDecodeDimensions(
+            srcWidth = rawWidth,
+            srcHeight = rawHeight,
+            reqWidth = reqWidth,
+            reqHeight = reqHeight,
+            scaleMode = scaleMode
         )
-        val targetWidth = (rawWidth * scale).roundToInt().coerceIn(1, reqWidth)
-        val targetHeight = (rawHeight * scale).roundToInt().coerceIn(1, reqHeight)
         if (viewBox == null) {
             svg.setDocumentViewBox(0f, 0f, rawWidth, rawHeight)
         }
@@ -576,14 +594,32 @@ object BookStorageHelper {
         reqWidth: Int,
         reqHeight: Int,
         allocator: Int,
-        mutable: Boolean
+        mutable: Boolean,
+        scaleMode: BitmapScaleMode,
+        sharpenOnDownscale: Boolean
     ): Bitmap? {
         val effectiveAllocator = if (mutable) ImageDecoder.ALLOCATOR_SOFTWARE else allocator
-        val decoded = decodeWithAllocator(source, reqWidth, reqHeight, effectiveAllocator, mutable)
+        val decoded = decodeWithAllocator(
+            source = source,
+            reqWidth = reqWidth,
+            reqHeight = reqHeight,
+            allocator = effectiveAllocator,
+            mutable = mutable,
+            scaleMode = scaleMode,
+            sharpenOnDownscale = sharpenOnDownscale
+        )
         if (decoded != null || effectiveAllocator == ImageDecoder.ALLOCATOR_SOFTWARE) {
             return decoded
         }
-        return decodeWithAllocator(source, reqWidth, reqHeight, ImageDecoder.ALLOCATOR_SOFTWARE, mutable)
+        return decodeWithAllocator(
+            source = source,
+            reqWidth = reqWidth,
+            reqHeight = reqHeight,
+            allocator = ImageDecoder.ALLOCATOR_SOFTWARE,
+            mutable = mutable,
+            scaleMode = scaleMode,
+            sharpenOnDownscale = sharpenOnDownscale
+        )
     }
 
     private fun decodeWithAllocator(
@@ -591,26 +627,151 @@ object BookStorageHelper {
         reqWidth: Int,
         reqHeight: Int,
         allocator: Int,
-        mutable: Boolean
+        mutable: Boolean,
+        scaleMode: BitmapScaleMode,
+        sharpenOnDownscale: Boolean
     ): Bitmap? = runCatching {
-        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            decoder.allocator = allocator
-            decoder.isMutableRequired = mutable
+        var didDownscale = false
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val srcW = info.size.width.coerceAtLeast(1)
             val srcH = info.size.height.coerceAtLeast(1)
-            val scale = minOf(
-                reqWidth.toFloat() / srcW.toFloat(),
-                reqHeight.toFloat() / srcH.toFloat(),
-                1f
+            val (targetW, targetH) = computeTargetDecodeDimensions(
+                srcWidth = srcW.toFloat(),
+                srcHeight = srcH.toFloat(),
+                reqWidth = reqWidth,
+                reqHeight = reqHeight,
+                scaleMode = scaleMode
             )
-            if (scale < 1f) {
-                decoder.setTargetSize(
-                    (srcW * scale).roundToInt().coerceAtLeast(1),
-                    (srcH * scale).roundToInt().coerceAtLeast(1)
-                )
+            val willDownscale = targetW < srcW || targetH < srcH
+            didDownscale = willDownscale
+            val needsSoftwareWritable = mutable || (sharpenOnDownscale && willDownscale)
+            decoder.allocator = if (needsSoftwareWritable) ImageDecoder.ALLOCATOR_SOFTWARE else allocator
+            decoder.isMutableRequired = needsSoftwareWritable
+            if (willDownscale) {
+                decoder.setTargetSize(targetW, targetH)
             }
         }
+        if (sharpenOnDownscale && didDownscale) {
+            sharpenThumbnailInPlace(bitmap)
+        }
+        bitmap
     }.getOrNull()
+}
+
+private const val MAX_FILL_ASPECT_MULTIPLIER = 4
+private const val MAX_DECODE_DIMENSION_PX = 4096
+private const val THUMB_SHARPEN_LUMA_THRESHOLD = 6
+private const val THUMB_SHARPEN_AMOUNT_NUM = 5
+private const val THUMB_SHARPEN_AMOUNT_SHIFT = 4
+private const val THUMB_SHARPEN_MAX_DELTA = 28
+
+internal fun computeTargetDecodeDimensions(
+    srcWidth: Float,
+    srcHeight: Float,
+    reqWidth: Int,
+    reqHeight: Int,
+    scaleMode: BitmapScaleMode
+): Pair<Int, Int> {
+    val safeSrcW = srcWidth.coerceAtLeast(1f)
+    val safeSrcH = srcHeight.coerceAtLeast(1f)
+    val scale = when (scaleMode) {
+        BitmapScaleMode.FIT -> minOf(
+            reqWidth.toFloat() / safeSrcW,
+            reqHeight.toFloat() / safeSrcH,
+            1f
+        )
+        BitmapScaleMode.FILL -> {
+            val fillScale = minOf(
+                maxOf(reqWidth.toFloat() / safeSrcW, reqHeight.toFloat() / safeSrcH),
+                1f
+            )
+            // 防止超长条漫或极宽全景图在 FILL 下单边突破 GPU 纹理上限
+            val maxEdgeCap = (maxOf(reqWidth, reqHeight) * MAX_FILL_ASPECT_MULTIPLIER)
+                .coerceIn(maxOf(reqWidth, reqHeight), MAX_DECODE_DIMENSION_PX)
+            val capScale = minOf(maxEdgeCap.toFloat() / maxOf(safeSrcW, safeSrcH), 1f)
+            minOf(fillScale, capScale)
+        }
+    }
+    val targetW = (safeSrcW * scale).roundToInt().coerceAtLeast(1)
+    val targetH = (safeSrcH * scale).roundToInt().coerceAtLeast(1)
+    return targetW to targetH
+}
+
+/**
+ * 对降采样后的软件位图执行三行滑动缓冲原地轻锐化（5 邻域拉普拉斯差分 + 亮度噪点阈值 + 幅值软限幅），
+ * 补偿大倍率降采样损失的线条边缘反差，同时跳过平坦区 JPEG 压缩杂讯与网点白边。
+ */
+internal fun sharpenThumbnailInPlace(bitmap: Bitmap) {
+    val width = bitmap.width
+    val height = bitmap.height
+    if (width < 3 || height < 3) return
+    if (!bitmap.isMutable || bitmap.config != Bitmap.Config.ARGB_8888) return
+
+    var prevRow = IntArray(width)
+    var currRow = IntArray(width)
+    var nextRow = IntArray(width)
+    val outRow = IntArray(width)
+
+    bitmap.getPixels(prevRow, 0, width, 0, 0, width, 1)
+    bitmap.getPixels(currRow, 0, width, 0, 1, width, 1)
+
+    for (y in 1 until height - 1) {
+        bitmap.getPixels(nextRow, 0, width, 0, y + 1, width, 1)
+        outRow[0] = currRow[0]
+        outRow[width - 1] = currRow[width - 1]
+
+        for (x in 1 until width - 1) {
+            val center = currRow[x]
+            val up = prevRow[x]
+            val down = nextRow[x]
+            val left = currRow[x - 1]
+            val right = currRow[x + 1]
+
+            val cR = (center ushr 16) and 0xFF
+            val cG = (center ushr 8) and 0xFF
+            val cB = center and 0xFF
+
+            val avgR = (((up ushr 16) and 0xFF) + ((down ushr 16) and 0xFF) +
+                ((left ushr 16) and 0xFF) + ((right ushr 16) and 0xFF)) ushr 2
+            val avgG = (((up ushr 8) and 0xFF) + ((down ushr 8) and 0xFF) +
+                ((left ushr 8) and 0xFF) + ((right ushr 8) and 0xFF)) ushr 2
+            val avgB = ((up and 0xFF) + (down and 0xFF) +
+                (left and 0xFF) + (right and 0xFF)) ushr 2
+
+            val dR = cR - avgR
+            val dG = cG - avgG
+            val dB = cB - avgB
+
+            val lumaDetail = (abs(dR) + (abs(dG) shl 1) + abs(dB)) ushr 2
+            if (lumaDetail <= THUMB_SHARPEN_LUMA_THRESHOLD) {
+                outRow[x] = center
+                continue
+            }
+
+            val deltaR = ((dR * THUMB_SHARPEN_AMOUNT_NUM) shr THUMB_SHARPEN_AMOUNT_SHIFT)
+                .coerceIn(-THUMB_SHARPEN_MAX_DELTA, THUMB_SHARPEN_MAX_DELTA)
+            val deltaG = ((dG * THUMB_SHARPEN_AMOUNT_NUM) shr THUMB_SHARPEN_AMOUNT_SHIFT)
+                .coerceIn(-THUMB_SHARPEN_MAX_DELTA, THUMB_SHARPEN_MAX_DELTA)
+            val deltaB = ((dB * THUMB_SHARPEN_AMOUNT_NUM) shr THUMB_SHARPEN_AMOUNT_SHIFT)
+                .coerceIn(-THUMB_SHARPEN_MAX_DELTA, THUMB_SHARPEN_MAX_DELTA)
+
+            val nR = (cR + deltaR).coerceIn(0, 255)
+            val nG = (cG + deltaG).coerceIn(0, 255)
+            val nB = (cB + deltaB).coerceIn(0, 255)
+            outRow[x] = (center and 0xFF000000.toInt()) or (nR shl 16) or (nG shl 8) or nB
+        }
+
+        bitmap.setPixels(outRow, 0, width, 0, y, width, 1)
+        val recycled = prevRow
+        prevRow = currRow
+        currRow = nextRow
+        nextRow = recycled
+    }
+}
+
+enum class BitmapScaleMode {
+    FIT,
+    FILL
 }
 
 data class FileProbe(

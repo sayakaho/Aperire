@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.components.book
 
+import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -83,5 +84,13 @@ class BookCoverTypographyTest {
         assertEquals(0xA3, (redAccent.red * 255f + 0.5f).toInt())
         assertEquals(0x7B, (redAccent.green * 255f + 0.5f).toInt())
         assertEquals(0x7B, (redAccent.blue * 255f + 0.5f).toInt())
+    }
+
+    @Test
+    fun `resolveCoverDecodeSize preserves exact target pixels clamps ceiling and falls back on invalid size`() {
+        assertEquals(IntSize(342, 484), resolveCoverDecodeSize(IntSize(342, 484)))
+        assertEquals(IntSize(1080, 1528), resolveCoverDecodeSize(IntSize(2000, 3000)))
+        assertEquals(IntSize(384, 544), resolveCoverDecodeSize(null))
+        assertEquals(IntSize(384, 544), resolveCoverDecodeSize(IntSize(0, 400)))
     }
 }

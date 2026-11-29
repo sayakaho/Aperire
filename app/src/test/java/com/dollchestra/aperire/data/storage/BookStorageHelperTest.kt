@@ -160,6 +160,72 @@ class BookStorageHelperTest {
     }
 
     @Test
+    fun decodeSampledBitmap_fillModeCoversShortEdgeForCropAndCapsExtremeAspectRatios() {
+        // 横图（1600x1000）进入竖框（160x220）：FILL 模式按高度 220 对齐，避免 Crop 二次拉伸糊化
+        val landscapeBytes = createSolidImageBytes(1600, 1000, Color.rgb(90, 120, 150), Bitmap.CompressFormat.PNG)
+        val filled = BookStorageHelper.decodeSampledBitmap(
+            bytes = landscapeBytes,
+            reqWidth = 160,
+            reqHeight = 220,
+            allocator = ImageDecoder.ALLOCATOR_SOFTWARE,
+            scaleMode = BitmapScaleMode.FILL
+        )
+        assertNotNull(filled)
+        assertEquals(352, filled!!.width)
+        assertEquals(220, filled.height)
+
+        // 超长条漫（200x4000）进入 200x200 框：受长边 4x 上限保护，防止超长纹理内存失控
+        val (cappedW, cappedH) = computeTargetDecodeDimensions(
+            srcWidth = 200f,
+            srcHeight = 4000f,
+            reqWidth = 200,
+            reqHeight = 200,
+            scaleMode = BitmapScaleMode.FILL
+        )
+        assertEquals(40, cappedW)
+        assertEquals(800, cappedH)
+    }
+
+    @Test
+    fun sharpenThumbnailInPlace_enhancesHighContrastEdgeAndIgnoresLowNoiseWhilePreservingAlpha() {
+        val bitmap = Bitmap.createBitmap(5, 5, Bitmap.Config.ARGB_8888)
+        // 构造半透明背景与低幅值噪点，验证噪点阈值与 Alpha 保留
+        bitmap.eraseColor(Color.argb(200, 120, 120, 120))
+        bitmap.setPixel(1, 1, Color.argb(200, 124, 124, 124))
+        // 在中心构造一条清晰的暗色线条，期望锐化后暗线更实、但不溢出
+        bitmap.setPixel(2, 2, Color.argb(180, 40, 40, 40))
+
+        sharpenThumbnailInPlace(bitmap)
+
+        // 低幅值噪点（差值 4 <= 阈值 6）应原样保留
+        assertEquals(Color.argb(200, 124, 124, 124), bitmap.getPixel(1, 1))
+
+        // 高反差边缘（中心 40，邻域均 120，d = -80 -> delta = -25 -> 15）应增强反差且保留 Alpha 180
+        val sharpenedCenter = bitmap.getPixel(2, 2)
+        assertEquals(180, Color.alpha(sharpenedCenter))
+        assertTrue(Color.red(sharpenedCenter) < 40)
+        assertEquals(15, Color.red(sharpenedCenter))
+        bitmap.recycle()
+    }
+
+    @Test
+    fun decodeSampledBitmap_sharpenOnDownscaleProducesValidBitmap() {
+        val bytes = createSolidImageBytes(1200, 800, Color.rgb(70, 130, 180), Bitmap.CompressFormat.PNG)
+        val decoded = BookStorageHelper.decodeSampledBitmap(
+            bytes = bytes,
+            reqWidth = 300,
+            reqHeight = 300,
+            allocator = ImageDecoder.ALLOCATOR_SOFTWARE,
+            scaleMode = BitmapScaleMode.FILL,
+            sharpenOnDownscale = true
+        )
+        assertNotNull(decoded)
+        assertEquals(450, decoded!!.width)
+        assertEquals(300, decoded.height)
+        decoded.recycle()
+    }
+
+    @Test
     fun decodeSampledBitmap_decodesKf8EmbeddedImageSvgAndRespectsTargetBounds() {
         val embeddedPng = createSolidImageBytes(800, 1200, Color.rgb(180, 70, 90), Bitmap.CompressFormat.PNG)
         val b64 = Base64.encodeToString(embeddedPng, Base64.NO_WRAP)

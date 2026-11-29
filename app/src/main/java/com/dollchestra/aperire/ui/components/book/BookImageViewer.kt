@@ -89,6 +89,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -118,6 +119,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.storage.BitmapScaleMode
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.book.Book
@@ -148,6 +150,10 @@ private const val FALLBACK_ENTER_START_SCALE = 0.90f
 private const val FALLBACK_EXIT_END_SCALE = 0.84f
 private const val FULL_BITMAP_CACHE_SIZE = 8
 private const val FULL_IMAGE_MAX_DIMENSION_PX = 4096
+private val GALLERY_THUMB_WIDTH = 54.dp
+private val GALLERY_THUMB_HEIGHT = 74.dp
+private const val GALLERY_THUMB_SELECTED_SCALE = 1.06f
+private const val GALLERY_THUMB_UNSELECTED_SCALE = 0.94f
 private val ViewerHudBackground = Color.Black.copy(alpha = 0.55f)
 private val ViewerAltTagBackground = Color.Black.copy(alpha = 0.60f)
 private val ViewerThumbnailBorderColor = Color.White.copy(alpha = 0.25f)
@@ -1534,6 +1540,7 @@ private fun GalleryZoomablePage(
                 bitmap = currentBitmap.asImageBitmap(),
                 contentDescription = item.alt,
                 contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.Medium,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -1581,9 +1588,10 @@ private fun GalleryThumbnailCard(
     onLoadImageBytes: (suspend (path: String) -> ByteArray?)?,
     onClick: () -> Unit
 ) {
+    val density = LocalDensity.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val cardScale by animateFloatAsState(
-        targetValue = if (isSelected) 1.06f else 0.94f,
+        targetValue = if (isSelected) GALLERY_THUMB_SELECTED_SCALE else GALLERY_THUMB_UNSELECTED_SCALE,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "thumb_scale"
     )
@@ -1592,16 +1600,32 @@ private fun GalleryThumbnailCard(
         animationSpec = tween(150),
         label = "thumb_alpha"
     )
+    val thumbReqSizePx = remember(density) {
+        IntSize(
+            width = with(density) { (GALLERY_THUMB_WIDTH * GALLERY_THUMB_SELECTED_SCALE).toPx() }
+                .roundToInt()
+                .coerceAtLeast(1),
+            height = with(density) { (GALLERY_THUMB_HEIGHT * GALLERY_THUMB_SELECTED_SCALE).toPx() }
+                .roundToInt()
+                .coerceAtLeast(1)
+        )
+    }
+    val cacheKey = "${item.key}_${thumbReqSizePx.width}x${thumbReqSizePx.height}"
 
     val thumbBitmap by produceState<ImageBitmap?>(
-        initialValue = thumbnailCache[item.key],
-        key1 = item.key
+        initialValue = thumbnailCache[cacheKey],
+        key1 = cacheKey
     ) {
         if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
             val bytes = resolveImageBytes(item.sourceUrlOrPath, onLoadImageBytes) ?: return@withContext null
-            decodeBookThumbnailBitmap(bytes)?.also { bmp ->
-                thumbnailCache.put(item.key, bmp)
+            decodeBookThumbnailBitmap(
+                bytes = bytes,
+                reqWidth = thumbReqSizePx.width,
+                reqHeight = thumbReqSizePx.height,
+                scaleMode = BitmapScaleMode.FILL
+            )?.also { bmp ->
+                thumbnailCache.put(cacheKey, bmp)
             }
         }
     }
@@ -1614,7 +1638,7 @@ private fun GalleryThumbnailCard(
                 scaleY = cardScale
                 alpha = cardAlpha
             }
-            .size(width = 54.dp, height = 74.dp)
+            .size(width = GALLERY_THUMB_WIDTH, height = GALLERY_THUMB_HEIGHT)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .border(
@@ -1631,6 +1655,7 @@ private fun GalleryThumbnailCard(
                 bitmap = bitmap,
                 contentDescription = item.alt,
                 contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Medium,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1890,11 +1915,15 @@ private suspend fun decodeFullImageBitmap(
 fun decodeBookThumbnailBitmap(
     bytes: ByteArray,
     reqWidth: Int = 160,
-    reqHeight: Int = 220
+    reqHeight: Int = 220,
+    scaleMode: BitmapScaleMode = BitmapScaleMode.FILL,
+    sharpenOnDownscale: Boolean = false
 ): ImageBitmap? = BookStorageHelper.decodeSampledBitmap(
     bytes = bytes,
     reqWidth = reqWidth,
-    reqHeight = reqHeight
+    reqHeight = reqHeight,
+    scaleMode = scaleMode,
+    sharpenOnDownscale = sharpenOnDownscale
 )?.asImageBitmap()
 
 private suspend fun resolveImageBytes(

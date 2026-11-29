@@ -310,7 +310,7 @@ fun BookCoverArtwork(
             model = request,
             contentDescription = title,
             contentScale = ContentScale.Crop,
-            filterQuality = FilterQuality.High,
+            filterQuality = FilterQuality.Medium,
             onError = { decodeFailed = true },
             modifier = ratioModifier
                 .clip(shape)
@@ -474,14 +474,9 @@ fun resolveCoverFile(
     }
 }
 
-private const val COVER_MICRO_MAX_WIDTH_PX = 170
-private const val COVER_STANDARD_MAX_WIDTH_PX = 360
-private const val COVER_LARGE_MAX_WIDTH_PX = 540
-private const val COVER_XLARGE_SUPERSAMPLE_FACTOR = 1.25f
-private const val COVER_XLARGE_MAX_WIDTH_PX = 1080
-private val COVER_DECODE_TIER_MICRO = IntSize(288, 408)
-private val COVER_DECODE_TIER_STANDARD = IntSize(540, 764)
-private val COVER_DECODE_TIER_LARGE = IntSize(768, 1086)
+private const val COVER_MAX_DECODE_WIDTH_PX = 1080
+private const val COVER_MAX_DECODE_HEIGHT_PX = 1528
+private val COVER_DEFAULT_DECODE_SIZE = IntSize(384, 544)
 
 fun resolveCoverTargetSizePx(width: Dp, density: Density): IntSize {
     val widthPx = with(density) { width.toPx() }.roundToInt().coerceAtLeast(1)
@@ -490,33 +485,19 @@ fun resolveCoverTargetSizePx(width: Dp, density: Density): IntSize {
 }
 
 /**
- * 将显示目标像素映射至阶梯清晰度分桶，保留约 1.4x~2.0x 超采样余量供 GPU Bicubic 高质量缩小，
- * 并统一书架、列表、历史与转场的内存缓存键。
+ * 解析封面 1:1 物理像素解码目标，避免过采样交由 GPU 大比例缩小导致糊化与显存浪费。
  */
 internal fun resolveCoverDecodeSize(targetSizePx: IntSize?): IntSize {
     if (targetSizePx == null || targetSizePx.width <= 0 || targetSizePx.height <= 0) {
-        return COVER_DECODE_TIER_STANDARD
+        return COVER_DEFAULT_DECODE_SIZE
     }
-    val effectiveWidthPx = maxOf(
-        targetSizePx.width,
-        (targetSizePx.height * BUNKOBON_ASPECT_RATIO).roundToInt()
-    )
-    return when {
-        effectiveWidthPx <= COVER_MICRO_MAX_WIDTH_PX -> COVER_DECODE_TIER_MICRO
-        effectiveWidthPx <= COVER_STANDARD_MAX_WIDTH_PX -> COVER_DECODE_TIER_STANDARD
-        effectiveWidthPx <= COVER_LARGE_MAX_WIDTH_PX -> COVER_DECODE_TIER_LARGE
-        else -> {
-            val widthPx = (effectiveWidthPx * COVER_XLARGE_SUPERSAMPLE_FACTOR)
-                .roundToInt()
-                .coerceAtMost(COVER_XLARGE_MAX_WIDTH_PX)
-            val heightPx = (widthPx / BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
-            IntSize(widthPx, heightPx)
-        }
-    }
+    val widthPx = targetSizePx.width.coerceIn(1, COVER_MAX_DECODE_WIDTH_PX)
+    val heightPx = targetSizePx.height.coerceIn(1, COVER_MAX_DECODE_HEIGHT_PX)
+    return IntSize(widthPx, heightPx)
 }
 
 /**
- * 预热封面缩略图至 Coil 内存缓存。按统一清晰度分桶构建请求，与视图卡片命中同一缓存键。
+ * 预热封面缩略图至 Coil 内存缓存，与视图卡片使用同一 1:1 目标尺寸命中同一缓存键。
  */
 fun preloadBookCovers(
     context: Context,
@@ -548,7 +529,7 @@ private fun buildCoverImageRequest(
     }
     .size(decodeSizePx.width, decodeSizePx.height)
     .scale(CoilScale.FILL)
-    .precision(Precision.INEXACT)
+    .precision(Precision.EXACT)
     .build()
 
 // endregion
@@ -710,9 +691,9 @@ private fun Modifier.pageBlock(
     }
 
 private val COVER_HIGHLIGHT_STOPS = arrayOf(
-    0.00f to Color.White.copy(alpha = 0.12f),
+    0.00f to Color.White.copy(alpha = 0.06f),
     0.35f to Color.Transparent,
-    1.00f to Color.Black.copy(alpha = 0.08f)
+    1.00f to Color.Black.copy(alpha = 0.06f)
 )
 
 private val COVER_SPINE_STOPS = arrayOf(
@@ -723,18 +704,20 @@ private val COVER_SPINE_STOPS = arrayOf(
 )
 
 /**
- * 封面物理光影层：在封面内容之上单层绘制微覆膜高光、书脊折痕与防融边微切口线，消除多层 Box 布局开销。
+ * 封面物理光影层：拟物态绘制轻覆膜高光与书脊折痕，扁平态仅保留防融边微切口线以维持画面通透度。
  */
 internal fun Modifier.coverLighting(
     coverShape: Shape,
     cutEdgeColor: Color,
     showSpineLine: Boolean = true
 ): Modifier = this.drawWithCache {
-    val highlightBrush = Brush.linearGradient(
-        colorStops = COVER_HIGHLIGHT_STOPS,
-        start = Offset.Zero,
-        end = Offset(size.width, size.height)
-    )
+    val highlightBrush = if (showSpineLine) {
+        Brush.linearGradient(
+            colorStops = COVER_HIGHLIGHT_STOPS,
+            start = Offset.Zero,
+            end = Offset(size.width, size.height)
+        )
+    } else null
 
     val hingeWidth = size.width * 0.10f
     val spineBrush = if (showSpineLine) {
@@ -751,7 +734,9 @@ internal fun Modifier.coverLighting(
 
     onDrawWithContent {
         drawContent()
-        drawRect(brush = highlightBrush)
+        if (highlightBrush != null) {
+            drawRect(brush = highlightBrush)
+        }
 
         if (showSpineLine && spineBrush != null) {
             drawRect(brush = spineBrush, size = spineSize)

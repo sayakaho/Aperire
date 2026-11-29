@@ -30,6 +30,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,7 @@ import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.ui.components.book.preloadBookCovers
 import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
+import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
 import com.dollchestra.aperire.ui.components.history.HistoryBotanicalBackdrop
 import com.dollchestra.aperire.ui.components.history.HistoryBotanicalForeground
 import com.dollchestra.aperire.ui.components.history.HistoryCalendarSheet
@@ -146,6 +148,10 @@ fun HistoryContent(
     var calendarFocusedEpochDay by remember { mutableStateOf<Long?>(null) }
 
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val historyCoverTargetSizePx = remember(density) {
+        resolveCoverTargetSizePx(96.dp, density)
+    }
     val latestActiveBookId = remember(timeline) {
         timeline.firstOrNull()?.nodes?.firstOrNull { !it.book.isRemovedFromShelf }?.book?.id
     }
@@ -155,7 +161,7 @@ fun HistoryContent(
         }
     }
 
-    LaunchedEffect(listState, timeline) {
+    LaunchedEffect(listState, timeline, historyCoverTargetSizePx) {
         if (timeline.isEmpty()) return@LaunchedEffect
         var highestPrefetchedCluster = -1
         snapshotFlow {
@@ -174,7 +180,7 @@ fun HistoryContent(
             }
             highestPrefetchedCluster = endExclusive - 1
             if (coverFiles.isNotEmpty()) {
-                preloadBookCovers(context, coverFiles, targetSizePx = null)
+                preloadBookCovers(context, coverFiles, targetSizePx = historyCoverTargetSizePx)
             }
         }
     }
