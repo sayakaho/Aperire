@@ -3,6 +3,8 @@ package com.dollchestra.aperire.ui.designsystem.kit
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AperireSegmentedListTest {
@@ -84,5 +86,26 @@ class AperireSegmentedListTest {
             0.dp,
             resolveSectionHeaderBottomSpacing(hasBlocks = false, isLastSection = true)
         )
+    }
+
+    @Test
+    fun testStandaloneBlockSliderPeekDefaultsAndOptOut() {
+        val scope = SettingsSectionScope().apply {
+            block(key = "preview") {}
+            block(key = "sliders", fadeDuringSliderPeek = false) {}
+            modeSegmentedGroup(
+                key = "motion",
+                modes = listOf("a", "b"),
+                selectedMode = "a",
+                onSelectMode = {},
+            ) {}
+        }
+
+        val standaloneBlocks = scope.blocks.filterIsInstance<SettingsSectionBlock.Standalone>()
+        assertEquals(4, standaloneBlocks.size)
+        assertTrue(standaloneBlocks[0].fadeDuringSliderPeek)
+        assertFalse(standaloneBlocks[1].fadeDuringSliderPeek)
+        assertTrue(standaloneBlocks[2].fadeDuringSliderPeek)
+        assertFalse(standaloneBlocks[3].fadeDuringSliderPeek)
     }
 }

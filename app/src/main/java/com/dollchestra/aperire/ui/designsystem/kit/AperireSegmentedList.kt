@@ -807,7 +807,16 @@ fun LazyListScope.settingsSections(
                         key = "${section.keyPrefix}_${block.key}",
                         contentType = block.contentType,
                     ) {
-                        Box(modifier = Modifier.fillMaxWidth().padding(bottom = blockBottom)) {
+                        val peekModifier = if (block.fadeDuringSliderPeek) {
+                            Modifier.fadeDuringSliderPeek()
+                        } else {
+                            Modifier
+                        }
+                        Box(
+                            modifier = peekModifier
+                                .fillMaxWidth()
+                                .padding(bottom = blockBottom)
+                        ) {
                             block.content()
                         }
                     }
@@ -926,12 +935,14 @@ class SettingsSectionScope {
     fun block(
         key: String,
         contentType: Any? = "settings_block",
+        fadeDuringSliderPeek: Boolean = true,
         content: @Composable () -> Unit,
     ) {
         blocks.add(
             SettingsSectionBlock.Standalone(
                 key = key,
                 contentType = contentType,
+                fadeDuringSliderPeek = fadeDuringSliderPeek,
                 content = content,
             )
         )
@@ -987,12 +998,14 @@ class SettingsSectionScope {
                 itemIcon = modeIcon,
                 customIcon = customModeIcon,
                 itemLabel = modeLabel,
-                modifier = Modifier
-                    .fadeDuringSliderPeek()
-                    .fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
-        block(key = "${key}_content", contentType = "mode_segmented_group") {
+        block(
+            key = "${key}_content",
+            contentType = "mode_segmented_group",
+            fadeDuringSliderPeek = false,
+        ) {
             SegmentedGroup(
                 outerCorner = outerCorner,
                 innerCorner = innerCorner,
@@ -1069,6 +1082,7 @@ internal sealed interface SettingsSectionBlock {
     data class Standalone(
         val key: String,
         val contentType: Any?,
+        val fadeDuringSliderPeek: Boolean,
         val content: @Composable () -> Unit,
     ) : SettingsSectionBlock
 

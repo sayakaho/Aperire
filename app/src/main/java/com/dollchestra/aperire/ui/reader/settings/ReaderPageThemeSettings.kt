@@ -110,7 +110,6 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
-import com.dollchestra.aperire.ui.designsystem.kit.fadeDuringSliderPeek
 import com.dollchestra.aperire.ui.designsystem.kit.settingsSections
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -248,9 +247,7 @@ internal fun PageThemeSettingsContent(
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceBright,
-                        modifier = Modifier
-                            .fadeDuringSliderPeek()
-                            .fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -557,9 +554,7 @@ internal fun PageThemeSettingsContent(
                             }
                         },
                         itemLabel = { stringResource(it.labelRes) },
-                        modifier = Modifier
-                            .fadeDuringSliderPeek()
-                            .fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -638,7 +633,7 @@ internal fun PageThemeSettingsContent(
                 keyPrefix = "page_margins",
                 titleRes = R.string.reader_settings_section_page_margins
             ) {
-                block(key = "sliders") {
+                block(key = "sliders", fadeDuringSliderPeek = false) {
                     SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
                         item(key = "symmetricMargins") {
                             SegmentedSwitchItem(

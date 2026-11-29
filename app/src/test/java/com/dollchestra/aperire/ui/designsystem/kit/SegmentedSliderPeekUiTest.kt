@@ -2,7 +2,10 @@ package com.dollchestra.aperire.ui.designsystem.kit
 
 import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -19,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import com.dollchestra.aperire.R
@@ -210,6 +214,73 @@ class SegmentedSliderPeekUiTest {
             defaultHeight.value,
             resetHeight.value,
             0.01f
+        )
+    }
+
+    @Test
+    fun settingsSectionsBlock_fadesDuringSliderPeekByDefault() {
+        val peekController = SliderPeekController()
+        var defaultBlockReads = 0
+
+        composeRule.setContent {
+            AperireTheme {
+                CompositionLocalProvider(
+                    LocalSliderPeekController provides peekController,
+                    LocalSliderPeekProgress provides {
+                        defaultBlockReads += 1
+                        1f
+                    }
+                ) {
+                    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                        settingsSections {
+                            section(keyPrefix = "default_peek") {
+                                block(key = "preview") {
+                                    Box(modifier = Modifier.size(40.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        assertTrue(
+            "Default settingsSections block should read slider peek progress during draw",
+            defaultBlockReads > 0
+        )
+    }
+
+    @Test
+    fun settingsSectionsBlock_optOutSkipsOuterSliderPeekFade() {
+        val peekController = SliderPeekController()
+        var optOutBlockReads = 0
+
+        composeRule.setContent {
+            AperireTheme {
+                CompositionLocalProvider(
+                    LocalSliderPeekController provides peekController,
+                    LocalSliderPeekProgress provides {
+                        optOutBlockReads += 1
+                        1f
+                    }
+                ) {
+                    LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                        settingsSections {
+                            section(keyPrefix = "opt_out_peek") {
+                                block(key = "sliders", fadeDuringSliderPeek = false) {
+                                    Box(modifier = Modifier.size(40.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        assertEquals(
+            "Opted-out settingsSections block should not apply outer slider peek fade",
+            0,
+            optOutBlockReads
         )
     }
 }
