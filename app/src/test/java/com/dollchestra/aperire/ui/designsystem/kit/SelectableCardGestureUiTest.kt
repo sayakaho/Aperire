@@ -1,0 +1,195 @@
+package com.dollchestra.aperire.ui.designsystem.kit
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h915dp-xxhdpi")
+class SelectableCardGestureUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun quickTapTriggersClickOnlyAndStaysUnpressed() {
+        var clickCount = 0
+        var longClickCount = 0
+        var pressed = false
+
+        composeRule.setContent {
+            val interactionSource = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(120.dp)
+                    .testTag("card")
+                    .selectableCardGesture(
+                        interactionSource = interactionSource,
+                        onPressedChange = { pressed = it },
+                        onClick = { clickCount++ },
+                        onLongClick = { longClickCount++ },
+                    )
+            )
+        }
+
+        composeRule.onNodeWithTag("card").performTouchInput {
+            down(center)
+            advanceEventTime(16L)
+            up()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, clickCount)
+        assertEquals(0, longClickCount)
+        assertFalse(pressed)
+    }
+
+    @Test
+    fun longPressReleasesPressImmediatelyAtTriggerBeforePointerUp() {
+        var clickCount = 0
+        var longClickCount = 0
+        var pressed = false
+        var pressedDuringHold = false
+        var pressedAtLongClick = true
+
+        composeRule.setContent {
+            val interactionSource = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(120.dp)
+                    .testTag("card")
+                    .selectableCardGesture(
+                        interactionSource = interactionSource,
+                        onPressedChange = { pressed = it },
+                        onClick = { clickCount++ },
+                        onLongClick = {
+                            longClickCount++
+                            pressedAtLongClick = pressed
+                        },
+                    )
+            )
+        }
+
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.onNodeWithTag("card").performTouchInput {
+                down(center)
+            }
+            composeRule.mainClock.advanceTimeBy(60L)
+            pressedDuringHold = pressed
+            assertEquals(0, longClickCount)
+
+            composeRule.mainClock.advanceTimeBy(260L)
+
+            assertTrue(pressedDuringHold)
+            assertEquals(1, longClickCount)
+            assertFalse(pressedAtLongClick)
+            assertFalse(pressed)
+
+            composeRule.onNodeWithTag("card").performTouchInput {
+                up()
+            }
+            composeRule.mainClock.advanceTimeByFrame()
+
+            assertEquals(0, clickCount)
+            assertEquals(1, longClickCount)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun dragBeyondSlopCancelsPressWithoutClickOrLongClick() {
+        var clickCount = 0
+        var longClickCount = 0
+        var pressed = false
+
+        composeRule.setContent {
+            val interactionSource = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(200.dp)
+                    .testTag("card")
+                    .selectableCardGesture(
+                        interactionSource = interactionSource,
+                        onPressedChange = { pressed = it },
+                        onClick = { clickCount++ },
+                        onLongClick = { longClickCount++ },
+                    )
+            )
+        }
+
+        composeRule.onNodeWithTag("card").performTouchInput {
+            down(center)
+            advanceEventTime(60L)
+            moveBy(Offset(0f, 120f))
+            advanceEventTime(280L)
+            up()
+        }
+        composeRule.waitForIdle()
+
+        assertFalse(pressed)
+        assertEquals(0, clickCount)
+        assertEquals(0, longClickCount)
+    }
+
+    @Test
+    fun nestedChildLongPressDoesNotLeakToParentCard() {
+        var parentLongClicks = 0
+        var childLongClicks = 0
+
+        composeRule.setContent {
+            val parentInteraction = remember { MutableInteractionSource() }
+            val childInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(200.dp)
+                    .testTag("parent")
+                    .selectableCardGesture(
+                        interactionSource = parentInteraction,
+                        onPressedChange = {},
+                        onClick = {},
+                        onLongClick = { parentLongClicks++ },
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(100.dp)
+                        .testTag("child")
+                        .selectableCardGesture(
+                            interactionSource = childInteraction,
+                            onPressedChange = {},
+                            onClick = {},
+                            onLongClick = { childLongClicks++ },
+                        )
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("child").performTouchInput {
+            down(center)
+            advanceEventTime(320L)
+            up()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, childLongClicks)
+        assertEquals(0, parentLongClicks)
+    }
+}

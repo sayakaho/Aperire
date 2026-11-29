@@ -226,6 +226,7 @@ import com.dollchestra.aperire.ui.components.book.BookCard
 import com.dollchestra.aperire.ui.components.book.BookCardDefaults
 import com.dollchestra.aperire.ui.components.book.BookCardStyle
 import com.dollchestra.aperire.ui.components.book.BookGroupCard
+import com.dollchestra.aperire.ui.components.book.BookGroupSelection
 import com.dollchestra.aperire.ui.components.book.preloadBookCovers
 import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import kotlin.math.roundToInt
@@ -893,6 +894,13 @@ fun BookshelfContent(
 
     val isSelectionBackEnabled = isInSelectionMode && activeModal == BookshelfModal.None
 
+    val applyInteractionState: (BookshelfInteractionState) -> Unit = remember {
+        { next ->
+            interactionState = next
+            currentOnSelectionModeChange(next.isInSelectionMode)
+        }
+    }
+
     // 多选态手势优先拦截
     val selectionBackState = rememberNavigationEventState(NavigationEventInfo.None)
     val selectionBackProgress = (selectionBackState.transitionState as? NavigationEventTransitionState.InProgress)
@@ -900,22 +908,36 @@ fun BookshelfContent(
     ScopedNavigationBackHandler(
         state = selectionBackState,
         isBackEnabled = isSelectionBackEnabled,
-        onBackComplete = { interactionState = currentInteractionState.clearSelection() },
+        onBackComplete = { applyInteractionState(currentInteractionState.clearSelection()) },
     )
 
     val toggleBookSelection: (Long) -> Unit = remember {
         { bookId ->
-            interactionState = currentInteractionState.toggleBookSelection(bookId)
+            applyInteractionState(currentInteractionState.toggleBookSelection(bookId))
         }
     }
 
     val toggleGroupSelection: (BookGroup) -> Unit = remember {
         { group ->
-            interactionState = currentInteractionState.toggleGroupSelection(group)
+            applyInteractionState(currentInteractionState.toggleGroupSelection(group))
         }
     }
 
-    val onBookLongClick: (Long) -> Unit = remember(focusManager) {
+    val onBookSelectToggle: (Long) -> Unit = remember(haptic) {
+        { bookId ->
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            toggleBookSelection(bookId)
+        }
+    }
+
+    val onGroupSelectToggle: (BookGroup) -> Unit = remember(haptic) {
+        { group ->
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            toggleGroupSelection(group)
+        }
+    }
+
+    val onBookLongClick: (Long) -> Unit = remember(focusManager, haptic) {
         { bookId ->
             focusManager.clearFocus()
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -923,7 +945,7 @@ fun BookshelfContent(
         }
     }
 
-    val onGroupLongClick: (BookGroup) -> Unit = remember(focusManager) {
+    val onGroupLongClick: (BookGroup) -> Unit = remember(focusManager, haptic) {
         { group ->
             focusManager.clearFocus()
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -980,7 +1002,7 @@ fun BookshelfContent(
                 activeGroup = currentActiveGroup,
                 drillDownGestureProgress = navBackExitProgress,
                 selectionBackProgress = selectionBackProgress,
-                onCloseSelection = { interactionState = currentInteractionState.clearSelection() },
+                onCloseSelection = { applyInteractionState(currentInteractionState.clearSelection()) },
                 onBackFromGroup = { onAction(BookshelfAction.PopActiveGroup) },
             )
         },
@@ -991,7 +1013,7 @@ fun BookshelfContent(
                 selectionBackProgress = selectionBackProgress,
                 targetSelectableBooks = targetSelectableBooks,
                 onSelectAllToggle = { targetBooks ->
-                    interactionState = currentInteractionState.toggleSelectAll(targetBooks)
+                    applyInteractionState(currentInteractionState.toggleSelectAll(targetBooks))
                 },
                 onOpenViewOptions = {
                     focusManager.clearFocus()
@@ -1337,6 +1359,60 @@ fun BookshelfContent(
                                             { parentAnchorVisible() && pagerState.currentPage == pageIndex }
                                         }
 
+                                        val pageSelectedBookIds = if (isCurrentPagerPage) selectedBookIds else emptySet()
+                                        val pageIsInSelectionMode = isCurrentPagerPage && isInSelectionMode
+                                        val currentPageDirectReading by rememberUpdatedState(pageData.settings.directReading)
+                                        val pageOnBookClick = remember(pageCategory.key) {
+                                            { book: Book, lastChapter: Int, isOpeningAsCover: Boolean ->
+                                                if (currentInteractionState.isInSelectionMode) {
+                                                    onBookSelectToggle(book.id)
+                                                } else if (currentPageDirectReading) {
+                                                    currentOnAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
+                                                } else {
+                                                    currentOnAction(BookshelfAction.OpenBookDetail(book.id))
+                                                }
+                                            }
+                                        }
+                                        val pageOnBookLongClick = remember(pageCategory) {
+                                            { bookId: Long ->
+                                                if (pageCategory.key != currentSelectedCategory.key) {
+                                                    currentOnAction(BookshelfAction.SelectCategory(pageCategory))
+                                                }
+                                                onBookLongClick(bookId)
+                                            }
+                                        }
+                                        val pageOnGroupClick = remember(pageCategory, focusManager) {
+                                            { group: BookGroup ->
+                                                focusManager.clearFocus()
+                                                if (pageCategory.key != currentSelectedCategory.key) {
+                                                    currentOnAction(BookshelfAction.SelectCategory(pageCategory))
+                                                }
+                                                currentOnAction(BookshelfAction.OpenPrimaryGroup(group))
+                                            }
+                                        }
+                                        val pageOnGroupLongClick = remember(pageCategory) {
+                                            { group: BookGroup ->
+                                                if (pageCategory.key != currentSelectedCategory.key) {
+                                                    currentOnAction(BookshelfAction.SelectCategory(pageCategory))
+                                                }
+                                                onGroupLongClick(group)
+                                            }
+                                        }
+                                        val pageOnGroupSelectToggle = remember(pageCategory) {
+                                            { group: BookGroup ->
+                                                if (pageCategory.key != currentSelectedCategory.key) {
+                                                    currentOnAction(BookshelfAction.SelectCategory(pageCategory))
+                                                }
+                                                onGroupSelectToggle(group)
+                                            }
+                                        }
+                                        val pageOnSelectAllCategory = remember {
+                                            { currentOnAction(BookshelfAction.SelectCategory(BookshelfCategory.All)) }
+                                        }
+                                        val pageOnClearSearchFilters = remember {
+                                            { currentOnAction(BookshelfAction.ClearSearchFilters) }
+                                        }
+
                                         CompositionLocalProvider(
                                             LocalCoverAnchorVisibleProvider provides pageAnchorVisibleProvider
                                         ) {
@@ -1355,8 +1431,8 @@ fun BookshelfContent(
                                                 effectiveSearchScrollKey = effectiveSearchScrollKey,
                                                 readingProgressMap = readingProgressMap,
                                                 uploadingBookProgressMap = uiState.uploadingBookProgressMap,
-                                                selectedBookIds = selectedBookIds,
-                                                isInSelectionMode = isInSelectionMode,
+                                                selectedBookIds = pageSelectedBookIds,
+                                                isInSelectionMode = pageIsInSelectionMode,
                                                 contentPadding = masterContentPadding,
                                                 topBarHeightPx = topBarHeightPx,
                                                 headerHeightPxProvider = {
@@ -1365,40 +1441,13 @@ fun BookshelfContent(
                                                 listTopAnchorHeightPx = listTopAnchorHeightPx,
                                                 scrollToTopController = scrollToTopController,
                                                 dismissKeyboardOnScroll = dismissKeyboardOnScroll,
-                                                onBookClick = { book, lastChapter, isOpeningAsCover ->
-                                                    if (isInSelectionMode) {
-                                                        toggleBookSelection(book.id)
-                                                    } else if (pageData.settings.directReading) {
-                                                        onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
-                                                    } else {
-                                                        onAction(BookshelfAction.OpenBookDetail(book.id))
-                                                    }
-                                                },
-                                                onBookLongClick = { bookId ->
-                                                    if (pageCategory.key != currentSelectedCategory.key) {
-                                                        onAction(BookshelfAction.SelectCategory(pageCategory))
-                                                    }
-                                                    onBookLongClick(bookId)
-                                                },
-                                                onGroupClick = { group ->
-                                                    focusManager.clearFocus()
-                                                    if (pageCategory.key != currentSelectedCategory.key) {
-                                                        onAction(BookshelfAction.SelectCategory(pageCategory))
-                                                    }
-                                                    onAction(BookshelfAction.OpenPrimaryGroup(group))
-                                                },
-                                                onGroupLongClick = { group ->
-                                                    if (pageCategory.key != currentSelectedCategory.key) {
-                                                        onAction(BookshelfAction.SelectCategory(pageCategory))
-                                                    }
-                                                    onGroupLongClick(group)
-                                                },
-                                                onSelectAllCategory = {
-                                                    onAction(BookshelfAction.SelectCategory(BookshelfCategory.All))
-                                                },
-                                                onClearSearchFilters = {
-                                                    onAction(BookshelfAction.ClearSearchFilters)
-                                                },
+                                                onBookClick = pageOnBookClick,
+                                                onBookLongClick = pageOnBookLongClick,
+                                                onGroupClick = pageOnGroupClick,
+                                                onGroupLongClick = pageOnGroupLongClick,
+                                                onGroupSelectToggle = pageOnGroupSelectToggle,
+                                                onSelectAllCategory = pageOnSelectAllCategory,
+                                                onClearSearchFilters = pageOnClearSearchFilters,
                                             )
                                         }
                                     }
@@ -1502,7 +1551,7 @@ fun BookshelfContent(
                                 val detailListTopAnchorHeightPx = with(density) { BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT.toPx() }
                                 val onBookClickHandler: (Book, Int, Boolean) -> Unit = { book, lastChapter, isOpeningAsCover ->
                                     if (isInSelectionMode) {
-                                        toggleBookSelection(book.id)
+                                        onBookSelectToggle(book.id)
                                     } else if (settings.directReading) {
                                         onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
                                     } else {
@@ -1608,6 +1657,7 @@ fun BookshelfContent(
                                                         onAction(BookshelfAction.OpenSecondaryGroup(subGroup))
                                                     },
                                                     onGroupLongClick = onGroupLongClick,
+                                                    onGroupSelectToggle = onGroupSelectToggle,
                                                     modifier = Modifier.nestedScroll(dismissKeyboardOnScroll),
                                                     scrollContainerModifier = Modifier.aperireTopEdgeFade(
                                                         scrollOffsetPxProvider = detailFeatherScrollOffsetProvider,
@@ -2989,6 +3039,7 @@ private fun BookshelfCategoryPage(
     onBookLongClick: (Long) -> Unit,
     onGroupClick: (BookGroup) -> Unit,
     onGroupLongClick: (BookGroup) -> Unit,
+    onGroupSelectToggle: (BookGroup) -> Unit,
     onSelectAllCategory: () -> Unit,
     onClearSearchFilters: () -> Unit,
 ) {
@@ -3086,6 +3137,7 @@ private fun BookshelfCategoryPage(
             onBookLongClick = onBookLongClick,
             onGroupClick = onGroupClick,
             onGroupLongClick = onGroupLongClick,
+            onGroupSelectToggle = onGroupSelectToggle,
             modifier = Modifier.nestedScroll(dismissKeyboardOnScroll),
             scrollContainerModifier = Modifier.aperireTopEdgeFade(
                 scrollOffsetPxProvider = pageFeatherScrollOffsetProvider,
@@ -3197,7 +3249,8 @@ private fun BookshelfItemCanvas(
     modifier: Modifier = Modifier,
     scrollContainerModifier: Modifier = Modifier,
     onGroupClick: ((BookGroup) -> Unit)? = null,
-    onGroupLongClick: ((BookGroup) -> Unit)? = null
+    onGroupLongClick: ((BookGroup) -> Unit)? = null,
+    onGroupSelectToggle: ((BookGroup) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -3207,6 +3260,8 @@ private fun BookshelfItemCanvas(
     val currentOnBookLongClick by rememberUpdatedState(onBookLongClick)
     val currentOnGroupClick by rememberUpdatedState(onGroupClick)
     val currentOnGroupLongClick by rememberUpdatedState(onGroupLongClick)
+    val currentOnGroupSelectToggle by rememberUpdatedState(onGroupSelectToggle)
+    val currentIsInSelectionMode by rememberUpdatedState(isInSelectionMode)
     val currentReadingProgressMap by rememberUpdatedState(readingProgressMap)
     var isFastScrollDragging by remember { mutableStateOf(false) }
 
@@ -3374,7 +3429,7 @@ private fun BookshelfItemCanvas(
                             isFirstSection = index == 0,
                             isInSelectionMode = isInSelectionMode,
                             selectedBookIds = selectedBookIds,
-                            onToggleGroupSelection = currentOnGroupLongClick,
+                            onToggleGroupSelection = currentOnGroupSelectToggle ?: currentOnGroupLongClick,
                             horizontalPadding = 0.dp,
                             modifier = Modifier.animateItem(
                                 fadeInSpec = MotionTokens.SmoothPlacementFloat,
@@ -3419,10 +3474,13 @@ private fun BookshelfItemCanvas(
                     }
                     is BookshelfDisplayItem.Group -> {
                         val group = item.group
-                        val itemOnClick = remember(group, isInSelectionMode) {
+                        val groupSelection = remember(group, selectedBookIds) {
+                            BookGroupSelection.resolve(group, selectedBookIds)
+                        }
+                        val itemOnClick = remember(group) {
                             {
-                                if (isInSelectionMode) {
-                                    currentOnGroupLongClick?.invoke(group)
+                                if (currentIsInSelectionMode) {
+                                    (currentOnGroupSelectToggle ?: currentOnGroupLongClick)?.invoke(group)
                                 } else {
                                     currentOnGroupClick?.invoke(group)
                                 }
@@ -3436,7 +3494,7 @@ private fun BookshelfItemCanvas(
                             group = group,
                             onClick = itemOnClick,
                             onLongClick = itemOnLongClick,
-                            selectedBookIds = selectedBookIds,
+                            selection = groupSelection,
                             isInSelectionMode = isInSelectionMode,
                             viewMode = BookshelfViewMode.Grid,
                             style = cardStyle,
@@ -3479,7 +3537,7 @@ private fun BookshelfItemCanvas(
                             isFirstSection = index == 0,
                             isInSelectionMode = isInSelectionMode,
                             selectedBookIds = selectedBookIds,
-                            onToggleGroupSelection = currentOnGroupLongClick,
+                            onToggleGroupSelection = currentOnGroupSelectToggle ?: currentOnGroupLongClick,
                             horizontalPadding = BookCardDefaults.ListShadowBleedHorizontal,
                             modifier = Modifier.animateItem(
                                 fadeInSpec = MotionTokens.SmoothPlacementFloat,
@@ -3524,10 +3582,13 @@ private fun BookshelfItemCanvas(
                     }
                     is BookshelfDisplayItem.Group -> {
                         val group = item.group
-                        val itemOnClick = remember(group, isInSelectionMode) {
+                        val groupSelection = remember(group, selectedBookIds) {
+                            BookGroupSelection.resolve(group, selectedBookIds)
+                        }
+                        val itemOnClick = remember(group) {
                             {
-                                if (isInSelectionMode) {
-                                    currentOnGroupLongClick?.invoke(group)
+                                if (currentIsInSelectionMode) {
+                                    (currentOnGroupSelectToggle ?: currentOnGroupLongClick)?.invoke(group)
                                 } else {
                                     currentOnGroupClick?.invoke(group)
                                 }
@@ -3560,7 +3621,7 @@ private fun BookshelfItemCanvas(
                             onBookClick = itemOnBookClick,
                             onBookLongClick = itemOnBookLongClick,
                             isBookOpeningAsCover = itemIsBookOpeningAsCover,
-                            selectedBookIds = selectedBookIds,
+                            selection = groupSelection,
                             isInSelectionMode = isInSelectionMode,
                             viewMode = BookshelfViewMode.List,
                             style = cardStyle,
