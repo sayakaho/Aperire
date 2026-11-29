@@ -34,26 +34,6 @@ class BookshelfTest {
     }
 
     @Test
-    fun categoryFilteringLogic_matchesExpectedBooks() {
-        val book1 = Book(id = 1L, title = "Book A", fileUri = "/a.txt", fileSize = 100, charset = "UTF-8", totalChapters = 1, author = "Author A", series = null)
-        val book2 = Book(id = 2L, title = "Book B", fileUri = "/b.txt", fileSize = 200, charset = "UTF-8", totalChapters = 2, author = null, series = "Series B")
-        val book3 = Book(id = 3L, title = "Book C", fileUri = "/c.txt", fileSize = 300, charset = "UTF-8", totalChapters = 3, author = "Author C", series = "Series C")
-        val allBooks = listOf(book1, book2, book3)
-
-        val authorBooks = allBooks.filter { !it.author.isNullOrBlank() }
-        assertEquals(listOf(book1, book3), authorBooks)
-
-        val seriesBooks = allBooks.filter { !it.series.isNullOrBlank() }
-        assertEquals(listOf(book2, book3), seriesBooks)
-
-        val categoryId = 10L
-        val categoryBookMap = mapOf(categoryId to setOf(1L, 3L))
-        val matchedIds = categoryBookMap[categoryId].orEmpty()
-        val customCategoryBooks = allBooks.filter { it.id in matchedIds }
-        assertEquals(listOf(book1, book3), customCategoryBooks)
-    }
-
-    @Test
     fun defaultSettings_haveExpectedDefaults() {
         val defaultSettings = BookshelfSettings()
         assertEquals(BookshelfViewMode.Grid, defaultSettings.viewMode)
@@ -231,17 +211,15 @@ class BookshelfTest {
         val book3 = Book(id = 3, title = "C-Book", author = "Author M", series = null, fileUri = "", fileSize = 300, charset = "UTF-8", totalChapters = 30, createdAt = 3000L, lastReadAt = 2000L)
         val list = listOf(book1, book2, book3)
 
-        val sortedByTitleAsc = list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
-        assertEquals(listOf(book2, book1, book3), sortedByTitleAsc)
+        fun sorted(sortBy: BookshelfSortBy, order: BookshelfSortOrder) =
+            list.sortedWith(bookshelfBookComparator(sortBy, order, indexLocale = BookshelfIndexLocale.Pinyin))
 
-        val sortedByDateAddedDesc = list.sortedWith(compareBy<Book> { it.createdAt }.reversed())
-        assertEquals(listOf(book3, book2, book1), sortedByDateAddedDesc)
-
-        val sortedByAuthorAsc = list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.author.orEmpty() })
-        assertEquals(listOf(book2, book3, book1), sortedByAuthorAsc)
-
-        val sortedBySeriesAsc = list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.series.orEmpty() })
-        assertEquals(listOf(book3, book2, book1), sortedBySeriesAsc)
+        assertEquals(listOf(book2, book1, book3), sorted(BookshelfSortBy.Title, BookshelfSortOrder.Ascending))
+        assertEquals(listOf(book3, book1, book2), sorted(BookshelfSortBy.Title, BookshelfSortOrder.Descending))
+        assertEquals(listOf(book3, book2, book1), sorted(BookshelfSortBy.DateAdded, BookshelfSortOrder.Descending))
+        assertEquals(listOf(book2, book3, book1), sorted(BookshelfSortBy.Author, BookshelfSortOrder.Ascending))
+        // 系列升序时空系列（book3）稳定破平到末尾
+        assertEquals(listOf(book2, book1, book3), sorted(BookshelfSortBy.Series, BookshelfSortOrder.Ascending))
     }
 
     @Test
