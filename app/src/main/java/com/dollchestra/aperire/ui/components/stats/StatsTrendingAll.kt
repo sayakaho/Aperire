@@ -1,9 +1,10 @@
 package com.dollchestra.aperire.ui.components.stats
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,11 +28,12 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -50,6 +52,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -82,6 +86,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -93,6 +98,8 @@ private const val HOUR_STEP_RAD = BOTANICAL_TWO_PI / HOURS_PER_DAY
 private val SPRIG_GROW_STAGGER = 14.milliseconds
 private const val BUD_THRESHOLD_RATIO = 0.34f
 private const val SELECTED_SCALE_EXTRA = 0.06f
+private const val HUB_TAP_RADIUS_RATIO = 0.86f
+private const val CURSOR_ANGLE_SETTLE_EPSILON_RAD = 1e-4f
 
 private object StatsTrendingAllDefaults {
     val DialHeight = 264.dp
@@ -102,6 +109,8 @@ private object StatsTrendingAllDefaults {
     val MinSprigSpan = 16.dp
     val WreathRimAllowance = 5.dp
     val CardinalLabelGap = 9.dp
+    val MinDragRadius = 10.dp
+    val RingDragOuterSlop = 24.dp
     val EdgeFadeWidth = 16.dp
     val ChronicleItemMinWidth = 108.dp
     val ChronicleCorner = 14.dp
@@ -118,6 +127,7 @@ internal fun StatsTrendingAllSection(
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
 
     val hourlyDurations = remember(summary.hourlyDistributionMs) {
         List(HOURS_PER_DAY) { h -> summary.hourlyDistributionMs.getOrElse(h) { 0L }.coerceAtLeast(0L) }
@@ -134,11 +144,17 @@ internal fun StatsTrendingAllSection(
         }
     }
     val selectedHourState = remember { mutableIntStateOf(peakHour) }
+    val cursorAngleState = remember { mutableFloatStateOf(hourToCenterAngleRad(selectedHourState.intValue)) }
+    var cursorAngleJob by remember { mutableStateOf<Job?>(null) }
+
     var hasSyncedInitialPeak by remember { mutableStateOf(hasAnyReading) }
     LaunchedEffect(hasAnyReading, peakHour) {
         if (!hasSyncedInitialPeak && hasAnyReading) {
             selectedHourState.intValue = peakHour
             hasSyncedInitialPeak = true
+            cursorAngleJob?.cancel()
+            cursorAngleJob = null
+            cursorAngleState.floatValue = hourToCenterAngleRad(peakHour)
         }
     }
 
@@ -164,17 +180,40 @@ internal fun StatsTrendingAllSection(
         key2 = Unit,
         slotCount = HOURS_PER_DAY,
         selectedIndexState = selectedHourState,
-        animationSpec = MotionTokens.BouncyInteractiveFloat,
     )
-    val cursorAngleAnim = remember { Animatable(hourToCenterAngleRad(selectedHourState.intValue)) }
-    LaunchedEffect(selectedHourState) {
-        snapshotFlow { selectedHourState.intValue }.collect { targetHour ->
-            val targetAngle = hourToCenterAngleRad(targetHour)
-            val delta = normalizeAngleDeltaRad(targetAngle - cursorAngleAnim.value)
-            cursorAngleAnim.animateTo(
-                targetValue = cursorAngleAnim.value + delta,
-                animationSpec = MotionTokens.BouncyInteractiveFloat,
-            )
+
+    fun selectHour(hour: Int) {
+        if (hour != selectedHourState.intValue) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            selectedHourState.intValue = hour
+        }
+    }
+
+    fun snapCursorToAngle(targetAngleRad: Float) {
+        cursorAngleJob?.cancel()
+        cursorAngleJob = null
+        val current = cursorAngleState.floatValue
+        cursorAngleState.floatValue = current + normalizeAngleDeltaRad(targetAngleRad - current)
+    }
+
+    fun animateCursorToHour(targetHour: Int) {
+        cursorAngleJob?.cancel()
+        val start = cursorAngleState.floatValue
+        val delta = normalizeAngleDeltaRad(hourToCenterAngleRad(targetHour) - start)
+        if (abs(delta) < CURSOR_ANGLE_SETTLE_EPSILON_RAD) {
+            cursorAngleJob = null
+            cursorAngleState.floatValue = start + delta
+            return
+        }
+        val target = start + delta
+        cursorAngleJob = coroutineScope.launch {
+            animate(
+                initialValue = start,
+                targetValue = target,
+                animationSpec = MotionTokens.SnappyPlacementFloat,
+            ) { value, _ ->
+                cursorAngleState.floatValue = value
+            }
         }
     }
 
@@ -240,46 +279,30 @@ internal fun StatsTrendingAllSection(
                 )
             }
 
-            fun selectHour(hour: Int) {
-                if (hour != selectedHourState.intValue) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    selectedHourState.intValue = hour
-                }
-            }
+            val minDragRadiusPx = with(density) { StatsTrendingAllDefaults.MinDragRadius.toPx() }
+            val outerSlopPx = with(density) { StatsTrendingAllDefaults.RingDragOuterSlop.toPx() }
 
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(dialMetrics, peakHour) {
-                        detectTapGestures { offset ->
-                            val resolved = resolveWreathTapHour(
-                                offset = offset,
-                                metrics = dialMetrics,
-                                peakHour = peakHour,
-                            )
-                            if (resolved != null) {
-                                selectHour(resolved)
-                            }
-                        }
-                    }
-                    .pointerInput(dialMetrics) {
-                        val minDragRadiusPx = 10.dp.toPx()
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { offset ->
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                resolveWreathDragHour(offset, dialMetrics, minDragRadiusPx)?.let { hour ->
-                                    selectedHourState.intValue = hour
-                                }
-                            },
-                            onDrag = { change, _ ->
-                                change.consume()
-                                resolveWreathDragHour(change.position, dialMetrics, minDragRadiusPx)?.let { hour ->
-                                    selectHour(hour)
-                                }
-                            },
-                        )
-                    }
+                    .wreathDialGesture(
+                        metrics = dialMetrics,
+                        peakHour = peakHour,
+                        minDragRadiusPx = minDragRadiusPx,
+                        outerSlopPx = outerSlopPx,
+                        onTapHour = { hour ->
+                            selectHour(hour)
+                            animateCursorToHour(hour)
+                        },
+                        onScrubAngle = { angleRad, hour ->
+                            snapCursorToAngle(angleRad)
+                            selectHour(hour)
+                        },
+                        onScrubEnd = {
+                            animateCursorToHour(selectedHourState.intValue)
+                        },
+                    )
                     .drawWithCache {
                         val cache = buildWreathBotanicalCache(
                             metrics = dialMetrics,
@@ -294,7 +317,7 @@ internal fun StatsTrendingAllSection(
                             drawBotanicalWreathClock(
                                 cache = cache,
                                 selectedHour = selectedHourState.intValue,
-                                cursorAngleRad = cursorAngleAnim.value,
+                                cursorAngleRad = cursorAngleState.floatValue,
                                 growAnimatables = growAnimatables,
                                 selectionAnimatables = selectionAnimatables,
                                 colors = colors,
@@ -302,30 +325,12 @@ internal fun StatsTrendingAllSection(
                         }
                     },
             ) {
-                val activeHour = selectedHourState.intValue
-                val activeDuration = hourlyDurations.getOrElse(activeHour) { 0L }
-                val sharePct = if (totalHourlyMs > 0L) {
-                    ((activeDuration * STATS_PERCENT_SCALE) / totalHourlyMs.toFloat()).roundToInt()
-                } else {
-                    0
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
-                ) {
-                    Text(
-                        text = String.format(Locale.ROOT, "%02d:00", activeHour),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (activeDuration > 0L) periodAccent.onContainer else colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = stringResource(R.string.stats_progress_percent, sharePct),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = colorScheme.onSurfaceVariant,
-                    )
-                }
+                WreathCenterHub(
+                    selectedHourProvider = { selectedHourState.intValue },
+                    hourlyDurations = hourlyDurations,
+                    totalHourlyMs = totalHourlyMs,
+                    periodAccent = periodAccent,
+                )
             }
         }
 
@@ -339,6 +344,40 @@ internal fun StatsTrendingAllSection(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+@Composable
+private fun WreathCenterHub(
+    selectedHourProvider: () -> Int,
+    hourlyDurations: List<Long>,
+    totalHourlyMs: Long,
+    periodAccent: ExpressiveAccentPair,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val activeHour = selectedHourProvider()
+    val activeDuration = hourlyDurations.getOrElse(activeHour) { 0L }
+    val sharePct = if (totalHourlyMs > 0L) {
+        ((activeDuration * STATS_PERCENT_SCALE) / totalHourlyMs.toFloat()).roundToInt()
+    } else {
+        0
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+        Text(
+            text = String.format(Locale.ROOT, "%02d:00", activeHour),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = if (activeDuration > 0L) periodAccent.onContainer else colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = stringResource(R.string.stats_progress_percent, sharePct),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -531,7 +570,13 @@ private fun ChronicleYearItem(
 
 // region 2. 极坐标映射与触摸命中
 
-private class WreathDialMetrics(
+private enum class WreathDialGestureMode {
+    Pending,
+    Scrub,
+    Yield,
+}
+
+internal class WreathDialMetrics(
     val center: Offset,
     val wreathRadius: Float,
     val innerSafeRadius: Float,
@@ -570,21 +615,133 @@ private fun createWreathDialMetrics(
     )
 }
 
-private fun hourToCenterAngleRad(hour: Int): Float = -BOTANICAL_HALF_PI + (hour + 0.5f) * HOUR_STEP_RAD
+/** 环面切向与横向意图进入 1:1 拨盘拖拽；中心圆盘及顶部/底部象限的纯纵向滑动让渡给父级 LazyColumn。 */
+private fun Modifier.wreathDialGesture(
+    metrics: WreathDialMetrics,
+    peakHour: Int,
+    minDragRadiusPx: Float,
+    outerSlopPx: Float,
+    onTapHour: (hour: Int) -> Unit,
+    onScrubAngle: (angleRad: Float, hour: Int) -> Unit,
+    onScrubEnd: () -> Unit,
+): Modifier = pointerInput(metrics, peakHour, minDragRadiusPx, outerSlopPx) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (down.isConsumed) return@awaitEachGesture
+        val slop = viewConfiguration.touchSlop
+        var mode = WreathDialGestureMode.Pending
+        var ended = false
+        var tracking = true
 
-private fun normalizeAngleDeltaRad(delta: Float): Float {
+        try {
+            while (tracking) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                when {
+                    change == null -> tracking = false
+                    !change.pressed -> {
+                        if (mode == WreathDialGestureMode.Pending &&
+                            isWreathTapRelease(down.position, change, slop)
+                        ) {
+                            resolveWreathTapHour(change.position, metrics, peakHour)?.let(onTapHour)
+                        } else if (mode == WreathDialGestureMode.Scrub) {
+                            ended = true
+                            onScrubEnd()
+                        }
+                        tracking = false
+                    }
+                    change.isConsumed -> tracking = false
+                    mode == WreathDialGestureMode.Pending -> {
+                        if ((change.position - down.position).getDistance() > slop) {
+                            if (isWreathDialScrubIntent(down.position, change.position, metrics, outerSlopPx)) {
+                                mode = WreathDialGestureMode.Scrub
+                                change.consume()
+                                dispatchWreathScrubPosition(change.position, metrics, minDragRadiusPx, onScrubAngle)
+                            } else {
+                                mode = WreathDialGestureMode.Yield
+                                tracking = false
+                            }
+                        }
+                    }
+                    mode == WreathDialGestureMode.Scrub -> {
+                        change.consume()
+                        dispatchWreathScrubPosition(change.position, metrics, minDragRadiusPx, onScrubAngle)
+                    }
+                    else -> tracking = false
+                }
+            }
+        } finally {
+            if (mode == WreathDialGestureMode.Scrub && !ended) {
+                onScrubEnd()
+            }
+        }
+    }
+}
+
+private fun isWreathTapRelease(
+    downPosition: Offset,
+    upChange: PointerInputChange,
+    slopPx: Float,
+): Boolean = upChange.changedToUpIgnoreConsumed() &&
+    !upChange.isConsumed &&
+    (upChange.position - downPosition).getDistance() <= slopPx
+
+private inline fun dispatchWreathScrubPosition(
+    position: Offset,
+    metrics: WreathDialMetrics,
+    minDragRadiusPx: Float,
+    onScrubAngle: (angleRad: Float, hour: Int) -> Unit,
+) {
+    val dx = position.x - metrics.center.x
+    val dy = position.y - metrics.center.y
+    if (hypot(dx, dy) >= minDragRadiusPx) {
+        onScrubAngle(atan2(dy, dx), angleToHour(dx, dy))
+    }
+}
+
+internal fun isWreathDialScrubIntent(
+    downOffset: Offset,
+    currentOffset: Offset,
+    metrics: WreathDialMetrics,
+    outerSlopPx: Float,
+): Boolean {
+    val downDx = downOffset.x - metrics.center.x
+    val downDy = downOffset.y - metrics.center.y
+    val downDist = hypot(downDx, downDy)
+    val maxRingDist = metrics.wreathRadius + outerSlopPx
+    if (downDist > maxRingDist) return false
+
+    val moveX = currentOffset.x - downOffset.x
+    val moveY = currentOffset.y - downOffset.y
+    val absDx = abs(moveX)
+    val absDy = abs(moveY)
+
+    if (downDist < metrics.innerSafeRadius * HUB_TAP_RADIUS_RATIO) {
+        return absDx > absDy
+    }
+    val invDist = 1f / downDist
+    val uRx = downDx * invDist
+    val uRy = downDy * invDist
+    val tangential = abs(moveX * (-uRy) + moveY * uRx)
+    val radial = abs(moveX * uRx + moveY * uRy)
+    return tangential > radial || absDx > absDy
+}
+
+internal fun hourToCenterAngleRad(hour: Int): Float = -BOTANICAL_HALF_PI + (hour + 0.5f) * HOUR_STEP_RAD
+
+internal fun normalizeAngleDeltaRad(delta: Float): Float {
     var d = delta % BOTANICAL_TWO_PI
     if (d > PI) d -= BOTANICAL_TWO_PI
     if (d < -PI) d += BOTANICAL_TWO_PI
     return d
 }
 
-private fun angleToHour(dx: Float, dy: Float): Int {
+internal fun angleToHour(dx: Float, dy: Float): Int {
     val angleFromTop = ((atan2(dy, dx) + BOTANICAL_HALF_PI) % BOTANICAL_TWO_PI + BOTANICAL_TWO_PI) % BOTANICAL_TWO_PI
     return (angleFromTop / HOUR_STEP_RAD).toInt().coerceIn(0, HOURS_PER_DAY - 1)
 }
 
-private fun resolveWreathTapHour(
+internal fun resolveWreathTapHour(
     offset: Offset,
     metrics: WreathDialMetrics,
     peakHour: Int,
@@ -592,19 +749,8 @@ private fun resolveWreathTapHour(
     val dx = offset.x - metrics.center.x
     val dy = offset.y - metrics.center.y
     val dist = hypot(dx, dy)
-    if (dist <= metrics.innerSafeRadius * 0.86f) return peakHour
+    if (dist <= metrics.innerSafeRadius * HUB_TAP_RADIUS_RATIO) return peakHour
     if (dist > metrics.wreathRadius + metrics.labelGap * 3f) return null
-    return angleToHour(dx, dy)
-}
-
-private fun resolveWreathDragHour(
-    offset: Offset,
-    metrics: WreathDialMetrics,
-    minDragRadiusPx: Float,
-): Int? {
-    val dx = offset.x - metrics.center.x
-    val dy = offset.y - metrics.center.y
-    if (hypot(dx, dy) < minDragRadiusPx) return null
     return angleToHour(dx, dy)
 }
 
