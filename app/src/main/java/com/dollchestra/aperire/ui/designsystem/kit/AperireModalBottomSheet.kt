@@ -65,6 +65,7 @@ import kotlinx.coroutines.launch
 private val SHEET_DISMISS_DRAG_THRESHOLD = 72.dp
 private val SHEET_PREDICTIVE_BACK_SHIFT = 48.dp
 private val SHEET_SHADOW_ELEVATION = 8.dp
+private val SHEET_DRAG_HANDLE_HEIGHT = 48.dp
 private const val SHEET_BACK_SCRIM_ATTENUATION = 0.5f
 private const val SHEET_ENTER_DURATION_MS = 220
 private const val SHEET_EXIT_DURATION_MS = 180
@@ -142,8 +143,12 @@ fun AperireModalBottomSheet(
     )
     val windowHeightPx = LocalWindowInfo.current.containerSize.height
     val density = LocalDensity.current
-    val maxHeightModifier = if (maxHeightFraction < 1f && windowHeightPx > 0) {
-        Modifier.heightIn(max = with(density) { (windowHeightPx * maxHeightFraction).toDp() })
+    // 限高必须施加在 content 内部而非 ModalBottomSheet.modifier 上，
+    // 否则会覆盖其内部 draggableAnchors 读取到的父容器高度，导致贴底锚点错算。
+    val contentMaxHeightModifier = if (maxHeightFraction < 1f && windowHeightPx > 0) {
+        val maxContentHeight = (with(density) { (windowHeightPx * maxHeightFraction).toDp() } - SHEET_DRAG_HANDLE_HEIGHT)
+            .coerceAtLeast(0.dp)
+        Modifier.heightIn(max = maxContentHeight)
     } else {
         Modifier
     }
@@ -154,15 +159,21 @@ fun AperireModalBottomSheet(
                 onDismissRequest()
             }
         },
-        modifier = modifier.then(maxHeightModifier),
+        modifier = modifier,
         sheetState = sheetState,
         shape = SheetShape,
         containerColor = containerColor,
         properties = ModalBottomSheetProperties(
             shouldDismissOnBackPress = dismissible,
         ),
-        content = content,
-    )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(contentMaxHeightModifier),
+            content = content,
+        )
+    }
 }
 
 /**

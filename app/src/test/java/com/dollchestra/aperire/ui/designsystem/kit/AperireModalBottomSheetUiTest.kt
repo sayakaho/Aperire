@@ -13,6 +13,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -197,9 +199,12 @@ class AperireModalBottomSheetUiTest {
     }
 
     @Test
-    fun `AperireModalBottomSheet caps tall scrollable content to maxHeightFraction`() {
+    fun `AperireModalBottomSheet caps tall scrollable content to maxHeightFraction and anchors to bottom`() {
         var hostWindowHeightPx = 0
+        var dialogWindowHeightPx = 0
         var sheetHeightPx by mutableIntStateOf(0)
+        var contentTopPx by mutableIntStateOf(0)
+        var contentBottomPx by mutableIntStateOf(0)
 
         composeRule.setContent {
             hostWindowHeightPx = LocalWindowInfo.current.containerSize.height
@@ -207,9 +212,15 @@ class AperireModalBottomSheetUiTest {
                 onDismissRequest = {},
                 modifier = Modifier.onSizeChanged { sheetHeightPx = it.height },
             ) {
+                dialogWindowHeightPx = LocalWindowInfo.current.containerSize.height
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            val bounds = coords.boundsInRoot()
+                            contentTopPx = bounds.top.toInt()
+                            contentBottomPx = bounds.bottom.toInt()
+                        }
                         .verticalScroll(rememberScrollState()),
                 ) {
                     Box(modifier = Modifier.fillMaxWidth().height(1600.dp))
@@ -225,12 +236,23 @@ class AperireModalBottomSheetUiTest {
             "Expected sheet height ($sheetHeightPx px) <= 75% of host height ($maxAllowedPx px)",
             sheetHeightPx <= maxAllowedPx,
         )
+        assertTrue(
+            "Expected tall sheet content top ($contentTopPx px) below top 25% scrim",
+            contentTopPx >= (dialogWindowHeightPx * 0.25f).toInt() - 2,
+        )
+        assertTrue(
+            "Expected tall sheet content bottom ($contentBottomPx px) anchored at dialog bottom ($dialogWindowHeightPx px)",
+            kotlin.math.abs(contentBottomPx - dialogWindowHeightPx) <= 2,
+        )
     }
 
     @Test
-    fun `AperireModalBottomSheet wraps compact content without stretching to maxHeightFraction`() {
+    fun `AperireModalBottomSheet wraps compact content and anchors to bottom`() {
         var hostWindowHeightPx = 0
+        var dialogWindowHeightPx = 0
         var sheetHeightPx by mutableIntStateOf(0)
+        var contentTopPx by mutableIntStateOf(0)
+        var contentBottomPx by mutableIntStateOf(0)
 
         composeRule.setContent {
             hostWindowHeightPx = LocalWindowInfo.current.containerSize.height
@@ -238,7 +260,17 @@ class AperireModalBottomSheetUiTest {
                 onDismissRequest = {},
                 modifier = Modifier.onSizeChanged { sheetHeightPx = it.height },
             ) {
-                Box(modifier = Modifier.fillMaxWidth().height(120.dp))
+                dialogWindowHeightPx = LocalWindowInfo.current.containerSize.height
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp)
+                        .onGloballyPositioned { coords ->
+                            val bounds = coords.boundsInRoot()
+                            contentTopPx = bounds.top.toInt()
+                            contentBottomPx = bounds.bottom.toInt()
+                        },
+                )
             }
         }
 
@@ -249,6 +281,14 @@ class AperireModalBottomSheetUiTest {
         assertTrue(
             "Expected compact sheet height ($sheetHeightPx px) < 50% of host height ($halfWindowPx px)",
             sheetHeightPx < halfWindowPx,
+        )
+        assertTrue(
+            "Expected compact sheet content top ($contentTopPx px) in lower half of window ($halfWindowPx px)",
+            contentTopPx > halfWindowPx,
+        )
+        assertTrue(
+            "Expected compact sheet content bottom ($contentBottomPx px) anchored at dialog bottom ($dialogWindowHeightPx px)",
+            kotlin.math.abs(contentBottomPx - dialogWindowHeightPx) <= 2,
         )
     }
 }
