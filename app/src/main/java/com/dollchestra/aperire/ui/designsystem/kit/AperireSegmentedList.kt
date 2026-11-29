@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyScopeMarker
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
@@ -901,6 +902,7 @@ internal fun resolveSectionBlockBottomSpacing(
     else -> 0.dp
 }
 
+@LazyScopeMarker
 class SettingsSectionsScope {
     internal val sections = mutableListOf<SettingsSectionData>()
 
@@ -929,6 +931,7 @@ class SettingsSectionsScope {
     }
 }
 
+@LazyScopeMarker
 class SettingsSectionScope {
     internal val blocks = mutableListOf<SettingsSectionBlock>()
 
@@ -1022,6 +1025,7 @@ class SettingsSectionScope {
     }
 }
 
+@LazyScopeMarker
 class ModeSegmentedGroupScope<T> internal constructor(
     private val selectedMode: T,
     private val modes: List<T>,
@@ -1095,6 +1099,7 @@ internal sealed interface SettingsSectionBlock {
     ) : SettingsSectionBlock
 }
 
+@LazyScopeMarker
 class SegmentedLazyGroupScope {
     internal val entries = mutableListOf<SegmentedLazyEntry>()
 
@@ -1143,6 +1148,7 @@ internal data class SegmentedLazyEntry(
     val data: SegmentedGroupItemData,
 )
 
+@LazyScopeMarker
 class SegmentedGroupScope {
     internal val elements = mutableListOf<SegmentedGroupElement>()
 

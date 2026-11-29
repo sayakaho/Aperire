@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,7 +59,6 @@ import kotlinx.coroutines.launch
 private val FILE_SIZE_OPTIONS = FileSizeOption.PRESETS.map { it.sizeKb }
 
 private object BookManagementDefaults {
-    val SectionBottomPadding = 12.dp
     val ImportButtonHeight = 48.dp
     val ImportButtonIconSize = 20.dp
 }
@@ -192,7 +192,7 @@ fun BookManagementSettingsContent(
                     keyPrefix = "scan_dirs",
                     titleRes = R.string.book_management_section_scan_dirs,
                 ) {
-                    item(key = "scan_dirs_list") {
+                    block(key = "scan_dirs_list") {
                         DirectoryListSection(
                             directories = settings.scanDirectories,
                             isExcluded = false,
@@ -201,7 +201,6 @@ fun BookManagementSettingsContent(
                             onAddClick = { onAction(BookManagementAction.RequestAddScanDirectory) },
                             onRemoveClick = { onAction(BookManagementAction.RemoveScanDirectory(it)) },
                             persistedUris = persistedUris,
-                            modifier = Modifier.padding(bottom = BookManagementDefaults.SectionBottomPadding)
                         )
                     }
                 }
@@ -210,7 +209,7 @@ fun BookManagementSettingsContent(
                     keyPrefix = "cloud_scan_dirs",
                     titleRes = R.string.cloud_import_section_cloud_dirs,
                 ) {
-                    item(key = "cloud_scan_dirs_section") {
+                    block(key = "cloud_scan_dirs_section") {
                         CloudDirectoryListSection(
                             directories = settings.cloudScanDirectories,
                             isWebDavConfigured = isWebDavConfigured,
@@ -227,7 +226,6 @@ fun BookManagementSettingsContent(
                             onConfigureCloudAccounts = {
                                 onAction(BookManagementAction.NavigateToAccounts)
                             },
-                            modifier = Modifier.padding(bottom = BookManagementDefaults.SectionBottomPadding)
                         )
                     }
                 }
@@ -236,7 +234,7 @@ fun BookManagementSettingsContent(
                     keyPrefix = "excluded_dirs",
                     titleRes = R.string.book_management_section_excluded_dirs,
                 ) {
-                    item(key = "excluded_dirs_list") {
+                    block(key = "excluded_dirs_list") {
                         DirectoryListSection(
                             directories = settings.excludedDirectories,
                             isExcluded = true,
@@ -244,7 +242,6 @@ fun BookManagementSettingsContent(
                             addBtnLabel = stringResource(R.string.book_management_add_excluded_dir),
                             onAddClick = { onAction(BookManagementAction.RequestAddExcludedDirectory) },
                             onRemoveClick = { onAction(BookManagementAction.RemoveExcludedDirectory(it)) },
-                            modifier = Modifier.padding(bottom = BookManagementDefaults.SectionBottomPadding)
                         )
                     }
                 }
@@ -253,20 +250,21 @@ fun BookManagementSettingsContent(
                     keyPrefix = "book_management_filters",
                     titleRes = R.string.book_management_section_filters,
                 ) {
-                    item(key = "filters_format_grid") {
-                        Text(
-                            text = stringResource(R.string.book_management_extensions_title),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-                        )
+                    block(key = "filters_format_grid") {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = stringResource(R.string.book_management_extensions_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                            )
 
-                        BookFormatFilterGrid(
-                            supportedExtensions = settings.supportedExtensions,
-                            onToggleExtension = { onAction(BookManagementAction.ToggleExtension(it)) },
-                            modifier = Modifier.padding(bottom = BookManagementDefaults.SectionBottomPadding)
-                        )
+                            BookFormatFilterGrid(
+                                supportedExtensions = settings.supportedExtensions,
+                                onToggleExtension = { onAction(BookManagementAction.ToggleExtension(it)) },
+                            )
+                        }
                     }
 
                     segmentedGroup {
@@ -318,28 +316,29 @@ fun BookManagementSettingsContent(
                         }
                     }
                 }
-            }
 
-            item(key = "open_import_btn") {
-                FilledTonalButton(
-                    onClick = { onAction(BookManagementAction.NavigateToImport) },
-                    shape = PillShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = BookManagementDefaults.SectionBottomPadding)
-                        .height(BookManagementDefaults.ImportButtonHeight)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.FileOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(BookManagementDefaults.ImportButtonIconSize)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.book_management_open_import_button),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
+                section(keyPrefix = "open_import") {
+                    block(key = "button") {
+                        FilledTonalButton(
+                            onClick = { onAction(BookManagementAction.NavigateToImport) },
+                            shape = PillShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(BookManagementDefaults.ImportButtonHeight)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FileOpen,
+                                contentDescription = null,
+                                modifier = Modifier.size(BookManagementDefaults.ImportButtonIconSize)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.book_management_open_import_button),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }
