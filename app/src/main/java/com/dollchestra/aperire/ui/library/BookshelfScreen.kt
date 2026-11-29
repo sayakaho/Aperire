@@ -61,6 +61,10 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -158,6 +162,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -182,6 +187,7 @@ import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfSubGroupStyle
@@ -261,6 +267,8 @@ private val BOOKSHELF_GRID_ITEM_SPACING = 12.dp
 private val BOOKSHELF_LIST_ITEM_SPACING = 10.dp
 private val BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT = AperireScaffoldDefaults.FeatherThreshold
 private const val BOOKSHELF_TOP_ANCHOR_KEY = "_bookshelf_top_anchor"
+internal const val BOOKSHELF_CATEGORY_PAGER_TEST_TAG = "bookshelf_category_pager"
+private const val BOOKSHELF_CATEGORY_PAGER_SNAP_THRESHOLD = 0.35f
 private const val BOOKSHELF_REVEAL_DURATION_MS = 680
 private const val BOOKSHELF_REVEAL_SCROLL_DISMISS_MS = 180
 private val BOOKSHELF_REVEAL_EASING = CubicBezierEasing(0.30f, 0.05f, 0.65f, 1.0f)
@@ -943,11 +951,11 @@ fun BookshelfContent(
     val trimmedSearchQuery = uiState.searchQuery.trim()
     val hasActiveSearchFilter = uiState.searchFilter.isActive
     val isSearchFiltering = trimmedSearchQuery.isNotEmpty() || uiState.searchFilter.hasFacetFilter
-    val isContentEmpty = isInitialDataLoaded && books.isEmpty()
     val showCategoryDock = !isInitialDataLoaded ||
         uiState.totalBookCount > 0 ||
         isSearchFiltering ||
-        selectedCategory != BookshelfCategory.All
+        selectedCategory != BookshelfCategory.All ||
+        allCategories.size > 1
     val currentViewMode by rememberUpdatedState(settings.viewMode)
     val currentInitialDataLoaded by rememberUpdatedState(isInitialDataLoaded)
 
@@ -1045,44 +1053,12 @@ fun BookshelfContent(
                 onGestureProgressChange = { primaryDrillDownGestureProgress = it },
                 modifier = Modifier.fillMaxSize(),
                 masterContent = {
-                        val masterGridState = rememberLazyGridState()
-                        val masterListState = rememberLazyListState()
                         val listTopAnchorHeightPx = with(density) { BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT.toPx() }
-                        DockScrollToTopEffect(
-                            controller = scrollToTopController,
-                            gridState = masterGridState,
-                            enabled = currentPrimaryGroup == null && settings.viewMode == BookshelfViewMode.Grid,
-                            hasZeroHeightTopAnchor = true,
-                        )
-                        DockScrollToTopEffect(
-                            controller = scrollToTopController,
-                            listState = masterListState,
-                            enabled = currentPrimaryGroup == null && settings.viewMode != BookshelfViewMode.Grid,
-                            topAnchorHeightPx = listTopAnchorHeightPx,
-                        )
                         val effectiveSearchScrollKey = Triple(
                             trimmedSearchQuery,
                             if (trimmedSearchQuery.isNotEmpty()) uiState.searchFilter.scope else null,
                             uiState.searchFilter.copy(scope = null)
                         )
-                        var lastScrolledSearchKey by remember { mutableStateOf(effectiveSearchScrollKey) }
-                        LaunchedEffect(effectiveSearchScrollKey) {
-                            if (lastScrolledSearchKey != effectiveSearchScrollKey) {
-                                lastScrolledSearchKey = effectiveSearchScrollKey
-                                if (currentViewMode == BookshelfViewMode.Grid) {
-                                    masterGridState.scrollToTopSmoothly(hasZeroHeightTopAnchor = true)
-                                } else {
-                                    masterListState.scrollToTopSmoothly(topAnchorHeightPx = listTopAnchorHeightPx)
-                                }
-                            }
-                        }
-                        val masterFeatherScrollOffsetProvider = remember(masterGridState, masterListState) {
-                            {
-                                if (!currentInitialDataLoaded) 0f
-                                else if (currentViewMode == BookshelfViewMode.Grid) masterGridState.headerFeatherScrollOffsetPx()
-                                else masterListState.headerFeatherScrollOffsetPx()
-                            }
-                        }
                         val defaultCategoryDockHeightPx = with(density) { CategoryDockMetrics.SlotHeight.roundToPx() }
                         var categoryDockHeightPx by remember { mutableIntStateOf(defaultCategoryDockHeightPx) }
                         val categoryDockHeightDp = with(density) { categoryDockHeightPx.toDp() }
@@ -1110,6 +1086,7 @@ fun BookshelfContent(
                         val isReadyForReveal = isInitialDataLoaded && isSplashCleared
                         val masterRevealProgress = remember { Animatable(if (isReadyForReveal) 1f else 0f) }
                         var isMasterRevealActive by remember { mutableStateOf(!isReadyForReveal) }
+                        var hasMasterRevealInterruptedByScroll by remember { mutableStateOf(false) }
                         val currentOnInitialRevealComplete by rememberUpdatedState(onInitialRevealComplete)
 
                         LaunchedEffect(isReadyForReveal) {
@@ -1132,9 +1109,8 @@ fun BookshelfContent(
                             }
                         }
 
-                        // 若用户在揭幕中途立即滑动列表，抢占动画并在 180ms 内平滑退场让路而不阻断交互。
-                        val isMasterScrolling = isMasterRevealActive &&
-                            (masterGridState.isScrollInProgress || masterListState.isScrollInProgress)
+                        // 若用户在揭幕中途立即滑动列表或切换分类，抢占动画并在 180ms 内平滑退场让路而不阻断交互。
+                        val isMasterScrolling = isMasterRevealActive && hasMasterRevealInterruptedByScroll
                         LaunchedEffect(isMasterScrolling) {
                             if (isMasterScrolling && isReadyForReveal && masterRevealProgress.value < 1f) {
                                 masterRevealProgress.animateTo(
@@ -1146,6 +1122,19 @@ fun BookshelfContent(
                                 )
                                 isMasterRevealActive = false
                                 currentOnInitialRevealComplete()
+                            }
+                        }
+
+                        val revealScrollInterruptConnection = remember {
+                            object : NestedScrollConnection {
+                                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                                    val isUserDrag = source == NestedScrollSource.UserInput && available != Offset.Zero
+                                    val canInterrupt = isMasterRevealActive && !hasMasterRevealInterruptedByScroll
+                                    if (isUserDrag && canInterrupt) {
+                                        hasMasterRevealInterruptedByScroll = true
+                                    }
+                                    return Offset.Zero
+                                }
                             }
                         }
 
@@ -1161,6 +1150,88 @@ fun BookshelfContent(
                         Box(modifier = Modifier.fillMaxSize()) {
                             // 真实书架原生绘制垫底（零离屏 FBO），上方仅由单层轻量不透明骨架帷幕对角剥离显影。
                             if (isInitialDataLoaded) {
+                                val initialCategoryIndex = remember {
+                                    allCategories.indexOfFirst { it.key == selectedCategory.key }.coerceAtLeast(0)
+                                }
+                                val pagerState = rememberPagerState(
+                                    initialPage = initialCategoryIndex,
+                                    pageCount = { allCategories.size.coerceAtLeast(1) },
+                                )
+                                val pagerFlingBehavior = PagerDefaults.flingBehavior(
+                                    state = pagerState,
+                                    pagerSnapDistance = PagerSnapDistance.atMost(1),
+                                    snapPositionalThreshold = BOOKSHELF_CATEGORY_PAGER_SNAP_THRESHOLD,
+                                )
+                                val canSwipeCategories = allCategories.size > 1 &&
+                                    currentPrimaryGroup == null &&
+                                    !isInSelectionMode &&
+                                    activeModal == BookshelfModal.None
+
+                                val currentAllCategories by rememberUpdatedState(allCategories)
+                                val currentSelectedCategory by rememberUpdatedState(selectedCategory)
+                                val currentOnAction by rememberUpdatedState(onAction)
+                                var programmaticTargetKey by remember { mutableStateOf<String?>(null) }
+                                var lastSettledCategoryKey by remember { mutableStateOf(selectedCategory.key) }
+                                var pagerScrollJob by remember { mutableStateOf<Job?>(null) }
+
+                                LaunchedEffect(pagerState.isScrollInProgress) {
+                                    if (pagerState.isScrollInProgress) {
+                                        focusManager.clearFocus()
+                                        if (isMasterRevealActive && !hasMasterRevealInterruptedByScroll) {
+                                            hasMasterRevealInterruptedByScroll = true
+                                        }
+                                    }
+                                }
+
+                                // 用户手势滑动落定后将新分类同步至 ViewModel；程序化滚动中途跳过中间页避免冗余持久化。
+                                LaunchedEffect(pagerState) {
+                                    snapshotFlow { pagerState.settledPage }
+                                        .collect { settledPage ->
+                                            val settledCategory = currentAllCategories.getOrNull(settledPage) ?: return@collect
+                                            lastSettledCategoryKey = settledCategory.key
+                                            if (programmaticTargetKey != null) {
+                                                if (programmaticTargetKey == settledCategory.key) {
+                                                    programmaticTargetKey = null
+                                                }
+                                                return@collect
+                                            }
+                                            if (settledCategory.key != currentSelectedCategory.key) {
+                                                currentOnAction(BookshelfAction.SelectCategory(settledCategory))
+                                            }
+                                        }
+                                }
+
+                                // 外部状态驱动的分类切换（新建分类、点查看全部、详情跳搜索）与分类列表增删/重排索引对齐。
+                                LaunchedEffect(selectedCategory.key, allCategories) {
+                                    val targetIndex = allCategories.indexOfFirst { it.key == selectedCategory.key }
+                                    if (targetIndex < 0) return@LaunchedEffect
+                                    if (programmaticTargetKey == selectedCategory.key) return@LaunchedEffect
+                                    if (pagerState.currentPage != targetIndex) {
+                                        pagerScrollJob?.cancel()
+                                        val isExplicitCategorySwitch =
+                                            allCategories.getOrNull(pagerState.currentPage)?.key == lastSettledCategoryKey &&
+                                                selectedCategory.key != lastSettledCategoryKey
+                                        if (isExplicitCategorySwitch) {
+                                            programmaticTargetKey = selectedCategory.key
+                                            try {
+                                                pagerState.animateScrollToPage(targetIndex)
+                                            } finally {
+                                                if (programmaticTargetKey == selectedCategory.key) {
+                                                    programmaticTargetKey = null
+                                                }
+                                            }
+                                        } else {
+                                            pagerState.scrollToPage(targetIndex)
+                                        }
+                                    }
+                                    lastSettledCategoryKey = selectedCategory.key
+                                }
+
+                                val activeDockCategory = allCategories.getOrNull(pagerState.currentPage) ?: selectedCategory
+                                val pagerPositionProvider: () -> Float = remember(pagerState) {
+                                    { pagerState.currentPage + pagerState.currentPageOffsetFraction }
+                                }
+
                                 PullToRefreshBox(
                                     isRefreshing = isRefreshing,
                                     onRefresh = { onAction(BookshelfAction.Refresh) },
@@ -1178,125 +1249,106 @@ fun BookshelfContent(
                                                 .padding(top = masterIndicatorTopPadding)
                                         )
                                     },
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .nestedScroll(revealScrollInterruptConnection)
                                 ) {
-                                    BookshelfItemCanvas(
-                                        items = uiState.displayItems,
-                                        viewMode = settings.viewMode,
-                                        gridColumns = columnCount,
-                                        cardStyle = cardStyle,
-                                        fastScrollMode = if (trimmedSearchQuery.isNotEmpty()) {
-                                            BookshelfFastScrollMode.SearchRelevance
-                                        } else {
-                                            BookshelfFastScrollMode.Sorted(
-                                                sortBy = settings.sortBy,
-                                                groupBy = settings.groupBy,
-                                            )
-                                        },
-                                        fastScrollerEnabled = !isMasterRevealActive && !isContentEmpty,
-                                        readingProgressMap = readingProgressMap,
-                                        uploadingBookProgressMap = uiState.uploadingBookProgressMap,
-                                        selectedBookIds = selectedBookIds,
-                                        isInSelectionMode = isInSelectionMode,
-                                        directReading = settings.directReading,
-                                        contentPadding = masterContentPadding,
-                                        gridState = masterGridState,
-                                        listState = masterListState,
-                                        onBookClick = { book, lastChapter, isOpeningAsCover ->
-                                            if (isInSelectionMode) {
-                                                toggleBookSelection(book.id)
-                                            } else if (settings.directReading) {
-                                                onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
-                                            } else {
-                                                onAction(BookshelfAction.OpenBookDetail(book.id))
-                                            }
-                                        },
-                                        onBookPrewarm = { book, isOpeningAsCover ->
-                                            if (!isInSelectionMode) {
-                                                if (settings.directReading) {
-                                                    onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
-                                                } else {
-                                                    onAction(BookshelfAction.PrewarmBookDetail(book.id))
-                                                }
-                                            }
-                                        },
-                                        onBookLongClick = onBookLongClick,
-                                        onGroupClick = { group ->
-                                            focusManager.clearFocus()
-                                            onAction(BookshelfAction.OpenPrimaryGroup(group))
-                                        },
-                                        onGroupLongClick = onGroupLongClick,
-                                        modifier = Modifier.nestedScroll(dismissKeyboardOnScroll),
-                                        scrollContainerModifier = Modifier.aperireTopEdgeFade(
-                                            scrollOffsetPxProvider = masterFeatherScrollOffsetProvider,
-                                            headerHeightPxProvider = {
-                                                if (showCategoryDock) topBarHeightPx + categoryDockHeightPx else topBarHeightPx
-                                            },
-                                            topBarHeightPxProvider = { topBarHeightPx },
-                                        )
-                                    )
-
-                                    AnimatedVisibility(
-                                        visible = isContentEmpty,
-                                        enter = fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) +
-                                            scaleIn(initialScale = 0.94f, animationSpec = MotionTokens.SmoothPlacementFloat),
-                                        exit = fadeOut(animationSpec = MotionTokens.SnappyNoBounceFloat) +
-                                            scaleOut(targetScale = 0.96f, animationSpec = MotionTokens.SnappyNoBounceFloat),
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .imePadding()
-                                                .verticalScroll(rememberScrollState())
-                                                .padding(masterContentPadding),
-                                            contentAlignment = Alignment.Center
+                                    HorizontalPager(
+                                        state = pagerState,
+                                        key = { page -> allCategories.getOrNull(page)?.key ?: "page_$page" },
+                                        beyondViewportPageCount = 1,
+                                        flingBehavior = pagerFlingBehavior,
+                                        userScrollEnabled = canSwipeCategories,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .testTag(BOOKSHELF_CATEGORY_PAGER_TEST_TAG)
+                                    ) { pageIndex ->
+                                        val pageCategory = allCategories.getOrNull(pageIndex) ?: return@HorizontalPager
+                                        val pageData = uiState.pageDataFor(pageCategory)
+                                        val isCurrentPagerPage by remember(pagerState, pageIndex) {
+                                            derivedStateOf { pagerState.currentPage == pageIndex }
+                                        }
+                                        val parentAnchorVisible = LocalCoverAnchorVisibleProvider.current
+                                        val pageAnchorVisibleProvider: () -> Boolean = remember(
+                                            parentAnchorVisible,
+                                            pagerState,
+                                            pageIndex,
                                         ) {
-                                            if (isSearchFiltering) {
-                                                val allMatchedCount = categoryBookCounts[BookshelfCategory.All.key] ?: 0
-                                                val showSwitchToAllAction = selectedCategory != BookshelfCategory.All && allMatchedCount > 0
-                                                val emptyTitle = if (trimmedSearchQuery.isNotEmpty()) {
-                                                    stringResource(R.string.search_not_found, trimmedSearchQuery)
-                                                } else {
-                                                    stringResource(R.string.search_filter_not_found)
-                                                }
-                                                ExpressiveEmptyState(
-                                                    icon = Icons.Default.Search,
-                                                    title = emptyTitle,
-                                                    decoration = EmptyStateDecoration.Radar,
-                                                    action = when {
-                                                        showSwitchToAllAction -> {
-                                                            {
-                                                                FilledTonalButton(
-                                                                    onClick = {
-                                                                        onAction(BookshelfAction.SelectCategory(BookshelfCategory.All))
-                                                                    }
-                                                                ) {
-                                                                    Text(stringResource(R.string.search_view_all_results, allMatchedCount))
-                                                                }
-                                                            }
-                                                        }
-                                                        hasActiveSearchFilter -> {
-                                                            {
-                                                                FilledTonalButton(
-                                                                    onClick = {
-                                                                        onAction(BookshelfAction.ClearSearchFilters)
-                                                                    }
-                                                                ) {
-                                                                    Text(stringResource(R.string.search_clear_filters))
-                                                                }
-                                                            }
-                                                        }
-                                                        else -> null
+                                            { parentAnchorVisible() && pagerState.currentPage == pageIndex }
+                                        }
+
+                                        CompositionLocalProvider(
+                                            LocalCoverAnchorVisibleProvider provides pageAnchorVisibleProvider
+                                        ) {
+                                            BookshelfCategoryPage(
+                                                category = pageCategory,
+                                                pageData = pageData,
+                                                adaptiveColumns = adaptiveColumns,
+                                                isCurrentPage = isCurrentPagerPage,
+                                                isMasterActive = currentPrimaryGroup == null,
+                                                isMasterRevealActive = isMasterRevealActive,
+                                                isInitialDataLoaded = currentInitialDataLoaded,
+                                                isSearchFiltering = isSearchFiltering,
+                                                trimmedSearchQuery = trimmedSearchQuery,
+                                                hasActiveSearchFilter = hasActiveSearchFilter,
+                                                allMatchedCount = categoryBookCounts[BookshelfCategory.All.key] ?: 0,
+                                                effectiveSearchScrollKey = effectiveSearchScrollKey,
+                                                readingProgressMap = readingProgressMap,
+                                                uploadingBookProgressMap = uiState.uploadingBookProgressMap,
+                                                selectedBookIds = selectedBookIds,
+                                                isInSelectionMode = isInSelectionMode,
+                                                contentPadding = masterContentPadding,
+                                                topBarHeightPx = topBarHeightPx,
+                                                headerHeightPxProvider = {
+                                                    if (showCategoryDock) topBarHeightPx + categoryDockHeightPx else topBarHeightPx
+                                                },
+                                                listTopAnchorHeightPx = listTopAnchorHeightPx,
+                                                scrollToTopController = scrollToTopController,
+                                                dismissKeyboardOnScroll = dismissKeyboardOnScroll,
+                                                onBookClick = { book, lastChapter, isOpeningAsCover ->
+                                                    if (isInSelectionMode) {
+                                                        toggleBookSelection(book.id)
+                                                    } else if (pageData.settings.directReading) {
+                                                        onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
+                                                    } else {
+                                                        onAction(BookshelfAction.OpenBookDetail(book.id))
                                                     }
-                                                )
-                                            } else {
-                                                ExpressiveEmptyState(
-                                                    icon = Icons.Default.Explore,
-                                                    title = stringResource(R.string.bookshelf_empty_title),
-                                                    description = stringResource(R.string.bookshelf_empty_desc)
-                                                )
-                                            }
+                                                },
+                                                onBookPrewarm = { book, isOpeningAsCover ->
+                                                    if (!isInSelectionMode) {
+                                                        if (pageData.settings.directReading) {
+                                                            onAction(BookshelfAction.PrewarmBook(book.id, isOpeningAsCover))
+                                                        } else {
+                                                            onAction(BookshelfAction.PrewarmBookDetail(book.id))
+                                                        }
+                                                    }
+                                                },
+                                                onBookLongClick = { bookId ->
+                                                    if (pageCategory.key != currentSelectedCategory.key) {
+                                                        onAction(BookshelfAction.SelectCategory(pageCategory))
+                                                    }
+                                                    onBookLongClick(bookId)
+                                                },
+                                                onGroupClick = { group ->
+                                                    focusManager.clearFocus()
+                                                    if (pageCategory.key != currentSelectedCategory.key) {
+                                                        onAction(BookshelfAction.SelectCategory(pageCategory))
+                                                    }
+                                                    onAction(BookshelfAction.OpenPrimaryGroup(group))
+                                                },
+                                                onGroupLongClick = { group ->
+                                                    if (pageCategory.key != currentSelectedCategory.key) {
+                                                        onAction(BookshelfAction.SelectCategory(pageCategory))
+                                                    }
+                                                    onGroupLongClick(group)
+                                                },
+                                                onSelectAllCategory = {
+                                                    onAction(BookshelfAction.SelectCategory(BookshelfCategory.All))
+                                                },
+                                                onClearSearchFilters = {
+                                                    onAction(BookshelfAction.ClearSearchFilters)
+                                                },
+                                            )
                                         }
                                     }
                                 }
@@ -1304,8 +1356,27 @@ fun BookshelfContent(
                                 if (showCategoryDock) {
                                     BookshelfCategoryFloatingDock(
                                         categories = allCategories,
-                                        selectedCategory = selectedCategory,
-                                        onCategorySelect = { onAction(BookshelfAction.SelectCategory(it)) },
+                                        selectedCategory = activeDockCategory,
+                                        onCategorySelect = { clickedCategory ->
+                                            focusManager.clearFocus()
+                                            val targetIndex = allCategories.indexOfFirst { it.key == clickedCategory.key }
+                                            if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
+                                                programmaticTargetKey = clickedCategory.key
+                                                onAction(BookshelfAction.SelectCategory(clickedCategory))
+                                                pagerScrollJob?.cancel()
+                                                pagerScrollJob = bookshelfScope.launch {
+                                                    try {
+                                                        pagerState.animateScrollToPage(targetIndex)
+                                                    } finally {
+                                                        if (programmaticTargetKey == clickedCategory.key) {
+                                                            programmaticTargetKey = null
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                onAction(BookshelfAction.SelectCategory(clickedCategory))
+                                            }
+                                        },
                                         onAddCategoryClick = {
                                             focusManager.clearFocus()
                                             interactionState = currentInteractionState.openAddCategoryDialog()
@@ -1315,6 +1386,7 @@ fun BookshelfContent(
                                             onNavigateToCategoryManagement()
                                         },
                                         counts = if (settings.showCategoryCount) categoryBookCounts else emptyMap(),
+                                        pagerPositionProvider = pagerPositionProvider,
                                         modifier = Modifier
                                             .align(Alignment.TopStart)
                                             .fillMaxWidth()
@@ -2849,8 +2921,224 @@ private fun BookshelfDrillDownContainer(
 }
 
 // ============================================================================
-// 5. 统一图书陈列画布 (BookshelfItemCanvas)
+// 5. 统一图书陈列画布 (BookshelfCategoryPage & BookshelfItemCanvas)
 // ============================================================================
+
+@Composable
+private fun BookshelfCategoryPage(
+    category: BookshelfCategory,
+    pageData: BookshelfCategoryPageData,
+    adaptiveColumns: Int,
+    isCurrentPage: Boolean,
+    isMasterActive: Boolean,
+    isMasterRevealActive: Boolean,
+    isInitialDataLoaded: Boolean,
+    isSearchFiltering: Boolean,
+    trimmedSearchQuery: String,
+    hasActiveSearchFilter: Boolean,
+    allMatchedCount: Int,
+    effectiveSearchScrollKey: Any,
+    readingProgressMap: Map<Long, ReadingProgress>,
+    uploadingBookProgressMap: Map<Long, Float?>,
+    selectedBookIds: Set<Long>,
+    isInSelectionMode: Boolean,
+    contentPadding: PaddingValues,
+    topBarHeightPx: Int,
+    headerHeightPxProvider: () -> Int,
+    listTopAnchorHeightPx: Float,
+    scrollToTopController: DockScrollToTopController?,
+    dismissKeyboardOnScroll: NestedScrollConnection,
+    onBookClick: (Book, Int, Boolean) -> Unit,
+    onBookPrewarm: (Book, Boolean) -> Unit,
+    onBookLongClick: (Long) -> Unit,
+    onGroupClick: (BookGroup) -> Unit,
+    onGroupLongClick: (BookGroup) -> Unit,
+    onSelectAllCategory: () -> Unit,
+    onClearSearchFilters: () -> Unit,
+) {
+    val pageSettings = pageData.settings
+    val pageColumnCount = if (pageSettings.gridColumns in 2..8) {
+        pageSettings.gridColumns
+    } else {
+        adaptiveColumns
+    }
+    val pageCardStyle = remember(
+        pageSettings.skeuomorphicCover,
+        pageSettings.showProgressIndicator,
+        pageSettings.showImportOriginBadge,
+        pageSettings.gridTitleDisplay,
+    ) {
+        BookCardStyle(
+            skeuomorphicCover = pageSettings.skeuomorphicCover,
+            showProgressIndicator = pageSettings.showProgressIndicator,
+            showImportOriginBadge = pageSettings.showImportOriginBadge,
+            gridTitleDisplay = pageSettings.gridTitleDisplay,
+        )
+    }
+
+    val pageGridState = rememberLazyGridState()
+    val pageListState = rememberLazyListState()
+    val currentPageViewMode by rememberUpdatedState(pageSettings.viewMode)
+    val currentIsInitialDataLoaded by rememberUpdatedState(isInitialDataLoaded)
+    val currentIsCurrentPage by rememberUpdatedState(isCurrentPage)
+
+    DockScrollToTopEffect(
+        controller = scrollToTopController,
+        gridState = pageGridState,
+        enabled = isMasterActive && isCurrentPage && pageSettings.viewMode == BookshelfViewMode.Grid,
+        hasZeroHeightTopAnchor = true,
+    )
+    DockScrollToTopEffect(
+        controller = scrollToTopController,
+        listState = pageListState,
+        enabled = isMasterActive && isCurrentPage && pageSettings.viewMode != BookshelfViewMode.Grid,
+        topAnchorHeightPx = listTopAnchorHeightPx,
+    )
+
+    var lastScrolledSearchKey by remember { mutableStateOf(effectiveSearchScrollKey) }
+    LaunchedEffect(effectiveSearchScrollKey) {
+        if (lastScrolledSearchKey != effectiveSearchScrollKey) {
+            lastScrolledSearchKey = effectiveSearchScrollKey
+            if (currentIsCurrentPage) {
+                if (currentPageViewMode == BookshelfViewMode.Grid) {
+                    pageGridState.scrollToTopSmoothly(hasZeroHeightTopAnchor = true)
+                } else {
+                    pageListState.scrollToTopSmoothly(topAnchorHeightPx = listTopAnchorHeightPx)
+                }
+            } else {
+                if (currentPageViewMode == BookshelfViewMode.Grid) {
+                    pageGridState.scrollToItem(0)
+                } else {
+                    pageListState.scrollToItem(0)
+                }
+            }
+        }
+    }
+
+    val pageFeatherScrollOffsetProvider = remember(pageGridState, pageListState) {
+        {
+            if (!currentIsInitialDataLoaded) 0f
+            else if (currentPageViewMode == BookshelfViewMode.Grid) pageGridState.headerFeatherScrollOffsetPx()
+            else pageListState.headerFeatherScrollOffsetPx()
+        }
+    }
+    val isPageEmpty = pageData.books.isEmpty()
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        BookshelfItemCanvas(
+            items = pageData.displayItems,
+            viewMode = pageSettings.viewMode,
+            gridColumns = pageColumnCount,
+            cardStyle = pageCardStyle,
+            fastScrollMode = if (trimmedSearchQuery.isNotEmpty()) {
+                BookshelfFastScrollMode.SearchRelevance
+            } else {
+                BookshelfFastScrollMode.Sorted(
+                    sortBy = pageSettings.sortBy,
+                    groupBy = pageSettings.groupBy,
+                )
+            },
+            fastScrollerEnabled = !isMasterRevealActive && !isPageEmpty && isCurrentPage,
+            readingProgressMap = readingProgressMap,
+            uploadingBookProgressMap = uploadingBookProgressMap,
+            selectedBookIds = selectedBookIds,
+            isInSelectionMode = isInSelectionMode,
+            directReading = pageSettings.directReading,
+            contentPadding = contentPadding,
+            gridState = pageGridState,
+            listState = pageListState,
+            onBookClick = onBookClick,
+            onBookPrewarm = onBookPrewarm,
+            onBookLongClick = onBookLongClick,
+            onGroupClick = onGroupClick,
+            onGroupLongClick = onGroupLongClick,
+            modifier = Modifier.nestedScroll(dismissKeyboardOnScroll),
+            scrollContainerModifier = Modifier.aperireTopEdgeFade(
+                scrollOffsetPxProvider = pageFeatherScrollOffsetProvider,
+                headerHeightPxProvider = headerHeightPxProvider,
+                topBarHeightPxProvider = { topBarHeightPx },
+            )
+        )
+
+        AnimatedVisibility(
+            visible = isPageEmpty,
+            enter = fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) +
+                scaleIn(initialScale = 0.94f, animationSpec = MotionTokens.SmoothPlacementFloat),
+            exit = fadeOut(animationSpec = MotionTokens.SnappyNoBounceFloat) +
+                scaleOut(targetScale = 0.96f, animationSpec = MotionTokens.SnappyNoBounceFloat),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            BookshelfCategoryEmptyState(
+                category = category,
+                isSearchFiltering = isSearchFiltering,
+                trimmedSearchQuery = trimmedSearchQuery,
+                hasActiveSearchFilter = hasActiveSearchFilter,
+                allMatchedCount = allMatchedCount,
+                contentPadding = contentPadding,
+                onSelectAllCategory = onSelectAllCategory,
+                onClearSearchFilters = onClearSearchFilters,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BookshelfCategoryEmptyState(
+    category: BookshelfCategory,
+    isSearchFiltering: Boolean,
+    trimmedSearchQuery: String,
+    hasActiveSearchFilter: Boolean,
+    allMatchedCount: Int,
+    contentPadding: PaddingValues,
+    onSelectAllCategory: () -> Unit,
+    onClearSearchFilters: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(contentPadding),
+        contentAlignment = Alignment.Center
+    ) {
+        if (isSearchFiltering) {
+            val showSwitchToAllAction = category != BookshelfCategory.All && allMatchedCount > 0
+            val emptyTitle = if (trimmedSearchQuery.isNotEmpty()) {
+                stringResource(R.string.search_not_found, trimmedSearchQuery)
+            } else {
+                stringResource(R.string.search_filter_not_found)
+            }
+            ExpressiveEmptyState(
+                icon = Icons.Default.Search,
+                title = emptyTitle,
+                decoration = EmptyStateDecoration.Radar,
+                action = when {
+                    showSwitchToAllAction -> {
+                        {
+                            FilledTonalButton(onClick = onSelectAllCategory) {
+                                Text(stringResource(R.string.search_view_all_results, allMatchedCount))
+                            }
+                        }
+                    }
+                    hasActiveSearchFilter -> {
+                        {
+                            FilledTonalButton(onClick = onClearSearchFilters) {
+                                Text(stringResource(R.string.search_clear_filters))
+                            }
+                        }
+                    }
+                    else -> null
+                }
+            )
+        } else {
+            ExpressiveEmptyState(
+                icon = Icons.Default.Explore,
+                title = stringResource(R.string.bookshelf_empty_title),
+                description = stringResource(R.string.bookshelf_empty_desc)
+            )
+        }
+    }
+}
 
 /**
  * 纯粹的图书陈列画布，合并网格/列表渲染管线与封面预热，供 Master 与 Detail 双层复用。

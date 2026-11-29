@@ -67,6 +67,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp as lerpFloat
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
@@ -76,6 +77,8 @@ import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
+import kotlin.math.floor
 
 object CategoryDockMetrics {
     val Height: Dp = 38.dp
@@ -94,15 +97,18 @@ fun BookshelfCategoryFloatingDock(
     onAddCategoryClick: () -> Unit,
     onManageCategoriesClick: () -> Unit,
     modifier: Modifier = Modifier,
-    counts: Map<String, Int> = emptyMap()
+    counts: Map<String, Int> = emptyMap(),
+    pagerPositionProvider: (() -> Float)? = null,
 ) {
     // 当前选中项 key，供测量回调判断是否需要更新指示器目标（避免回调闭包持有旧值，且在分类改名后仍可稳定追踪）
     val currentSelectionKey by rememberUpdatedState(selectedCategory.key)
     val measuredBounds = remember { mutableMapOf<String, Rect>() }
     var indicatorTarget by remember { mutableStateOf<Rect?>(null) }
 
-    // 切换选中项或分类列表刷新时直接取已测量矩形，确保指示器即时跟踪
+    // 切换选中项或分类列表刷新时同步裁剪失效边界并更新指示器目标
     LaunchedEffect(selectedCategory.key, categories) {
+        val validKeys = categories.mapTo(HashSet(categories.size)) { it.key }
+        measuredBounds.keys.retainAll(validKeys)
         measuredBounds[selectedCategory.key]?.let { indicatorTarget = it }
     }
 
@@ -119,12 +125,18 @@ fun BookshelfCategoryFloatingDock(
         label = "cat_dock_indicator_alpha"
     )
 
-    LaunchedEffect(indicatorTarget, viewportWidth) {
+    val isPagerDriven = pagerPositionProvider != null
+    LaunchedEffect(indicatorTarget, viewportWidth, isPagerDriven) {
         val target = indicatorTarget ?: return@LaunchedEffect
         if (hasPositionedIndicator) {
             coroutineScope {
-                launch { indicatorX.animateTo(target.left, MotionTokens.smoothPlacement()) }
-                launch { indicatorWidth.animateTo(target.width, MotionTokens.smoothPlacement()) }
+                if (isPagerDriven) {
+                    indicatorX.snapTo(target.left)
+                    indicatorWidth.snapTo(target.width)
+                } else {
+                    launch { indicatorX.animateTo(target.left, MotionTokens.smoothPlacement()) }
+                    launch { indicatorWidth.animateTo(target.width, MotionTokens.smoothPlacement()) }
+                }
                 if (viewportWidth > 0 && scrollState.maxValue > 0) {
                     val targetScroll = (target.center.x - viewportWidth / 2f)
                         .coerceIn(0f, scrollState.maxValue.toFloat())
@@ -203,12 +215,19 @@ fun BookshelfCategoryFloatingDock(
                     .horizontalScroll(scrollState)
                     .padding(horizontal = 4.dp, vertical = 4.dp)
                     .drawBehind {
-                        val target = indicatorTarget ?: return@drawBehind
+                        val rect = resolveCategoryDockIndicatorRect(
+                            categories = categories,
+                            measuredBounds = measuredBounds,
+                            pagerPosition = pagerPositionProvider?.invoke(),
+                            fallbackTarget = indicatorTarget,
+                            fallbackX = indicatorX.value,
+                            fallbackWidth = indicatorWidth.value,
+                        ) ?: return@drawBehind
                         drawRoundRect(
                             color = indicatorColor.copy(alpha = indicatorAlpha),
-                            topLeft = Offset(indicatorX.value, target.top),
-                            size = Size(indicatorWidth.value, target.height),
-                            cornerRadius = CornerRadius(target.height / 2f)
+                            topLeft = Offset(rect.left, rect.top),
+                            size = Size(rect.width, rect.height),
+                            cornerRadius = CornerRadius(rect.height / 2f)
                         )
                     }
             ) {
@@ -426,6 +445,34 @@ private fun CategoryDockOverflowButton(
 private fun BookshelfCategory.displayName(): String = when (this) {
     BookshelfCategory.All -> stringResource(R.string.bookshelf_category_all)
     is BookshelfCategory.Custom -> this.name
+}
+
+private fun resolveCategoryDockIndicatorRect(
+    categories: List<BookshelfCategory>,
+    measuredBounds: Map<String, Rect>,
+    pagerPosition: Float?,
+    fallbackTarget: Rect?,
+    fallbackX: Float,
+    fallbackWidth: Float,
+): Rect? {
+    if (pagerPosition != null && categories.isNotEmpty()) {
+        val maxIdx = categories.lastIndex
+        val clamped = pagerPosition.coerceIn(0f, maxIdx.toFloat())
+        val leftIdx = floor(clamped).toInt().coerceIn(0, maxIdx)
+        val rightIdx = ceil(clamped).toInt().coerceIn(0, maxIdx)
+        val fraction = (clamped - leftIdx).coerceIn(0f, 1f)
+        val leftBounds = measuredBounds[categories[leftIdx].key]
+        val rightBounds = measuredBounds[categories[rightIdx].key]
+        if (leftBounds != null && rightBounds != null) {
+            val left = lerpFloat(leftBounds.left, rightBounds.left, fraction)
+            val top = lerpFloat(leftBounds.top, rightBounds.top, fraction)
+            val width = lerpFloat(leftBounds.width, rightBounds.width, fraction)
+            val height = lerpFloat(leftBounds.height, rightBounds.height, fraction)
+            return Rect(left = left, top = top, right = left + width, bottom = top + height)
+        }
+    }
+    val target = fallbackTarget ?: return null
+    return Rect(left = fallbackX, top = target.top, right = fallbackX + fallbackWidth, bottom = target.bottom)
 }
 
 @Preview(name = "Bookshelf Category Floating Dock Preview", showBackground = true)
