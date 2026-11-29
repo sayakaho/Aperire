@@ -227,7 +227,8 @@ class ReaderViewModelTest {
         assertEquals(3, seeking.targetChapterIndex)
         assertFalse(seeking.isResync)
         assertEquals(seeking.epoch, vm.uiState.value.seekRequestId)
-        assertEquals(3, vm.uiState.value.currentChapterIndex)
+        // SSOT：Seeking 期间 currentChapterIndex 保持已确认章节，ACK 落定后才切到目标章
+        assertEquals(1, vm.uiState.value.currentChapterIndex)
 
         // 过期与错章 ACK 均被拦截
         vm.onNavigationAck(requestId = seeking.epoch - 1L, chapterIndex = 3, success = true)
@@ -353,7 +354,7 @@ class ReaderViewModelTest {
             immediate = true,
             epoch = 0L
         )
-        assertEquals(3, vm.uiState.value.currentChapterIndex)
+        assertEquals(1, vm.uiState.value.currentChapterIndex)
         assertEquals(50, vm.uiState.value.currentCharOffset)
         assertEquals(1, vm.uiState.value.navigationPhase.confirmedChapterIndex)
 
@@ -364,7 +365,7 @@ class ReaderViewModelTest {
             immediate = true,
             epoch = seeking.epoch - 1L
         )
-        assertEquals(3, vm.uiState.value.currentChapterIndex)
+        assertEquals(1, vm.uiState.value.currentChapterIndex)
         assertEquals(50, vm.uiState.value.currentCharOffset)
         assertEquals(1, vm.uiState.value.navigationPhase.confirmedChapterIndex)
 
@@ -375,7 +376,7 @@ class ReaderViewModelTest {
             immediate = true,
             epoch = seeking.epoch
         )
-        assertEquals(3, vm.uiState.value.currentChapterIndex)
+        assertEquals(1, vm.uiState.value.currentChapterIndex)
         assertEquals(50, vm.uiState.value.currentCharOffset)
         assertEquals(1, vm.uiState.value.navigationPhase.confirmedChapterIndex)
 
@@ -514,11 +515,19 @@ class ReaderViewModelTest {
 
         vm.switchChapterToLastPage(chapterIndex = 2)
         val state = vm.uiState.value
-        assertEquals(2, state.currentChapterIndex)
+        // SSOT：Seeking 期间仅更新目标偏移快照，已确认章节保持不变
+        assertEquals(1, state.currentChapterIndex)
         assertEquals(Int.MAX_VALUE, state.initialCharOffset)
         assertEquals(1.0f, state.initialChapterProgress, 0.0001f)
-        assertEquals(0, state.currentCharOffset)
-        assertEquals(1.0f, state.currentChapterProgress, 0.0001f)
+        val seeking = state.navigationPhase as ReaderNavigationPhase.Seeking
+        assertEquals(2, seeking.targetChapterIndex)
+        assertEquals(1, seeking.confirmedChapterIndex)
+
+        vm.onNavigationAck(requestId = seeking.epoch, chapterIndex = 2, success = true)
+        val lastPageState = vm.uiState.value
+        assertEquals(2, lastPageState.currentChapterIndex)
+        assertEquals(0, lastPageState.currentCharOffset)
+        assertEquals(1.0f, lastPageState.currentChapterProgress, 0.0001f)
 
         // 封面章节跳转到末尾时强制重置为首位
         vm.switchChapterToLastPage(chapterIndex = 0)
@@ -668,9 +677,11 @@ class ReaderViewModelTest {
         // 3. 切到正文第 1 章进入 Seeking 并确认 ACK 后，再切回第 0 章立即落稳为 Idle(0) 且不触发看门狗
         vm.switchChapter(chapterIndex = 1)
         val seeking = vm.uiState.value.navigationPhase as ReaderNavigationPhase.Seeking
-        assertFalse(vm.uiState.value.isCurrentChapterCover)
+        // SSOT：Seeking 期间仍停留在封面章节，ACK 落定后才离开封面态
+        assertTrue(vm.uiState.value.isCurrentChapterCover)
         vm.onNavigationAck(requestId = seeking.epoch, chapterIndex = 1, success = true)
         assertEquals(ReaderNavigationPhase.Idle(1), vm.uiState.value.navigationPhase)
+        assertFalse(vm.uiState.value.isCurrentChapterCover)
 
         vm.switchChapter(chapterIndex = 0)
         assertEquals(0, vm.uiState.value.currentChapterIndex)
