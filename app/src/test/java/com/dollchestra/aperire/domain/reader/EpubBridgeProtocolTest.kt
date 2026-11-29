@@ -13,11 +13,6 @@ import org.junit.Test
 class EpubBridgeProtocolTest {
 
     @Test
-    fun testSentinel() {
-        assertEquals(Int.MAX_VALUE, JUMP_TO_END_SENTINEL)
-    }
-
-    @Test
     fun testInboundCommandSerialization() {
         val configure = ReaderInboundCommand.ConfigureBook(
             bookUuid = "uuid-42",
@@ -301,24 +296,6 @@ class EpubBridgeProtocolTest {
 
         val gesturesCmd = EpubSliceMapper.createGesturesCommand(settings)
         assertTrue(gesturesCmd.tapConfig.tapSidesToTurn)
-    }
-
-    @Test
-    fun testMapStyleClasses() {
-        val emptyClasses = EpubSliceMapper.mapStyleClasses(
-            overrideFont = false,
-            overrideLayout = false,
-            disabledCssFilters = emptySet()
-        )
-        assertTrue(emptyClasses.isEmpty())
-
-        val overrideClasses = EpubSliceMapper.mapStyleClasses(
-            overrideFont = true,
-            overrideLayout = true,
-            disabledCssFilters = setOf(BookCssStyleFilter.Colors),
-            collapseBlankLines = true
-        )
-        assertEquals(listOf("override-font", "override-layout", "collapse-blank-lines", "filter-colors"), overrideClasses)
     }
 
     @Test

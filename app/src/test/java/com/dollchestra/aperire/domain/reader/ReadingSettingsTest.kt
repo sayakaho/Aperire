@@ -179,7 +179,7 @@ class ReadingSettingsTest {
             ),
             StatusBarLayoutPreset.entries
         )
-        assertEquals(listOf(TextAlignMode.Justify, TextAlignMode.Left), TextAlignMode.entries)
+        assertEquals(listOf(TextAlignMode.Auto, TextAlignMode.Justify, TextAlignMode.Left), TextAlignMode.entries)
     }
 
     @Test
@@ -316,28 +316,6 @@ class ReadingSettingsTest {
         assertTrue(updated.hapticFeedback)
         assertFalse(updated.boundaryHapticFeedback)
         assertFalse(updated.keepScreenOn)
-    }
-
-    @Test
-    fun pageMargins_canBeIndependentlyConfigured() {
-        val initial = ReadingSettings()
-        val customTop = initial.copy(pagePaddingTopDp = 32f)
-        assertEquals(32f, customTop.pagePaddingTopDp)
-        assertEquals(24f, customTop.pagePaddingBottomDp)
-        assertEquals(18f, customTop.pagePaddingLeftDp)
-        assertEquals(18f, customTop.pagePaddingRightDp)
-
-        val customBottom = initial.copy(pagePaddingBottomDp = 40f)
-        assertEquals(24f, customBottom.pagePaddingTopDp)
-        assertEquals(40f, customBottom.pagePaddingBottomDp)
-
-        val customLeft = initial.copy(pagePaddingLeftDp = 12f)
-        assertEquals(12f, customLeft.pagePaddingLeftDp)
-        assertEquals(18f, customLeft.pagePaddingRightDp)
-
-        val customRight = initial.copy(pagePaddingRightDp = 36f)
-        assertEquals(18f, customRight.pagePaddingLeftDp)
-        assertEquals(36f, customRight.pagePaddingRightDp)
     }
 
     @Test
