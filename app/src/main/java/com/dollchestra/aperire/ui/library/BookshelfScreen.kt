@@ -255,9 +255,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -269,6 +271,7 @@ private val BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT = AperireScaffoldDefaults.FeatherTh
 private const val BOOKSHELF_TOP_ANCHOR_KEY = "_bookshelf_top_anchor"
 internal const val BOOKSHELF_CATEGORY_PAGER_TEST_TAG = "bookshelf_category_pager"
 private const val BOOKSHELF_CATEGORY_PAGER_SNAP_THRESHOLD = 0.35f
+private const val BOOKSHELF_CATEGORY_PAGER_SETTLE_EPSILON = 0.005f
 private const val BOOKSHELF_REVEAL_DURATION_MS = 680
 private const val BOOKSHELF_REVEAL_SCROLL_DISMISS_MS = 180
 private val BOOKSHELF_REVEAL_EASING = CubicBezierEasing(0.30f, 0.05f, 0.65f, 1.0f)
@@ -1164,9 +1167,42 @@ fun BookshelfContent(
                                 val currentAllCategories by rememberUpdatedState(allCategories)
                                 val currentSelectedCategory by rememberUpdatedState(selectedCategory)
                                 val currentOnAction by rememberUpdatedState(onAction)
-                                var programmaticTargetKey by remember { mutableStateOf<String?>(null) }
-                                var lastSettledCategoryKey by remember { mutableStateOf(selectedCategory.key) }
-                                var pagerScrollJob by remember { mutableStateOf<Job?>(null) }
+                                val pagerSyncState = remember(pagerState) {
+                                    BookshelfPagerSyncState(initialCategoryKey = selectedCategory.key)
+                                }
+
+                                fun startProgrammaticScroll(
+                                    targetKey: String?,
+                                    targetIndex: Int,
+                                    animate: Boolean,
+                                ) {
+                                    pagerSyncState.scrollJob?.cancel()
+                                    pagerSyncState.programmaticTargetKey = targetKey
+                                    pagerSyncState.scrollJob = bookshelfScope.launch {
+                                        try {
+                                            if (animate) {
+                                                pagerState.animateScrollToPage(targetIndex)
+                                            }
+                                            if (
+                                                !animate ||
+                                                pagerState.currentPage != targetIndex ||
+                                                abs(pagerState.currentPageOffsetFraction) > BOOKSHELF_CATEGORY_PAGER_SETTLE_EPSILON
+                                            ) {
+                                                pagerState.scrollToPage(targetIndex)
+                                            }
+                                        } finally {
+                                            if (targetKey != null && pagerSyncState.programmaticTargetKey == targetKey) {
+                                                pagerSyncState.programmaticTargetKey = null
+                                            }
+                                        }
+                                    }
+                                }
+
+                                DisposableEffect(pagerState) {
+                                    onDispose {
+                                        pagerSyncState.scrollJob?.cancel()
+                                    }
+                                }
 
                                 LaunchedEffect(pagerState.isScrollInProgress) {
                                     if (pagerState.isScrollInProgress) {
@@ -1177,17 +1213,46 @@ fun BookshelfContent(
                                     }
                                 }
 
-                                // 用户手势滑动落定后将新分类同步至 ViewModel；程序化滚动中途跳过中间页避免冗余持久化。
+                                // 监听滚动静止态：静止但存在半页残余偏移时自动平滑吸附归零，真正落定后再同步分类至 ViewModel。
                                 LaunchedEffect(pagerState) {
-                                    snapshotFlow { pagerState.settledPage }
-                                        .collect { settledPage ->
-                                            val settledCategory = currentAllCategories.getOrNull(settledPage) ?: return@collect
-                                            lastSettledCategoryKey = settledCategory.key
-                                            if (programmaticTargetKey != null) {
-                                                if (programmaticTargetKey == settledCategory.key) {
-                                                    programmaticTargetKey = null
+                                    snapshotFlow {
+                                        Triple(
+                                            pagerState.isScrollInProgress,
+                                            pagerState.currentPage,
+                                            abs(pagerState.currentPageOffsetFraction) > BOOKSHELF_CATEGORY_PAGER_SETTLE_EPSILON,
+                                        )
+                                    }
+                                        .distinctUntilChanged()
+                                        .collect { (inProgress, currentPage, hasResidualOffset) ->
+                                            if (inProgress) return@collect
+
+                                            if (hasResidualOffset) {
+                                                if (pagerSyncState.scrollJob?.isActive != true && pagerState.layoutInfo.pageSize > 0) {
+                                                    val targetPage = currentPage.coerceIn(
+                                                        0,
+                                                        (currentAllCategories.size - 1).coerceAtLeast(0),
+                                                    )
+                                                    startProgrammaticScroll(
+                                                        targetKey = null,
+                                                        targetIndex = targetPage,
+                                                        animate = true,
+                                                    )
                                                 }
                                                 return@collect
+                                            }
+
+                                            val settledCategory = currentAllCategories.getOrNull(currentPage) ?: return@collect
+                                            pagerSyncState.lastSettledCategoryKey = settledCategory.key
+                                            val pendingTarget = pagerSyncState.programmaticTargetKey
+                                            if (pendingTarget != null) {
+                                                if (pendingTarget == settledCategory.key) {
+                                                    pagerSyncState.programmaticTargetKey = null
+                                                    return@collect
+                                                }
+                                                if (pagerSyncState.scrollJob?.isActive == true) {
+                                                    return@collect
+                                                }
+                                                pagerSyncState.programmaticTargetKey = null
                                             }
                                             if (settledCategory.key != currentSelectedCategory.key) {
                                                 currentOnAction(BookshelfAction.SelectCategory(settledCategory))
@@ -1199,26 +1264,27 @@ fun BookshelfContent(
                                 LaunchedEffect(selectedCategory.key, allCategories) {
                                     val targetIndex = allCategories.indexOfFirst { it.key == selectedCategory.key }
                                     if (targetIndex < 0) return@LaunchedEffect
-                                    if (programmaticTargetKey == selectedCategory.key) return@LaunchedEffect
-                                    if (pagerState.currentPage != targetIndex) {
-                                        pagerScrollJob?.cancel()
+                                    if (pagerSyncState.programmaticTargetKey == selectedCategory.key) return@LaunchedEffect
+
+                                    val isPagerSettledOnTarget =
+                                        pagerState.currentPage == targetIndex &&
+                                            abs(pagerState.currentPageOffsetFraction) <= BOOKSHELF_CATEGORY_PAGER_SETTLE_EPSILON
+                                    val isConfirmationOfRecentSwipe =
+                                        selectedCategory.key == pagerSyncState.lastSettledCategoryKey &&
+                                            pagerState.isScrollInProgress &&
+                                            pagerSyncState.scrollJob?.isActive != true
+
+                                    if (!isPagerSettledOnTarget && !isConfirmationOfRecentSwipe) {
                                         val isExplicitCategorySwitch =
-                                            allCategories.getOrNull(pagerState.currentPage)?.key == lastSettledCategoryKey &&
-                                                selectedCategory.key != lastSettledCategoryKey
-                                        if (isExplicitCategorySwitch) {
-                                            programmaticTargetKey = selectedCategory.key
-                                            try {
-                                                pagerState.animateScrollToPage(targetIndex)
-                                            } finally {
-                                                if (programmaticTargetKey == selectedCategory.key) {
-                                                    programmaticTargetKey = null
-                                                }
-                                            }
-                                        } else {
-                                            pagerState.scrollToPage(targetIndex)
-                                        }
+                                            allCategories.getOrNull(pagerState.currentPage)?.key == pagerSyncState.lastSettledCategoryKey &&
+                                                selectedCategory.key != pagerSyncState.lastSettledCategoryKey
+                                        val isInterruptingProgrammaticScroll = pagerSyncState.scrollJob?.isActive == true
+                                        startProgrammaticScroll(
+                                            targetKey = selectedCategory.key,
+                                            targetIndex = targetIndex,
+                                            animate = isExplicitCategorySwitch || isInterruptingProgrammaticScroll,
+                                        )
                                     }
-                                    lastSettledCategoryKey = selectedCategory.key
                                 }
 
                                 val activeDockCategory = allCategories.getOrNull(pagerState.currentPage) ?: selectedCategory
@@ -1345,19 +1411,18 @@ fun BookshelfContent(
                                         onCategorySelect = { clickedCategory ->
                                             focusManager.clearFocus()
                                             val targetIndex = allCategories.indexOfFirst { it.key == clickedCategory.key }
-                                            if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
-                                                programmaticTargetKey = clickedCategory.key
+                                            val needsPagerMove = targetIndex >= 0 && (
+                                                pagerState.currentPage != targetIndex ||
+                                                    abs(pagerState.currentPageOffsetFraction) > BOOKSHELF_CATEGORY_PAGER_SETTLE_EPSILON ||
+                                                    pagerSyncState.scrollJob?.isActive == true
+                                                )
+                                            if (needsPagerMove) {
                                                 onAction(BookshelfAction.SelectCategory(clickedCategory))
-                                                pagerScrollJob?.cancel()
-                                                pagerScrollJob = bookshelfScope.launch {
-                                                    try {
-                                                        pagerState.animateScrollToPage(targetIndex)
-                                                    } finally {
-                                                        if (programmaticTargetKey == clickedCategory.key) {
-                                                            programmaticTargetKey = null
-                                                        }
-                                                    }
-                                                }
+                                                startProgrammaticScroll(
+                                                    targetKey = clickedCategory.key,
+                                                    targetIndex = targetIndex,
+                                                    animate = true,
+                                                )
                                             } else {
                                                 onAction(BookshelfAction.SelectCategory(clickedCategory))
                                             }
@@ -3923,4 +3988,10 @@ private fun BookshelfRevealCurtain(
                 }
         )
     }
+}
+
+private class BookshelfPagerSyncState(initialCategoryKey: String) {
+    var programmaticTargetKey: String? = null
+    var lastSettledCategoryKey: String = initialCategoryKey
+    var scrollJob: Job? = null
 }

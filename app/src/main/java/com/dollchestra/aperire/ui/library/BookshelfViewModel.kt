@@ -74,6 +74,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 
 data class ActiveGroupKey(
     val type: BookshelfGroupBy,
@@ -208,6 +211,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _indexLocale = MutableStateFlow(resolveBookshelfIndexLocale())
     private val _pendingSelectedCategory = MutableStateFlow<PendingCategorySelection?>(null)
+    private val categoryPersistMutex = Mutex()
+    private val categorySelectionGeneration = AtomicLong(0L)
 
     fun updateIndexLocale(indexLocale: BookshelfIndexLocale) {
         if (_indexLocale.value != indexLocale) {
@@ -471,7 +476,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 categoryRepository.observeSelectedCategoryId(),
                 _pendingSelectedCategory,
             ) { dbSelectedId, pending ->
-                if (pending != null && dbSelectedId == pending.targetId) {
+                if (pending != null && pending.persisted && dbSelectedId == pending.targetId) {
                     _pendingSelectedCategory.compareAndSet(pending, null)
                 }
                 pending?.targetId ?: dbSelectedId
@@ -878,15 +883,21 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     fun selectCategory(category: BookshelfCategory) {
         _activeGroupPath.value = emptyList()
         val targetId = (category as? BookshelfCategory.Custom)?.id
-        val pending = PendingCategorySelection(targetId)
+        val generation = categorySelectionGeneration.incrementAndGet()
+        val pending = PendingCategorySelection(targetId = targetId, generation = generation, persisted = false)
         _pendingSelectedCategory.value = pending
         viewModelScope.launch {
-            try {
-                categoryRepository.setSelectedCategoryId(targetId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                _pendingSelectedCategory.compareAndSet(pending, null)
+            categoryPersistMutex.withLock {
+                // 等待锁期间已有更新的分类选择时跳过过期写入，避免旧值回写 Room 触发回弹。
+                if (categorySelectionGeneration.get() != generation) return@withLock
+                try {
+                    categoryRepository.setSelectedCategoryId(targetId)
+                    _pendingSelectedCategory.compareAndSet(pending, pending.copy(persisted = true))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _pendingSelectedCategory.compareAndSet(pending, null)
+                }
             }
         }
     }
@@ -974,14 +985,17 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         if (sanitized.isEmpty()) return
         if (selectAfterCreate) {
             _activeGroupPath.value = emptyList()
+            categorySelectionGeneration.incrementAndGet()
             _pendingSelectedCategory.value = null
         }
         viewModelScope.launch {
-            categoryRepository.createCategory(
-                name = sanitized,
-                autoRule = autoRule,
-                selectAfterCreate = selectAfterCreate
-            )
+            categoryPersistMutex.withLock {
+                categoryRepository.createCategory(
+                    name = sanitized,
+                    autoRule = autoRule,
+                    selectAfterCreate = selectAfterCreate
+                )
+            }
         }
     }
 
@@ -1049,7 +1063,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private data class PendingCategorySelection(
-        val targetId: Long?
+        val targetId: Long?,
+        val generation: Long,
+        val persisted: Boolean = false,
     )
 
     private data class SearchCriteria(
