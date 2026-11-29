@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Check
@@ -358,28 +360,155 @@ fun CloudUploadDestinationSheet(
                 Spacer(modifier = Modifier.height(14.dp))
             }
 
-            Text(
-                text = stringResource(R.string.cloud_upload_target_directory),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    text = stringResource(R.string.cloud_upload_target_directory),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
 
-            val totalItems = candidateDirectories.size + 1
-            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                candidateDirectories.forEachIndexed { index, directory ->
-                    val isSelected = selectedDirectory?.remotePathOrId == directory.remotePathOrId &&
-                        selectedDirectory?.serviceType == directory.serviceType
+                val totalItems = candidateDirectories.size + 1
+                Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    candidateDirectories.forEachIndexed { index, directory ->
+                        val isSelected = selectedDirectory?.remotePathOrId == directory.remotePathOrId &&
+                            selectedDirectory?.serviceType == directory.serviceType
+                        ExpressiveSegmentedListItem(
+                            onClick = { selectedDirectory = directory },
+                            shapes = ListItemDefaults.expressiveSegmentedShapes(
+                                index = index,
+                                count = totalItems
+                            ),
+                            leadingContent = {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Folder,
+                                            contentDescription = null,
+                                            tint = if (isSelected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            },
+                            content = {
+                                Text(
+                                    text = directory.displayName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            supportingContent = {
+                                Text(
+                                    text = directory.displayPath,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            trailingContent = {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
                     ExpressiveSegmentedListItem(
-                        onClick = { selectedDirectory = directory },
+                        onClick = { showDirectoryPicker = true },
                         shapes = ListItemDefaults.expressiveSegmentedShapes(
-                            index = index,
+                            index = candidateDirectories.size,
                             count = totalItems
                         ),
                         leadingContent = {
                             Surface(
                                 shape = CircleShape,
-                                color = if (isSelected) {
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CreateNewFolder,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        },
+                        content = {
+                            Text(
+                                text = stringResource(R.string.cloud_upload_browse_directory),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (hasAnyRelativeDirectory && selectedDirectory != null) {
+                    val activeDir = selectedDirectory!!
+                    val previewDirPath = remember(activeDir, sampleRelativeDirs, preserveLocalStructure) {
+                        CloudUploadDestination(
+                            serviceType = activeDir.serviceType,
+                            parentRemoteIdOrPath = activeDir.remotePathOrId,
+                            directoryDisplayPath = activeDir.displayPath,
+                            relativeSubdirectories = if (preserveLocalStructure) sampleRelativeDirs else emptyList()
+                        ).resolveDisplayDirectory()
+                    }
+                    val distinctRelativeDirCount = remember(relativeDirsByBookId) {
+                        relativeDirsByBookId.values.toSet().size
+                    }
+                    val previewSubtitle = when {
+                        !preserveLocalStructure -> stringResource(
+                            R.string.cloud_upload_preserve_structure_flat_preview,
+                            previewDirPath
+                        )
+                        distinctRelativeDirCount > 1 -> stringResource(
+                            R.string.cloud_upload_preserve_structure_preview_sample,
+                            previewDirPath
+                        )
+                        else -> stringResource(
+                            R.string.cloud_upload_preserve_structure_preview_single,
+                            previewDirPath
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    ExpressiveSegmentedListItem(
+                        onClick = { preserveLocalStructure = !preserveLocalStructure },
+                        shapes = ListItemDefaults.expressiveSegmentedShapes(index = 0, count = 1),
+                        leadingContent = {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (preserveLocalStructure) {
                                     MaterialTheme.colorScheme.primaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainerHighest
@@ -388,9 +517,9 @@ fun CloudUploadDestinationSheet(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Folder,
+                                        imageVector = Icons.Rounded.AccountTree,
                                         contentDescription = null,
-                                        tint = if (isSelected) {
+                                        tint = if (preserveLocalStructure) {
                                             MaterialTheme.colorScheme.onPrimaryContainer
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -402,16 +531,14 @@ fun CloudUploadDestinationSheet(
                         },
                         content = {
                             Text(
-                                text = directory.displayName,
+                                text = stringResource(R.string.cloud_upload_preserve_structure_title),
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                fontWeight = FontWeight.Medium
                             )
                         },
                         supportingContent = {
                             Text(
-                                text = directory.displayPath,
+                                text = previewSubtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -419,141 +546,23 @@ fun CloudUploadDestinationSheet(
                             )
                         },
                         trailingContent = {
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
+                            Switch(
+                                checked = preserveLocalStructure,
+                                onCheckedChange = { preserveLocalStructure = it }
+                            )
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                ExpressiveSegmentedListItem(
-                    onClick = { showDirectoryPicker = true },
-                    shapes = ListItemDefaults.expressiveSegmentedShapes(
-                        index = candidateDirectories.size,
-                        count = totalItems
-                    ),
-                    leadingContent = {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CreateNewFolder,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    },
-                    content = {
-                        Text(
-                            text = stringResource(R.string.cloud_upload_browse_directory),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            if (hasAnyRelativeDirectory && selectedDirectory != null) {
-                val activeDir = selectedDirectory!!
-                val previewDirPath = remember(activeDir, sampleRelativeDirs, preserveLocalStructure) {
-                    CloudUploadDestination(
-                        serviceType = activeDir.serviceType,
-                        parentRemoteIdOrPath = activeDir.remotePathOrId,
-                        directoryDisplayPath = activeDir.displayPath,
-                        relativeSubdirectories = if (preserveLocalStructure) sampleRelativeDirs else emptyList()
-                    ).resolveDisplayDirectory()
-                }
-                val distinctRelativeDirCount = remember(relativeDirsByBookId) {
-                    relativeDirsByBookId.values.toSet().size
-                }
-                val previewSubtitle = when {
-                    !preserveLocalStructure -> stringResource(
-                        R.string.cloud_upload_preserve_structure_flat_preview,
-                        previewDirPath
-                    )
-                    distinctRelativeDirCount > 1 -> stringResource(
-                        R.string.cloud_upload_preserve_structure_preview_sample,
-                        previewDirPath
-                    )
-                    else -> stringResource(
-                        R.string.cloud_upload_preserve_structure_preview_single,
-                        previewDirPath
+                if (!errorMessage.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = errorMessage.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                ExpressiveSegmentedListItem(
-                    onClick = { preserveLocalStructure = !preserveLocalStructure },
-                    shapes = ListItemDefaults.expressiveSegmentedShapes(index = 0, count = 1),
-                    leadingContent = {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (preserveLocalStructure) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHighest
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AccountTree,
-                                    contentDescription = null,
-                                    tint = if (preserveLocalStructure) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    },
-                    content = {
-                        Text(
-                            text = stringResource(R.string.cloud_upload_preserve_structure_title),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    },
-                    supportingContent = {
-                        Text(
-                            text = previewSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = preserveLocalStructure,
-                            onCheckedChange = { preserveLocalStructure = it }
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            if (!errorMessage.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = errorMessage.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
             }
 
             Spacer(modifier = Modifier.height(18.dp))

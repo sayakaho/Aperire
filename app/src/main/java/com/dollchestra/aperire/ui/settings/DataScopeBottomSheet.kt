@@ -106,7 +106,6 @@ fun DataScopeBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
@@ -155,17 +154,24 @@ fun DataScopeBottomSheet(
                 }
             }
 
-            SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-                DataScopeField.entries.forEach { field ->
-                    item(key = field.key) {
-                        SegmentedSwitchItem(
-                            title = stringResource(field.titleRes),
-                            subtitle = stringResource(field.subtitleRes),
-                            icon = field.icon,
-                            checked = field.isSelected(scope),
-                            enabled = !isBusy,
-                            onCheckedChange = { checked -> onScopeChange(field.toggle(scope, checked)) }
-                        )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                    DataScopeField.entries.forEach { field ->
+                        item(key = field.key) {
+                            SegmentedSwitchItem(
+                                title = stringResource(field.titleRes),
+                                subtitle = stringResource(field.subtitleRes),
+                                icon = field.icon,
+                                checked = field.isSelected(scope),
+                                enabled = !isBusy,
+                                onCheckedChange = { checked -> onScopeChange(field.toggle(scope, checked)) }
+                            )
+                        }
                     }
                 }
             }

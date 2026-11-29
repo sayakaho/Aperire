@@ -402,7 +402,6 @@ fun MergeGroupsSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
@@ -415,69 +414,78 @@ fun MergeGroupsSheet(
                     else R.string.bookshelf_merge_groups_series_title
                 ),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 14.dp)
             )
 
-            Text(
-                text = stringResource(R.string.bookshelf_merge_groups_pick_canonical),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
+            Column(
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
             ) {
-                groups.forEach { group ->
-                    val selected = cleanCanonical.equals(group.name, ignoreCase = true)
-                    AperireFilterChip(
-                        label = group.name,
-                        selected = selected,
-                        onClick = { canonicalInput = group.name },
-                    )
-                }
-            }
+                Text(
+                    text = stringResource(R.string.bookshelf_merge_groups_pick_canonical),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
-            OutlinedTextField(
-                value = canonicalInput,
-                onValueChange = { canonicalInput = it },
-                label = { Text(stringResource(R.string.bookshelf_alias_canonical_label)) },
-                singleLine = true,
-                shape = AliasFieldShape,
-                trailingIcon = if (canonicalInput.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { canonicalInput = "" }) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = stringResource(R.string.bookshelf_category_clear_input)
-                            )
-                        }
-                    }
-                } else {
-                    null
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (cleanCanonical.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = pluralStringResource(
-                            R.plurals.bookshelf_merge_groups_preview,
-                            groups.size,
-                            groups.size,
-                            totalBooks,
-                            cleanCanonical
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                    )
+                    groups.forEach { group ->
+                        val selected = cleanCanonical.equals(group.name, ignoreCase = true)
+                        AperireFilterChip(
+                            label = group.name,
+                            selected = selected,
+                            onClick = { canonicalInput = group.name },
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = canonicalInput,
+                    onValueChange = { canonicalInput = it },
+                    label = { Text(stringResource(R.string.bookshelf_alias_canonical_label)) },
+                    singleLine = true,
+                    shape = AliasFieldShape,
+                    trailingIcon = if (canonicalInput.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { canonicalInput = "" }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.bookshelf_category_clear_input)
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (cleanCanonical.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.bookshelf_merge_groups_preview,
+                                groups.size,
+                                groups.size,
+                                totalBooks,
+                                cleanCanonical
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
+                    }
                 }
             }
 
@@ -485,7 +493,7 @@ fun MergeGroupsSheet(
                 horizontalArrangement = Arrangement.End,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp, bottom = 16.dp)
+                    .padding(top = 16.dp, bottom = 16.dp)
             ) {
                 TextButton(onClick = onDismissRequest) {
                     Text(stringResource(R.string.action_cancel))

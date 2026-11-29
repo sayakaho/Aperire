@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +52,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
@@ -67,6 +69,7 @@ private const val SHEET_BACK_SCRIM_ATTENUATION = 0.5f
 private const val SHEET_ENTER_DURATION_MS = 220
 private const val SHEET_EXIT_DURATION_MS = 180
 private const val SHEET_DISMISS_VELOCITY_THRESHOLD = 900f
+private const val SHEET_DEFAULT_MAX_HEIGHT_FRACTION = 0.75f
 
 /**
  * 协调模态抽屉内的滑块拖动透视预览状态：拖动滑块时淡出遮罩、背景与无关控件，仅保留当前滑块悬浮。
@@ -108,7 +111,7 @@ fun Modifier.fadeDuringSliderPeek(): Modifier {
 
 /**
  * Aperire 标准模态底部抽屉容器。
- * 统一收口圆角形状、默认容器色、跳过半展开态以及忙碌态禁止关闭拦截。
+ * 统一收口圆角形状、默认容器色、跳过半展开态、最大高度上限以及忙碌态禁止关闭拦截。
  * 公开签名不暴露 ExperimentalMaterial3Api 类型，调用方无需额外 @OptIn。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,9 +121,13 @@ fun AperireModalBottomSheet(
     modifier: Modifier = Modifier,
     dismissible: Boolean = true,
     skipPartiallyExpanded: Boolean = true,
+    maxHeightFraction: Float = SHEET_DEFAULT_MAX_HEIGHT_FRACTION,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    require(maxHeightFraction > 0f && maxHeightFraction <= 1f) {
+        "maxHeightFraction must be in (0f, 1f], got $maxHeightFraction"
+    }
     val currentDismissible by rememberUpdatedState(dismissible)
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -133,6 +140,13 @@ fun AperireModalBottomSheet(
             currentDismissible || targetValue != SheetValue.Hidden
         },
     )
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    val density = LocalDensity.current
+    val maxHeightModifier = if (maxHeightFraction < 1f && windowHeightPx > 0) {
+        Modifier.heightIn(max = with(density) { (windowHeightPx * maxHeightFraction).toDp() })
+    } else {
+        Modifier
+    }
 
     ModalBottomSheet(
         onDismissRequest = {
@@ -140,7 +154,7 @@ fun AperireModalBottomSheet(
                 onDismissRequest()
             }
         },
-        modifier = modifier,
+        modifier = modifier.then(maxHeightModifier),
         sheetState = sheetState,
         shape = SheetShape,
         containerColor = containerColor,

@@ -1,12 +1,23 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
 import androidx.activity.ComponentDialog
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.NavigationEventInfo
@@ -16,6 +27,7 @@ import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -182,5 +194,61 @@ class AperireModalBottomSheetUiTest {
         composeRule.waitForIdle()
 
         assertEquals(1, dialogBackCount)
+    }
+
+    @Test
+    fun `AperireModalBottomSheet caps tall scrollable content to maxHeightFraction`() {
+        var hostWindowHeightPx = 0
+        var sheetHeightPx by mutableIntStateOf(0)
+
+        composeRule.setContent {
+            hostWindowHeightPx = LocalWindowInfo.current.containerSize.height
+            AperireModalBottomSheet(
+                onDismissRequest = {},
+                modifier = Modifier.onSizeChanged { sheetHeightPx = it.height },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth().height(1600.dp))
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertTrue("Expected positive host window height", hostWindowHeightPx > 0)
+        assertTrue("Expected sheet to be measured", sheetHeightPx > 0)
+        val maxAllowedPx = (hostWindowHeightPx * 0.75f).toInt() + 2
+        assertTrue(
+            "Expected sheet height ($sheetHeightPx px) <= 75% of host height ($maxAllowedPx px)",
+            sheetHeightPx <= maxAllowedPx,
+        )
+    }
+
+    @Test
+    fun `AperireModalBottomSheet wraps compact content without stretching to maxHeightFraction`() {
+        var hostWindowHeightPx = 0
+        var sheetHeightPx by mutableIntStateOf(0)
+
+        composeRule.setContent {
+            hostWindowHeightPx = LocalWindowInfo.current.containerSize.height
+            AperireModalBottomSheet(
+                onDismissRequest = {},
+                modifier = Modifier.onSizeChanged { sheetHeightPx = it.height },
+            ) {
+                Box(modifier = Modifier.fillMaxWidth().height(120.dp))
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertTrue("Expected positive host window height", hostWindowHeightPx > 0)
+        assertTrue("Expected sheet to be measured", sheetHeightPx > 0)
+        val halfWindowPx = (hostWindowHeightPx * 0.5f).toInt()
+        assertTrue(
+            "Expected compact sheet height ($sheetHeightPx px) < 50% of host height ($halfWindowPx px)",
+            sheetHeightPx < halfWindowPx,
+        )
     }
 }

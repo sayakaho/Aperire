@@ -181,7 +181,8 @@ internal fun BookCoverCustomizerSheet(
 
     AperireModalBottomSheet(
         onDismissRequest = onDismiss,
-        dismissible = !isApplyingCover
+        dismissible = !isApplyingCover,
+        maxHeightFraction = 0.80f,
     ) {
         Column(
             modifier = Modifier
@@ -339,7 +340,8 @@ internal fun BookCoverCustomizerSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 260.dp, max = 420.dp),
+                    .weight(1f, fill = false)
+                    .heightIn(min = 220.dp),
                 contentAlignment = Alignment.Center
             ) {
                 when (val state = searchUiState) {

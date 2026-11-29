@@ -146,6 +146,7 @@ fun CloudDirectoryPickerSheet(
 
     AperireModalBottomSheet(
         onDismissRequest = onDismissRequest,
+        maxHeightFraction = 0.80f,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
         Column(
@@ -210,7 +211,8 @@ fun CloudDirectoryPickerSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 240.dp, max = 400.dp)
+                    .weight(1f, fill = false)
+                    .heightIn(min = 220.dp)
             ) {
                 when (val state = loadState) {
                     PickerLoadState.Loading -> {
@@ -218,7 +220,7 @@ fun CloudDirectoryPickerSheet(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(240.dp)
+                                .height(220.dp)
                         ) {
                             ContainedLoadingIndicator()
                         }
