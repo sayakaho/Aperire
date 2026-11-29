@@ -378,4 +378,48 @@ class BookDetailCoverCarouselUiTest {
         // 短系列 (<= 9 卷) 窗口不滚动
         assertEquals(0f, resolveDriftingCameraStart(3f, count = 6, visibleSlots = 6), 0.0001f)
     }
+
+    @Test
+    fun multiVolumeCarousel_holdAndScrubIndicator_switchesToTargetVolume() {
+        val series = (1..5).map { idx -> sampleBook(idx.toLong(), "星辰物语 第${idx}卷", idx.toFloat()) }
+        var uiState by mutableStateOf(
+            BookDetailUiState(loadState = BookDetailLoadState.Ready(book = series.first()))
+        )
+        val selectedBookIds = mutableListOf<Long>()
+
+        composeRule.setContent {
+            MaterialTheme {
+                BookDetailContent(
+                    uiState = uiState,
+                    seriesBooks = series,
+                    onAction = { action ->
+                        if (action is BookDetailAction.SelectSeriesBook) {
+                            selectedBookIds.add(action.bookId)
+                            val next = series.first { it.id == action.bookId }
+                            uiState = BookDetailUiState(loadState = BookDetailLoadState.Ready(book = next))
+                        }
+                    }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        // 封面底边位于 60dp + 128/0.7095 ≈ 240.4dp，圆点中心位于 240.4 + 16 ≈ 256.4dp
+        composeRule.onRoot().performTouchInput {
+            val indicatorY = 256f * density
+            val startX = width * 0.5f
+            val endX = width * 0.80f
+            down(Offset(startX, indicatorY))
+            advanceEventTime(200L)
+            moveTo(Offset((startX + endX) / 2f, indicatorY), delayMillis = 40L)
+            moveTo(Offset(endX, indicatorY), delayMillis = 40L)
+            up()
+        }
+        composeRule.waitForIdle()
+
+        assertTrue(
+            "Hold-and-scrub on indicator should advance past volume 1, selected=$selectedBookIds",
+            selectedBookIds.lastOrNull()?.let { it >= 4L } == true
+        )
+    }
 }

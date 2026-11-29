@@ -271,6 +271,66 @@ class BookDetailReadCtaUiTest {
     }
 
     @Test
+    fun heroCollapse_shortFastFling_doesNotBounceBackOnPostFling() {
+        val book = sampleBook()
+        val startLabel = context.getString(R.string.book_detail_action_start_reading)
+
+        composeRule.setContent {
+            MaterialTheme {
+                BookDetailContent(
+                    uiState = BookDetailUiState(
+                        loadState = BookDetailLoadState.Ready(book = book)
+                    ),
+                    onAction = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val density = composeRule.density
+        val expectedExpandedWidthPx = with(density) { (411.dp - 40.dp).toPx() }
+        val expectedPinnedSizePx = with(density) { 48.dp.toPx() }
+        // 位移小于距离阈值，完全依赖轻甩速度触发，确保 onPostFling 不会取消 onPreFling 动画
+        val flickDistancePx = with(density) { 24.dp.toPx() }
+
+        composeRule.onRoot().performTouchInput {
+            val startY = height * 0.80f
+            swipe(
+                start = Offset(x = width * 0.5f, y = startY),
+                end = Offset(x = width * 0.5f, y = startY - flickDistancePx),
+                durationMillis = 70L
+            )
+        }
+        composeRule.waitForIdle()
+
+        val collapsedBounds = composeRule.onNodeWithContentDescription(startLabel)
+            .fetchSemanticsNode()
+            .boundsInRoot
+        assertTrue(
+            "Short fast upward flick should collapse hero instead of bouncing back, actualWidth=${collapsedBounds.width}",
+            abs(collapsedBounds.width - expectedPinnedSizePx) <= 2f
+        )
+
+        composeRule.onRoot().performTouchInput {
+            val startY = height * 0.45f
+            swipe(
+                start = Offset(x = width * 0.5f, y = startY),
+                end = Offset(x = width * 0.5f, y = startY + flickDistancePx),
+                durationMillis = 70L
+            )
+        }
+        composeRule.waitForIdle()
+
+        val expandedBounds = composeRule.onNodeWithContentDescription(startLabel)
+            .fetchSemanticsNode()
+            .boundsInRoot
+        assertTrue(
+            "Short fast downward flick should expand hero, actualWidth=${expandedBounds.width}",
+            abs(expandedBounds.width - expectedExpandedWidthPx) <= 2f
+        )
+    }
+
+    @Test
     fun resolveCollapseTarget_usesDirectionalLowThresholdAndVelocityOverride() {
         val max = 720f
         val snap = 115f

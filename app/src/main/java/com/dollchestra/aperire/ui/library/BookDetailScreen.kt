@@ -24,6 +24,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -125,6 +127,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -267,11 +273,12 @@ private object BookDetailDefaults {
     val HeroTopPadding = 60.dp
     val HeroHorizontalPadding = 20.dp
     val HeroBottomPadding = 16.dp
-    val HeroIndicatorTopSpacing = 2.dp
+    val HeroIndicatorSlotHeight = 32.dp
+    val HeroIndicatorVisualCenterOffsetY = (-4).dp
     val HeroCtaTopSpacing = 16.dp
-    const val CollapseSnapProgressThreshold = 0.16f
-    val CollapseSnapMaxDistance = 40.dp
-    val CollapseFlingVelocityThreshold = 110.dp
+    const val CollapseSnapProgressThreshold = 0.12f
+    val CollapseSnapMaxDistance = 30.dp
+    val CollapseFlingVelocityThreshold = 90.dp
     val ReadCtaHeight = 48.dp
     val ReadCtaPinnedSize = 48.dp
     // 与吸顶卡片 ExpressiveShapes.large(24.dp) 减去 12.dp 右下内边距构成同心圆角
@@ -361,6 +368,8 @@ private class BookDetailCollapseState(
     private var animationJob: Job? = null
     private var isTrackingGesture = false
     private var gestureStartOffsetPx = 0f
+    var lastPointerVelocityY: Float = 0f
+        private set
 
     val maxCollapsePx: Float
         get() = (heroHeightPx - minSheetTopPx).coerceAtLeast(0f)
@@ -407,6 +416,13 @@ private class BookDetailCollapseState(
         val consumed = current - target
         collapseOffsetPx = target
         return consumed
+    }
+
+    val hasTrackedGestureDelta: Boolean
+        get() = isTrackingGesture
+
+    fun recordPointerVelocityY(velocityY: Float) {
+        lastPointerVelocityY = velocityY
     }
 
     fun consumeGestureStartOffset(): Float {
@@ -956,27 +972,36 @@ fun BookDetailContent(
             val nestedScrollConnection = remember(collapseState, listState, density) {
                 val maxSnapDistancePx = with(density) { BookDetailDefaults.CollapseSnapMaxDistance.toPx() }
                 val flingVelocityThresholdPx = with(density) { BookDetailDefaults.CollapseFlingVelocityThreshold.toPx() }
+                var settledInPreFling = false
 
                 fun settleHeroCollapse(velocityY: Float, allowEdgeFlingExpand: Boolean): Boolean {
                     val current = collapseState.collapseOffsetPx
                     val max = collapseState.maxCollapsePx
+                    val hadTrackedDelta = collapseState.hasTrackedGestureDelta
                     val start = collapseState.consumeGestureStartOffset()
                     if (max <= 0f) return false
 
-                    if (velocityY <= -flingVelocityThresholdPx && current < max - 0.5f) {
+                    // Sheet 随手指 1:1 位移会导致 LazyColumn 局部坐标速度衰减，合并固定根坐标系采样速度
+                    val effectiveVelocityY = when {
+                        abs(velocityY) >= flingVelocityThresholdPx -> velocityY
+                        hadTrackedDelta -> collapseState.lastPointerVelocityY
+                        else -> velocityY
+                    }
+
+                    if (effectiveVelocityY <= -flingVelocityThresholdPx && current < max - 0.5f) {
                         collapseState.animateTo(
                             target = max,
-                            initialVelocity = -velocityY,
+                            initialVelocity = -effectiveVelocityY,
                             animationSpec = MotionTokens.smoothPlacement()
                         )
                         return true
                     }
 
                     val canEdgeExpand = allowEdgeFlingExpand && !listState.canScrollBackward
-                    if (canEdgeExpand && velocityY >= flingVelocityThresholdPx && current > 0.5f) {
+                    if (canEdgeExpand && effectiveVelocityY >= flingVelocityThresholdPx && current > 0.5f) {
                         collapseState.animateTo(
                             target = 0f,
-                            initialVelocity = -velocityY,
+                            initialVelocity = -effectiveVelocityY,
                             animationSpec = MotionTokens.smoothPlacement()
                         )
                         return true
@@ -991,16 +1016,16 @@ fun BookDetailContent(
                             currentOffsetPx = current,
                             gestureStartOffsetPx = start,
                             maxCollapsePx = max,
-                            velocityY = velocityY,
+                            velocityY = effectiveVelocityY,
                             snapDistanceThresholdPx = snapDistancePx,
                             flingVelocityThresholdPx = flingVelocityThresholdPx
                         )
-                        val isFastFling = abs(velocityY) >= flingVelocityThresholdPx
+                        val isFastFling = abs(effectiveVelocityY) >= flingVelocityThresholdPx
                         val startedCollapsed = start >= max * 0.5f
                         val isStateSwitch = (startedCollapsed && target == 0f) || (!startedCollapsed && target == max)
                         val initialVelocity = when {
-                            target == 0f && velocityY > 0f -> -velocityY
-                            target == max && velocityY < 0f -> -velocityY
+                            target == 0f && effectiveVelocityY > 0f -> -effectiveVelocityY
+                            target == max && effectiveVelocityY < 0f -> -effectiveVelocityY
                             else -> 0f
                         }
                         collapseState.animateTo(
@@ -1021,6 +1046,7 @@ fun BookDetailContent(
                 object : NestedScrollConnection {
                     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                         if (source == NestedScrollSource.UserInput) {
+                            settledInPreFling = false
                             collapseState.cancelAnimation()
                         }
                         val dy = available.y
@@ -1046,7 +1072,8 @@ fun BookDetailContent(
                     }
 
                     override suspend fun onPreFling(available: Velocity): Velocity {
-                        return if (settleHeroCollapse(available.y, allowEdgeFlingExpand = true)) {
+                        settledInPreFling = settleHeroCollapse(available.y, allowEdgeFlingExpand = true)
+                        return if (settledInPreFling) {
                             Velocity(0f, available.y)
                         } else {
                             Velocity.Zero
@@ -1054,6 +1081,10 @@ fun BookDetailContent(
                     }
 
                     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                        if (settledInPreFling) {
+                            settledInPreFling = false
+                            return Velocity.Zero
+                        }
                         return if (settleHeroCollapse(available.y, allowEdgeFlingExpand = false)) {
                             Velocity(0f, available.y)
                         } else {
@@ -1089,6 +1120,32 @@ fun BookDetailContent(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .pointerInput(collapseState) {
+                            val velocityTracker = VelocityTracker()
+                            awaitEachGesture {
+                                val down = awaitFirstDown(
+                                    requireUnconsumed = false,
+                                    pass = PointerEventPass.Initial
+                                )
+                                velocityTracker.resetTracking()
+                                velocityTracker.addPointerInputChange(down)
+                                collapseState.recordPointerVelocityY(0f)
+                                var tracking = true
+                                while (tracking) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                    if (change == null) {
+                                        tracking = false
+                                    } else {
+                                        velocityTracker.addPointerInputChange(change)
+                                        if (!change.pressed) {
+                                            collapseState.recordPointerVelocityY(velocityTracker.calculateVelocity().y)
+                                            tracking = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         .nestedScroll(nestedScrollConnection)
                 ) {
                     BookDetailBackdrop(
@@ -1119,7 +1176,7 @@ fun BookDetailContent(
                                 book = displayBook,
                                 seriesBooks = effectiveSeriesBooks,
                                 pagerState = pagerState,
-                                canSwipeHero = isMultiVolumeSeries && canSwipeSeries,
+                                canSwipeHero = isMultiVolumeSeries && canSwipeSeries && !isScrubbingSeries,
                                 showReadCtaSlot = showReadCta,
                                 isScrubbingSeries = isScrubbingSeries,
                                 onScrubbingSeriesChange = { isScrubbingSeries = it },
@@ -3177,33 +3234,47 @@ private fun BookDetailHeroSection(
         )
 
         if (isMultiVolumeSeries) {
-            Spacer(modifier = Modifier.height(BookDetailDefaults.HeroIndicatorTopSpacing))
-            BookDetailCarouselIndicator(
-                carouselBooks = seriesBooks,
-                pagerState = pagerState,
-                isScrubbing = isScrubbingSeries,
-                onScrubbingChange = onScrubbingSeriesChange,
-                onScrubToExactPage = onScrubToExactPage,
-                onFinishScrub = onFinishScrub,
-                onStepToIndex = onStepToIndex
-            )
+            // 视觉间距收紧至 32dp，但通过叠层保持指示器完整 40dp 触摸热区（向下延伸覆盖标题顶部非交互留白）
+            Box(
+                contentAlignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                BookDetailHeroMetaContent(
+                    targetBook = book,
+                    searchByEntityLabel = searchByEntityLabel,
+                    onSearchByEntity = onSearchByEntity,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = BookDetailDefaults.HeroIndicatorSlotHeight)
+                        .animateContentSize(animationSpec = MotionTokens.smoothPlacement())
+                        .pagerCoupledSlideFade(
+                            pagerState = pagerState,
+                            enabled = true,
+                            maxShiftDp = 40.dp
+                        )
+                )
+                BookDetailCarouselIndicator(
+                    carouselBooks = seriesBooks,
+                    pagerState = pagerState,
+                    isScrubbing = isScrubbingSeries,
+                    onScrubbingChange = onScrubbingSeriesChange,
+                    onScrubToExactPage = onScrubToExactPage,
+                    onFinishScrub = onFinishScrub,
+                    onStepToIndex = onStepToIndex,
+                    visualCenterOffsetY = BookDetailDefaults.HeroIndicatorVisualCenterOffsetY
+                )
+            }
         } else {
             Spacer(modifier = Modifier.height(16.dp))
+            BookDetailHeroMetaContent(
+                targetBook = book,
+                searchByEntityLabel = searchByEntityLabel,
+                onSearchByEntity = onSearchByEntity,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(animationSpec = MotionTokens.smoothPlacement())
+            )
         }
-
-        BookDetailHeroMetaContent(
-            targetBook = book,
-            searchByEntityLabel = searchByEntityLabel,
-            onSearchByEntity = onSearchByEntity,
-            modifier = Modifier
-                .fillMaxWidth()
-                .animateContentSize(animationSpec = MotionTokens.smoothPlacement())
-                .pagerCoupledSlideFade(
-                    pagerState = pagerState,
-                    enabled = isMultiVolumeSeries,
-                    maxShiftDp = 40.dp
-                )
-        )
 
         if (showReadCtaSlot) {
             Spacer(modifier = Modifier.height(BookDetailDefaults.HeroCtaTopSpacing))

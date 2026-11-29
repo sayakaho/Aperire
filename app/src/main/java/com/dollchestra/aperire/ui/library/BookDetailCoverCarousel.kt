@@ -95,8 +95,8 @@ private object CarouselDefaults {
     val IndicatorRestSpacing = 6.dp
     val IndicatorScrubSpacing = 9.dp
     val IndicatorCapsuleHorizontalPadding = 16.dp
-    val IndicatorCapsuleHeight = 24.dp
-    val IndicatorTouchHeight = 28.dp
+    val IndicatorCapsuleHeight = 26.dp
+    val IndicatorTouchHeight = 40.dp
     val IndicatorMinScrubSpan = 110.dp
     val IndicatorMaxTouchWidth = 260.dp
     val IndicatorEdgeMargin = 36.dp
@@ -348,7 +348,8 @@ internal fun BookDetailCarouselIndicator(
     onScrubToExactPage: (Float) -> Unit,
     onFinishScrub: (Int) -> Unit,
     onStepToIndex: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    visualCenterOffsetY: Dp = 0.dp
 ) {
     val count = carouselBooks.size
     if (count < 2) return
@@ -435,6 +436,7 @@ internal fun BookDetailCarouselIndicator(
                         )
                         val hPadPx = CarouselDefaults.IndicatorCapsuleHorizontalPadding.toPx()
                         val dotsTotalW = (slotCount - 1) * (dotSizePx + spacingPx) + pillWidthPx
+                        val visualCenterY = size.height / 2f + visualCenterOffsetY.toPx()
 
                         if (expand > 0.01f) {
                             val capsuleW = dotsTotalW + hPadPx * 2f
@@ -444,7 +446,7 @@ internal fun BookDetailCarouselIndicator(
                                 expand
                             )
                             val capsuleLeft = (size.width - capsuleW) / 2f
-                            val capsuleTop = (size.height - capsuleH) / 2f
+                            val capsuleTop = visualCenterY - capsuleH / 2f
                             val capsuleCorner = CornerRadius(capsuleH / 2f, capsuleH / 2f)
 
                             drawRoundRect(
@@ -471,6 +473,7 @@ internal fun BookDetailCarouselIndicator(
                             dotSizePx = dotSizePx,
                             pillWidthPx = pillWidthPx,
                             spacingPx = spacingPx,
+                            centerY = visualCenterY,
                             activeColor = activeDotColor,
                             inactiveColor = inactiveDotColor
                         )
@@ -487,6 +490,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDriftingCarouse
     dotSizePx: Float,
     pillWidthPx: Float,
     spacingPx: Float,
+    centerY: Float,
     activeColor: Color,
     inactiveColor: Color
 ) {
@@ -539,7 +543,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawDriftingCarouse
                 val scaledW = dotW * scale
                 val scaledH = dotSizePx * scale
                 val drawX = viewportLeft + localLeft + (dotW - scaledW) / 2f
-                val drawY = (size.height - scaledH) / 2f
+                val drawY = centerY - scaledH / 2f
                 val baseColor = lerpColor(activeColor, inactiveColor, dist)
 
                 drawRoundRect(
