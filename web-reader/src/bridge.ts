@@ -22,6 +22,7 @@ export interface NormalizedImageRect {
 
 export interface ReaderOutboundEventMap {
     INIT_READY: Record<string, never>;
+    STAGE_READY: { chapterIndex: number; bookUuid?: string };
     NAV_ACK: { requestId: number; chapterIndex: number; success?: boolean; error?: string };
     PROGRESS_CHANGED: {
         epoch: number;
@@ -250,6 +251,14 @@ export const Bridge = {
 
     notifyInitReady(): void {
         this.sendEvent('INIT_READY');
+    },
+
+    notifyStageReady(chapterIndex: number, bookUuid?: string): void {
+        if (!Number.isInteger(chapterIndex) || chapterIndex < 0) return;
+        this.sendEvent('STAGE_READY', {
+            chapterIndex,
+            ...(bookUuid ? { bookUuid } : {})
+        });
     },
 
     notifyNavAck(requestId: number, chapterIndex: number, success = true, error?: string): void {

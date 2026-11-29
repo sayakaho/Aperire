@@ -858,13 +858,18 @@ fun BookDetailContent(
                     }
                 }
             }
-            LaunchedEffect(book.id, book.isRemovedFromShelf) {
-                if (!book.isRemovedFromShelf) {
+            LaunchedEffect(displayBook.id, displayBook.isRemovedFromShelf, isScrubbingSeries) {
+                if (!displayBook.isRemovedFromShelf && !isScrubbingSeries) {
                     withFrameNanos { }
+                    val targetResumeIdx = if (displayBook.id == book.id) {
+                        resumeChapterIndexForWarmup
+                    } else {
+                        allReadingProgressMap[displayBook.id]?.resumeChapterIndex ?: 0
+                    }
                     ReaderEngineWarmup.prewarmBook(
                         context = context,
-                        bookId = book.id,
-                        isOpeningAsCover = book.isOpeningAsCover(resumeChapterIndexForWarmup)
+                        bookId = displayBook.id,
+                        isOpeningAsCover = displayBook.isOpeningAsCover(targetResumeIdx)
                     )
                 }
             }

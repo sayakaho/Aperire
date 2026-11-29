@@ -331,6 +331,13 @@ sealed class ReaderOutboundEvent {
     data object InitReady : ReaderOutboundEvent()
 
     @Serializable
+    @SerialName("STAGE_READY")
+    data class StageReady(
+        val chapterIndex: Int,
+        val bookUuid: String? = null
+    ) : ReaderOutboundEvent()
+
+    @Serializable
     @SerialName("NAV_ACK")
     data class NavigationAck(
         val requestId: Long,

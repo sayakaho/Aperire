@@ -1188,4 +1188,29 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
             data: { active: false }
         });
     });
+
+    it('should emit STAGE_READY even when requestId is 0 and reuse retained section after resetStage(true)', async () => {
+        setMetadata({ bookUuid: 'book-fast-reenter', totalChapters: 2, minChapterIndex: 0, chapterUrls: ['https://reader.aperire.local/ch0', 'https://reader.aperire.local/ch1'] });
+        manager.cache.set(0, buildChapterBundle(0));
+
+        const firstNav = manager.navigate({ requestId: 0, chapterIndex: 0 });
+        await harness.flushAllRafs();
+        await firstNav;
+
+        expect(harness.outboundEvents).toContainEqual({
+            type: 'STAGE_READY',
+            data: { chapterIndex: 0, bookUuid: 'book-fast-reenter' }
+        });
+        const firstSection = harness.sections[0];
+        expect(firstSection).toBeDefined();
+
+        manager.resetStage(true);
+        expect(harness.sections.length).toBe(0);
+
+        const secondNav = manager.navigate({ requestId: 0, chapterIndex: 0 });
+        await harness.flushAllRafs();
+        await secondNav;
+
+        expect(harness.sections[0]).toBe(firstSection);
+    });
 });

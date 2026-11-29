@@ -152,6 +152,7 @@ class ReaderViewModelTest {
             bookLibraryService = bookLibraryService,
             settingsStore = readingSettingsStore,
             bookshelfSettingsStore = bookshelfSettingsStore,
+            backgroundJob = bgJob,
             backgroundScope = scope,
             navigationWatchdogTimeoutMs = watchdogTimeoutMs,
             sessionPauseGraceMs = sessionGraceMs,

@@ -93,7 +93,7 @@ function prewarmActiveCustomFonts(
         if (prewarmedFontSignatures.has(signature)) continue;
         prewarmedFontSignatures.add(signature);
 
-        document.fonts.load(`${weight} 16px '${activeFont.id}'`, '阅读Ab1').catch(() => {
+        document.fonts.load(`${weight} 16px '${activeFont.id}'`, '阅读正文，。！？Ab12').catch(() => {
             prewarmedFontSignatures.delete(signature);
         });
     }

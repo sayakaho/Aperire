@@ -850,7 +850,7 @@ internal class NavigationState(
             is ReaderStageState.ClosingCover,
             is ReaderStageState.ClosingContent -> true
             is ReaderStageState.ActiveCover -> stageController.isExiting(state.route.stageKey())
-            is ReaderStageState.ActiveContent -> stageController.isActive
+            is ReaderStageState.ActiveContent -> stageController.isMotionAnimating
         }
 
     val isMainScreenTopActive: Boolean

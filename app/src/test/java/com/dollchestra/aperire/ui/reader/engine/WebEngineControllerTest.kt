@@ -934,6 +934,35 @@ class WebEngineControllerTest {
         assertEquals(true, transport.lastAtLastPage)
     }
 
+    @Test
+    fun testStageReadyTracksPaintedBookUuidAndResetsOnBookSwitchOrDetach() {
+        val controller = createTestController()
+        val transport = RecordingTransport()
+        val chapters = sampleChapters()
+        bootToReady(controller, transport, chapters[1], chapters, bookUuid = BOOK_UUID)
+
+        assertNull(controller.paintedBookUuid.value)
+
+        controller.handleOutboundEvent(ReaderOutboundEvent.StageReady(chapterIndex = 1, bookUuid = BOOK_UUID))
+        assertEquals(BOOK_UUID, controller.paintedBookUuid.value)
+
+        controller.performSeek(
+            bookUuid = "book-2",
+            chapter = chapters[1],
+            chapters = chapters,
+            seekRequestId = 0L,
+            initialProgress = 0f,
+            initialCharOffset = 0
+        )
+        assertNull(controller.paintedBookUuid.value)
+
+        controller.handleOutboundEvent(ReaderOutboundEvent.StageReady(chapterIndex = 1, bookUuid = "book-2"))
+        assertEquals("book-2", controller.paintedBookUuid.value)
+
+        controller.detachWebView()
+        assertNull(controller.paintedBookUuid.value)
+    }
+
     companion object {
         private const val BOOK_UUID = "book-1"
     }

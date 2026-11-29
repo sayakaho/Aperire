@@ -234,7 +234,7 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val SPLASH_EXIT_FADE_MS = 120L
         const val SPLASH_EXIT_WATCHDOG_MS = 350L
-        const val STARTUP_RESUME_SPLASH_TIMEOUT_MS = 400L
+        const val STARTUP_RESUME_SPLASH_TIMEOUT_MS = 1_000L
     }
 
     override fun onStart() {

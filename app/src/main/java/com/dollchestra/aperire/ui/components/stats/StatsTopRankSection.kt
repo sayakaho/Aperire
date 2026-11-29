@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.stats.BookReadingRankItem
@@ -61,6 +63,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.DirectionalSwitchContent
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
+import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedShape
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -275,6 +278,7 @@ private fun GroupRankList(
                                 .padding(top = ListItemDefaults.SegmentedGap),
                         ) {
                             group.books.forEachIndexed { subIndex, subBook ->
+                                val context = LocalContext.current
                                 GroupExpandedBookRow(
                                     item = subBook,
                                     isSeries = isSeries,
@@ -291,6 +295,10 @@ private fun GroupRankList(
                                     } else {
                                         null
                                     },
+                                    modifier = Modifier.onPressDownPrewarm(
+                                        onPressDown = { AppWarmupCoordinator.prewarmBookDetail(context, subBook.book.id) },
+                                        guardScroll = true,
+                                    ),
                                 )
                             }
                         }
@@ -314,6 +322,7 @@ private fun BookRankRow(
     onRequestPurge: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     RankRowSurface(
         shape = shape,
         contentPadding = StatsTopRankDefaults.MainRowPadding,
@@ -333,7 +342,10 @@ private fun BookRankRow(
         trailing = onRequestPurge?.let { purgeAction ->
             { RemovedBookTrailingActions(onRequestPurge = purgeAction) }
         },
-        modifier = modifier,
+        modifier = modifier.onPressDownPrewarm(
+            onPressDown = { AppWarmupCoordinator.prewarmBookDetail(context, item.book.id) },
+            guardScroll = true,
+        ),
     )
 }
 

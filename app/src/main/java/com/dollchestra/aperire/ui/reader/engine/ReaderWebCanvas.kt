@@ -4,6 +4,10 @@ import android.annotation.SuppressLint
 import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -19,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -163,10 +168,12 @@ fun ReaderWebCanvas(
 
     var lastDispatchedSeekId by remember(controller) { mutableLongStateOf(0L) }
     val enginePhase by controller.phase.collectAsState()
+    val paintedBookUuid by controller.paintedBookUuid.collectAsState()
     val isSelectionActive by controller.selectionActive.collectAsState()
+    val isBookPainted = paintedBookUuid == book.bookUuid
     val latestOnEngineReady by rememberUpdatedState(onEngineReady)
-    LaunchedEffect(enginePhase) {
-        if (enginePhase is WebEnginePhase.Ready) {
+    LaunchedEffect(isBookPainted) {
+        if (isBookPainted) {
             latestOnEngineReady()
         }
     }
@@ -257,11 +264,13 @@ fun ReaderWebCanvas(
         }
     }
 
-    LaunchedEffect(assetProvider, warmupChapter.index) {
-        assetProvider.preloadWindowAsync(
-            scope = this,
-            centerChapterIndex = warmupChapter.index
-        )
+    LaunchedEffect(assetProvider, warmupChapter.index, isBookPainted) {
+        if (isBookPainted) {
+            assetProvider.preloadWindowAsync(
+                scope = this,
+                centerChapterIndex = warmupChapter.index
+            )
+        }
     }
 
     LaunchedEffect(assetProvider) {
@@ -292,6 +301,11 @@ fun ReaderWebCanvas(
     val acquiredWebViewHolder = remember(webViewRecreateEpoch, controller) {
         AcquiredWebViewHolder()
     }
+    val curtainAlpha by animateFloatAsState(
+        targetValue = if (isBookPainted || isCover) 0f else 1f,
+        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        label = "reader_web_curtain_alpha"
+    )
 
     Box(
         modifier = modifier
@@ -412,6 +426,14 @@ fun ReaderWebCanvas(
                     }
                 },
                 modifier = Modifier.fillMaxSize()
+            )
+        }
+        if (curtainAlpha > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = curtainAlpha }
+                    .background(readingColors.background)
             )
         }
     }

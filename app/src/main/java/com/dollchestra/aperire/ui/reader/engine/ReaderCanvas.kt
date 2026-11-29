@@ -107,15 +107,17 @@ fun ReaderCanvas(
         dampedPullController.reset()
     }
 
+    // 封面覆盖时保留 0.01f 活跃透明度，避免 HWUI 将底层 WebView 判定为不可见而节流 rAF 预渲染。
     val webViewAlphaState = animateFloatAsState(
-        targetValue = if (isCover) 0f else 1f,
+        targetValue = if (isCover) 0.01f else 1f,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "reader_web_alpha"
     )
 
     var isWebWarmupReady by remember(book.id) { mutableStateOf(!isCover) }
-    LaunchedEffect(book.id, isLoading, isCover, hasChapters) {
-        if (!isWebWarmupReady && hasChapters && (!isCover || !isLoading)) {
+    val isCoverReadyForWebWarmup = !isCover || (!isLoading && !isCoverFlightActive)
+    LaunchedEffect(book.id, hasChapters, isCoverReadyForWebWarmup) {
+        if (!isWebWarmupReady && hasChapters && isCoverReadyForWebWarmup) {
             isWebWarmupReady = true
         }
     }

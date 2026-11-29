@@ -615,23 +615,24 @@ export class StageManager implements StageEngine {
                 (typeof targetImagePath === 'string' && targetImagePath.length > 0);
 
             engine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath, activeSearchAnchor);
-            animateChapterTransition(section, direction, { verticalWriting: isVerticalWriting() }).catch((animErr) => {
-                console.warn('[StageManager] chapter transition animation failed:', animErr);
-            });
+            if (wasMounted) {
+                animateChapterTransition(section, direction, { verticalWriting: isVerticalWriting() }).catch((animErr) => {
+                    console.warn('[StageManager] chapter transition animation failed:', animErr);
+                });
+            }
 
             if (hasUnsizedMedia(section)) {
                 await ensureImagesLoaded(section);
                 if (epoch !== this.stageEpoch || this.currentChapterIndex !== resolvedChapter) {
                     return;
                 }
+                const activeEngine = this.getActiveLayoutEngine();
+                activeEngine.updateMetrics(section);
+                if (hasExplicitTarget || this.userInteractionEpoch !== epoch) {
+                    activeEngine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath, this.activeSearchAnchor);
+                }
             } else {
                 warmSizedImagesAsync(section);
-            }
-
-            const activeEngine = this.getActiveLayoutEngine();
-            activeEngine.updateMetrics(section);
-            if (hasExplicitTarget || this.userInteractionEpoch !== epoch) {
-                activeEngine.scrollToChapter(section, toEnd, initialProgress, initialCharOffset, targetImagePath, this.activeSearchAnchor);
             }
             revealStageOnce();
 
@@ -641,6 +642,7 @@ export class StageManager implements StageEngine {
             }
 
             this.completeTransition(epoch, true);
+            Bridge.notifyStageReady(resolvedChapter, meta.bookUuid);
             this.notifyNavigationComplete(requestId, resolvedChapter, true);
             this.cache.scheduleWindowPreload(resolvedChapter);
             if (this.activeTtsAnchor && this.ttsHighlightTarget?.autoScroll && this.ttsHighlightTarget.chapterIndex === resolvedChapter) {
@@ -772,6 +774,7 @@ export class StageManager implements StageEngine {
             const activeSearchAnchor = this.syncHighlightsForSection(currentSection, this.currentChapterIndex);
             this.completeTransition(epoch, wasMounted);
             activeEngine.restoreProgress(progress, blockIndex, this.currentChapterIndex, targetImagePath, activeSearchAnchor);
+            Bridge.notifyStageReady(this.currentChapterIndex, meta.bookUuid);
             if (requestId && requestId > 0) {
                 this.notifyNavigationComplete(requestId, this.currentChapterIndex, true);
             }
@@ -949,7 +952,17 @@ export class StageManager implements StageEngine {
             this.cache.clear();
         }
         if (typeof document !== 'undefined' && document.body) {
-            document.body.querySelectorAll<HTMLElement>('section.mr-chapter').forEach((sec) => sec.remove());
+            const sections = document.body.querySelectorAll<HTMLElement>('section.mr-chapter');
+            if (preserveCache && this.currentChapterIndex >= 0 && sections.length > 0) {
+                const activeSection = sections[0];
+                activeSection.remove();
+                this.cache.retainPreparedSection(this.currentChapterIndex, activeSection);
+                for (let i = 1; i < sections.length; i++) {
+                    sections[i].remove();
+                }
+            } else {
+                sections.forEach((sec) => sec.remove());
+            }
             document.body.classList?.remove?.('mr-ready');
         }
         if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {

@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.formatFileSize
@@ -73,6 +74,8 @@ import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
+import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
+import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -853,8 +856,20 @@ private fun CloudTransferTaskRow(
                         }
                     }
                     CloudTransferStatus.Completed -> {
+                        val context = LocalContext.current
                         task.bookId?.let { bookId ->
-                            IconButton(onClick = { onOpenBook(bookId) }) {
+                            IconButton(
+                                onClick = { onOpenBook(bookId) },
+                                modifier = Modifier.onPressDownPrewarm(
+                                    onPressDown = {
+                                        ReaderEngineWarmup.prewarmBook(
+                                            context = context,
+                                            bookId = bookId,
+                                            isOpeningAsCover = false
+                                        )
+                                    }
+                                )
+                            ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.MenuBook,
                                     contentDescription = stringResource(R.string.cloud_transfers_action_open_book),
@@ -873,7 +888,20 @@ private fun CloudTransferTaskRow(
                 }
             }
         },
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { base ->
+                val bookId = task.bookId
+                if (task.status == CloudTransferStatus.Completed && bookId != null) {
+                    val context = LocalContext.current
+                    base.onPressDownPrewarm(
+                        onPressDown = { AppWarmupCoordinator.prewarmBookDetail(context, bookId) },
+                        guardScroll = true
+                    )
+                } else {
+                    base
+                }
+            }
     )
 }
 

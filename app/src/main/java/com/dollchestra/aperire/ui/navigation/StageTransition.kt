@@ -189,6 +189,10 @@ internal class AospStageTransitionController(
     val isActive: Boolean
         get() = mode != Mode.Idle
 
+    /** 仅在视觉位移或手势驱动期间为 true，不包含落位后的底页错峰卸载保持期（ForwardSettleHold）。 */
+    val isMotionAnimating: Boolean
+        get() = mode != Mode.Idle && mode != Mode.ForwardSettleHold
+
     val isClosing: Boolean
         get() = mode == Mode.BackwardClose || mode == Mode.PredictiveCommit
 

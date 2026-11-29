@@ -78,6 +78,7 @@ object AppWarmupCoordinator {
 
         val startupResumeBookId = BookshelfSettingsStore.getStartupResumeReaderBookIdSync(appContext)
         if (startupResumeBookId != null) {
+            ReaderEngineWarmup.warmupForImmediateReader(appContext)
             prewarmStartupResumeBook(appContext, startupResumeBookId)
         }
     }
@@ -175,6 +176,19 @@ object AppWarmupCoordinator {
                     if (targetIndices.isNotEmpty()) {
                         launch {
                             BookSessionPool.prewarmChapters(appContext, book, chapters, targetIndices)
+                            val webWarmChapterIdx =
+                                if (isOpeningAsCover && targetIdx < minContentIdx && minContentIdx in chapters.indices) {
+                                    minContentIdx
+                                } else {
+                                    targetIdx
+                                }
+                            ReaderEngineWarmup.prewarmChapterInPooledShell(
+                                appContext = appContext,
+                                book = book,
+                                chapters = chapters,
+                                minContentIdx = minContentIdx,
+                                chapterIndex = webWarmChapterIdx
+                            )
                         }
                     }
                 }

@@ -47,6 +47,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -142,6 +144,7 @@ class ReaderViewModel(
 
     private var saveProgressJob: Job? = null
     private var searchJob: Job? = null
+    private var stageTwoJob: Job? = null
     private var lastPersistTime: Long = 0L
     private var watchdogJob: Job? = null
     private val currentEpoch = java.util.concurrent.atomic.AtomicLong(1L)
@@ -918,63 +921,34 @@ class ReaderViewModel(
             if (seededReadySnapshot == null) {
                 _uiState.update { it.copy(contentState = BookContentState.Loading) }
             }
+            var fastReadySnapshot: SeededReadySnapshot? = seededReadySnapshot
             try {
+                if (fastReadySnapshot == null) {
+                    fastReadySnapshot = tryFastLoadSnapshot()
+                }
+
                 val book = ensureBook(bookId)
                 if (book == null) {
-                    _uiState.update { current ->
-                        current.copy(
-                            book = null,
-                            chapters = emptyList(),
-                            tocTree = emptyList(),
-                            illustrations = emptyList(),
-                            contentState = BookContentState.Error(BookContentErrorReason.NotFound)
-                        )
-                    }
-                    resetPendingSessionOnLoadAbort()
+                    applyBookNotFoundState()
                     return@launch
                 }
-                val chapters = repository.getChapters(bookId)
+
+                if (fastReadySnapshot != null && fastReadySnapshot.matchesBook(book)) {
+                    beginReadingSessionIfReady()
+                    return@launch
+                }
+
+                val (chapters, progress) = coroutineScope {
+                    val chaptersDeferred = async { repository.getChapters(bookId) }
+                    val progressDeferred = async { repository.getProgress(bookId) }
+                    chaptersDeferred.await() to progressDeferred.await()
+                }
                 if (chapters.isEmpty()) {
-                    _uiState.update { current ->
-                        current.copy(
-                            book = book,
-                            chapters = emptyList(),
-                            tocTree = emptyList(),
-                            illustrations = emptyList(),
-                            chapterByteOffsets = LongArray(0),
-                            totalBytes = 1L,
-                            currentChapterIndex = 0,
-                            initialCharOffset = 0,
-                            initialChapterProgress = 0f,
-                            targetImagePath = null,
-                            navigationPhase = ReaderNavigationPhase.Idle(0),
-                            currentPage = 1,
-                            totalPages = 0,
-                            chapterPageCounts = emptyMap(),
-                            currentProgressPercent = 0f,
-                            currentChapterProgress = 0f,
-                            currentCharOffset = 0,
-                            contentState = BookContentState.Empty,
-                            chapterBreakpoints = FloatArray(0),
-                            visibleDividers = emptyList()
-                        )
-                    }
-                    resetPendingSessionOnLoadAbort()
+                    applyEmptyChaptersState(book)
                     return@launch
                 }
 
-                val progress = repository.getProgress(bookId)
-                val seed = seededReadySnapshot
-                val isSeedStillValid = seed != null &&
-                    seed.chapterCount == chapters.size &&
-                    seed.book.fileHash == book.fileHash &&
-                    seed.book.fileSize == book.fileSize &&
-                    seed.book.fileLastModified == book.fileLastModified &&
-                    seed.book.coverPath == book.coverPath &&
-                    seed.book.title == book.title &&
-                    seed.progress == progress
-
-                if (isSeedStillValid) {
+                if (fastReadySnapshot != null && fastReadySnapshot.matchesLoaded(book, chapters.size, progress)) {
                     beginReadingSessionIfReady()
                     return@launch
                 }
@@ -993,14 +967,81 @@ class ReaderViewModel(
                 throw e
             } catch (t: Throwable) {
                 Log.e(TAG, "Failed to load book $bookId", t)
-                _uiState.update { current ->
-                    current.copy(
-                        contentState = BookContentState.Error(BookContentErrorReason.LoadFailed(t.message))
-                    )
+                if (fastReadySnapshot == null) {
+                    _uiState.update { current ->
+                        current.copy(
+                            contentState = BookContentState.Error(BookContentErrorReason.LoadFailed(t.message))
+                        )
+                    }
+                    resetPendingSessionOnLoadAbort()
                 }
-                resetPendingSessionOnLoadAbort()
             }
         }
+    }
+
+    private suspend fun tryFastLoadSnapshot(): SeededReadySnapshot? {
+        val (fastBook, fastChapters, fastProgress) = coroutineScope {
+            val bookDeferred = async { repository.getBook(bookId) }
+            val chaptersDeferred = async { repository.getChapters(bookId) }
+            val progressDeferred = async { repository.getProgress(bookId) }
+            Triple(bookDeferred.await(), chaptersDeferred.await(), progressDeferred.await())
+        }
+        if (fastBook == null || fastChapters.isEmpty()) return null
+        val isSkeuomorphic = bookshelfSettingsStore.settingsState.value.skeuomorphicCover
+        _uiState.value = buildStageOneReadyState(
+            book = fastBook,
+            chapters = fastChapters,
+            progress = fastProgress,
+            isSkeuomorphic = isSkeuomorphic
+        )
+        beginReadingSessionIfReady()
+        launchStageTwoMetadataEnrichment(fastBook, fastChapters)
+        return SeededReadySnapshot(
+            book = fastBook,
+            chapterCount = fastChapters.size,
+            progress = fastProgress
+        )
+    }
+
+    private fun applyBookNotFoundState() {
+        _uiState.update { current ->
+            current.copy(
+                book = null,
+                chapters = emptyList(),
+                tocTree = emptyList(),
+                illustrations = emptyList(),
+                contentState = BookContentState.Error(BookContentErrorReason.NotFound)
+            )
+        }
+        resetPendingSessionOnLoadAbort()
+    }
+
+    private fun applyEmptyChaptersState(book: Book) {
+        _uiState.update { current ->
+            current.copy(
+                book = book,
+                chapters = emptyList(),
+                tocTree = emptyList(),
+                illustrations = emptyList(),
+                chapterByteOffsets = LongArray(0),
+                totalBytes = 1L,
+                currentChapterIndex = 0,
+                initialCharOffset = 0,
+                initialChapterProgress = 0f,
+                targetImagePath = null,
+                navigationPhase = ReaderNavigationPhase.Idle(0),
+                currentPage = 1,
+                totalPages = 0,
+                chapterPageCounts = emptyMap(),
+                currentProgressPercent = 0f,
+                currentChapterProgress = 0f,
+                currentCharOffset = 0,
+                contentState = BookContentState.Empty,
+                chapterBreakpoints = FloatArray(0),
+                visibleDividers = emptyList()
+            )
+        }
+        resetPendingSessionOnLoadAbort()
     }
 
     private fun buildStageOneReadyState(
@@ -1053,7 +1094,8 @@ class ReaderViewModel(
         book: Book,
         chapters: List<Chapter>,
     ) {
-        viewModelScope.launch(Dispatchers.Default) {
+        stageTwoJob?.cancel()
+        stageTwoJob = viewModelScope.launch(Dispatchers.Default) {
             val ruler = ReaderSeekMath.buildSeekRuler(chapters)
             val fullTocTree = buildFullTocTree(book.tocTree, chapters)
             val parsedIllustrations = book.illustrations
@@ -1424,7 +1466,20 @@ class ReaderViewModel(
         val book: Book,
         val chapterCount: Int,
         val progress: ReadingProgress?,
-    )
+    ) {
+        fun matchesBook(candidate: Book): Boolean =
+            book.fileHash == candidate.fileHash &&
+                book.fileSize == candidate.fileSize &&
+                book.fileLastModified == candidate.fileLastModified &&
+                book.coverPath == candidate.coverPath &&
+                book.title == candidate.title &&
+                book.totalChapters == candidate.totalChapters
+
+        fun matchesLoaded(candidate: Book, candidateChapterCount: Int, candidateProgress: ReadingProgress?): Boolean =
+            chapterCount == candidateChapterCount &&
+                matchesBook(candidate) &&
+                progress == candidateProgress
+    }
 
     private data class ReadingSessionSnapshot(
         val startedAt: Long,

@@ -34,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.ReadingProgress
@@ -149,6 +150,14 @@ fun HistoryContent(
     var calendarFocusedEpochDay by remember { mutableStateOf<Long?>(null) }
 
     val context = LocalContext.current
+    val latestActiveBookId = remember(timeline) {
+        timeline.firstOrNull()?.nodes?.firstOrNull { !it.book.isRemovedFromShelf }?.book?.id
+    }
+    LaunchedEffect(latestActiveBookId) {
+        if (latestActiveBookId != null) {
+            AppWarmupCoordinator.prewarmRecentBookMetadataOnce(context, latestActiveBookId)
+        }
+    }
 
     LaunchedEffect(listState, timeline) {
         if (timeline.isEmpty()) return@LaunchedEffect

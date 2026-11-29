@@ -132,6 +132,9 @@ class WebEngineController : ReaderEngineHandle {
     private val _selectionActive = MutableStateFlow(false)
     val selectionActive: StateFlow<Boolean> = _selectionActive.asStateFlow()
 
+    private val _paintedBookUuid = MutableStateFlow<String?>(null)
+    val paintedBookUuid: StateFlow<String?> = _paintedBookUuid.asStateFlow()
+
     val currentPhase: WebEnginePhase
         get() = _phase.value
 
@@ -199,6 +202,7 @@ class WebEngineController : ReaderEngineHandle {
                     allocateGeneration()
                     appliedStyleSnapshot = null
                     _selectionActive.value = false
+                    _paintedBookUuid.value = null
                     configuredBookUuid = null
                     configuredChapterCount = -1
                     WebEnginePhase.AwaitingLoad(
@@ -316,6 +320,7 @@ class WebEngineController : ReaderEngineHandle {
             is WebEnginePhase.Ready -> {
                 allocateGeneration()
                 appliedStyleSnapshot = null
+                _paintedBookUuid.value = null
                 configuredBookUuid = null
                 configuredChapterCount = -1
                 Triple(null, emptyList(), currentKnownChapterIndex())
@@ -429,6 +434,7 @@ class WebEngineController : ReaderEngineHandle {
     fun detachWebView() {
         this.transport = null
         _selectionActive.value = false
+        _paintedBookUuid.value = null
         val lastChapter = currentKnownChapterIndex()
         allocateGeneration()
         appliedStyleSnapshot = null
@@ -650,6 +656,7 @@ class WebEngineController : ReaderEngineHandle {
                     activeTransport.sendCommand(configureCmd)
                 }
                 if (current.activeBookUuid != bookUuid) {
+                    _paintedBookUuid.value = null
                     _phase.value = current.copy(activeBookUuid = bookUuid)
                 }
                 activeTransport.sendCommand(
@@ -706,6 +713,18 @@ class WebEngineController : ReaderEngineHandle {
                 val updated = current.copy(isInitReady = true)
                 _phase.value = updated
                 completeLoadingIfReady(updated)
+            }
+            is ReaderOutboundEvent.StageReady -> {
+                val current = _phase.value
+                val resolvedBookUuid = event.bookUuid?.takeIf { it.isNotEmpty() }
+                    ?: configuredBookUuid
+                    ?: (current as? WebEnginePhase.Ready)?.activeBookUuid
+                if (current is WebEnginePhase.Ready) {
+                    _phase.value = current.copy(activeChapterIndex = event.chapterIndex)
+                }
+                if (!resolvedBookUuid.isNullOrEmpty()) {
+                    _paintedBookUuid.value = resolvedBookUuid
+                }
             }
             is ReaderOutboundEvent.NavigationAck -> {
                 if (event.success) {

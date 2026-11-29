@@ -293,6 +293,7 @@ data class AcquiredReaderWebView(
 
 object ReaderEngineWarmup {
     private const val TAG = "ReaderEngineWarmup"
+    private const val EAGER_POOL_FALLBACK_DELAY_MS = 80L
 
     private class PooledShellEntry(
         val webView: ReaderWebView,
@@ -325,6 +326,8 @@ object ReaderEngineWarmup {
     private val isStaticWarmed = AtomicBoolean(false)
     @Volatile
     private var isIdleShellScheduled = false
+    @Volatile
+    private var eagerPoolFallbackRunnable: Runnable? = null
     @Volatile
     private var pooledShell: PooledShellEntry? = null
 
@@ -361,6 +364,17 @@ object ReaderEngineWarmup {
         warmupOnIdle(context)
     }
 
+    /** 冷启动直达阅读器时在主线程尽早初始化常驻壳，将 Chromium 启动与 Room 查询并行藏于 Splash 之下。 */
+    fun warmupForImmediateReader(context: Context) {
+        val appContext = context.applicationContext
+        if (pooledShell != null) return
+        mainHandler.post {
+            if (pooledShell == null) {
+                createPooledWebViewNow(appContext)
+            }
+        }
+    }
+
     fun prewarmBook(
         context: Context,
         bookId: Long,
@@ -369,7 +383,7 @@ object ReaderEngineWarmup {
     ) {
         if (bookId <= 0L) return
         val appContext = context.applicationContext
-        schedulePooledWebViewCreation(appContext)
+        schedulePooledWebViewCreation(appContext, eager = true)
 
         val requestKey = if (chapterIndexOverride != null) {
             (bookId shl 16) xor (chapterIndexOverride.toLong() and 0xFFFFL)
@@ -381,11 +395,10 @@ object ReaderEngineWarmup {
         val job = ioScope.launch {
             try {
                 warmupStaticAssets(appContext)
-                val libraryService = AppDataRegistry.bookLibraryService(appContext)
                 val repository = AppDataRegistry.bookRepository(appContext)
 
                 val (book, chapters, progress) = coroutineScope {
-                    val bookDeferred = async { libraryService.ensureFreshBook(bookId) }
+                    val bookDeferred = async { repository.getBook(bookId) }
                     val chaptersDeferred = async { repository.getChapters(bookId) }
                     val progressDeferred = async { repository.getProgress(bookId) }
                     Triple(bookDeferred.await(), chaptersDeferred.await(), progressDeferred.await())
@@ -454,6 +467,7 @@ object ReaderEngineWarmup {
     }
 
     fun acquireWebView(context: Context, activeHandler: WebBridgeHandler): AcquiredReaderWebView {
+        cancelEagerPoolFallback()
         val entry = pooledShell
         if (entry != null) {
             pooledShell = null
@@ -534,6 +548,7 @@ object ReaderEngineWarmup {
         BookSessionPool.trimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             val dispose = Runnable {
+                cancelEagerPoolFallback()
                 val entry = pooledShell ?: return@Runnable
                 pooledShell = null
                 entry.closePrewarmedProvider()
@@ -624,7 +639,7 @@ object ReaderEngineWarmup {
             ResolvedWritingLayout.HORIZONTAL_LTR
         }
 
-    private fun prewarmChapterInPooledShell(
+    internal fun prewarmChapterInPooledShell(
         appContext: Context,
         book: Book,
         chapters: List<Chapter>,
@@ -713,29 +728,60 @@ object ReaderEngineWarmup {
         webView.destroy()
     }
 
-    private fun schedulePooledWebViewCreation(appContext: Context) {
+    private fun cancelEagerPoolFallback() {
+        eagerPoolFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+        eagerPoolFallbackRunnable = null
+    }
+
+    private fun premeasurePooledWebView(appContext: Context, webView: ReaderWebView) {
+        val metrics = appContext.resources.displayMetrics
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+        if (width <= 0 || height <= 0) return
+        val wSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
+        val hSpec = View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+        webView.measure(wSpec, hSpec)
+        webView.layout(0, 0, width, height)
+    }
+
+    private fun createPooledWebViewNow(appContext: Context) {
+        cancelEagerPoolFallback()
+        if (pooledShell != null) return
+        runCatching {
+            val entryHolder = arrayOfNulls<PooledShellEntry>(1)
+            val poolHandler = createPoolBridgeHandler(appContext, entryHolder)
+            val router = ReaderBridgeRouter(poolHandler)
+            val webView = createConfiguredWebView(MutableContextWrapper(appContext), router)
+            premeasurePooledWebView(appContext, webView)
+            val entry = PooledShellEntry(webView, router, poolHandler)
+            entryHolder[0] = entry
+            webView.webViewClient = createPoolWebViewClient(appContext, entry)
+            pooledShell = entry
+            webView.loadUrl(ReaderAssetCache.SHELL_URL)
+        }
+    }
+
+    private fun schedulePooledWebViewCreation(appContext: Context, eager: Boolean = false) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { schedulePooledWebViewCreation(appContext) }
+            mainHandler.post { schedulePooledWebViewCreation(appContext, eager) }
             return
         }
-        if (pooledShell != null || isIdleShellScheduled) return
-        isIdleShellScheduled = true
-        Looper.myQueue().addIdleHandler {
-            isIdleShellScheduled = false
-            if (pooledShell == null) {
-                runCatching {
-                    val entryHolder = arrayOfNulls<PooledShellEntry>(1)
-                    val poolHandler = createPoolBridgeHandler(appContext, entryHolder)
-                    val router = ReaderBridgeRouter(poolHandler)
-                    val webView = createConfiguredWebView(MutableContextWrapper(appContext), router)
-                    val entry = PooledShellEntry(webView, router, poolHandler)
-                    entryHolder[0] = entry
-                    webView.webViewClient = createPoolWebViewClient(appContext, entry)
-                    pooledShell = entry
-                    webView.loadUrl(ReaderAssetCache.SHELL_URL)
-                }
+        if (pooledShell != null) return
+        if (!isIdleShellScheduled) {
+            isIdleShellScheduled = true
+            Looper.myQueue().addIdleHandler {
+                isIdleShellScheduled = false
+                createPooledWebViewNow(appContext)
+                false
             }
-            false
+        }
+        if (eager && eagerPoolFallbackRunnable == null) {
+            val fallback = Runnable {
+                eagerPoolFallbackRunnable = null
+                createPooledWebViewNow(appContext)
+            }
+            eagerPoolFallbackRunnable = fallback
+            mainHandler.postDelayed(fallback, EAGER_POOL_FALLBACK_DELAY_MS)
         }
     }
 

@@ -168,6 +168,7 @@ class WebBridgeHandler(
         const val EVENT_PROGRESS_CHANGED = "PROGRESS_CHANGED"
         const val EVENT_TEXT_SELECTION_CHANGED = "TEXT_SELECTION_CHANGED"
         const val EVENT_INIT_READY = "INIT_READY"
+        const val EVENT_STAGE_READY = "STAGE_READY"
         const val EVENT_TAP_CENTER = "TAP_CENTER"
         const val EVENT_TAP_ACTION = "TAP_ACTION"
         const val EVENT_DOUBLE_TAP = "DOUBLE_TAP"
@@ -202,6 +203,11 @@ class WebBridgeHandler(
                     ReaderJson.decodeFromString<ReaderOutboundEvent.TextSelectionChanged>(safeJsonStr)
                 }
                 EVENT_INIT_READY -> ReaderOutboundEvent.InitReady
+                EVENT_STAGE_READY -> {
+                    val ready = ReaderJson.decodeFromString<ReaderOutboundEvent.StageReady>(safeJsonStr)
+                    require(ready.chapterIndex >= 0) { "STAGE_READY chapterIndex cannot be negative: ${ready.chapterIndex}" }
+                    ready
+                }
                 EVENT_TAP_CENTER -> ReaderOutboundEvent.TapCenter
                 EVENT_TAP_ACTION -> {
                     val tapAction = ReaderJson.decodeFromString<ReaderOutboundEvent.TapAction>(safeJsonStr)

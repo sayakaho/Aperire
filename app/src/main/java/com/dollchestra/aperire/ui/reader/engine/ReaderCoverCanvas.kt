@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -44,6 +45,7 @@ import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.components.book.BookCoverArtwork
 import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
@@ -294,9 +296,9 @@ fun ReaderCoverCanvas(
                 .background(Color.Black)
         ) {
             CoverBlurBackdrop(
-                coverBitmap = backdropBitmap ?: coverBitmap,
+                coverBitmap = backdropBitmap,
                 scrim = CoverBlurScrim.ReaderDark(),
-                blurRadius = if (backdropBitmap != null) 0.dp else 24.dp,
+                blurRadius = 0.dp,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -331,10 +333,15 @@ fun ReaderCoverCanvas(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                BookCoverArtwork(
+                    title = book.title,
+                    bookId = book.id,
+                    coverPath = book.coverPath,
+                    shape = RectangleShape,
+                    showSpineLine = false,
+                    enforceAspectRatio = false,
+                    crossfadeMillis = 0,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
         }
