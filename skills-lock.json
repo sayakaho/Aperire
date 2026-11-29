@@ -2,9 +2,9 @@
   "version": 2,
   "skills": {
     "code-optimizer": {
-      "source": "../../../.agents/skills",
+      "source": "../../../.agents/skills-library",
       "sourceType": "local",
-      "computedHash": "dadbbb62f50736c568021eef1a29574c6ba5eb5e329e7a97908bbbd447886b0d"
+      "computedHash": "d5cda78e37cea015c945129df99cef574dfcc3b10f87f0d801a40d456559b778"
     },
     "safe-commit": {
       "source": "../../../.agents/skills/safe-commit",

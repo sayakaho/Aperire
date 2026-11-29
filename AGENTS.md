@@ -108,7 +108,7 @@ Before modifying code in a specialized domain, inspect the corresponding skill o
 | **Internationalization (i18n)** | `res/values*/strings*.xml` | [.agents/skills/i18n-advisor/SKILL.md](.agents/skills/i18n-advisor/SKILL.md) |
 | **Storage, DB, Sync & Engine** | `data/`, `domain/`, `web-reader/` | [`docs/architecture/data-persistence.md`](docs/architecture/data-persistence.md) · [`docs/architecture/cloud-sync.md`](docs/architecture/cloud-sync.md) · [`docs/architecture/web-reader-engine.md`](docs/architecture/web-reader-engine.md) |
 | **Preview, Device & Version Lookup** | `@Preview`, AVD / Device, `libs.versions.toml` | `android` CLI (`android-cli` skill: `studio render-compose-preview`, `studio version-lookup`, `layout`, `screen`) |
-| **Bug RCA & Runtime Diagnostics** | ADB / CDP / Perfetto | [.agents/skills/locate-bug/SKILL.md](.agents/skills/locate-bug/SKILL.md) · [.agents/skills/runtime-debugger/SKILL.md](.agents/skills/runtime-debugger/SKILL.md) · [.agents/skills/android-profiler/SKILL.md](.agents/skills/android-profiler/SKILL.md) |
+| **Bug RCA & Runtime Diagnostics** | ADB / CDP / Perfetto | [.agents/skills/runtime-debugger/SKILL.md](.agents/skills/runtime-debugger/SKILL.md) · [.agents/skills/android-profiler/SKILL.md](.agents/skills/android-profiler/SKILL.md) |
 | **Code Refactoring & Optimization** | All Packages | [.agents/skills/code-optimizer/SKILL.md](.agents/skills/code-optimizer/SKILL.md) |
 | **Testing & R8 Optimization** | `app/src/test/`, `proguard-rules.pro` | [.agents/skills/testing-setup/SKILL.md](.agents/skills/testing-setup/SKILL.md) · [.agents/skills/r8-analyzer/SKILL.md](.agents/skills/r8-analyzer/SKILL.md) |
 
