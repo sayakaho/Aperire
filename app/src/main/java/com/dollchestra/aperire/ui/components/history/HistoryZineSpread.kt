@@ -343,12 +343,16 @@ private fun HistoryZineCallbacks.resolveNodeBinding(
     node: ReadingTimelineNode,
 ): Pair<Boolean, SpecimenNodeCallbacks> {
     val bookId = node.book.id
-    if (node.book.isRemovedFromShelf) {
+    if (!node.book.hasLocalSource) {
         val nodeCallbacks = SpecimenNodeCallbacks(
             onPressDown = null,
             onClick = { onOpenBookDetail(bookId) },
             onOpenDetail = { onOpenBookDetail(bookId) },
-            onRequestPurge = { onRequestPurgeBook(node.book) },
+            onRequestPurge = if (node.book.isArchived) {
+                { onRequestPurgeBook(node.book) }
+            } else {
+                null
+            },
         )
         return false to nodeCallbacks
     }

@@ -109,7 +109,7 @@ fun CloudUploadDestinationSheet(
     val bookMgmtSettings by bookMgmtStore.settingsState.collectAsStateWithLifecycle()
 
     val localBooks = remember(books) {
-        books.filter { it.resolveImportOrigin() == BookImportOrigin.Local && !it.isRemovedFromShelf }
+        books.filter { it.resolveImportOrigin() == BookImportOrigin.Local && it.hasLocalSource && it.isOnShelf }
     }
     val skippedCloudCount = (books.size - localBooks.size).coerceAtLeast(0)
     val relativeDirsByBookId = remember(localBooks, bookMgmtSettings.scanDirectories) {

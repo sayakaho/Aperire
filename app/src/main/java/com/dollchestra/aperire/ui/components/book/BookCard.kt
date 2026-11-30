@@ -1362,13 +1362,16 @@ private val previewMockBook = Book(
     id = 1L,
     title = "雪国",
     author = "川端康成",
-    fileUri = "/fake/path/yukiguni.epub",
-    fileSize = 1024L * 512L,
-    format = "epub",
-    charset = "UTF-8",
     totalChapters = 12,
     series = "川端康成文集",
-    seriesPosition = 1f
+    seriesPosition = 1f,
+    source = com.dollchestra.aperire.domain.book.BookSource(
+        bookId = 1L,
+        localFileUri = "/fake/path/yukiguni.epub",
+        fileSize = 1024L * 512L,
+        format = "epub",
+        charset = "UTF-8"
+    )
 )
 
 @Preview(name = "Grid Book Card - Normal", showBackground = true, widthDp = 160)

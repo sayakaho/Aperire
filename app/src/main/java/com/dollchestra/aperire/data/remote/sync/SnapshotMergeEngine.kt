@@ -1,0 +1,446 @@
+package com.dollchestra.aperire.data.remote.sync
+
+import android.content.Context
+import com.dollchestra.aperire.data.db.BookDao
+import com.dollchestra.aperire.data.db.BookEntity
+import com.dollchestra.aperire.data.db.BookFingerprintEntity
+import com.dollchestra.aperire.data.db.BookSourceEntity
+import com.dollchestra.aperire.data.db.BookTombstoneEntity
+import com.dollchestra.aperire.data.db.BookWithSource
+import com.dollchestra.aperire.data.storage.BookStorageHelper
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.CoverProbeState
+import com.dollchestra.aperire.domain.book.ShelfState
+import java.io.File
+
+internal data class BookMergeStats(
+    val restoredBookCount: Int = 0,
+    val onShelfBookCount: Int = 0,
+    val archivedBookCount: Int = 0,
+    val restoredCoverCount: Int = 0,
+    val purgedBookCount: Int = 0,
+    val resolvedBooksByRemoteUuid: Map<String, Book> = emptyMap()
+)
+
+internal data class ResolvedCoverMerge(
+    val coverHash: String?,
+    val coverPath: String?,
+    val coverUpdatedAt: Long,
+    val coverProbeState: CoverProbeState,
+    val appliedNewCover: Boolean
+)
+
+/**
+ * 书目身份双键对齐（`bookUuid` -> `book_fingerprints`）、墓碑清理、元数据/封面 LWW 与便携远端源收敛引擎。
+ */
+internal class SnapshotMergeEngine(
+    private val context: Context,
+    private val bookDao: BookDao
+) {
+    private class LocalBookIndex(
+        val booksById: MutableMap<Long, BookWithSource>,
+        val booksByUuid: MutableMap<String, BookWithSource>,
+        val bookIdByHash: MutableMap<String, Long>
+    )
+
+    suspend fun mergeTombstonesAndBooks(
+        payload: SnapshotPayload,
+        includeCovers: Boolean,
+        extractedCoverHashes: Set<String>,
+        now: Long,
+        tombstoneRetentionMs: Long
+    ): BookMergeStats {
+        bookDao.pruneOldTombstones(now - tombstoneRetentionMs)
+        val tombstoneMap = mergeTombstones(payload.tombstones)
+        val purgedCount = purgeStaleLocalBooks(tombstoneMap)
+        val index = loadLocalBookIndex()
+
+        val resolvedByRemoteUuid = LinkedHashMap<String, Book>(payload.books.size)
+        val appliedCoverHashes = HashSet<String>()
+        var restoredBooks = 0
+        var onShelfBooks = 0
+        var archivedBooks = 0
+        var restoredCovers = 0
+
+        for (remote in payload.books) {
+            if (remote.bookUuid.isBlank() || isSuppressedByTombstone(remote, tombstoneMap)) continue
+            val existingRow = findMatchingLocalRow(remote, index)
+            if (existingRow != null) {
+                val appliedCover = mergeIntoExistingBook(
+                    existingRow = existingRow,
+                    remote = remote,
+                    includeCovers = includeCovers,
+                    extractedCoverHashes = extractedCoverHashes,
+                    now = now,
+                    index = index,
+                    resolvedByRemoteUuid = resolvedByRemoteUuid
+                )
+                if (appliedCover != null && appliedCoverHashes.add(appliedCover)) {
+                    restoredCovers++
+                }
+            } else {
+                val (insertedBook, appliedCover) = insertNewBookFromRemote(
+                    remote = remote,
+                    includeCovers = includeCovers,
+                    extractedCoverHashes = extractedCoverHashes,
+                    now = now,
+                    index = index,
+                    resolvedByRemoteUuid = resolvedByRemoteUuid
+                )
+                restoredBooks++
+                if (insertedBook.shelfState == ShelfState.ON_SHELF) onShelfBooks++ else archivedBooks++
+                if (appliedCover != null && appliedCoverHashes.add(appliedCover)) {
+                    restoredCovers++
+                }
+            }
+        }
+
+        for ((uuid, row) in index.booksByUuid) {
+            resolvedByRemoteUuid.putIfAbsent(uuid, row.toDomain())
+        }
+
+        return BookMergeStats(
+            restoredBookCount = restoredBooks,
+            onShelfBookCount = onShelfBooks,
+            archivedBookCount = archivedBooks,
+            restoredCoverCount = restoredCovers,
+            purgedBookCount = purgedCount,
+            resolvedBooksByRemoteUuid = resolvedByRemoteUuid
+        )
+    }
+
+    private suspend fun mergeTombstones(remoteTombstones: List<SnapshotTombstone>): Map<String, Long> {
+        val map = bookDao.getAllTombstones().associate { it.bookUuid to it.purgedAt }.toMutableMap()
+        if (remoteTombstones.isEmpty()) return map
+        val toUpsert = remoteTombstones.mapNotNull { remote ->
+            if (remote.bookUuid.isBlank()) return@mapNotNull null
+            val mergedAt = maxOf(map[remote.bookUuid] ?: 0L, remote.purgedAt)
+            map[remote.bookUuid] = mergedAt
+            BookTombstoneEntity(bookUuid = remote.bookUuid, purgedAt = mergedAt)
+        }
+        if (toUpsert.isNotEmpty()) {
+            bookDao.upsertTombstones(toUpsert)
+        }
+        return map
+    }
+
+    private suspend fun purgeStaleLocalBooks(tombstoneMap: Map<String, Long>): Int {
+        if (tombstoneMap.isEmpty()) return 0
+        val deletedIds = bookDao.getAllBooksIncludingArchivedSnapshot().mapNotNull { row ->
+            val purgedAt = tombstoneMap[row.book.bookUuid] ?: return@mapNotNull null
+            val localActivity = maxOf(
+                row.book.lastReadAt,
+                row.book.metadataUpdatedAt,
+                row.book.shelfStateUpdatedAt,
+                row.book.createdAt
+            )
+            if (purgedAt > localActivity) row.book.id else null
+        }
+        if (deletedIds.isNotEmpty()) {
+            bookDao.deleteBooks(deletedIds)
+        }
+        return deletedIds.size
+    }
+
+    private suspend fun loadLocalBookIndex(): LocalBookIndex {
+        val localRows = bookDao.getAllBooksIncludingArchivedSnapshot()
+        val localFingerprints = bookDao.getAllFingerprints()
+        val booksById = localRows.associateBy { it.book.id }.toMutableMap()
+        val booksByUuid = localRows.filter { it.book.bookUuid.isNotBlank() }
+            .associateBy { it.book.bookUuid }
+            .toMutableMap()
+        val bookIdByHash = HashMap<String, Long>(localFingerprints.size + localRows.size)
+        for (row in localRows) {
+            row.source?.fileHash?.takeIf(String::isNotBlank)?.let { bookIdByHash.putIfAbsent(it, row.book.id) }
+        }
+        for (fp in localFingerprints) {
+            if (fp.fileHash.isNotBlank()) bookIdByHash.putIfAbsent(fp.fileHash, fp.bookId)
+        }
+        return LocalBookIndex(booksById, booksByUuid, bookIdByHash)
+    }
+
+    private fun isSuppressedByTombstone(remote: SnapshotBookRecord, tombstones: Map<String, Long>): Boolean {
+        val purgedAt = tombstones[remote.bookUuid] ?: return false
+        val remoteActivity = maxOf(
+            remote.lastReadAt,
+            remote.metadataUpdatedAt,
+            remote.shelfStateUpdatedAt,
+            remote.createdAt
+        )
+        return purgedAt > remoteActivity
+    }
+
+    private fun findMatchingLocalRow(remote: SnapshotBookRecord, index: LocalBookIndex): BookWithSource? {
+        index.booksByUuid[remote.bookUuid]?.let { return it }
+        return remote.fingerprints.firstNotNullOfOrNull { fp ->
+            index.bookIdByHash[fp.fileHash]?.let { id -> index.booksById[id] }
+        }
+    }
+
+    private suspend fun mergeIntoExistingBook(
+        existingRow: BookWithSource,
+        remote: SnapshotBookRecord,
+        includeCovers: Boolean,
+        extractedCoverHashes: Set<String>,
+        now: Long,
+        index: LocalBookIndex,
+        resolvedByRemoteUuid: MutableMap<String, Book>
+    ): String? {
+        val localBook = existingRow.book
+        val canonicalUuid = if (localBook.bookUuid != remote.bookUuid) {
+            chooseCanonicalUuid(localBook.bookUuid, localBook.createdAt, remote.bookUuid, remote.createdAt)
+        } else {
+            localBook.bookUuid
+        }
+        val (mergedShelfState, mergedShelfUpdatedAt) = resolveShelfState(localBook, remote)
+        val cover = resolveMergedCover(localBook, remote, includeCovers, extractedCoverHashes)
+
+        val mergedEntity = mergeBookMetadata(localBook, remote).copy(
+            bookUuid = canonicalUuid,
+            shelfState = mergedShelfState,
+            shelfStateUpdatedAt = mergedShelfUpdatedAt,
+            coverHash = cover.coverHash,
+            coverPath = cover.coverPath,
+            coverUpdatedAt = cover.coverUpdatedAt,
+            coverProbeState = cover.coverProbeState,
+            lastReadAt = maxOf(localBook.lastReadAt, remote.lastReadAt)
+        )
+        if (mergedEntity != localBook) {
+            if (canonicalUuid != localBook.bookUuid) {
+                index.booksByUuid.remove(localBook.bookUuid)
+            }
+            bookDao.updateBook(mergedEntity)
+        }
+
+        val effectiveSource = upsertPortableSourceIfEligible(existingRow.source, localBook.id, remote, now)
+        upsertRemoteFingerprints(localBook.id, remote.fingerprints, now, index)
+
+        val updatedRow = existingRow.copy(book = mergedEntity, source = effectiveSource)
+        index.booksById[localBook.id] = updatedRow
+        index.booksByUuid[canonicalUuid] = updatedRow
+        resolvedByRemoteUuid[remote.bookUuid] = updatedRow.toDomain()
+        return if (cover.appliedNewCover) cover.coverHash else null
+    }
+
+    private suspend fun insertNewBookFromRemote(
+        remote: SnapshotBookRecord,
+        includeCovers: Boolean,
+        extractedCoverHashes: Set<String>,
+        now: Long,
+        index: LocalBookIndex,
+        resolvedByRemoteUuid: MutableMap<String, Book>
+    ): Pair<BookEntity, String?> {
+        val coverHash = if (includeCovers) remote.coverHash?.takeIf(String::isNotBlank) else null
+        val localCoverPath = coverHash?.let { resolveAvailableLocalCoverPath(it, extractedCoverHashes) }
+        val coverProbeState = when {
+            localCoverPath != null -> CoverProbeState.READY
+            coverHash != null -> CoverProbeState.UNPROBED
+            else -> CoverProbeState.MISSING
+        }
+        val fallbackTitle = remote.portableSource?.originalFileName?.substringBeforeLast('.')
+            ?.takeIf(String::isNotBlank) ?: remote.bookUuid.take(8)
+        val createdAt = remote.createdAt.takeIf { it > 0L } ?: now
+        val shelfUpdatedAt = remote.shelfStateUpdatedAt.takeIf { it > 0L } ?: createdAt
+
+        val entity = BookEntity(
+            bookUuid = remote.bookUuid,
+            shelfState = remote.shelfState,
+            shelfStateUpdatedAt = shelfUpdatedAt,
+            title = remote.title.ifBlank { fallbackTitle },
+            author = remote.author,
+            description = remote.description,
+            series = remote.series,
+            seriesPosition = remote.seriesPosition,
+            coverPath = localCoverPath,
+            coverHash = coverHash,
+            coverUpdatedAt = remote.coverUpdatedAt,
+            coverProbeState = coverProbeState,
+            wordCount = remote.wordCount.coerceAtLeast(0L),
+            totalChapters = remote.totalChapters.coerceAtLeast(0),
+            originalTitle = remote.originalTitle,
+            titleSort = remote.titleSort,
+            authorSort = remote.authorSort,
+            subtitle = remote.subtitle,
+            illustrator = remote.illustrator,
+            translator = remote.translator,
+            publisher = remote.publisher,
+            publishDate = remote.publishDate,
+            extent = remote.extent,
+            publicationType = remote.publicationType,
+            sourceUrl = remote.sourceUrl,
+            isbn = remote.isbn,
+            language = remote.language,
+            subjects = remote.subjects,
+            rights = remote.rights,
+            pageProgressionDirection = remote.pageProgressionDirection,
+            primaryWritingMode = remote.primaryWritingMode,
+            metadataUpdatedAt = remote.metadataUpdatedAt.takeIf { it > 0L } ?: now,
+            createdAt = createdAt,
+            lastReadAt = remote.lastReadAt
+        )
+        val newId = bookDao.insertBook(entity)
+        val persistedBook = entity.copy(id = newId)
+        val insertedSource = upsertPortableSourceIfEligible(null, newId, remote, now)
+        upsertRemoteFingerprints(newId, remote.fingerprints, now, index)
+
+        val newRow = BookWithSource(persistedBook, insertedSource)
+        index.booksById[newId] = newRow
+        index.booksByUuid[remote.bookUuid] = newRow
+        resolvedByRemoteUuid[remote.bookUuid] = newRow.toDomain()
+        return persistedBook to if (localCoverPath != null) coverHash else null
+    }
+
+    private suspend fun upsertPortableSourceIfEligible(
+        existingSource: BookSourceEntity?,
+        bookId: Long,
+        remote: SnapshotBookRecord,
+        now: Long
+    ): BookSourceEntity? {
+        val remotePortable = remote.portableSource ?: return existingSource
+        if (!remotePortable.originType.isRemote) return existingSource
+        if (existingSource?.localFileUri?.isNotBlank() == true) return existingSource
+        val nextSource = BookSourceEntity(
+            bookId = bookId,
+            originType = remotePortable.originType,
+            originUri = remotePortable.originUri,
+            originDisplayPath = remotePortable.originDisplayPath,
+            originMetaJson = remotePortable.originMetaJson,
+            localFileUri = null,
+            originalFileName = remotePortable.originalFileName,
+            fileHash = remote.fingerprints.firstOrNull()?.fileHash,
+            fileSize = remotePortable.fileSize,
+            format = remotePortable.format,
+            attachedAt = now
+        )
+        bookDao.upsertSource(nextSource)
+        return nextSource
+    }
+
+    private suspend fun upsertRemoteFingerprints(
+        bookId: Long,
+        fingerprints: List<SnapshotFingerprint>,
+        now: Long,
+        index: LocalBookIndex
+    ) {
+        if (fingerprints.isEmpty()) return
+        val entities = fingerprints.mapNotNull { fp ->
+            if (fp.fileHash.isBlank()) return@mapNotNull null
+            index.bookIdByHash[fp.fileHash] = bookId
+            BookFingerprintEntity(
+                bookId = bookId,
+                fileHash = fp.fileHash,
+                fileSize = fp.fileSize,
+                format = fp.format,
+                recordedAt = fp.recordedAt.takeIf { it > 0L } ?: now
+            )
+        }
+        if (entities.isNotEmpty()) bookDao.upsertFingerprints(entities)
+    }
+
+    private fun resolveAvailableLocalCoverPath(coverHash: String, extractedCoverHashes: Set<String>): String? {
+        val rel = BookStorageHelper.resolveCoverRelativePathByHash(coverHash)
+        val file = File(context.filesDir, rel)
+        return if (coverHash in extractedCoverHashes || (file.isFile && file.length() > 0L)) rel else null
+    }
+
+    private fun chooseCanonicalUuid(
+        localUuid: String,
+        localCreatedAt: Long,
+        remoteUuid: String,
+        remoteCreatedAt: Long
+    ): String {
+        if (localUuid.isBlank()) return remoteUuid
+        if (remoteUuid.isBlank()) return localUuid
+        return when {
+            remoteCreatedAt in 1L until localCreatedAt -> remoteUuid
+            localCreatedAt in 1L until remoteCreatedAt -> localUuid
+            remoteUuid < localUuid -> remoteUuid
+            else -> localUuid
+        }
+    }
+
+    private fun resolveShelfState(local: BookEntity, remote: SnapshotBookRecord): Pair<ShelfState, Long> {
+        val localUpdated = maxOf(local.shelfStateUpdatedAt, local.createdAt)
+        val remoteUpdated = maxOf(remote.shelfStateUpdatedAt, remote.createdAt)
+        return if (remoteUpdated > localUpdated) {
+            remote.shelfState to remoteUpdated
+        } else {
+            local.shelfState to localUpdated
+        }
+    }
+
+    private fun resolveMergedCover(
+        local: BookEntity,
+        remote: SnapshotBookRecord,
+        includeCovers: Boolean,
+        extractedCoverHashes: Set<String>
+    ): ResolvedCoverMerge {
+        if (!includeCovers) {
+            return ResolvedCoverMerge(
+                coverHash = local.coverHash,
+                coverPath = local.coverPath,
+                coverUpdatedAt = local.coverUpdatedAt,
+                coverProbeState = local.coverProbeState,
+                appliedNewCover = false
+            )
+        }
+        val remoteHash = remote.coverHash?.takeIf(String::isNotBlank)
+        val localHash = local.coverHash?.takeIf(String::isNotBlank)
+        val useRemote = remoteHash != null && (localHash == null || remote.coverUpdatedAt > local.coverUpdatedAt)
+        val winningHash = if (useRemote) remoteHash else (localHash ?: remoteHash)
+        val winningUpdatedAt = maxOf(local.coverUpdatedAt, remote.coverUpdatedAt)
+        if (winningHash == null) {
+            return ResolvedCoverMerge(null, local.coverPath, winningUpdatedAt, local.coverProbeState, false)
+        }
+        val availablePath = resolveAvailableLocalCoverPath(winningHash, extractedCoverHashes)
+        return if (availablePath != null) {
+            val appliedNew = local.coverPath != availablePath || local.coverProbeState != CoverProbeState.READY
+            ResolvedCoverMerge(winningHash, availablePath, winningUpdatedAt, CoverProbeState.READY, appliedNew)
+        } else {
+            ResolvedCoverMerge(winningHash, null, winningUpdatedAt, CoverProbeState.UNPROBED, false)
+        }
+    }
+
+    private fun mergeBookMetadata(local: BookEntity, remote: SnapshotBookRecord): BookEntity {
+        val preferRemote = remote.metadataUpdatedAt > local.metadataUpdatedAt
+        fun pickText(localVal: String?, remoteVal: String?): String? {
+            val l = localVal?.takeIf(String::isNotBlank)
+            val r = remoteVal?.takeIf(String::isNotBlank)
+            return if (preferRemote) r ?: l else l ?: r
+        }
+
+        val nextTitle = if (preferRemote) remote.title.ifBlank { local.title } else local.title.ifBlank { remote.title }
+        val nextSeriesPos = if (preferRemote) {
+            remote.seriesPosition ?: local.seriesPosition
+        } else {
+            local.seriesPosition ?: remote.seriesPosition
+        }
+        return local.copy(
+            title = nextTitle,
+            author = pickText(local.author, remote.author),
+            description = pickText(local.description, remote.description),
+            series = pickText(local.series, remote.series),
+            seriesPosition = nextSeriesPos,
+            wordCount = maxOf(local.wordCount, remote.wordCount),
+            totalChapters = maxOf(local.totalChapters, remote.totalChapters),
+            originalTitle = pickText(local.originalTitle, remote.originalTitle),
+            titleSort = pickText(local.titleSort, remote.titleSort),
+            authorSort = pickText(local.authorSort, remote.authorSort),
+            subtitle = pickText(local.subtitle, remote.subtitle),
+            illustrator = pickText(local.illustrator, remote.illustrator),
+            translator = pickText(local.translator, remote.translator),
+            publisher = pickText(local.publisher, remote.publisher),
+            publishDate = pickText(local.publishDate, remote.publishDate),
+            extent = pickText(local.extent, remote.extent),
+            publicationType = pickText(local.publicationType, remote.publicationType),
+            sourceUrl = pickText(local.sourceUrl, remote.sourceUrl),
+            isbn = pickText(local.isbn, remote.isbn),
+            language = pickText(local.language, remote.language),
+            subjects = pickText(local.subjects, remote.subjects),
+            rights = pickText(local.rights, remote.rights),
+            pageProgressionDirection = pickText(local.pageProgressionDirection, remote.pageProgressionDirection),
+            primaryWritingMode = pickText(local.primaryWritingMode, remote.primaryWritingMode),
+            metadataUpdatedAt = maxOf(local.metadataUpdatedAt, remote.metadataUpdatedAt)
+        )
+    }
+}

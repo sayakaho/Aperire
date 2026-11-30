@@ -7,6 +7,7 @@ import android.os.Looper
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookEntity
 import com.dollchestra.aperire.data.db.BookManifestEntity
+import com.dollchestra.aperire.data.db.BookSourceEntity
 import com.dollchestra.aperire.data.db.ChapterEntity
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
@@ -83,12 +84,17 @@ class BookDetailManifestObservationTest {
                 author = "测试作者",
                 series = series,
                 seriesPosition = seriesPosition,
+                totalChapters = 2
+            )
+        )
+        database.bookDao().upsertSource(
+            BookSourceEntity(
+                bookId = bookId,
+                localFileUri = "/sandbox/$uuid.epub",
                 originalFileName = "$title.epub",
-                fileUri = "/sandbox/$uuid.epub",
                 fileSize = 4096L,
                 format = "epub",
-                charset = "UTF-8",
-                totalChapters = 2
+                charset = "UTF-8"
             )
         )
         database.bookDao().upsertManifest(
@@ -155,7 +161,7 @@ class BookDetailManifestObservationTest {
 
         runBlocking(Dispatchers.IO) {
             val current = database.bookDao().getBookById(bookId)!!
-            database.bookDao().updateBook(current.copy(wordCount = 88_000L))
+            database.bookDao().updateBook(current.book.copy(wordCount = 88_000L))
         }
         pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
@@ -420,12 +426,17 @@ class BookDetailManifestObservationTest {
                 bookUuid = uuid,
                 title = title,
                 author = "测试作者",
+                totalChapters = chapterPaths.size
+            )
+        )
+        database.bookDao().upsertSource(
+            BookSourceEntity(
+                bookId = bookId,
+                localFileUri = filePath,
                 originalFileName = "$title.epub",
-                fileUri = filePath,
                 fileSize = File(filePath).length(),
                 format = "epub",
-                charset = "UTF-8",
-                totalChapters = chapterPaths.size
+                charset = "UTF-8"
             )
         )
         database.bookDao().upsertManifest(

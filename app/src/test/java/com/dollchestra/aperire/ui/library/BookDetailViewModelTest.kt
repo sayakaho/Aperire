@@ -5,6 +5,7 @@ import android.os.Looper
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookEntity
+import com.dollchestra.aperire.data.db.BookSourceEntity
 import com.dollchestra.aperire.data.db.ChapterEntity
 import com.dollchestra.aperire.data.db.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.ReadingProgressEntity
@@ -15,8 +16,11 @@ import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
+import com.dollchestra.aperire.domain.book.BookSource
+import com.dollchestra.aperire.domain.book.BookSourceOrigin
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.book.ShelfState
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
@@ -91,26 +95,31 @@ class BookDetailViewModelTest {
         seriesPosition: Float? = null,
         sourceDisplayPath: String? = null,
         createdAt: Long = System.currentTimeMillis(),
-        removedAt: Long? = null
+        shelfState: ShelfState = ShelfState.ON_SHELF
     ): Long = runBlocking(Dispatchers.IO) {
         val uuid = UUID.randomUUID().toString()
         val bookId = database.bookDao().insertBook(
             BookEntity(
                 bookUuid = uuid,
+                shelfState = shelfState,
                 title = title,
                 author = author,
                 publisher = "测试出版社",
                 series = series,
                 seriesPosition = seriesPosition,
-                sourceDisplayPath = sourceDisplayPath,
                 createdAt = createdAt,
-                removedAt = removedAt,
+                totalChapters = totalChapters
+            )
+        )
+        database.bookDao().upsertSource(
+            BookSourceEntity(
+                bookId = bookId,
+                originDisplayPath = sourceDisplayPath,
+                localFileUri = "/sandbox/$uuid.$format",
                 originalFileName = "$title.$format",
-                fileUri = "/sandbox/$uuid.$format",
                 fileSize = 4096L,
                 format = format,
-                charset = "UTF-8",
-                totalChapters = totalChapters
+                charset = "UTF-8"
             )
         )
         val chapters = (0 until totalChapters).map { index ->
@@ -148,11 +157,14 @@ class BookDetailViewModelTest {
             id = 42L,
             title = "预置书籍",
             author = "预置作者",
-            format = "txt",
             totalChapters = 1,
-            fileUri = "/sandbox/preloaded.txt",
-            fileSize = 1024L,
-            charset = "UTF-8"
+            source = BookSource(
+                bookId = 42L,
+                localFileUri = "/sandbox/preloaded.txt",
+                fileSize = 1024L,
+                format = "txt",
+                charset = "UTF-8"
+            )
         )
         val viewModel = BookDetailViewModel(
             application = application,
@@ -169,6 +181,50 @@ class BookDetailViewModelTest {
         assertEquals(42L, ready.book.id)
         assertEquals("预置书籍", ready.book.title)
         assertFalse(viewModel.uiState.value.isDescriptionExpanded)
+    }
+
+    @Test
+    fun initialSeriesBooks_resolvedSynchronouslyWhenSnapshotProvided() {
+        val vol1 = Book(
+            id = 101L,
+            title = "银河 1",
+            series = "银河",
+            seriesPosition = 1f,
+            totalChapters = 3,
+            source = BookSource(
+                bookId = 101L,
+                localFileUri = "/sandbox/g1.epub",
+                fileSize = 1024L,
+                format = "epub",
+                charset = "UTF-8"
+            )
+        )
+        val vol2 = Book(
+            id = 102L,
+            title = "银河 2",
+            series = "银河",
+            seriesPosition = 2f,
+            totalChapters = 3,
+            source = BookSource(
+                bookId = 102L,
+                localFileUri = "/sandbox/g2.epub",
+                fileSize = 1024L,
+                format = "epub",
+                charset = "UTF-8"
+            )
+        )
+        val viewModel = BookDetailViewModel(
+            application = application,
+            bookId = vol2.id,
+            initialBook = vol2,
+            initialAllBooks = listOf(vol2, vol1),
+            bookRepository = bookRepository,
+            annotationRepository = annotationRepository,
+            bookLibraryService = bookLibraryService,
+            bookshelfSettingsStore = bookshelfSettingsStore
+        )
+
+        assertEquals(listOf(101L, 102L), viewModel.seriesBooks.value.map { it.id })
     }
 
     @Test
@@ -411,13 +467,17 @@ class BookDetailViewModelTest {
         val gdriveBook = Book(
             id = 101L,
             title = "雪国",
-            format = "epub",
             totalChapters = 3,
-            fileUri = "/sandbox/yukiguni.epub",
-            fileSize = 2048L,
-            charset = "UTF-8",
-            sourceUri = "gdrive://file-12345",
-            sourceDisplayPath = "My Drive/轻小说/雪国.epub"
+            source = BookSource(
+                bookId = 101L,
+                originType = BookSourceOrigin.GOOGLE_DRIVE,
+                originUri = "gdrive://file-12345",
+                originDisplayPath = "My Drive/轻小说/雪国.epub",
+                localFileUri = "/sandbox/yukiguni.epub",
+                fileSize = 2048L,
+                format = "epub",
+                charset = "UTF-8"
+            )
         )
         val gdriveVm = BookDetailViewModel(
             application = application,
@@ -446,12 +506,15 @@ class BookDetailViewModelTest {
         val coverBook = Book(
             id = 201L,
             title = "带封面插画书",
-            format = "epub",
             totalChapters = 2,
-            fileUri = "/sandbox/illustrated.epub",
-            fileSize = 2048L,
-            charset = "UTF-8",
             coverPath = "covers/201.jpg",
+            source = BookSource(
+                bookId = 201L,
+                localFileUri = "/sandbox/illustrated.epub",
+                fileSize = 2048L,
+                format = "epub",
+                charset = "UTF-8"
+            ),
             illustrationsJson = Json.encodeToString(illustrations)
         )
         val chapters = listOf(
@@ -477,9 +540,7 @@ class BookDetailViewModelTest {
             series = "Monogatari",
             seriesPosition = 3f,
             totalChapters = 5,
-            fileUri = "/sandbox/3.epub",
-            fileSize = 100L,
-            charset = "UTF-8"
+            source = BookSource(bookId = 3L, localFileUri = "/sandbox/3.epub", fileSize = 100L, format = "epub")
         )
         val vol1 = Book(
             id = 1L,
@@ -487,20 +548,17 @@ class BookDetailViewModelTest {
             series = "物语系列",
             seriesPosition = 1f,
             totalChapters = 5,
-            fileUri = "/sandbox/1.epub",
-            fileSize = 100L,
-            charset = "UTF-8"
+            source = BookSource(bookId = 1L, localFileUri = "/sandbox/1.epub", fileSize = 100L, format = "epub")
         )
         val volRemoved = Book(
             id = 2L,
+            shelfState = ShelfState.ARCHIVED,
+            shelfStateUpdatedAt = 12345L,
             title = "物语 2（已移除）",
             series = "物语系列",
             seriesPosition = 2f,
-            removedAt = 12345L,
             totalChapters = 5,
-            fileUri = "/sandbox/2.epub",
-            fileSize = 100L,
-            charset = "UTF-8"
+            source = null
         )
         val unrelated = Book(
             id = 9L,
@@ -508,9 +566,7 @@ class BookDetailViewModelTest {
             series = "其他系列",
             seriesPosition = 1f,
             totalChapters = 5,
-            fileUri = "/sandbox/9.epub",
-            fileSize = 100L,
-            charset = "UTF-8"
+            source = BookSource(bookId = 9L, localFileUri = "/sandbox/9.epub", fileSize = 100L, format = "epub")
         )
         val aliasIndex = GroupAliasIndex.build(
             rules = listOf(

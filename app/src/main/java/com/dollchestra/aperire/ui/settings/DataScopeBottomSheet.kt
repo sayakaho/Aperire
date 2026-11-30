@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
@@ -78,6 +79,14 @@ private enum class DataScopeField(
         isSelected = { it.readingHistory },
         toggle = { scope, checked -> scope.copy(readingHistory = checked) },
     ),
+    Covers(
+        key = "scope_covers",
+        titleRes = R.string.accounts_sync_covers,
+        subtitleRes = R.string.accounts_sync_covers_desc,
+        icon = Icons.Default.Image,
+        isSelected = { it.includeCovers },
+        toggle = { scope, checked -> scope.copy(includeCovers = checked) },
+    ),
     Settings(
         key = "scope_settings",
         titleRes = R.string.accounts_sync_settings,
@@ -95,6 +104,7 @@ fun DataScopeBottomSheet(
     onDismissRequest: () -> Unit,
     title: String = stringResource(R.string.backup_scope_title),
     subtitle: String? = null,
+    footnote: String? = null,
     confirmText: String? = null,
     onConfirm: (() -> Unit)? = null,
     isBusy: Boolean = false
@@ -174,6 +184,16 @@ fun DataScopeBottomSheet(
                         }
                     }
                 }
+            }
+
+            if (!footnote.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = footnote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
             }
 
             if (onConfirm != null && confirmText != null) {

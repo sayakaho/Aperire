@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.library
 
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookSource
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
@@ -39,15 +40,19 @@ class BookshelfFastScrollLabelsTest {
         title = title,
         titleSort = titleSort,
         authorSort = authorSort,
-        fileUri = "file:///book_$id.epub",
-        fileSize = 1024L,
-        charset = "UTF-8",
         totalChapters = 10,
         author = author,
         series = series,
         seriesPosition = seriesPosition,
         createdAt = createdAt,
         publishDate = publishDate,
+        source = BookSource(
+            bookId = id,
+            localFileUri = "file:///book_$id.epub",
+            fileSize = 1024L,
+            format = "epub",
+            charset = "UTF-8"
+        ),
     )
 
     @Test

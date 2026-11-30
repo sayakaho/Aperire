@@ -153,7 +153,7 @@ fun HistoryContent(
         resolveCoverTargetSizePx(96.dp, density)
     }
     val latestActiveBookId = remember(timeline) {
-        timeline.firstOrNull()?.nodes?.firstOrNull { !it.book.isRemovedFromShelf }?.book?.id
+        timeline.firstOrNull()?.nodes?.firstOrNull { it.book.hasLocalSource }?.book?.id
     }
     LaunchedEffect(latestActiveBookId) {
         if (latestActiveBookId != null) {

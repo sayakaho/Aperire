@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookSource
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfSettings
@@ -42,11 +43,14 @@ class BookshelfCategorySwipeUiTest {
         bookUuid = "uuid-$id",
         title = title,
         author = "作者$id",
-        format = "epub",
         totalChapters = 5,
-        fileUri = "/sandbox/book_$id.epub",
-        fileSize = 2048L,
-        charset = "UTF-8",
+        source = BookSource(
+            bookId = id,
+            localFileUri = "/sandbox/book_$id.epub",
+            fileSize = 2048L,
+            format = "epub",
+            charset = "UTF-8"
+        ),
     )
 
     private fun buildUiState(

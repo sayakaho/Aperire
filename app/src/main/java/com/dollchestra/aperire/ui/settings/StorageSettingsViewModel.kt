@@ -47,13 +47,13 @@ sealed interface StorageOperationState {
     data object AutoBackupRunning : StorageOperationState
     data object PreparingRestore : StorageOperationState
     data class AwaitingRestoreConfirmation(
-        val json: String,
+        val uri: Uri,
         val summary: BackupSnapshotSummary,
         val scope: DataScopeOptions = DataScopeOptions.ALL
     ) : StorageOperationState
     data object Exporting : StorageOperationState
     data class Restoring(
-        val json: String,
+        val uri: Uri,
         val summary: BackupSnapshotSummary,
         val scope: DataScopeOptions
     ) : StorageOperationState
@@ -157,16 +157,15 @@ class StorageSettingsViewModel(
         tryTransitionFromIdle(StorageOperationState.PreparingRestore) ?: return null
         return scope.launch {
             try {
-                val snapshot = cloudSyncRepository.readSnapshot(uri)
-                if (snapshot == null) {
+                val summary = cloudSyncRepository.readBackupSummary(uri)
+                if (summary == null) {
                     resetOperationIf<StorageOperationState.PreparingRestore>()
                     emitMessage(R.string.data_backup_invalid_file)
                 } else {
-                    val (json, summary) = snapshot
                     _uiState.update { current ->
                         current.copy(
                             operation = StorageOperationState.AwaitingRestoreConfirmation(
-                                json = json,
+                                uri = uri,
                                 summary = summary,
                                 scope = DataScopeOptions.ALL
                             )
@@ -189,11 +188,16 @@ class StorageSettingsViewModel(
         return scope.launch {
             var restoreSucceeded = false
             try {
-                cloudSyncRepository.restoreLocalSnapshot(awaiting.json, awaiting.scope)
+                val result = cloudSyncRepository.restoreLocalBackup(awaiting.uri, awaiting.scope)
                 _uiState.update { current ->
                     current.copy(operation = StorageOperationState.CalculatingStorage)
                 }
-                emitMessage(R.string.data_backup_restore_success)
+                when {
+                    result.restoredBookCount > 0 ->
+                        emitPluralMessage(R.plurals.data_backup_restore_success_books, result.restoredBookCount)
+                    else ->
+                        emitMessage(R.string.data_backup_restore_success)
+                }
                 restoreSucceeded = true
             } catch (e: CancellationException) {
                 throw e
@@ -395,7 +399,7 @@ class StorageSettingsViewModel(
         val awaiting = current.operation as? StorageOperationState.AwaitingRestoreConfirmation ?: return null
         val next = current.copy(
             operation = StorageOperationState.Restoring(
-                json = awaiting.json,
+                uri = awaiting.uri,
                 summary = awaiting.summary,
                 scope = awaiting.scope
             )

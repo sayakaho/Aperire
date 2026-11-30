@@ -1,6 +1,8 @@
 package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookSource
+import com.dollchestra.aperire.domain.book.ShelfState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -246,19 +248,23 @@ class BookDetailCarouselResolutionTest {
         seriesPosition: Float? = null,
         sourceDisplayPath: String? = null,
         createdAt: Long = 0L,
-        removedAt: Long? = null,
+        shelfState: ShelfState = ShelfState.ON_SHELF,
     ): Book = Book(
         id = id,
+        shelfState = shelfState,
         title = title,
         author = author,
         series = series,
         seriesPosition = seriesPosition,
-        sourceDisplayPath = sourceDisplayPath,
         createdAt = createdAt,
-        removedAt = removedAt,
         totalChapters = 3,
-        fileUri = "$id.epub",
-        fileSize = 100L,
-        charset = "UTF-8"
+        source = BookSource(
+            bookId = id,
+            originDisplayPath = sourceDisplayPath,
+            localFileUri = "$id.epub",
+            fileSize = 100L,
+            format = "epub",
+            charset = "UTF-8"
+        )
     )
 }

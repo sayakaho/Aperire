@@ -4,11 +4,13 @@ import android.app.Application
 import android.os.Looper
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookEntity
+import com.dollchestra.aperire.data.db.BookSourceEntity
 import com.dollchestra.aperire.data.db.ChapterEntity
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
+import com.dollchestra.aperire.domain.book.ShelfState
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.resolveReadingStatus
 import com.dollchestra.aperire.testutil.pumpUntil
@@ -20,6 +22,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -73,12 +76,17 @@ class BookDetailActionsViewModelTest {
                 bookUuid = uuid,
                 title = title,
                 author = "测试作者",
+                totalChapters = totalChapters
+            )
+        )
+        database.bookDao().upsertSource(
+            BookSourceEntity(
+                bookId = bookId,
+                localFileUri = "/sandbox/$uuid.$format",
                 originalFileName = "$title.$format",
-                fileUri = "/sandbox/$uuid.$format",
                 fileSize = 4096L,
                 format = format,
-                charset = "UTF-8",
-                totalChapters = totalChapters
+                charset = "UTF-8"
             )
         )
         val chapters = (0 until totalChapters).map { index ->
@@ -143,7 +151,9 @@ class BookDetailActionsViewModelTest {
 
         val storedBook = runBlocking(Dispatchers.IO) { database.bookDao().getBookById(bookId) }
         assertNotNull(storedBook)
-        assertNotNull(storedBook?.removedAt)
+        assertEquals(ShelfState.ARCHIVED, storedBook?.book?.shelfState)
+        assertTrue((storedBook?.book?.shelfStateUpdatedAt ?: 0L) > 0L)
+        assertNull(storedBook?.source)
         val storedChapters = runBlocking(Dispatchers.IO) { database.bookDao().getChapters(bookId) }
         assertTrue(storedChapters.isEmpty())
     }
@@ -159,10 +169,10 @@ class BookDetailActionsViewModelTest {
             bookLibraryService = bookLibraryService,
             reparseBookAction = { id ->
                 val current = database.bookDao().getBookById(id)!!
-                val updated = current.copy(title = "重解析新标题")
+                val updated = current.book.copy(title = "重解析新标题")
                 database.bookDao().updateBook(updated)
                 bookRepository.cache.evictBook(id)
-                updated.toDomain()
+                updated.toDomain(source = current.source)
             }
         )
 
@@ -194,18 +204,24 @@ class BookDetailActionsViewModelTest {
         sandboxFile.writeText(content)
 
         val bookId = runBlocking(Dispatchers.IO) {
-            database.bookDao().insertBook(
+            val id = database.bookDao().insertBook(
                 BookEntity(
                     bookUuid = UUID.randomUUID().toString(),
                     title = "分享测试书",
-                    originalFileName = "分享:测试/书.txt",
-                    fileUri = "books/share_test.txt",
-                    fileSize = sandboxFile.length(),
-                    format = "txt",
-                    charset = "UTF-8",
                     totalChapters = 1
                 )
             )
+            database.bookDao().upsertSource(
+                BookSourceEntity(
+                    bookId = id,
+                    localFileUri = "books/share_test.txt",
+                    originalFileName = "分享:测试/书.txt",
+                    fileSize = sandboxFile.length(),
+                    format = "txt",
+                    charset = "UTF-8"
+                )
+            )
+            id
         }
         val viewModel = BookDetailViewModel(
             application = application,

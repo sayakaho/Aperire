@@ -146,7 +146,8 @@ fun BookCover(
     skeuomorphic: Boolean = true,
     isOpeningAsCover: Boolean = false,
     border: BorderStroke? = null,
-    targetSizePx: IntSize? = null
+    targetSizePx: IntSize? = null,
+    crossfadeMillis: Int = DEFAULT_COVER_CROSSFADE_MILLIS,
 ) {
     val shape = bookCoverShape(skeuomorphic)
     val transitionState = rememberCoverTransitionVisualState(book.id, isOpeningAsCover)
@@ -172,6 +173,7 @@ fun BookCover(
             shape = shape,
             showSpineLine = skeuomorphic,
             targetSizePx = targetSizePx,
+            crossfadeMillis = crossfadeMillis,
             modifier = Modifier.fillMaxSize(),
             enforceAspectRatio = false
         )
@@ -462,11 +464,11 @@ fun resolveCoverFileHandle(
 fun resolveCoverFile(
     context: Context,
     coverPath: String?,
-    bookUuid: String? = null
+    coverHash: String? = null
 ): File? {
     val candidateKeys = listOfNotNull(
         coverPath?.takeIf { it.isNotBlank() },
-        bookUuid?.takeIf { it.isNotBlank() }?.let { BookStorageHelper.resolveCoverRelativePath(it) }
+        coverHash?.takeIf { it.isNotBlank() }?.let { BookStorageHelper.resolveCoverRelativePathByHash(it) }
     ).distinct()
     return candidateKeys.firstNotNullOfOrNull { relativePath ->
         val file = File(context.filesDir, relativePath)

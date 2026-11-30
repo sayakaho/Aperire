@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.domain.stats
 
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookSource
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.ReadingSession
 import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
@@ -30,15 +31,19 @@ class ReadingStatisticsTest {
     ) = Book(
         id = id,
         title = title,
-        fileUri = "/books/$id.epub",
-        fileSize = 1024L,
-        charset = "UTF-8",
         totalChapters = 24,
         author = author,
         illustrator = illustrator,
         series = series,
         seriesPosition = seriesPosition,
-        createdAt = createdAt
+        createdAt = createdAt,
+        source = BookSource(
+            bookId = id,
+            localFileUri = "/books/$id.epub",
+            fileSize = 1024L,
+            format = "epub",
+            charset = "UTF-8"
+        )
     )
 
     @Test

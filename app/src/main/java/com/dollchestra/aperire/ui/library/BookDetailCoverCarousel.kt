@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -52,9 +51,11 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -133,6 +134,8 @@ internal fun BookDetailCoverCarousel(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val initialWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    var containerWidthDp by remember(density) { mutableStateOf(initialWidthDp) }
     val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
     val heroCoverSizePx = remember(density, coverWidth) {
         resolveCoverTargetSizePx(coverWidth, density)
@@ -140,18 +143,26 @@ internal fun BookDetailCoverCarousel(
     val latestPeekCover by rememberUpdatedState(onPeekCoverBitmap)
     val blurEffectLevels = rememberSideCoverBlurLevels(density)
     val flingBehavior = rememberBookDetailCarouselFlingBehavior(pagerState)
+    val horizontalContentPadding = ((containerWidthDp - coverWidth) / 2f).coerceAtLeast(0.dp)
 
-    BoxWithConstraints(
-        modifier = modifier.fillMaxWidth()
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { size ->
+                if (size.width > 0) {
+                    val nextWidthDp = with(density) { size.width.toDp() }
+                    if (nextWidthDp != containerWidthDp) {
+                        containerWidthDp = nextWidthDp
+                    }
+                }
+            }
     ) {
-        val horizontalContentPadding = ((maxWidth - coverWidth) / 2f).coerceAtLeast(0.dp)
-
         HorizontalPager(
             state = pagerState,
             pageSize = PageSize.Fixed(coverWidth),
             contentPadding = PaddingValues(horizontal = horizontalContentPadding),
             pageSpacing = CarouselDefaults.PageSpacing,
-            beyondViewportPageCount = 2,
+            beyondViewportPageCount = 1,
             flingBehavior = flingBehavior,
             userScrollEnabled = canSwipeCarousel,
             modifier = Modifier.fillMaxWidth()
@@ -327,6 +338,7 @@ private fun BookDetailCoverCarouselPage(
                 skeuomorphic = false,
                 border = BorderStroke(1.dp, borderColor),
                 targetSizePx = heroCoverSizePx,
+                crossfadeMillis = 0,
                 modifier = Modifier.matchParentSize()
             )
         }
@@ -380,17 +392,27 @@ internal fun BookDetailCarouselIndicator(
     val expandedDotsWidth = (CarouselDefaults.IndicatorScrubDotSize + CarouselDefaults.IndicatorScrubSpacing) *
         (slotCount - 1) + CarouselDefaults.IndicatorScrubPillWidth
     val expandedCapsuleWidth = expandedDotsWidth + CarouselDefaults.IndicatorCapsuleHorizontalPadding * 2
+    val initialContainerWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    var containerWidthDp by remember(density) { mutableStateOf(initialContainerWidthDp) }
+    val availableWidth = (containerWidthDp - CarouselDefaults.IndicatorEdgeMargin * 2).coerceAtLeast(140.dp)
+    val touchWidth = availableWidth.coerceAtMost(CarouselDefaults.IndicatorMaxTouchWidth)
+    val scrubSpanWidth = expandedCapsuleWidth
+        .coerceAtLeast(CarouselDefaults.IndicatorMinScrubSpan)
+        .coerceAtMost(touchWidth)
 
-    BoxWithConstraints(
+    Box(
         contentAlignment = Alignment.Center,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { size ->
+                if (size.width > 0) {
+                    val nextWidthDp = with(density) { size.width.toDp() }
+                    if (nextWidthDp != containerWidthDp) {
+                        containerWidthDp = nextWidthDp
+                    }
+                }
+            }
     ) {
-        val availableWidth = (maxWidth - CarouselDefaults.IndicatorEdgeMargin * 2).coerceAtLeast(140.dp)
-        val touchWidth = availableWidth.coerceAtMost(CarouselDefaults.IndicatorMaxTouchWidth)
-        val scrubSpanWidth = expandedCapsuleWidth
-            .coerceAtLeast(CarouselDefaults.IndicatorMinScrubSpan)
-            .coerceAtMost(touchWidth)
-
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier

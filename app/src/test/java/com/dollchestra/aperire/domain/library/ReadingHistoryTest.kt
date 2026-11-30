@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookSource
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -18,11 +19,15 @@ class ReadingHistoryTest {
     private fun book(id: Long, title: String = "Book $id") = Book(
         id = id,
         title = title,
-        fileUri = "/books/$id.epub",
-        fileSize = 1024L,
-        charset = "UTF-8",
         totalChapters = 24,
-        createdAt = 1000L
+        createdAt = 1000L,
+        source = BookSource(
+            bookId = id,
+            localFileUri = "/books/$id.epub",
+            fileSize = 1024L,
+            format = "epub",
+            charset = "UTF-8"
+        )
     )
 
     @Test

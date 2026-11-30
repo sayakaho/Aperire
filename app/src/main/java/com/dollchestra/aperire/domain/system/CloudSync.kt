@@ -249,6 +249,7 @@ data class SyncSettings(
     val syncAnnotations: Boolean = true,
     val syncCategories: Boolean = true,
     val syncHistory: Boolean = true,
+    val syncCovers: Boolean = true,
     val syncSettings: Boolean = false,
     val autoSyncEnabled: Boolean = false,
     val autoSyncOnAppStart: Boolean = true,
@@ -262,6 +263,7 @@ data class SyncSettings(
         syncAnnotations = autoSyncScope.annotations,
         syncCategories = autoSyncScope.categories,
         syncHistory = autoSyncScope.readingHistory,
+        syncCovers = autoSyncScope.includeCovers,
         syncSettings = autoSyncScope.settings
     )
 
@@ -271,6 +273,7 @@ data class SyncSettings(
             annotations = true,
             categories = true,
             readingHistory = true,
+            includeCovers = true,
             settings = false
         )
         val DEFAULT = SyncSettings()

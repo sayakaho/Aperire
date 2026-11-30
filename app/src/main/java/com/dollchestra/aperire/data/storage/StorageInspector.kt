@@ -59,14 +59,14 @@ open class StorageInspector(
     }
 
     suspend fun cleanOrphanCovers(bookRepository: BookRepository): Int {
-        val books = bookRepository.getAllBooksIncludingRemovedSnapshot()
-        val activeUuids = books.mapNotNull { it.bookUuid.takeIf(String::isNotBlank) }.toSet()
+        val books = bookRepository.getAllBooksIncludingArchivedSnapshot()
+        val activeHashes = books.mapNotNull { it.coverHash?.takeIf(String::isNotBlank) }.toSet()
         val activeCovers = books.mapNotNull { it.coverPath?.takeIf(String::isNotEmpty) }.toSet()
-        return cleanOrphanCovers(activeUuids, activeCovers)
+        return cleanOrphanCovers(activeHashes, activeCovers)
     }
 
     suspend fun cleanOrphanCovers(
-        activeBookUuids: Set<String>,
+        activeCoverKeys: Set<String>,
         activeCoverFileNames: Set<String> = emptySet()
     ): Int = withContext(Dispatchers.IO) {
         val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR)
@@ -84,7 +84,7 @@ open class StorageInspector(
             if (fileName.startsWith(".") || fileName.endsWith(BookStorageHelper.TEMP_FILE_SUFFIX, ignoreCase = true)) {
                 continue
             }
-            if (fileName in protectedFileNames || file.nameWithoutExtension in activeBookUuids) {
+            if (fileName in protectedFileNames || file.nameWithoutExtension in activeCoverKeys) {
                 continue
             }
             if (file.delete()) {

@@ -67,9 +67,13 @@ enum class CoverProbeState {
 enum class BookImportOrigin(val ruleValue: String) {
     Local("local"),
     WebDAV("webdav"),
-    GoogleDrive("google_drive");
+    GoogleDrive("google_drive"),
+    OnlinePlugin("online_plugin");
 
     val isCloud: Boolean
+        get() = this == WebDAV || this == GoogleDrive
+
+    val isRemote: Boolean
         get() = this != Local
 
     companion object {
@@ -82,29 +86,126 @@ enum class BookImportOrigin(val ruleValue: String) {
     }
 }
 
+@Serializable
+enum class ShelfState {
+    ON_SHELF,
+    ARCHIVED
+}
+
+@Serializable
+enum class BookSourceOrigin {
+    LOCAL_SANDBOX,
+    LOCAL_SAF,
+    WEBDAV,
+    GOOGLE_DRIVE,
+    ONLINE_PLUGIN;
+
+    val isLocal: Boolean
+        get() = this == LOCAL_SANDBOX || this == LOCAL_SAF
+
+    val isCloud: Boolean
+        get() = this == WEBDAV || this == GOOGLE_DRIVE
+
+    val isRemote: Boolean
+        get() = this == WEBDAV || this == GOOGLE_DRIVE || this == ONLINE_PLUGIN
+
+    fun toImportOrigin(): BookImportOrigin = when (this) {
+        LOCAL_SANDBOX, LOCAL_SAF -> BookImportOrigin.Local
+        WEBDAV -> BookImportOrigin.WebDAV
+        GOOGLE_DRIVE -> BookImportOrigin.GoogleDrive
+        ONLINE_PLUGIN -> BookImportOrigin.OnlinePlugin
+    }
+
+    companion object {
+        fun inferFromUri(originUri: String?, isSandbox: Boolean = true): BookSourceOrigin {
+            val uri = originUri?.trim().orEmpty()
+            return when {
+                uri.startsWith("webdav://", ignoreCase = true) -> WEBDAV
+                uri.startsWith("gdrive://", ignoreCase = true) -> GOOGLE_DRIVE
+                uri.startsWith("plugin://", ignoreCase = true) -> ONLINE_PLUGIN
+                isSandbox -> LOCAL_SANDBOX
+                else -> LOCAL_SAF
+            }
+        }
+    }
+}
+
+enum class SourceAvailability {
+    READY_LOCAL,
+    REMOTE_AVAILABLE,
+    MISSING_LOCAL,
+    UNATTACHED
+}
+
 /**
- * 图书领域核心聚合根实体 (Domain Entity)。
+ * 书籍当前挂载的阅读介质源（1:0..1 可插拔附件，生命周期与书目档案解耦）。
+ */
+data class BookSource(
+    val bookId: Long = 0L,
+    val originType: BookSourceOrigin = BookSourceOrigin.LOCAL_SANDBOX,
+    val originUri: String? = null,
+    val originDisplayPath: String? = null,
+    val originMetaJson: String? = null,
+    val localFileUri: String? = null,
+    val originalFileName: String = "",
+    val fileHash: String? = null,
+    val fileSize: Long = 0L,
+    val format: String? = null,
+    val charset: String = DEFAULT_CHARSET,
+    val fileLastModified: Long = 0L,
+    val attachedAt: Long = 0L
+) {
+    val hasLocalFile: Boolean
+        get() = !localFileUri.isNullOrBlank()
+
+    val isRemoteOrigin: Boolean
+        get() = originType.isRemote && !originUri.isNullOrBlank()
+
+    val availability: SourceAvailability
+        get() = when {
+            hasLocalFile -> SourceAvailability.READY_LOCAL
+            isRemoteOrigin -> SourceAvailability.REMOTE_AVAILABLE
+            originType.isLocal -> SourceAvailability.MISSING_LOCAL
+            else -> SourceAvailability.UNATTACHED
+        }
+
+    companion object {
+        const val DEFAULT_CHARSET = "UTF-8"
+    }
+}
+
+data class BookFingerprint(
+    val bookId: Long = 0L,
+    val fileHash: String,
+    val fileSize: Long = 0L,
+    val format: String? = null,
+    val recordedAt: Long = 0L
+)
+
+data class BookTombstone(
+    val bookUuid: String,
+    val purgedAt: Long
+)
+
+/**
+ * 书目档案核心聚合根实体（独立于本地物理文件生命周期的 SSOT）。
  */
 data class Book(
     val id: Long = 0,
     val bookUuid: String = "",
+    val shelfState: ShelfState = ShelfState.ON_SHELF,
+    val shelfStateUpdatedAt: Long = 0L,
     val title: String,
-    val originalFileName: String = "",
-    val sourceUri: String? = null,
-    val sourceDisplayPath: String? = null,
-    val fileHash: String? = null,
-    val fileUri: String,
-    val fileSize: Long,
-    val format: String = BookFormat.TXT.extension,
-    val charset: String,
-    val totalChapters: Int,
     val author: String? = null,
     val description: String? = null,
     val series: String? = null,
     val seriesPosition: Float? = null,
     val coverPath: String? = null,
+    val coverHash: String? = null,
+    val coverUpdatedAt: Long = 0L,
     val coverProbeState: CoverProbeState = CoverProbeState.UNPROBED,
     val wordCount: Long = 0L,
+    val totalChapters: Int = 0,
     val originalTitle: String? = null,
     val titleSort: String? = null,
     val authorSort: String? = null,
@@ -122,15 +223,54 @@ data class Book(
     val rights: String? = null,
     val pageProgressionDirection: String? = null,
     val primaryWritingMode: String? = null,
+    val metadataUpdatedAt: Long = 0L,
     val createdAt: Long = System.currentTimeMillis(),
     val lastReadAt: Long = 0L,
-    val fileLastModified: Long = 0L,
-    val removedAt: Long? = null,
+    val source: BookSource? = null,
     val tocJson: String? = null,
     val illustrationsJson: String? = null
 ) {
-    val isRemovedFromShelf: Boolean
-        get() = removedAt != null
+    val isOnShelf: Boolean
+        get() = shelfState == ShelfState.ON_SHELF
+
+    val isArchived: Boolean
+        get() = shelfState == ShelfState.ARCHIVED
+
+    val sourceAvailability: SourceAvailability
+        get() = source?.availability ?: SourceAvailability.UNATTACHED
+
+    val hasLocalSource: Boolean
+        get() = sourceAvailability == SourceAvailability.READY_LOCAL
+
+    val hasRemoteSource: Boolean
+        get() = source?.isRemoteOrigin == true
+
+    val fileUri: String
+        get() = source?.localFileUri.orEmpty()
+
+    val sourceUri: String?
+        get() = source?.originUri
+
+    val sourceDisplayPath: String?
+        get() = source?.originDisplayPath
+
+    val originalFileName: String
+        get() = source?.originalFileName.orEmpty()
+
+    val fileHash: String?
+        get() = source?.fileHash
+
+    val fileSize: Long
+        get() = source?.fileSize ?: 0L
+
+    val format: String
+        get() = source?.format.orEmpty()
+
+    val charset: String
+        get() = source?.charset ?: BookSource.DEFAULT_CHARSET
+
+    val fileLastModified: Long
+        get() = source?.fileLastModified ?: 0L
 
     val tocTree: List<TocNode> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         if (!tocJson.isNullOrEmpty()) {
@@ -187,6 +327,7 @@ data class ReadingProgress(
  * 校验在给定的目标章节下，是否应当以封面形式启动阅读（启用封面共享元素转场）。
  */
 fun Book.isOpeningAsCover(chapterIndex: Int): Boolean {
+    if (!hasLocalSource) return false
     if (chapterIndex != 0) return false
     if (coverProbeState == CoverProbeState.MISSING) return false
     if (coverPath != null) return true
@@ -209,10 +350,12 @@ fun Long.formatFileSize(decimals: Int = 1): String {
 }
 
 fun Book.resolveImportOrigin(): BookImportOrigin {
+    source?.originType?.let { return it.toImportOrigin() }
     val uri = sourceUri?.trim().orEmpty()
     return when {
         uri.startsWith("webdav://", ignoreCase = true) -> BookImportOrigin.WebDAV
         uri.startsWith("gdrive://", ignoreCase = true) -> BookImportOrigin.GoogleDrive
+        uri.startsWith("plugin://", ignoreCase = true) -> BookImportOrigin.OnlinePlugin
         else -> BookImportOrigin.Local
     }
 }
@@ -372,6 +515,7 @@ fun Book.extractCloudDirectoryPath(): String? {
                 if (!stripped.isNullOrBlank()) "/${decodePercentUtf8(stripped)}" else null
             }
             BookImportOrigin.GoogleDrive,
+            BookImportOrigin.OnlinePlugin,
             BookImportOrigin.Local -> null
         }
         ?: return null

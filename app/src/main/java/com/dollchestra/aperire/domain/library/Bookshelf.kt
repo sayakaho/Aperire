@@ -74,6 +74,7 @@ enum class BookshelfOriginFilter {
             com.dollchestra.aperire.domain.book.BookImportOrigin.Local -> Local
             com.dollchestra.aperire.domain.book.BookImportOrigin.WebDAV -> WebDAV
             com.dollchestra.aperire.domain.book.BookImportOrigin.GoogleDrive -> GoogleDrive
+            com.dollchestra.aperire.domain.book.BookImportOrigin.OnlinePlugin -> WebDAV
         }
     }
 }
@@ -601,7 +602,8 @@ data class Category(
     val name: String,
     val displayOrder: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
-    val autoRule: CategoryAutoRule? = null
+    val autoRule: CategoryAutoRule? = null,
+    val updatedAt: Long = 0L
 ) {
     val hasActiveAutoRule: Boolean
         get() = autoRule?.isActive == true
@@ -1087,7 +1089,7 @@ private fun filterCarouselCandidates(
 ): List<Book> {
     val filtered = allBooks.filter { candidate ->
         val isProtected = candidate.id == anchorBook.id || candidate.id == activeBookId
-        val keepByShelf = isProtected || !candidate.isRemovedFromShelf
+        val keepByShelf = isProtected || candidate.isOnShelf
         val keepByCategory = categoryBookIds == null || candidate.id in categoryBookIds || candidate.id == anchorBook.id
         keepByShelf && keepByCategory
     }
@@ -1167,7 +1169,7 @@ fun resolveSeriesBooks(
     val targetKey = aliasIndex.resolveGroupIdentity(GroupAliasScope.Series, rawSeries).key
     val matched = allBooks.filter { candidate ->
         if (candidate.id == currentBook.id) return@filter true
-        if (candidate.isRemovedFromShelf) return@filter false
+        if (candidate.isArchived) return@filter false
         val series = candidate.series?.trim()?.takeIf { it.isNotEmpty() } ?: return@filter false
         aliasIndex.resolveGroupIdentity(GroupAliasScope.Series, series).key == targetKey
     }.let { list ->

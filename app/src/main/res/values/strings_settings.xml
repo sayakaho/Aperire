@@ -199,15 +199,20 @@
         <item quantity="one">%1$d book</item>
         <item quantity="other">%1$d books</item>
     </plurals>
+    <plurals name="data_backup_restore_summary_history">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
     <plurals name="data_backup_restore_summary_notes">
-        <item quantity="one">%1$d note</item>
-        <item quantity="other">%1$d notes</item>
+        <item quantity="one">%1$d bookmark</item>
+        <item quantity="other">%1$d bookmarks</item>
     </plurals>
     <plurals name="data_backup_restore_summary_categories">
         <item quantity="one">%1$d category</item>
         <item quantity="other">%1$d categories</item>
     </plurals>
-    <string name="data_backup_restore_summary_desc">%1$s, %2$s, %3$s</string>
+    <string name="data_backup_restore_summary_desc">%1$s, %2$s, %3$s, %4$s</string>
+    <string name="data_backup_restore_off_shelf_hint">Book details, covers, history, and progress are restored completely; local files relink automatically when re-imported</string>
     <string name="data_backup_clear_cache_title">Clear temporary cache</string>
     <string name="data_backup_clear_cache_desc">%1$s MB temporary and rendering cache</string>
     <string name="data_backup_clear_cache_confirm">This clears temporary files and cached data without affecting your books or reading progress.</string>
@@ -223,6 +228,10 @@
     <string name="data_backup_export_success">Backup exported successfully</string>
     <string name="data_backup_export_failed">Backup export failed: %1$s</string>
     <string name="data_backup_restore_success">Backup restored successfully</string>
+    <plurals name="data_backup_restore_success_books">
+        <item quantity="one">Restored %1$d book with its details and history</item>
+        <item quantity="other">Restored %1$d books with their details and history</item>
+    </plurals>
     <string name="data_backup_restore_failed">Backup restore failed: %1$s</string>
     <string name="data_backup_invalid_file">Invalid or corrupted backup file</string>
     <string name="data_backup_storage_operation_failed">Storage operation failed: %1$s</string>
@@ -274,6 +283,8 @@
     <string name="accounts_sync_categories_desc">Custom category tags and book assignments</string>
     <string name="accounts_sync_history">Reading history</string>
     <string name="accounts_sync_history_desc">Reading session records and timeline details</string>
+    <string name="accounts_sync_covers">Book covers</string>
+    <string name="accounts_sync_covers_desc">Cover artwork for bookshelf, detail, and history</string>
     <string name="accounts_sync_settings">Preferences &amp; layout</string>
     <string name="accounts_sync_settings_desc">Typography, themes, gestures, and bookshelf preferences</string>
     <string name="accounts_section_actions">Cloud data management</string>

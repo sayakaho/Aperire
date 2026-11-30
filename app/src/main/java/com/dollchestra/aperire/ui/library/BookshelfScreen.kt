@@ -1366,7 +1366,7 @@ fun BookshelfContent(
                                             { book: Book, lastChapter: Int, isOpeningAsCover: Boolean ->
                                                 if (currentInteractionState.isInSelectionMode) {
                                                     onBookSelectToggle(book.id)
-                                                } else if (currentPageDirectReading) {
+                                                } else if (currentPageDirectReading && book.hasLocalSource) {
                                                     currentOnAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
                                                 } else {
                                                     currentOnAction(BookshelfAction.OpenBookDetail(book.id))
@@ -1552,7 +1552,7 @@ fun BookshelfContent(
                                 val onBookClickHandler: (Book, Int, Boolean) -> Unit = { book, lastChapter, isOpeningAsCover ->
                                     if (isInSelectionMode) {
                                         onBookSelectToggle(book.id)
-                                    } else if (settings.directReading) {
+                                    } else if (settings.directReading && book.hasLocalSource) {
                                         onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
                                     } else {
                                         onAction(BookshelfAction.OpenBookDetail(book.id))

@@ -1,10 +1,16 @@
 package com.dollchestra.aperire.data.db
 
+import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookFingerprint
+import com.dollchestra.aperire.domain.book.BookSource
+import com.dollchestra.aperire.domain.book.BookSourceOrigin
+import com.dollchestra.aperire.domain.book.BookTombstone
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.book.CoverProbeState
+import com.dollchestra.aperire.domain.book.ShelfState
+import com.dollchestra.aperire.domain.book.SourceAvailability
 import com.dollchestra.aperire.domain.library.Category
-import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,13 +24,15 @@ class AppDatabaseTest {
             id = 10L,
             name = "科幻",
             displayOrder = 2,
-            createdAt = 1000L
+            createdAt = 1000L,
+            updatedAt = 1500L
         )
         val entity = CategoryEntity.fromDomain(domain)
         assertEquals(10L, entity.id)
         assertEquals("科幻", entity.name)
         assertEquals(2, entity.displayOrder)
         assertEquals(1000L, entity.createdAt)
+        assertEquals(1500L, entity.updatedAt)
 
         val convertedBack = entity.toDomain()
         assertEquals(domain, convertedBack)
@@ -34,18 +42,22 @@ class AppDatabaseTest {
     fun testBookmarkEntityMapping() {
         val domain = Bookmark(
             id = 5L,
+            bookmarkUuid = "bookmark-uuid-5",
             bookId = 1L,
             chapterIndex = 3,
             charOffset = 120,
+            chapterTitle = "第三章",
             title = "精彩一幕",
             snippet = "这是摘要内容",
             createdAt = 2000L
         )
         val entity = BookmarkEntity.fromDomain(domain)
         assertEquals(5L, entity.id)
+        assertEquals("bookmark-uuid-5", entity.bookmarkUuid)
         assertEquals(1L, entity.bookId)
         assertEquals(3, entity.chapterIndex)
         assertEquals(120, entity.charOffset)
+        assertEquals("第三章", entity.chapterTitle)
         assertEquals("精彩一幕", entity.title)
         assertEquals("这是摘要内容", entity.snippet)
         assertEquals(2000L, entity.createdAt)
@@ -99,46 +111,85 @@ class AppDatabaseTest {
     }
 
     @Test
-    fun testBookEntityMapping() {
-        val domain = Book(
-            id = 1L,
-            bookUuid = "test-uuid-1234",
-            title = "三体",
+    fun testBookAndSourceEntityMapping() {
+        val source = BookSource(
+            bookId = 1L,
+            originType = BookSourceOrigin.LOCAL_SANDBOX,
+            originUri = "content://com.android.providers.media.documents/document/1234",
+            originDisplayPath = "/Books/三体.epub",
+            localFileUri = "/data/user/0/books/uuid.epub",
             originalFileName = "三体.epub",
-            sourceUri = "content://com.android.providers.media.documents/document/1234",
             fileHash = "abc123def456",
-            fileUri = "/data/user/0/books/uuid.epub",
             fileSize = 1024000L,
             format = "epub",
             charset = "UTF-8",
-            totalChapters = 35,
+            fileLastModified = 1800L,
+            attachedAt = 1000L
+        )
+        val domain = Book(
+            id = 1L,
+            bookUuid = "test-uuid-1234",
+            shelfState = ShelfState.ON_SHELF,
+            shelfStateUpdatedAt = 1000L,
+            title = "三体",
             author = "刘慈欣",
             description = "硬科幻小说",
             series = "地球往事",
             seriesPosition = 1.0f,
-            coverPath = "covers/test-uuid-1234.jpg",
+            coverPath = "covers/deadbeef00112233.webp",
+            coverHash = "deadbeef00112233",
+            coverUpdatedAt = 1100L,
             coverProbeState = CoverProbeState.READY,
             wordCount = 200000L,
+            totalChapters = 35,
+            metadataUpdatedAt = 1200L,
             createdAt = 1000L,
-            lastReadAt = 2000L
+            lastReadAt = 2000L,
+            source = source
         )
         val entity = BookEntity.fromDomain(domain)
+        val sourceEntity = BookSourceEntity.fromDomain(source)
         assertEquals(domain.id, entity.id)
         assertEquals(domain.title, entity.title)
         assertEquals(domain.author, entity.author)
         assertEquals(domain.description, entity.description)
-        assertEquals(domain.originalFileName, entity.originalFileName)
-        assertEquals(domain.sourceUri, entity.sourceUri)
-        assertEquals(domain.fileHash, entity.fileHash)
-        assertEquals(domain.fileUri, entity.fileUri)
-        assertEquals(domain.fileSize, entity.fileSize)
+        assertEquals(domain.coverHash, entity.coverHash)
+        assertEquals(ShelfState.ON_SHELF, entity.shelfState)
+        assertEquals(domain.originalFileName, sourceEntity.originalFileName)
+        assertEquals(domain.sourceUri, sourceEntity.originUri)
+        assertEquals(domain.fileHash, sourceEntity.fileHash)
+        assertEquals(domain.fileUri, sourceEntity.localFileUri)
+        assertEquals(domain.fileSize, sourceEntity.fileSize)
 
-        val convertedDirectly = entity.toDomain()
-        assertEquals(domain.description, convertedDirectly.description)
+        val convertedWithoutSource = entity.toDomain()
+        assertEquals(domain.description, convertedWithoutSource.description)
+        assertFalse(convertedWithoutSource.hasLocalSource)
+        assertEquals(SourceAvailability.UNATTACHED, convertedWithoutSource.sourceAvailability)
 
         val manifest = BookEntity.extractManifest(domain)
-        val convertedBack = entity.toDomain(manifest)
+        val convertedBack = entity.toDomain(source = sourceEntity, manifest = manifest)
         assertEquals(domain, convertedBack)
+        assertTrue(convertedBack.isOnShelf)
+        assertTrue(convertedBack.hasLocalSource)
+        assertEquals(SourceAvailability.READY_LOCAL, convertedBack.sourceAvailability)
+    }
+
+    @Test
+    fun testBookFingerprintAndTombstoneEntityMapping() {
+        val fingerprint = BookFingerprint(
+            bookId = 7L,
+            fileHash = "0123456789abcdef0123456789abcdef",
+            fileSize = 65536L,
+            format = "epub",
+            recordedAt = 5000L
+        )
+        assertEquals(fingerprint, BookFingerprintEntity.fromDomain(fingerprint).toDomain())
+
+        val tombstone = BookTombstone(
+            bookUuid = "purged-book-uuid",
+            purgedAt = 9000L
+        )
+        assertEquals(tombstone, BookTombstoneEntity.fromDomain(tombstone).toDomain())
     }
 
     @Test
@@ -147,16 +198,13 @@ class AppDatabaseTest {
             id = 2L,
             bookUuid = "probe-uuid",
             title = "无封面测试书",
-            fileUri = "/sandbox/probe-uuid.txt",
-            fileSize = 4096L,
-            format = "txt",
-            charset = "UTF-8",
             totalChapters = 10,
             createdAt = 1000L
         )
         for (state in CoverProbeState.entries) {
-            val coverPath = if (state == CoverProbeState.READY) "covers/probe-uuid.jpg" else null
-            val domain = base.copy(coverPath = coverPath, coverProbeState = state)
+            val coverHash = if (state == CoverProbeState.READY) "0011223344556677" else null
+            val coverPath = coverHash?.let { "covers/$it.webp" }
+            val domain = base.copy(coverPath = coverPath, coverHash = coverHash, coverProbeState = state)
             val roundTripped = BookEntity.fromDomain(domain).toDomain()
             assertEquals(domain, roundTripped)
         }

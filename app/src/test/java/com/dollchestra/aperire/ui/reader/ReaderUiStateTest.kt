@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.reader
 
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookSource
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.CoverProbeState
 import org.junit.Assert.assertEquals
@@ -119,13 +120,16 @@ class ReaderUiStateTest {
         val txtBookWithCover = Book(
             id = 1L,
             title = "测试小说",
-            fileUri = "/sandbox/book.txt",
-            fileSize = 2048L,
-            format = "txt",
-            charset = "UTF-8",
             totalChapters = nonCoverChapters.size,
             coverPath = "covers/book.jpg",
-            coverProbeState = CoverProbeState.READY
+            coverProbeState = CoverProbeState.READY,
+            source = BookSource(
+                bookId = 1L,
+                localFileUri = "/sandbox/book.txt",
+                fileSize = 2048L,
+                format = "txt",
+                charset = "UTF-8"
+            )
         )
         val txtCoverState = ReaderUiState(
             book = txtBookWithCover,
@@ -152,7 +156,10 @@ class ReaderUiStateTest {
             Chapter(bookId = 2L, index = 1, title = "正文", resourcePath = "ch1.xhtml")
         )
         val epubSemanticCoverState = ReaderUiState(
-            book = txtBookWithoutCover.copy(id = 2L, format = "epub"),
+            book = txtBookWithoutCover.copy(
+                id = 2L,
+                source = txtBookWithoutCover.source?.copy(bookId = 2L, format = "epub")
+            ),
             chapters = semanticCoverChapters,
             currentChapterIndex = 0
         )

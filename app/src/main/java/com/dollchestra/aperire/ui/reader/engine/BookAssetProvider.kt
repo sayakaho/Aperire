@@ -282,7 +282,7 @@ object BookSessionPool {
         book: Book,
         entryPath: String
     ): ByteArray? {
-        if (entryPath.isBlank() || book.isRemovedFromShelf || !BookFormat.isArchiveFormat(book.format)) {
+        if (entryPath.isBlank() || !book.hasLocalSource || !BookFormat.isArchiveFormat(book.format)) {
             return null
         }
         val session = acquire(context, book, EpubChapterPipeline())

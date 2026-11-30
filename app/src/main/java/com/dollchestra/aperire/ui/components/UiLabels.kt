@@ -173,6 +173,7 @@ val BookImportOrigin.labelRes: Int
         BookImportOrigin.Local -> R.string.book_detail_import_source_local
         BookImportOrigin.WebDAV -> R.string.book_detail_import_source_webdav
         BookImportOrigin.GoogleDrive -> R.string.book_detail_import_source_google_drive
+        BookImportOrigin.OnlinePlugin -> R.string.book_detail_import_source_online_plugin
     }
 
 @get:StringRes

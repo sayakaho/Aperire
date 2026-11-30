@@ -1004,7 +1004,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
      */
     fun deleteBook(bookId: Long) {
         viewModelScope.launch {
-            bookRepository.deleteBook(bookId)
+            bookRepository.archiveBook(bookId)
         }
     }
 
@@ -1030,7 +1030,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteBooks(bookIds: Set<Long>) {
         if (bookIds.isEmpty()) return
         viewModelScope.launch {
-            bookRepository.deleteBooks(bookIds)
+            bookRepository.archiveBooks(bookIds)
         }
     }
 

@@ -11,16 +11,20 @@ data class DataScopeOptions(
     val annotations: Boolean = true,
     val categories: Boolean = true,
     val readingHistory: Boolean = true,
+    val includeCovers: Boolean = true,
     val settings: Boolean = true
 ) {
     val hasAnySelected: Boolean
-        get() = readingProgress || annotations || categories || readingHistory || settings
+        get() = readingProgress || annotations || categories || readingHistory || includeCovers || settings
+
+    val hasBookDataSelected: Boolean
+        get() = readingProgress || annotations || categories || readingHistory || includeCovers
 
     val selectedCount: Int
-        get() = listOf(readingProgress, annotations, categories, readingHistory, settings).count { it }
+        get() = listOf(readingProgress, annotations, categories, readingHistory, includeCovers, settings).count { it }
 
     val isAllSelected: Boolean
-        get() = readingProgress && annotations && categories && readingHistory && settings
+        get() = readingProgress && annotations && categories && readingHistory && includeCovers && settings
 
     companion object {
         val ALL = DataScopeOptions(
@@ -28,6 +32,7 @@ data class DataScopeOptions(
             annotations = true,
             categories = true,
             readingHistory = true,
+            includeCovers = true,
             settings = true
         )
         val NONE = DataScopeOptions(
@@ -35,6 +40,7 @@ data class DataScopeOptions(
             annotations = false,
             categories = false,
             readingHistory = false,
+            includeCovers = false,
             settings = false
         )
     }
@@ -45,13 +51,31 @@ data class DataScopeOptions(
  */
 data class BackupSnapshotSummary(
     val version: Int,
+    val appVersionName: String = "",
     val deviceName: String,
     val exportTime: Long,
     val progressCount: Int,
     val bookmarkCount: Int,
     val categoryCount: Int,
     val historyCount: Int,
-    val hasSettings: Boolean
+    val hasSettings: Boolean,
+    val bookCount: Int = progressCount,
+    val onShelfBookCount: Int = bookCount,
+    val archivedBookCount: Int = 0,
+    val coverCount: Int = 0
+)
+
+/**
+ * 备份/同步快照恢复后的结构化合并统计，供界面反馈已恢复书目、历史与封面情况。
+ */
+data class RestoreSnapshotResult(
+    val restoredBookCount: Int = 0,
+    val onShelfBookCount: Int = 0,
+    val archivedBookCount: Int = 0,
+    val restoredHistoryCount: Int = 0,
+    val restoredBookmarkCount: Int = 0,
+    val restoredCoverCount: Int = 0,
+    val purgedBookCount: Int = 0
 )
 
 /**
@@ -103,6 +127,7 @@ fun SyncSettings.toDataScopeOptions(): DataScopeOptions = DataScopeOptions(
     annotations = syncAnnotations,
     categories = syncCategories,
     readingHistory = syncHistory,
+    includeCovers = syncCovers,
     settings = syncSettings
 )
 
@@ -111,5 +136,6 @@ fun SyncSettings.copyFromDataScope(options: DataScopeOptions): SyncSettings = co
     syncAnnotations = options.annotations,
     syncCategories = options.categories,
     syncHistory = options.readingHistory,
+    syncCovers = options.includeCovers,
     syncSettings = options.settings
 )

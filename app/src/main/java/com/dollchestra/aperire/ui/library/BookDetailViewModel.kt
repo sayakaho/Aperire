@@ -65,6 +65,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -206,6 +207,9 @@ class BookDetailViewModel(
     val bookshelfCategoryKey: String? = null,
     initialBook: Book? = null,
     initialProgress: ReadingProgress? = null,
+    initialAllBooks: List<Book>? = null,
+    initialReadingProgressMap: Map<Long, ReadingProgress>? = null,
+    initialCategoryBookIds: Set<Long>? = null,
     private val bookRepository: BookRepository = AppDataRegistry.bookRepository(application),
     private val annotationRepository: AnnotationRepository = AppDataRegistry.annotationRepository(application),
     private val bookLibraryService: BookLibraryService = AppDataRegistry.bookLibraryService(application),
@@ -223,6 +227,11 @@ class BookDetailViewModel(
             application: Application,
             bookId: Long,
             bookshelfCategoryKey: String? = null,
+            initialBook: Book? = null,
+            initialProgress: ReadingProgress? = null,
+            initialAllBooks: List<Book>? = null,
+            initialReadingProgressMap: Map<Long, ReadingProgress>? = null,
+            initialCategoryBookIds: Set<Long>? = null,
         ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -231,6 +240,11 @@ class BookDetailViewModel(
                         application = application,
                         bookId = bookId,
                         bookshelfCategoryKey = bookshelfCategoryKey,
+                        initialBook = initialBook,
+                        initialProgress = initialProgress,
+                        initialAllBooks = initialAllBooks,
+                        initialReadingProgressMap = initialReadingProgressMap,
+                        initialCategoryBookIds = initialCategoryBookIds,
                     ) as T
             }
     }
@@ -268,11 +282,16 @@ class BookDetailViewModel(
         )
     }
 
+    private val initialSeedBook: Book? = initialBook ?: bookRepository.peekBook(bookId)
+    private val initialSeedAllBooks: List<Book> = initialAllBooks ?: bookRepository.peekAllBooks()
+    private val initialEffectiveSettings: BookshelfSettings =
+        bookshelfSettingsStore.settingsState.value.resolveForCategoryKey(bookshelfCategoryKey)
+    private val customCategoryId: Long? = BookshelfCategory.Custom.parseIdOrNull(bookshelfCategoryKey)
+
     private val _uiState = MutableStateFlow(
         run {
-            val book = initialBook ?: bookRepository.peekBook(bookId)
-            val initialLoadState = if (book != null) {
-                buildOptimisticReadyState(bookId, book, initialProgress)
+            val initialLoadState = if (initialSeedBook != null) {
+                buildOptimisticReadyState(bookId, initialSeedBook, initialProgress)
             } else {
                 BookDetailLoadState.Loading
             }
@@ -289,14 +308,14 @@ class BookDetailViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
+            initialValue = initialSeedAllBooks
         )
 
     val allReadingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyMap()
+            initialValue = initialReadingProgressMap.orEmpty()
         )
 
     private val categoryBookIdMap: StateFlow<Map<Long, Set<Long>>> = categoryRepository
@@ -309,21 +328,15 @@ class BookDetailViewModel(
 
     val allBookCategoriesMap: StateFlow<Map<Long, List<Category>>> = combine(
         categoryRepository.getAllCategories(),
-        categoryBookIdMap
-    ) { categories, categoryBookIds ->
-        val byBook = HashMap<Long, MutableList<Category>>()
-        for (category in categories) {
-            val bookIds = categoryBookIds[category.id].orEmpty()
-            for (id in bookIds) {
-                byBook.getOrPut(id) { ArrayList() }.add(category)
-            }
-        }
-        byBook
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyMap()
+        categoryBookIdMap,
+        ::buildBookCategoriesByBookMap
     )
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyMap()
+        )
 
     private val effectiveBookshelfSettings: StateFlow<BookshelfSettings> = bookshelfSettingsStore.settingsState
         .map { it.resolveForCategoryKey(bookshelfCategoryKey) }
@@ -331,16 +344,25 @@ class BookDetailViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = BookshelfSettings.DEFAULT
+            initialValue = initialEffectiveSettings
         )
 
-    private val activeCategoryBookIdsFlow = BookshelfCategory.Custom.parseIdOrNull(bookshelfCategoryKey)
-        ?.let { customCategoryId ->
+    private val activeCategoryBookIdsFlow = customCategoryId
+        ?.let { targetCategoryId ->
             categoryBookIdMap
-                .map<Map<Long, Set<Long>>, Set<Long>?> { it[customCategoryId].orEmpty() }
+                .map<Map<Long, Set<Long>>, Set<Long>?> { it[targetCategoryId].orEmpty() }
                 .distinctUntilChanged()
         }
         ?: flowOf(null)
+
+    private val initialSeriesBooks: List<Book> = resolveInitialBookDetailSeriesBooks(
+        anchorBook = initialSeedBook,
+        allBooks = initialSeedAllBooks,
+        settings = initialEffectiveSettings,
+        activeBookId = bookId,
+        customCategoryId = customCategoryId,
+        categoryBookIds = initialCategoryBookIds,
+    )
 
     // 锚定进入详情页时的初始 bookId 作为轮播作用域基准，避免滑动到同组中带 series 的书籍时列表突变重建 PagerState
     val seriesBooks: StateFlow<List<Book>> = combine(
@@ -351,32 +373,31 @@ class BookDetailViewModel(
     ) { activeId, books, settings, categoryBookIds ->
         val anchorBook = books.firstOrNull { it.id == bookId }
             ?: (_uiState.value.loadState as? BookDetailLoadState.Ready)?.book?.takeIf { it.id == bookId }
-        if (anchorBook == null) {
-            emptyList()
-        } else {
-            val indexLocale = resolveBookshelfIndexLocale()
-            resolveBookDetailCarouselBooks(
-                anchorBook = anchorBook,
-                allBooks = books,
-                settings = settings,
-                activeBookId = activeId,
-                categoryBookIds = categoryBookIds,
-                indexLocale = indexLocale,
-                textBucketResolver = androidBookshelfTextBucketResolver(indexLocale),
-            )
-        }
+        resolveCarouselBooksForAnchor(
+            anchorBook = anchorBook,
+            allBooks = books,
+            settings = settings,
+            activeBookId = activeId,
+            categoryBookIds = categoryBookIds,
+        )
     }
+        .flowOn(Dispatchers.Default)
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
+            initialValue = initialSeriesBooks
         )
 
     @Volatile
     private var latestSnapshot: BookLiveSnapshot? = null
 
     init {
+        if (bookRepository.peekBackdropBitmap(bookId) == null) {
+            viewModelScope.launch {
+                bookRepository.loadBackdropBitmap(bookId)
+            }
+        }
         loadData()
         observeLiveDetails()
         observeActiveBook()
@@ -510,15 +531,19 @@ class BookDetailViewModel(
                         allCategories = allCategories
                     )
                 }
-            }.collect { (targetId, snapshot) ->
-                if (targetId != _activeBookId.value) return@collect
-                latestSnapshot = BookLiveSnapshot(targetId, snapshot)
-                val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@collect
-                if (currentReady.book.id != targetId) return@collect
-                _uiState.value = _uiState.value.copy(
-                    loadState = currentReady.withSnapshot(snapshot)
-                )
             }
+                .flowOn(Dispatchers.Default)
+                .distinctUntilChanged()
+                .collect { (targetId, snapshot) ->
+                    if (targetId != _activeBookId.value) return@collect
+                    latestSnapshot = BookLiveSnapshot(targetId, snapshot)
+                    val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@collect
+                    if (currentReady.book.id != targetId) return@collect
+                    val nextReady = currentReady.withSnapshot(snapshot)
+                    if (nextReady != currentReady) {
+                        _uiState.value = _uiState.value.copy(loadState = nextReady)
+                    }
+                }
         }
     }
 
@@ -559,19 +584,20 @@ class BookDetailViewModel(
                     ?.snapshot
                     ?: loaded.snapshot
                 val activeUploads = cloudTransferManager.snapshot.value.activeUploadProgressByBookId()
-                _uiState.value = _uiState.value.copy(
-                    loadState = BookDetailLoadState.Ready(
-                        book = book,
-                        metadataItems = processed.metadataItems,
-                        fileItems = processed.fileItems,
-                        chapters = chapters,
-                        tocTree = processed.tocTree,
-                        flatItems = processed.flatItems,
-                        totalChapters = processed.totalChapters,
-                        isUploadingToCloud = activeUploads.containsKey(targetBookId),
-                        uploadProgress = activeUploads[targetBookId]
-                    ).withSnapshot(effectiveSnapshot)
-                )
+                val nextReady = BookDetailLoadState.Ready(
+                    book = book,
+                    metadataItems = processed.metadataItems,
+                    fileItems = processed.fileItems,
+                    chapters = chapters,
+                    tocTree = processed.tocTree,
+                    flatItems = processed.flatItems,
+                    totalChapters = processed.totalChapters,
+                    isUploadingToCloud = activeUploads.containsKey(targetBookId),
+                    uploadProgress = activeUploads[targetBookId]
+                ).withSnapshot(effectiveSnapshot)
+                if (_uiState.value.loadState != nextReady) {
+                    _uiState.value = _uiState.value.copy(loadState = nextReady)
+                }
 
                 if (shouldHarvestIllustrations(book, chapters)) {
                     scheduleIllustrationHarvest(targetBookId, epoch)
@@ -588,7 +614,7 @@ class BookDetailViewModel(
     }
 
     private fun shouldHarvestIllustrations(book: Book, chapters: List<Chapter>): Boolean {
-        if (book.isRemovedFromShelf || book.illustrationsJson != null) return false
+        if (!book.hasLocalSource || book.illustrationsJson != null) return false
         return chapters.isNotEmpty() && BookFormat.isArchiveFormat(book.format)
     }
 
@@ -710,8 +736,40 @@ class BookDetailViewModel(
     fun removeFromShelf(onRemoved: () -> Unit) {
         val targetId = _activeBookId.value
         viewModelScope.launch {
-            bookRepository.deleteBook(targetId)
+            bookRepository.archiveBook(targetId)
             onRemoved()
+        }
+    }
+
+    suspend fun releaseLocalFile(): Result<Unit> {
+        val targetId = _activeBookId.value
+        return runCatching {
+            bookRepository.releaseLocalFile(targetId)
+            if (targetId == _activeBookId.value) {
+                loadData(targetBookId = targetId)
+                loadJob?.join()
+            }
+        }
+    }
+
+    suspend fun attachLocalSource(uri: Uri, displayName: String): Result<Book> {
+        val targetId = _activeBookId.value
+        return try {
+            val updated = bookLibraryService.attachLocalSourceToBook(
+                bookId = targetId,
+                uri = uri,
+                displayName = displayName,
+                isReference = false
+            )
+            if (targetId == _activeBookId.value) {
+                loadData(targetBookId = targetId)
+                loadJob?.join()
+            }
+            Result.success(updated)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
@@ -822,14 +880,10 @@ class BookDetailViewModel(
         bookRepository.peekCoverBitmaps(targetBookId)?.cover?.asImageBitmap()
 
     fun peekBackdropBitmap(targetBookId: Long = _activeBookId.value): ImageBitmap? =
-        bookRepository.peekCoverBitmaps(targetBookId)?.backdrop?.asImageBitmap()
+        bookRepository.peekBackdropBitmap(targetBookId)?.asImageBitmap()
 
-    suspend fun loadBackdropBitmap(targetBookId: Long = _activeBookId.value): ImageBitmap? {
-        val metrics = getApplication<Application>().resources.displayMetrics
-        val reqWidth = metrics.widthPixels.coerceAtLeast(720)
-        val reqHeight = metrics.heightPixels.coerceAtLeast(1280)
-        return bookRepository.loadCoverBitmaps(targetBookId, reqWidth, reqHeight)?.backdrop?.asImageBitmap()
-    }
+    suspend fun loadBackdropBitmap(targetBookId: Long = _activeBookId.value): ImageBitmap? =
+        bookRepository.loadBackdropBitmap(targetBookId)?.asImageBitmap()
 
     private fun applyUpdatedBook(updatedBook: Book) {
         val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return
@@ -847,6 +901,59 @@ class BookDetailViewModel(
             ?: return null
         return BookSessionPool.readArchiveEntryBytes(getApplication(), readyBook, entryPath)
     }
+}
+
+private fun buildBookCategoriesByBookMap(
+    categories: List<Category>,
+    categoryBookIds: Map<Long, Set<Long>>
+): Map<Long, List<Category>> {
+    val byBook = HashMap<Long, MutableList<Category>>()
+    for (category in categories) {
+        val bookIds = categoryBookIds[category.id].orEmpty()
+        for (id in bookIds) {
+            byBook.getOrPut(id) { ArrayList() }.add(category)
+        }
+    }
+    return byBook
+}
+
+private fun resolveInitialBookDetailSeriesBooks(
+    anchorBook: Book?,
+    allBooks: List<Book>,
+    settings: BookshelfSettings,
+    activeBookId: Long,
+    customCategoryId: Long?,
+    categoryBookIds: Set<Long>?,
+): List<Book> {
+    if (anchorBook == null || allBooks.isEmpty()) return emptyList()
+    if (customCategoryId != null && categoryBookIds == null) return emptyList()
+    return resolveCarouselBooksForAnchor(
+        anchorBook = anchorBook,
+        allBooks = allBooks,
+        settings = settings,
+        activeBookId = activeBookId,
+        categoryBookIds = categoryBookIds,
+    )
+}
+
+private fun resolveCarouselBooksForAnchor(
+    anchorBook: Book?,
+    allBooks: List<Book>,
+    settings: BookshelfSettings,
+    activeBookId: Long,
+    categoryBookIds: Set<Long>?,
+): List<Book> {
+    if (anchorBook == null) return emptyList()
+    val indexLocale = resolveBookshelfIndexLocale()
+    return resolveBookDetailCarouselBooks(
+        anchorBook = anchorBook,
+        allBooks = allBooks,
+        settings = settings,
+        activeBookId = activeBookId,
+        categoryBookIds = categoryBookIds,
+        indexLocale = indexLocale,
+        textBucketResolver = androidBookshelfTextBucketResolver(indexLocale),
+    )
 }
 
 private fun BookDetailLoadState.Ready.withSnapshot(snapshot: LiveDetailSnapshot): BookDetailLoadState.Ready = copy(

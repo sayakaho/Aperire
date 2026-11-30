@@ -119,14 +119,21 @@ class CategoryRepositoryTest {
     }
 
     @Test
-    fun mergeCategoriesFromSync_preservesLocalOrderAndAppendsMissingRemote() = runBlocking {
+    fun mergeCategoriesFromSnapshot_preservesLocalOrderAndAppendsMissingRemote() = runBlocking {
         val bookId = seedBook("Synced Book")
         val localOne = repository.getOrCreateCategory("本地一")
         repository.getOrCreateCategory("本地二")
         repository.addBookToCategory(bookId, localOne.id)
 
-        repository.mergeCategoriesFromSync(
-            listOf("  ", "本地二\n", "远端三", "本地一", "远端四\r", "远端三")
+        repository.mergeCategoriesFromSnapshot(
+            listOf(
+                CategoryRepository.SyncedCategoryRecord(name = "  ", displayOrder = -1),
+                CategoryRepository.SyncedCategoryRecord(name = "本地二\n", displayOrder = 0, updatedAt = 1L),
+                CategoryRepository.SyncedCategoryRecord(name = "远端三", displayOrder = -1),
+                CategoryRepository.SyncedCategoryRecord(name = "本地一", displayOrder = 9, updatedAt = 1L),
+                CategoryRepository.SyncedCategoryRecord(name = "远端四\r", displayOrder = -1),
+                CategoryRepository.SyncedCategoryRecord(name = "远端三", displayOrder = -1)
+            )
         )
 
         val merged = repository.getAllCategories().first()
@@ -161,10 +168,6 @@ class CategoryRepositoryTest {
         BookEntity(
             bookUuid = UUID.randomUUID().toString(),
             title = title,
-            fileUri = "/sandbox/${UUID.randomUUID()}.txt",
-            fileSize = 100L,
-            format = "txt",
-            charset = "UTF-8",
             totalChapters = 1
         )
     )

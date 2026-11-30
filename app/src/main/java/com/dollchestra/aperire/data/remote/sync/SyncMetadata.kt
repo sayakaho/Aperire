@@ -1,38 +1,141 @@
 package com.dollchestra.aperire.data.remote.sync
 
-import com.dollchestra.aperire.domain.system.AppearanceSettings
+import com.dollchestra.aperire.domain.book.BookSourceOrigin
+import com.dollchestra.aperire.domain.book.ShelfState
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.system.AppearanceSettings
+import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
+import com.dollchestra.aperire.domain.system.DataScopeOptions
 import kotlinx.serialization.Serializable
 
-const val CURRENT_SYNC_VERSION = 2
-const val DEFAULT_HIGHLIGHT_COLOR_HEX = "#FFEB3B"
+const val SNAPSHOT_SCHEMA_VERSION = 1
 
 /**
- * 云端同步全局元数据快照结构（映射 sync_metadata.json）。
- * 以图书内容指纹 [fileHash] 为全局统一锚点解耦本地 SQLite 自增 ID；
- * 时间戳字段均遵循物理毫秒时间戳契约。
+ * `.aperire` 备份归档头部摘要清单（`manifest.json`），用于恢复前毫秒级预览。
  */
 @Serializable
-data class SyncMetadata(
-    val version: Int = CURRENT_SYNC_VERSION,
-    val deviceId: String = "",
+data class AperireBackupManifest(
+    val formatVersion: Int = SNAPSHOT_SCHEMA_VERSION,
+    val appVersionName: String = "",
     val deviceName: String = "",
-    val updatedAt: Long = System.currentTimeMillis(),
-    val progress: List<SyncProgressRecord>? = null,
-    val annotations: SyncAnnotationsRecord? = null,
-    val categories: SyncCategoriesRecord? = null,
-    val history: List<SyncHistoryRecord>? = null,
-    val settings: SyncAppSettingsRecord? = null
+    val createdAt: Long = System.currentTimeMillis(),
+    val scope: DataScopeOptions = DataScopeOptions.ALL,
+    val stats: BackupManifestStats = BackupManifestStats()
+) {
+    fun toSummary(): BackupSnapshotSummary = BackupSnapshotSummary(
+        version = formatVersion,
+        appVersionName = appVersionName,
+        deviceName = deviceName,
+        exportTime = createdAt,
+        progressCount = stats.progressCount,
+        bookmarkCount = stats.bookmarkCount,
+        categoryCount = stats.categoryCount,
+        historyCount = stats.historyCount,
+        hasSettings = stats.hasSettings,
+        bookCount = stats.bookCount,
+        onShelfBookCount = stats.onShelfBookCount,
+        archivedBookCount = stats.archivedBookCount,
+        coverCount = stats.coverCount
+    )
+}
+
+@Serializable
+data class BackupManifestStats(
+    val bookCount: Int = 0,
+    val onShelfBookCount: Int = 0,
+    val archivedBookCount: Int = 0,
+    val progressCount: Int = 0,
+    val historyCount: Int = 0,
+    val bookmarkCount: Int = 0,
+    val categoryCount: Int = 0,
+    val coverCount: Int = 0,
+    val hasSettings: Boolean = false
 )
 
 /**
- * 单本图书阅读双游标进度同步传输模型。
+ * 本地 `.aperire`（`snapshot.json`）与云端多端同步（`sync_snapshot.json`）共用的统一快照结构。
+ * 以书目稳定 [SnapshotBookRecord.bookUuid] 为一级主键，配合 [SnapshotBookRecord.fingerprints] 实现跨设备与跨版本无感对齐。
  */
 @Serializable
-data class SyncProgressRecord(
+data class SnapshotPayload(
+    val schemaVersion: Int = SNAPSHOT_SCHEMA_VERSION,
+    val deviceId: String = "",
+    val deviceName: String = "",
+    val updatedAt: Long = System.currentTimeMillis(),
+    val books: List<SnapshotBookRecord> = emptyList(),
+    val progress: List<SnapshotProgressRecord>? = null,
+    val history: List<SnapshotHistoryRecord>? = null,
+    val bookmarks: List<SnapshotBookmarkRecord>? = null,
+    val categories: SnapshotCategoriesPayload? = null,
+    val settings: SnapshotAppSettingsRecord? = null,
+    val tombstones: List<SnapshotTombstone> = emptyList()
+)
+
+@Serializable
+data class SnapshotBookRecord(
+    val bookUuid: String,
+    val shelfState: ShelfState = ShelfState.ON_SHELF,
+    val shelfStateUpdatedAt: Long = 0L,
+    val title: String,
+    val author: String? = null,
+    val series: String? = null,
+    val seriesPosition: Float? = null,
+    val description: String? = null,
+    val wordCount: Long = 0L,
+    val totalChapters: Int = 0,
+    val originalTitle: String? = null,
+    val titleSort: String? = null,
+    val authorSort: String? = null,
+    val subtitle: String? = null,
+    val illustrator: String? = null,
+    val translator: String? = null,
+    val publisher: String? = null,
+    val publishDate: String? = null,
+    val extent: String? = null,
+    val publicationType: String? = null,
+    val sourceUrl: String? = null,
+    val isbn: String? = null,
+    val language: String? = null,
+    val subjects: String? = null,
+    val rights: String? = null,
+    val pageProgressionDirection: String? = null,
+    val primaryWritingMode: String? = null,
+    val coverHash: String? = null,
+    val coverUpdatedAt: Long = 0L,
+    val metadataUpdatedAt: Long = 0L,
+    val createdAt: Long = 0L,
+    val lastReadAt: Long = 0L,
+    val portableSource: SnapshotPortableSource? = null,
+    val fingerprints: List<SnapshotFingerprint> = emptyList()
+)
+
+/**
+ * 便携远端来源定位（仅包含 WEBDAV / GOOGLE_DRIVE / ONLINE_PLUGIN，严禁包含本机路径或 SAF URI）。
+ */
+@Serializable
+data class SnapshotPortableSource(
+    val originType: BookSourceOrigin,
+    val originUri: String,
+    val originDisplayPath: String? = null,
+    val originMetaJson: String? = null,
+    val originalFileName: String = "",
+    val fileSize: Long = 0L,
+    val format: String? = null
+)
+
+@Serializable
+data class SnapshotFingerprint(
     val fileHash: String,
+    val fileSize: Long = 0L,
+    val format: String? = null,
+    val recordedAt: Long = 0L
+)
+
+@Serializable
+data class SnapshotProgressRecord(
+    val bookUuid: String,
     val resumeChapterIndex: Int = 0,
     val resumeCharOffset: Int = 0,
     val resumeChapterProgress: Float = 0f,
@@ -41,81 +144,64 @@ data class SyncProgressRecord(
     val readCharOffset: Int = 0,
     val readChapterProgress: Float = 0f,
     val readProgressPercent: Float = 0f,
-    val lastReadTime: Long = 0L
+    val updatedAt: Long = 0L
 )
 
-/**
- * 书签与划线批注聚合同步传输模型。
- */
 @Serializable
-data class SyncAnnotationsRecord(
-    val bookmarks: List<SyncBookmarkItem> = emptyList(),
-    val highlights: List<SyncHighlightItem> = emptyList()
+data class SnapshotHistoryRecord(
+    val bookUuid: String,
+    val startedAt: Long,
+    val endedAt: Long,
+    val startChapterIndex: Int,
+    val endChapterIndex: Int,
+    val startChapterTitle: String? = null,
+    val endChapterTitle: String? = null
 )
 
-/**
- * 单条书签同步条目。
- */
 @Serializable
-data class SyncBookmarkItem(
-    val fileHash: String,
+data class SnapshotBookmarkRecord(
+    val bookmarkUuid: String,
+    val bookUuid: String,
     val chapterIndex: Int,
     val charOffset: Int,
+    val chapterTitle: String? = null,
     val title: String,
     val snippet: String = "",
     val createdAt: Long = 0L
 )
 
-/**
- * 单条划线高亮与笔记批注同步条目。
- */
 @Serializable
-data class SyncHighlightItem(
-    val fileHash: String,
-    val chapterIndex: Int,
-    val startCharOffset: Int,
-    val endCharOffset: Int,
-    val selectedText: String,
-    val note: String? = null,
-    val colorHex: String = DEFAULT_HIGHLIGHT_COLOR_HEX,
-    val createdAt: Long = 0L
+data class SnapshotCategoriesPayload(
+    val categories: List<SnapshotCategoryItem> = emptyList(),
+    val bookBindings: List<SnapshotCategoryBinding> = emptyList()
 )
 
-/**
- * 书架分类列表与图书归属绑定同步传输模型。
- */
 @Serializable
-data class SyncCategoriesRecord(
-    val categories: List<String> = emptyList(),
-    val bookBindings: List<SyncCategoryBinding> = emptyList()
+data class SnapshotCategoryItem(
+    val name: String,
+    val displayOrder: Int = 0,
+    val createdAt: Long = 0L,
+    val autoRuleJson: String? = null,
+    val updatedAt: Long = 0L
 )
 
-/**
- * 单条图书与自定义分类归属绑定同步记录。
- */
 @Serializable
-data class SyncCategoryBinding(
+data class SnapshotCategoryBinding(
     val categoryName: String,
-    val fileHash: String
+    val bookUuid: String
+)
+
+@Serializable
+data class SnapshotTombstone(
+    val bookUuid: String,
+    val purgedAt: Long
 )
 
 /**
- * 单次阅读历史会话同步传输记录。
+ * 便携应用偏好快照（严格剔除本机目录路径与云盘认证凭据）。
  */
 @Serializable
-data class SyncHistoryRecord(
-    val fileHash: String,
-    val startedAt: Long,
-    val endedAt: Long,
-    val startChapterIndex: Int,
-    val endChapterIndex: Int
-)
-
-/**
- * 应用偏好设置同步传输快照（仅包含便携通用配置，严格剔除账号密码与本地路径）。
- */
-@Serializable
-data class SyncAppSettingsRecord(
+data class SnapshotAppSettingsRecord(
     val updatedAt: Long = System.currentTimeMillis(),
     val appearanceSettings: AppearanceSettings? = null,
     val readingSettings: ReadingSettings? = null,

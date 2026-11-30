@@ -17,7 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookSource
 import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.book.ShelfState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -40,18 +42,26 @@ class BookDetailReadCtaUiTest {
     private fun sampleBook(isRemovedFromShelf: Boolean = false): Book = Book(
         id = 7L,
         bookUuid = "uuid-7",
+        shelfState = if (isRemovedFromShelf) ShelfState.ARCHIVED else ShelfState.ON_SHELF,
+        shelfStateUpdatedAt = if (isRemovedFromShelf) 1_700_000_000_000L else 0L,
         title = "银河铁道之夜",
         subtitle = "S".repeat(900),
         author = "宫泽贤治",
         series = "R".repeat(900),
         seriesPosition = 1f,
         description = "这是一段用于撑开底部详情抽屉滚动高度的简介内容。".repeat(24),
-        format = "epub",
         totalChapters = 12,
-        fileUri = "/sandbox/7.epub",
-        fileSize = 4096L,
-        charset = "UTF-8",
-        removedAt = if (isRemovedFromShelf) 1_700_000_000_000L else null
+        source = if (isRemovedFromShelf) {
+            null
+        } else {
+            BookSource(
+                bookId = 7L,
+                localFileUri = "/sandbox/7.epub",
+                fileSize = 4096L,
+                format = "epub",
+                charset = "UTF-8"
+            )
+        }
     )
 
     @Test

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -72,6 +73,14 @@ fun BookImportOriginIcon(
         BookImportOrigin.Local -> {
             Icon(
                 imageVector = Icons.Rounded.Smartphone,
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = modifier
+            )
+        }
+        BookImportOrigin.OnlinePlugin -> {
+            Icon(
+                imageVector = Icons.Rounded.Public,
                 contentDescription = contentDescription,
                 tint = tint,
                 modifier = modifier

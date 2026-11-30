@@ -43,6 +43,7 @@ class LocalBackupSettingsStore(context: Context) {
         val SCOPE_ANNOTATIONS = booleanPreferencesKey("auto_backup_scope_annotations")
         val SCOPE_CATEGORIES = booleanPreferencesKey("auto_backup_scope_categories")
         val SCOPE_HISTORY = booleanPreferencesKey("auto_backup_scope_history")
+        val SCOPE_COVERS = booleanPreferencesKey("auto_backup_scope_covers")
         val SCOPE_SETTINGS = booleanPreferencesKey("auto_backup_scope_settings")
     }
 
@@ -63,6 +64,7 @@ class LocalBackupSettingsStore(context: Context) {
                 annotations = prefs[Keys.SCOPE_ANNOTATIONS] ?: LocalBackupSettings.DEFAULT.scope.annotations,
                 categories = prefs[Keys.SCOPE_CATEGORIES] ?: LocalBackupSettings.DEFAULT.scope.categories,
                 readingHistory = prefs[Keys.SCOPE_HISTORY] ?: LocalBackupSettings.DEFAULT.scope.readingHistory,
+                includeCovers = prefs[Keys.SCOPE_COVERS] ?: LocalBackupSettings.DEFAULT.scope.includeCovers,
                 settings = prefs[Keys.SCOPE_SETTINGS] ?: LocalBackupSettings.DEFAULT.scope.settings
             )
             LocalBackupSettings(
@@ -111,21 +113,25 @@ class LocalBackupSettingsStore(context: Context) {
 
     suspend fun updateScope(scope: DataScopeOptions) {
         context.localBackupSettingsDataStore.edit { prefs ->
-            if (prefs[Keys.SCOPE_PROGRESS] == scope.readingProgress &&
-                prefs[Keys.SCOPE_ANNOTATIONS] == scope.annotations &&
-                prefs[Keys.SCOPE_CATEGORIES] == scope.categories &&
-                prefs[Keys.SCOPE_HISTORY] == scope.readingHistory &&
-                prefs[Keys.SCOPE_SETTINGS] == scope.settings
-            ) {
-                return@edit
-            }
+            val current = readScope(prefs)
+            if (current == scope) return@edit
             prefs[Keys.SCOPE_PROGRESS] = scope.readingProgress
             prefs[Keys.SCOPE_ANNOTATIONS] = scope.annotations
             prefs[Keys.SCOPE_CATEGORIES] = scope.categories
             prefs[Keys.SCOPE_HISTORY] = scope.readingHistory
+            prefs[Keys.SCOPE_COVERS] = scope.includeCovers
             prefs[Keys.SCOPE_SETTINGS] = scope.settings
         }
     }
+
+    private fun readScope(prefs: Preferences): DataScopeOptions = DataScopeOptions(
+        readingProgress = prefs[Keys.SCOPE_PROGRESS] ?: LocalBackupSettings.DEFAULT.scope.readingProgress,
+        annotations = prefs[Keys.SCOPE_ANNOTATIONS] ?: LocalBackupSettings.DEFAULT.scope.annotations,
+        categories = prefs[Keys.SCOPE_CATEGORIES] ?: LocalBackupSettings.DEFAULT.scope.categories,
+        readingHistory = prefs[Keys.SCOPE_HISTORY] ?: LocalBackupSettings.DEFAULT.scope.readingHistory,
+        includeCovers = prefs[Keys.SCOPE_COVERS] ?: LocalBackupSettings.DEFAULT.scope.includeCovers,
+        settings = prefs[Keys.SCOPE_SETTINGS] ?: LocalBackupSettings.DEFAULT.scope.settings
+    )
 
     suspend fun recordAutoBackup(time: Long = System.currentTimeMillis()) =
         updateKey(Keys.LAST_AUTO_BACKUP_TIME, time)

@@ -176,7 +176,15 @@
     <string name="book_purge_confirm_title">Clear reading records</string>
     <string name="book_purge_confirm_msg">Permanently clear all reading history, progress, and bookmarks for \"%1$s\"? This cannot be undone.</string>
     <string name="book_detail_removed_banner_title">Removed from bookshelf</string>
-    <string name="book_detail_removed_banner_desc">Re-import the original file to resume reading and restore progress</string>
+    <string name="book_detail_removed_banner_desc">Link a local file to resume reading and keep all history and progress</string>
+    <string name="book_detail_source_unattached_title">Source file not linked</string>
+    <string name="book_detail_source_unattached_desc">Link a local file to read; history, progress, and bookmarks are preserved</string>
+    <string name="book_detail_source_remote_desc">Available in cloud storage; link a local file or download from cloud to read</string>
+    <string name="book_detail_action_attach_file">Link local file</string>
+    <string name="book_detail_attach_success">Local file linked</string>
+    <string name="book_detail_attach_failed">Failed to link file: %1$s</string>
+    <string name="book_detail_action_release_local_file">Free local file</string>
+    <string name="book_detail_release_local_success">Local file freed; details and history kept</string>
     <string name="book_detail_file_name">File name</string>
     <string name="book_detail_file_size">File size</string>
     <string name="book_detail_file_format">File format</string>
@@ -221,6 +229,7 @@
     <string name="book_detail_import_source_local">Local storage</string>
     <string name="book_detail_import_source_webdav">WebDAV</string>
     <string name="book_detail_import_source_google_drive">Google Drive</string>
+    <string name="book_detail_import_source_online_plugin">Online library</string>
     <string name="book_detail_source_folder">Source folder</string>
     <string name="book_detail_remote_path">Remote path</string>
     <string name="book_detail_category_create">Create</string>

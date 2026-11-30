@@ -2,16 +2,22 @@ package com.dollchestra.aperire.data.remote.sync
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
+import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
+import com.dollchestra.aperire.domain.system.RestoreSnapshotResult
 import com.dollchestra.aperire.domain.system.WebDavConfig
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -19,13 +25,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-private const val SYNC_METADATA_FILENAME = "sync_metadata.json"
+private const val TAG = "CloudSyncRepository"
+private const val SYNC_SNAPSHOT_FILENAME = "sync_snapshot.json"
+private const val WEBDAV_COVERS_DIR = "covers"
+private const val GDRIVE_COVER_PREFIX = "cover_"
 
 /**
- * 多源云端同步（Google Drive 与 WebDAV）统一门面仓储。
+ * 本地 `.aperire` 备份归档与多源云端同步（Google Drive 与 WebDAV）统一门面仓储。
  *
- * 负责渠道选择、凭据读取与时间戳记录；所有云端同步与本地快照读写均经由 [syncMutex] 串行化，
- * 防止锁外读旧凭据（TOCTOU）及本地备份恢复与后台同步并发撕裂状态。
+ * 所有云端同步与本地快照读写均经由 [syncMutex] 串行化，防止锁外读旧凭据及并发撕裂状态；
+ * 云端元数据走 `sync_snapshot.json` 毫秒级收敛，封面按 `coverHash` 差量增量同步。
  */
 open class CloudSyncRepository(
     private val googleAccountStore: GoogleAccountStore,
@@ -41,25 +50,57 @@ open class CloudSyncRepository(
     open suspend fun exportBackup(uri: Uri, scope: DataScopeOptions): Unit = syncMutex.withLock {
         withContext(Dispatchers.IO) {
             val ctx = context ?: error("Context not available for backup export")
-            val payload = syncCoordinator.buildSnapshotPayload(scope)
             ctx.contentResolver.openOutputStream(uri)?.use { stream ->
-                stream.write(payload.toByteArray(Charsets.UTF_8))
+                writeLocalArchiveToStreamLocked(stream, scope)
             } ?: error("Failed to open output stream")
         }
     }
 
-    open suspend fun readSnapshot(uri: Uri): Pair<String, BackupSnapshotSummary>? = syncMutex.withLock {
+    open suspend fun writeLocalArchiveToStream(
+        outputStream: OutputStream,
+        scope: DataScopeOptions
+    ): Unit = syncMutex.withLock {
         withContext(Dispatchers.IO) {
-            val ctx = context ?: error("Context not available for snapshot reading")
-            val jsonContent = ctx.contentResolver.openInputStream(uri)
-                ?.bufferedReader(Charsets.UTF_8)
-                ?.use { it.readText() }
-            if (jsonContent.isNullOrBlank()) {
-                null
-            } else {
-                val summary = parseSnapshotSummary(jsonContent)
-                jsonContent to summary
+            writeLocalArchiveToStreamLocked(outputStream, scope)
+        }
+    }
+
+    open suspend fun readBackupSummary(uri: Uri): BackupSnapshotSummary? = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val ctx = context ?: error("Context not available for backup reading")
+            val manifest = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                AperireArchiveIO.readManifest(input)
             }
+            if (manifest != null) {
+                return@withContext manifest.toSummary()
+            }
+            val coversDir = File(ctx.filesDir, BookStorageHelper.COVERS_DIR)
+            val archive = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                AperireArchiveIO.readArchive(input, extractCovers = false, coversDir = coversDir)
+            } ?: return@withContext null
+            syncCoordinator.parseSnapshotSummary(archive.snapshotJson)
+        }
+    }
+
+    open suspend fun restoreLocalBackup(
+        uri: Uri,
+        scope: DataScopeOptions
+    ): RestoreSnapshotResult = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val ctx = context ?: error("Context not available for backup restore")
+            val coversDir = File(ctx.filesDir, BookStorageHelper.COVERS_DIR)
+            val archive = ctx.contentResolver.openInputStream(uri)?.use { input ->
+                AperireArchiveIO.readArchive(
+                    inputStream = input,
+                    extractCovers = scope.includeCovers,
+                    coversDir = coversDir
+                )
+            } ?: throw IllegalArgumentException("Failed to open backup stream")
+            syncCoordinator.restoreLocalSnapshotJson(
+                content = archive.snapshotJson,
+                scope = scope,
+                extractedCoverHashes = archive.extractedCoverHashes
+            )
         }
     }
 
@@ -113,59 +154,83 @@ open class CloudSyncRepository(
         uploadResult.map { true }
     }
 
-    fun parseSnapshotSummary(content: String): BackupSnapshotSummary =
-        syncCoordinator.parseSnapshotSummary(content)
-
-    suspend fun buildLocalSnapshotPayload(scope: DataScopeOptions): String = syncMutex.withLock {
-        syncCoordinator.buildSnapshotPayload(scope)
-    }
-
-    open suspend fun restoreLocalSnapshot(content: String, scope: DataScopeOptions) = syncMutex.withLock {
-        syncCoordinator.restoreLocalSnapshot(content, scope)
+    private suspend fun writeLocalArchiveToStreamLocked(
+        outputStream: OutputStream,
+        scope: DataScopeOptions
+    ) {
+        val payload = syncCoordinator.buildSnapshot(scope)
+        val snapshotJson = syncCoordinator.encodeSnapshot(payload)
+        val covers = if (scope.includeCovers) {
+            syncCoordinator.collectExportableCovers(payload)
+        } else {
+            emptyMap()
+        }
+        val manifest = syncCoordinator.buildBackupManifest(payload, scope, covers.size)
+        AperireArchiveIO.writeArchive(outputStream, manifest, snapshotJson, covers)
     }
 
     private suspend fun uploadToGoogleLocked(useAutoSyncScope: Boolean = false): Result<Unit> {
         val token = googleAccessToken().getOrElse { return Result.failure(it) }
-        return uploadSnapshotLocked(
-            uploadMetadata = { googleDriveClient.uploadText(token, SYNC_METADATA_FILENAME, it) },
+        val scope = syncCoordinator.resolveSyncScope(useAutoSyncScope)
+        val result = uploadSnapshotLocked(
+            uploadMetadata = { googleDriveClient.uploadText(token, SYNC_SNAPSHOT_FILENAME, it) },
             recordUpload = googleAccountStore::recordUpload,
-            useAutoSyncScope = useAutoSyncScope
+            scope = scope
         )
+        if (result.isSuccess && scope.includeCovers) {
+            uploadMissingCoversToGoogleBestEffort(token)
+        }
+        return result
     }
 
     private suspend fun pullFromGoogleLocked(useAutoSyncScope: Boolean = false): Result<String?> {
         val token = googleAccessToken().getOrElse { return Result.failure(it) }
-        return pullSnapshotLocked(
-            downloadMetadata = { googleDriveClient.downloadText(token, SYNC_METADATA_FILENAME) },
+        val scope = syncCoordinator.resolveSyncScope(useAutoSyncScope)
+        val result = pullSnapshotLocked(
+            downloadMetadata = { googleDriveClient.downloadText(token, SYNC_SNAPSHOT_FILENAME) },
             recordSync = googleAccountStore::recordSync,
             useAutoSyncScope = useAutoSyncScope
         )
+        if (result.isSuccess && scope.includeCovers) {
+            downloadMissingCoversFromGoogleBestEffort(token)
+        }
+        return result
     }
 
     private suspend fun uploadToWebDavLocked(useAutoSyncScope: Boolean = false): Result<Unit> {
         val config = webDavConfig().getOrElse { return Result.failure(it) }
-        return uploadSnapshotLocked(
-            uploadMetadata = { webDavClient.uploadText(config, SYNC_METADATA_FILENAME, it) },
+        val scope = syncCoordinator.resolveSyncScope(useAutoSyncScope)
+        val result = uploadSnapshotLocked(
+            uploadMetadata = { webDavClient.uploadText(config, SYNC_SNAPSHOT_FILENAME, it) },
             recordUpload = webDavConfigStore::recordUpload,
-            useAutoSyncScope = useAutoSyncScope
+            scope = scope
         )
+        if (result.isSuccess && scope.includeCovers) {
+            uploadMissingCoversToWebDavBestEffort(config)
+        }
+        return result
     }
 
     private suspend fun pullFromWebDavLocked(useAutoSyncScope: Boolean = false): Result<String?> {
         val config = webDavConfig().getOrElse { return Result.failure(it) }
-        return pullSnapshotLocked(
-            downloadMetadata = { webDavClient.downloadText(config, SYNC_METADATA_FILENAME) },
+        val scope = syncCoordinator.resolveSyncScope(useAutoSyncScope)
+        val result = pullSnapshotLocked(
+            downloadMetadata = { webDavClient.downloadText(config, SYNC_SNAPSHOT_FILENAME) },
             recordSync = webDavConfigStore::recordSync,
             useAutoSyncScope = useAutoSyncScope
         )
+        if (result.isSuccess && scope.includeCovers) {
+            downloadMissingCoversFromWebDavBestEffort(config)
+        }
+        return result
     }
 
     private suspend fun uploadSnapshotLocked(
         uploadMetadata: suspend (String) -> Result<Unit>,
         recordUpload: suspend () -> Unit,
-        useAutoSyncScope: Boolean
+        scope: DataScopeOptions
     ): Result<Unit> {
-        val payload = syncCoordinator.buildSnapshotPayload(useAutoSyncScope = useAutoSyncScope)
+        val payload = syncCoordinator.buildSnapshotPayloadJson(scope)
         return uploadMetadata(payload).onSuccess {
             recordUpload()
         }
@@ -180,7 +245,7 @@ open class CloudSyncRepository(
         val content = result.getOrElse { return Result.failure(it) }
         if (!content.isNullOrBlank()) {
             try {
-                syncCoordinator.mergeRemoteSnapshotToLocal(
+                syncCoordinator.mergeRemoteSnapshotJson(
                     content = content,
                     useAutoSyncScope = useAutoSyncScope
                 )
@@ -192,6 +257,106 @@ open class CloudSyncRepository(
             recordSync()
         }
         return result
+    }
+
+    private suspend fun uploadMissingCoversToWebDavBestEffort(config: WebDavConfig) {
+        val localCovers = syncCoordinator.getLocalAvailableCovers()
+        if (localCovers.isEmpty()) return
+        val remoteNames = webDavClient.listFiles(config, WEBDAV_COVERS_DIR).getOrElse { return }.toSet()
+        for ((hash, file) in localCovers) {
+            val fileName = "$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}"
+            val bytes = if (fileName in remoteNames) null else BookStorageHelper.encodeBackupCoverWebp(file)
+            if (bytes != null) {
+                webDavClient.uploadBinary(
+                    config = config,
+                    relativePath = "$WEBDAV_COVERS_DIR/$fileName",
+                    contentLength = bytes.size.toLong(),
+                    inputStreamProvider = { ByteArrayInputStream(bytes) }
+                ).onFailure { err ->
+                    Log.w(TAG, "WebDAV cover upload skipped for $hash: ${err.message}")
+                }
+            }
+        }
+    }
+
+    private suspend fun downloadMissingCoversFromWebDavBestEffort(config: WebDavConfig) {
+        val ctx = context ?: return
+        val missingHashes = syncCoordinator.getMissingLocalCoverHashes()
+        if (missingHashes.isEmpty()) return
+        val remoteNames = webDavClient.listFiles(config, WEBDAV_COVERS_DIR).getOrElse { return }.toSet()
+        val coversDir = File(ctx.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
+        for (hash in missingHashes) {
+            val fileName = "$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}"
+            if (fileName !in remoteNames) continue
+            val targetFile = File(coversDir, fileName)
+            val stagingFile = File.createTempFile("sync_cover_", BookStorageHelper.TEMP_FILE_SUFFIX, coversDir)
+            try {
+                val downloaded = webDavClient.downloadBinary(
+                    config = config,
+                    relativePath = "$WEBDAV_COVERS_DIR/$fileName",
+                    targetFile = stagingFile
+                ).getOrDefault(false)
+                if (downloaded && BookStorageHelper.commitStagingFile(stagingFile, targetFile)) {
+                    syncCoordinator.applyDownloadedCover(hash)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w(TAG, "WebDAV cover download skipped for $hash: ${e.message}")
+            } finally {
+                if (stagingFile.exists()) stagingFile.delete()
+            }
+        }
+    }
+
+    private suspend fun uploadMissingCoversToGoogleBestEffort(token: String) {
+        val localCovers = syncCoordinator.getLocalAvailableCovers()
+        if (localCovers.isEmpty()) return
+        val remoteNames = googleDriveClient.listFileNames(token).getOrElse { return }
+        for ((hash, file) in localCovers) {
+            val remoteName = "$GDRIVE_COVER_PREFIX$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}"
+            val bytes = if (remoteName in remoteNames) null else BookStorageHelper.encodeBackupCoverWebp(file)
+            if (bytes != null) {
+                googleDriveClient.uploadBinary(
+                    accessToken = token,
+                    fileName = remoteName,
+                    contentLength = bytes.size.toLong(),
+                    inputStreamProvider = { ByteArrayInputStream(bytes) }
+                ).onFailure { err ->
+                    Log.w(TAG, "Google Drive cover upload skipped for $hash: ${err.message}")
+                }
+            }
+        }
+    }
+
+    private suspend fun downloadMissingCoversFromGoogleBestEffort(token: String) {
+        val ctx = context ?: return
+        val missingHashes = syncCoordinator.getMissingLocalCoverHashes()
+        if (missingHashes.isEmpty()) return
+        val remoteNames = googleDriveClient.listFileNames(token).getOrElse { return }
+        val coversDir = File(ctx.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
+        for (hash in missingHashes) {
+            val remoteName = "$GDRIVE_COVER_PREFIX$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}"
+            if (remoteName !in remoteNames) continue
+            val targetFile = File(coversDir, "$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}")
+            val stagingFile = File.createTempFile("sync_cover_", BookStorageHelper.TEMP_FILE_SUFFIX, coversDir)
+            try {
+                val downloaded = googleDriveClient.downloadBinary(
+                    accessToken = token,
+                    fileName = remoteName,
+                    targetFile = stagingFile
+                ).getOrDefault(false)
+                if (downloaded && BookStorageHelper.commitStagingFile(stagingFile, targetFile)) {
+                    syncCoordinator.applyDownloadedCover(hash)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w(TAG, "Google Drive cover download skipped for $hash: ${e.message}")
+            } finally {
+                if (stagingFile.exists()) stagingFile.delete()
+            }
+        }
     }
 
     private suspend fun googleAccessToken(): Result<String> {

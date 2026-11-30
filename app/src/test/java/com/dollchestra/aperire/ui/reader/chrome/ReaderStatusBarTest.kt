@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.reader.chrome
 
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookSource
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
@@ -43,13 +44,16 @@ class ReaderStatusBarTest {
             id = 10L,
             title = "Test Book",
             author = "Author",
-            format = "epub",
             coverPath = null,
-            fileUri = "file:///path/to/book",
-            fileSize = 6000L,
-            charset = "UTF-8",
             totalChapters = 3,
-            wordCount = 30000L
+            wordCount = 30000L,
+            source = BookSource(
+                bookId = 10L,
+                localFileUri = "file:///path/to/book",
+                fileSize = 6000L,
+                format = "epub",
+                charset = "UTF-8"
+            )
         )
         val uiState = ReaderUiState(
             book = book,
@@ -79,13 +83,16 @@ class ReaderStatusBarTest {
             id = 1L,
             title = "Book",
             author = "Author",
-            format = "epub",
             coverPath = null,
-            fileUri = "file:///book",
-            fileSize = 1000L,
-            charset = "UTF-8",
             totalChapters = 1,
-            wordCount = 80000L
+            wordCount = 80000L,
+            source = BookSource(
+                bookId = 1L,
+                localFileUri = "file:///book",
+                fileSize = 1000L,
+                format = "epub",
+                charset = "UTF-8"
+            )
         )
         val uiState = ReaderUiState(
             book = book,

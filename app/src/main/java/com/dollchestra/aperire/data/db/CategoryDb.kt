@@ -30,14 +30,16 @@ data class CategoryEntity(
     val name: String,
     val displayOrder: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
-    val autoRuleJson: String? = null
+    val autoRuleJson: String? = null,
+    val updatedAt: Long = 0L
 ) {
     fun toDomain(): Category = Category(
         id = id,
         name = name,
         displayOrder = displayOrder,
         createdAt = createdAt,
-        autoRule = decodeAutoRule(autoRuleJson)
+        autoRule = decodeAutoRule(autoRuleJson),
+        updatedAt = updatedAt
     )
 
     companion object {
@@ -60,7 +62,8 @@ data class CategoryEntity(
             name = category.name,
             displayOrder = category.displayOrder,
             createdAt = category.createdAt,
-            autoRuleJson = encodeAutoRule(category.autoRule)
+            autoRuleJson = encodeAutoRule(category.autoRule),
+            updatedAt = category.updatedAt
         )
     }
 }

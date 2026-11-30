@@ -128,8 +128,6 @@ internal fun AsymmetricOverlapSpread(
     }
 
     SpecimenCardShell(
-        bookId = node.book.id,
-        openAsCover = openAsCover,
         pressedScale = 0.968f,
         callbacks = callbacks,
     ) {
@@ -236,8 +234,6 @@ internal fun MilestoneFullBleedSpread(
     }
 
     SpecimenCardShell(
-        bookId = node.book.id,
-        openAsCover = openAsCover,
         pressedScale = 0.97f,
         callbacks = callbacks,
     ) {
@@ -361,8 +357,6 @@ internal fun CompanionFoliageCluster(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SpecimenCardShell(
-    bookId: Long,
-    openAsCover: Boolean,
     pressedScale: Float,
     callbacks: SpecimenNodeCallbacks,
     modifier: Modifier = Modifier,
@@ -641,8 +635,6 @@ private fun CompanionFoliageTile(
             .padding(start = 24.dp),
     ) {
         SpecimenCardShell(
-            bookId = node.book.id,
-            openAsCover = openAsCover,
             pressedScale = 0.975f,
             callbacks = callbacks,
         ) {
@@ -786,7 +778,7 @@ private fun SpecimenTagMetadataContent(
                 )
             }
 
-            if (node.book.isRemovedFromShelf) {
+            if (node.book.isArchived) {
                 Box(
                     modifier = Modifier
                         .clip(PillShape)

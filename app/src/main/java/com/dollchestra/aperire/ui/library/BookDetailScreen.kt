@@ -11,12 +11,14 @@ import android.util.Patterns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.collection.LruCache
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -108,7 +110,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -216,7 +217,6 @@ import com.dollchestra.aperire.ui.components.book.bookCoverAnchorKey
 import com.dollchestra.aperire.ui.components.book.bookIllustrationAnchorKey
 import com.dollchestra.aperire.ui.components.book.decodeBookThumbnailBitmap
 import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
-import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
@@ -233,7 +233,6 @@ import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
-import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
@@ -247,7 +246,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -489,21 +490,32 @@ fun BookDetailScreen(
     onOpenReader: (bookId: Long, chapterIndex: Int) -> Unit,
     onSearchByEntity: (BookshelfSearchEntityFilter) -> Unit = {},
     onOpenCloudTransfers: () -> Unit = {},
-    onOpenAccounts: () -> Unit = {}
+    onOpenAccounts: () -> Unit = {},
+    isEnteringTransitionProvider: () -> Boolean = { false }
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
-    val allBooks by viewModel.allBooks.collectAsState()
     val seriesBooks by viewModel.seriesBooks.collectAsState()
-    val allReadingProgressMap by viewModel.allReadingProgressMap.collectAsState()
-    val allBookCategoriesMap by viewModel.allBookCategoriesMap.collectAsState()
+    val isMultiVolume = seriesBooks.size >= 2
+    val allReadingProgressMap = if (isMultiVolume) {
+        viewModel.allReadingProgressMap.collectAsState().value
+    } else {
+        emptyMap()
+    }
+    val allBookCategoriesMap = if (isMultiVolume) {
+        viewModel.allBookCategoriesMap.collectAsState().value
+    } else {
+        emptyMap()
+    }
 
     BookDetailContent(
         uiState = uiState,
-        allBooks = allBooks,
+        allBooksFlow = viewModel.allBooks,
         seriesBooks = seriesBooks,
         allReadingProgressMap = allReadingProgressMap,
+        allReadingProgressFlow = viewModel.allReadingProgressMap,
         allBookCategoriesMap = allBookCategoriesMap,
+        isEnteringTransitionProvider = isEnteringTransitionProvider,
         onOpenCloudTransfers = onOpenCloudTransfers,
         onOpenAccounts = onOpenAccounts,
         onLoadBookImageBytes = { targetBookId, path ->
@@ -519,6 +531,8 @@ fun BookDetailScreen(
         onApplyCoverFromRemoteCandidate = viewModel::applyCoverFromRemoteCandidate,
         onRestoreOriginalCover = viewModel::restoreOriginalCover,
         onReparseBook = viewModel::reparseBook,
+        onReleaseLocalFile = viewModel::releaseLocalFile,
+        onAttachLocalSource = viewModel::attachLocalSource,
         onResolveExportSpec = viewModel::resolveExportSpec,
         onExportBookToUri = viewModel::exportBookToUri,
         onPrepareShareBook = viewModel::prepareShareBook,
@@ -586,7 +600,7 @@ private fun resolveOpenChapterBookId(
     val targetBook = requestedBookId?.let { id ->
         seriesBooks.firstOrNull { it.id == id } ?: readyBook?.takeIf { it.id == id }
     } ?: readyBook
-    if (targetBook?.isRemovedFromShelf == true) return null
+    if (targetBook?.hasLocalSource != true) return null
     return targetBook?.id ?: requestedBookId ?: fallbackBookId
 }
 
@@ -596,9 +610,12 @@ fun BookDetailContent(
     onAction: (BookDetailAction) -> Unit,
     modifier: Modifier = Modifier,
     allBooks: List<Book> = emptyList(),
+    allBooksFlow: StateFlow<List<Book>>? = null,
     seriesBooks: List<Book> = emptyList(),
     allReadingProgressMap: Map<Long, ReadingProgress> = emptyMap(),
+    allReadingProgressFlow: StateFlow<Map<Long, ReadingProgress>>? = null,
     allBookCategoriesMap: Map<Long, List<Category>> = emptyMap(),
+    isEnteringTransitionProvider: () -> Boolean = { false },
     onOpenCloudTransfers: () -> Unit = {},
     onOpenAccounts: () -> Unit = {},
     onLoadImageBytes: (suspend (path: String) -> ByteArray?)? = null,
@@ -613,6 +630,8 @@ fun BookDetailContent(
     onApplyCoverFromRemoteCandidate: (suspend (RemoteCoverCandidate) -> Result<Book>)? = null,
     onRestoreOriginalCover: (suspend () -> Result<Book>)? = null,
     onReparseBook: (suspend () -> Result<Unit>)? = null,
+    onReleaseLocalFile: (suspend () -> Result<Unit>)? = null,
+    onAttachLocalSource: (suspend (Uri, String) -> Result<Book>)? = null,
     onResolveExportSpec: ((Book) -> BookExportSpec)? = null,
     onExportBookToUri: (suspend (bookId: Long, destinationUri: Uri) -> Result<Unit>)? = null,
     onPrepareShareBook: (suspend (bookId: Long) -> Result<PreparedShareBook>)? = null
@@ -630,6 +649,29 @@ fun BookDetailContent(
     val snackbarScope = rememberCoroutineScope()
     val currentSnackbarResources by rememberUpdatedState(LocalResources.current)
     val currentOnExportBookToUri by rememberUpdatedState(onExportBookToUri)
+    val currentOnAttachLocalSource by rememberUpdatedState(onAttachLocalSource)
+    val contentContext = LocalContext.current
+
+    val attachSourceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { pickedUri ->
+        if (pickedUri == null) return@rememberLauncherForActivityResult
+        val displayName = resolveDocumentDisplayName(contentContext, pickedUri)
+        snackbarScope.launch {
+            val result = currentOnAttachLocalSource?.invoke(pickedUri, displayName)
+                ?: Result.failure(IllegalStateException("Attach handler unavailable"))
+            val message = if (result.isSuccess) {
+                currentSnackbarResources.getString(R.string.book_detail_attach_success)
+            } else {
+                val reason = result.exceptionOrNull()?.localizedMessage.orEmpty()
+                currentSnackbarResources.getString(R.string.book_detail_attach_failed, reason)
+            }
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Short
+            )
+        }
+    }
 
     val exportBookLauncher = rememberLauncherForActivityResult(
         contract = CreateBookDocumentContract()
@@ -733,13 +775,15 @@ fun BookDetailContent(
     }
 
     if (showCreateCategorySheet && readyState != null) {
+        val resolvedAllBooks = allBooksFlow?.collectAsState()?.value ?: allBooks
+        val resolvedProgressMap = allReadingProgressFlow?.collectAsState()?.value ?: allReadingProgressMap
         val existingNames = remember(readyState.allCategories) {
             readyState.allCategories.map { it.name }.toSet()
         }
         CategoryEditorSheet(
-            books = allBooks,
+            books = resolvedAllBooks,
             existingCategoryNames = existingNames,
-            readingProgressMap = allReadingProgressMap,
+            readingProgressMap = resolvedProgressMap,
             onDismissRequest = {
                 showCreateCategorySheet = false
                 showCategoryDialog = true
@@ -760,7 +804,9 @@ fun BookDetailContent(
     when (val loadState = uiState.loadState) {
         is BookDetailLoadState.Loading -> {
             Box(
-                modifier = modifier.fillMaxSize(),
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.canvasContainer),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator()
@@ -768,7 +814,9 @@ fun BookDetailContent(
         }
         is BookDetailLoadState.Error -> {
             Box(
-                modifier = modifier.fillMaxSize(),
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.canvasContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
@@ -880,9 +928,10 @@ fun BookDetailContent(
                         }
                 }
 
-                // 静止/落定后预热 ±2 卷的模糊背景图，保证左右连续切卷时 0ms 命中内存缓存
-                LaunchedEffect(displayBook.id, seriesIds, isScrubbingSeries) {
+                // 入场转场落地并静止后预热 ±2 卷的模糊背景图，保证左右连续切卷时 0ms 命中内存缓存
+                LaunchedEffect(displayBook.id, seriesIds, isScrubbingSeries, isEnteringTransitionProvider) {
                     if (isScrubbingSeries) return@LaunchedEffect
+                    snapshotFlow { isEnteringTransitionProvider() }.first { !it }
                     val idx = seriesIds.indexOf(displayBook.id)
                     if (idx >= 0) {
                         val neighbors = listOfNotNull(
@@ -908,9 +957,14 @@ fun BookDetailContent(
             }
 
             val context = LocalContext.current
-            LaunchedEffect(displayBook.id, displayBook.isRemovedFromShelf, isScrubbingSeries) {
-                if (!displayBook.isRemovedFromShelf && !isScrubbingSeries) {
-                    withFrameNanos { }
+            LaunchedEffect(
+                displayBook.id,
+                displayBook.hasLocalSource,
+                isScrubbingSeries,
+                isEnteringTransitionProvider
+            ) {
+                if (displayBook.hasLocalSource && !isScrubbingSeries) {
+                    snapshotFlow { isEnteringTransitionProvider() }.first { !it }
                     ReaderEngineWarmup.prewarmBookData(context, displayBook.id)
                 }
             }
@@ -963,13 +1017,18 @@ fun BookDetailContent(
             val isImageViewerOpen = activeImagePreview != null
 
             DisposableEffect(insetsController, isDarkTheme, isImageViewerOpen) {
-                val prevLightStatusBars = insetsController?.isAppearanceLightStatusBars ?: true
-                insetsController?.apply {
-                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
-                    isAppearanceLightStatusBars = if (isImageViewerOpen) false else !isDarkTheme
+                val controller = insetsController
+                val desiredLightStatusBars = if (isImageViewerOpen) false else !isDarkTheme
+                val prevLightStatusBars = controller?.isAppearanceLightStatusBars
+                val needsUpdate = controller != null && prevLightStatusBars != desiredLightStatusBars
+                if (needsUpdate) {
+                    controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+                    controller.isAppearanceLightStatusBars = desiredLightStatusBars
                 }
                 onDispose {
-                    insetsController?.isAppearanceLightStatusBars = prevLightStatusBars
+                    if (needsUpdate && prevLightStatusBars != null) {
+                        controller.isAppearanceLightStatusBars = prevLightStatusBars
+                    }
                 }
             }
 
@@ -1171,7 +1230,7 @@ fun BookDetailContent(
                             previewProgress.resumeCharOffset > 0 ||
                             previewProgress.readProgressPercent > 0f
                     )
-                    val showReadCta = !displayBook.isRemovedFromShelf
+                    val showReadCta = displayBook.hasLocalSource
 
                     BookDetailCollapsingStage(
                         collapseState = collapseState,
@@ -1289,6 +1348,21 @@ fun BookDetailContent(
                                         showPurgeDialog = true
                                     }
                                 },
+                                onRequestAttachLocalSource = if (isSameAsCommitted && onAttachLocalSource != null) {
+                                    {
+                                        attachSourceLauncher.launch(
+                                            arrayOf(
+                                                "application/epub+zip",
+                                                "text/plain",
+                                                "application/x-mobipocket-ebook",
+                                                "application/octet-stream",
+                                                "*/*"
+                                            )
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                                 onLoadImageBytes = resolvedLoadImageBytes,
                                 anchorRegistry = imageAnchorRegistry,
                                 onOpenIllustration = { illustration ->
@@ -1305,7 +1379,8 @@ fun BookDetailContent(
                         },
                         pinnedCardContent = {
                             val remotePathLabel = stringResource(R.string.book_detail_remote_path)
-                            val canOperateOnShelfFile = isSameAsCommitted && !displayBook.isRemovedFromShelf
+                            val canOperateOnShelfFile = isSameAsCommitted && displayBook.hasLocalSource
+                            val canRemoveFromShelf = isSameAsCommitted && displayBook.isOnShelf
                             val canUploadToCloud = canOperateOnShelfFile &&
                                 displayBook.resolveImportOrigin() == BookImportOrigin.Local
                             val isBookFinished = remember(displayBook, previewProgress) {
@@ -1413,12 +1488,28 @@ fun BookDetailContent(
                                 } else {
                                     null
                                 },
-                                onRequestRemove = if (canOperateOnShelfFile) {
+                                onReleaseLocalFile = if (canOperateOnShelfFile && onReleaseLocalFile != null) {
+                                    {
+                                        snackbarScope.launch {
+                                            if (onReleaseLocalFile().isSuccess) {
+                                                snackbarHostState.showSnackbar(
+                                                    message = currentSnackbarResources.getString(
+                                                        R.string.book_detail_release_local_success
+                                                    ),
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                                onRequestRemove = if (canRemoveFromShelf) {
                                     { showRemoveDialog = true }
                                 } else {
                                     null
                                 },
-                                onRequestPurge = if (isSameAsCommitted && displayBook.isRemovedFromShelf) {
+                                onRequestPurge = if (isSameAsCommitted && (displayBook.isArchived || !displayBook.hasLocalSource)) {
                                     { showPurgeDialog = true }
                                 } else {
                                     null
@@ -1517,6 +1608,7 @@ fun BookDetailContent(
                                         skeuomorphic = false,
                                         border = BorderStroke(1.dp, borderColor),
                                         targetSizePx = heroCoverSizePx,
+                                        crossfadeMillis = 0,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -1525,46 +1617,54 @@ fun BookDetailContent(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    BookDetailTocSheet(
-                        visible = showFullTocSheet,
-                        tocTree = loadState.tocTree,
-                        flatItems = loadState.flatItems,
-                        totalChapters = loadState.totalChapters,
-                        currentChapterIndex = loadState.progress?.resumeChapterIndex ?: 0,
-                        onSelectChapter = { index ->
-                            showFullTocSheet = false
-                            onAction(BookDetailAction.OpenChapter(index))
-                        },
-                        onDismiss = { showFullTocSheet = false }
-                    )
+                    var tocSheetMounted by remember { mutableStateOf(false) }
+                    if (showFullTocSheet) tocSheetMounted = true
+                    if (tocSheetMounted) {
+                        BookDetailTocSheet(
+                            visible = showFullTocSheet,
+                            tocTree = loadState.tocTree,
+                            flatItems = loadState.flatItems,
+                            totalChapters = loadState.totalChapters,
+                            currentChapterIndex = loadState.progress?.resumeChapterIndex ?: 0,
+                            onSelectChapter = { index ->
+                                showFullTocSheet = false
+                                onAction(BookDetailAction.OpenChapter(index))
+                            },
+                            onDismiss = { showFullTocSheet = false }
+                        )
+                    }
 
-                    val allowArchiveActions = !book.isRemovedFromShelf
-                    BookImageViewer(
-                        preview = activeImagePreview,
-                        bookId = book.id,
-                        book = book,
-                        isFirstChapterCover = loadState.isFirstChapterCover,
-                        illustrations = if (allowArchiveActions) loadState.illustrations else emptyList(),
-                        currentChapterIndex = loadState.progress?.resumeChapterIndex ?: 0,
-                        currentChapterTitle = book.title,
-                        onLoadImageBytes = resolvedLoadImageBytes,
-                        onJumpToLocation = if (allowArchiveActions) {
-                            { chapterIndex, _, _ ->
-                                activeImagePreview = null
-                                onAction(BookDetailAction.OpenChapter(chapterIndex))
-                            }
-                        } else {
-                            null
-                        },
-                        onSearchRemoteCovers = if (allowArchiveActions) onSearchRemoteCovers else null,
-                        onLoadRemotePreviewBytes = if (allowArchiveActions) onLoadRemotePreviewBytes else null,
-                        onApplyCoverFromUri = if (allowArchiveActions) onApplyCoverFromUri else null,
-                        onApplyCoverFromBytes = if (allowArchiveActions) onApplyCoverFromBytes else null,
-                        onApplyCoverFromRemoteCandidate = if (allowArchiveActions) onApplyCoverFromRemoteCandidate else null,
-                        onRestoreOriginalCover = if (allowArchiveActions) onRestoreOriginalCover else null,
-                        anchorRegistry = imageAnchorRegistry,
-                        onDismiss = { activeImagePreview = null }
-                    )
+                    var imageViewerMounted by remember { mutableStateOf(false) }
+                    if (activeImagePreview != null) imageViewerMounted = true
+                    if (imageViewerMounted) {
+                        val allowArchiveActions = book.hasLocalSource
+                        BookImageViewer(
+                            preview = activeImagePreview,
+                            bookId = book.id,
+                            book = book,
+                            isFirstChapterCover = loadState.isFirstChapterCover,
+                            illustrations = if (allowArchiveActions) loadState.illustrations else emptyList(),
+                            currentChapterIndex = loadState.progress?.resumeChapterIndex ?: 0,
+                            currentChapterTitle = book.title,
+                            onLoadImageBytes = resolvedLoadImageBytes,
+                            onJumpToLocation = if (allowArchiveActions) {
+                                { chapterIndex, _, _ ->
+                                    activeImagePreview = null
+                                    onAction(BookDetailAction.OpenChapter(chapterIndex))
+                                }
+                            } else {
+                                null
+                            },
+                            onSearchRemoteCovers = if (allowArchiveActions) onSearchRemoteCovers else null,
+                            onLoadRemotePreviewBytes = if (allowArchiveActions) onLoadRemotePreviewBytes else null,
+                            onApplyCoverFromUri = if (allowArchiveActions) onApplyCoverFromUri else null,
+                            onApplyCoverFromBytes = if (allowArchiveActions) onApplyCoverFromBytes else null,
+                            onApplyCoverFromRemoteCandidate = if (allowArchiveActions) onApplyCoverFromRemoteCandidate else null,
+                            onRestoreOriginalCover = if (allowArchiveActions) onRestoreOriginalCover else null,
+                            anchorRegistry = imageAnchorRegistry,
+                            onDismiss = { activeImagePreview = null }
+                        )
+                    }
                 }
             }
         }
@@ -1578,7 +1678,6 @@ private fun BookDetailBackdrop(
     onPeekBackdropBitmap: ((bookId: Long) -> ImageBitmap?)?,
     onResolveBackdropBitmap: (suspend (bookId: Long) -> ImageBitmap?)?
 ) {
-    val context = LocalContext.current
     val targetBackdropKey = remember(displayBook.id, displayBook.coverPath, displayBook.bookUuid) {
         BookDetailBackdropKey(
             bookId = displayBook.id,
@@ -1586,7 +1685,7 @@ private fun BookDetailBackdrop(
             bookUuid = displayBook.bookUuid
         )
     }
-    // 快拖期间仅在命中内存预模糊缓存时即时换背景，避免扫过冷卷触发全屏 24dp 实时 GPU 模糊掉帧
+    // 始终走 CPU 预模糊位图通道（0dp GPU 模糊），冷态不触发全屏 24dp 实时 RenderEffect 模糊掉帧。
     val lastBackdropKeyRef = remember { arrayOf(targetBackdropKey) }
     val hasWarmBackdrop = remember(targetBackdropKey) {
         onPeekBackdropBitmap?.invoke(targetBackdropKey.bookId) != null
@@ -1597,38 +1696,69 @@ private fun BookDetailBackdrop(
     } else {
         lastBackdropKeyRef[0]
     }
+    val canvasColor = MaterialTheme.colorScheme.canvasContainer
 
-    Crossfade(
-        targetState = activeBackdropKey,
-        animationSpec = tween(
-            durationMillis = 280,
-            easing = MotionTokens.M3DecelerateEasing
-        ),
-        label = "book_detail_backdrop_crossfade",
-        modifier = Modifier.fillMaxSize()
-    ) { keyItem ->
-        val coverFile = remember(keyItem) {
-            resolveCoverFileHandle(context, keyItem.coverPath)
-        }
-        val preBlurredBackdrop by produceState<ImageBitmap?>(
-            initialValue = remember(keyItem) { onPeekBackdropBitmap?.invoke(keyItem.bookId) },
-            key1 = keyItem
-        ) {
-            if (value == null) {
-                val resolved = onResolveBackdropBitmap?.invoke(keyItem.bookId)
-                if (resolved != null) {
-                    value = resolved
-                }
-            }
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
         CoverBlurBackdrop(
-            coverFile = if (preBlurredBackdrop != null) null else coverFile,
-            coverBitmap = preBlurredBackdrop,
-            blurRadius = if (preBlurredBackdrop != null) 0.dp else 24.dp,
+            coverFile = null,
+            coverBitmap = null,
+            blurRadius = 0.dp,
             alignment = Alignment.TopCenter,
-            scrim = CoverBlurScrim.HeroGradient(MaterialTheme.colorScheme.canvasContainer),
+            scrim = CoverBlurScrim.HeroGradient(canvasColor),
             modifier = Modifier.fillMaxSize()
         )
+        Crossfade(
+            targetState = activeBackdropKey,
+            animationSpec = tween(
+                durationMillis = 280,
+                easing = MotionTokens.M3DecelerateEasing
+            ),
+            label = "book_detail_backdrop_crossfade",
+            modifier = Modifier.fillMaxSize()
+        ) { keyItem ->
+            val initialBitmap = remember(keyItem) { onPeekBackdropBitmap?.invoke(keyItem.bookId) }
+            val preBlurredBackdrop by produceState<ImageBitmap?>(
+                initialValue = initialBitmap,
+                key1 = keyItem
+            ) {
+                if (value == null) {
+                    val resolved = onResolveBackdropBitmap?.invoke(keyItem.bookId)
+                    if (resolved != null) {
+                        value = resolved
+                    }
+                }
+            }
+            val revealAlpha = if (initialBitmap != null) {
+                null
+            } else {
+                animateFloatAsState(
+                    targetValue = if (preBlurredBackdrop != null) 1f else 0f,
+                    animationSpec = tween(
+                        durationMillis = 160,
+                        easing = MotionTokens.M3DecelerateEasing
+                    ),
+                    label = "book_detail_backdrop_reveal"
+                )
+            }
+            if (preBlurredBackdrop != null) {
+                CoverBlurBackdrop(
+                    coverFile = null,
+                    coverBitmap = preBlurredBackdrop,
+                    blurRadius = 0.dp,
+                    alignment = Alignment.TopCenter,
+                    scrim = CoverBlurScrim.HeroGradient(canvasColor),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (revealAlpha != null) {
+                                Modifier.graphicsLayer { alpha = revealAlpha.value }
+                            } else {
+                                Modifier
+                            }
+                        )
+                )
+            }
+        }
     }
 }
 
@@ -1920,6 +2050,7 @@ private fun BookDetailPinnedHeader(
     onExportBook: (() -> Unit)? = null,
     onShareBook: (() -> Unit)? = null,
     onUploadToCloud: (() -> Unit)? = null,
+    onReleaseLocalFile: (() -> Unit)? = null,
     onRequestRemove: (() -> Unit)? = null,
     onRequestPurge: (() -> Unit)? = null
 ) {
@@ -2153,6 +2284,7 @@ private fun BookDetailPinnedHeader(
                     onExportBook = onExportBook,
                     onShareBook = onShareBook,
                     onUploadToCloud = onUploadToCloud,
+                    onReleaseLocalFile = onReleaseLocalFile,
                     onRequestRemove = onRequestRemove,
                     onRequestPurge = onRequestPurge
                 )
@@ -2345,6 +2477,7 @@ private fun BookDetailSheet(
     onCopyText: (label: String, text: String) -> Unit,
     onSearchByEntity: (BookshelfSearchEntityFilter) -> Unit,
     onRequestPurge: () -> Unit,
+    onRequestAttachLocalSource: (() -> Unit)? = null,
     onLoadImageBytes: (suspend (path: String) -> ByteArray?)?,
     anchorRegistry: BookImageAnchorRegistry,
     onOpenIllustration: (BookIllustration) -> Unit,
@@ -2394,7 +2527,7 @@ private fun BookDetailSheet(
     ) {
         if (isLightweightPreview) emptyList() else animatedLoadState.galleryIllustrations
     }
-    val showIllustrationsSection = galleryIllustrations.isNotEmpty() && !book.isRemovedFromShelf
+    val showIllustrationsSection = galleryIllustrations.isNotEmpty() && book.hasLocalSource
     val paneDescExpanded = if (!isLightweightPreview) isDescriptionExpanded else false
     val paneBookmarksExpanded = if (!isLightweightPreview) isBookmarksExpanded else false
     val visibleBookmarks = remember(animatedLoadState.bookmarks, paneBookmarksExpanded) {
@@ -2444,49 +2577,76 @@ private fun BookDetailSheet(
                                 .padding(horizontal = horizontalPadding)
                                 .padding(top = 4.dp, bottom = 4.dp)
                         ) {
-                            if (book.isRemovedFromShelf) {
+                            if (!book.hasLocalSource) {
+                                val bannerTitleRes = if (book.isArchived) {
+                                    R.string.book_detail_removed_banner_title
+                                } else {
+                                    R.string.book_detail_source_unattached_title
+                                }
+                                val bannerDescRes = when {
+                                    book.isArchived -> R.string.book_detail_removed_banner_desc
+                                    book.hasRemoteSource -> R.string.book_detail_source_remote_desc
+                                    else -> R.string.book_detail_source_unattached_desc
+                                }
                                 Surface(
                                     shape = CardShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 16.dp, vertical = 14.dp)
                                     ) {
                                         Column(
                                             verticalArrangement = Arrangement.spacedBy(2.dp),
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text(
-                                                text = stringResource(R.string.book_detail_removed_banner_title),
+                                                text = stringResource(bannerTitleRes),
                                                 style = MaterialTheme.typography.titleSmall,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
                                             Text(
-                                                text = stringResource(R.string.book_detail_removed_banner_desc),
+                                                text = stringResource(bannerDescRes),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        FilledTonalButton(
-                                            onClick = onRequestPurge,
-                                            shape = PillShape
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Default.DeleteOutline,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = stringResource(R.string.book_purge_record_action),
-                                                style = MaterialTheme.typography.labelLarge
-                                            )
+                                            if (onRequestAttachLocalSource != null) {
+                                                FilledTonalButton(
+                                                    onClick = onRequestAttachLocalSource,
+                                                    shape = PillShape
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.book_detail_action_attach_file),
+                                                        style = MaterialTheme.typography.labelLarge
+                                                    )
+                                                }
+                                            }
+                                            if (book.isArchived) {
+                                                FilledTonalButton(
+                                                    onClick = onRequestPurge,
+                                                    shape = PillShape
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.DeleteOutline,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = stringResource(R.string.book_purge_record_action),
+                                                        style = MaterialTheme.typography.labelLarge
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -2648,7 +2808,7 @@ private fun BookDetailSheet(
                         }
                     }
 
-                    if (!isLightweightPreview && (!book.isRemovedFromShelf || animatedLoadState.flatItems.isNotEmpty())) {
+                    if (!isLightweightPreview && (book.hasLocalSource || animatedLoadState.flatItems.isNotEmpty())) {
                         item(key = "section_header_toc") {
                             SectionHeader(
                                 title = "${stringResource(R.string.book_detail_section_toc)} (${animatedLoadState.totalChapters})",
@@ -2776,10 +2936,11 @@ private fun BookDetailSheet(
                                         val chapterTitle = animatedLoadState.chapters
                                             .getOrNull(bookmark.chapterIndex)
                                             ?.title
-                                            .orEmpty()
+                                            ?.takeIf(String::isNotBlank)
+                                            ?: bookmark.chapterTitle.orEmpty()
                                         ExpressiveSegmentedListItem(
                                             selected = false,
-                                            onClick = if (book.isRemovedFromShelf) null else {
+                                            onClick = if (!book.hasLocalSource) null else {
                                                 { onSelectChapter(bookmark.chapterIndex) }
                                             },
                                             leadingContent = {
@@ -3339,9 +3500,7 @@ private fun BookDetailHeroSection(
                 targetBook = book,
                 searchByEntityLabel = searchByEntityLabel,
                 onSearchByEntity = onSearchByEntity,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(animationSpec = MotionTokens.smoothPlacement())
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
@@ -3775,11 +3934,12 @@ private fun BookDetailMoreDropdownMenu(
     onExportBook: (() -> Unit)? = null,
     onShareBook: (() -> Unit)? = null,
     onUploadToCloud: (() -> Unit)? = null,
+    onReleaseLocalFile: (() -> Unit)? = null,
     onRequestRemove: (() -> Unit)? = null,
     onRequestPurge: (() -> Unit)? = null
 ) {
     val hasProgressSection = onMarkComplete != null || onResetProgress != null
-    val hasDestructiveFooter = onRequestRemove != null || onRequestPurge != null
+    val hasDestructiveFooter = onReleaseLocalFile != null || onRequestRemove != null || onRequestPurge != null
     AperirePopoverMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
@@ -3788,6 +3948,22 @@ private fun BookDetailMoreDropdownMenu(
         maxHeight = 420.dp,
         footer = if (hasDestructiveFooter) {
             {
+                if (onReleaseLocalFile != null) {
+                    AperireMenuItem(
+                        text = stringResource(R.string.book_detail_action_release_local_file),
+                        variant = AperireMenuItemVariant.Destructive,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            onDismissRequest()
+                            onReleaseLocalFile()
+                        }
+                    )
+                }
                 if (onRequestRemove != null) {
                     AperireMenuItem(
                         text = stringResource(R.string.book_detail_remove_from_shelf),
@@ -4143,6 +4319,28 @@ private fun buildBookParseDiagnosticRows(
     )
 }
 
+private fun resolveDocumentDisplayName(context: Context, uri: Uri): String {
+    val queried = runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx) else null
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
+    return queried?.takeIf(String::isNotBlank)
+        ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf(String::isNotBlank)
+        ?: "book.epub"
+}
+
 @Preview(showBackground = true)
 @Composable
 private fun BookDetailRemoveDialogPreview() {
@@ -4152,11 +4350,14 @@ private fun BookDetailRemoveDialogPreview() {
                 id = 1L,
                 title = "银河铁道之夜",
                 author = "宫泽贤治",
-                format = "epub",
                 totalChapters = 12,
-                fileUri = "content://preview/book.epub",
-                fileSize = 1024L * 1024L,
-                charset = "UTF-8"
+                source = com.dollchestra.aperire.domain.book.BookSource(
+                    bookId = 1L,
+                    localFileUri = "content://preview/book.epub",
+                    fileSize = 1024L * 1024L,
+                    format = "epub",
+                    charset = "UTF-8"
+                )
             ),
             onConfirm = {},
             onDismiss = {}
@@ -4175,11 +4376,14 @@ private fun BookDetailContentPreview() {
                         id = 1L,
                         title = "银河铁道之夜",
                         author = "宫泽贤治",
-                        format = "epub",
                         totalChapters = 12,
-                        fileUri = "content://preview/book.epub",
-                        fileSize = 1024L * 1024L,
-                        charset = "UTF-8"
+                        source = com.dollchestra.aperire.domain.book.BookSource(
+                            bookId = 1L,
+                            localFileUri = "content://preview/book.epub",
+                            fileSize = 1024L * 1024L,
+                            format = "epub",
+                            charset = "UTF-8"
+                        )
                     )
                 )
             ),

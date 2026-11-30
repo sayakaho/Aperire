@@ -201,7 +201,7 @@ private fun BookRankList(
                 ),
                 skeuomorphicCover = skeuomorphicCover,
                 onClick = { onOpenBookDetail(item.book.id) },
-                onRequestPurge = if (item.book.isRemovedFromShelf) {
+                onRequestPurge = if (item.book.isArchived) {
                     { onRequestPurgeBook(item.book) }
                 } else {
                     null
@@ -290,7 +290,7 @@ private fun GroupRankList(
                                     ),
                                     skeuomorphicCover = skeuomorphicCover,
                                     onClick = { onOpenBookDetail(subBook.book.id) },
-                                    onRequestPurge = if (subBook.book.isRemovedFromShelf) {
+                                    onRequestPurge = if (subBook.book.isArchived) {
                                         { onRequestPurgeBook(subBook.book) }
                                     } else {
                                         null

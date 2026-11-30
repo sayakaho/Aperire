@@ -40,10 +40,10 @@ class StorageInspectorTest {
     @Test
     fun cleanOrphanCovers_deletesOnlyOrphanFiles() = runBlocking {
         val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
-        val activeCover = File(coversDir, "active-uuid.jpg").apply { writeText("active") }
-        val orphanCover = File(coversDir, "orphan-uuid.jpg").apply { writeText("orphan") }
+        val activeCover = File(coversDir, "activehash001122.webp").apply { writeText("active") }
+        val orphanCover = File(coversDir, "orphanhash334455.webp").apply { writeText("orphan") }
 
-        val deletedCount = storageInspector.cleanOrphanCovers(setOf("active-uuid"))
+        val deletedCount = storageInspector.cleanOrphanCovers(setOf("activehash001122"))
         assertEquals(1, deletedCount)
         assertTrue(activeCover.exists())
         assertTrue(!orphanCover.exists())
@@ -52,19 +52,19 @@ class StorageInspectorTest {
     @Test
     fun cleanOrphanCovers_protectsActiveCoverFileNamesTempFilesAndHiddenFiles() = runBlocking {
         val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
-        val uuidMatched = File(coversDir, "uuid-local.jpg").apply { writeText("local") }
-        val pathMatched = File(coversDir, "explicit-cover.jpg").apply { writeText("explicit") }
-        val tempStaging = File(coversDir, "in-flight.jpg.tmp").apply { writeText("staging") }
+        val hashMatched = File(coversDir, "hashlocal00112233.webp").apply { writeText("local") }
+        val pathMatched = File(coversDir, "explicit-cover.webp").apply { writeText("explicit") }
+        val tempStaging = File(coversDir, "in-flight.webp.tmp").apply { writeText("staging") }
         val hiddenFile = File(coversDir, ".nomedia").apply { writeText("") }
-        val orphanCover = File(coversDir, "stale-orphan.jpg").apply { writeText("orphan") }
+        val orphanCover = File(coversDir, "stale-orphan.webp").apply { writeText("orphan") }
 
         val deletedCount = storageInspector.cleanOrphanCovers(
-            activeBookUuids = setOf("uuid-local"),
-            activeCoverFileNames = setOf("covers/explicit-cover.jpg")
+            activeCoverKeys = setOf("hashlocal00112233"),
+            activeCoverFileNames = setOf("covers/explicit-cover.webp")
         )
 
         assertEquals(1, deletedCount)
-        assertTrue(uuidMatched.exists())
+        assertTrue(hashMatched.exists())
         assertTrue(pathMatched.exists())
         assertTrue(tempStaging.exists())
         assertTrue(hiddenFile.exists())

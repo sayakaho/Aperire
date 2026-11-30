@@ -12,7 +12,7 @@ class DataScopeTest {
         val all = DataScopeOptions.ALL
         assertTrue(all.isAllSelected)
         assertTrue(all.hasAnySelected)
-        assertEquals(5, all.selectedCount)
+        assertEquals(6, all.selectedCount)
 
         val none = DataScopeOptions.NONE
         assertFalse(none.isAllSelected)
@@ -24,6 +24,7 @@ class DataScopeTest {
             annotations = false,
             categories = true,
             readingHistory = false,
+            includeCovers = false,
             settings = false
         )
         assertFalse(partial.isAllSelected)
@@ -38,6 +39,7 @@ class DataScopeTest {
             syncAnnotations = false,
             syncCategories = true,
             syncHistory = false,
+            syncCovers = true,
             syncSettings = true
         )
 
@@ -46,15 +48,17 @@ class DataScopeTest {
         assertFalse(scope.annotations)
         assertTrue(scope.categories)
         assertFalse(scope.readingHistory)
+        assertTrue(scope.includeCovers)
         assertTrue(scope.settings)
 
-        val modifiedScope = scope.copy(annotations = true, settings = false)
+        val modifiedScope = scope.copy(annotations = true, includeCovers = false, settings = false)
         val updatedSync = syncSettings.copyFromDataScope(modifiedScope)
 
         assertTrue(updatedSync.syncReadingProgress)
         assertTrue(updatedSync.syncAnnotations)
         assertTrue(updatedSync.syncCategories)
         assertFalse(updatedSync.syncHistory)
+        assertFalse(updatedSync.syncCovers)
         assertFalse(updatedSync.syncSettings)
     }
 

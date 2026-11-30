@@ -8,6 +8,7 @@ import com.dollchestra.aperire.data.storage.LocalAutoBackupManager
 import com.dollchestra.aperire.data.storage.StorageInspector
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
+import com.dollchestra.aperire.domain.system.RestoreSnapshotResult
 import com.dollchestra.aperire.domain.system.StorageBreakdown
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -74,12 +75,12 @@ class StorageSettingsStateTest {
     private fun createCoordinatorFixture(
         scope: CoroutineScope,
         queryStorageBreakdown: suspend () -> StorageBreakdown = { testBreakdown() },
-        restoreSnapshot: suspend (String, DataScopeOptions) -> Unit = { _, _ -> },
+        restoreLocalBackup: suspend (Uri, DataScopeOptions) -> RestoreSnapshotResult = { _, _ -> RestoreSnapshotResult() },
         clearTemporaryCache: suspend () -> Long = { 0L },
         cleanOrphanCoversTask: suspend () -> Int = { 0 },
         exportBackupAction: suspend (Uri, DataScopeOptions) -> Unit = { _, _ -> },
-        readSnapshotAction: suspend (Uri) -> Pair<String, BackupSnapshotSummary>? = { null },
-        runBackupNowAction: suspend () -> Result<String> = { Result.success("test.json") }
+        readBackupSummaryAction: suspend (Uri) -> BackupSnapshotSummary? = { null },
+        runBackupNowAction: suspend () -> Result<String> = { Result.success("test.aperire") }
     ): CoordinatorFixture {
         val app = RuntimeEnvironment.getApplication()
         val inspector = object : StorageInspector(app) {
@@ -97,11 +98,14 @@ class StorageSettingsStateTest {
             override suspend fun exportBackup(uri: Uri, scope: DataScopeOptions) {
                 exportBackupAction(uri, scope)
             }
-            override suspend fun readSnapshot(uri: Uri): Pair<String, BackupSnapshotSummary>? {
-                return readSnapshotAction(uri)
+            override suspend fun readBackupSummary(uri: Uri): BackupSnapshotSummary? {
+                return readBackupSummaryAction(uri)
             }
-            override suspend fun restoreLocalSnapshot(content: String, scope: DataScopeOptions) {
-                restoreSnapshot(content, scope)
+            override suspend fun restoreLocalBackup(
+                uri: Uri,
+                scope: DataScopeOptions
+            ): RestoreSnapshotResult {
+                return restoreLocalBackup(uri, scope)
             }
         }
         val autoBackupMgr = object : LocalAutoBackupManager(
@@ -246,11 +250,11 @@ class StorageSettingsStateTest {
                 exportEntered.complete(Unit)
                 exportGate.await()
             },
-            readSnapshotAction = {
+            readBackupSummaryAction = {
                 prepCalls.incrementAndGet()
                 prepEntered.complete(Unit)
                 prepGate.await()
-                "{}" to testSummary()
+                testSummary()
             }
         )
         val coordinator = fixture.coordinator
@@ -349,7 +353,7 @@ class StorageSettingsStateTest {
                 exportExecs.incrementAndGet()
                 gate.await()
             },
-            readSnapshotAction = {
+            readBackupSummaryAction = {
                 prepareExecs.incrementAndGet()
                 gate.await()
                 null
@@ -480,13 +484,13 @@ class StorageSettingsStateTest {
 
     @Test
     fun prepareRestore_handlesValidInvalidExceptionAndCancellation() = runBlocking {
-        var readResult: Pair<String, BackupSnapshotSummary>? = null
+        var readResult: BackupSnapshotSummary? = null
         var throwEx: Throwable? = null
         val summary = testSummary(progressCount = 7, bookmarkCount = 9, categoryCount = 3)
 
         val fixture = createCoordinatorFixture(
             scope = this,
-            readSnapshotAction = {
+            readBackupSummaryAction = {
                 throwEx?.let { throw it }
                 readResult
             }
@@ -519,12 +523,12 @@ class StorageSettingsStateTest {
 
         // 4. 正常返回有效快照
         throwEx = null
-        readResult = "{\"v\":1}" to summary
+        readResult = summary
         val validJob = coordinator.prepareRestore(testUri)!!
         validJob.join()
         assertEquals(
             StorageOperationState.AwaitingRestoreConfirmation(
-                json = "{\"v\":1}",
+                uri = testUri,
                 summary = summary,
                 scope = DataScopeOptions.ALL
             ),
@@ -537,7 +541,7 @@ class StorageSettingsStateTest {
         val summary = testSummary()
         val fixture = createCoordinatorFixture(
             scope = this,
-            readSnapshotAction = { "{\"ok\":true}" to summary }
+            readBackupSummaryAction = { summary }
         )
         val coordinator = fixture.coordinator
         val customScope = DataScopeOptions(
@@ -556,7 +560,7 @@ class StorageSettingsStateTest {
         coordinator.updateRestoreScope(customScope)
         assertEquals(
             StorageOperationState.AwaitingRestoreConfirmation(
-                json = "{\"ok\":true}",
+                uri = testUri,
                 summary = summary,
                 scope = customScope
             ),
@@ -582,7 +586,7 @@ class StorageSettingsStateTest {
                 calcGate.await()
                 refreshedBreakdown
             },
-            restoreSnapshot = { _, _ ->
+            restoreLocalBackup = { _, _ ->
                 val attempt = restoreAttempts.incrementAndGet()
                 if (attempt == 1) {
                     restoreStarted.complete(Unit)
@@ -591,8 +595,9 @@ class StorageSettingsStateTest {
                 if (shouldFail) {
                     throw IllegalStateException("corrupted chunk")
                 }
+                RestoreSnapshotResult()
             },
-            readSnapshotAction = { "{\"snapshot\":1}" to summary }
+            readBackupSummaryAction = { summary }
         )
         val coordinator = fixture.coordinator
 
@@ -615,7 +620,7 @@ class StorageSettingsStateTest {
 
         assertEquals(
             StorageOperationState.Restoring(
-                json = "{\"snapshot\":1}",
+                uri = testUri,
                 summary = summary,
                 scope = selectedScope
             ),
@@ -633,7 +638,7 @@ class StorageSettingsStateTest {
         assertEquals(1, restoreAttempts.get())
         assertEquals(
             StorageOperationState.AwaitingRestoreConfirmation(
-                json = "{\"snapshot\":1}",
+                uri = testUri,
                 summary = summary,
                 scope = selectedScope
             ),
@@ -665,8 +670,8 @@ class StorageSettingsStateTest {
         val summary = testSummary()
         val fixture = createCoordinatorFixture(
             scope = this,
-            restoreSnapshot = { _, _ -> throw CancellationException("cancelled") },
-            readSnapshotAction = { "{\"k\":1}" to summary }
+            restoreLocalBackup = { _, _ -> throw CancellationException("cancelled") },
+            readBackupSummaryAction = { summary }
         )
         val coordinator = fixture.coordinator
         val customScope = DataScopeOptions(
@@ -686,7 +691,7 @@ class StorageSettingsStateTest {
         assertTrue(job.isCancelled)
         assertEquals(
             StorageOperationState.AwaitingRestoreConfirmation(
-                json = "{\"k\":1}",
+                uri = testUri,
                 summary = summary,
                 scope = customScope
             ),
@@ -839,9 +844,9 @@ class StorageSettingsStateTest {
             StorageOperationState.CalculatingStorage,
             StorageOperationState.AutoBackupRunning,
             StorageOperationState.PreparingRestore,
-            StorageOperationState.AwaitingRestoreConfirmation("{}", summary),
+            StorageOperationState.AwaitingRestoreConfirmation(testUri, summary),
             StorageOperationState.Exporting,
-            StorageOperationState.Restoring("{}", summary, DataScopeOptions.ALL),
+            StorageOperationState.Restoring(testUri, summary, DataScopeOptions.ALL),
             StorageOperationState.CleaningCache,
             StorageOperationState.CleaningCovers
         )

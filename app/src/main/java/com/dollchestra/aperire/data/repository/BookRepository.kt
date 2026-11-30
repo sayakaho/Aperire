@@ -10,7 +10,11 @@ import androidx.room.withTransaction
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookDao
 import com.dollchestra.aperire.data.db.BookEntity
+import com.dollchestra.aperire.data.db.BookFingerprintEntity
 import com.dollchestra.aperire.data.db.BookManifestEntity
+import com.dollchestra.aperire.data.db.BookSourceEntity
+import com.dollchestra.aperire.data.db.BookTombstoneEntity
+import com.dollchestra.aperire.data.db.BookWithSource
 import com.dollchestra.aperire.data.db.ReadingHistoryDao
 import com.dollchestra.aperire.data.db.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.ReadingProgressEntity
@@ -23,11 +27,15 @@ import com.dollchestra.aperire.data.parser.txt.TxtParser
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFileNotFoundException
+import com.dollchestra.aperire.domain.book.BookFingerprint
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookIllustration
+import com.dollchestra.aperire.domain.book.BookSourceOrigin
+import com.dollchestra.aperire.domain.book.BookTombstone
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.CoverProbeState
 import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.book.ShelfState
 import com.dollchestra.aperire.domain.library.ReadingSession
 import com.dollchestra.aperire.domain.reader.BookSearchMatch
 import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
@@ -86,6 +94,7 @@ class BookRepository internal constructor(
         private const val PROGRESS_LOCK_STRIPES = 64
         private const val PROGRESS_LOCK_MASK = PROGRESS_LOCK_STRIPES - 1
         private const val COVER_MEMORY_CACHE_MAX_BYTES = 24 * 1024 * 1024
+        private const val BACKDROP_MEMORY_CACHE_MAX_BYTES = 3 * 1024 * 1024
         private const val BACKDROP_MAX_DIMENSION_PX = 96
         private const val BACKDROP_STACK_BLUR_RADIUS = 10
     }
@@ -108,6 +117,11 @@ class BookRepository internal constructor(
             return (value.cover.allocationByteCount + value.backdrop.allocationByteCount).coerceAtLeast(1)
         }
     }
+    private val backdropBitmapCache = object : LruCache<Long, Bitmap>(BACKDROP_MEMORY_CACHE_MAX_BYTES) {
+        override fun sizeOf(key: Long, value: Bitmap): Int {
+            return value.allocationByteCount.coerceAtLeast(1)
+        }
+    }
     private val progressMutexStripes = Array(PROGRESS_LOCK_STRIPES) { Mutex() }
     private val progressSequenceCounter = AtomicLong(0L)
     private val latestAppliedProgressSeqs = ConcurrentHashMap<Long, Long>()
@@ -117,6 +131,8 @@ class BookRepository internal constructor(
 
     fun peekBook(bookId: Long): Book? = cache.getBook(bookId)
 
+    fun peekAllBooks(): List<Book> = cache.getAllBooks()
+
     fun peekChapters(bookId: Long): List<Chapter>? = cache.getChapters(bookId)
 
     fun peekProgress(bookId: Long): ReadingProgress? = cache.getProgress(bookId)
@@ -124,15 +140,17 @@ class BookRepository internal constructor(
     fun trimMemory(level: Int) {
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             coverBitmapCache.evictAll()
+            backdropBitmapCache.evictAll()
         } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
             coverBitmapCache.trimToSize(COVER_MEMORY_CACHE_MAX_BYTES / 2)
+            backdropBitmapCache.trimToSize(BACKDROP_MEMORY_CACHE_MAX_BYTES / 2)
         }
     }
 
     suspend fun readEpubEntryBytes(bookId: Long, entryPath: String): ByteArray? = withContext(ioDispatcher) {
         if (entryPath.isBlank()) return@withContext null
         val book = getBook(bookId) ?: return@withContext null
-        if (!BookFormat.isArchiveFormat(book.format)) return@withContext null
+        if (!book.hasLocalSource || !BookFormat.isArchiveFormat(book.format)) return@withContext null
         runCatching {
             BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
                 if (archive.hasEntry(entryPath)) archive.readBytes(entryPath) else null
@@ -148,16 +166,34 @@ class BookRepository internal constructor(
         }
     }
 
-    fun observeAllBooksIncludingRemoved(): Flow<List<Book>> {
-        return bookDao.observeAllBooksIncludingRemoved().map { list ->
+    fun observeAllBooksIncludingArchived(): Flow<List<Book>> {
+        return bookDao.observeAllBooksIncludingArchived().map { list ->
             val domainBooks = list.map { it.toDomain() }
             cache.putBooks(domainBooks)
             domainBooks
         }
     }
 
-    suspend fun getAllBooksIncludingRemovedSnapshot(): List<Book> = withContext(ioDispatcher) {
-        bookDao.getAllBooksIncludingRemovedSnapshot().map { it.toDomain() }
+    suspend fun getAllBooksIncludingArchivedSnapshot(): List<Book> = withContext(ioDispatcher) {
+        bookDao.getAllBooksIncludingArchivedSnapshot().map { it.toDomain() }
+    }
+
+    suspend fun getAllFingerprints(): List<BookFingerprint> = withContext(ioDispatcher) {
+        bookDao.getAllFingerprints().map { it.toDomain() }
+    }
+
+    suspend fun getAllTombstones(): List<BookTombstone> = withContext(ioDispatcher) {
+        bookDao.getAllTombstones().map { it.toDomain() }
+    }
+
+    suspend fun getAllReferencedCoverHashes(): List<String> = withContext(ioDispatcher) {
+        bookDao.getAllReferencedCoverHashes()
+    }
+
+    internal fun evictAllCache() {
+        cache.clear()
+        coverBitmapCache.evictAll()
+        backdropBitmapCache.evictAll()
     }
 
     suspend fun getInitialBooks(limit: Int = DEFAULT_INITIAL_BOOKS_LIMIT): List<Book> = withContext(ioDispatcher) {
@@ -168,9 +204,9 @@ class BookRepository internal constructor(
 
     suspend fun getBook(bookId: Long): Book? = withContext(ioDispatcher) {
         cache.getBookIfFullyLoaded(bookId)?.let { return@withContext it }
-        val entity = bookDao.getBookById(bookId) ?: return@withContext null
+        val row = bookDao.getBookById(bookId) ?: return@withContext null
         val manifest = bookDao.getManifest(bookId)
-        val domain = entity.toDomain(manifest)
+        val domain = row.toDomain(manifest)
         cache.putBook(domain, includesManifest = true)
         domain
     }
@@ -180,10 +216,10 @@ class BookRepository internal constructor(
             .map { relation ->
                 val domain = relation?.toDomain()
                 if (domain != null) {
-                    // 仅在清单已落盘或书籍已移出书架时标记 includesManifest，避免阻断 ensureBookMetadata 的按需回填
+                    // 仅在清单已落盘或书籍无本地源时标记 includesManifest，避免阻断 ensureBookMetadata 的按需回填
                     cache.putBook(
                         domain,
-                        includesManifest = relation.manifest != null || domain.isRemovedFromShelf
+                        includesManifest = relation.manifest != null || !domain.hasLocalSource
                     )
                 }
                 domain
@@ -191,36 +227,105 @@ class BookRepository internal constructor(
             .distinctUntilChanged()
     }
 
-    suspend fun deleteBook(bookId: Long) = deleteBooks(listOf(bookId))
+    suspend fun releaseLocalFile(bookId: Long) = releaseLocalFiles(listOf(bookId))
 
     /**
-     * 将书籍移出书架并释放本地正文与章节缓存，同时保留封面、阅读历史、双轨进度、书签与分类归属。
+     * 释放本地物理正文文件与解析缓存，保持书目在架状态（云端源保留远端定位；纯本地源转为待关联）。
      */
-    suspend fun deleteBooks(bookIds: Collection<Long>) = withContext(ioDispatcher) {
+    suspend fun releaseLocalFiles(bookIds: Collection<Long>) = withContext(ioDispatcher) {
         val distinctIds = bookIds.distinct()
         if (distinctIds.isEmpty()) return@withContext
 
-        val removedAt = System.currentTimeMillis()
-        val booksToRemove = db.withTransaction {
+        val released = db.withTransaction {
             val existing = distinctIds.mapNotNull { bookDao.getBookById(it) }
             if (existing.isEmpty()) return@withTransaction emptyList()
-            val existingIds = existing.map { it.id }
+            val existingIds = existing.map { it.book.id }
             readingHistoryDao.backfillChapterTitlesForBooks(existingIds)
             bookDao.deleteChaptersByBookIds(existingIds)
             bookDao.deleteManifestsByBookIds(existingIds)
-            bookDao.markBooksRemoved(existingIds, removedAt)
+            val remoteIds = existing.filter { it.source?.toDomain()?.isRemoteOrigin == true }.map { it.book.id }
+            val localOnlyIds = existing.filter { it.source?.toDomain()?.isRemoteOrigin != true }.map { it.book.id }
+            if (remoteIds.isNotEmpty()) {
+                bookDao.clearLocalFileForBooks(remoteIds)
+            }
+            if (localOnlyIds.isNotEmpty()) {
+                bookDao.deleteSourcesByBookIds(localOnlyIds)
+            }
             existing
         }
-        if (booksToRemove.isEmpty()) return@withContext
+        if (released.isEmpty()) return@withContext
 
         withContext(NonCancellable) {
-            for (book in booksToRemove) {
-                progressMutexFor(book.id).withLock {
-                    latestAppliedProgressSeqs[book.id] = progressSequenceCounter.incrementAndGet()
-                    cache.evictBook(book.id)
-                    BookSessionPool.evict(book.id)
+            for (row in released) {
+                progressMutexFor(row.book.id).withLock {
+                    cache.evictBook(row.book.id)
+                    BookSessionPool.evict(row.book.id)
                 }
-                deleteSandboxBookFile(book)
+                deleteSandboxBookFile(row.source)
+            }
+        }
+    }
+
+    suspend fun archiveBook(bookId: Long, releaseLocalFile: Boolean = true) =
+        archiveBooks(listOf(bookId), releaseLocalFile = releaseLocalFile)
+
+    /**
+     * 将书籍移出书架（归档）并默认释放本地正文与解析缓存；完整保留书目详情、封面、历史、进度、书签、分类与历史指纹。
+     */
+    suspend fun archiveBooks(
+        bookIds: Collection<Long>,
+        releaseLocalFile: Boolean = true
+    ) = withContext(ioDispatcher) {
+        val distinctIds = bookIds.distinct()
+        if (distinctIds.isEmpty()) return@withContext
+
+        val now = clock()
+        val archived = db.withTransaction {
+            val existing = distinctIds.mapNotNull { bookDao.getBookById(it) }
+            if (existing.isEmpty()) return@withTransaction emptyList()
+            val existingIds = existing.map { it.book.id }
+            readingHistoryDao.backfillChapterTitlesForBooks(existingIds)
+            bookDao.updateShelfState(existingIds, ShelfState.ARCHIVED, now)
+            if (releaseLocalFile) {
+                bookDao.deleteChaptersByBookIds(existingIds)
+                bookDao.deleteManifestsByBookIds(existingIds)
+                val remoteIds = existing.filter { it.source?.toDomain()?.isRemoteOrigin == true }.map { it.book.id }
+                val localOnlyIds = existing.filter { it.source?.toDomain()?.isRemoteOrigin != true }.map { it.book.id }
+                if (remoteIds.isNotEmpty()) {
+                    bookDao.clearLocalFileForBooks(remoteIds)
+                }
+                if (localOnlyIds.isNotEmpty()) {
+                    bookDao.deleteSourcesByBookIds(localOnlyIds)
+                }
+            }
+            existing
+        }
+        if (archived.isEmpty()) return@withContext
+
+        withContext(NonCancellable) {
+            for (row in archived) {
+                progressMutexFor(row.book.id).withLock {
+                    latestAppliedProgressSeqs[row.book.id] = progressSequenceCounter.incrementAndGet()
+                    cache.evictBook(row.book.id)
+                    BookSessionPool.evict(row.book.id)
+                }
+                if (releaseLocalFile) {
+                    deleteSandboxBookFile(row.source)
+                }
+            }
+        }
+    }
+
+    suspend fun restoreBookToShelf(bookId: Long) = restoreBooksToShelf(listOf(bookId))
+
+    suspend fun restoreBooksToShelf(bookIds: Collection<Long>) = withContext(ioDispatcher) {
+        val distinctIds = bookIds.distinct()
+        if (distinctIds.isEmpty()) return@withContext
+        val now = clock()
+        bookDao.updateShelfState(distinctIds, ShelfState.ON_SHELF, now)
+        for (id in distinctIds) {
+            cache.updateBookIfPresent(id) { cached ->
+                cached.copy(shelfState = ShelfState.ON_SHELF, shelfStateUpdatedAt = now)
             }
         }
     }
@@ -228,29 +333,52 @@ class BookRepository internal constructor(
     suspend fun purgeBook(bookId: Long) = purgeBooks(listOf(bookId))
 
     /**
-     * 物理销毁书籍主记录，经由外键级联彻底清除其阅读历史、进度、书签、分类归属及封面文件。
+     * 物理销毁书籍档案并写入删除墓碑，经由外键级联彻底清除其阅读历史、进度、书签、分类归属，并回收无引用的本地文件与封面。
      */
     suspend fun purgeBooks(bookIds: Collection<Long>) = withContext(ioDispatcher) {
         val distinctIds = bookIds.distinct()
         if (distinctIds.isEmpty()) return@withContext
 
-        val booksToPurge = db.withTransaction {
+        val now = clock()
+        val (purgedRows, unusedCoverPaths) = db.withTransaction {
             val existing = distinctIds.mapNotNull { bookDao.getBookById(it) }
-            if (existing.isEmpty()) return@withTransaction emptyList()
-            bookDao.deleteBooks(existing.map { it.id })
-            existing
+            if (existing.isEmpty()) return@withTransaction emptyList<BookWithSource>() to emptyList<String>()
+            val tombstones = existing
+                .mapNotNull { it.book.bookUuid.takeIf(String::isNotBlank) }
+                .distinct()
+                .map { uuid -> BookTombstoneEntity(bookUuid = uuid, purgedAt = now) }
+            if (tombstones.isNotEmpty()) {
+                bookDao.upsertTombstones(tombstones)
+            }
+            bookDao.deleteBooks(existing.map { it.book.id })
+            val candidateCovers = existing
+                .mapNotNull { row ->
+                    val path = row.book.coverPath?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+                    val hash = row.book.coverHash?.takeIf(String::isNotBlank)
+                    hash to path
+                }
+                .distinctBy { it.second }
+            val toDeleteCovers = candidateCovers.mapNotNull { (hash, path) ->
+                val remaining = if (hash != null) bookDao.countBooksByCoverHash(hash) else 0
+                if (remaining == 0) path else null
+            }
+            existing to toDeleteCovers
         }
-        if (booksToPurge.isEmpty()) return@withContext
+        if (purgedRows.isEmpty()) return@withContext
 
         withContext(NonCancellable) {
-            for (book in booksToPurge) {
-                progressMutexFor(book.id).withLock {
-                    latestAppliedProgressSeqs[book.id] = progressSequenceCounter.incrementAndGet()
-                    cache.evictBook(book.id)
-                    coverBitmapCache.remove(book.id)
-                    BookSessionPool.evict(book.id)
+            for (row in purgedRows) {
+                progressMutexFor(row.book.id).withLock {
+                    latestAppliedProgressSeqs[row.book.id] = progressSequenceCounter.incrementAndGet()
+                    cache.evictBook(row.book.id)
+                    coverBitmapCache.remove(row.book.id)
+                    backdropBitmapCache.remove(row.book.id)
+                    BookSessionPool.evict(row.book.id)
                 }
-                deletePhysicalBookAssets(book)
+                deleteSandboxBookFile(row.source)
+            }
+            for (coverPath in unusedCoverPaths) {
+                BookStorageHelper.deleteCoverFileIfUnused(context, coverPath, remainingRefCount = 0)
             }
         }
     }
@@ -391,24 +519,24 @@ class BookRepository internal constructor(
 
         val updatedDomain = db.withTransaction {
             val existing = bookDao.getBookById(bookId) ?: return@withTransaction null
-            val conflict = bookDao.getBookBySourceUri(normalizedUri)
-            if (conflict != null && conflict.id != bookId) {
+            val conflict = bookDao.getBookByOriginUri(normalizedUri)
+            if (conflict != null && conflict.book.id != bookId) {
                 return@withTransaction null
             }
-            val updated = existing.copy(
-                sourceUri = normalizedUri,
-                sourceDisplayPath = normalizedDisplayPath.ifBlank { existing.sourceDisplayPath }
+            val currentSource = existing.source
+            val updatedSource = (currentSource ?: BookSourceEntity(bookId = bookId)).copy(
+                originType = BookSourceOrigin.inferFromUri(normalizedUri, isSandbox = false),
+                originUri = normalizedUri,
+                originDisplayPath = normalizedDisplayPath.ifBlank { currentSource?.originDisplayPath },
+                attachedAt = clock()
             )
-            bookDao.updateBook(updated)
+            bookDao.upsertSource(updatedSource)
             val currentManifest = bookDao.getManifest(bookId)
-            updated.toDomain(currentManifest)
+            existing.book.toDomain(source = updatedSource, manifest = currentManifest)
         } ?: return@withContext false
 
         cache.updateBookIfPresent(bookId) { cached ->
-            cached.copy(
-                sourceUri = updatedDomain.sourceUri,
-                sourceDisplayPath = updatedDomain.sourceDisplayPath
-            )
+            cached.copy(source = updatedDomain.source)
         }
         true
     }
@@ -461,7 +589,7 @@ class BookRepository internal constructor(
                 if (seq < latestSeq) {
                     return@withLock
                 }
-                val book = bookDao.getBookById(bookId)
+                val book = bookDao.getBookById(bookId)?.book
                 val chapters = cache.getChapters(bookId)
                     ?: bookDao.getChapters(bookId).map { it.toDomain() }
                 val totalChapters = chapters.size.takeIf { it > 0 } ?: (book?.totalChapters ?: 1)
@@ -494,7 +622,7 @@ class BookRepository internal constructor(
     suspend fun exportBookToUri(bookId: Long, destinationUri: Uri): Result<Unit> = withContext(ioDispatcher) {
         runCatching {
             val book = getBook(bookId) ?: throw BookFileNotFoundException("book:$bookId")
-            if (book.isRemovedFromShelf || book.fileUri.isBlank()) {
+            if (!book.hasLocalSource) {
                 throw BookFileNotFoundException(book.fileUri.ifBlank { "book:$bookId" })
             }
             BookStorageHelper.exportBookToUri(context, book.fileUri, destinationUri)
@@ -504,7 +632,7 @@ class BookRepository internal constructor(
     suspend fun prepareShareableBookFile(bookId: Long): Result<PreparedShareBook> = withContext(ioDispatcher) {
         runCatching {
             val book = getBook(bookId) ?: throw BookFileNotFoundException("book:$bookId")
-            if (book.isRemovedFromShelf || book.fileUri.isBlank()) {
+            if (!book.hasLocalSource) {
                 throw BookFileNotFoundException(book.fileUri.ifBlank { "book:$bookId" })
             }
             val fileName = BookStorageHelper.resolveExportFileName(
@@ -524,6 +652,7 @@ class BookRepository internal constructor(
 
     internal fun evictCoverBitmap(bookId: Long) {
         coverBitmapCache.remove(bookId)
+        backdropBitmapCache.remove(bookId)
     }
 
     fun observeReadingSessions(): Flow<List<ReadingSession>> {
@@ -551,7 +680,20 @@ class BookRepository internal constructor(
     suspend fun insertReadingSessions(sessions: List<ReadingSession>) = withContext(ioDispatcher) {
         if (sessions.isEmpty()) return@withContext
         val updatedLastReadByBook = db.withTransaction {
-            readingHistoryDao.insertHistories(sessions.map { ReadingHistoryEntity.fromDomain(it) })
+            val entities = sessions.map { ReadingHistoryEntity.fromDomain(it) }
+            val results = readingHistoryDao.insertHistories(entities)
+            entities.forEachIndexed { idx, entity ->
+                if (results.getOrNull(idx) == -1L) {
+                    readingHistoryDao.mergeExistingHistory(
+                        bookId = entity.bookId,
+                        startedAt = entity.startedAt,
+                        endedAt = entity.endedAt,
+                        endChapterIndex = entity.endChapterIndex,
+                        startChapterTitle = entity.startChapterTitle,
+                        endChapterTitle = entity.endChapterTitle
+                    )
+                }
+            }
             buildMap {
                 sessions.groupBy { it.bookId }.forEach { (bookId, list) ->
                     val maxEnd = list.maxOf { it.endedAt }
@@ -596,7 +738,7 @@ class BookRepository internal constructor(
     }
 
     /**
-     * 获取或按需从 EPUB 归档提取封面图像，并回写 [CoverProbeState] 与一级缓存。
+     * 获取或按需从本地归档提取内容寻址封面（`covers/{coverHash}.webp`），并回写 [CoverProbeState] 与一级缓存。
      * 处于 [CoverProbeState.MISSING] 的书籍直接短路，避免重复解压探测。
      */
     suspend fun getOrExtractCoverFile(bookId: Long): File? = withContext(ioDispatcher) {
@@ -612,58 +754,80 @@ class BookRepository internal constructor(
             }
         }
 
-        val book = bookDao.getBookById(bookId) ?: return@withContext null
+        val row = bookDao.getBookById(bookId) ?: return@withContext null
+        val book = row.book
+        val source = row.source
         if (book.coverProbeState == CoverProbeState.MISSING) return@withContext null
 
         val recordedPath = book.coverPath
         if (recordedPath != null) {
             val recordedFile = File(context.filesDir, recordedPath)
             if (recordedFile.isFile && recordedFile.length() > 0L) {
-                if (book.coverProbeState != CoverProbeState.READY) {
-                    updateCoverState(book, recordedPath, CoverProbeState.READY)
+                val resolvedHash = book.coverHash?.takeIf(String::isNotBlank)
+                    ?: BookStorageHelper.computeCoverHash(recordedFile)
+                if (book.coverProbeState != CoverProbeState.READY || book.coverHash != resolvedHash) {
+                    updateCoverState(
+                        bookId = book.id,
+                        coverPath = recordedPath,
+                        coverHash = resolvedHash,
+                        coverUpdatedAt = book.coverUpdatedAt.takeIf { it > 0L } ?: clock(),
+                        coverProbeState = CoverProbeState.READY
+                    )
                 }
                 return@withContext recordedFile
             }
         }
 
-        if (book.bookUuid.isBlank()) {
-            updateCoverState(book, null, CoverProbeState.MISSING)
-            return@withContext null
-        }
-
-        val targetRelative = BookStorageHelper.resolveCoverRelativePath(book.bookUuid)
-        val coverFile = File(context.filesDir, targetRelative)
-        if (coverFile.isFile && coverFile.length() > 0L) {
-            if (book.coverPath != targetRelative || book.coverProbeState != CoverProbeState.READY) {
-                updateCoverState(book, targetRelative, CoverProbeState.READY)
+        val recordedHash = book.coverHash?.takeIf(String::isNotBlank)
+        if (recordedHash != null) {
+            val hashPath = BookStorageHelper.resolveCoverRelativePathByHash(recordedHash)
+            val hashFile = File(context.filesDir, hashPath)
+            if (hashFile.isFile && hashFile.length() > 0L) {
+                updateCoverState(
+                    bookId = book.id,
+                    coverPath = hashPath,
+                    coverHash = recordedHash,
+                    coverUpdatedAt = book.coverUpdatedAt.takeIf { it > 0L } ?: clock(),
+                    coverProbeState = CoverProbeState.READY
+                )
+                return@withContext hashFile
             }
-            return@withContext coverFile
         }
 
-        // 已移出书架的书籍不再持有本地正文归档，封面文件缺失时直接短路。
-        if (book.removedAt != null || book.fileUri.isBlank()) {
+        val localFileUri = source?.localFileUri?.takeIf(String::isNotBlank)
+        val format = source?.format.orEmpty()
+        if (localFileUri == null) {
+            return@withContext null
+        }
+        val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, localFileUri)
+        if (sandboxFile != null && !sandboxFile.isFile) {
             return@withContext null
         }
 
-        if (!BookFormat.isArchiveFormat(book.format)) {
-            updateCoverState(book, null, CoverProbeState.MISSING)
+        if (!BookFormat.isArchiveFormat(format)) {
+            updateCoverState(book.id, null, null, book.coverUpdatedAt, CoverProbeState.MISSING)
             return@withContext null
         }
 
-        val coversDir = coverFile.parentFile ?: return@withContext null
-        coversDir.mkdirs()
+        val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
         val stagingFile = File.createTempFile(
-            "${coverFile.name}.",
+            "extract_${book.id}_",
             BookStorageHelper.TEMP_FILE_SUFFIX,
             coversDir
         )
         try {
-            val rawCoverBytes = BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
-                when (archive) {
-                    is EpubArchive -> EpubParser.readCoverBytes(archive)
-                    is MobiArchive -> MobiParser.readCoverBytes(archive)
-                    else -> null
+            val rawCoverBytes = try {
+                BookArchiveOpener.open(context, localFileUri, format).use { archive ->
+                    when (archive) {
+                        is EpubArchive -> EpubParser.readCoverBytes(archive)
+                        is MobiArchive -> MobiParser.readCoverBytes(archive)
+                        else -> null
+                    }
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                return@withContext null
             }
             if (rawCoverBytes != null && rawCoverBytes.isNotEmpty()) {
                 val encoded = runCatching {
@@ -671,8 +835,17 @@ class BookRepository internal constructor(
                     true
                 }.getOrDefault(false)
                 if (encoded && stagingFile.isFile && stagingFile.length() > 0L) {
-                    if (BookStorageHelper.commitStagingFile(stagingFile, coverFile)) {
-                        updateCoverState(book, targetRelative, CoverProbeState.READY)
+                    val committed = BookStorageHelper.commitContentAddressedCover(context, stagingFile)
+                    if (committed != null) {
+                        val (coverHash, relativePath) = committed
+                        val coverFile = File(context.filesDir, relativePath)
+                        updateCoverState(
+                            bookId = book.id,
+                            coverPath = relativePath,
+                            coverHash = coverHash,
+                            coverUpdatedAt = clock(),
+                            coverProbeState = CoverProbeState.READY
+                        )
                         return@withContext coverFile
                     }
                     return@withContext null
@@ -684,21 +857,29 @@ class BookRepository internal constructor(
             }
         }
 
-        updateCoverState(book, null, CoverProbeState.MISSING)
+        updateCoverState(book.id, null, null, book.coverUpdatedAt, CoverProbeState.MISSING)
         null
     }
 
     suspend fun updateCoverState(
         bookId: Long,
         coverPath: String?,
+        coverHash: String?,
+        coverUpdatedAt: Long = clock(),
         coverProbeState: CoverProbeState
     ) = withContext(ioDispatcher) {
-        val updatedRows = bookDao.updateCoverState(bookId, coverPath, coverProbeState)
+        val updatedRows = bookDao.updateCoverState(bookId, coverPath, coverHash, coverUpdatedAt, coverProbeState)
         if (updatedRows > 0) {
             cache.updateBookIfPresent(bookId) { cached ->
-                cached.copy(coverPath = coverPath, coverProbeState = coverProbeState)
+                cached.copy(
+                    coverPath = coverPath,
+                    coverHash = coverHash,
+                    coverUpdatedAt = coverUpdatedAt,
+                    coverProbeState = coverProbeState
+                )
             }
             coverBitmapCache.remove(bookId)
+            backdropBitmapCache.remove(bookId)
         }
     }
 
@@ -708,7 +889,7 @@ class BookRepository internal constructor(
     }
 
     /**
-     * 使用本地图片 URI 替换书籍封面，以版本化文件名原子写入并清理旧封面文件，确保 Coil 与内存缓存即时失效。
+     * 使用本地图片 URI 替换书籍封面，按内容哈希原子落盘并清理无引用的旧封面文件。
      */
     suspend fun replaceBookCoverFromUri(bookId: Long, sourceUri: Uri): Result<Book> = withContext(ioDispatcher) {
         replaceBookCoverInternal(bookId) { stagingFile ->
@@ -730,28 +911,29 @@ class BookRepository internal constructor(
     }
 
     /**
-     * 恢复书籍原始封面：归档格式（EPUB/MOBI）重新提取内嵌封面并写入新版本路径；纯文本格式清空自定义封面。
+     * 恢复书籍原始封面：本地归档格式重新提取内嵌封面；非归档或无本地源文件则清空自定义封面。
      */
     suspend fun restoreOriginalBookCover(bookId: Long): Result<Book> = withContext(ioDispatcher) {
         runCatching {
             val book = getBook(bookId)
                 ?: throw IllegalStateException("Book $bookId not found")
-            val uuid = book.bookUuid.ifBlank { "book_$bookId" }
+            val previousHash = book.coverHash
+            val previousPath = book.coverPath
+            val now = clock()
 
-            if (!BookFormat.isArchiveFormat(book.format) || book.fileUri.isBlank()) {
-                BookStorageHelper.deleteStaleBookCovers(context, uuid, keepRelativePath = null)
-                updateCoverState(bookId, null, CoverProbeState.MISSING)
-                return@runCatching book.copy(coverPath = null, coverProbeState = CoverProbeState.MISSING)
+            if (!book.hasLocalSource || !BookFormat.isArchiveFormat(book.format)) {
+                updateCoverState(bookId, null, null, now, CoverProbeState.MISSING)
+                cleanupCoverIfUnused(previousHash, previousPath)
+                return@runCatching book.copy(
+                    coverPath = null,
+                    coverHash = null,
+                    coverUpdatedAt = now,
+                    coverProbeState = CoverProbeState.MISSING
+                )
             }
 
             val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
-            val nextRelativePath = BookStorageHelper.resolveVersionedCoverRelativePath(uuid, clock())
-            val targetFile = File(context.filesDir, nextRelativePath)
-            val stagingFile = File.createTempFile(
-                "${targetFile.name}.",
-                BookStorageHelper.TEMP_FILE_SUFFIX,
-                coversDir
-            )
+            val stagingFile = File.createTempFile("restore_${bookId}_", BookStorageHelper.TEMP_FILE_SUFFIX, coversDir)
             try {
                 val rawCoverBytes = BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
                     when (archive) {
@@ -762,16 +944,27 @@ class BookRepository internal constructor(
                 }
                 if (rawCoverBytes != null && rawCoverBytes.isNotEmpty()) {
                     BookStorageHelper.writeNormalizedCover(rawCoverBytes, stagingFile)
-                    if (!BookStorageHelper.commitStagingFile(stagingFile, targetFile)) {
-                        throw IOException("Failed to commit restored cover file")
+                    val (nextHash, nextRelativePath) = BookStorageHelper.commitContentAddressedCover(context, stagingFile)
+                        ?: throw IOException("Failed to commit restored cover file")
+                    updateCoverState(bookId, nextRelativePath, nextHash, now, CoverProbeState.READY)
+                    if (previousHash != nextHash) {
+                        cleanupCoverIfUnused(previousHash, previousPath)
                     }
-                    BookStorageHelper.deleteStaleBookCovers(context, uuid, keepRelativePath = nextRelativePath)
-                    updateCoverState(bookId, nextRelativePath, CoverProbeState.READY)
-                    book.copy(coverPath = nextRelativePath, coverProbeState = CoverProbeState.READY)
+                    book.copy(
+                        coverPath = nextRelativePath,
+                        coverHash = nextHash,
+                        coverUpdatedAt = now,
+                        coverProbeState = CoverProbeState.READY
+                    )
                 } else {
-                    BookStorageHelper.deleteStaleBookCovers(context, uuid, keepRelativePath = null)
-                    updateCoverState(bookId, null, CoverProbeState.MISSING)
-                    book.copy(coverPath = null, coverProbeState = CoverProbeState.MISSING)
+                    updateCoverState(bookId, null, null, now, CoverProbeState.MISSING)
+                    cleanupCoverIfUnused(previousHash, previousPath)
+                    book.copy(
+                        coverPath = null,
+                        coverHash = null,
+                        coverUpdatedAt = now,
+                        coverProbeState = CoverProbeState.MISSING
+                    )
                 }
             } finally {
                 if (stagingFile.exists()) {
@@ -787,31 +980,57 @@ class BookRepository internal constructor(
     ): Result<Book> = runCatching {
         val book = getBook(bookId)
             ?: throw IllegalStateException("Book $bookId not found")
-        val uuid = book.bookUuid.ifBlank { "book_$bookId" }
+        val previousHash = book.coverHash
+        val previousPath = book.coverPath
         val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
-        val nextRelativePath = BookStorageHelper.resolveVersionedCoverRelativePath(uuid, clock())
-        val targetFile = File(context.filesDir, nextRelativePath)
-        val stagingFile = File.createTempFile(
-            "${targetFile.name}.",
-            BookStorageHelper.TEMP_FILE_SUFFIX,
-            coversDir
-        )
-        try {
+        val stagingFile = File.createTempFile("replace_${bookId}_", BookStorageHelper.TEMP_FILE_SUFFIX, coversDir)
+        val committed = try {
             writeStaging(stagingFile)
-            if (!BookStorageHelper.commitStagingFile(stagingFile, targetFile)) {
-                throw IOException("Failed to commit custom cover file")
-            }
+            BookStorageHelper.commitContentAddressedCover(context, stagingFile)
+                ?: throw IOException("Failed to commit custom cover file")
         } finally {
             if (stagingFile.exists()) {
                 stagingFile.delete()
             }
         }
-        BookStorageHelper.deleteStaleBookCovers(context, uuid, keepRelativePath = nextRelativePath)
-        updateCoverState(bookId, nextRelativePath, CoverProbeState.READY)
-        book.copy(coverPath = nextRelativePath, coverProbeState = CoverProbeState.READY)
+        val (nextHash, nextRelativePath) = committed
+        val now = clock()
+        updateCoverState(bookId, nextRelativePath, nextHash, now, CoverProbeState.READY)
+        if (previousHash != nextHash) {
+            cleanupCoverIfUnused(previousHash, previousPath)
+        }
+        book.copy(
+            coverPath = nextRelativePath,
+            coverHash = nextHash,
+            coverUpdatedAt = now,
+            coverProbeState = CoverProbeState.READY
+        )
+    }
+
+    private suspend fun cleanupCoverIfUnused(coverHash: String?, coverPath: String?) {
+        if (coverPath.isNullOrBlank()) return
+        val remaining = if (!coverHash.isNullOrBlank()) bookDao.countBooksByCoverHash(coverHash) else 0
+        BookStorageHelper.deleteCoverFileIfUnused(context, coverPath, remaining)
     }
 
     fun peekCoverBitmaps(bookId: Long): CoverBitmapBundle? = coverBitmapCache.get(bookId)
+
+    fun peekBackdropBitmap(bookId: Long): Bitmap? {
+        backdropBitmapCache.get(bookId)?.takeIf { !it.isRecycled }?.let { return it }
+        return coverBitmapCache.get(bookId)?.backdrop?.takeIf { !it.isRecycled }
+    }
+
+    /**
+     * 仅解码 96px 预模糊背景位图并写入独立轻量缓存，避免详情页背景加载附带全屏封面大图解码。
+     */
+    suspend fun loadBackdropBitmap(bookId: Long): Bitmap? = withContext(ioDispatcher) {
+        peekBackdropBitmap(bookId)?.let { return@withContext it }
+        val file = getOrExtractCoverFile(bookId) ?: return@withContext null
+        val coverBytes = runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@withContext null
+        createPreblurredBackdropBitmap(coverBytes)?.also { backdrop ->
+            backdropBitmapCache.put(bookId, backdrop)
+        }
+    }
 
     suspend fun loadCoverBitmaps(bookId: Long, reqWidth: Int, reqHeight: Int): CoverBitmapBundle? = withContext(ioDispatcher) {
         coverBitmapCache.get(bookId)?.let { cached ->
@@ -822,7 +1041,9 @@ class BookRepository internal constructor(
         val file = getOrExtractCoverFile(bookId) ?: return@withContext null
         val coverBytes = runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return@withContext null
         val decoded = BookStorageHelper.decodeSampledBitmap(coverBytes, reqWidth, reqHeight) ?: return@withContext null
-        val backdrop = createPreblurredBackdropBitmap(coverBytes) ?: return@withContext null
+        val backdrop = backdropBitmapCache.get(bookId)?.takeIf { !it.isRecycled }
+            ?: createPreblurredBackdropBitmap(coverBytes)?.also { backdropBitmapCache.put(bookId, it) }
+            ?: return@withContext null
         CoverBitmapBundle(
             cover = decoded,
             backdrop = backdrop,
@@ -1041,37 +1262,12 @@ class BookRepository internal constructor(
             progressDiff < PROGRESS_MIN_CHAPTER_PROGRESS_DELTA
     }
 
-    private fun deleteSandboxBookFile(book: BookEntity) {
-        if (book.fileUri.isBlank()) return
+    private fun deleteSandboxBookFile(source: BookSourceEntity?) {
+        val fileUri = source?.localFileUri?.takeIf(String::isNotBlank) ?: return
         runCatching {
-            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, book.fileUri)
+            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, fileUri)
             if (sandboxFile != null && sandboxFile.exists()) {
                 sandboxFile.delete()
-            }
-        }
-    }
-
-    private fun deletePhysicalBookAssets(book: BookEntity) {
-        deleteSandboxBookFile(book)
-        book.coverPath?.let { path ->
-            runCatching {
-                val coverFile = File(context.filesDir, path)
-                if (coverFile.isFile) {
-                    coverFile.delete()
-                }
-            }
-        }
-    }
-
-    private suspend fun updateCoverState(
-        book: BookEntity,
-        coverPath: String?,
-        coverProbeState: CoverProbeState
-    ) {
-        val updatedRows = bookDao.updateCoverState(book.id, coverPath, coverProbeState)
-        if (updatedRows > 0) {
-            cache.updateBookIfPresent(book.id) { cached ->
-                cached.copy(coverPath = coverPath, coverProbeState = coverProbeState)
             }
         }
     }
@@ -1080,6 +1276,7 @@ class BookRepository internal constructor(
         val book = cache.getBook(bookId)
             ?: bookDao.getBookById(bookId)?.toDomain()?.also { cache.putBook(it, includesManifest = false) }
             ?: return null
+        if (!book.hasLocalSource) return null
         val chapter = cache.getChapters(bookId)?.getOrNull(chapterIndex)
             ?: bookDao.getChapter(bookId, chapterIndex)?.toDomain()
             ?: return null
@@ -1110,6 +1307,8 @@ internal class BookMemoryCache {
     fun getEntry(bookId: Long): BookCacheEntry? = entries[bookId]
 
     fun getBook(bookId: Long): Book? = entries[bookId]?.book
+
+    fun getAllBooks(): List<Book> = entries.values.mapNotNull { it.book }
 
     fun isFullyLoaded(bookId: Long): Boolean =
         entries[bookId]?.let { it.book != null && it.includesManifest } == true

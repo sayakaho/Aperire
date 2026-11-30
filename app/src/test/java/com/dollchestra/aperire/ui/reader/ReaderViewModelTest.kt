@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.lifecycle.ViewModelStore
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookEntity
+import com.dollchestra.aperire.data.db.BookSourceEntity
 import com.dollchestra.aperire.data.db.ChapterEntity
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
@@ -110,17 +111,22 @@ class ReaderViewModelTest {
                 BookEntity(
                     bookUuid = uuid,
                     title = title,
-                    originalFileName = "test.$format",
-                    fileUri = "/nonexistent/$uuid.$format",
-                    fileSize = 4096L,
-                    format = format,
-                    charset = "UTF-8",
                     totalChapters = chapterTitles.size,
                     author = author,
                     series = series,
                     seriesPosition = seriesPosition,
                     coverPath = coverPath,
                     coverProbeState = coverProbeState
+                )
+            )
+            database.bookDao().upsertSource(
+                BookSourceEntity(
+                    bookId = bookId,
+                    localFileUri = "/nonexistent/$uuid.$format",
+                    originalFileName = "test.$format",
+                    fileSize = 4096L,
+                    format = format,
+                    charset = "UTF-8"
                 )
             )
             val chapters = chapterTitles.mapIndexed { index, title ->
@@ -831,12 +837,17 @@ class ReaderViewModelTest {
                 BookEntity(
                     bookUuid = uuid,
                     title = "分卷权重量化测试",
+                    totalChapters = 3
+                )
+            )
+            database.bookDao().upsertSource(
+                BookSourceEntity(
+                    bookId = id,
+                    localFileUri = "/nonexistent/$uuid.txt",
                     originalFileName = "ruler.txt",
-                    fileUri = "/nonexistent/$uuid.txt",
                     fileSize = 10_000L,
                     format = "txt",
-                    charset = "UTF-8",
-                    totalChapters = 3
+                    charset = "UTF-8"
                 )
             )
             database.bookDao().insertChapters(

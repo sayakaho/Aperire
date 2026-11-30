@@ -194,15 +194,19 @@
     <string name="data_backup_restore_scope_title_with_summary">%1$s（%2$s）</string>
     <string name="data_backup_action_restore">復元を実行</string>
     <plurals name="data_backup_restore_summary_books">
-        <item quantity="other">進捗 %1$d 冊</item>
+        <item quantity="other">書籍 %1$d 冊</item>
+    </plurals>
+    <plurals name="data_backup_restore_summary_history">
+        <item quantity="other">履歴 %1$d 件</item>
     </plurals>
     <plurals name="data_backup_restore_summary_notes">
-        <item quantity="other">ノート %1$d 件</item>
+        <item quantity="other">しおり %1$d 件</item>
     </plurals>
     <plurals name="data_backup_restore_summary_categories">
         <item quantity="other">カテゴリ %1$d 件</item>
     </plurals>
-    <string name="data_backup_restore_summary_desc">%1$s・%2$s・%3$s</string>
+    <string name="data_backup_restore_summary_desc">%1$s・%2$s・%3$s・%4$s</string>
+    <string name="data_backup_restore_off_shelf_hint">書籍情報・表紙・読書履歴・進捗は完全に復元され、未インポートのローカルファイルは再インポートまたは関連付け時に自動で引き継がれます</string>
     <string name="data_backup_clear_cache_title">一時キャッシュを削除</string>
     <string name="data_backup_clear_cache_desc">%1$s MB の一時ファイルと描画キャッシュ</string>
     <string name="data_backup_clear_cache_confirm">一時ファイルとキャッシュを削除します。書籍ファイルや読書記録には影響しません。</string>
@@ -217,6 +221,9 @@
     <string name="data_backup_export_success">バックアップのエクスポートに成功しました</string>
     <string name="data_backup_export_failed">バックアップのエクスポートに失敗しました：%1$s</string>
     <string name="data_backup_restore_success">データの復元が完了しました</string>
+    <plurals name="data_backup_restore_success_books">
+        <item quantity="other">%1$d 冊の書籍情報と読書記録を復元しました</item>
+    </plurals>
     <string name="data_backup_restore_failed">データの復元に失敗しました：%1$s</string>
     <string name="data_backup_invalid_file">無効または破損したバックアップファイルです</string>
     <string name="data_backup_storage_operation_failed">ストレージ操作に失敗しました：%1$s</string>
@@ -268,6 +275,8 @@
     <string name="accounts_sync_categories_desc">カスタムカテゴリタグと書籍の割り当て</string>
     <string name="accounts_sync_history">読書履歴</string>
     <string name="accounts_sync_history_desc">読書セッション記録とタイムライン詳細</string>
+    <string name="accounts_sync_covers">書籍の表紙</string>
+    <string name="accounts_sync_covers_desc">本棚・詳細画面・読書履歴に表示する表紙画像</string>
     <string name="accounts_sync_settings">設定とレイアウト</string>
     <string name="accounts_sync_settings_desc">組版、テーマ配色、ジェスチャー、本棚の設定</string>
     <string name="accounts_section_actions">クラウドデータ管理</string>

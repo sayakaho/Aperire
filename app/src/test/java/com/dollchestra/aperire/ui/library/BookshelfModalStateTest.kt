@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.library
 
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookSource
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import org.junit.Assert.assertEquals
@@ -14,10 +15,14 @@ class BookshelfModalStateTest {
     private fun testBook(id: Long, title: String = "Book $id") = Book(
         id = id,
         title = title,
-        fileUri = "/sandbox/book_$id.txt",
-        fileSize = 1024L,
-        charset = "UTF-8",
-        totalChapters = 3
+        totalChapters = 3,
+        source = BookSource(
+            bookId = id,
+            localFileUri = "/sandbox/book_$id.txt",
+            fileSize = 1024L,
+            format = "txt",
+            charset = "UTF-8"
+        )
     )
 
     @Test

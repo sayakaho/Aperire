@@ -2,6 +2,8 @@ package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.BookSource
+import com.dollchestra.aperire.domain.book.BookSourceOrigin
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,17 +27,21 @@ class CategoryAutoRuleTest {
         id = id,
         bookUuid = "uuid-$id",
         title = title,
-        originalFileName = originalFileName,
-        sourceUri = sourceUri,
-        fileUri = "books/uuid-$id.$format",
-        fileSize = 1024L,
-        format = format,
-        charset = "UTF-8",
         totalChapters = 10,
         author = author,
         series = series,
         publisher = publisher,
-        subjects = subjects
+        subjects = subjects,
+        source = BookSource(
+            bookId = id,
+            originType = BookSourceOrigin.inferFromUri(sourceUri),
+            originUri = sourceUri,
+            localFileUri = "books/uuid-$id.$format",
+            originalFileName = originalFileName,
+            fileSize = 1024L,
+            format = format,
+            charset = "UTF-8"
+        )
     )
 
     @Test

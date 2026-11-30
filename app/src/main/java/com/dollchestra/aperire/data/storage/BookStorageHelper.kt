@@ -50,6 +50,9 @@ object BookStorageHelper {
     private const val FILE_SIZE_BUFFER_BYTES = 8
     const val DEFAULT_COVER_MAX_DIMENSION_PX = 2048
     const val DEFAULT_COVER_WEBP_QUALITY = 88
+    const val BACKUP_COVER_MAX_DIMENSION_PX = 640
+    const val BACKUP_COVER_WEBP_QUALITY = 82
+    private const val COVER_HASH_BYTES = 8
     private const val SIMPLE_LOSSY_WEBP_HEADER_BYTES = 16
     private const val SVG_SNIFF_MAX_BYTES = 512
     private val SVG_IMAGE_TAG_REGEX = Regex("""<image\b[^>]*>""", RegexOption.IGNORE_CASE)
@@ -62,37 +65,125 @@ object BookStorageHelper {
         RegexOption.IGNORE_CASE
     )
 
-    fun resolveCoverRelativePath(bookUuid: String): String = "$COVERS_DIR/$bookUuid.$COVER_IMAGE_EXTENSION"
+    fun resolveCoverRelativePathByHash(coverHash: String): String =
+        "$COVERS_DIR/$coverHash.$COVER_IMAGE_EXTENSION"
 
-    fun resolveVersionedCoverRelativePath(
-        bookUuid: String,
-        versionToken: Long = System.currentTimeMillis()
-    ): String = "$COVERS_DIR/${bookUuid}_$versionToken.$COVER_IMAGE_EXTENSION"
-
-    fun resolveCoverFile(context: Context, bookUuid: String): File {
+    fun resolveCoverFileByHash(context: Context, coverHash: String): File {
         val dir = File(context.filesDir, COVERS_DIR).apply { if (!exists()) mkdirs() }
-        return File(dir, "$bookUuid.$COVER_IMAGE_EXTENSION")
+        return File(dir, "$coverHash.$COVER_IMAGE_EXTENSION")
     }
 
-    fun deleteStaleBookCovers(
-        context: Context,
-        bookUuid: String,
-        keepRelativePath: String? = null
-    ) {
-        if (bookUuid.isBlank()) return
-        val dir = File(context.filesDir, COVERS_DIR)
-        if (!dir.isDirectory) return
-        val keepName = keepRelativePath?.substringAfterLast('/')
-        val legacyName = "$bookUuid.$COVER_IMAGE_EXTENSION"
-        val versionPrefix = "${bookUuid}_"
-        val suffix = ".$COVER_IMAGE_EXTENSION"
-        dir.listFiles()?.forEach { file ->
-            val name = file.name
-            if (name == keepName) return@forEach
-            val isOwnedCover = name == legacyName || (name.startsWith(versionPrefix) && name.endsWith(suffix))
-            if (isOwnedCover && file.isFile) {
-                file.delete()
+    fun computeCoverHash(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        return digest.take(COVER_HASH_BYTES).joinToString("") { "%02x".format(it) }
+    }
+
+    fun computeCoverHash(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(STREAM_COPY_BUFFER_BYTES)
+        FileInputStream(file).use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                md.update(buffer, 0, read)
             }
+        }
+        return md.digest().take(COVER_HASH_BYTES).joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * 将暂存封面按内容哈希原子提交到 `covers/{coverHash}.webp`，天然去重且避免旧缓存脏读。
+     */
+    fun commitContentAddressedCover(context: Context, stagingFile: File): Pair<String, String>? {
+        if (!stagingFile.isFile || stagingFile.length() <= 0L) {
+            stagingFile.delete()
+            return null
+        }
+        val coverHash = computeCoverHash(stagingFile)
+        val relativePath = resolveCoverRelativePathByHash(coverHash)
+        val targetFile = File(context.filesDir, relativePath)
+        if (targetFile.isFile && targetFile.length() > 0L) {
+            stagingFile.delete()
+            return coverHash to relativePath
+        }
+        return if (commitStagingFile(stagingFile, targetFile)) {
+            coverHash to relativePath
+        } else {
+            null
+        }
+    }
+
+    /**
+     * 将封面字节直接以内容寻址方式写入本地 `covers/{coverHash}.webp`（供备份恢复与云同步落盘）。
+     */
+    fun writeContentAddressedCoverBytes(context: Context, rawBytes: ByteArray): Pair<String, String>? {
+        if (rawBytes.isEmpty()) return null
+        val coversDir = File(context.filesDir, COVERS_DIR).apply { mkdirs() }
+        val stagingFile = File.createTempFile("cover_import_", TEMP_FILE_SUFFIX, coversDir)
+        return try {
+            writeNormalizedCover(rawBytes, stagingFile)
+            commitContentAddressedCover(context, stagingFile)
+        } finally {
+            if (stagingFile.exists()) stagingFile.delete()
+        }
+    }
+
+    /**
+     * 为 `.aperire` 备份与云同步生成紧凑封面 WebP（最长边不超过 [BACKUP_COVER_MAX_DIMENSION_PX]）。
+     */
+    fun encodeBackupCoverWebp(sourceFile: File): ByteArray? {
+        if (!sourceFile.isFile || sourceFile.length() <= 0L) return null
+        val raw = runCatching { sourceFile.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+        if (isSimpleOpaqueLossyWebpWithinBounds(raw, BACKUP_COVER_MAX_DIMENSION_PX)) {
+            return raw
+        }
+        return runCatching {
+            val source = ImageDecoder.createSource(ByteBuffer.wrap(raw))
+            val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.isMutableRequired = false
+                val srcW = info.size.width.coerceAtLeast(1)
+                val srcH = info.size.height.coerceAtLeast(1)
+                val maxEdge = maxOf(srcW, srcH)
+                if (maxEdge > BACKUP_COVER_MAX_DIMENSION_PX) {
+                    val scale = BACKUP_COVER_MAX_DIMENSION_PX.toFloat() / maxEdge.toFloat()
+                    decoder.setTargetSize(
+                        (srcW * scale).roundToInt().coerceAtLeast(1),
+                        (srcH * scale).roundToInt().coerceAtLeast(1)
+                    )
+                }
+            }
+            val opaque = if (decoded.hasAlpha()) {
+                val flattened = createBitmap(decoded.width, decoded.height)
+                Canvas(flattened).apply {
+                    drawColor(Color.WHITE)
+                    drawBitmap(decoded, 0f, 0f, null)
+                }
+                flattened.setHasAlpha(false)
+                decoded.recycle()
+                flattened
+            } else {
+                decoded
+            }
+            try {
+                java.io.ByteArrayOutputStream().use { out ->
+                    if (opaque.compress(Bitmap.CompressFormat.WEBP_LOSSY, BACKUP_COVER_WEBP_QUALITY, out)) {
+                        out.toByteArray().takeIf { it.isNotEmpty() }
+                    } else {
+                        null
+                    }
+                }
+            } finally {
+                if (!opaque.isRecycled) opaque.recycle()
+            }
+        }.getOrNull() ?: raw
+    }
+
+    fun deleteCoverFileIfUnused(context: Context, coverPath: String?, remainingRefCount: Int) {
+        if (remainingRefCount > 0 || coverPath.isNullOrBlank()) return
+        runCatching {
+            val file = File(context.filesDir, coverPath)
+            if (file.isFile) file.delete()
         }
     }
 

@@ -10,6 +10,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.dollchestra.aperire.data.preferences.LocalBackupSettingsStore
+import com.dollchestra.aperire.data.remote.sync.AperireArchiveIO
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.domain.system.LocalBackupSettings
 import kotlinx.coroutines.CancellationException
@@ -26,8 +27,8 @@ import java.util.concurrent.TimeUnit
 private const val TAG = "LocalAutoBackupManager"
 private const val LOCAL_BACKUP_WORK_NAME = "aperire_local_auto_backup"
 private const val AUTO_BACKUP_FILE_PREFIX = "Aperire_AutoBackup_"
-private const val AUTO_BACKUP_FILE_EXTENSION = ".json"
-private const val JSON_MIME_TYPE = "application/json"
+private const val AUTO_BACKUP_FILE_EXTENSION = AperireArchiveIO.ARCHIVE_EXTENSION
+private const val BACKUP_MIME_TYPE = AperireArchiveIO.ARCHIVE_MIME_TYPE
 
 /**
  * 统筹基于 SAF 持久化目录的本地自动备份写入、旧快照轮转清理及 WorkManager 周期调度。
@@ -116,18 +117,17 @@ open class LocalAutoBackupManager(
             val resolver = appContext.contentResolver
             var createdDocUri: Uri? = null
             try {
-                val payload = cloudSyncRepository.buildLocalSnapshotPayload(settings.scope)
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val fileName = "$AUTO_BACKUP_FILE_PREFIX$timestamp$AUTO_BACKUP_FILE_EXTENSION"
                 val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
                 val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
 
-                val docUri = DocumentsContract.createDocument(resolver, rootDocUri, JSON_MIME_TYPE, fileName)
+                val docUri = DocumentsContract.createDocument(resolver, rootDocUri, BACKUP_MIME_TYPE, fileName)
                     ?: return@withContext Result.failure(IllegalStateException("Failed to create backup document"))
                 createdDocUri = docUri
 
                 resolver.openOutputStream(docUri)?.use { stream ->
-                    stream.write(payload.toByteArray(Charsets.UTF_8))
+                    cloudSyncRepository.writeLocalArchiveToStream(stream, settings.scope)
                     stream.flush()
                 } ?: return@withContext Result.failure(IllegalStateException("Failed to open backup output stream"))
 

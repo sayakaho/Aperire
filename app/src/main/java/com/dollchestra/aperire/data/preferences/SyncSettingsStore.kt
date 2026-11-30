@@ -30,6 +30,7 @@ class SyncSettingsStore(context: Context) {
         val SYNC_ANNOTATIONS = booleanPreferencesKey("sync_annotations")
         val SYNC_CATEGORIES = booleanPreferencesKey("sync_categories")
         val SYNC_HISTORY = booleanPreferencesKey("sync_history")
+        val SYNC_COVERS = booleanPreferencesKey("sync_covers")
         val SYNC_SETTINGS = booleanPreferencesKey("sync_settings")
         val AUTO_SYNC_ENABLED = booleanPreferencesKey("auto_sync_enabled")
         val AUTO_SYNC_ON_APP_START = booleanPreferencesKey("auto_sync_on_app_start")
@@ -40,6 +41,7 @@ class SyncSettingsStore(context: Context) {
         val AUTO_SYNC_SCOPE_ANNOTATIONS = booleanPreferencesKey("auto_sync_scope_annotations")
         val AUTO_SYNC_SCOPE_CATEGORIES = booleanPreferencesKey("auto_sync_scope_categories")
         val AUTO_SYNC_SCOPE_HISTORY = booleanPreferencesKey("auto_sync_scope_history")
+        val AUTO_SYNC_SCOPE_COVERS = booleanPreferencesKey("auto_sync_scope_covers")
         val AUTO_SYNC_SCOPE_SETTINGS = booleanPreferencesKey("auto_sync_scope_settings")
     }
 
@@ -50,61 +52,50 @@ class SyncSettingsStore(context: Context) {
         }
     }
 
+    private fun readAutoSyncScope(prefs: Preferences): DataScopeOptions {
+        val defaultAutoScope = SyncSettings.DEFAULT_AUTO_SYNC_SCOPE
+        return DataScopeOptions(
+            readingProgress = prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] ?: defaultAutoScope.readingProgress,
+            annotations = prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] ?: defaultAutoScope.annotations,
+            categories = prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] ?: defaultAutoScope.categories,
+            readingHistory = prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] ?: defaultAutoScope.readingHistory,
+            includeCovers = prefs[Keys.AUTO_SYNC_SCOPE_COVERS] ?: defaultAutoScope.includeCovers,
+            settings = prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] ?: defaultAutoScope.settings
+        )
+    }
+
+    private fun readSettings(prefs: Preferences): SyncSettings = SyncSettings(
+        syncReadingProgress = prefs[Keys.SYNC_READING_PROGRESS] ?: SyncSettings.DEFAULT.syncReadingProgress,
+        syncAnnotations = prefs[Keys.SYNC_ANNOTATIONS] ?: SyncSettings.DEFAULT.syncAnnotations,
+        syncCategories = prefs[Keys.SYNC_CATEGORIES] ?: SyncSettings.DEFAULT.syncCategories,
+        syncHistory = prefs[Keys.SYNC_HISTORY] ?: SyncSettings.DEFAULT.syncHistory,
+        syncCovers = prefs[Keys.SYNC_COVERS] ?: SyncSettings.DEFAULT.syncCovers,
+        syncSettings = prefs[Keys.SYNC_SETTINGS] ?: SyncSettings.DEFAULT.syncSettings,
+        autoSyncEnabled = prefs[Keys.AUTO_SYNC_ENABLED] ?: SyncSettings.DEFAULT.autoSyncEnabled,
+        autoSyncOnAppStart = prefs[Keys.AUTO_SYNC_ON_APP_START] ?: SyncSettings.DEFAULT.autoSyncOnAppStart,
+        autoSyncOnExitReader = prefs[Keys.AUTO_SYNC_ON_EXIT_READER] ?: SyncSettings.DEFAULT.autoSyncOnExitReader,
+        autoSyncWifiOnly = prefs[Keys.AUTO_SYNC_WIFI_ONLY] ?: SyncSettings.DEFAULT.autoSyncWifiOnly,
+        autoSyncInterval = prefs[Keys.AUTO_SYNC_INTERVAL]?.let { raw ->
+            runCatching { AutoSyncInterval.valueOf(raw) }.getOrNull()
+        } ?: SyncSettings.DEFAULT.autoSyncInterval,
+        autoSyncScope = readAutoSyncScope(prefs)
+    )
+
     val settingsFlow: Flow<SyncSettings> = context.syncSettingsDataStore.data
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
-        .map { prefs ->
-            val defaultAutoScope = SyncSettings.DEFAULT_AUTO_SYNC_SCOPE
-            val autoSyncScope = DataScopeOptions(
-                readingProgress = prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] ?: defaultAutoScope.readingProgress,
-                annotations = prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] ?: defaultAutoScope.annotations,
-                categories = prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] ?: defaultAutoScope.categories,
-                readingHistory = prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] ?: defaultAutoScope.readingHistory,
-                settings = prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] ?: defaultAutoScope.settings
-            )
-            SyncSettings(
-                syncReadingProgress = prefs[Keys.SYNC_READING_PROGRESS] ?: SyncSettings.DEFAULT.syncReadingProgress,
-                syncAnnotations = prefs[Keys.SYNC_ANNOTATIONS] ?: SyncSettings.DEFAULT.syncAnnotations,
-                syncCategories = prefs[Keys.SYNC_CATEGORIES] ?: SyncSettings.DEFAULT.syncCategories,
-                syncHistory = prefs[Keys.SYNC_HISTORY] ?: SyncSettings.DEFAULT.syncHistory,
-                syncSettings = prefs[Keys.SYNC_SETTINGS] ?: SyncSettings.DEFAULT.syncSettings,
-                autoSyncEnabled = prefs[Keys.AUTO_SYNC_ENABLED] ?: SyncSettings.DEFAULT.autoSyncEnabled,
-                autoSyncOnAppStart = prefs[Keys.AUTO_SYNC_ON_APP_START] ?: SyncSettings.DEFAULT.autoSyncOnAppStart,
-                autoSyncOnExitReader = prefs[Keys.AUTO_SYNC_ON_EXIT_READER] ?: SyncSettings.DEFAULT.autoSyncOnExitReader,
-                autoSyncWifiOnly = prefs[Keys.AUTO_SYNC_WIFI_ONLY] ?: SyncSettings.DEFAULT.autoSyncWifiOnly,
-                autoSyncInterval = prefs[Keys.AUTO_SYNC_INTERVAL]?.let { raw ->
-                    runCatching { AutoSyncInterval.valueOf(raw) }.getOrNull()
-                } ?: SyncSettings.DEFAULT.autoSyncInterval,
-                autoSyncScope = autoSyncScope
-            )
-        }
+        .map(::readSettings)
         .distinctUntilChanged()
 
     suspend fun updateSettings(settings: SyncSettings) {
         context.syncSettingsDataStore.edit { prefs ->
-            if (prefs[Keys.SYNC_READING_PROGRESS] == settings.syncReadingProgress &&
-                prefs[Keys.SYNC_ANNOTATIONS] == settings.syncAnnotations &&
-                prefs[Keys.SYNC_CATEGORIES] == settings.syncCategories &&
-                prefs[Keys.SYNC_HISTORY] == settings.syncHistory &&
-                prefs[Keys.SYNC_SETTINGS] == settings.syncSettings &&
-                prefs[Keys.AUTO_SYNC_ENABLED] == settings.autoSyncEnabled &&
-                prefs[Keys.AUTO_SYNC_ON_APP_START] == settings.autoSyncOnAppStart &&
-                prefs[Keys.AUTO_SYNC_ON_EXIT_READER] == settings.autoSyncOnExitReader &&
-                prefs[Keys.AUTO_SYNC_WIFI_ONLY] == settings.autoSyncWifiOnly &&
-                prefs[Keys.AUTO_SYNC_INTERVAL] == settings.autoSyncInterval.name &&
-                prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] == settings.autoSyncScope.readingProgress &&
-                prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] == settings.autoSyncScope.annotations &&
-                prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] == settings.autoSyncScope.categories &&
-                prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] == settings.autoSyncScope.readingHistory &&
-                prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] == settings.autoSyncScope.settings
-            ) {
-                return@edit
-            }
+            if (readSettings(prefs) == settings) return@edit
             prefs[Keys.SYNC_READING_PROGRESS] = settings.syncReadingProgress
             prefs[Keys.SYNC_ANNOTATIONS] = settings.syncAnnotations
             prefs[Keys.SYNC_CATEGORIES] = settings.syncCategories
             prefs[Keys.SYNC_HISTORY] = settings.syncHistory
+            prefs[Keys.SYNC_COVERS] = settings.syncCovers
             prefs[Keys.SYNC_SETTINGS] = settings.syncSettings
             prefs[Keys.AUTO_SYNC_ENABLED] = settings.autoSyncEnabled
             prefs[Keys.AUTO_SYNC_ON_APP_START] = settings.autoSyncOnAppStart
@@ -115,6 +106,7 @@ class SyncSettingsStore(context: Context) {
             prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] = settings.autoSyncScope.annotations
             prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] = settings.autoSyncScope.categories
             prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] = settings.autoSyncScope.readingHistory
+            prefs[Keys.AUTO_SYNC_SCOPE_COVERS] = settings.autoSyncScope.includeCovers
             prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] = settings.autoSyncScope.settings
         }
     }
@@ -136,6 +128,7 @@ class SyncSettingsStore(context: Context) {
                 annotations = prefs[Keys.SYNC_ANNOTATIONS] ?: SyncSettings.DEFAULT.syncAnnotations,
                 categories = prefs[Keys.SYNC_CATEGORIES] ?: SyncSettings.DEFAULT.syncCategories,
                 readingHistory = prefs[Keys.SYNC_HISTORY] ?: SyncSettings.DEFAULT.syncHistory,
+                includeCovers = prefs[Keys.SYNC_COVERS] ?: SyncSettings.DEFAULT.syncCovers,
                 settings = prefs[Keys.SYNC_SETTINGS] ?: SyncSettings.DEFAULT.syncSettings,
             )
             if (current == scope) return@edit
@@ -143,24 +136,19 @@ class SyncSettingsStore(context: Context) {
             prefs[Keys.SYNC_ANNOTATIONS] = scope.annotations
             prefs[Keys.SYNC_CATEGORIES] = scope.categories
             prefs[Keys.SYNC_HISTORY] = scope.readingHistory
+            prefs[Keys.SYNC_COVERS] = scope.includeCovers
             prefs[Keys.SYNC_SETTINGS] = scope.settings
         }
     }
 
     suspend fun updateAutoSyncScope(scope: DataScopeOptions) {
         context.syncSettingsDataStore.edit { prefs ->
-            if (prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] == scope.readingProgress &&
-                prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] == scope.annotations &&
-                prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] == scope.categories &&
-                prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] == scope.readingHistory &&
-                prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] == scope.settings
-            ) {
-                return@edit
-            }
+            if (readAutoSyncScope(prefs) == scope) return@edit
             prefs[Keys.AUTO_SYNC_SCOPE_PROGRESS] = scope.readingProgress
             prefs[Keys.AUTO_SYNC_SCOPE_ANNOTATIONS] = scope.annotations
             prefs[Keys.AUTO_SYNC_SCOPE_CATEGORIES] = scope.categories
             prefs[Keys.AUTO_SYNC_SCOPE_HISTORY] = scope.readingHistory
+            prefs[Keys.AUTO_SYNC_SCOPE_COVERS] = scope.includeCovers
             prefs[Keys.AUTO_SYNC_SCOPE_SETTINGS] = scope.settings
         }
     }

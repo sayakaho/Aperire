@@ -11,11 +11,20 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookEntity
+import com.dollchestra.aperire.data.db.BookSourceEntity
+import com.dollchestra.aperire.data.db.BookmarkEntity
 import com.dollchestra.aperire.data.db.ChapterEntity
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.data.storage.FileProbe
+import com.dollchestra.aperire.domain.book.BookSourceOrigin
 import com.dollchestra.aperire.domain.book.CoverProbeState
 import com.dollchestra.aperire.domain.book.FileDescriptorOpenFailedException
+import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.book.ShelfState
+import com.dollchestra.aperire.domain.book.SourceAvailability
+import com.dollchestra.aperire.domain.library.CloudImportSource
+import com.dollchestra.aperire.domain.library.ReadingSession
+import com.dollchestra.aperire.domain.system.CloudServiceType
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -34,6 +43,7 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -196,7 +206,8 @@ class BookLibraryServiceTest {
         shouldFailOpen.set(false)
         val healed = service.ensureFreshBook(bookId, knownProbe = probe)
         assertNotNull(healed)
-        assertEquals("重试成功EPUB", healed!!.title)
+        assertEquals("旧EPUB", healed!!.title)
+        assertEquals(validEpub.length(), healed.fileSize)
         assertEquals(2, healed.totalChapters)
     }
 
@@ -246,7 +257,8 @@ class BookLibraryServiceTest {
         val updatedProbe = FileProbe(size = bookFile.length(), lastModified = 8000L)
         val healed = service.ensureFreshBook(bookId, knownProbe = updatedProbe)
         assertNotNull(healed)
-        assertEquals("修复后EPUB", healed!!.title)
+        assertEquals("损坏书籍", healed!!.title)
+        assertEquals(bookFile.length(), healed.fileSize)
         assertEquals(1, healed.totalChapters)
     }
 
@@ -448,7 +460,8 @@ class BookLibraryServiceTest {
 
                 assertEquals(1, maxConcurrentOpenCalls.get())
                 assertEquals(2, totalOpenCalls.get())
-                assertEquals("并发串行化测试", firstResult?.title)
+                assertEquals("旧标题", firstResult?.title)
+                assertEquals(epubFile.length(), firstResult?.fileSize)
                 assertEquals(2, firstResult?.totalChapters)
                 assertEquals(firstResult, secondResult)
                 assertEquals(firstResult, metadataResult)
@@ -555,24 +568,28 @@ class BookLibraryServiceTest {
             chapters = listOf("第一章" to "正文")
         )
 
-        val expectedCoverFile = BookStorageHelper.resolveCoverFile(context, bookUuid)
         val v1ObservedLatch = CountDownLatch(1)
         val v2ObservedLatch = CountDownLatch(1)
         val coverReadyOnEveryDbEmission = AtomicBoolean(true)
 
         val observerJob = launch(Dispatchers.IO) {
             database.bookDao().getAllBooks().collect { books ->
-                for (entity in books) {
+                for (row in books) {
+                    val entity = row.book
                     if (entity.coverProbeState == CoverProbeState.READY) {
                         val path = entity.coverPath
-                        val coverOnDisk = path != null && File(context.filesDir, path).let { it.isFile && it.length() > 0L }
+                        val hash = entity.coverHash
+                        val coverOnDisk = path != null &&
+                            !hash.isNullOrBlank() &&
+                            path == BookStorageHelper.resolveCoverRelativePathByHash(hash) &&
+                            File(context.filesDir, path).let { it.isFile && it.length() > 0L }
                         if (!coverOnDisk) {
                             coverReadyOnEveryDbEmission.set(false)
                         }
-                        if (entity.bookUuid == bookUuid && entity.title == "封面提交序测试" && expectedCoverFile.length() > 0L) {
+                        if (entity.bookUuid == bookUuid && entity.title == "封面提交序测试" && coverOnDisk) {
                             v1ObservedLatch.countDown()
                         }
-                        if (entity.bookUuid == bookUuid && entity.title == "封面提交序测试V2" && expectedCoverFile.length() > 0L) {
+                        if (entity.title == "无封面自愈V2" && coverOnDisk) {
                             v2ObservedLatch.countDown()
                         }
                     }
@@ -593,8 +610,10 @@ class BookLibraryServiceTest {
             val importedBook = bookRepository.peekBook(importedId)
             assertNotNull(importedBook)
             assertEquals(CoverProbeState.READY, importedBook!!.coverProbeState)
-            assertEquals(BookStorageHelper.resolveCoverRelativePath(bookUuid), importedBook.coverPath)
-            val persistedV1 = expectedCoverFile.readBytes()
+            val v1Hash = requireNotNull(importedBook.coverHash)
+            assertEquals(BookStorageHelper.resolveCoverRelativePathByHash(v1Hash), importedBook.coverPath)
+            val v1CoverFile = BookStorageHelper.resolveCoverFileByHash(context, v1Hash)
+            val persistedV1 = v1CoverFile.readBytes()
             assertTrue(persistedV1.isNotEmpty())
             val decodedV1 = BookStorageHelper.decodeSampledBitmap(
                 bytes = persistedV1,
@@ -606,7 +625,7 @@ class BookLibraryServiceTest {
             assertEquals(160, decodedV1!!.width)
             assertEquals(240, decodedV1.height)
 
-            // Verify ensureFreshBook also commits updated cover before DB commit and cache exposure
+            // ensureFreshBook preserves existing archive cover while refreshing changed chapters
             val sandboxBookFile = File(importedBook.fileUri)
             val coverBytesV2 = createSamplePngBytes(width = 240, height = 360, color = android.graphics.Color.rgb(210, 70, 40))
             createValidEpubWithCover(
@@ -616,18 +635,45 @@ class BookLibraryServiceTest {
                 coverBytes = coverBytesV2,
                 chapters = listOf("第一章" to "新正文", "第二章" to "新增章")
             )
-
-            val healedBook = service.ensureFreshBook(
+            val healedExisting = service.ensureFreshBook(
                 importedId,
                 knownProbe = FileProbe(sandboxBookFile.length(), sandboxBookFile.lastModified() + 1000L)
+            )
+            assertNotNull(healedExisting)
+            assertEquals(v1Hash, healedExisting!!.coverHash)
+            assertEquals(2, healedExisting.totalChapters)
+
+            // ensureFreshBook on a book without a cover commits the new content-addressed cover before DB READY
+            val unprobedSandboxFile = File(
+                File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR).apply { mkdirs() },
+                "unprobed_${UUID.randomUUID()}.epub"
+            )
+            createValidEpubWithCover(
+                targetFile = unprobedSandboxFile,
+                bookUuid = UUID.randomUUID().toString(),
+                title = "无封面自愈V2",
+                coverBytes = coverBytesV2,
+                chapters = listOf("第一章" to "正文")
+            )
+            val unprobedId = seedBook(
+                title = "无封面自愈V2",
+                format = "epub",
+                fileUri = unprobedSandboxFile.absolutePath,
+                fileSize = 16L,
+                fileLastModified = 1000L,
+                chapters = listOf("旧章")
+            )
+            val healedNewCover = service.ensureFreshBook(
+                unprobedId,
+                knownProbe = FileProbe(unprobedSandboxFile.length(), unprobedSandboxFile.lastModified() + 1000L)
             )
 
             assertTrue(v2ObservedLatch.await(5, TimeUnit.SECONDS))
             assertTrue(coverReadyOnEveryDbEmission.get())
-            assertNotNull(healedBook)
-            assertEquals(CoverProbeState.READY, healedBook!!.coverProbeState)
-            val persistedV2 = expectedCoverFile.readBytes()
-            assertTrue(persistedV2.isNotEmpty())
+            assertNotNull(healedNewCover)
+            assertEquals(CoverProbeState.READY, healedNewCover!!.coverProbeState)
+            val v2Hash = requireNotNull(healedNewCover.coverHash)
+            val persistedV2 = BookStorageHelper.resolveCoverFileByHash(context, v2Hash).readBytes()
             val decodedV2 = BookStorageHelper.decodeSampledBitmap(
                 bytes = persistedV2,
                 reqWidth = 512,
@@ -648,6 +694,168 @@ class BookLibraryServiceTest {
             observerJob.cancel()
             observerJob.join()
         }
+    }
+
+    @Test
+    fun attachLocalSourceToBook_linksNewEditionPreservingHistoryProgressMetadataAndBothFingerprints() = runBlocking {
+        val editionV1 = File(tempDir, "dune_v1.epub")
+        val originalUuid = UUID.randomUUID().toString()
+        createValidEpubWithCover(
+            targetFile = editionV1,
+            bookUuid = originalUuid,
+            title = "沙丘（典藏译本）",
+            coverBytes = createSamplePngBytes(width = 160, height = 240, color = android.graphics.Color.rgb(180, 120, 40)),
+            chapters = listOf("第一章 厄拉科斯" to "沙漠星球正文。", "第二章 保罗" to "厄崔迪家族。")
+        )
+        val bookId = service.importBook(
+            uri = Uri.fromFile(editionV1),
+            displayName = editionV1.name,
+            categoryName = "科幻",
+            isReference = false
+        )
+        val originalBook = requireNotNull(bookRepository.getBook(bookId))
+        val originalHash = requireNotNull(originalBook.fileHash)
+        val originalCoverHash = requireNotNull(originalBook.coverHash)
+
+        // Customize archive metadata to verify archive-first preservation on re-attach
+        val curEntity = database.bookDao().getBookById(bookId)!!.book
+        database.bookDao().updateBook(
+            curEntity.copy(
+                author = "弗兰克·赫伯特",
+                description = "自定义整理简介",
+                series = "沙丘六部曲",
+                seriesPosition = 1f
+            )
+        )
+        bookRepository.evictAllCache()
+
+        val progress = ReadingProgress(
+            bookId = bookId,
+            resumeChapterIndex = 1,
+            resumeCharOffset = 12,
+            resumeChapterProgress = 0.4f,
+            resumeProgressPercent = 0.65f,
+            readChapterIndex = 1,
+            readCharOffset = 20,
+            readChapterProgress = 0.6f,
+            readProgressPercent = 0.78f,
+            updatedAt = 3_000L
+        )
+        bookRepository.saveProgress(progress, force = true)
+        bookRepository.recordReadingSession(
+            ReadingSession(
+                bookId = bookId,
+                startedAt = 2_000L,
+                endedAt = 3_000L,
+                startChapterIndex = 0,
+                endChapterIndex = 1,
+                startChapterTitle = "第一章 厄拉科斯",
+                endChapterTitle = "第二章 保罗"
+            )
+        )
+        database.bookmarkDao().insertBookmark(
+            BookmarkEntity(
+                bookmarkUuid = "bm-edition-1",
+                bookId = bookId,
+                chapterIndex = 1,
+                charOffset = 5,
+                chapterTitle = "第二章 保罗",
+                title = "关键句",
+                snippet = "厄崔迪家族。",
+                createdAt = 2_500L
+            )
+        )
+
+        // Release local file: book stays ON_SHELF without local source
+        bookRepository.releaseLocalFile(bookId)
+        val unattached = requireNotNull(bookRepository.getBook(bookId))
+        assertEquals(ShelfState.ON_SHELF, unattached.shelfState)
+        assertFalse(unattached.hasLocalSource)
+        assertEquals(SourceAvailability.UNATTACHED, unattached.sourceAvailability)
+
+        // Attach a new revised edition (different bytes -> different fileHash, different title & cover inside file)
+        val editionV2 = File(tempDir, "dune_v2_revised.epub")
+        createValidEpubWithCover(
+            targetFile = editionV2,
+            bookUuid = UUID.randomUUID().toString(),
+            title = "Dune Revised Raw Filename",
+            coverBytes = createSamplePngBytes(width = 200, height = 300, color = android.graphics.Color.rgb(30, 30, 30)),
+            chapters = listOf("第一章 新序" to "修订版一", "第二章 沙虫" to "修订版二", "第三章 尾声" to "修订版三")
+        )
+        val attached = service.attachLocalSourceToBook(
+            bookId = bookId,
+            uri = Uri.fromFile(editionV2),
+            displayName = editionV2.name,
+            isReference = false
+        )
+
+        val newHash = requireNotNull(attached.fileHash)
+        assertFalse(originalHash == newHash)
+        assertEquals(bookId, attached.id)
+        assertEquals(originalUuid, attached.bookUuid)
+        assertEquals(ShelfState.ON_SHELF, attached.shelfState)
+        assertTrue(attached.hasLocalSource)
+        assertEquals(SourceAvailability.READY_LOCAL, attached.sourceAvailability)
+        assertEquals(3, attached.totalChapters)
+
+        // Archive metadata and cover must be preserved (archive-first)
+        assertEquals("沙丘（典藏译本）", attached.title)
+        assertEquals("弗兰克·赫伯特", attached.author)
+        assertEquals("自定义整理简介", attached.description)
+        assertEquals("沙丘六部曲", attached.series)
+        assertEquals(originalCoverHash, attached.coverHash)
+
+        // History, dual-track progress, bookmarks, categories, and BOTH fingerprints preserved
+        assertEquals(0.65f, bookRepository.getProgress(bookId)?.resumeProgressPercent ?: 0f, 0.001f)
+        assertEquals(0.78f, bookRepository.getProgress(bookId)?.readProgressPercent ?: 0f, 0.001f)
+        assertEquals(1, bookRepository.getAllReadingSessions().size)
+        assertEquals(1, database.bookmarkDao().getAllBookmarks().size)
+        assertEquals(listOf("科幻"), categoryRepository.getCategoriesForBook(bookId).first().map { it.name })
+
+        val recordedHashes = bookRepository.getAllFingerprints()
+            .filter { it.bookId == bookId }
+            .map { it.fileHash }
+            .toSet()
+        assertEquals(setOf(originalHash, newHash), recordedHashes)
+    }
+
+    @Test
+    fun addCloudBookToShelf_createsRemoteAvailableArchiveAndDeduplicates() = runBlocking {
+        val category = categoryRepository.getOrCreateCategory("云端藏书")
+        val cloudSource = CloudImportSource(
+            serviceType = CloudServiceType.WebDAV,
+            remoteIdOrPath = "/Books/SciFi/Hyperion.epub",
+            displayPath = "/Books/SciFi/Hyperion.epub"
+        )
+
+        val firstId = service.addCloudBookToShelf(
+            source = cloudSource,
+            fileName = "Hyperion.epub",
+            fileSize = 2_048_000L,
+            title = "海伯利安",
+            categoryIds = listOf(category.id)
+        )
+        val created = requireNotNull(bookRepository.getBook(firstId))
+        assertEquals(ShelfState.ON_SHELF, created.shelfState)
+        assertFalse(created.hasLocalSource)
+        assertTrue(created.hasRemoteSource)
+        assertEquals(SourceAvailability.REMOTE_AVAILABLE, created.sourceAvailability)
+        assertEquals("webdav://Books/SciFi/Hyperion.epub", created.sourceUri)
+        assertEquals("/Books/SciFi/Hyperion.epub", created.sourceDisplayPath)
+        assertEquals("海伯利安", created.title)
+
+        // Archive then re-add same cloud source: deduplicates and restores ON_SHELF
+        bookRepository.archiveBook(firstId, releaseLocalFile = false)
+        assertEquals(ShelfState.ARCHIVED, bookRepository.getBook(firstId)?.shelfState)
+
+        val secondId = service.addCloudBookToShelf(
+            source = cloudSource,
+            fileName = "Hyperion.epub",
+            fileSize = 2_048_000L
+        )
+        assertEquals(firstId, secondId)
+        assertEquals(ShelfState.ON_SHELF, bookRepository.getBook(secondId)?.shelfState)
+        assertEquals(1, bookRepository.getAllBooksIncludingArchivedSnapshot().size)
     }
 
     @Test
@@ -693,12 +901,19 @@ class BookLibraryServiceTest {
             BookEntity(
                 bookUuid = bookUuid,
                 title = title,
+                totalChapters = chapters.size
+            )
+        )
+        dao.upsertSource(
+            BookSourceEntity(
+                bookId = bookId,
+                originType = BookSourceOrigin.inferFromUri(fileUri, isSandbox = !fileUri.startsWith("content://")),
+                originUri = fileUri,
+                localFileUri = fileUri,
                 originalFileName = "$title.$format",
-                fileUri = fileUri,
                 fileSize = fileSize,
                 format = format,
                 charset = "UTF-8",
-                totalChapters = chapters.size,
                 fileLastModified = fileLastModified
             )
         )

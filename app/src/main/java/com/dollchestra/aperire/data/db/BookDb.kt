@@ -14,43 +14,42 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookFingerprint
+import com.dollchestra.aperire.domain.book.BookSource
+import com.dollchestra.aperire.domain.book.BookSourceOrigin
+import com.dollchestra.aperire.domain.book.BookTombstone
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.CoverProbeState
 import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.book.ShelfState
 import kotlinx.coroutines.flow.Flow
 
 @Entity(
     tableName = "books",
     indices = [
-        Index(value = ["originalFileName", "fileSize"]),
-        Index(value = ["sourceUri"], unique = true),
-        Index(value = ["fileHash"]),
+        Index(value = ["bookUuid"], unique = true),
+        Index(value = ["shelfState"]),
         Index(value = ["lastReadAt"]),
-        Index(value = ["removedAt"]),
-        Index(value = ["bookUuid"], unique = true)
+        Index(value = ["coverHash"])
     ]
 )
 data class BookEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
-    val bookUuid: String = "",
+    val bookUuid: String,
+    val shelfState: ShelfState = ShelfState.ON_SHELF,
+    val shelfStateUpdatedAt: Long = 0L,
     val title: String,
-    val originalFileName: String = "",
-    val sourceUri: String? = null,
-    val sourceDisplayPath: String? = null,
-    val fileHash: String? = null,
-    val fileUri: String,
-    val fileSize: Long,
-    val format: String,
-    val charset: String,
-    val totalChapters: Int,
     val author: String? = null,
     val description: String? = null,
     val series: String? = null,
     val seriesPosition: Float? = null,
     val coverPath: String? = null,
+    val coverHash: String? = null,
+    val coverUpdatedAt: Long = 0L,
     val coverProbeState: CoverProbeState = CoverProbeState.UNPROBED,
     val wordCount: Long = 0L,
+    val totalChapters: Int = 0,
     val originalTitle: String? = null,
     val titleSort: String? = null,
     val authorSort: String? = null,
@@ -68,31 +67,29 @@ data class BookEntity(
     val rights: String? = null,
     val pageProgressionDirection: String? = null,
     val primaryWritingMode: String? = null,
+    val metadataUpdatedAt: Long = 0L,
     val createdAt: Long = System.currentTimeMillis(),
-    val lastReadAt: Long = 0L,
-    val fileLastModified: Long = 0L,
-    val removedAt: Long? = null
+    val lastReadAt: Long = 0L
 ) {
-    fun toDomain(manifest: BookManifestEntity? = null): Book = Book(
+    fun toDomain(
+        source: BookSourceEntity? = null,
+        manifest: BookManifestEntity? = null
+    ): Book = Book(
         id = id,
         bookUuid = bookUuid,
+        shelfState = shelfState,
+        shelfStateUpdatedAt = shelfStateUpdatedAt,
         title = title,
-        originalFileName = originalFileName,
-        sourceUri = sourceUri,
-        sourceDisplayPath = sourceDisplayPath,
-        fileHash = fileHash,
-        fileUri = fileUri,
-        fileSize = fileSize,
-        format = format,
-        charset = charset,
-        totalChapters = totalChapters,
         author = author,
         description = description,
         series = series,
         seriesPosition = seriesPosition,
         coverPath = coverPath,
+        coverHash = coverHash,
+        coverUpdatedAt = coverUpdatedAt,
         coverProbeState = coverProbeState,
         wordCount = wordCount,
+        totalChapters = totalChapters,
         originalTitle = originalTitle,
         titleSort = titleSort,
         authorSort = authorSort,
@@ -110,10 +107,10 @@ data class BookEntity(
         rights = rights,
         pageProgressionDirection = pageProgressionDirection,
         primaryWritingMode = primaryWritingMode,
+        metadataUpdatedAt = metadataUpdatedAt,
         createdAt = createdAt,
         lastReadAt = lastReadAt,
-        fileLastModified = fileLastModified,
-        removedAt = removedAt,
+        source = source?.toDomain(),
         tocJson = manifest?.tocJson,
         illustrationsJson = manifest?.illustrationsJson
     )
@@ -122,23 +119,19 @@ data class BookEntity(
         fun fromDomain(book: Book): BookEntity = BookEntity(
             id = book.id,
             bookUuid = book.bookUuid,
+            shelfState = book.shelfState,
+            shelfStateUpdatedAt = book.shelfStateUpdatedAt,
             title = book.title,
-            originalFileName = book.originalFileName,
-            sourceUri = book.sourceUri,
-            sourceDisplayPath = book.sourceDisplayPath,
-            fileHash = book.fileHash,
-            fileUri = book.fileUri,
-            fileSize = book.fileSize,
-            format = book.format,
-            charset = book.charset,
-            totalChapters = book.totalChapters,
             author = book.author,
             description = book.description,
             series = book.series,
             seriesPosition = book.seriesPosition,
             coverPath = book.coverPath,
+            coverHash = book.coverHash,
+            coverUpdatedAt = book.coverUpdatedAt,
             coverProbeState = book.coverProbeState,
             wordCount = book.wordCount,
+            totalChapters = book.totalChapters,
             originalTitle = book.originalTitle,
             titleSort = book.titleSort,
             authorSort = book.authorSort,
@@ -156,10 +149,9 @@ data class BookEntity(
             rights = book.rights,
             pageProgressionDirection = book.pageProgressionDirection,
             primaryWritingMode = book.primaryWritingMode,
+            metadataUpdatedAt = book.metadataUpdatedAt,
             createdAt = book.createdAt,
-            lastReadAt = book.lastReadAt,
-            fileLastModified = book.fileLastModified,
-            removedAt = book.removedAt
+            lastReadAt = book.lastReadAt
         )
 
         fun extractManifest(book: Book): BookManifestEntity = BookManifestEntity(
@@ -167,6 +159,142 @@ data class BookEntity(
             tocJson = book.tocJson,
             illustrationsJson = book.illustrationsJson
         )
+    }
+}
+
+/**
+ * 书目当前挂载的阅读源（1:0..1 可插拔附件）：承载本地文件、云盘或外部插件定位与本地缓存态。
+ */
+@Entity(
+    tableName = "book_sources",
+    foreignKeys = [
+        ForeignKey(
+            entity = BookEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["bookId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["originType"]),
+        Index(value = ["originUri"]),
+        Index(value = ["fileHash"]),
+        Index(value = ["originalFileName", "fileSize"])
+    ]
+)
+data class BookSourceEntity(
+    @PrimaryKey
+    val bookId: Long,
+    val originType: BookSourceOrigin = BookSourceOrigin.LOCAL_SANDBOX,
+    val originUri: String? = null,
+    val originDisplayPath: String? = null,
+    val originMetaJson: String? = null,
+    val localFileUri: String? = null,
+    val originalFileName: String = "",
+    val fileHash: String? = null,
+    val fileSize: Long = 0L,
+    val format: String? = null,
+    val charset: String = BookSource.DEFAULT_CHARSET,
+    val fileLastModified: Long = 0L,
+    val attachedAt: Long = 0L
+) {
+    fun toDomain(): BookSource = BookSource(
+        bookId = bookId,
+        originType = originType,
+        originUri = originUri,
+        originDisplayPath = originDisplayPath,
+        originMetaJson = originMetaJson,
+        localFileUri = localFileUri,
+        originalFileName = originalFileName,
+        fileHash = fileHash,
+        fileSize = fileSize,
+        format = format,
+        charset = charset,
+        fileLastModified = fileLastModified,
+        attachedAt = attachedAt
+    )
+
+    companion object {
+        fun fromDomain(source: BookSource, bookId: Long = source.bookId): BookSourceEntity = BookSourceEntity(
+            bookId = bookId,
+            originType = source.originType,
+            originUri = source.originUri,
+            originDisplayPath = source.originDisplayPath,
+            originMetaJson = source.originMetaJson,
+            localFileUri = source.localFileUri,
+            originalFileName = source.originalFileName,
+            fileHash = source.fileHash,
+            fileSize = source.fileSize,
+            format = source.format,
+            charset = source.charset,
+            fileLastModified = source.fileLastModified,
+            attachedAt = source.attachedAt
+        )
+    }
+}
+
+/**
+ * 书目关联过的历史内容指纹集合，支撑释放文件/恢复备份/换版后的自动挂接与跨端去重。
+ */
+@Entity(
+    tableName = "book_fingerprints",
+    primaryKeys = ["bookId", "fileHash"],
+    foreignKeys = [
+        ForeignKey(
+            entity = BookEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["bookId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["fileHash"])
+    ]
+)
+data class BookFingerprintEntity(
+    val bookId: Long,
+    val fileHash: String,
+    val fileSize: Long = 0L,
+    val format: String? = null,
+    val recordedAt: Long = 0L
+) {
+    fun toDomain(): BookFingerprint = BookFingerprint(
+        bookId = bookId,
+        fileHash = fileHash,
+        fileSize = fileSize,
+        format = format,
+        recordedAt = recordedAt
+    )
+
+    companion object {
+        fun fromDomain(fingerprint: BookFingerprint, bookId: Long = fingerprint.bookId): BookFingerprintEntity =
+            BookFingerprintEntity(
+                bookId = bookId,
+                fileHash = fingerprint.fileHash,
+                fileSize = fingerprint.fileSize,
+                format = fingerprint.format,
+                recordedAt = fingerprint.recordedAt
+            )
+    }
+}
+
+/**
+ * 彻底清除（Purge）墓碑表，防止多端云同步将已物理销毁的书目重新拉回。
+ */
+@Entity(
+    tableName = "book_tombstones",
+    indices = [Index(value = ["purgedAt"])]
+)
+data class BookTombstoneEntity(
+    @PrimaryKey
+    val bookUuid: String,
+    val purgedAt: Long
+) {
+    fun toDomain(): BookTombstone = BookTombstone(bookUuid = bookUuid, purgedAt = purgedAt)
+
+    companion object {
+        fun fromDomain(tombstone: BookTombstone): BookTombstoneEntity =
+            BookTombstoneEntity(bookUuid = tombstone.bookUuid, purgedAt = tombstone.purgedAt)
     }
 }
 
@@ -291,16 +419,33 @@ data class ReadingProgressEntity(
     }
 }
 
-data class BookWithManifest(
+data class BookWithSource(
     @Embedded
     val book: BookEntity,
     @Relation(
         parentColumn = "id",
         entityColumn = "bookId"
     )
+    val source: BookSourceEntity?
+) {
+    fun toDomain(manifest: BookManifestEntity? = null): Book = book.toDomain(source = source, manifest = manifest)
+}
+
+data class BookWithSourceAndManifest(
+    @Embedded
+    val book: BookEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "bookId"
+    )
+    val source: BookSourceEntity?,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "bookId"
+    )
     val manifest: BookManifestEntity?
 ) {
-    fun toDomain(): Book = book.toDomain(manifest)
+    fun toDomain(): Book = book.toDomain(source = source, manifest = manifest)
 }
 
 data class BookFingerprintProjection(
@@ -326,55 +471,93 @@ interface BookDao {
     @Update
     suspend fun updateBook(book: BookEntity): Int
 
-    @Query("SELECT * FROM books WHERE removedAt IS NULL ORDER BY lastReadAt DESC")
-    fun getAllBooks(): Flow<List<BookEntity>>
-
-    @Query("SELECT * FROM books WHERE removedAt IS NULL")
-    suspend fun getAllBooksSnapshot(): List<BookEntity>
-
-    @Query("SELECT * FROM books ORDER BY lastReadAt DESC")
-    fun observeAllBooksIncludingRemoved(): Flow<List<BookEntity>>
-
-    @Query("SELECT * FROM books")
-    suspend fun getAllBooksIncludingRemovedSnapshot(): List<BookEntity>
-
-    @Query("SELECT sourceUri, originalFileName, title, fileSize, fileHash FROM books WHERE removedAt IS NULL")
-    suspend fun getBookFingerprints(): List<BookFingerprintProjection>
-
-    @Query("SELECT * FROM books WHERE removedAt IS NULL ORDER BY lastReadAt DESC LIMIT :limit")
-    suspend fun getInitialBooks(limit: Int = 20): List<BookEntity>
-
-    @Query("SELECT * FROM books WHERE id = :id LIMIT 1")
-    suspend fun getBookById(id: Long): BookEntity?
+    @Transaction
+    @Query("SELECT * FROM books WHERE shelfState = 'ON_SHELF' ORDER BY lastReadAt DESC")
+    fun getAllBooks(): Flow<List<BookWithSource>>
 
     @Transaction
-    @Query("SELECT * FROM books WHERE id = :id LIMIT 1")
-    fun observeBookWithManifest(id: Long): Flow<BookWithManifest?>
+    @Query("SELECT * FROM books WHERE shelfState = 'ON_SHELF'")
+    suspend fun getAllBooksSnapshot(): List<BookWithSource>
 
-    @Query("SELECT * FROM books WHERE sourceUri = :sourceUri LIMIT 1")
-    suspend fun getBookBySourceUri(sourceUri: String): BookEntity?
+    @Transaction
+    @Query("SELECT * FROM books ORDER BY lastReadAt DESC")
+    fun observeAllBooksIncludingArchived(): Flow<List<BookWithSource>>
 
-    @Query("SELECT * FROM books WHERE originalFileName = :fileName AND fileSize = :fileSize LIMIT 1")
-    suspend fun getBookByOriginalFile(fileName: String, fileSize: Long): BookEntity?
-
-    @Query("SELECT * FROM books WHERE fileHash = :hash LIMIT 1")
-    suspend fun getBookByHash(hash: String): BookEntity?
-
-    @Query("SELECT * FROM books WHERE bookUuid = :uuid LIMIT 1")
-    suspend fun getBookByUuid(uuid: String): BookEntity?
+    @Transaction
+    @Query("SELECT * FROM books")
+    suspend fun getAllBooksIncludingArchivedSnapshot(): List<BookWithSource>
 
     @Query(
         """
-        UPDATE books
-        SET removedAt = :removedAt,
-            fileUri = '',
-            sourceUri = NULL,
-            sourceDisplayPath = NULL,
-            fileLastModified = 0
-        WHERE id IN (:ids)
+        SELECT s.originUri AS sourceUri,
+               s.originalFileName AS originalFileName,
+               b.title AS title,
+               s.fileSize AS fileSize,
+               s.fileHash AS fileHash
+        FROM books b
+        INNER JOIN book_sources s ON b.id = s.bookId
+        WHERE b.shelfState = 'ON_SHELF'
+          AND s.localFileUri IS NOT NULL
+          AND s.localFileUri != ''
         """
     )
-    suspend fun markBooksRemoved(ids: Collection<Long>, removedAt: Long): Int
+    suspend fun getActiveLocalFingerprints(): List<BookFingerprintProjection>
+
+    @Transaction
+    @Query("SELECT * FROM books WHERE shelfState = 'ON_SHELF' ORDER BY lastReadAt DESC LIMIT :limit")
+    suspend fun getInitialBooks(limit: Int = 20): List<BookWithSource>
+
+    @Transaction
+    @Query("SELECT * FROM books WHERE id = :id LIMIT 1")
+    suspend fun getBookById(id: Long): BookWithSource?
+
+    @Transaction
+    @Query("SELECT * FROM books WHERE id = :id LIMIT 1")
+    fun observeBookWithManifest(id: Long): Flow<BookWithSourceAndManifest?>
+
+    @Transaction
+    @Query("SELECT * FROM books WHERE bookUuid = :uuid LIMIT 1")
+    suspend fun getBookByUuid(uuid: String): BookWithSource?
+
+    @Transaction
+    @Query(
+        """
+        SELECT b.* FROM books b
+        INNER JOIN book_sources s ON b.id = s.bookId
+        WHERE s.originUri = :originUri
+        ORDER BY CASE WHEN b.shelfState = 'ON_SHELF' THEN 0 ELSE 1 END, b.id ASC
+        LIMIT 1
+        """
+    )
+    suspend fun getBookByOriginUri(originUri: String): BookWithSource?
+
+    @Transaction
+    @Query(
+        """
+        SELECT b.* FROM books b
+        INNER JOIN book_sources s ON b.id = s.bookId
+        WHERE s.originalFileName = :fileName AND s.fileSize = :fileSize
+        ORDER BY CASE WHEN b.shelfState = 'ON_SHELF' THEN 0 ELSE 1 END, b.id ASC
+        LIMIT 1
+        """
+    )
+    suspend fun getBookByOriginalFile(fileName: String, fileSize: Long): BookWithSource?
+
+    @Transaction
+    @Query(
+        """
+        SELECT b.* FROM books b
+        LEFT JOIN book_sources s ON b.id = s.bookId
+        LEFT JOIN book_fingerprints f ON b.id = f.bookId
+        WHERE s.fileHash = :hash OR f.fileHash = :hash
+        ORDER BY CASE WHEN b.shelfState = 'ON_SHELF' THEN 0 ELSE 1 END, b.id ASC
+        LIMIT 1
+        """
+    )
+    suspend fun getBookByHash(hash: String): BookWithSource?
+
+    @Query("UPDATE books SET shelfState = :shelfState, shelfStateUpdatedAt = :updatedAt WHERE id IN (:ids)")
+    suspend fun updateShelfState(ids: Collection<Long>, shelfState: ShelfState, updatedAt: Long): Int
 
     @Query("DELETE FROM books WHERE id = :id")
     suspend fun deleteBook(id: Long): Int
@@ -388,8 +571,75 @@ interface BookDao {
     @Query("UPDATE books SET lastReadAt = :timestamp WHERE id = :id AND lastReadAt < :timestamp")
     suspend fun updateLastReadIfNewer(id: Long, timestamp: Long): Int
 
-    @Query("UPDATE books SET coverPath = :coverPath, coverProbeState = :coverProbeState WHERE id = :id")
-    suspend fun updateCoverState(id: Long, coverPath: String?, coverProbeState: CoverProbeState): Int
+    @Query(
+        """
+        UPDATE books
+        SET coverPath = :coverPath,
+            coverHash = :coverHash,
+            coverUpdatedAt = :coverUpdatedAt,
+            coverProbeState = :coverProbeState
+        WHERE id = :id
+        """
+    )
+    suspend fun updateCoverState(
+        id: Long,
+        coverPath: String?,
+        coverHash: String?,
+        coverUpdatedAt: Long,
+        coverProbeState: CoverProbeState
+    ): Int
+
+    @Query("SELECT DISTINCT coverHash FROM books WHERE coverHash IS NOT NULL AND coverHash != ''")
+    suspend fun getAllReferencedCoverHashes(): List<String>
+
+    @Query("SELECT COUNT(*) FROM books WHERE coverHash = :coverHash")
+    suspend fun countBooksByCoverHash(coverHash: String): Int
+
+    @Upsert
+    suspend fun upsertSource(source: BookSourceEntity): Long
+
+    @Query("SELECT * FROM book_sources WHERE bookId = :bookId LIMIT 1")
+    suspend fun getSource(bookId: Long): BookSourceEntity?
+
+    @Query("DELETE FROM book_sources WHERE bookId IN (:bookIds)")
+    suspend fun deleteSourcesByBookIds(bookIds: Collection<Long>): Int
+
+    @Query(
+        """
+        UPDATE book_sources
+        SET localFileUri = NULL,
+            fileLastModified = 0
+        WHERE bookId IN (:bookIds)
+        """
+    )
+    suspend fun clearLocalFileForBooks(bookIds: Collection<Long>): Int
+
+    @Upsert
+    suspend fun upsertFingerprint(fingerprint: BookFingerprintEntity): Long
+
+    @Upsert
+    suspend fun upsertFingerprints(fingerprints: List<BookFingerprintEntity>): List<Long>
+
+    @Query("SELECT * FROM book_fingerprints")
+    suspend fun getAllFingerprints(): List<BookFingerprintEntity>
+
+    @Query("SELECT * FROM book_fingerprints WHERE bookId = :bookId")
+    suspend fun getFingerprintsForBook(bookId: Long): List<BookFingerprintEntity>
+
+    @Query("SELECT * FROM book_fingerprints WHERE fileHash IN (:hashes)")
+    suspend fun getFingerprintsByHashes(hashes: Collection<String>): List<BookFingerprintEntity>
+
+    @Upsert
+    suspend fun upsertTombstones(tombstones: List<BookTombstoneEntity>): List<Long>
+
+    @Query("SELECT * FROM book_tombstones")
+    suspend fun getAllTombstones(): List<BookTombstoneEntity>
+
+    @Query("DELETE FROM book_tombstones WHERE bookUuid IN (:uuids)")
+    suspend fun deleteTombstones(uuids: Collection<String>): Int
+
+    @Query("DELETE FROM book_tombstones WHERE purgedAt < :cutoffTimestamp")
+    suspend fun pruneOldTombstones(cutoffTimestamp: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChapters(chapters: List<ChapterEntity>): List<Long>

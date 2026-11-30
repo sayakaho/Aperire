@@ -66,6 +66,28 @@ interface ReadingHistoryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertHistories(histories: List<ReadingHistoryEntity>): List<Long>
 
+    @Query(
+        """
+        UPDATE reading_history
+        SET endedAt = MAX(endedAt, :endedAt),
+            endChapterIndex = CASE WHEN :endedAt > endedAt THEN :endChapterIndex ELSE endChapterIndex END,
+            startChapterTitle = COALESCE(NULLIF(startChapterTitle, ''), :startChapterTitle),
+            endChapterTitle = CASE
+                WHEN :endedAt > endedAt THEN COALESCE(NULLIF(:endChapterTitle, ''), endChapterTitle)
+                ELSE COALESCE(NULLIF(endChapterTitle, ''), :endChapterTitle)
+            END
+        WHERE bookId = :bookId AND startedAt = :startedAt
+        """
+    )
+    suspend fun mergeExistingHistory(
+        bookId: Long,
+        startedAt: Long,
+        endedAt: Long,
+        endChapterIndex: Int,
+        startChapterTitle: String?,
+        endChapterTitle: String?
+    ): Int
+
     @Query("SELECT * FROM reading_history ORDER BY startedAt ASC")
     suspend fun getAllHistories(): List<ReadingHistoryEntity>
 

@@ -1,9 +1,11 @@
 package com.dollchestra.aperire.data.remote.sync
 
 import android.content.Context
-import android.content.ContextWrapper
+import android.net.Uri
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookEntity
+import com.dollchestra.aperire.data.db.BookFingerprintEntity
+import com.dollchestra.aperire.data.db.BookSourceEntity
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.data.preferences.BookManagementSettingsStore
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
@@ -24,19 +26,17 @@ import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.data.storage.BookStorageHelper
+import com.dollchestra.aperire.domain.book.BookSourceOrigin
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.SyncSettings
 import com.dollchestra.aperire.domain.system.WebDavConfig
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -59,11 +59,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.io.InputStream
 import java.nio.file.Files
 import java.security.Security
 import java.util.UUID
@@ -433,7 +434,14 @@ class RemoteSyncCoordinationTest {
     fun syncCoordinator_mergeProgress_usesResumePercentAnchorWithinClockDriftWindow() = runBlocking {
         val file = File(tempDir, "reread.txt").apply { writeText("content") }
         val hash = "eeeeeeeeeeeeeeee"
-        val bookId = seedLocalBook(title = "ReReadBook", hash = hash, file = file, lastReadAt = 1_000_000L)
+        val bookUuid = "reread-book-uuid-1"
+        val bookId = seedLocalBook(
+            bookUuid = bookUuid,
+            title = "ReReadBook",
+            hash = hash,
+            file = file,
+            lastReadAt = 1_000_000L
+        )
         bookRepository.saveProgress(
             ReadingProgress(
                 bookId = bookId,
@@ -453,11 +461,11 @@ class RemoteSyncCoordinationTest {
         val coordinator = createSyncCoordinator()
         // Case A: Re-reading from chapter 1 (remote resume 0.05f > local resume 0.02f, delta = 10s <= 60s)
         val advanceRereadPayload = syncJson.encodeToString(
-            SyncMetadata.serializer(),
-            SyncMetadata(
+            SnapshotPayload.serializer(),
+            SnapshotPayload(
                 progress = listOf(
-                    SyncProgressRecord(
-                        fileHash = hash,
+                    SnapshotProgressRecord(
+                        bookUuid = bookUuid,
                         resumeChapterIndex = 1,
                         resumeCharOffset = 100,
                         resumeChapterProgress = 0.4f,
@@ -466,12 +474,12 @@ class RemoteSyncCoordinationTest {
                         readCharOffset = 100,
                         readChapterProgress = 0.4f,
                         readProgressPercent = 0.05f,
-                        lastReadTime = 1_010_000L
+                        updatedAt = 1_010_000L
                     )
                 )
             )
         )
-        coordinator.mergeRemoteSnapshotToLocal(advanceRereadPayload)
+        coordinator.mergeRemoteSnapshotJson(advanceRereadPayload)
 
         val afterReread = bookRepository.getProgress(bookId)!!
         assertEquals(1, afterReread.resumeChapterIndex)
@@ -496,11 +504,11 @@ class RemoteSyncCoordinationTest {
         )
         bookRepository.updateLastRead(bookId, 2_000_000L)
         val staleDriftPayload = syncJson.encodeToString(
-            SyncMetadata.serializer(),
-            SyncMetadata(
+            SnapshotPayload.serializer(),
+            SnapshotPayload(
                 progress = listOf(
-                    SyncProgressRecord(
-                        fileHash = hash,
+                    SnapshotProgressRecord(
+                        bookUuid = bookUuid,
                         resumeChapterIndex = 1,
                         resumeCharOffset = 10,
                         resumeChapterProgress = 0.1f,
@@ -509,12 +517,12 @@ class RemoteSyncCoordinationTest {
                         readCharOffset = 10,
                         readChapterProgress = 0.1f,
                         readProgressPercent = 0.05f,
-                        lastReadTime = 2_015_000L
+                        updatedAt = 2_015_000L
                     )
                 )
             )
         )
-        coordinator.mergeRemoteSnapshotToLocal(staleDriftPayload)
+        coordinator.mergeRemoteSnapshotJson(staleDriftPayload)
 
         val afterDriftBlock = bookRepository.getProgress(bookId)!!
         assertEquals(40, afterDriftBlock.resumeChapterIndex)
@@ -528,7 +536,7 @@ class RemoteSyncCoordinationTest {
         val blockFirstGet = AtomicBoolean(true)
 
         val server = FakeWebDavServer { request ->
-            if (request.method == "GET" && request.url.encodedPath.endsWith("/sync_metadata.json") && blockFirstGet.compareAndSet(true, false)) {
+            if (request.method == "GET" && request.url.encodedPath.endsWith("/sync_snapshot.json") && blockFirstGet.compareAndSet(true, false)) {
                 entered.countDown()
                 assertTrue(release.await(5, TimeUnit.SECONDS))
             }
@@ -544,6 +552,18 @@ class RemoteSyncCoordinationTest {
         googleAccountStore.saveProfile(
             GoogleAccountProfile(email = "user@example.com", displayName = "User", isConnected = true)
         )
+
+        val archiveBytes = ByteArrayOutputStream().use { out ->
+            AperireArchiveIO.writeArchive(
+                outputStream = out,
+                manifest = AperireBackupManifest(),
+                snapshotJson = syncJson.encodeToString(SnapshotPayload.serializer(), SnapshotPayload()),
+                covers = emptyMap()
+            )
+            out.toByteArray()
+        }
+        val backupUri = Uri.parse("content://com.dollchestra.aperire.test/backup_${UUID.randomUUID()}.aperire")
+        Shadows.shadowOf(context.contentResolver).registerInputStream(backupUri, ByteArrayInputStream(archiveBytes))
 
         val repo = createCloudSyncRepository(server)
 
@@ -562,8 +582,7 @@ class RemoteSyncCoordinationTest {
             repo.pullActive()
         }
         val queuedRestore = async(Dispatchers.Default) {
-            val localBackup = syncJson.encodeToString(SyncMetadata.serializer(), SyncMetadata())
-            repo.restoreLocalSnapshot(localBackup, DataScopeOptions.ALL)
+            repo.restoreLocalBackup(backupUri, DataScopeOptions.ALL)
             restoreCompleted.set(true)
         }
 
@@ -587,8 +606,8 @@ class RemoteSyncCoordinationTest {
         assertTrue(restoreCompleted.get())
 
         // Verify upload wrote exclusively into /NewVault rather than stale /OldVault
-        assertTrue(server.files.containsKey("/NewVault/sync_metadata.json"))
-        assertFalse(server.files.containsKey("/OldVault/sync_metadata.json"))
+        assertTrue(server.files.containsKey("/NewVault/sync_snapshot.json"))
+        assertFalse(server.files.containsKey("/OldVault/sync_snapshot.json"))
 
         // pullActive returns null when all credentials are cleared
         webDavConfigStore.clearConfig()
@@ -598,25 +617,44 @@ class RemoteSyncCoordinationTest {
     }
 
     private suspend fun seedLocalBook(
+        bookUuid: String = UUID.randomUUID().toString(),
         title: String,
         hash: String,
         file: File,
         lastReadAt: Long = 100L
     ): Long {
-        return database.bookDao().insertBook(
+        val dao = database.bookDao()
+        val bookId = dao.insertBook(
             BookEntity(
-                bookUuid = UUID.randomUUID().toString(),
+                bookUuid = bookUuid,
                 title = title,
-                originalFileName = file.name,
-                fileHash = hash,
-                fileUri = file.absolutePath,
-                fileSize = file.length(),
-                format = "txt",
-                charset = "UTF-8",
                 totalChapters = 1,
                 lastReadAt = lastReadAt
             )
         )
+        dao.upsertSource(
+            BookSourceEntity(
+                bookId = bookId,
+                originType = BookSourceOrigin.LOCAL_SANDBOX,
+                originUri = file.absolutePath,
+                localFileUri = file.absolutePath,
+                originalFileName = file.name,
+                fileHash = hash,
+                fileSize = file.length(),
+                format = "txt",
+                charset = "UTF-8"
+            )
+        )
+        dao.upsertFingerprint(
+            BookFingerprintEntity(
+                bookId = bookId,
+                fileHash = hash,
+                fileSize = file.length(),
+                format = "txt",
+                recordedAt = lastReadAt
+            )
+        )
+        return bookId
     }
 
     private fun createSyncCoordinator() = SyncCoordinator(
@@ -639,7 +677,8 @@ class RemoteSyncCoordinationTest {
             syncCoordinator = syncCoordinator,
             googleAuthManager = GoogleAuthManager(context),
             googleDriveClient = GoogleDriveClient(okHttpClient { req -> jsonResponse(req, 500, "{}") }),
-            webDavClient = WebDavClient(okHttpClient(server::handle))
+            webDavClient = WebDavClient(okHttpClient(server::handle)),
+            context = context
         )
     }
 

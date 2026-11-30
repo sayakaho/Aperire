@@ -62,10 +62,10 @@ import java.util.Locale
 // region 1. Constants & Contracts
 
 private object StorageSettingsDefaults {
-    const val BACKUP_MIME_TYPE = "application/json"
+    const val BACKUP_MIME_TYPE = "application/zip"
     const val BACKUP_FILE_PREFIX = "Aperire_Backup_"
-    const val BACKUP_FILE_EXTENSION = ".json"
-    val RESTORE_MIME_TYPES = arrayOf("application/json", "text/*", "*/*")
+    const val BACKUP_FILE_EXTENSION = ".aperire"
+    val RESTORE_MIME_TYPES = arrayOf("application/zip", "application/octet-stream", "*/*")
     val BACKUP_TIMESTAMP_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.US)
 
     val SectionSpacing = 16.dp
@@ -508,8 +508,13 @@ private fun RestoreConfirmationSheet(
 
     val booksSummary = pluralStringResource(
         R.plurals.data_backup_restore_summary_books,
-        sheet.summary.progressCount,
-        sheet.summary.progressCount
+        sheet.summary.bookCount,
+        sheet.summary.bookCount
+    )
+    val historySummary = pluralStringResource(
+        R.plurals.data_backup_restore_summary_history,
+        sheet.summary.historyCount,
+        sheet.summary.historyCount
     )
     val notesSummary = pluralStringResource(
         R.plurals.data_backup_restore_summary_notes,
@@ -524,6 +529,7 @@ private fun RestoreConfirmationSheet(
     val summaryDesc = stringResource(
         R.string.data_backup_restore_summary_desc,
         booksSummary,
+        historySummary,
         notesSummary,
         categoriesSummary
     )
@@ -538,6 +544,7 @@ private fun RestoreConfirmationSheet(
         },
         title = stringResource(R.string.data_backup_restore_scope_title),
         subtitle = summaryDesc,
+        footnote = stringResource(R.string.data_backup_restore_off_shelf_hint),
         confirmText = stringResource(R.string.data_backup_action_restore),
         onConfirm = { onAction(StorageSettingsAction.ConfirmRestore) },
         isBusy = sheet.isRestoring

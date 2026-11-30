@@ -73,11 +73,31 @@ class BookStorageHelperTest {
     }
 
     @Test
-    fun resolveCoverPath_usesUnifiedCoversDirectoryAndUuid() {
+    fun resolveCoverPathByHash_usesUnifiedCoversDirectoryAndContentHash() {
         val context = RuntimeEnvironment.getApplication()
-        assertEquals("covers/book-uuid-1.webp", BookStorageHelper.resolveCoverRelativePath("book-uuid-1"))
-        val resolved = BookStorageHelper.resolveCoverFile(context, "book-uuid-1")
-        assertEquals(File(context.filesDir, "covers/book-uuid-1.webp"), resolved)
+        val hash = BookStorageHelper.computeCoverHash(MINIMAL_1X1_VP8_WEBP)
+        assertEquals(16, hash.length)
+        assertEquals("covers/$hash.webp", BookStorageHelper.resolveCoverRelativePathByHash(hash))
+        val resolved = BookStorageHelper.resolveCoverFileByHash(context, hash)
+        assertEquals(File(context.filesDir, "covers/$hash.webp"), resolved)
+
+        val coversDir = File(context.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
+        val stagingA = File(coversDir, "staging_a.webp.tmp").apply { writeBytes(MINIMAL_1X1_VP8_WEBP) }
+        val committedA = BookStorageHelper.commitContentAddressedCover(context, stagingA)
+        assertEquals(hash to "covers/$hash.webp", committedA)
+        assertTrue(resolved.isFile)
+        assertFalse(stagingA.exists())
+
+        val stagingB = File(coversDir, "staging_b.webp.tmp").apply { writeBytes(MINIMAL_1X1_VP8_WEBP) }
+        val committedB = BookStorageHelper.commitContentAddressedCover(context, stagingB)
+        assertEquals(committedA, committedB)
+        assertFalse(stagingB.exists())
+
+        val backupWebp = BookStorageHelper.encodeBackupCoverWebp(resolved)
+        assertNotNull(backupWebp)
+        assertArrayEquals(MINIMAL_1X1_VP8_WEBP, backupWebp)
+
+        resolved.delete()
     }
 
     @Test

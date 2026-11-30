@@ -165,7 +165,15 @@
     <string name="book_purge_confirm_title">清除阅读记录</string>
     <string name="book_purge_confirm_msg">永久清除《%1$s》的阅读历史、进度与书签？此操作不可撤销。</string>
     <string name="book_detail_removed_banner_title">已移出书架</string>
-    <string name="book_detail_removed_banner_desc">重新导入原文件即可继续阅读并自动恢复进度</string>
+    <string name="book_detail_removed_banner_desc">关联本地电子书文件即可继续阅读，历史与进度均完整保留</string>
+    <string name="book_detail_source_unattached_title">尚未关联源文件</string>
+    <string name="book_detail_source_unattached_desc">关联本地电子书文件即可开始阅读，历史、进度与书签均完整保留</string>
+    <string name="book_detail_source_remote_desc">源文件位于云端书库，可下载或关联本地文件后阅读</string>
+    <string name="book_detail_action_attach_file">关联本地文件</string>
+    <string name="book_detail_attach_success">已关联本地源文件</string>
+    <string name="book_detail_attach_failed">关联源文件失败：%1$s</string>
+    <string name="book_detail_action_release_local_file">释放本地文件</string>
+    <string name="book_detail_release_local_success">已释放本地源文件，书目详情与历史已保留</string>
     <string name="book_detail_file_name">文件名</string>
     <string name="book_detail_file_size">文件大小</string>
     <string name="book_detail_file_format">文件格式</string>
@@ -206,6 +214,7 @@
     <string name="book_detail_import_source_local">本地存储</string>
     <string name="book_detail_import_source_webdav">WebDAV</string>
     <string name="book_detail_import_source_google_drive">Google Drive</string>
+    <string name="book_detail_import_source_online_plugin">在线书库</string>
     <string name="book_detail_source_folder">来源目录</string>
     <string name="book_detail_remote_path">远端路径</string>
     <string name="book_detail_category_create">新建</string>

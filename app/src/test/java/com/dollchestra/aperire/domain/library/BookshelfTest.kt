@@ -3,6 +3,8 @@ package com.dollchestra.aperire.domain.library
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.BookSource
+import com.dollchestra.aperire.domain.book.BookSourceOrigin
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.ui.components.labelRes
@@ -90,93 +92,78 @@ class BookshelfTest {
 
     @Test
     fun extractOriginalDirectoryName_resolvesCorrectDirectoryOrNull() {
-        val treeBook = Book(
+        fun sourceBook(title: String, sourceUri: String?, fileUri: String) = Book(
+            title = title,
+            totalChapters = 1,
+            source = BookSource(
+                originType = BookSourceOrigin.inferFromUri(sourceUri),
+                originUri = sourceUri,
+                localFileUri = fileUri.takeIf { it.isNotEmpty() },
+                fileSize = 100,
+                charset = "UTF-8"
+            )
+        )
+
+        val treeBook = sourceBook(
             title = "Tree Book",
             sourceUri = "content://com.android.externalstorage.documents/tree/primary%3ABooks/document/primary%3ABooks%2FNovel%2FVol1%2Fbook.epub",
-            fileUri = "file:///data/user/0/com.dollchestra.aperire/files/books/uuid.epub",
-            fileSize = 100,
-            charset = "UTF-8",
-            totalChapters = 1
+            fileUri = "file:///data/user/0/com.dollchestra.aperire/files/books/uuid.epub"
         )
         assertEquals("Vol1", treeBook.extractOriginalDirectoryName())
 
-        val downloadBook = Book(
+        val downloadBook = sourceBook(
             title = "Download Book",
             sourceUri = "content://com.android.externalstorage.documents/document/primary%3ADownload%2Fbook.epub",
-            fileUri = "",
-            fileSize = 100,
-            charset = "UTF-8",
-            totalChapters = 1
+            fileUri = ""
         )
         assertEquals("Download", downloadBook.extractOriginalDirectoryName())
 
-        val fileBook = Book(
+        val fileBook = sourceBook(
             title = "File Book",
             sourceUri = null,
-            fileUri = "file:///storage/emulated/0/Books/MyLibrary/book.epub",
-            fileSize = 100,
-            charset = "UTF-8",
-            totalChapters = 1
+            fileUri = "file:///storage/emulated/0/Books/MyLibrary/book.epub"
         )
         assertEquals("MyLibrary", fileBook.extractOriginalDirectoryName())
 
-        val rootBook = Book(
+        val rootBook = sourceBook(
             title = "Root Book",
             sourceUri = "primary%3Abook.epub",
-            fileUri = "",
-            fileSize = 100,
-            charset = "UTF-8",
-            totalChapters = 1
+            fileUri = ""
         )
         assertEquals(null, rootBook.extractOriginalDirectoryName())
 
-        val cjkTreeBook = Book(
+        val cjkTreeBook = sourceBook(
             title = "CJK Book",
             sourceUri = "content://com.android.externalstorage.documents/tree/primary%3A%E7%94%B5%E5%AD%90%E4%B9%A6/document/primary%3A%E7%94%B5%E5%AD%90%E4%B9%A6%2F%E8%BD%BB%E5%B0%8F%E8%AF%B4%20%282026%29%2Fbook.epub",
-            fileUri = "",
-            fileSize = 100,
-            charset = "UTF-8",
-            totalChapters = 1
+            fileUri = ""
         )
         assertEquals("轻小说 (2026)", cjkTreeBook.extractOriginalDirectoryName())
 
-        val japaneseSpecialBook = Book(
+        val japaneseSpecialBook = sourceBook(
             title = "JP Special Book",
             sourceUri = "content://com.android.externalstorage.documents/document/primary%3A%E6%9C%AC%2FRe%3A%E3%82%BC%E3%83%AD%2BC%2B%2B%2Fvol1.epub",
-            fileUri = "",
-            fileSize = 100,
-            charset = "UTF-8",
-            totalChapters = 1
+            fileUri = ""
         )
         assertEquals("Re:ゼロ+C++", japaneseSpecialBook.extractOriginalDirectoryName())
 
-        val rawDownloadsBook = Book(
+        val rawDownloadsBook = sourceBook(
             title = "Raw Download Book",
             sourceUri = "content://com.android.providers.downloads.documents/document/raw%3A%2Fstorage%2Femulated%2F0%2FDownload%2F%E7%A7%91%E5%B9%BB%2Fbook.epub",
-            fileUri = "",
-            fileSize = 100,
-            charset = "UTF-8",
-            totalChapters = 1
+            fileUri = ""
         )
         assertEquals("科幻", rawDownloadsBook.extractOriginalDirectoryName())
 
-        val fileColonAndPercentBook = Book(
+        val fileColonAndPercentBook = sourceBook(
             title = "Colon Percent Book",
             sourceUri = null,
-            fileUri = "file:///storage/emulated/0/document/Re:Zero 100%/book.epub",
-            fileSize = 100,
-            charset = "UTF-8",
-            totalChapters = 1
+            fileUri = "file:///storage/emulated/0/document/Re:Zero 100%/book.epub"
         )
         assertEquals("Re:Zero 100%", fileColonAndPercentBook.extractOriginalDirectoryName())
 
-        val fileDocumentFolderBook = Book(
+        val fileDocumentFolderBook = sourceBook(
             title = "Document Folder Book",
             sourceUri = null,
-            fileUri = "file:///storage/emulated/0/document/book.epub",
-            fileSize = 100,
-            charset = "UTF-8",
-            totalChapters = 1
+            fileUri = "file:///storage/emulated/0/document/book.epub"
         )
         assertEquals("document", fileDocumentFolderBook.extractOriginalDirectoryName())
     }
@@ -206,9 +193,33 @@ class BookshelfTest {
 
     @Test
     fun sortByAndOrder_correctlySortsBookList() {
-        val book1 = Book(id = 1, title = "B-Book", author = "Author Z", series = "Series 2", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 10, createdAt = 1000L, lastReadAt = 3000L)
-        val book2 = Book(id = 2, title = "A-Book", author = "Author A", series = "Series 1", fileUri = "", fileSize = 200, charset = "UTF-8", totalChapters = 20, createdAt = 2000L, lastReadAt = 1000L)
-        val book3 = Book(id = 3, title = "C-Book", author = "Author M", series = null, fileUri = "", fileSize = 300, charset = "UTF-8", totalChapters = 30, createdAt = 3000L, lastReadAt = 2000L)
+        val book1 = Book(
+            id = 1,
+            title = "B-Book",
+            author = "Author Z",
+            series = "Series 2",
+            totalChapters = 10,
+            createdAt = 1000L,
+            lastReadAt = 3000L
+        )
+        val book2 = Book(
+            id = 2,
+            title = "A-Book",
+            author = "Author A",
+            series = "Series 1",
+            totalChapters = 20,
+            createdAt = 2000L,
+            lastReadAt = 1000L
+        )
+        val book3 = Book(
+            id = 3,
+            title = "C-Book",
+            author = "Author M",
+            series = null,
+            totalChapters = 30,
+            createdAt = 3000L,
+            lastReadAt = 2000L
+        )
         val list = listOf(book1, book2, book3)
 
         fun sorted(sortBy: BookshelfSortBy, order: BookshelfSortOrder) =
@@ -231,12 +242,15 @@ class BookshelfTest {
             subtitle = "地球往事三部曲",
             author = "刘慈欣",
             series = "地球往事",
-            originalFileName = "santi_02.epub",
-            sourceUri = "content://com.android.externalstorage.documents/document/primary%3ABooks%2FSciFi%2Fsanti_02.epub",
-            fileUri = "",
-            fileSize = 100,
-            charset = "UTF-8",
-            totalChapters = 10
+            totalChapters = 10,
+            source = BookSource(
+                bookId = 1L,
+                originType = BookSourceOrigin.LOCAL_SAF,
+                originUri = "content://com.android.externalstorage.documents/document/primary%3ABooks%2FSciFi%2Fsanti_02.epub",
+                originalFileName = "santi_02.epub",
+                fileSize = 100,
+                charset = "UTF-8"
+            )
         )
 
         assertTrue(book.matchesBookshelfQuery(""))
@@ -264,12 +278,14 @@ class BookshelfTest {
             publisher = "角川文库",
             subjects = "轻小说, 奇幻",
             isbn = "978-7-5356-0000-1",
-            format = BookFormat.EPUB.extension,
-            originalFileName = "rezero_01.epub",
-            fileUri = "",
-            fileSize = 100,
-            charset = "UTF-8",
-            totalChapters = 10
+            totalChapters = 10,
+            source = BookSource(
+                bookId = 10L,
+                format = BookFormat.EPUB.extension,
+                originalFileName = "rezero_01.epub",
+                fileSize = 100,
+                charset = "UTF-8"
+            )
         )
 
         assertTrue(book.matchesBookshelfQuery("大冢真一郎"))
@@ -284,11 +300,16 @@ class BookshelfTest {
 
     @Test
     fun bookshelfSearchScore_ranksTitleMatchesAboveAuthorAndMetadataMatches() {
-        val exactTitle = Book(id = 1L, title = "三体", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 1)
-        val prefixTitle = Book(id = 2L, title = "三体 II：黑暗森林", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 1)
-        val containsTitle = Book(id = 3L, title = "走进三体世界", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 1)
-        val seriesOnly = Book(id = 4L, title = "球状闪电", series = "三体前传", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 1)
-        val fileOnly = Book(id = 5L, title = "未命名", originalFileName = "三体合集.epub", fileUri = "", fileSize = 100, charset = "UTF-8", totalChapters = 1)
+        val exactTitle = Book(id = 1L, title = "三体", totalChapters = 1)
+        val prefixTitle = Book(id = 2L, title = "三体 II：黑暗森林", totalChapters = 1)
+        val containsTitle = Book(id = 3L, title = "走进三体世界", totalChapters = 1)
+        val seriesOnly = Book(id = 4L, title = "球状闪电", series = "三体前传", totalChapters = 1)
+        val fileOnly = Book(
+            id = 5L,
+            title = "未命名",
+            totalChapters = 1,
+            source = BookSource(bookId = 5L, originalFileName = "三体合集.epub", fileSize = 100)
+        )
 
         val scores = listOf(exactTitle, prefixTitle, containsTitle, seriesOnly, fileOnly)
             .map { it.bookshelfSearchScore("三体") }
@@ -305,30 +326,42 @@ class BookshelfTest {
         val unreadLocalTxt = Book(
             id = 1L,
             title = "Unread Local",
-            format = BookFormat.TXT.extension,
-            fileUri = "/local/a.txt",
-            fileSize = 100,
-            charset = "UTF-8",
-            totalChapters = 5
+            totalChapters = 5,
+            source = BookSource(
+                bookId = 1L,
+                originType = BookSourceOrigin.LOCAL_SANDBOX,
+                localFileUri = "/local/a.txt",
+                fileSize = 100,
+                format = BookFormat.TXT.extension,
+                charset = "UTF-8"
+            )
         )
         val readingCloudEpub = Book(
             id = 2L,
             title = "Reading Cloud",
-            format = BookFormat.EPUB.extension,
-            sourceUri = "webdav://books/b.epub",
-            fileUri = "/local/b.epub",
-            fileSize = 200,
-            charset = "UTF-8",
-            totalChapters = 10
+            totalChapters = 10,
+            source = BookSource(
+                bookId = 2L,
+                originType = BookSourceOrigin.WEBDAV,
+                originUri = "webdav://books/b.epub",
+                localFileUri = "/local/b.epub",
+                fileSize = 200,
+                format = BookFormat.EPUB.extension,
+                charset = "UTF-8"
+            )
         )
         val finishedLocalEpub = Book(
             id = 3L,
             title = "Finished Local",
-            format = BookFormat.EPUB.extension,
-            fileUri = "/local/c.epub",
-            fileSize = 300,
-            charset = "UTF-8",
-            totalChapters = 10
+            totalChapters = 10,
+            source = BookSource(
+                bookId = 3L,
+                originType = BookSourceOrigin.LOCAL_SANDBOX,
+                localFileUri = "/local/c.epub",
+                fileSize = 300,
+                format = BookFormat.EPUB.extension,
+                charset = "UTF-8"
+            )
         )
         val readingProgress = ReadingProgress(
             bookId = 2L,
@@ -370,17 +403,21 @@ class BookshelfTest {
         val driveFilter = BookshelfSearchFilter(origin = BookshelfOriginFilter.GoogleDrive)
         assertFalse(readingCloudEpub.matchesSearchFilter(driveFilter, readingProgress))
         assertTrue(
-            readingCloudEpub.copy(sourceUri = "gdrive://file-123")
-                .matchesSearchFilter(driveFilter, readingProgress)
+            readingCloudEpub.copy(
+                source = readingCloudEpub.source?.copy(
+                    originType = BookSourceOrigin.GOOGLE_DRIVE,
+                    originUri = "gdrive://file-123"
+                )
+            ).matchesSearchFilter(driveFilter, readingProgress)
         )
     }
 
     @Test
     fun buildBookshelfSearchSuggestions_returnsFrequentAuthorsAndSeriesExcludingExactQuery() {
         val books = listOf(
-            Book(id = 1L, title = "Book 1", author = "刘慈欣", series = "地球往事", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
-            Book(id = 2L, title = "Book 2", author = "刘慈欣", series = "地球往事", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
-            Book(id = 3L, title = "Book 3", author = "刘宇昆", series = "地球纪元", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+            Book(id = 1L, title = "Book 1", author = "刘慈欣", series = "地球往事", totalChapters = 1),
+            Book(id = 2L, title = "Book 2", author = "刘慈欣", series = "地球往事", totalChapters = 1),
+            Book(id = 3L, title = "Book 3", author = "刘宇昆", series = "地球纪元", totalChapters = 1)
         )
 
         val authorSuggestions = buildBookshelfSearchSuggestions(books, "刘")
@@ -469,11 +506,11 @@ class BookshelfTest {
     @Test
     fun buildBookshelfDisplayItems_mergesAuthorAndSeriesVariantsAndPicksCanonicalDisplayName() {
         val books = listOf(
-            Book(id = 1L, title = "SAO 1", author = "川原砾", series = "刀剑神域", seriesPosition = 1f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
-            Book(id = 2L, title = "SAO 2", author = "川原砾", series = "刀劍神域", seriesPosition = 2f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
-            Book(id = 3L, title = "SAO 3", author = "川原 礫（著）", series = "刀剣神域", seriesPosition = 3f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
-            Book(id = 4L, title = "丸户 1", author = "丸戸史明", series = "路人女主", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
-            Book(id = 5L, title = "丸户 2", author = "丸戶史明", series = "路人女主", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+            Book(id = 1L, title = "SAO 1", author = "川原砾", series = "刀剑神域", seriesPosition = 1f, totalChapters = 1),
+            Book(id = 2L, title = "SAO 2", author = "川原砾", series = "刀劍神域", seriesPosition = 2f, totalChapters = 1),
+            Book(id = 3L, title = "SAO 3", author = "川原 礫（著）", series = "刀剣神域", seriesPosition = 3f, totalChapters = 1),
+            Book(id = 4L, title = "丸户 1", author = "丸戸史明", series = "路人女主", totalChapters = 1),
+            Book(id = 5L, title = "丸户 2", author = "丸戶史明", series = "路人女主", totalChapters = 1)
         )
 
         val mergedAuthorItems = buildBookshelfDisplayItems(
@@ -511,9 +548,6 @@ class BookshelfTest {
             title = "氷菓",
             author = "米沢 穂信",
             series = "〈古典部〉シリーズ",
-            fileUri = "",
-            fileSize = 1,
-            charset = "UTF-8",
             totalChapters = 1
         )
         val cnBook = Book(
@@ -521,9 +555,6 @@ class BookshelfTest {
             title = "冰菓",
             author = "米泽穗信",
             series = "古典部",
-            fileUri = "",
-            fileSize = 1,
-            charset = "UTF-8",
             totalChapters = 1
         )
 
@@ -559,12 +590,12 @@ class BookshelfTest {
         )
 
         val books = listOf(
-            Book(id = 1L, title = "このすば 1", author = "暁 なつめ（著）", series = "このすば", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
-            Book(id = 2L, title = "このすば 2", author = "暁なつめ", series = "このすば", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
-            Book(id = 3L, title = "美好世界 3", author = "曉夏目", series = "美好世界", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
-            Book(id = 4L, title = "KonoSuba 4", author = "Natsume Akatsuki", series = "KonoSuba", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
-            Book(id = 5L, title = "无职 1", author = "不讲理不求人", series = "無職転生 ～異世界行ったら本気だす～", seriesPosition = 1f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1),
-            Book(id = 6L, title = "无职 2", author = "不讲理不求人", series = "无职转生", seriesPosition = 2f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+            Book(id = 1L, title = "このすば 1", author = "暁 なつめ（著）", series = "このすば", totalChapters = 1),
+            Book(id = 2L, title = "このすば 2", author = "暁なつめ", series = "このすば", totalChapters = 1),
+            Book(id = 3L, title = "美好世界 3", author = "曉夏目", series = "美好世界", totalChapters = 1),
+            Book(id = 4L, title = "KonoSuba 4", author = "Natsume Akatsuki", series = "KonoSuba", totalChapters = 1),
+            Book(id = 5L, title = "无职 1", author = "不讲理不求人", series = "無職転生 ～異世界行ったら本気だす～", seriesPosition = 1f, totalChapters = 1),
+            Book(id = 6L, title = "无职 2", author = "不讲理不求人", series = "无职转生", seriesPosition = 2f, totalChapters = 1)
         )
 
         val settings = BookshelfSettings(
@@ -654,9 +685,6 @@ class BookshelfTest {
             illustrator = "大冢真一郎",
             series = "加贺恭一郎",
             subjects = "推理, 悬疑/长篇",
-            fileUri = "",
-            fileSize = 1,
-            charset = "UTF-8",
             totalChapters = 1
         )
 
@@ -691,9 +719,6 @@ class BookshelfTest {
                 illustrator = "大冢真一郎",
                 series = "Re0",
                 subjects = "轻小说, 奇幻",
-                fileUri = "",
-                fileSize = 1,
-                charset = "UTF-8",
                 totalChapters = 1
             ),
             Book(
@@ -703,9 +728,6 @@ class BookshelfTest {
                 illustrator = "大冢真一郎",
                 series = "Re0",
                 subjects = "轻小说, 异世界",
-                fileUri = "",
-                fileSize = 1,
-                charset = "UTF-8",
                 totalChapters = 1
             ),
             Book(
@@ -715,9 +737,6 @@ class BookshelfTest {
                 illustrator = "深崎暮人",
                 series = "路人女主",
                 subjects = "轻小说, 恋爱",
-                fileUri = "",
-                fileSize = 1,
-                charset = "UTF-8",
                 totalChapters = 1
             )
         )
@@ -761,7 +780,7 @@ class BookshelfTest {
     @Test
     fun resolveAvailableSearchScopes_onlyIncludesPopulatedMetadataScopes() {
         val bareBooks = listOf(
-            Book(id = 1L, title = "Only Title", fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+            Book(id = 1L, title = "Only Title", totalChapters = 1)
         )
         assertEquals(listOf(BookshelfSearchScope.Title), resolveAvailableSearchScopes(bareBooks))
 
@@ -773,9 +792,6 @@ class BookshelfTest {
                 illustrator = "Artist",
                 series = "Series",
                 subjects = "Tag1, Tag2",
-                fileUri = "",
-                fileSize = 1,
-                charset = "UTF-8",
                 totalChapters = 1
             )
         )
@@ -793,10 +809,10 @@ class BookshelfTest {
 
     @Test
     fun buildBookshelfDisplayItems_unwrapsSingleBookGroupsAndRanksByRelevance() {
-        val b1 = Book(id = 1L, title = "刀剑神域 1", series = "刀剑神域", seriesPosition = 1f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
-        val b2 = Book(id = 2L, title = "刀剑神域 2", series = "刀剑神域", seriesPosition = 2f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
-        val b3 = Book(id = 3L, title = "无职转生 1", series = "无职转生", seriesPosition = 1f, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
-        val b4 = Book(id = 4L, title = "单行本", series = null, fileUri = "", fileSize = 1, charset = "UTF-8", totalChapters = 1)
+        val b1 = Book(id = 1L, title = "刀剑神域 1", series = "刀剑神域", seriesPosition = 1f, totalChapters = 1)
+        val b2 = Book(id = 2L, title = "刀剑神域 2", series = "刀剑神域", seriesPosition = 2f, totalChapters = 1)
+        val b3 = Book(id = 3L, title = "无职转生 1", series = "无职转生", seriesPosition = 1f, totalChapters = 1)
+        val b4 = Book(id = 4L, title = "单行本", series = null, totalChapters = 1)
         val settings = BookshelfSettings(groupBy = BookshelfGroupBy.Series)
 
         // 未启用解包时，单本系列仍保持为分组卡片
@@ -853,9 +869,6 @@ class BookshelfTest {
             illustrator = "三嶋くろね",
             series = "美好世界",
             subjects = "轻小说, 异世界, 喜剧",
-            fileUri = "",
-            fileSize = 1,
-            charset = "UTF-8",
             totalChapters = 1
         )
         val book2 = Book(
@@ -865,9 +878,6 @@ class BookshelfTest {
             illustrator = "三嶋くろね",
             series = "美好世界",
             subjects = "轻小说, 冒险",
-            fileUri = "",
-            fileSize = 1,
-            charset = "UTF-8",
             totalChapters = 1
         )
         val book3 = Book(
@@ -877,9 +887,6 @@ class BookshelfTest {
             illustrator = "其他画师",
             series = "访谈",
             subjects = "轻小说, 异世界",
-            fileUri = "",
-            fileSize = 1,
-            charset = "UTF-8",
             totalChapters = 1
         )
 
@@ -971,9 +978,6 @@ class BookshelfTest {
             author = "东野圭吾",
             series = "伽利略",
             seriesPosition = 2f,
-            fileUri = "",
-            fileSize = 1,
-            charset = "UTF-8",
             totalChapters = 1,
             createdAt = 200L
         )
@@ -983,9 +987,6 @@ class BookshelfTest {
             author = "东野圭吾",
             series = "伽利略",
             seriesPosition = 1f,
-            fileUri = "",
-            fileSize = 1,
-            charset = "UTF-8",
             totalChapters = 1,
             createdAt = 100L
         )
@@ -995,9 +996,6 @@ class BookshelfTest {
             author = "东野圭吾",
             series = "白鸟系列",
             seriesPosition = 1f,
-            fileUri = "",
-            fileSize = 1,
-            charset = "UTF-8",
             totalChapters = 1,
             createdAt = 300L
         )
@@ -1006,9 +1004,6 @@ class BookshelfTest {
             title = "白夜行",
             author = "东野圭吾",
             series = null,
-            fileUri = "",
-            fileSize = 1,
-            charset = "UTF-8",
             totalChapters = 1,
             createdAt = 400L
         )

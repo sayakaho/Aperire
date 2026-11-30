@@ -53,13 +53,16 @@ class BookTest {
             id = 1L,
             bookUuid = "uuid-1",
             title = "Sample",
-            fileUri = "/sandbox/uuid-1.$format",
-            fileSize = 1024L,
-            format = format,
-            charset = "UTF-8",
             totalChapters = 3,
             coverPath = coverPath,
-            coverProbeState = coverProbeState
+            coverProbeState = coverProbeState,
+            source = BookSource(
+                bookId = 1L,
+                localFileUri = "/sandbox/uuid-1.$format",
+                fileSize = 1024L,
+                format = format,
+                charset = "UTF-8"
+            )
         )
 
         assertTrue(sampleBook("epub", null, CoverProbeState.UNPROBED).isOpeningAsCover(0))
@@ -79,13 +82,17 @@ class BookTest {
             id = 1L,
             bookUuid = "uuid-1",
             title = "雪国",
-            fileUri = "/sandbox/uuid-1.epub",
-            fileSize = 1024L,
-            format = "epub",
-            charset = "UTF-8",
             totalChapters = 3,
-            sourceUri = sourceUri,
-            sourceDisplayPath = sourceDisplayPath
+            source = BookSource(
+                bookId = 1L,
+                originType = BookSourceOrigin.inferFromUri(sourceUri),
+                originUri = sourceUri,
+                originDisplayPath = sourceDisplayPath,
+                localFileUri = "/sandbox/uuid-1.epub",
+                fileSize = 1024L,
+                format = "epub",
+                charset = "UTF-8"
+            )
         )
 
         val gdriveWithPath = sampleBook(

@@ -61,6 +61,7 @@ class CategoryRepository(
         val sanitized = sanitizeName(name)
         require(sanitized.isNotEmpty()) { "Category name must not be blank" }
         val normalizedRule = autoRule?.normalized()
+        val now = System.currentTimeMillis()
         return db.withTransaction {
             val existing = categoryDao.getCategoryByName(sanitized)
             if (existing != null) {
@@ -73,7 +74,9 @@ class CategoryRepository(
                     CategoryEntity(
                         name = sanitized,
                         displayOrder = resolvedOrder,
-                        autoRuleJson = encodedRule
+                        createdAt = now,
+                        autoRuleJson = encodedRule,
+                        updatedAt = now
                     )
                 )
                 categoryDao.getCategoryById(id)?.toDomain()
@@ -81,7 +84,9 @@ class CategoryRepository(
                         id = id,
                         name = sanitized,
                         displayOrder = resolvedOrder,
-                        autoRule = normalizedRule
+                        createdAt = now,
+                        autoRule = normalizedRule,
+                        updatedAt = now
                     )
             }
         }
@@ -97,10 +102,16 @@ class CategoryRepository(
         val normalizedRule = autoRule?.normalized()
         val encodedRule = CategoryEntity.encodeAutoRule(normalizedRule)
 
+        val now = System.currentTimeMillis()
         return db.withTransaction {
             val existing = categoryDao.getCategoryByName(sanitized)
             val savedCategory = if (existing != null) {
-                val updated = existing.copy(autoRuleJson = encodedRule ?: existing.autoRuleJson)
+                val nextRule = encodedRule ?: existing.autoRuleJson
+                val updated = if (nextRule != existing.autoRuleJson) {
+                    existing.copy(autoRuleJson = nextRule, updatedAt = now)
+                } else {
+                    existing
+                }
                 if (updated != existing) {
                     categoryDao.updateCategory(updated)
                 }
@@ -111,7 +122,9 @@ class CategoryRepository(
                     CategoryEntity(
                         name = sanitized,
                         displayOrder = resolvedOrder,
-                        autoRuleJson = encodedRule
+                        createdAt = now,
+                        autoRuleJson = encodedRule,
+                        updatedAt = now
                     )
                 )
                 categoryDao.getCategoryById(id)?.toDomain()
@@ -119,7 +132,9 @@ class CategoryRepository(
                         id = id,
                         name = sanitized,
                         displayOrder = resolvedOrder,
-                        autoRule = normalizedRule
+                        createdAt = now,
+                        autoRule = normalizedRule,
+                        updatedAt = now
                     )
             }
 
@@ -141,6 +156,7 @@ class CategoryRepository(
         val normalizedRule = autoRule?.normalized()
         val encodedRule = CategoryEntity.encodeAutoRule(normalizedRule)
 
+        val now = System.currentTimeMillis()
         return db.withTransaction {
             val existing = categoryDao.getCategoryById(categoryId) ?: return@withTransaction null
             val targetByName = categoryDao.getCategoryByName(sanitizedNew)
@@ -149,14 +165,15 @@ class CategoryRepository(
                 if (categoryDao.getSelectedCategoryIdSnapshot() == existing.id) {
                     categoryDao.upsertBookshelfState(BookshelfStateEntity(selectedCategoryId = targetByName.id))
                 }
-                val mergedTarget = targetByName.copy(autoRuleJson = encodedRule)
+                val mergedTarget = targetByName.copy(autoRuleJson = encodedRule, updatedAt = now)
                 categoryDao.updateCategory(mergedTarget)
                 categoryDao.deleteCategory(existing.id)
                 mergedTarget.toDomain()
             } else {
                 val updated = existing.copy(
                     name = sanitizedNew,
-                    autoRuleJson = encodedRule
+                    autoRuleJson = encodedRule,
+                    updatedAt = now
                 )
                 categoryDao.updateCategory(updated)
                 updated.toDomain()
@@ -187,7 +204,7 @@ class CategoryRepository(
                     categoryDao.deleteCategory(oldEntity.id)
                 }
             } else {
-                categoryDao.updateCategory(oldEntity.copy(name = sanitizedNew))
+                categoryDao.updateCategory(oldEntity.copy(name = sanitizedNew, updatedAt = System.currentTimeMillis()))
             }
         }
     }
@@ -207,9 +224,10 @@ class CategoryRepository(
             val safeIndex = insertionIndex.coerceIn(0, ordered.size)
             ordered.add(safeIndex, item)
 
+            val now = System.currentTimeMillis()
             ordered.forEachIndexed { index, entity ->
                 if (entity.displayOrder != index) {
-                    categoryDao.updateCategory(entity.copy(displayOrder = index))
+                    categoryDao.updateCategory(entity.copy(displayOrder = index, updatedAt = now))
                 }
             }
         }
@@ -255,21 +273,53 @@ class CategoryRepository(
     fun getCategoriesForBook(bookId: Long): Flow<List<Category>> =
         categoryDao.getCategoriesForBook(bookId).map { list -> list.map { it.toDomain() } }
 
-    suspend fun mergeCategoriesFromSync(remoteCategoryNames: List<String>) {
-        val normalizedRemote = remoteCategoryNames
-            .map(::sanitizeName)
-            .filter { it.isNotEmpty() }
-            .distinct()
-        if (normalizedRemote.isEmpty()) return
+    data class SyncedCategoryRecord(
+        val name: String,
+        val displayOrder: Int = 0,
+        val createdAt: Long = 0L,
+        val autoRuleJson: String? = null,
+        val updatedAt: Long = 0L
+    )
+
+    suspend fun mergeCategoriesFromSnapshot(remoteCategories: List<SyncedCategoryRecord>) {
+        val sanitized = remoteCategories.mapNotNull { record ->
+            val cleanName = sanitizeName(record.name)
+            if (cleanName.isEmpty()) null else record.copy(name = cleanName)
+        }.distinctBy { it.name }
+        if (sanitized.isEmpty()) return
 
         db.withTransaction {
-            val existing = categoryDao.getAllCategoriesSnapshot()
-            val existingNames = existing.map { it.name }.toSet()
-            var nextOrder = (existing.maxOfOrNull { it.displayOrder } ?: -1) + 1
+            val existingByName = categoryDao.getAllCategoriesSnapshot().associateBy { it.name }
+            var nextOrder = (existingByName.values.maxOfOrNull { it.displayOrder } ?: -1) + 1
 
-            for (name in normalizedRemote) {
-                if (name !in existingNames) {
-                    categoryDao.insertCategory(CategoryEntity(name = name, displayOrder = nextOrder++))
+            for (remote in sanitized) {
+                val local = existingByName[remote.name]
+                if (local == null) {
+                    val resolvedOrder = if (remote.displayOrder >= 0) remote.displayOrder else nextOrder++
+                    val now = System.currentTimeMillis()
+                    categoryDao.insertCategory(
+                        CategoryEntity(
+                            name = remote.name,
+                            displayOrder = resolvedOrder,
+                            createdAt = remote.createdAt.takeIf { it > 0L } ?: now,
+                            autoRuleJson = remote.autoRuleJson,
+                            updatedAt = remote.updatedAt.takeIf { it > 0L } ?: now
+                        )
+                    )
+                } else {
+                    val localUpdated = maxOf(local.updatedAt, local.createdAt)
+                    val remoteUpdated = maxOf(remote.updatedAt, remote.createdAt)
+                    if (remoteUpdated > localUpdated) {
+                        categoryDao.updateCategory(
+                            local.copy(
+                                displayOrder = remote.displayOrder,
+                                autoRuleJson = remote.autoRuleJson ?: local.autoRuleJson,
+                                updatedAt = remoteUpdated
+                            )
+                        )
+                    } else if (local.autoRuleJson.isNullOrBlank() && !remote.autoRuleJson.isNullOrBlank()) {
+                        categoryDao.updateCategory(local.copy(autoRuleJson = remote.autoRuleJson))
+                    }
                 }
             }
         }

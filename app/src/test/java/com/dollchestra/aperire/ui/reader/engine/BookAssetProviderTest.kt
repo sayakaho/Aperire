@@ -6,6 +6,7 @@ import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookIllustration
+import com.dollchestra.aperire.domain.book.BookSource
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.ChapterBundlePayload
 import com.dollchestra.aperire.domain.reader.READER_VIRTUAL_ORIGIN
@@ -606,12 +607,15 @@ class BookAssetProviderTest {
             id = id,
             bookUuid = uuid,
             title = "Test Book $id",
-            fileUri = file.absolutePath,
-            fileSize = file.length(),
-            format = format.extension,
-            charset = "UTF-8",
             totalChapters = totalChapters,
             wordCount = wordCount,
+            source = BookSource(
+                bookId = id,
+                localFileUri = file.absolutePath,
+                fileSize = file.length(),
+                format = format.extension,
+                charset = "UTF-8"
+            ),
             illustrationsJson = illustrationsJson
         )
     }

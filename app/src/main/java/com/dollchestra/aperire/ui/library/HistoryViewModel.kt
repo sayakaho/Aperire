@@ -48,7 +48,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
     val statsAnchorDate: StateFlow<LocalDate> = _statsAnchorDate.asStateFlow()
 
     val uiState: StateFlow<HistoryUiState> = combine(
-        bookRepository.observeAllBooksIncludingRemoved(),
+        bookRepository.observeAllBooksIncludingArchived(),
         bookRepository.observeReadingSessions(),
         bookRepository.getAllProgress(),
         bookRepository.observeChapterTitleMap(),
@@ -87,7 +87,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
     // 独立于时间线构建的带锚点统计流，避免翻阅历史周期时重复计算全量阅读时间线。
     val statsSummary: StateFlow<ReadingStatisticsSummary> = combine(
         combine(
-            bookRepository.observeAllBooksIncludingRemoved(),
+            bookRepository.observeAllBooksIncludingArchived(),
             bookRepository.observeReadingSessions(),
             bookRepository.getAllProgress(),
         ) { allBooks, sessions, progressMap ->

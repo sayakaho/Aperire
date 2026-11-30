@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.swipe
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookSource
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestionKind
 import org.junit.Assert.assertEquals
@@ -39,11 +40,14 @@ class BookDetailCoverCarouselUiTest {
         author = "测试作者",
         series = "星辰物语",
         seriesPosition = position,
-        format = "epub",
         totalChapters = 5,
-        fileUri = "/sandbox/$id.epub",
-        fileSize = 2048L,
-        charset = "UTF-8"
+        source = BookSource(
+            bookId = id,
+            localFileUri = "/sandbox/$id.epub",
+            fileSize = 2048L,
+            format = "epub",
+            charset = "UTF-8"
+        )
     )
 
     @Test

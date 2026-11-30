@@ -165,7 +165,15 @@
     <string name="book_purge_confirm_title">読書記録を削除</string>
     <string name="book_purge_confirm_msg">「%1$s」の読書履歴・進捗・しおりを完全に削除しますか？この操作は取り消せません。</string>
     <string name="book_detail_removed_banner_title">本棚から削除済み</string>
-    <string name="book_detail_removed_banner_desc">元のファイルを再インポートすると読書と進捗を再開できます</string>
+    <string name="book_detail_removed_banner_desc">ローカルファイルを関連付けると、履歴と進捗を保持したまま読書を再開できます</string>
+    <string name="book_detail_source_unattached_title">ソースファイル未関連付け</string>
+    <string name="book_detail_source_unattached_desc">ローカルファイルを関連付けると読書できます（履歴・進捗・しおりは保持）</string>
+    <string name="book_detail_source_remote_desc">クラウド書庫に保存されています。ダウンロードまたはローカルファイルを関連付けて読めます</string>
+    <string name="book_detail_action_attach_file">ローカルファイルを関連付け</string>
+    <string name="book_detail_attach_success">ローカルファイルを関連付けました</string>
+    <string name="book_detail_attach_failed">ファイルの関連付けに失敗しました：%1$s</string>
+    <string name="book_detail_action_release_local_file">ローカルファイルを解放</string>
+    <string name="book_detail_release_local_success">ローカルファイルを解放しました（書籍情報と履歴は保持）</string>
     <string name="book_detail_file_name">ファイル名</string>
     <string name="book_detail_file_size">ファイルサイズ</string>
     <string name="book_detail_file_format">ファイル形式</string>
@@ -206,6 +214,7 @@
     <string name="book_detail_import_source_local">ローカルストレージ</string>
     <string name="book_detail_import_source_webdav">WebDAV</string>
     <string name="book_detail_import_source_google_drive">Google Drive</string>
+    <string name="book_detail_import_source_online_plugin">オンライン書庫</string>
     <string name="book_detail_source_folder">元フォルダ</string>
     <string name="book_detail_remote_path">リモートパス</string>
     <string name="book_detail_category_create">作成</string>
