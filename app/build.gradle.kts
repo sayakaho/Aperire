@@ -20,6 +20,7 @@ android {
         targetSdk = 36
         versionCode = providers.gradleProperty("aperireVersionCode").orNull?.toIntOrNull() ?: 1
         versionName = providers.gradleProperty("aperireVersionName").orNull?.takeIf { it.isNotBlank() } ?: "0.1.0"
+        manifestPlaceholders["appName"] = "@string/app_name"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -64,8 +65,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            manifestPlaceholders["appName"] = "Aperire Debug"
+        }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

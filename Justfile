@@ -109,7 +109,7 @@ build: build-web
 # 一键编译 Web 资源、安装 Debug APK 并唤起应用 (保证真机永远运行最新 Web 资源)
 run: build-web
     ./gradlew installDebug
-    adb shell am start -n com.dollchestra.aperire/.MainActivity
+    adb shell am start -n com.dollchestra.aperire.debug/com.dollchestra.aperire.MainActivity
 
 # 列出所有 git worktree
 wt-ls:
