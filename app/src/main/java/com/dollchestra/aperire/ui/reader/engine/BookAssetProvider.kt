@@ -11,7 +11,7 @@ import com.dollchestra.aperire.data.parser.BookArchive
 import com.dollchestra.aperire.data.parser.BookArchiveOpener
 import com.dollchestra.aperire.data.parser.ChineseScriptConverter
 import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
-import com.dollchestra.aperire.data.parser.txt.TxtParser
+import com.dollchestra.aperire.data.parser.TxtParser
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat

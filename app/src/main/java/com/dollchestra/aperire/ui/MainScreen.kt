@@ -137,10 +137,10 @@ import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.WebDavConfig
-import com.dollchestra.aperire.ui.components.import.CloudTransferTopBarAction
+import com.dollchestra.aperire.ui.components.cloud.CloudTransferTopBarAction
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.placeholderRes
-import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.kit.AperireChipSurfaceStyle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInputChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuFilterChip
@@ -160,8 +160,8 @@ import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.library.BookshelfScreen
 import com.dollchestra.aperire.ui.library.BookshelfSearchBarState
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
-import com.dollchestra.aperire.ui.library.HistoryScreen
-import com.dollchestra.aperire.ui.library.HistoryViewModel
+import com.dollchestra.aperire.ui.history.HistoryScreen
+import com.dollchestra.aperire.ui.history.HistoryViewModel
 import com.dollchestra.aperire.ui.navigation.AospStageTransitionController
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
 import com.dollchestra.aperire.ui.navigation.MainNavAction

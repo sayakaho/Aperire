@@ -43,7 +43,7 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.GroupAliasRule
 import com.dollchestra.aperire.domain.library.GroupAliasScope
-import com.dollchestra.aperire.ui.components.library.GroupAliasEditorSheet
+import com.dollchestra.aperire.ui.components.category.GroupAliasEditorSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup

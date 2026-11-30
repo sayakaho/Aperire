@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold

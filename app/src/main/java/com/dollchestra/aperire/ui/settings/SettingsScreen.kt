@@ -52,9 +52,9 @@ import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.resolveUserProfile
-import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
-import com.dollchestra.aperire.ui.designsystem.adaptive.PreviewAperireFormFactors
-import com.dollchestra.aperire.ui.designsystem.adaptive.currentAperireAdaptiveLayout
+import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.theme.PreviewAperireFormFactors
+import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold

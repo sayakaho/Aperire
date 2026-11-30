@@ -133,7 +133,7 @@ import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
-import com.dollchestra.aperire.ui.components.import.CloudDirectoryPickerSheet
+import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryPickerSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuAction
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu

@@ -15,8 +15,8 @@ import com.dollchestra.aperire.domain.library.resolveBookSortText
 import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
 import com.dollchestra.aperire.domain.library.resolveGroupSortText
 import com.dollchestra.aperire.ui.components.ungroupedSectionLabelRes
-import com.dollchestra.aperire.ui.designsystem.theme.currentJavaLocale
-import com.dollchestra.aperire.ui.designsystem.theme.rememberDateFormatter
+import com.dollchestra.aperire.ui.components.currentJavaLocale
+import com.dollchestra.aperire.ui.components.rememberDateFormatter
 import java.math.BigDecimal
 import java.text.Normalizer
 import java.time.Instant

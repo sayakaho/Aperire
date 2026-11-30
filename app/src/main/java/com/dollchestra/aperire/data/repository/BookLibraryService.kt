@@ -24,7 +24,7 @@ import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
 import com.dollchestra.aperire.data.parser.epub.EpubParser
 import com.dollchestra.aperire.data.parser.mobi.MobiArchive
 import com.dollchestra.aperire.data.parser.mobi.MobiParser
-import com.dollchestra.aperire.data.parser.txt.TxtParser
+import com.dollchestra.aperire.data.parser.TxtParser
 import com.dollchestra.aperire.data.storage.BookScanner
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.data.storage.FileProbe

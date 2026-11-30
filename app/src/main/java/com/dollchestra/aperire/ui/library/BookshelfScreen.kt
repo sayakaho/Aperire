@@ -181,7 +181,7 @@ import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
-import com.dollchestra.aperire.ui.components.import.CloudUploadDestinationSheet
+import com.dollchestra.aperire.ui.components.cloud.CloudUploadDestinationSheet
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
@@ -196,7 +196,7 @@ import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.ui.components.category.CategoryAssignmentDialog
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
-import com.dollchestra.aperire.ui.components.library.MergeGroupsSheet
+import com.dollchestra.aperire.ui.components.category.MergeGroupsSheet
 import com.dollchestra.aperire.ui.components.resolveDisplayName
 import com.dollchestra.aperire.ui.components.resolveDisplayTitle
 import com.dollchestra.aperire.ui.components.ungroupedSectionLabelRes
@@ -237,7 +237,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import com.dollchestra.aperire.ui.designsystem.theme.currentJavaLocale
+import com.dollchestra.aperire.ui.components.currentJavaLocale
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState

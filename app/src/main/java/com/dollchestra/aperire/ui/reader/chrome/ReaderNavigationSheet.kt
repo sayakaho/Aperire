@@ -61,13 +61,12 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.library.COMPLETED_PROGRESS_THRESHOLD
 import com.dollchestra.aperire.ui.components.book.BookCoverArtwork
-import com.dollchestra.aperire.ui.components.book.BookmarkPane
 import com.dollchestra.aperire.ui.components.book.TocPane
 import com.dollchestra.aperire.ui.components.book.TopNodeRail
 import com.dollchestra.aperire.ui.components.book.flattenAllNodes
 import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
-import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
-import com.dollchestra.aperire.ui.designsystem.adaptive.currentAperireAdaptiveLayout
+import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.AdaptiveSheetEdge
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme

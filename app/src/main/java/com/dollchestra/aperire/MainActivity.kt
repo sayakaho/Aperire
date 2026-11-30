@@ -31,7 +31,7 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.AppLanguageStore
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
-import com.dollchestra.aperire.data.remote.CloudTransferForegroundService
+import com.dollchestra.aperire.data.remote.transfer.CloudTransferForegroundService
 import com.dollchestra.aperire.ui.navigation.AperireNavigation
 import com.dollchestra.aperire.ui.navigation.ExternalBookRequest
 import com.dollchestra.aperire.ui.navigation.extractExternalBookRequest

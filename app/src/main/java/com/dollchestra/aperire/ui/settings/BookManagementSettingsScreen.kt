@@ -43,11 +43,11 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.FileSizeOption
 import com.dollchestra.aperire.domain.system.CloudServiceType
-import com.dollchestra.aperire.ui.components.import.BookFormatFilterGrid
-import com.dollchestra.aperire.ui.components.import.CloudDirectoryListSection
-import com.dollchestra.aperire.ui.components.import.CloudDirectoryPickerSheet
-import com.dollchestra.aperire.ui.components.import.DirectoryListSection
-import com.dollchestra.aperire.ui.components.import.formatFileSizeLabel
+import com.dollchestra.aperire.ui.components.cloud.BookFormatFilterGrid
+import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryListSection
+import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryPickerSheet
+import com.dollchestra.aperire.ui.components.cloud.DirectoryListSection
+import com.dollchestra.aperire.ui.components.cloud.formatFileSizeLabel
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem

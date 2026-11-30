@@ -73,8 +73,8 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.rememberNavigationEventState
-import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
-import com.dollchestra.aperire.ui.designsystem.adaptive.currentAperireAdaptiveLayout
+import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
 import kotlinx.coroutines.Job

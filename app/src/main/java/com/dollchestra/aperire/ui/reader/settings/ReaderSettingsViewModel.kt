@@ -7,7 +7,7 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
-import com.dollchestra.aperire.data.parser.font.OpenTypeParser
+import com.dollchestra.aperire.data.parser.OpenTypeParser
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter

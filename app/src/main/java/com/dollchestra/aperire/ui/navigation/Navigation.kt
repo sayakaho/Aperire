@@ -60,8 +60,7 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
-import com.dollchestra.aperire.ui.components.NotificationPermissionHost
-import com.dollchestra.aperire.ui.components.import.CloudTransferTopBarAction
+import com.dollchestra.aperire.ui.components.cloud.CloudTransferTopBarAction
 import com.dollchestra.aperire.ui.designsystem.kit.LocalScaffoldTopBarLeadingAction
 import com.dollchestra.aperire.ui.designsystem.kit.NavigationBackScope
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
@@ -72,8 +71,8 @@ import com.dollchestra.aperire.ui.library.BookImportViewModel
 import com.dollchestra.aperire.ui.library.BookshelfUiState
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.library.CloudTransfersScreen
-import com.dollchestra.aperire.ui.library.HistoryViewModel
-import com.dollchestra.aperire.ui.library.ReadingStatsScreen
+import com.dollchestra.aperire.ui.history.HistoryViewModel
+import com.dollchestra.aperire.ui.history.ReadingStatsScreen
 import com.dollchestra.aperire.ui.reader.ReaderScreen
 import com.dollchestra.aperire.ui.reader.ReaderViewModel
 import com.dollchestra.aperire.ui.reader.engine.COVER_DECODE_MIN_HEIGHT

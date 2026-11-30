@@ -9,8 +9,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.dollchestra.aperire.domain.system.AppearanceSettings
-import com.dollchestra.aperire.ui.designsystem.adaptive.LocalAperireAdaptiveLayout
-import com.dollchestra.aperire.ui.designsystem.adaptive.rememberWindowAdaptiveLayout
 
 /**
  * Aperire 应用程序顶级主题根容器。

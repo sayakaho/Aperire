@@ -37,10 +37,10 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.SortOptionsSection
-import com.dollchestra.aperire.ui.components.import.BookFormatFilterGrid
-import com.dollchestra.aperire.ui.components.import.CloudDirectoryListSection
-import com.dollchestra.aperire.ui.components.import.DirectoryListSection
-import com.dollchestra.aperire.ui.components.import.formatFileSizeLabel
+import com.dollchestra.aperire.ui.components.cloud.BookFormatFilterGrid
+import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryListSection
+import com.dollchestra.aperire.ui.components.cloud.DirectoryListSection
+import com.dollchestra.aperire.ui.components.cloud.formatFileSizeLabel
 
 /**
  * 书籍导入设置底部抽屉三大功能 Tab 枚举。

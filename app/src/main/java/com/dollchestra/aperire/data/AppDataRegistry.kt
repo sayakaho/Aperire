@@ -11,9 +11,9 @@ import com.dollchestra.aperire.data.preferences.LocalBackupSettingsStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
-import com.dollchestra.aperire.data.remote.CloudDirectoryScanner
-import com.dollchestra.aperire.data.remote.CloudScanCacheStore
-import com.dollchestra.aperire.data.remote.CloudTransferManager
+import com.dollchestra.aperire.data.remote.transfer.CloudDirectoryScanner
+import com.dollchestra.aperire.data.remote.transfer.CloudScanCacheStore
+import com.dollchestra.aperire.data.remote.transfer.CloudTransferManager
 import com.dollchestra.aperire.data.remote.CoverSearchService
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.sync.CloudAutoSyncManager

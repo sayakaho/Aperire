@@ -57,6 +57,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.ImageNotSupported
@@ -127,7 +128,6 @@ import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.CoverSearchSource
 import com.dollchestra.aperire.domain.book.RemoteCoverCandidate
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
-import com.dollchestra.aperire.ui.designsystem.icons.MyLocationIcon
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -921,7 +921,7 @@ fun BookImageViewer(
                     )
                 ) {
                     Icon(
-                        imageVector = MyLocationIcon,
+                        imageVector = Icons.Filled.MyLocation,
                         contentDescription = stringResource(R.string.reader_image_jump_to_location)
                     )
                 }

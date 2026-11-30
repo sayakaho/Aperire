@@ -13,7 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
-import com.dollchestra.aperire.data.remote.CloudScannedBook
+import com.dollchestra.aperire.data.remote.transfer.CloudScannedBook
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
 import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
 import com.dollchestra.aperire.data.repository.ImportBookRequest

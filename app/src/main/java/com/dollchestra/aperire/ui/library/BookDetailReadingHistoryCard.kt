@@ -42,7 +42,7 @@ import com.dollchestra.aperire.domain.library.BookReadingSessionSummary
 import com.dollchestra.aperire.domain.library.HALF_HOUR_SLOTS_PER_DAY
 import com.dollchestra.aperire.domain.library.resolveTimeOfDay
 import com.dollchestra.aperire.ui.components.formatReadingDuration
-import com.dollchestra.aperire.ui.components.history.timeOfDayPair
+import com.dollchestra.aperire.ui.history.timeOfDayPair
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.LocalSegmentedShape
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
