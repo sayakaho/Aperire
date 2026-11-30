@@ -579,7 +579,13 @@ class WebEngineController : ReaderEngineHandle {
                     isAtLastPage = event.totalPages > 0 && event.currentPage >= event.totalPages,
                 )
                 bridge?.state?.onProgressUpdate?.invoke(
-                    event.chapterIndex, event.blockIndex, event.progress, event.currentPage, event.totalPages, event.epoch
+                    event.chapterIndex,
+                    event.blockIndex,
+                    event.progress,
+                    event.currentPage,
+                    event.totalPages,
+                    event.epoch,
+                    event.snippet.orEmpty()
                 )
             }
             is ReaderOutboundEvent.TapCenter -> bridge?.state?.onToggleControls?.invoke()

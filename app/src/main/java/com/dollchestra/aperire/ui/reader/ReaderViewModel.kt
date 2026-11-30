@@ -235,6 +235,8 @@ class ReaderViewModel(
     private var stageTwoJob: Job? = null
     private var lastPersistTime: Long = 0L
     private var watchdogJob: Job? = null
+    private var jumpHistoryExpiryJob: Job? = null
+    private var isJumpTrailMenuExpanded: Boolean = false
     private val currentEpoch = java.util.concurrent.atomic.AtomicLong(1L)
     private val bookLoadEpoch = java.util.concurrent.atomic.AtomicLong(0L)
     private val bookmarkMutex = Mutex()
@@ -429,6 +431,9 @@ class ReaderViewModel(
         }
 
         chapterPageCounts.clear()
+        jumpHistoryExpiryJob?.cancel()
+        jumpHistoryExpiryJob = null
+        isJumpTrailMenuExpanded = false
         lastPersistTime = 0L
         currentEpoch.incrementAndGet()
         val loadGen = bookLoadEpoch.incrementAndGet()
@@ -498,14 +503,9 @@ class ReaderViewModel(
         val total = state.chapters.size
         require(chapterIndex in 0 until total) { "Chapter index $chapterIndex out of bounds [0, $total)" }
 
+        val now = clockMillis()
         val updatedJumpHistory = if (isJump && recordHistory && state.contentState == BookContentState.Ready) {
-            val currentAnchor = ReadingAnchor(
-                chapterIndex = state.currentChapterIndex,
-                chapterTitle = state.chapters.getOrNull(state.currentChapterIndex)?.title.orEmpty(),
-                charOffset = state.currentCharOffset,
-                chapterProgress = state.currentChapterProgress,
-                progressPercent = state.currentProgressPercent
-            )
+            val currentAnchor = buildCurrentAnchor(state, now)
             val destinationAnchor = ReadingAnchor(
                 chapterIndex = chapterIndex,
                 chapterTitle = state.chapters.getOrNull(chapterIndex)?.title.orEmpty(),
@@ -514,12 +514,12 @@ class ReaderViewModel(
                 progressPercent = state.currentProgressPercent
             )
             if (ReadingJumpHistory.isEquivalentLocation(currentAnchor, destinationAnchor)) {
-                state.jumpHistory
+                ReadingJumpHistory.pruneExpired(state.jumpHistory, now)
             } else {
-                ReadingJumpHistory.push(state.jumpHistory, currentAnchor)
+                ReadingJumpHistory.record(state.jumpHistory, currentAnchor, now)
             }
         } else {
-            state.jumpHistory
+            ReadingJumpHistory.pruneExpired(state.jumpHistory, now)
         }
 
         if (isJump) {
@@ -554,12 +554,14 @@ class ReaderViewModel(
                     currentProgressPercent = percent,
                     currentChapterProgress = 0f,
                     currentCharOffset = 0,
+                    currentSnippet = "",
                     navigationPhase = ReaderNavigationPhase.Idle(confirmedChapterIndex = chapterIndex),
                     currentPage = initialPage,
                     totalPages = knownTotalPages,
                     jumpHistory = updatedJumpHistory
                 )
             }
+            scheduleJumpHistoryExpiration()
             updateProgress(
                 chapterIndex = chapterIndex,
                 charOffset = 0,
@@ -581,6 +583,7 @@ class ReaderViewModel(
                 currentProgressPercent = percent,
                 currentChapterProgress = targetChapterProgress,
                 currentCharOffset = if (isToEnd) 0 else targetCharOffset,
+                currentSnippet = if (chapterIndex != state.currentChapterIndex) "" else state.currentSnippet,
                 navigationPhase = ReaderNavigationPhase.Seeking(
                     confirmedChapterIndex = confirmedChapter,
                     targetChapterIndex = chapterIndex,
@@ -592,6 +595,7 @@ class ReaderViewModel(
                 jumpHistory = updatedJumpHistory
             )
         }
+        scheduleJumpHistoryExpiration()
         startNavigationWatchdog(epoch)
 
         if (!isToEnd) {
@@ -607,10 +611,27 @@ class ReaderViewModel(
         }
     }
 
-    fun jumpBack(): ReadingAnchor? {
+    fun jumpToTrailAnchor(index: Int): ReadingAnchor? {
         val state = _uiState.value
-        val (anchor, remaining) = ReadingJumpHistory.pop(state.jumpHistory)
-        if (anchor == null || anchor.chapterIndex !in state.chapters.indices) return null
+        val now = clockMillis()
+        val currentAnchor = if (state.contentState == BookContentState.Ready) {
+            buildCurrentAnchor(state, now)
+        } else {
+            null
+        }
+        val (anchor, remaining) = ReadingJumpHistory.select(
+            history = state.jumpHistory,
+            targetIndex = index,
+            currentAnchor = currentAnchor,
+            nowMs = now
+        )
+        if (anchor == null || anchor.chapterIndex !in state.chapters.indices) {
+            if (remaining != state.jumpHistory) {
+                _uiState.update { it.copy(jumpHistory = remaining) }
+                scheduleJumpHistoryExpiration()
+            }
+            return null
+        }
         _uiState.update { it.copy(jumpHistory = remaining) }
         switchChapter(
             chapterIndex = anchor.chapterIndex,
@@ -620,6 +641,55 @@ class ReaderViewModel(
             recordHistory = false
         )
         return anchor
+    }
+
+    fun jumpBack(): ReadingAnchor? = jumpToTrailAnchor(0)
+
+    fun setJumpTrailMenuExpanded(expanded: Boolean) {
+        if (isJumpTrailMenuExpanded == expanded) return
+        isJumpTrailMenuExpanded = expanded
+        if (expanded) {
+            jumpHistoryExpiryJob?.cancel()
+            jumpHistoryExpiryJob = null
+        } else {
+            pruneExpiredJumpHistory()
+        }
+    }
+
+    fun pruneExpiredJumpHistory() {
+        val now = clockMillis()
+        val current = _uiState.value.jumpHistory
+        val pruned = ReadingJumpHistory.pruneExpired(current, now)
+        if (pruned != current) {
+            _uiState.update { it.copy(jumpHistory = pruned) }
+        }
+        scheduleJumpHistoryExpiration()
+    }
+
+    private fun buildCurrentAnchor(state: ReaderUiState, nowMs: Long): ReadingAnchor = ReadingAnchor(
+        chapterIndex = state.currentChapterIndex,
+        chapterTitle = state.chapters.getOrNull(state.currentChapterIndex)?.title.orEmpty(),
+        charOffset = state.currentCharOffset,
+        chapterProgress = state.currentChapterProgress,
+        progressPercent = state.currentProgressPercent,
+        snippet = state.currentSnippet,
+        lastVisitedAtMs = nowMs
+    )
+
+    private fun scheduleJumpHistoryExpiration() {
+        jumpHistoryExpiryJob?.cancel()
+        jumpHistoryExpiryJob = null
+        if (isJumpTrailMenuExpanded) return
+        val delayMs = ReadingJumpHistory.nextExpirationDelayMs(_uiState.value.jumpHistory, clockMillis())
+            ?: return
+        jumpHistoryExpiryJob = viewModelScope.launch {
+            if (delayMs > 0L) {
+                delay(delayMs)
+            }
+            if (!isJumpTrailMenuExpanded) {
+                pruneExpiredJumpHistory()
+            }
+        }
     }
 
     fun seekToGlobalProgress(percent: Float) {
@@ -914,7 +984,8 @@ class ReaderViewModel(
         currentPage: Int = 1,
         totalPages: Int = 0,
         immediate: Boolean = false,
-        epoch: Long = 0L
+        epoch: Long = 0L,
+        snippet: String = ""
     ) {
         if (charOffset == Int.MAX_VALUE) return
 
@@ -970,6 +1041,9 @@ class ReaderViewModel(
                 currentProgressPercent = percent,
                 currentChapterProgress = chapterProgress,
                 currentCharOffset = charOffset,
+                currentSnippet = snippet.ifBlank {
+                    if (chapterIndex == current.currentChapterIndex) current.currentSnippet else ""
+                },
                 currentPage = resolvedCurrentPage,
                 totalPages = resolvedTotalPages
             )
@@ -1609,6 +1683,8 @@ class ReaderViewModel(
         val settledSession = settleReadingSessionOnClear()
         watchdogJob?.cancel()
         watchdogJob = null
+        jumpHistoryExpiryJob?.cancel()
+        jumpHistoryExpiryJob = null
         val pending = currentReadingProgress()
         saveProgressJob?.cancel()
         saveProgressJob = null

@@ -62,7 +62,15 @@ data class ReaderCanvasState(
     val onPrevBook: (() -> Unit)? = null,
     val onNextBook: (() -> Unit)? = null,
     val onSelectChapter: ((Int) -> Unit)? = null,
-    val onProgressUpdate: (chapterIndex: Int, charOffset: Int, chapterProgress: Float, currentPage: Int, totalPages: Int, epoch: Long) -> Unit,
+    val onProgressUpdate: (
+        chapterIndex: Int,
+        charOffset: Int,
+        chapterProgress: Float,
+        currentPage: Int,
+        totalPages: Int,
+        epoch: Long,
+        snippet: String
+    ) -> Unit,
     val onNavigationAck: ((requestId: Long, chapterIndex: Int, success: Boolean, error: String?) -> Unit)? = null,
     val onResolveCurrentProgress: (() -> Pair<Int, Float>)? = null,
     val onChaptersHarvested: ((illustrations: List<BookIllustration>) -> Unit)? = null,

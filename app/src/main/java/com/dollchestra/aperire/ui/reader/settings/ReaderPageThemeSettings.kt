@@ -89,6 +89,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.BatteryVariant
 import com.dollchestra.aperire.domain.reader.ChapterPagesVariant
+import com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PagedColumnMode
 import com.dollchestra.aperire.domain.reader.ProgressVariant
@@ -955,6 +956,24 @@ internal fun PageThemeSettingsContent(
                             subtitle = stringResource(R.string.status_bar_dimmed_desc),
                             checked = statusBarDimmed,
                             onCheckedChange = { onAction(PageThemeAction.SetStatusBarDimmed(it)) }
+                        )
+                    }
+
+                    item(key = "jumpTrailDisplayMode") {
+                        val jumpTrailMode = rememberSetting(settingsProvider) { it.jumpTrailDisplayMode }
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.reader_settings_jump_trail),
+                            subtitle = stringResource(R.string.reader_settings_jump_trail_desc),
+                            selectedValue = jumpTrailMode,
+                            options = JumpTrailDisplayMode.entries,
+                            onOptionSelected = { onAction(PageThemeAction.SelectJumpTrailDisplayMode(it)) },
+                            labelProvider = { mode ->
+                                when (mode) {
+                                    JumpTrailDisplayMode.Off -> stringResource(R.string.reader_settings_jump_trail_off)
+                                    JumpTrailDisplayMode.AutoHide -> stringResource(R.string.reader_settings_jump_trail_auto_hide)
+                                    JumpTrailDisplayMode.Always -> stringResource(R.string.reader_settings_jump_trail_always)
+                                }
+                            }
                         )
                     }
                 }

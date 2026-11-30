@@ -355,7 +355,8 @@ sealed class ReaderOutboundEvent {
         val progress: Float,
         val blockIndex: Int = 0,
         val currentPage: Int = 1,
-        val totalPages: Int = 0
+        val totalPages: Int = 0,
+        val snippet: String? = null
     ) : ReaderOutboundEvent()
 
     @Serializable

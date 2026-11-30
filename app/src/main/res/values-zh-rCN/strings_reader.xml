@@ -17,6 +17,9 @@
     <string name="reader_action_keep_screen_on">屏幕常亮</string>
     <string name="reader_action_one_handed_mode">单手模式</string>
     <string name="reader_jump_back_toast">已返回至「%1$s」</string>
+    <string name="reader_jump_trail_title">阅读足迹</string>
+    <string name="reader_jump_trail_desc">展开阅读足迹</string>
+    <string name="reader_jump_trail_progress">%1$d%%</string>
     <string name="reader_brightness_follow_system">跟随系统</string>
     <string name="reader_brightness_auto">自动</string>
     <string name="reader_brightness_percent">%1$d%%</string>
@@ -210,6 +213,11 @@
     <string name="status_bar_dimmed_desc">调淡页眉与页脚显示</string>
     <string name="status_bar_sample_book">三体</string>
     <string name="status_bar_sample_chapter">第一章 序幕初现</string>
+    <string name="reader_settings_jump_trail">右侧足迹条</string>
+    <string name="reader_settings_jump_trail_desc">在右侧页边距显示最近跳转记录，5 分钟无访问自动清除</string>
+    <string name="reader_settings_jump_trail_off">关闭</string>
+    <string name="reader_settings_jump_trail_auto_hide">自动隐藏</string>
+    <string name="reader_settings_jump_trail_always">常驻显示</string>
 
     <!-- 翻页模式与滚动控制 (Page Mode & Scroll) -->
     <string name="reader_settings_section_page_layout">页面布局</string>

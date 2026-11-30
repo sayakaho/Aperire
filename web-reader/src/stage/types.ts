@@ -39,6 +39,7 @@ export interface ScrollProgressInfo {
     chapterIndex: number;
     currentPage: number;
     totalPages: number;
+    snippet?: string;
 }
 
 export interface LayoutEngineCallbacks {

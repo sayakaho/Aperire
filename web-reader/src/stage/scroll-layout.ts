@@ -18,6 +18,7 @@ import {
     syncBodyClasses,
     findFirstVisibleBlock,
     findImageElementByPath,
+    extractBlockSnippet,
     getScrollY,
     getRtlScrollOffset,
     getViewportWidth,
@@ -482,7 +483,8 @@ export class ScrollLayout implements LayoutEngine {
         const targetOffset = Math.floor(maxScroll * clamped);
         const clampedOffset = Math.min(maxScroll, targetOffset);
         this.scrollToLogicalOffsetInstant(clampedOffset);
-        this.reportProgress(clampedOffset, maxScroll, blockIndex, currentSection, targetIdx >= 0 ? targetIdx : undefined);
+        const resolvedBlock = clamped > 0 && (!blockIndex || blockIndex <= 0) ? undefined : blockIndex;
+        this.reportProgress(clampedOffset, maxScroll, resolvedBlock, currentSection, targetIdx >= 0 ? targetIdx : undefined);
     }
 
     checkScrollState(currentChapterIndex: number): void {
@@ -494,6 +496,12 @@ export class ScrollLayout implements LayoutEngine {
             totalExtent,
             step
         );
+        const snippet = extractBlockSnippet(
+            this.cachedBlocks.length > 0 ? this.cachedBlocks : this.currentSection,
+            this.lastVisibleBlockIndex,
+            72,
+            this.currentSection
+        );
 
         // 读写分离：在滚动帧中禁止调用 getBoundingClientRect()，使用低频缓存的 lastVisibleBlockIndex
         this.callbacks?.onProgress({
@@ -501,7 +509,8 @@ export class ScrollLayout implements LayoutEngine {
             blockIndex: this.lastVisibleBlockIndex,
             chapterIndex: currentChapterIndex,
             currentPage,
-            totalPages
+            totalPages,
+            ...(snippet ? { snippet } : {})
         });
     }
 
@@ -549,12 +558,20 @@ export class ScrollLayout implements LayoutEngine {
             step
         );
 
+        const snippet = extractBlockSnippet(
+            this.cachedBlocks.length > 0 ? this.cachedBlocks : targetSection,
+            resolvedBlockIndex ?? 0,
+            72,
+            targetSection
+        );
+
         this.callbacks?.onProgress({
             percent,
             blockIndex: resolvedBlockIndex ?? 0,
             chapterIndex: resolvedChapterIndex,
             currentPage,
-            totalPages
+            totalPages,
+            ...(snippet ? { snippet } : {})
         }, true);
     }
 

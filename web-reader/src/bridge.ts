@@ -31,6 +31,7 @@ export interface ReaderOutboundEventMap {
         blockIndex: number;
         currentPage?: number;
         totalPages?: number;
+        snippet?: string;
     };
     TAP_CENTER: Record<string, never>;
     TAP_ACTION: { action: TapAction };
@@ -227,6 +228,7 @@ function isSameProgressPayload(
         a.blockIndex === b.blockIndex &&
         a.currentPage === b.currentPage &&
         a.totalPages === b.totalPages &&
+        (a.snippet ?? '') === (b.snippet ?? '') &&
         Math.abs(a.progress - b.progress) < 0.0005
     );
 }
@@ -311,7 +313,8 @@ export const Bridge = {
         currentPage?: number,
         totalPages?: number,
         immediate: boolean = false,
-        epoch: number = 0
+        epoch: number = 0,
+        snippet?: string
     ): void {
         if (!Number.isFinite(percent)) {
             console.warn(`Bridge.onProgressUpdate: Non-finite progress percentage: ${percent}`);
@@ -321,13 +324,15 @@ export const Bridge = {
             console.warn(`Bridge.onProgressUpdate: Dropped invalid progress update with chapterIndex: ${chapterIndex}`);
             return;
         }
+        const normalizedSnippet = snippet?.trim();
         const payload: ReaderOutboundEventMap['PROGRESS_CHANGED'] = {
             epoch,
             chapterIndex,
             progress: percent,
             blockIndex: Math.round(blockIndex),
             ...(currentPage !== undefined ? { currentPage: Math.round(currentPage) } : {}),
-            ...(totalPages !== undefined ? { totalPages: Math.max(1, Math.round(totalPages)) } : {})
+            ...(totalPages !== undefined ? { totalPages: Math.max(1, Math.round(totalPages)) } : {}),
+            ...(normalizedSnippet ? { snippet: normalizedSnippet } : {})
         };
 
         const safeCancelRaf = (id: number) => {

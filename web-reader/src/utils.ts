@@ -267,3 +267,69 @@ export function findFirstVisibleBlock(
 
     return { index: resultIndex, element: blocks[resultIndex] };
 }
+
+function readCleanBlockText(element: HTMLElement): string {
+    if (typeof element.querySelector === 'function' && element.querySelector('rt, rp') !== null) {
+        const parts: string[] = [];
+        const walk = (node: Node): void => {
+            if (node.nodeType === 3) {
+                if (node.nodeValue) parts.push(node.nodeValue);
+                return;
+            }
+            if (node.nodeType === 1) {
+                const tag = (node as Element).tagName;
+                if (tag === 'RT' || tag === 'RP') return;
+                const children = node.childNodes;
+                for (let i = 0; i < children.length; i++) {
+                    walk(children[i]);
+                }
+            }
+        };
+        walk(element);
+        return parts.join('');
+    }
+    return element.textContent ?? '';
+}
+
+/**
+ * 从当前可见段落块起提取最多 `maxLength` 字符的纯文本摘录，用于阅读足迹菜单预览。
+ */
+export function extractBlockSnippet(
+    containerOrBlocks: HTMLElement | readonly HTMLElement[] | null | undefined,
+    startIndex: number,
+    maxLength: number = 72,
+    fallbackContainer?: HTMLElement | null
+): string {
+    if (maxLength <= 0) return '';
+    const blocks: readonly HTMLElement[] = !containerOrBlocks
+        ? []
+        : Array.isArray(containerOrBlocks)
+            ? containerOrBlocks
+            : Array.from((containerOrBlocks as HTMLElement).querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+
+    const count = blocks.length;
+    if (count > 0) {
+        const safeStart = Math.min(count - 1, Math.max(0, Math.round(startIndex)));
+        const maxScan = Math.min(count, safeStart + 12);
+        let collected = '';
+
+        for (let i = safeStart; i < maxScan && collected.length < maxLength; i++) {
+            const text = readCleanBlockText(blocks[i]).replace(/\s+/g, ' ').trim();
+            if (!text) continue;
+            collected = collected ? `${collected} ${text}` : text;
+        }
+
+        if (collected) {
+            return collected.length > maxLength ? collected.slice(0, maxLength).trimEnd() : collected;
+        }
+    }
+
+    const fallback = fallbackContainer ?? (
+        containerOrBlocks && !Array.isArray(containerOrBlocks)
+            ? (containerOrBlocks as HTMLElement)
+            : null
+    );
+    if (!fallback) return '';
+    const rawFallback = readCleanBlockText(fallback).replace(/\s+/g, ' ').trim();
+    return rawFallback.length > maxLength ? rawFallback.slice(0, maxLength).trimEnd() : rawFallback;
+}

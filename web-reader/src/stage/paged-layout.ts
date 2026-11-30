@@ -18,6 +18,7 @@ import {
     syncBodyClasses,
     findFirstVisibleBlock,
     findImageElementByPath,
+    extractBlockSnippet,
     getViewportWidth,
     getViewportHeight,
     BLOCK_SELECTOR,
@@ -437,7 +438,8 @@ export class PagedLayout implements LayoutEngine {
         const targetPage = Math.min(totalPages - 1, Math.floor(clamped * totalPages));
         const targetX = Math.min(maxScroll, targetPage * step);
         this.applyStageOffset(targetX);
-        this.reportProgress(targetX, maxScroll, blockIndex, currentSection, chapterIndex, true);
+        const resolvedBlock = clamped > 0 && (!blockIndex || blockIndex <= 0) ? undefined : blockIndex;
+        this.reportProgress(targetX, maxScroll, resolvedBlock, currentSection, chapterIndex, true);
     }
 
     checkScrollState(currentChapterIndex: number): void {
@@ -445,13 +447,20 @@ export class PagedLayout implements LayoutEngine {
         const clampedX = Math.min(maxScroll, Math.max(0, this.currentOffsetX));
         const percent = maxScroll > 2 ? Math.min(1.0, Math.max(0.0, clampedX / maxScroll)) : 0.0;
         const currentPage = Math.min(totalPages, Math.max(1, Math.round(clampedX / step) + 1));
+        const snippet = extractBlockSnippet(
+            this.cachedBlocks.length > 0 ? this.cachedBlocks : this.currentSection,
+            this.lastVisibleBlockIndex,
+            72,
+            this.currentSection
+        );
 
         this.callbacks?.onProgress({
             percent,
             blockIndex: this.lastVisibleBlockIndex,
             chapterIndex: currentChapterIndex,
             currentPage,
-            totalPages
+            totalPages,
+            ...(snippet ? { snippet } : {})
         });
     }
 
@@ -499,12 +508,20 @@ export class PagedLayout implements LayoutEngine {
             step
         );
 
+        const snippet = extractBlockSnippet(
+            this.cachedBlocks.length > 0 ? this.cachedBlocks : targetSection,
+            resolvedBlockIndex ?? 0,
+            72,
+            targetSection
+        );
+
         this.callbacks?.onProgress({
             percent,
             blockIndex: resolvedBlockIndex ?? 0,
             chapterIndex: resolvedChapterIndex,
             currentPage,
-            totalPages
+            totalPages,
+            ...(snippet ? { snippet } : {})
         }, immediate);
     }
 

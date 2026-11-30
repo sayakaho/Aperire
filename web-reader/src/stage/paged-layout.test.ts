@@ -728,4 +728,24 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
         readerStore.update('layout', { columnMode: 'double', writingMode: 'vertical-rl' });
         expect(pagedLayout.measureMetrics(mock.section).step).toBe(816);
     });
+
+    it('should include visible text snippet on checkScrollState even without a prior page turn', () => {
+        const mock = createWaapiSection(1, 1232);
+        const p1 = { textContent: '   ', querySelector: () => null } as any;
+        const p2 = {
+            textContent: '  少年站在山崖边缘，凝望着远方的大地。  ',
+            querySelector: () => null
+        } as any;
+        (mock.section as any).querySelectorAll = () => [p1, p2];
+
+        const snippets: Array<string | undefined> = [];
+        pagedLayout.setCallbacks({
+            onProgress: (info) => snippets.push(info.snippet),
+            onBoundary: () => {}
+        });
+        pagedLayout.mount({ chapterIndex: 1, section: mock.section, newBodyClasses: [] });
+        pagedLayout.checkScrollState(1);
+
+        expect(snippets).toEqual(['少年站在山崖边缘，凝望着远方的大地。']);
+    });
 });

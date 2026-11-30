@@ -17,6 +17,9 @@
     <string name="reader_action_keep_screen_on">Keep screen on</string>
     <string name="reader_action_one_handed_mode">One-handed</string>
     <string name="reader_jump_back_toast">Returned to %1$s</string>
+    <string name="reader_jump_trail_title">Reading trail</string>
+    <string name="reader_jump_trail_desc">Open reading trail</string>
+    <string name="reader_jump_trail_progress">%1$d%%</string>
     <string name="reader_brightness_follow_system">System</string>
     <string name="reader_brightness_auto">Auto</string>
     <string name="reader_brightness_percent">%1$d%%</string>
@@ -213,6 +216,11 @@
     <string name="status_bar_dimmed_desc">Dim header and footer while reading</string>
     <string name="status_bar_sample_book">The Three-Body Problem</string>
     <string name="status_bar_sample_chapter">Chapter 1: The Beginning</string>
+    <string name="reader_settings_jump_trail">Margin jump trail</string>
+    <string name="reader_settings_jump_trail_desc">Show recent jump positions in the right margin for 5 minutes</string>
+    <string name="reader_settings_jump_trail_off">Off</string>
+    <string name="reader_settings_jump_trail_auto_hide">Auto-hide</string>
+    <string name="reader_settings_jump_trail_always">Always show</string>
 
     <!-- Page Mode & Scroll -->
     <string name="reader_settings_section_page_layout">Page layout</string>

@@ -17,6 +17,9 @@
     <string name="reader_action_keep_screen_on">常時点灯</string>
     <string name="reader_action_one_handed_mode">片手モード</string>
     <string name="reader_jump_back_toast">「%1$s」へ戻りました</string>
+    <string name="reader_jump_trail_title">移動履歴</string>
+    <string name="reader_jump_trail_desc">移動履歴を開く</string>
+    <string name="reader_jump_trail_progress">%1$d%%</string>
     <string name="reader_brightness_follow_system">システム連動</string>
     <string name="reader_brightness_auto">自動</string>
     <string name="reader_brightness_percent">%1$d%%</string>
@@ -210,6 +213,11 @@
     <string name="status_bar_dimmed_desc">ヘッダーとフッターを控えめに表示します</string>
     <string name="status_bar_sample_book">三体</string>
     <string name="status_bar_sample_chapter">第一章 幕開け</string>
+    <string name="reader_settings_jump_trail">右側移動バー</string>
+    <string name="reader_settings_jump_trail_desc">右余白から直近のジャンプ位置へ戻れます（5 分で自動消去）</string>
+    <string name="reader_settings_jump_trail_off">オフ</string>
+    <string name="reader_settings_jump_trail_auto_hide">自動非表示</string>
+    <string name="reader_settings_jump_trail_always">常に表示</string>
 
     <!-- ページめくりとスクロール (Page Mode & Scroll) -->
     <string name="reader_settings_section_page_layout">ページレイアウト</string>

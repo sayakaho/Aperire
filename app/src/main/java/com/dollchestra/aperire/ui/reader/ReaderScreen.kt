@@ -68,6 +68,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -106,9 +108,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.matchesOffset
 import com.dollchestra.aperire.domain.reader.BookSearchState
+import com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderDockAction
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
+import com.dollchestra.aperire.domain.reader.ReadingJumpHistory
 import com.dollchestra.aperire.domain.reader.SelectionAnchorMath
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.labelRes
@@ -130,7 +134,10 @@ import com.dollchestra.aperire.ui.reader.chrome.ReaderSelectionToolbar
 import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarOverlay
 import com.dollchestra.aperire.ui.reader.chrome.ReaderTopBar
+import com.dollchestra.aperire.ui.reader.chrome.ReaderJumpTrailOverlay
 import com.dollchestra.aperire.ui.reader.chrome.ReaderTtsMiniBar
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 import com.dollchestra.aperire.ui.reader.chrome.ReaderTtsPanel
 import com.dollchestra.aperire.ui.reader.engine.ReaderCanvas
 import com.dollchestra.aperire.ui.reader.engine.ReaderCanvasState
@@ -556,6 +563,7 @@ fun ReaderScreen(
                 Lifecycle.Event.ON_RESUME -> {
                     if (!latestIsParentTransitioning) {
                         viewModel.resumeReadingSession()
+                        viewModel.pruneExpiredJumpHistory()
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
@@ -568,6 +576,7 @@ fun ReaderScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         if (!latestIsParentTransitioning) {
             viewModel.resumeReadingSession()
+            viewModel.pruneExpiredJumpHistory()
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
@@ -580,6 +589,7 @@ fun ReaderScreen(
             viewModel.pauseReadingSession()
         } else {
             viewModel.resumeReadingSession()
+            viewModel.pruneExpiredJumpHistory()
         }
     }
 
@@ -588,11 +598,34 @@ fun ReaderScreen(
         { currentOnBack() }
     }
 
+    var isJumpTrailMenuOpen by remember { mutableStateOf(false) }
+    var isAutoHideRailVisible by remember { mutableStateOf(false) }
+    var lastShownTrailTimestamp by remember { mutableLongStateOf(0L) }
+    var autoHideAnchorChapter by remember { mutableIntStateOf(-1) }
+    var autoHideAnchorPage by remember { mutableIntStateOf(-1) }
+    val latestTrailTimestamp = uiState.jumpHistory.firstOrNull()?.lastVisitedAtMs ?: 0L
+
+    LaunchedEffect(isJumpTrailMenuOpen) {
+        viewModel.setJumpTrailMenuExpanded(isJumpTrailMenuOpen)
+    }
+
+    LaunchedEffect(latestTrailTimestamp) {
+        if (latestTrailTimestamp == 0L) {
+            isAutoHideRailVisible = false
+            lastShownTrailTimestamp = 0L
+            isJumpTrailMenuOpen = false
+        }
+    }
+
     val chromeBackState = rememberNavigationEventState(NavigationEventInfo.None)
     ScopedNavigationBackHandler(
         state = chromeBackState,
-        isBackEnabled = chromeMode !is ReaderChromeMode.Immersive,
+        isBackEnabled = chromeMode !is ReaderChromeMode.Immersive || isJumpTrailMenuOpen,
         onBackComplete = {
+            if (isJumpTrailMenuOpen) {
+                isJumpTrailMenuOpen = false
+                return@ScopedNavigationBackHandler
+            }
             val shouldClearSelection = chromeMode is ReaderChromeMode.TextSelection
             chromeMode = chromeMode.reduce(ChromeEvent.HandleBack)
             if (shouldClearSelection) {
@@ -912,8 +945,16 @@ fun ReaderScreen(
                                     viewModel.switchChapter(newIndex)
                                 }
                             },
-                            onProgressUpdate = { chapterIndex, offset, chapterProgress, currentPage, totalPages, epoch ->
-                                viewModel.updateProgress(chapterIndex, offset, chapterProgress, currentPage, totalPages, epoch = epoch)
+                            onProgressUpdate = { chapterIndex, offset, chapterProgress, currentPage, totalPages, epoch, snippet ->
+                                viewModel.updateProgress(
+                                    chapterIndex = chapterIndex,
+                                    charOffset = offset,
+                                    chapterProgress = chapterProgress,
+                                    currentPage = currentPage,
+                                    totalPages = totalPages,
+                                    epoch = epoch,
+                                    snippet = snippet
+                                )
                             },
                             onNavigationAck = { requestId, chapterIndex, success, error ->
                                 if (!success) {
@@ -1188,6 +1229,88 @@ fun ReaderScreen(
                 onTogglePlayPause = viewModel::toggleTtsPlayPause,
                 onStop = viewModel::stopTts,
                 modifier = Modifier.align(Alignment.BottomCenter)
+            )
+
+            val isImmersiveJumpTrailEligible = chromeMode is ReaderChromeMode.Immersive &&
+                isContentReady &&
+                !isCoverChapter &&
+                uiState.canJumpBack &&
+                settings.jumpTrailDisplayMode != JumpTrailDisplayMode.Off
+
+            LaunchedEffect(isImmersiveJumpTrailEligible) {
+                if (!isImmersiveJumpTrailEligible && isJumpTrailMenuOpen) {
+                    isJumpTrailMenuOpen = false
+                }
+            }
+
+            LaunchedEffect(isImmersiveJumpTrailEligible, latestTrailTimestamp, settings.jumpTrailDisplayMode) {
+                if (isImmersiveJumpTrailEligible &&
+                    latestTrailTimestamp > 0L &&
+                    latestTrailTimestamp != lastShownTrailTimestamp
+                ) {
+                    lastShownTrailTimestamp = latestTrailTimestamp
+                    autoHideAnchorChapter = uiState.currentChapterIndex
+                    autoHideAnchorPage = uiState.currentPage
+                    if (settings.jumpTrailDisplayMode == JumpTrailDisplayMode.AutoHide) {
+                        isAutoHideRailVisible = true
+                    }
+                }
+            }
+
+            val isAutoHideCountdownActive = settings.jumpTrailDisplayMode == JumpTrailDisplayMode.AutoHide &&
+                isAutoHideRailVisible &&
+                !isJumpTrailMenuOpen
+
+            LaunchedEffect(
+                uiState.currentChapterIndex,
+                uiState.currentPage,
+                isAutoHideCountdownActive
+            ) {
+                val movedPastAnchor = uiState.currentChapterIndex != autoHideAnchorChapter ||
+                    abs(uiState.currentPage - autoHideAnchorPage) >= 2
+                if (isAutoHideCountdownActive && autoHideAnchorChapter >= 0 && movedPastAnchor) {
+                    isAutoHideRailVisible = false
+                }
+            }
+
+            LaunchedEffect(
+                latestTrailTimestamp,
+                isAutoHideCountdownActive,
+                isImmersiveJumpTrailEligible
+            ) {
+                if (isAutoHideCountdownActive && isImmersiveJumpTrailEligible) {
+                    delay(ReadingJumpHistory.AUTO_HIDE_TIMEOUT_MS)
+                    isAutoHideRailVisible = false
+                }
+            }
+
+            val showJumpTrailRail = isImmersiveJumpTrailEligible && when (settings.jumpTrailDisplayMode) {
+                JumpTrailDisplayMode.Off -> false
+                JumpTrailDisplayMode.AutoHide -> isAutoHideRailVisible
+                JumpTrailDisplayMode.Always -> true
+            }
+
+            ReaderJumpTrailOverlay(
+                railVisible = showJumpTrailRail,
+                menuExpanded = isJumpTrailMenuOpen && isImmersiveJumpTrailEligible,
+                anchors = uiState.jumpHistory,
+                marginRightDp = settings.pagePaddingRightDp,
+                indicatorColor = readingColors.onBackground,
+                onToggleMenu = {
+                    if (!isJumpTrailMenuOpen) {
+                        viewModel.pruneExpiredJumpHistory()
+                        if (viewModel.uiState.value.canJumpBack) {
+                            isJumpTrailMenuOpen = true
+                        }
+                    } else {
+                        isJumpTrailMenuOpen = false
+                    }
+                },
+                onDismissMenu = { isJumpTrailMenuOpen = false },
+                onSelectAnchor = { index ->
+                    isJumpTrailMenuOpen = false
+                    viewModel.jumpToTrailAnchor(index)
+                }
             )
 
             if (isContentReady) {

@@ -226,6 +226,13 @@ enum class BookCssStyleFilter(val cssClassName: String) {
  * 状态栏原子组件类型。
  */
 @Serializable
+enum class JumpTrailDisplayMode {
+    Off,
+    AutoHide,
+    Always
+}
+
+@Serializable
 enum class StatusBarComponent {
     BookTitle,
     ChapterTitle,
@@ -458,7 +465,8 @@ data class ReadingSettings(
     val batteryVariant: BatteryVariant = BatteryVariant.IconOnly,
     val chapterPagesVariant: ChapterPagesVariant = ChapterPagesVariant.CurrentAndTotal,
     val progressVariant: ProgressVariant = ProgressVariant.TotalPercentage,
-    val standardPageCharCount: Int = 800
+    val standardPageCharCount: Int = 800,
+    val jumpTrailDisplayMode: JumpTrailDisplayMode = JumpTrailDisplayMode.AutoHide
 ) {
     fun getSlotComponents(slot: StatusBarSlot): List<StatusBarComponent> = when (slot) {
         StatusBarSlot.HeaderLeft -> headerLeftComponents

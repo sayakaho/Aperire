@@ -58,7 +58,7 @@ class WebEngineControllerTest {
 
     private fun createTestController(
         onNavigationAck: ((Long, Int, Boolean, String?) -> Unit)? = null,
-        onProgressUpdate: ((Int, Int, Float, Int, Int, Long) -> Unit)? = null,
+        onProgressUpdate: ((Int, Int, Float, Int, Int, Long, String) -> Unit)? = null,
         onToggleControls: () -> Unit = {},
         onDoubleTap: (() -> Unit)? = null,
         onImageLongPress: ((ReaderOutboundEvent.ImageLongPress) -> Unit)? = null,
@@ -77,7 +77,7 @@ class WebEngineControllerTest {
             onImageLongPress = onImageLongPress,
             onPrevChapter = onPrevChapter,
             onNextChapter = onNextChapter,
-            onProgressUpdate = onProgressUpdate ?: { _, _, _, _, _, _ -> },
+            onProgressUpdate = onProgressUpdate ?: { _, _, _, _, _, _, _ -> },
             onNavigationAck = onNavigationAck,
             onTextSelectionChanged = onTextSelectionChanged
         )
@@ -175,15 +175,17 @@ class WebEngineControllerTest {
         var curPage = 0
         var totPage = 0
         var progressEpoch = -1L
+        var progressSnippet = ""
 
         val controller = createTestController(
-            onProgressUpdate = { chIdx, blkIdx, prog, cur, tot, epoch ->
+            onProgressUpdate = { chIdx, blkIdx, prog, cur, tot, epoch, snippet ->
                 progressChapter = chIdx
                 progressBlock = blkIdx
                 progressVal = prog
                 curPage = cur
                 totPage = tot
                 progressEpoch = epoch
+                progressSnippet = snippet
             }
         )
         val transport = RecordingTransport()
@@ -197,11 +199,13 @@ class WebEngineControllerTest {
                 blockIndex = 10,
                 progress = 0.65f,
                 currentPage = 4,
-                totalPages = 15
+                totalPages = 15,
+                snippet = "Sample visible line"
             )
         )
 
         assertEquals(88L, progressEpoch)
+        assertEquals("Sample visible line", progressSnippet)
         assertEquals(3, progressChapter)
         assertEquals(10, progressBlock)
         assertEquals(0.65f, progressVal, 0.0001f)

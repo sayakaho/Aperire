@@ -68,6 +68,7 @@ data class ReaderUiState(
     val currentProgressPercent: Float = 0f,
     val currentChapterProgress: Float = 0f,
     val currentCharOffset: Int = 0,
+    val currentSnippet: String = "",
     val contentState: BookContentState = BookContentState.Loading,
     val isSkeuomorphicCover: Boolean = true,
     val chapterBreakpoints: FloatArray = FloatArray(0),
@@ -114,6 +115,7 @@ data class ReaderUiState(
         if (currentProgressPercent != other.currentProgressPercent) return false
         if (currentChapterProgress != other.currentChapterProgress) return false
         if (currentCharOffset != other.currentCharOffset) return false
+        if (currentSnippet != other.currentSnippet) return false
         if (contentState != other.contentState) return false
         if (isSkeuomorphicCover != other.isSkeuomorphicCover) return false
         if (!chapterBreakpoints.contentEquals(other.chapterBreakpoints)) return false
@@ -140,6 +142,7 @@ data class ReaderUiState(
         result = 31 * result + currentProgressPercent.hashCode()
         result = 31 * result + currentChapterProgress.hashCode()
         result = 31 * result + currentCharOffset
+        result = 31 * result + currentSnippet.hashCode()
         result = 31 * result + contentState.hashCode()
         result = 31 * result + isSkeuomorphicCover.hashCode()
         result = 31 * result + chapterBreakpoints.contentHashCode()

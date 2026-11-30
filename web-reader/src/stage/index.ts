@@ -156,7 +156,8 @@ export class StageManager implements StageEngine {
                     info.currentPage,
                     info.totalPages,
                     immediate,
-                    this.activeRequestId
+                    this.activeRequestId,
+                    info.snippet
                 );
             },
             onBoundary: (direction: 'next' | 'prev') => {

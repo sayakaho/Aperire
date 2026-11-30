@@ -42,6 +42,7 @@ import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
 import com.dollchestra.aperire.domain.reader.BatteryVariant
 import com.dollchestra.aperire.domain.reader.ChapterPagesVariant
+import com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.StatusBarLayoutPreset
 import com.dollchestra.aperire.domain.reader.StatusBarSlot
@@ -164,6 +165,7 @@ class ReadingSettingsStore(context: Context) {
         val CHAPTER_PAGES_VARIANT = stringPreferencesKey("status_bar_chapter_pages_variant")
         val PROGRESS_VARIANT = stringPreferencesKey("status_bar_progress_variant")
         val STANDARD_PAGE_CHAR_COUNT = intPreferencesKey("status_bar_standard_page_char_count")
+        val JUMP_TRAIL_DISPLAY_MODE = stringPreferencesKey("jump_trail_display_mode")
     }
 
     private fun filterFallbackFontPresetSequence(
@@ -413,7 +415,8 @@ class ReadingSettingsStore(context: Context) {
                 batteryVariant = preferences[Keys.BATTERY_VARIANT].toEnumOrDefault(default.batteryVariant),
                 chapterPagesVariant = preferences[Keys.CHAPTER_PAGES_VARIANT].toEnumOrDefault(default.chapterPagesVariant),
                 progressVariant = preferences[Keys.PROGRESS_VARIANT].toEnumOrDefault(default.progressVariant),
-                standardPageCharCount = preferences[Keys.STANDARD_PAGE_CHAR_COUNT] ?: default.standardPageCharCount
+                standardPageCharCount = preferences[Keys.STANDARD_PAGE_CHAR_COUNT] ?: default.standardPageCharCount,
+                jumpTrailDisplayMode = preferences[Keys.JUMP_TRAIL_DISPLAY_MODE].toEnumOrDefault(default.jumpTrailDisplayMode)
             )
         }
         .distinctUntilChanged()
@@ -566,6 +569,7 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.CHAPTER_PAGES_VARIANT] = settings.chapterPagesVariant.name
             preferences[Keys.PROGRESS_VARIANT] = settings.progressVariant.name
             preferences[Keys.STANDARD_PAGE_CHAR_COUNT] = settings.standardPageCharCount
+            preferences[Keys.JUMP_TRAIL_DISPLAY_MODE] = settings.jumpTrailDisplayMode.name
         }
     }
 
@@ -953,6 +957,9 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updateStatusBarDimmed(dimmed: Boolean) =
         updateKey(Keys.STATUS_BAR_DIMMED, dimmed)
+
+    suspend fun updateJumpTrailDisplayMode(mode: JumpTrailDisplayMode) =
+        updateKey(Keys.JUMP_TRAIL_DISPLAY_MODE, mode.name)
 
     suspend fun resetStatusBarSettings() {
         context.readingDataStore.edit { preferences ->
