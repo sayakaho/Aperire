@@ -125,6 +125,12 @@ class StageTransitionTest {
         )
 
         idleMainLooper()
+        // 首帧等待目标页屏外完成冷组合，保持初始位置与零遮罩，次帧起平滑推进。
+        frameClock.advanceFrame(16_000_000L)
+        idleMainLooper()
+        assertEquals(widthPx, controller.topTransform.translationX, 0.01f)
+        assertEquals(0f, controller.scrimAlpha, 0.0001f)
+
         repeat(20) {
             frameClock.advanceFrame(16_000_000L)
             idleMainLooper()

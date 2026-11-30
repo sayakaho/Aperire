@@ -223,6 +223,7 @@ internal class AospStageTransitionController(
         exitingBottomKey: String,
         enteringTopKey: String,
         context: StageTransitionContext,
+        needsComposeSettle: Boolean = true,
     ) {
         completePendingCloseNow()
         animationJob?.cancel()
@@ -241,6 +242,10 @@ internal class AospStageTransitionController(
         topTransform = PageLayerTransform(translationX = enterShift, alpha = 1f)
 
         animationJob = scope.launch {
+            // 等待新压栈页在屏外完成首次组合与布局，避免首帧重计算吃掉前置加速曲线造成瞬移跳帧。
+            if (needsComposeSettle) {
+                withFrameNanos { }
+            }
             runStageSlideAnimation(
                 easing = emphasizedEasing,
                 durationMillis = ACTIVITY_TRANSITION_MILLIS,

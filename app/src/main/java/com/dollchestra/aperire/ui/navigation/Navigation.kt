@@ -1288,14 +1288,37 @@ private fun EntryProviderScope<NavKey>.libraryEntries(
     }
 
     entry<BookDetailRoute> { route ->
+        val bookshelfSnapshot = remember(route.bookId, route.categoryKey) {
+            bookshelfViewModel.uiState.value
+        }
+        val initialBook = remember(route.bookId, bookshelfSnapshot) {
+            bookshelfSnapshot.books.firstOrNull { it.id == route.bookId }
+        }
+        val initialProgress = remember(route.bookId, bookshelfSnapshot) {
+            bookshelfSnapshot.readingProgressMap[route.bookId]
+        }
+        val initialCategoryBookIds = remember(route.categoryKey, bookshelfSnapshot) {
+            route.categoryKey?.let { key ->
+                bookshelfSnapshot.categoryPages[key]?.books?.mapTo(HashSet()) { it.id }
+            }
+        }
         val detailViewModel: BookDetailViewModel = viewModel(
             key = "BookDetailViewModel_${route.bookId}_${route.categoryKey.orEmpty()}",
             factory = BookDetailViewModel.provideFactory(
                 application = application,
                 bookId = route.bookId,
                 bookshelfCategoryKey = route.categoryKey,
+                initialBook = initialBook,
+                initialProgress = initialProgress,
+                initialAllBooks = bookshelfSnapshot.books.takeIf { it.isNotEmpty() },
+                initialReadingProgressMap = bookshelfSnapshot.readingProgressMap.takeIf { it.isNotEmpty() },
+                initialCategoryBookIds = initialCategoryBookIds,
             ),
         )
+        val routeStageKey = remember(route) { route.stageKey() }
+        val isEnteringTransitionProvider = remember(navigator, routeStageKey) {
+            { navigator.stageController.isEntering(routeStageKey) }
+        }
         BookDetailScreen(
             viewModel = detailViewModel,
             onBack = popBackStack,
@@ -1311,6 +1334,7 @@ private fun EntryProviderScope<NavKey>.libraryEntries(
             onSearchByEntity = onSearchBookshelfByEntity,
             onOpenCloudTransfers = { navigateTo(CloudTransfersRoute) },
             onOpenAccounts = { navigateTo(AccountsSettingsRoute) },
+            isEnteringTransitionProvider = isEnteringTransitionProvider,
         )
     }
 }
