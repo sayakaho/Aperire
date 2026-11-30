@@ -40,4 +40,17 @@ class ReaderDockMathTest {
         val stored = DEFAULT_DOCK_ACTION_ORDER
         assertSame(stored, ReaderDockMath.normalizeDockOrder(stored))
     }
+
+    @Test
+    fun `default dock order pins toc gallery bookmark settings first`() {
+        assertEquals(
+            listOf(
+                ReaderDockAction.Toc,
+                ReaderDockAction.Gallery,
+                ReaderDockAction.Bookmark,
+                ReaderDockAction.Settings
+            ),
+            DEFAULT_DOCK_ACTION_ORDER.take(ReaderDockMath.PINNED_SLOT_COUNT)
+        )
+    }
 }

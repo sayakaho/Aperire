@@ -417,7 +417,6 @@ fun ReaderScreen(
                     icon = themeModeIcon,
                     contentDescription = themeModeDesc,
                     label = themeModeLabel,
-                    isHighlighted = settings.themeMode != DarkModePreference.System,
                     onCycle = { viewModel.cycleThemeMode() }
                 ),
                 ReaderDockAction.Brightness to DockActionItem.PanelLauncher(
@@ -426,7 +425,6 @@ fun ReaderScreen(
                     contentDescription = brightnessDesc,
                     label = brightnessDesc,
                     isPanelOpen = isBrightnessPanelOpen,
-                    isHighlighted = isBrightnessPanelOpen || !previewFollowSystemBrightness,
                     onOpenPanel = {
                         val nextPanel = if (isBrightnessPanelOpen) {
                             ReaderDockPanel.Progress
@@ -439,14 +437,12 @@ fun ReaderScreen(
                         chromeMode = chromeMode.reduce(ChromeEvent.SelectDockPanel(nextPanel))
                     }
                 ),
-                ReaderDockAction.PageMode to DockActionItem.ToggleShortcut(
+                ReaderDockAction.PageMode to DockActionItem.CycleShortcut(
                     action = ReaderDockAction.PageMode,
-                    inactiveIcon = Icons.Default.Swipe,
-                    activeIcon = Icons.Default.SwipeVertical,
+                    icon = if (isScrollPageMode) Icons.Default.SwipeVertical else Icons.Default.Swipe,
                     contentDescription = pageModeLabel,
                     label = pageModeLabel,
-                    isActive = isScrollPageMode,
-                    onToggle = { viewModel.togglePageMode() }
+                    onCycle = { viewModel.togglePageMode() }
                 ),
                 ReaderDockAction.Search to DockActionItem.PanelLauncher(
                     action = ReaderDockAction.Search,

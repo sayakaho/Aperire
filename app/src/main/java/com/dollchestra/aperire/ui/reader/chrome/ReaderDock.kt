@@ -198,8 +198,7 @@ sealed interface DockActionItem {
         override val action: ReaderDockAction,
         val icon: ImageVector,
         override val contentDescription: String,
-        override val label: String,
-        val isHighlighted: Boolean = false,
+        override val label: String = contentDescription,
         override val enabled: Boolean = true,
         val onCycle: () -> Unit
     ) : DockActionItem
@@ -507,7 +506,7 @@ internal fun DockActionItem.isItemActive(): Boolean = when (this) {
     is DockActionItem.SheetLauncher -> isSheetOpen
     is DockActionItem.PanelLauncher -> isPanelOpen || isHighlighted
     is DockActionItem.ToggleShortcut -> isActive
-    is DockActionItem.CycleShortcut -> isHighlighted
+    is DockActionItem.CycleShortcut -> false
 }
 
 /**
