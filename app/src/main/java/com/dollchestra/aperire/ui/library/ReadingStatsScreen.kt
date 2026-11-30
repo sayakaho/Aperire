@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -637,7 +638,7 @@ private fun BookOverviewCard(
             ) { value ->
                 Text(
                     text = "$value",
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Serif),
                     fontWeight = FontWeight.Bold,
                     color = colorScheme.onSurface,
                     maxLines = 1,

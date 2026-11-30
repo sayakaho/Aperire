@@ -1,38 +1,10 @@
 package com.dollchestra.aperire.ui.designsystem.theme
 
-import android.content.Context
-import android.graphics.Typeface
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.dollchestra.aperire.R
-
-private val titleFontFamilyLock = Any()
-
-@Volatile
-private var cachedTitleFontFamily: FontFamily? = null
-
-/**
- * 带 CJK 降级回退的西文与中文字体组合族：优先 Lora 衬线展示西文/数字，自动回退到思源宋体粗体展示汉字。
- */
-fun getTitleFontFamily(context: Context): FontFamily {
-    cachedTitleFontFamily?.let { return it }
-    return synchronized(titleFontFamilyLock) {
-        cachedTitleFontFamily ?: run {
-            val resources = (context.applicationContext ?: context).resources
-            val loraFont = android.graphics.fonts.Font.Builder(resources, R.font.lora_bold).build()
-            val cjkFont = android.graphics.fonts.Font.Builder(resources, R.font.source_han_serif_bold).build()
-            val loraFamily = android.graphics.fonts.FontFamily.Builder(loraFont).build()
-            val cjkFamily = android.graphics.fonts.FontFamily.Builder(cjkFont).build()
-            val typeface = Typeface.CustomFallbackBuilder(loraFamily)
-                .addCustomFallback(cjkFamily)
-                .build()
-            FontFamily(typeface).also { cachedTitleFontFamily = it }
-        }
-    }
-}
 
 val ExpressiveTypography = Typography(
     headlineLarge = TextStyle(

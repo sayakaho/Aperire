@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -256,6 +257,7 @@ private fun PercentDisplayText(
     symbolColor: Color
 ) {
     val numberStyle = MaterialTheme.typography.headlineMedium.toSpanStyle().copy(
+        fontFamily = FontFamily.Serif,
         fontWeight = FontWeight.Bold,
         color = numberColor
     )

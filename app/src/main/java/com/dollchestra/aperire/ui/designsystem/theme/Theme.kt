@@ -14,7 +14,7 @@ import com.dollchestra.aperire.domain.system.AppearanceSettings
  * Aperire 应用程序顶级主题根容器。
  *
  * 聚合动态 Material 3 [ColorScheme]、[MotionScheme.expressive] 物理动效规范、
- * 中西文融合排版体系 [ExpressiveTypography] 与 [ExpressiveShapes] 形状规范。
+ * [ExpressiveTypography] 排版体系与 [ExpressiveShapes] 形状规范。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -35,21 +35,11 @@ fun AperireTheme(
     )
     val accentColors = rememberAppAccentColors(isDark = isDark, seedColor = seedColor)
 
-    val titleFontFamily = remember(context) { getTitleFontFamily(context) }
-    val typography = remember(titleFontFamily) {
-        ExpressiveTypography.copy(
-            headlineLarge = ExpressiveTypography.headlineLarge.copy(fontFamily = titleFontFamily),
-            headlineMedium = ExpressiveTypography.headlineMedium.copy(fontFamily = titleFontFamily),
-            headlineSmall = ExpressiveTypography.headlineSmall.copy(fontFamily = titleFontFamily),
-            titleLarge = ExpressiveTypography.titleLarge.copy(fontFamily = titleFontFamily),
-        )
-    }
-
     CompositionLocalProvider(LocalExpressiveAccentColors provides accentColors) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = MotionScheme.expressive(),
-            typography = typography,
+            typography = ExpressiveTypography,
             shapes = ExpressiveShapes,
             content = content,
         )

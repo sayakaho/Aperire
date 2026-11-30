@@ -321,7 +321,7 @@ fun BookCoverArtwork(
         )
     } else {
         val palette = rememberCoverArtworkPalette(title, isDark)
-        val titleFontFamily = MaterialTheme.typography.headlineLarge.fontFamily ?: FontFamily.Serif
+        val titleFontFamily = FontFamily.Serif
         val unknownTitle = stringResource(R.string.bookshelf_unknown_book)
         val cleanTitle = remember(title, unknownTitle) { title.trim().ifEmpty { unknownTitle } }
         val isCjk = remember(cleanTitle) { isCjkBookTitle(cleanTitle) }
@@ -1178,7 +1178,7 @@ private class MeasuredVerticalGlyph(
     val textResult: TextLayoutResult? = null
 )
 
-// Normalize ASCII/halfwidth punctuation into bundled source_han_serif_bold glyphs so vertical rotation never hits missing U+FE10..U+FE4F codepoints.
+// Normalize ASCII/halfwidth punctuation to fullwidth glyphs so vertical rotation avoids missing U+FE10..U+FE4F codepoints.
 private val VERTICAL_GLYPH_RULES: Map<String, VerticalPresentationGlyph> = mapOf(
     "：" to VerticalPresentationGlyph("：", VerticalGlyphMode.VerticalColon),
     ":" to VerticalPresentationGlyph("：", VerticalGlyphMode.VerticalColon),
