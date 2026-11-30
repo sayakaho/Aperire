@@ -10,6 +10,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.background
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -41,6 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.LocalAbsoluteTonalElevation
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -519,28 +522,30 @@ fun ExpressiveSegmentedListItem(
             selected -> resolvedColors.selectedContentColor
             else -> resolvedColors.contentColor
         }
-        Surface(
-            shape = if (selected) shapes.selectedShape else shapes.shape,
-            color = containerColor,
-            contentColor = contentColor,
-            modifier = modifier
-                .fadeDuringSliderPeek()
-                .fillMaxWidth(),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
+        val itemShape = if (selected) shapes.selectedShape else shapes.shape
+        CompositionLocalProvider(LocalContentColor provides contentColor) {
+            Box(
+                modifier = modifier
+                    .fadeDuringSliderPeek()
                     .fillMaxWidth()
-                    .heightIn(min = StaticItemMinHeight)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .clip(itemShape)
+                    .background(containerColor),
             ) {
-                leadingContent?.invoke()
-                Column(modifier = Modifier.weight(1f)) {
-                    content()
-                    supportingContent?.invoke()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = StaticItemMinHeight)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    leadingContent?.invoke()
+                    Column(modifier = Modifier.weight(1f)) {
+                        content()
+                        supportingContent?.invoke()
+                    }
+                    trailingContent?.invoke()
                 }
-                trailingContent?.invoke()
             }
         }
         return
@@ -708,7 +713,8 @@ private fun SegmentedItemHost(
     CompositionLocalProvider(
         LocalSegmentedShape provides baseShape,
         LocalSegmentedListItemShapes provides itemShapes,
-        LocalSegmentedContainerColor provides itemContainerColor
+        LocalSegmentedContainerColor provides itemContainerColor,
+        LocalAbsoluteTonalElevation provides 0.dp,
     ) {
         if (modifier === Modifier) {
             itemData.content()

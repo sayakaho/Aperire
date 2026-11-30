@@ -2536,7 +2536,7 @@ private fun BookDetailSheet(
 
     Surface(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        tonalElevation = 1.dp,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         shadowElevation = 10.dp,
         modifier = modifier.fillMaxWidth()
     ) {

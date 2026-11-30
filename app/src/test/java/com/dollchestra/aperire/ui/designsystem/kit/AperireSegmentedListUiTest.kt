@@ -1,0 +1,95 @@
+package com.dollchestra.aperire.ui.designsystem.kit
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalAbsoluteTonalElevation
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.domain.system.AppearanceSettings
+import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h915dp-xxhdpi")
+class AperireSegmentedListUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun segmentedGroupInsideElevatedSurfaceResetsAbsoluteTonalElevation() {
+        var hostSlotTonalElevation = Dp.Unspecified
+        var staticContentColor = Color.Unspecified
+        var expectedOnSurface = Color.Unspecified
+        var lightSurface = Color.Unspecified
+        var lightSurfaceBright = Color.Unspecified
+
+        composeRule.setContent {
+            AperireTheme(
+                appearanceSettings = AppearanceSettings(
+                    darkMode = DarkModePreference.Light,
+                    seedColorHex = "#2E6B47",
+                )
+            ) {
+                expectedOnSurface = MaterialTheme.colorScheme.onSurface
+                lightSurface = MaterialTheme.colorScheme.surface
+                lightSurfaceBright = MaterialTheme.colorScheme.surfaceBright
+
+                Surface(tonalElevation = 1.dp) {
+                    Box(modifier = Modifier.padding(16.dp)) {
+                        SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                            item(key = "static_item") {
+                                ExpressiveSegmentedListItem(
+                                    content = {
+                                        staticContentColor = LocalContentColor.current
+                                        Text("Static row")
+                                    },
+                                    supportingContent = { Text("Static subtitle") },
+                                )
+                            }
+                            item(key = "custom_surface") {
+                                hostSlotTonalElevation = LocalAbsoluteTonalElevation.current
+                                Surface(
+                                    shape = LocalSegmentedShape.current ?: RoundedCornerShape(16.dp),
+                                    color = defaultSegmentedContainerColor(),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "Custom surface slot",
+                                        modifier = Modifier.padding(16.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+
+        assertEquals(lightSurface, lightSurfaceBright)
+        assertEquals(0.dp, hostSlotTonalElevation)
+        assertEquals(expectedOnSurface, staticContentColor)
+        composeRule.onNodeWithText("Static row").assertIsDisplayed()
+        composeRule.onNodeWithText("Static subtitle").assertIsDisplayed()
+        composeRule.onNodeWithText("Custom surface slot").assertIsDisplayed()
+    }
+}
