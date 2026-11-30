@@ -113,6 +113,12 @@ data object ReaderFontSettingsRoute : RegularRoute
 data object AboutSettingsRoute : RegularRoute
 
 @Serializable
+data object DeveloperOptionsRoute : RegularRoute
+
+@Serializable
+data object DiagnosticLogsRoute : RegularRoute
+
+@Serializable
 data object LicensesRoute : RegularRoute
 
 fun SettingsCategory.toRoute(): RegularRoute = when (this) {

@@ -1,12 +1,17 @@
 package com.dollchestra.aperire.ui.reader.engine
 
 import android.annotation.SuppressLint
-import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
+import com.dollchestra.aperire.data.diagnostics.AppLog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,13 +24,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.READER_VIRTUAL_ORIGIN
@@ -280,6 +291,10 @@ fun ReaderWebCanvas(
     )
 
     val acquiredWebViewHolder = remember(webViewRecreateEpoch, controller) { AcquiredWebViewHolder() }
+    var acquiredFromPool by remember(webViewRecreateEpoch, controller) { mutableStateOf(false) }
+    val developerSettings by remember(context) {
+        AppDataRegistry.developerSettingsStore(context).settingsState
+    }.collectAsState()
     val isScrollMode = settings.pageMode == PageMode.Scroll
 
     Box(
@@ -294,6 +309,7 @@ fun ReaderWebCanvas(
                 factory = { ctx ->
                     val acquired = ReaderEngineWarmup.acquireWebView(ctx, controller.bridgeHandler)
                     acquiredWebViewHolder.value = acquired
+                    acquiredFromPool = acquired.acquiredFromPool
                     acquired.webView.apply {
                         onOverscrollPullDelta = { rawDeltaPx, dir, thresholdPx ->
                             val currentState = latestStateRef.value
@@ -358,7 +374,15 @@ fun ReaderWebCanvas(
 
                         webChromeClient = object : WebChromeClient() {
                             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                                Log.d("ReaderConsole", "${consoleMessage?.message()} -- line ${consoleMessage?.lineNumber()} [${consoleMessage?.sourceId()}]")
+                                val msg = consoleMessage?.message()
+                                val line = consoleMessage?.lineNumber()
+                                val src = consoleMessage?.sourceId()
+                                val text = "$msg -- line $line [$src]"
+                                when (consoleMessage?.messageLevel()) {
+                                    ConsoleMessage.MessageLevel.ERROR -> AppLog.e("ReaderConsole", text)
+                                    ConsoleMessage.MessageLevel.WARNING -> AppLog.w("ReaderConsole", text)
+                                    else -> AppLog.d("ReaderConsole", text)
+                                }
                                 return true
                             }
                         }
@@ -433,5 +457,90 @@ fun ReaderWebCanvas(
                     .background(readingColors.background)
             )
         }
+
+        if (developerSettings.readerDebugHudEnabled) {
+            ReaderDebugHudOverlay(
+                enginePhase = enginePhase,
+                chapterIndex = state.uiState.currentChapterIndex,
+                totalChapters = chapters.size,
+                charOffset = state.uiState.currentCharOffset,
+                chapterProgress = state.uiState.currentChapterProgress,
+                pageMode = settings.pageMode,
+                isVertical = resolvedLayout.isVertical,
+                isRtl = resolvedLayout.isRtl,
+                acquiredFromPool = acquiredFromPool,
+                poolDisabled = developerSettings.disableWebViewPrewarm,
+                expandedPreload = developerSettings.expandedChapterPreload,
+                renderCrashCount = ReaderEngineWarmup.diagnosticSnapshot().renderProcessCrashCount,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReaderDebugHudOverlay(
+    enginePhase: WebEnginePhase,
+    chapterIndex: Int,
+    totalChapters: Int,
+    charOffset: Int,
+    chapterProgress: Float,
+    pageMode: PageMode,
+    isVertical: Boolean,
+    isRtl: Boolean,
+    acquiredFromPool: Boolean,
+    poolDisabled: Boolean,
+    expandedPreload: Boolean,
+    renderCrashCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    val phaseLabel = when (enginePhase) {
+        is WebEnginePhase.Ready -> "READY"
+        is WebEnginePhase.LoadingDocument -> "LOADING"
+        is WebEnginePhase.AwaitingLoad -> "AWAIT"
+        is WebEnginePhase.Detached -> "DETACHED"
+    }
+    val modeLabel = if (pageMode == PageMode.Scroll) "Scroll" else "Paged"
+    val dirLabel = when {
+        isVertical -> "V-RTL"
+        isRtl -> "H-RTL"
+        else -> "H-LTR"
+    }
+    val poolLabel = when {
+        poolDisabled -> "off"
+        acquiredFromPool -> "hit"
+        else -> "cold"
+    }
+    val preloadLabel = if (expandedPreload) "wide" else "std"
+    val percent = (chapterProgress * 100f).toInt().coerceIn(0, 100)
+    val line1 = "$phaseLabel · ch ${chapterIndex + 1}/$totalChapters · char $charOffset ($percent%)"
+    val line2 = buildString {
+        append("$modeLabel $dirLabel · pool:$poolLabel · preload:$preloadLabel")
+        if (renderCrashCount > 0) append(" · crash:$renderCrashCount")
+    }
+
+    Column(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.78f))
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = line1,
+            color = MaterialTheme.colorScheme.inverseOnSurface,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
+        )
+        Text(
+            text = line2,
+            color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.88f),
+            fontFamily = FontFamily.Monospace,
+            fontSize = 10.sp,
+            lineHeight = 13.sp,
+        )
     }
 }

@@ -8,11 +8,13 @@ import coil3.decode.StaticImageDecoder
 import coil3.memory.MemoryCache
 import coil3.request.allowHardware
 import coil3.request.crossfade
+import com.dollchestra.aperire.data.diagnostics.DiagnosticLogManager
 
 class AperireApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        DiagnosticLogManager.initialize(this)
         AppWarmupCoordinator.warmupApplication(this)
     }
 

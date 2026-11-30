@@ -181,7 +181,8 @@ sealed class ReaderInboundCommand {
         val bookUuid: String,
         val totalChapters: Int,
         val minChapterIndex: Int,
-        val chapterUrls: List<String?>
+        val chapterUrls: List<String?>,
+        val expandedPreloadWindow: Boolean = false,
     ) : ReaderInboundCommand()
 
     @Serializable

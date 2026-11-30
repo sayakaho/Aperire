@@ -5,11 +5,13 @@ import android.content.Context
 import android.view.Choreographer
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.db.AppDatabase
+import com.dollchestra.aperire.data.diagnostics.DiagnosticLogManager
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.ui.designsystem.theme.parseOptionalHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.warmupSeedPresetSwatches
+import com.dollchestra.aperire.ui.reader.engine.BookAssetProvider
 import com.dollchestra.aperire.ui.reader.engine.COVER_DECODE_MIN_HEIGHT
 import com.dollchestra.aperire.ui.reader.engine.COVER_DECODE_MIN_WIDTH
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
@@ -61,6 +63,16 @@ object AppWarmupCoordinator {
         ReadingSettingsStore.preloadSyncMirror(appContext)
 
         ioScope.launch { AppDatabase.getInstance(appContext) }
+        ioScope.launch {
+            val developerStore = AppDataRegistry.developerSettingsStore(appContext)
+            developerStore.warmup()
+            developerStore.settingsFlow.collect { devSettings ->
+                DiagnosticLogManager.verboseLoggingEnabled = devSettings.verboseLoggingEnabled
+                BookAssetProvider.expandedPreloadWindowEnabled = devSettings.expandedChapterPreload
+                ReaderEngineWarmup.setPoolWarmupDisabled(appContext, devSettings.disableWebViewPrewarm)
+                ReaderEngineWarmup.applyWebViewDebugging(appContext, devSettings.webViewDebuggingEnabled)
+            }
+        }
         ioScope.launch { AppDataRegistry.appearanceSettingsStore(appContext).warmup() }
         ioScope.launch { AppDataRegistry.bookshelfSettingsStore(appContext).warmup() }
         ioScope.launch {

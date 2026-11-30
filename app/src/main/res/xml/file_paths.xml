@@ -3,4 +3,7 @@
     <cache-path
         name="shared_books"
         path="shared_books/" />
+    <cache-path
+        name="shared_diagnostics"
+        path="shared_diagnostics/" />
 </paths>

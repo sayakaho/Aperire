@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'bun:test';
 import { ChapterCache } from './cache';
+import { DEFAULT_READER_STATE, setMetadata } from '../store';
 import type { ChapterBundlePayload } from '../types';
 
 function makeBundle(chapterIndex: number, text = 'Hello'): ChapterBundlePayload {
@@ -16,6 +17,7 @@ describe('ChapterCache Architecture', () => {
     let cache: ChapterCache;
 
     beforeEach(() => {
+        setMetadata({ ...DEFAULT_READER_STATE.metadata });
         cache = new ChapterCache();
     });
 
@@ -46,5 +48,28 @@ describe('ChapterCache Architecture', () => {
 
         expect(cache.has(1)).toBe(false);
         expect(cache.get(1)).toBeUndefined();
+    });
+
+    it('should expand cached chapter retention when expandedPreloadWindow is enabled', () => {
+        setMetadata({ expandedPreloadWindow: false });
+        for (let i = 0; i < 15; i++) {
+            cache.set(i, makeBundle(i));
+        }
+        let standardRetained = 0;
+        for (let i = 0; i < 15; i++) {
+            if (cache.has(i)) standardRetained++;
+        }
+        expect(standardRetained).toBe(10);
+
+        cache.clear();
+        setMetadata({ expandedPreloadWindow: true });
+        for (let i = 0; i < 15; i++) {
+            cache.set(i, makeBundle(i));
+        }
+        let expandedRetained = 0;
+        for (let i = 0; i < 15; i++) {
+            if (cache.has(i)) expandedRetained++;
+        }
+        expect(expandedRetained).toBe(15);
     });
 });

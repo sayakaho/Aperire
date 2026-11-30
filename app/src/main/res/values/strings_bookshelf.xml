@@ -130,6 +130,13 @@
     <string name="book_detail_section_toc">Table of contents</string>
     <string name="book_detail_section_history">Reading history</string>
     <string name="book_detail_section_file">Local file</string>
+    <string name="book_detail_section_parse_diagnostics">Parse diagnostics</string>
+    <string name="book_detail_diag_identity">ID &amp; UUID</string>
+    <string name="book_detail_diag_hash">File hash</string>
+    <string name="book_detail_diag_writing">Writing layout</string>
+    <string name="book_detail_diag_chapters">Structure</string>
+    <string name="book_detail_diag_cover_probe">Cover probe</string>
+    <string name="book_detail_diag_sandbox_uri">Sandbox URI</string>
     <string name="book_detail_illustrator">Illustrator</string>
     <string name="book_detail_translator">Translator</string>
     <string name="book_detail_publisher">Publisher</string>

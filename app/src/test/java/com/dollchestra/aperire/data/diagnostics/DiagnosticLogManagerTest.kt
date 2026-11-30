@@ -1,0 +1,83 @@
+package com.dollchestra.aperire.data.diagnostics
+
+import android.content.Context
+import android.util.Log
+import androidx.test.core.app.ApplicationProvider
+import java.io.File
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class DiagnosticLogManagerTest {
+
+    private lateinit var tempDir: File
+    private lateinit var context: Context
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        tempDir = File(context.cacheDir, "diag_test_${System.nanoTime()}").apply { mkdirs() }
+        DiagnosticLogManager.resetForTest(tempDir)
+    }
+
+    @After
+    fun tearDown() {
+        DiagnosticLogManager.resetForTest(null)
+        tempDir.deleteRecursively()
+    }
+
+    @Test
+    fun recordSync_filtersDebugUnlessVerboseEnabledAndSanitizesSecrets() {
+        DiagnosticLogManager.recordSync(Log.DEBUG, "TestTag", "debug-should-skip")
+        DiagnosticLogManager.recordSync(Log.WARN, "TestTag", "warn token=superSecretToken123")
+
+        val initialPreview = DiagnosticLogManager.readPreviewContent(context)
+        assertFalse(initialPreview.runtimeLogText.contains("debug-should-skip"))
+        assertTrue(initialPreview.runtimeLogText.contains("warn token=[REDACTED]"))
+        assertFalse(initialPreview.runtimeLogText.contains("superSecretToken123"))
+
+        DiagnosticLogManager.verboseLoggingEnabled = true
+        DiagnosticLogManager.recordSync(Log.DEBUG, "TestTag", "debug-visible-now")
+
+        val verbosePreview = DiagnosticLogManager.readPreviewContent(context)
+        assertTrue(verbosePreview.runtimeLogText.contains("debug-visible-now"))
+    }
+
+    @Test
+    fun recordCrashAndBuildReport_includesSanitizedStackTraceAndClearsCleanly() {
+        val crashFile = DiagnosticLogManager.recordCrashSync(
+            threadName = "main",
+            throwable = IllegalStateException("Sync failed for user@example.com"),
+            context = context,
+        )
+        assertNotNull(crashFile)
+
+        val summary = DiagnosticLogManager.readStorageSummary(context)
+        assertEquals(1, summary.crashCount)
+        assertTrue(summary.totalLogBytes > 0L)
+
+        val report = DiagnosticLogManager.buildDiagnosticReport(
+            context = context,
+            bookCount = 12,
+            verboseEnabled = false,
+            webViewDebuggingEnabled = false,
+            engineSummary = "poolWarmed=true, poolReady=true, renderCrashes=0",
+        )
+        assertTrue(report.contains("Library Books: 12"))
+        assertTrue(report.contains("u***@example.com"))
+        assertFalse(report.contains("user@example.com"))
+        assertTrue(report.contains("IllegalStateException"))
+
+        DiagnosticLogManager.clearAllLogs(context)
+        val cleared = DiagnosticLogManager.readStorageSummary(context)
+        assertEquals(0, cleared.crashCount)
+        assertEquals(0L, cleared.totalLogBytes)
+    }
+}

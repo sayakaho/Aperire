@@ -128,6 +128,7 @@ class WebEngineController : ReaderEngineHandle {
     private var lastSettingsInput: PendingSettingsInput? = null
     private var configuredBookUuid: String? = null
     private var configuredChapterCount: Int = -1
+    private var configuredExpandedPreload: Boolean = false
 
     internal val lastPaletteCommand: ReaderInboundCommand.ApplyPalette? get() = appliedStyleSnapshot?.paletteCommand
     internal val lastTypographyCommand: ReaderInboundCommand.ApplyTypography? get() = appliedStyleSnapshot?.typographyCommand
@@ -700,6 +701,7 @@ class WebEngineController : ReaderEngineHandle {
         nextGeneration++
         configuredBookUuid = null
         configuredChapterCount = -1
+        configuredExpandedPreload = false
     }
 
     private fun buildStyleSnapshot(
@@ -723,14 +725,23 @@ class WebEngineController : ReaderEngineHandle {
         chapters: List<Chapter>,
         minIdx: Int,
     ): ReaderInboundCommand.ConfigureBook? {
-        if (configuredBookUuid == bookUuid && configuredChapterCount == chapters.size) return null
+        val expandedPreload = BookAssetProvider.expandedPreloadWindowEnabled
+        if (
+            configuredBookUuid == bookUuid &&
+            configuredChapterCount == chapters.size &&
+            configuredExpandedPreload == expandedPreload
+        ) {
+            return null
+        }
         configuredBookUuid = bookUuid
         configuredChapterCount = chapters.size
+        configuredExpandedPreload = expandedPreload
         return ReaderInboundCommand.ConfigureBook(
             bookUuid = bookUuid,
             totalChapters = chapters.size,
             minChapterIndex = minIdx,
             chapterUrls = BookAssetProvider.resolveChapterUrls(bookUuid, chapters),
+            expandedPreloadWindow = expandedPreload,
         )
     }
 

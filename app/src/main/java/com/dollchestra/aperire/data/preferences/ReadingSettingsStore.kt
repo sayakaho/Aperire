@@ -1095,6 +1095,11 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updateTtsAutoFollow(autoFollow: Boolean) = updateKey(Keys.TTS_AUTO_FOLLOW, autoFollow)
 
+    suspend fun resetToDefaults() {
+        context.readingDataStore.edit { it.clear() }
+        saveStartupMirrorSync(context, ReadingSettings.DEFAULT)
+    }
+
     companion object {
         private const val TAG = "ReadingSettingsStore"
         private const val SYNC_PREFS_NAME = "reading_settings_sync"

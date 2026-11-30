@@ -23,6 +23,7 @@ import android.webkit.WebViewClient
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.toArgb
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.diagnostics.AppLog
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
@@ -44,6 +45,7 @@ import java.io.ByteArrayInputStream
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.CRC32
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -247,6 +249,14 @@ data class AcquiredReaderWebView(
     val isInitReady: Boolean,
     val isShellLoading: Boolean,
     val warmedStyleSnapshot: WarmedShellStyleSnapshot? = null,
+    val acquiredFromPool: Boolean = false,
+)
+
+data class ReaderEngineDiagnosticSnapshot(
+    val isPoolWarmed: Boolean,
+    val isPoolInitReady: Boolean,
+    val isPoolDisabled: Boolean,
+    val renderProcessCrashCount: Int,
 )
 
 /**
@@ -271,9 +281,13 @@ object ReaderEngineWarmup {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val isStaticWarmed = AtomicBoolean(false)
     private val inFlightDataPrewarms = ConcurrentHashMap<Long, Job>()
+    private val renderProcessCrashes = AtomicInteger(0)
 
     @Volatile private var isIdleShellScheduled = false
     @Volatile private var pooledShell: PooledShellEntry? = null
+    @Volatile private var poolWarmupDisabled = false
+    @Volatile private var webViewDebuggingRequested = false
+    @Volatile private var hasAppliedWebViewDebugging = false
 
     fun warmupStaticAssets(context: Context) {
         val appContext = context.applicationContext
@@ -290,6 +304,7 @@ object ReaderEngineWarmup {
     }
 
     fun warmupOnIdle(context: Context) {
+        if (poolWarmupDisabled) return
         val appContext = context.applicationContext
         if (isStaticWarmed.get()) {
             schedulePooledWebViewCreation(appContext)
@@ -302,16 +317,17 @@ object ReaderEngineWarmup {
     }
 
     fun ensurePoolWarmedOnIdle(context: Context) {
-        if (pooledShell != null || isIdleShellScheduled) return
+        if (poolWarmupDisabled || pooledShell != null || isIdleShellScheduled) return
         warmupOnIdle(context)
     }
 
     /** 冷启动直达阅读器时尽早建壳，将 Chromium 启动与 Room 查询并行藏于 Splash 之下。 */
     fun warmupForImmediateReader(context: Context) {
+        if (poolWarmupDisabled) return
         val appContext = context.applicationContext
         if (pooledShell != null) return
         mainHandler.post {
-            if (pooledShell == null) createPooledWebViewNow(appContext)
+            if (!poolWarmupDisabled && pooledShell == null) createPooledWebViewNow(appContext)
         }
     }
 
@@ -389,6 +405,7 @@ object ReaderEngineWarmup {
                 isInitReady = initReady,
                 isShellLoading = true,
                 warmedStyleSnapshot = entry.warmedStyleSnapshot,
+                acquiredFromPool = true,
             )
         }
         val router = ReaderBridgeRouter(activeHandler)
@@ -399,6 +416,7 @@ object ReaderEngineWarmup {
             isPageFinished = false,
             isInitReady = false,
             isShellLoading = false,
+            acquiredFromPool = false,
         )
     }
 
@@ -413,7 +431,9 @@ object ReaderEngineWarmup {
         (webView.parent as? ViewGroup)?.removeView(webView)
         val appContext = webView.context.applicationContext
 
-        if (!crashed && pooledShell == null && (shellReadyNow || acquired.isShellLoading)) {
+        val canReuseInPool = !poolWarmupDisabled && !crashed && pooledShell == null
+        val isReusableShell = shellReadyNow || acquired.isShellLoading
+        if (canReuseInPool && isReusableShell) {
             WebBridgeCommander.sendCommand(webView, ReaderInboundCommand.ResetStage(preserveCache = false))
             val entryHolder = arrayOfNulls<PooledShellEntry>(1)
             val newPoolHandler = createPoolBridgeHandler(appContext, entryHolder)
@@ -434,7 +454,7 @@ object ReaderEngineWarmup {
             pooledShell = entry
         } else {
             destroyWebView(webView, acquired.bridgeRouter)
-            if (pooledShell == null) {
+            if (!poolWarmupDisabled && pooledShell == null) {
                 schedulePooledWebViewCreation(appContext)
             }
         }
@@ -451,6 +471,81 @@ object ReaderEngineWarmup {
             }
             if (Looper.myLooper() == Looper.getMainLooper()) dispose.run() else mainHandler.post(dispose)
         }
+    }
+
+    fun recordRenderProcessCrash() {
+        renderProcessCrashes.incrementAndGet()
+    }
+
+    fun diagnosticSnapshot(): ReaderEngineDiagnosticSnapshot {
+        val entry = pooledShell
+        return ReaderEngineDiagnosticSnapshot(
+            isPoolWarmed = entry != null,
+            isPoolInitReady = entry?.isInitReady == true,
+            isPoolDisabled = poolWarmupDisabled,
+            renderProcessCrashCount = renderProcessCrashes.get(),
+        )
+    }
+
+    fun setPoolWarmupDisabled(context: Context, disabled: Boolean) {
+        val changed = poolWarmupDisabled != disabled
+        poolWarmupDisabled = disabled
+        if (disabled) {
+            val dispose = Runnable {
+                val entry = pooledShell ?: return@Runnable
+                pooledShell = null
+                entry.poolBridgeHandler.deactivate()
+                destroyWebView(entry.webView, entry.bridgeRouter)
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) dispose.run() else mainHandler.post(dispose)
+        } else if (changed) {
+            ensurePoolWarmedOnIdle(context.applicationContext)
+        }
+    }
+
+    /**
+     * 仅在开启远程调试或 Chromium 已经初始化时同步该全局标志，避免冷启动默认关闭时提前触发 WebView 加载。
+     */
+    fun applyWebViewDebugging(context: Context, enabled: Boolean) {
+        webViewDebuggingRequested = enabled
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val effective = debuggable || enabled
+        if (!effective && !hasAppliedWebViewDebugging && pooledShell == null) return
+        val apply = Runnable {
+            runCatching {
+                WebView.setWebContentsDebuggingEnabled(effective)
+                hasAppliedWebViewDebugging = true
+            }.onFailure { error ->
+                AppLog.w(TAG, "Failed to update WebView remote debugging=$effective", error)
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) apply.run() else mainHandler.post(apply)
+    }
+
+    fun resetEngineAndCache(context: Context) {
+        val appContext = context.applicationContext
+        BookSessionPool.trimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+        val reset = Runnable {
+            val entry = pooledShell
+            pooledShell = null
+            if (entry != null) {
+                entry.poolBridgeHandler.deactivate()
+                runCatching { entry.webView.clearCache(true) }
+                destroyWebView(entry.webView, entry.bridgeRouter)
+            } else {
+                runCatching {
+                    WebView(appContext).apply {
+                        clearCache(true)
+                        destroy()
+                    }
+                }
+            }
+            AppLog.i(TAG, "Reader WebView cache and pooled shell reset")
+            if (!poolWarmupDisabled) {
+                schedulePooledWebViewCreation(appContext)
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) reset.run() else mainHandler.post(reset)
     }
 
     fun syncSettingsToPooledShell(context: Context) {
@@ -523,7 +618,7 @@ object ReaderEngineWarmup {
     }
 
     private fun createPooledWebViewNow(appContext: Context) {
-        if (pooledShell != null) return
+        if (poolWarmupDisabled || pooledShell != null) return
         runCatching {
             val entryHolder = arrayOfNulls<PooledShellEntry>(1)
             val poolHandler = createPoolBridgeHandler(appContext, entryHolder)
@@ -546,11 +641,12 @@ object ReaderEngineWarmup {
     }
 
     private fun schedulePooledWebViewCreation(appContext: Context) {
+        if (poolWarmupDisabled) return
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post { schedulePooledWebViewCreation(appContext) }
             return
         }
-        if (pooledShell != null || isIdleShellScheduled) return
+        if (poolWarmupDisabled || pooledShell != null || isIdleShellScheduled) return
         isIdleShellScheduled = true
         Looper.myQueue().addIdleHandler {
             isIdleShellScheduled = false
@@ -580,7 +676,8 @@ object ReaderEngineWarmup {
         }
 
         override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
-            Log.w(TAG, "Idle pooled shell render process gone (didCrash=${detail?.didCrash()})")
+            recordRenderProcessCrash()
+            AppLog.w(TAG, "Idle pooled shell render process gone (didCrash=${detail?.didCrash()})")
             if (pooledShell === entry) pooledShell = null
             entry.poolBridgeHandler.deactivate()
             entry.bridgeRouter.delegate = null
@@ -596,8 +693,10 @@ object ReaderEngineWarmup {
         context: Context,
         bridgeRouter: ReaderBridgeRouter,
     ): ReaderWebView = ReaderWebView(context).apply {
-        if ((context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (debuggable || webViewDebuggingRequested) {
             WebView.setWebContentsDebuggingEnabled(true)
+            hasAppliedWebViewDebugging = true
         }
         setBackgroundColor(Color.TRANSPARENT)
         isVerticalScrollBarEnabled = false

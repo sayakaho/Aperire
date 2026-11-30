@@ -120,6 +120,13 @@
     <string name="book_detail_section_toc">目次</string>
     <string name="book_detail_section_history">読書履歴</string>
     <string name="book_detail_section_file">ローカルファイル</string>
+    <string name="book_detail_section_parse_diagnostics">解析診断</string>
+    <string name="book_detail_diag_identity">ID・UUID</string>
+    <string name="book_detail_diag_hash">ファイルハッシュ</string>
+    <string name="book_detail_diag_writing">書字方向</string>
+    <string name="book_detail_diag_chapters">章構造</string>
+    <string name="book_detail_diag_cover_probe">表紙検出</string>
+    <string name="book_detail_diag_sandbox_uri">サンドボックス URI</string>
     <string name="book_detail_illustrator">イラスト</string>
     <string name="book_detail_translator">訳者</string>
     <string name="book_detail_publisher">出版社</string>

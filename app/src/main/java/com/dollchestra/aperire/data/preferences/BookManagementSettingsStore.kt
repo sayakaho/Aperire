@@ -247,4 +247,8 @@ class BookManagementSettingsStore(context: Context) {
             preferences[Keys.HIDE_IMPORTED_BOOKS] = settings.hideImportedBooks
         }
     }
+
+    suspend fun resetToDefaults() {
+        context.bookManagementDataStore.edit { it.clear() }
+    }
 }

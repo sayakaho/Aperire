@@ -167,6 +167,7 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 totalChapters: cmd.totalChapters,
                 minChapterIndex: cmd.minChapterIndex,
                 chapterUrls: cmd.chapterUrls,
+                expandedPreloadWindow: Boolean(cmd.expandedPreloadWindow),
                 ...(isBookChanged ? { canPullPrevBook: false, canPullNextBook: false } : {}),
             });
             break;

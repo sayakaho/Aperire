@@ -98,6 +98,7 @@ export interface MetadataState {
     chapterUrls: (string | null)[];
     canPullPrevBook?: boolean;
     canPullNextBook?: boolean;
+    expandedPreloadWindow?: boolean;
 }
 
 export interface ReaderState {

@@ -81,6 +81,7 @@ export interface InboundConfigureBookCommand {
     totalChapters: number;
     minChapterIndex: number;
     chapterUrls: (string | null)[];
+    expandedPreloadWindow?: boolean;
 }
 
 export interface InboundSetBookBoundariesCommand {

@@ -4,12 +4,12 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.SystemClock
-import android.util.Log
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.dollchestra.aperire.data.diagnostics.AppLog
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.domain.system.SyncSettings
 import kotlinx.coroutines.CancellationException
@@ -61,12 +61,12 @@ class CloudAutoSyncManager(
                         lastForegroundPullElapsedMs = SystemClock.elapsedRealtime()
                     }
                     .onFailure { error ->
-                        Log.w(TAG, "Foreground auto-pull failed", error)
+                        AppLog.w(TAG, "Foreground auto-pull failed", error)
                     }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Foreground auto-pull aborted", e)
+                AppLog.w(TAG, "Foreground auto-pull aborted", e)
             }
         }
     }
@@ -83,12 +83,12 @@ class CloudAutoSyncManager(
 
                 cloudSyncRepository.syncActiveBidirectional(useAutoSyncScope = true)
                     .onFailure { error ->
-                        Log.w(TAG, "Post-reading auto-sync failed", error)
+                        AppLog.w(TAG, "Post-reading auto-sync failed", error)
                     }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Post-reading auto-sync aborted", e)
+                AppLog.w(TAG, "Post-reading auto-sync aborted", e)
             }
         }
     }

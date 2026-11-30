@@ -2,7 +2,6 @@ package com.dollchestra.aperire.ui.reader.engine
 
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -10,6 +9,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.dollchestra.aperire.data.diagnostics.AppLog
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 
@@ -29,7 +29,8 @@ class BookWebViewClient(
 
     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
         val didCrash = detail?.didCrash() ?: true
-        Log.e(TAG, "Chromium render process gone (didCrash=$didCrash), self-healing initiated")
+        ReaderEngineWarmup.recordRenderProcessCrash()
+        AppLog.e(TAG, "Chromium render process gone (didCrash=$didCrash), self-healing initiated")
         (view?.parent as? ViewGroup)?.removeView(view)
         view?.destroy()
         mainHandler.post {
@@ -76,6 +77,7 @@ class BookWebViewClient(
     ) {
         super.onReceivedError(view, request, error)
         if (request?.isForMainFrame == true) {
+            AppLog.w(TAG, "Main frame error code=${error?.errorCode} desc=${error?.description} url=${request.url}")
             onMainFrameError?.invoke(request.url?.toString())
         }
     }
@@ -87,6 +89,7 @@ class BookWebViewClient(
     ) {
         super.onReceivedHttpError(view, request, errorResponse)
         if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
+            AppLog.w(TAG, "Main frame HTTP error status=${errorResponse?.statusCode} url=${request.url}")
             onMainFrameError?.invoke(request.url?.toString())
         }
     }

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Copyright
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DeveloperMode
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Sync
@@ -76,6 +77,7 @@ sealed interface AboutAction {
     data object CheckForUpdates : AboutAction
     data class OpenUrl(val url: String) : AboutAction
     data object OpenLicenses : AboutAction
+    data object OpenDeveloperOptions : AboutAction
     data object CopyVersion : AboutAction
     data object NavigateBack : AboutAction
 }
@@ -85,6 +87,7 @@ fun AboutSettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onNavigateToLicenses: () -> Unit = {},
+    onNavigateToDeveloperOptions: () -> Unit = {},
     viewModel: AboutSettingsViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -127,6 +130,7 @@ fun AboutSettingsScreen(
             when (action) {
                 AboutAction.NavigateBack -> onBack()
                 AboutAction.OpenLicenses -> onNavigateToLicenses()
+                AboutAction.OpenDeveloperOptions -> onNavigateToDeveloperOptions()
                 AboutAction.CheckForUpdates -> viewModel.checkForUpdates()
                 is AboutAction.OpenUrl -> openBrowser(action.url)
                 AboutAction.CopyVersion -> {
@@ -240,6 +244,15 @@ fun AboutSettingsContent(
                         icon = Icons.Default.BugReport,
                         trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
                         onClick = { onAction(AboutAction.OpenUrl(AboutSettingsViewModel.GITHUB_ISSUES)) }
+                    )
+                }
+                item(key = "developer_options") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.about_developer_options),
+                        subtitle = stringResource(R.string.about_developer_options_desc),
+                        icon = Icons.Default.DeveloperMode,
+                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        onClick = { onAction(AboutAction.OpenDeveloperOptions) }
                     )
                 }
             }

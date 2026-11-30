@@ -263,6 +263,15 @@ class AppearanceSettingsStore(context: Context) {
         }
     }
 
+    suspend fun resetToDefaults() {
+        editAndMirror(
+            optimisticTransform = { AppearanceSettings.DEFAULT },
+        ) { preferences ->
+            preferences.clear()
+            true
+        }
+    }
+
     companion object {
         private const val TAG = "AppearanceSettingsStore"
         private val writeMutex = Mutex()

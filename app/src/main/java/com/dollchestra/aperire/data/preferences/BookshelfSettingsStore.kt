@@ -398,6 +398,11 @@ class BookshelfSettingsStore(context: Context) {
         }
     }
 
+    suspend fun resetToDefaults() {
+        context.bookshelfDataStore.edit { it.clear() }
+        saveSettingsMirror(context, BookshelfSettings.DEFAULT)
+    }
+
     private fun decodeRecentQueries(raw: String?): List<String> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { recentSearchJson.decodeFromString<List<String>>(raw) }

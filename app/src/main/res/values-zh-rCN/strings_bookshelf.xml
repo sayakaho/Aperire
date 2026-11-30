@@ -120,6 +120,13 @@
     <string name="book_detail_section_toc">目录</string>
     <string name="book_detail_section_history">阅读历史</string>
     <string name="book_detail_section_file">本地文件</string>
+    <string name="book_detail_section_parse_diagnostics">解析诊断</string>
+    <string name="book_detail_diag_identity">ID 与 UUID</string>
+    <string name="book_detail_diag_hash">文件指纹</string>
+    <string name="book_detail_diag_writing">排版方向</string>
+    <string name="book_detail_diag_chapters">章节结构</string>
+    <string name="book_detail_diag_cover_probe">封面探测</string>
+    <string name="book_detail_diag_sandbox_uri">沙盒路径</string>
     <string name="book_detail_illustrator">插画</string>
     <string name="book_detail_translator">译者</string>
     <string name="book_detail_publisher">出版社</string>

@@ -11,6 +11,7 @@ import android.util.Patterns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.annotation.StringRes
 import androidx.collection.LruCache
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateContentSize
@@ -172,7 +173,9 @@ import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.repository.PreparedShareBook
+import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.data.storage.BitmapScaleMode
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
@@ -2350,6 +2353,11 @@ private fun BookDetailSheet(
     modifier: Modifier = Modifier
 ) {
     val horizontalPadding = AperireScaffoldDefaults.ContentHorizontalPadding
+    val sheetContext = LocalContext.current
+    val developerSettings by remember(sheetContext) {
+        AppDataRegistry.developerSettingsStore(sheetContext).settingsState
+    }.collectAsState()
+    val showParseDiagnostics = developerSettings.showBookParseDiagnostics
     val isLightweightPreview = previewBook.id != loadState.book.id
     val animatedLoadState = remember(loadState, previewBook, previewProgress, previewCategories, isLightweightPreview) {
         if (!isLightweightPreview) {
@@ -2925,6 +2933,53 @@ private fun BookDetailSheet(
                                                     text = displayText,
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (showParseDiagnostics) {
+                            val diagnosticRows = buildBookParseDiagnosticRows(
+                                book = animatedLoadState.book,
+                                chapterCount = animatedLoadState.totalChapters,
+                                tocNodeCount = animatedLoadState.tocTree.size,
+                                hasCoverChapter = animatedLoadState.isFirstChapterCover,
+                                firstChapterPath = animatedLoadState.chapters.firstOrNull()?.primaryResourcePath,
+                            )
+                            item(key = "section_header_parse_diagnostics") {
+                                SectionHeader(
+                                    title = stringResource(R.string.book_detail_section_parse_diagnostics),
+                                    modifier = Modifier.padding(horizontal = horizontalPadding)
+                                )
+                            }
+                            item(key = "parse_diagnostics_group") {
+                                SegmentedGroup(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = horizontalPadding)
+                                ) {
+                                    items(diagnosticRows, key = { it.labelRes }) { row ->
+                                        val labelText = stringResource(row.labelRes)
+                                        ExpressiveSegmentedListItem(
+                                            selected = false,
+                                            onLongClick = { onCopyText(labelText, row.value) },
+                                            leadingContent = {
+                                                Text(
+                                                    text = labelText,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.width(96.dp)
+                                                )
+                                            },
+                                            content = {
+                                                Text(
+                                                    text = row.value,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    maxLines = 2,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
@@ -4021,6 +4076,71 @@ private fun BookDetailRemoveDialog(
             }
         }
     }
+}
+
+private data class BookParseDiagnosticRow(
+    @get:StringRes val labelRes: Int,
+    val value: String,
+)
+
+private fun buildBookParseDiagnosticRows(
+    book: Book,
+    chapterCount: Int,
+    tocNodeCount: Int,
+    hasCoverChapter: Boolean,
+    firstChapterPath: String?,
+): List<BookParseDiagnosticRow> {
+    val resolvedAuto = book.resolveWritingLayout(WritingMode.Auto)
+    val declaredWriting = buildString {
+        append("wm=")
+        append(book.primaryWritingMode?.ifBlank { "-" } ?: "-")
+        append(", ppd=")
+        append(book.pageProgressionDirection?.ifBlank { "-" } ?: "-")
+        append(" -> ")
+        append(resolvedAuto.writingDirection.name)
+        append('/')
+        append(resolvedAuto.progression.name)
+    }
+    val chapterSummary = buildString {
+        append("chapters=$chapterCount, toc=$tocNodeCount, coverCh=$hasCoverChapter")
+        append(", illus=${book.illustrations.size}")
+        if (!firstChapterPath.isNullOrBlank()) {
+            append(" · ch0=$firstChapterPath")
+        }
+    }
+    val coverProbeSummary = buildString {
+        append(book.coverProbeState.name)
+        if (!book.coverPath.isNullOrBlank()) {
+            append(" · ")
+            append(book.coverPath)
+        }
+    }
+    return listOf(
+        BookParseDiagnosticRow(
+            labelRes = R.string.book_detail_diag_identity,
+            value = "#${book.id} · ${book.bookUuid.ifBlank { "-" }}",
+        ),
+        BookParseDiagnosticRow(
+            labelRes = R.string.book_detail_diag_hash,
+            value = book.fileHash?.ifBlank { "-" } ?: "-",
+        ),
+        BookParseDiagnosticRow(
+            labelRes = R.string.book_detail_diag_writing,
+            value = declaredWriting,
+        ),
+        BookParseDiagnosticRow(
+            labelRes = R.string.book_detail_diag_chapters,
+            value = chapterSummary,
+        ),
+        BookParseDiagnosticRow(
+            labelRes = R.string.book_detail_diag_cover_probe,
+            value = coverProbeSummary,
+        ),
+        BookParseDiagnosticRow(
+            labelRes = R.string.book_detail_diag_sandbox_uri,
+            value = book.fileUri.ifBlank { "-" },
+        ),
+    )
 }
 
 @Preview(showBackground = true)

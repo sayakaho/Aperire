@@ -3,7 +3,8 @@ import { getMetadata } from '../store';
 import { annotateBlankLines, annotateLeadingSpaces } from './blank-lines';
 
 const IMG_SRC_GLOBAL_REGEX = /<img\b[^>]*?\bsrc=["']([^"']+)["']/gi;
-const MAX_CACHED_CHAPTERS = 10;
+const DEFAULT_MAX_CACHED_CHAPTERS = 10;
+const EXPANDED_MAX_CACHED_CHAPTERS = 20;
 const MAX_PREWARM_IMAGES_PER_CHAPTER = 3;
 const MAX_PREPARED_IMAGES_PER_CHAPTER = 8;
 const MAX_PREPARED_SECTIONS = 2;
@@ -150,7 +151,10 @@ export class ChapterCache {
         const meta = getMetadata();
         const total = meta.totalChapters;
         const minIdx = meta.minChapterIndex;
-        const queue = [centerIndex + 1, centerIndex - 1, centerIndex + 2]
+        const expanded = Boolean(meta.expandedPreloadWindow);
+        const offsets = expanded ? [1, -1, 2, 3, -2, 4] : [1, -1, 2];
+        const queue = offsets
+            .map((offset) => centerIndex + offset)
             .filter((idx) => idx >= minIdx && idx < total);
 
         if (queue.length === 0) return;
@@ -164,7 +168,9 @@ export class ChapterCache {
                 return;
             }
             const idx = queue[cursor++];
-            const shouldWarmAssets = idx === centerIndex + 1 || idx === centerIndex - 1;
+            const shouldWarmAssets = expanded
+                ? (idx === centerIndex + 1 || idx === centerIndex - 1 || idx === centerIndex + 2)
+                : (idx === centerIndex + 1 || idx === centerIndex - 1);
             const cached = this.bundleCache.get(idx);
 
             const scheduleStep = () => {
@@ -280,7 +286,10 @@ export class ChapterCache {
     }
 
     private evictFarthestIfNeeded(protectedIndex: number): void {
-        while (this.bundleCache.size > MAX_CACHED_CHAPTERS) {
+        const maxCached = getMetadata().expandedPreloadWindow
+            ? EXPANDED_MAX_CACHED_CHAPTERS
+            : DEFAULT_MAX_CACHED_CHAPTERS;
+        while (this.bundleCache.size > maxCached) {
             let victimKey: number | null = null;
             let maxDistance = -1;
             for (const key of this.bundleCache.keys()) {

@@ -89,6 +89,8 @@ import com.dollchestra.aperire.ui.settings.BookshelfSettingsViewModel
 import com.dollchestra.aperire.ui.settings.CategoryManagementScreen
 import com.dollchestra.aperire.ui.settings.CategoryManagementViewModel
 import com.dollchestra.aperire.ui.settings.CustomCssEditorScreen
+import com.dollchestra.aperire.ui.settings.DeveloperOptionsScreen
+import com.dollchestra.aperire.ui.settings.DiagnosticLogsScreen
 import com.dollchestra.aperire.ui.settings.GroupAliasManagementScreen
 import com.dollchestra.aperire.ui.settings.GroupAliasManagementViewModel
 import com.dollchestra.aperire.ui.settings.LicensesScreen
@@ -1369,7 +1371,17 @@ private fun EntryProviderScope<NavKey>.settingsEntries(
         AboutSettingsScreen(
             onBack = popBackStack,
             onNavigateToLicenses = { navigateTo(LicensesRoute) },
+            onNavigateToDeveloperOptions = { navigateTo(DeveloperOptionsRoute) },
         )
+    }
+    settingsEntry<DeveloperOptionsRoute>(topBarTransferAction) {
+        DeveloperOptionsScreen(
+            onBack = popBackStack,
+            onNavigateToDiagnosticLogs = { navigateTo(DiagnosticLogsRoute) },
+        )
+    }
+    settingsEntry<DiagnosticLogsRoute>(topBarTransferAction) {
+        DiagnosticLogsScreen(onBack = popBackStack)
     }
     settingsEntry<LicensesRoute>(topBarTransferAction) {
         LicensesScreen(onBack = popBackStack)

@@ -487,12 +487,24 @@ class BookAssetProvider(
     }
 
     private fun buildWindowIndices(centerChapterIndex: Int, validRange: IntRange): List<Int> = buildList {
-        val candidates = intArrayOf(
-            centerChapterIndex,
-            centerChapterIndex + 1,
-            centerChapterIndex - 1,
-            centerChapterIndex + 2
-        )
+        val candidates = if (expandedPreloadWindowEnabled) {
+            intArrayOf(
+                centerChapterIndex,
+                centerChapterIndex + 1,
+                centerChapterIndex - 1,
+                centerChapterIndex + 2,
+                centerChapterIndex + 3,
+                centerChapterIndex - 2,
+                centerChapterIndex + 4,
+            )
+        } else {
+            intArrayOf(
+                centerChapterIndex,
+                centerChapterIndex + 1,
+                centerChapterIndex - 1,
+                centerChapterIndex + 2,
+            )
+        }
         for (c in candidates) {
             if (c in validRange && !contains(c)) add(c)
         }
@@ -650,6 +662,9 @@ class BookAssetProvider(
     }
 
     companion object {
+        @Volatile
+        var expandedPreloadWindowEnabled: Boolean = false
+
         private const val TAG = "BookAssetProvider"
         private const val MEDIA_CACHE_CONTROL = "public, max-age=86400, immutable"
         private const val DEFAULT_HARVEST_START_DELAY_MS = 1_500L
