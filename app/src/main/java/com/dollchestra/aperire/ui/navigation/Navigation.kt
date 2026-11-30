@@ -269,6 +269,7 @@ fun AperireNavigation(
                 MainNavAction.OpenCategoryManagement -> navigateTo(CategoryManagementRoute)
                 MainNavAction.OpenAccounts -> navigateTo(AccountsSettingsRoute)
                 is MainNavAction.OpenSettingsCategory -> navigateTo(action.category.toRoute())
+                is MainNavAction.OpenRoute -> navigateTo(action.route)
             }
         }
     }

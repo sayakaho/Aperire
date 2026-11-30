@@ -58,6 +58,7 @@ import com.dollchestra.aperire.ui.components.book.BookCover
 import com.dollchestra.aperire.ui.components.book.BookCoverCollage
 import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.adaptive.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.DirectionalSwitchContent
@@ -175,38 +176,91 @@ private fun BookRankList(
     onOpenBookDetail: (Long) -> Unit,
     onRequestPurgeBook: (Book) -> Unit,
 ) {
-    if (books.isEmpty()) {
-        StatsRankEmptyCard(
-            message = stringResource(R.string.stats_rank_empty_books),
-            modifier = Modifier.padding(horizontal = StatsTopRankDefaults.HorizontalPadding),
-        )
-        return
+    val isExpanded = currentAperireAdaptiveLayout().isExpanded
+    when {
+        books.isEmpty() -> {
+            StatsRankEmptyCard(
+                message = stringResource(R.string.stats_rank_empty_books),
+                modifier = Modifier.padding(horizontal = StatsTopRankDefaults.HorizontalPadding),
+            )
+        }
+        isExpanded && books.size > 1 -> {
+            BookRankTwoColumnGrid(
+                books = books,
+                skeuomorphicCover = skeuomorphicCover,
+                onOpenBookDetail = onOpenBookDetail,
+                onRequestPurgeBook = onRequestPurgeBook,
+            )
+        }
+        else -> {
+            val totalCount = books.size
+            Column(
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = StatsTopRankDefaults.HorizontalPadding),
+            ) {
+                books.forEachIndexed { index, item ->
+                    BookRankRow(
+                        item = item,
+                        shape = segmentedShape(
+                            index = index,
+                            count = totalCount,
+                            outerCorner = StatsTopRankDefaults.OuterCorner,
+                            innerCorner = StatsTopRankDefaults.InnerCorner,
+                        ),
+                        skeuomorphicCover = skeuomorphicCover,
+                        onClick = { onOpenBookDetail(item.book.id) },
+                        onRequestPurge = if (item.book.isArchived) {
+                            { onRequestPurgeBook(item.book) }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+        }
     }
+}
 
-    val totalCount = books.size
+@Composable
+private fun BookRankTwoColumnGrid(
+    books: List<BookReadingRankItem>,
+    skeuomorphicCover: Boolean,
+    onOpenBookDetail: (Long) -> Unit,
+    onRequestPurgeBook: (Book) -> Unit,
+) {
+    val rows = remember(books) { books.chunked(2) }
     Column(
-        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = StatsTopRankDefaults.HorizontalPadding),
     ) {
-        books.forEachIndexed { index, item ->
-            BookRankRow(
-                item = item,
-                shape = segmentedShape(
-                    index = index,
-                    count = totalCount,
-                    outerCorner = StatsTopRankDefaults.OuterCorner,
-                    innerCorner = StatsTopRankDefaults.InnerCorner,
-                ),
-                skeuomorphicCover = skeuomorphicCover,
-                onClick = { onOpenBookDetail(item.book.id) },
-                onRequestPurge = if (item.book.isArchived) {
-                    { onRequestPurgeBook(item.book) }
-                } else {
-                    null
-                },
-            )
+        rows.forEach { pair ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                pair.forEach { item ->
+                    Box(modifier = Modifier.weight(1f)) {
+                        BookRankRow(
+                            item = item,
+                            shape = CardShape,
+                            skeuomorphicCover = skeuomorphicCover,
+                            onClick = { onOpenBookDetail(item.book.id) },
+                            onRequestPurge = if (item.book.isArchived) {
+                                { onRequestPurgeBook(item.book) }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+                if (pair.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
         }
     }
 }

@@ -159,7 +159,8 @@ fun SegmentedNavigationItem(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    trailingIcon: ImageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+    trailingIcon: ImageVector? = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+    selected: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
@@ -173,6 +174,14 @@ fun SegmentedNavigationItem(
         enabled = enabled,
     )
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val itemColors = if (selected) {
+        ListItemDefaults.expressiveSegmentedColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+    } else {
+        ListItemDefaults.expressiveSegmentedColors()
+    }
 
     CompositionLocalProvider(LocalRippleConfiguration provides null) {
         SegmentedListItem(
@@ -181,7 +190,7 @@ fun SegmentedNavigationItem(
             interactionSource = interactionSource,
             shapes = shapes,
             verticalAlignment = Alignment.CenterVertically,
-            colors = ListItemDefaults.expressiveSegmentedColors(),
+            colors = itemColors,
             leadingContent = icon?.let {
                 {
                     SegmentedPressLeadingIcon(
@@ -193,17 +202,19 @@ fun SegmentedNavigationItem(
             },
             content = { SegmentedItemTitle(title, enabled) },
             supportingContent = subtitle?.let { { SegmentedItemSubtitle(it, enabled) } },
-            trailingContent = {
-                Icon(
-                    imageVector = trailingIcon,
-                    contentDescription = null,
-                    tint = if (enabled) MaterialTheme.colorScheme.outline
-                    else MaterialTheme.colorScheme.outline.copy(alpha = SegmentedDisabledAlpha),
-                    modifier = Modifier.graphicsLayer {
-                        val nudge = NavigationArrowPressNudge.toPx() * pressFeedback.pressProgress.value
-                        translationX = if (isRtl) -nudge else nudge
-                    }
-                )
+            trailingContent = trailingIcon?.let { resolvedTrailingIcon ->
+                {
+                    Icon(
+                        imageVector = resolvedTrailingIcon,
+                        contentDescription = null,
+                        tint = if (enabled) MaterialTheme.colorScheme.outline
+                        else MaterialTheme.colorScheme.outline.copy(alpha = SegmentedDisabledAlpha),
+                        modifier = Modifier.graphicsLayer {
+                            val nudge = NavigationArrowPressNudge.toPx() * pressFeedback.pressProgress.value
+                            translationX = if (isRtl) -nudge else nudge
+                        }
+                    )
+                }
             },
             modifier = modifier
                 .fadeDuringSliderPeek()

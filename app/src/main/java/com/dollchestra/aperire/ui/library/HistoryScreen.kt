@@ -53,8 +53,10 @@ import com.dollchestra.aperire.ui.components.history.HistoryZineCallbacks
 import com.dollchestra.aperire.ui.components.history.historyZineItems
 import com.dollchestra.aperire.ui.components.history.rememberHistoryAtmosphereClock
 import com.dollchestra.aperire.ui.components.history.rememberZineDateFormatters
+import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
@@ -223,6 +225,7 @@ fun HistoryContent(
         },
         featherEnabled = false,
         bottomInset = AperireBottomInset.MainFloatingBar,
+        contentWidth = AperireContentWidth.Custom(AdaptiveBreakpoints.EditorialContentMaxWidth),
         contentHorizontalPadding = 0.dp,
         modifier = modifier,
     ) { contentPadding ->

@@ -64,6 +64,7 @@ import com.dollchestra.aperire.ui.components.book.BookCover
 import com.dollchestra.aperire.ui.components.book.BookImageAnchorRegistry
 import com.dollchestra.aperire.ui.components.book.bookCoverAnchorKey
 import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
+import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.FlatBookShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -135,6 +136,7 @@ internal fun BookDetailCoverCarousel(
 ) {
     val density = LocalDensity.current
     val initialWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+        .coerceAtMost(AdaptiveBreakpoints.EditorialContentMaxWidth)
     var containerWidthDp by remember(density) { mutableStateOf(initialWidthDp) }
     val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
     val heroCoverSizePx = remember(density, coverWidth) {
@@ -393,6 +395,7 @@ internal fun BookDetailCarouselIndicator(
         (slotCount - 1) + CarouselDefaults.IndicatorScrubPillWidth
     val expandedCapsuleWidth = expandedDotsWidth + CarouselDefaults.IndicatorCapsuleHorizontalPadding * 2
     val initialContainerWidthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+        .coerceAtMost(AdaptiveBreakpoints.EditorialContentMaxWidth)
     var containerWidthDp by remember(density) { mutableStateOf(initialContainerWidthDp) }
     val availableWidth = (containerWidthDp - CarouselDefaults.IndicatorEdgeMargin * 2).coerceAtLeast(140.dp)
     val touchWidth = availableWidth.coerceAtMost(CarouselDefaults.IndicatorMaxTouchWidth)

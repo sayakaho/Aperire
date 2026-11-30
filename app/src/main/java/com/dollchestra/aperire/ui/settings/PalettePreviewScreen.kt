@@ -87,6 +87,7 @@ import com.dollchestra.aperire.domain.system.resolveSpecVersion
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
+import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ColorPickerDialog
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
@@ -300,6 +301,7 @@ fun PalettePreviewScreen(
     AperireScaffold(
         title = stringResource(R.string.palette_preview_title),
         onBack = onBack,
+        contentWidth = AperireContentWidth.FullBleed,
         modifier = modifier,
         actions = {
             AnimatedVisibility(

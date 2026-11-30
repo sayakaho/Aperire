@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -34,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.adaptive.currentAperireAdaptiveLayout
+import com.dollchestra.aperire.ui.designsystem.kit.AdaptiveSheetEdge
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
@@ -70,10 +75,14 @@ fun ReaderSettingsSheet(
         }
     }
 
+    val isSideSheet = currentAperireAdaptiveLayout().isExpanded
+
     AperireInWindowModalSheet(
         visible = visible,
         heightFraction = 0.72f,
         peekController = peekController,
+        sideSheetEdge = AdaptiveSheetEdge.End,
+        sideSheetWidth = AdaptiveBreakpoints.SideSheetWidth,
         onDismiss = {
             peekController.clear()
             viewModel.flushPendingChangesNow()
@@ -81,6 +90,9 @@ fun ReaderSettingsSheet(
         }
     ) {
         var selectedCategory by rememberSaveable { mutableStateOf(ReaderSettingsCategory.Typography) }
+        if (isSideSheet) {
+            Spacer(modifier = Modifier.height(8.dp))
+        }
         ReaderSettingsPanel(
             selectedCategory = selectedCategory,
             onCategorySelected = { selectedCategory = it },

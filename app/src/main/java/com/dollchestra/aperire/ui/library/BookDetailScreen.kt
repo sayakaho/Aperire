@@ -40,18 +40,24 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -218,6 +224,9 @@ import com.dollchestra.aperire.ui.components.book.bookIllustrationAnchorKey
 import com.dollchestra.aperire.ui.components.book.decodeBookThumbnailBitmap
 import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
 import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
+import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.adaptive.currentAperireAdaptiveLayout
+import com.dollchestra.aperire.ui.designsystem.kit.AdaptiveSheetEdge
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogConfirmButton
@@ -1174,15 +1183,24 @@ fun BookDetailContent(
                 }
             }
 
+            val adaptiveLayout = currentAperireAdaptiveLayout()
+            val isExpandedTwoPane = adaptiveLayout.isExpanded
+            LaunchedEffect(isExpandedTwoPane) {
+                if (isExpandedTwoPane && collapseState.collapseOffsetPx > 0f) {
+                    collapseState.animateTo(target = 0f, animationSpec = MotionTokens.smoothPlacement())
+                }
+            }
+
             Scaffold(
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets.navigationBars,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 modifier = modifier
             ) { innerPadding ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
+                val collapseGestureModifier = if (isExpandedTwoPane) {
+                    Modifier
+                } else {
+                    Modifier
                         .pointerInput(collapseState) {
                             val velocityTracker = VelocityTracker()
                             awaitEachGesture {
@@ -1210,6 +1228,12 @@ fun BookDetailContent(
                             }
                         }
                         .nestedScroll(nestedScrollConnection)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(collapseGestureModifier)
                 ) {
                     BookDetailBackdrop(
                         displayBook = displayBook,
@@ -1232,8 +1256,25 @@ fun BookDetailContent(
                     )
                     val showReadCta = displayBook.hasLocalSource
 
-                    BookDetailCollapsingStage(
+                    val stageModifier = when {
+                        isExpandedTwoPane -> Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(
+                                WindowInsets.navigationBars
+                                    .union(WindowInsets.displayCutout)
+                                    .only(WindowInsetsSides.Horizontal)
+                            )
+                        adaptiveLayout.isMediumOrWider -> Modifier
+                            .align(Alignment.TopCenter)
+                            .widthIn(max = AdaptiveBreakpoints.EditorialContentMaxWidth)
+                            .fillMaxSize()
+                        else -> Modifier.fillMaxSize()
+                    }
+
+                    BookDetailAdaptiveStage(
+                        isExpandedTwoPane = isExpandedTwoPane,
                         collapseState = collapseState,
+                        modifier = stageModifier,
                         heroContent = {
                             BookDetailHeroSection(
                                 book = displayBook,
@@ -1613,8 +1654,7 @@ fun BookDetailContent(
                                     )
                                 }
                             }
-                        },
-                        modifier = Modifier.fillMaxSize()
+                        }
                     )
 
                     var tocSheetMounted by remember { mutableStateOf(false) }
@@ -1758,6 +1798,143 @@ private fun BookDetailBackdrop(
                         )
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun BookDetailAdaptiveStage(
+    isExpandedTwoPane: Boolean,
+    collapseState: BookDetailCollapseState,
+    heroContent: @Composable () -> Unit,
+    sheetContent: @Composable () -> Unit,
+    pinnedCardContent: @Composable () -> Unit,
+    coverContent: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    carouselContent: (@Composable () -> Unit)? = null,
+    readCtaContent: (@Composable () -> Unit)? = null
+) {
+    if (isExpandedTwoPane) {
+        BookDetailExpandedTwoPaneStage(
+            collapseState = collapseState,
+            heroContent = heroContent,
+            sheetContent = sheetContent,
+            pinnedCardContent = pinnedCardContent,
+            coverContent = coverContent,
+            carouselContent = carouselContent,
+            readCtaContent = readCtaContent,
+            modifier = modifier,
+        )
+    } else {
+        BookDetailCollapsingStage(
+            collapseState = collapseState,
+            heroContent = heroContent,
+            sheetContent = sheetContent,
+            pinnedCardContent = pinnedCardContent,
+            coverContent = coverContent,
+            carouselContent = carouselContent,
+            readCtaContent = readCtaContent,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun BookDetailExpandedTwoPaneStage(
+    collapseState: BookDetailCollapseState,
+    heroContent: @Composable () -> Unit,
+    sheetContent: @Composable () -> Unit,
+    pinnedCardContent: @Composable () -> Unit,
+    coverContent: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    carouselContent: (@Composable () -> Unit)? = null,
+    readCtaContent: (@Composable () -> Unit)? = null
+) {
+    val hasCarousel = carouselContent != null
+    val hasReadCta = readCtaContent != null
+    Layout(
+        contents = listOf(
+            heroContent,
+            sheetContent,
+            pinnedCardContent,
+            coverContent,
+            carouselContent ?: {},
+            readCtaContent ?: {}
+        ),
+        modifier = modifier
+    ) { measurables, constraints ->
+        val totalWidth = constraints.maxWidth
+        val totalHeight = constraints.maxHeight
+        val outerPaddingPx = 20.dp.roundToPx()
+        val paneGapPx = 20.dp.roundToPx()
+        val leadMinPx = AdaptiveBreakpoints.BookDetailLeadPaneMinWidth.roundToPx()
+        val leadMaxPx = AdaptiveBreakpoints.BookDetailLeadPaneMaxWidth.roundToPx()
+        val leadWidthPx = (totalWidth * 0.36f).roundToInt().coerceIn(leadMinPx, leadMaxPx)
+        val rightWidthPx = (totalWidth - outerPaddingPx * 2 - leadWidthPx - paneGapPx).coerceAtLeast(0)
+
+        val topChromeY = collapseState.headerCardTopPx.roundToInt()
+        val sheetTopY = (topChromeY + BookDetailDefaults.HeaderActionRowHeight.roundToPx() + 12.dp.roundToPx())
+            .coerceIn(0, totalHeight)
+        val sheetHeightPx = (totalHeight - sheetTopY).coerceAtLeast(0)
+
+        val leadConstraints = Constraints(
+            minWidth = leadWidthPx,
+            maxWidth = leadWidthPx,
+            minHeight = 0,
+            maxHeight = totalHeight,
+        )
+        val heroPlaceable = measurables[BookDetailDefaults.SlotHero].firstOrNull()?.measure(leadConstraints)
+        val measuredHeroHeight = heroPlaceable?.height ?: 0
+        val sheetPlaceable = measurables[BookDetailDefaults.SlotSheet].firstOrNull()?.measure(
+            Constraints.fixed(rightWidthPx, sheetHeightPx)
+        )
+        val pinnedCardPlaceable = measurables[BookDetailDefaults.SlotPinnedHeader].firstOrNull()
+            ?.measure(constraints.copy(minHeight = 0))
+        val coverPlaceable = measurables[BookDetailDefaults.SlotCover].firstOrNull()
+            ?.measure(Constraints(minWidth = 0, maxWidth = leadWidthPx, minHeight = 0, maxHeight = totalHeight))
+        val carouselPlaceable = if (hasCarousel) {
+            measurables[BookDetailDefaults.SlotCarousel].firstOrNull()?.measure(leadConstraints)
+        } else {
+            null
+        }
+        val readCtaHeightPx = collapseState.ctaHeightPx.roundToInt().coerceAtLeast(0)
+        val readCtaPlaceable = if (hasReadCta) {
+            measurables[BookDetailDefaults.SlotReadCta].firstOrNull()
+                ?.measure(Constraints.fixed(leadWidthPx, readCtaHeightPx))
+        } else {
+            null
+        }
+
+        val leadStartX = outerPaddingPx
+        val rightStartX = leadStartX + leadWidthPx + paneGapPx
+        val coverStartOffsetY = collapseState.heroTopPaddingPx.roundToInt()
+        val centeredHeroY = ((totalHeight - measuredHeroHeight) / 2)
+            .coerceAtLeast(sheetTopY - coverStartOffsetY)
+            .coerceAtLeast(0)
+        val coverW = coverPlaceable?.width ?: 0
+        val coverStartX = leadStartX + ((leadWidthPx - coverW) / 2).coerceAtLeast(0)
+
+        layout(totalWidth, totalHeight) {
+            heroPlaceable?.placeRelative(leadStartX, centeredHeroY, zIndex = 0f)
+            carouselPlaceable?.placeRelative(
+                x = leadStartX,
+                y = centeredHeroY + coverStartOffsetY,
+                zIndex = 2f,
+            )
+            if (!hasCarousel) {
+                coverPlaceable?.placeRelative(
+                    x = coverStartX,
+                    y = centeredHeroY + coverStartOffsetY,
+                    zIndex = 2f,
+                )
+            }
+            if (readCtaPlaceable != null && measuredHeroHeight > 0) {
+                val ctaTop = centeredHeroY + measuredHeroHeight -
+                    collapseState.heroBottomPaddingPx.roundToInt() - readCtaHeightPx
+                readCtaPlaceable.placeRelative(leadStartX, ctaTop, zIndex = 3f)
+            }
+            sheetPlaceable?.placeRelative(rightStartX, sheetTopY, zIndex = 2f)
+            pinnedCardPlaceable?.placeRelative(0, topChromeY, zIndex = 4f)
         }
     }
 }
@@ -3324,6 +3501,8 @@ private fun BookDetailTocSheet(
     AperireInWindowModalSheet(
         visible = visible,
         heightFraction = BookDetailDefaults.TocSheetHeightFraction,
+        sideSheetEdge = AdaptiveSheetEdge.End,
+        sideSheetWidth = AdaptiveBreakpoints.NavigationSideSheetWidth,
         onDismiss = onDismiss
     ) {
         val tocNavigationState = rememberTocNavigationState(

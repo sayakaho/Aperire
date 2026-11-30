@@ -10,13 +10,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,8 +62,11 @@ import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.stats.StatsDistributionCard
 import com.dollchestra.aperire.ui.components.stats.StatsTrendingSection
 import com.dollchestra.aperire.ui.components.stats.statsTopRankItems
+import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.adaptive.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
@@ -157,15 +163,19 @@ fun ReadingStatsContent(
         }
     }
 
+    val adaptiveLayout = currentAperireAdaptiveLayout()
+
     AperireScaffold(
         title = stringResource(R.string.stats_title),
         tier = AperireTopBarTier.Secondary,
         collapsingTitle = true,
         onBack = onBack,
         bottomInset = AperireBottomInset.SystemBar,
+        contentWidth = AperireContentWidth.Wide,
         contentHorizontalPadding = 0.dp,
         extendedHeader = {
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
@@ -177,7 +187,9 @@ fun ReadingStatsContent(
                     onItemSelected = { selectedPeriod = it },
                     variant = ButtonGroupVariant.Scrollable,
                     minItemWidth = 56.dp,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .widthIn(max = AdaptiveBreakpoints.WideContentMaxWidth)
+                        .fillMaxWidth(),
                     itemLabel = { stringResource(it.labelRes) },
                 )
             }
@@ -190,20 +202,30 @@ fun ReadingStatsContent(
         ) {
             val horizontalItemPadding = Modifier.padding(horizontal = AperireScaffoldDefaults.ContentHorizontalPadding)
 
-            item(key = "stats_hero_kpi") {
-                StatsHeroCard(
-                    summary = summary,
-                    selectedPeriod = contentPeriod,
-                    modifier = horizontalItemPadding,
-                )
-            }
+            if (adaptiveLayout.isMediumOrWider) {
+                item(key = "stats_bento_overview") {
+                    StatsBentoOverviewRow(
+                        summary = summary,
+                        selectedPeriod = contentPeriod,
+                        modifier = horizontalItemPadding,
+                    )
+                }
+            } else {
+                item(key = "stats_hero_kpi") {
+                    StatsHeroCard(
+                        summary = summary,
+                        selectedPeriod = contentPeriod,
+                        modifier = horizontalItemPadding,
+                    )
+                }
 
-            item(key = "stats_books_overview") {
-                StatsBooksOverviewRow(
-                    summary = summary,
-                    selectedPeriod = contentPeriod,
-                    modifier = horizontalItemPadding.padding(top = 14.dp),
-                )
+                item(key = "stats_books_overview") {
+                    StatsBooksOverviewRow(
+                        summary = summary,
+                        selectedPeriod = contentPeriod,
+                        modifier = horizontalItemPadding.padding(top = 14.dp),
+                    )
+                }
             }
 
             item(key = "stats_trending_section") {
@@ -574,6 +596,50 @@ private fun HeroTrendSparkline(
             radius = 2.8.dp.toPx(),
             center = endPoint,
         )
+    }
+}
+
+@Composable
+private fun StatsBentoOverviewRow(
+    summary: ReadingStatisticsSummary,
+    selectedPeriod: StatsPeriod,
+    modifier: Modifier = Modifier,
+) {
+    val periodStats = remember(summary, selectedPeriod) { summary.rankingsFor(selectedPeriod) }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+    ) {
+        StatsHeroCard(
+            summary = summary,
+            selectedPeriod = selectedPeriod,
+            modifier = Modifier
+                .weight(1.45f)
+                .fillMaxHeight(),
+        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+        ) {
+            BookOverviewCard(
+                title = stringResource(R.string.stats_kpi_books_read),
+                count = periodStats.booksReadCount,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
+            BookOverviewCard(
+                title = stringResource(R.string.stats_kpi_books_completed),
+                count = periodStats.booksCompletedCount,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
+        }
     }
 }
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.RestartAlt
@@ -27,13 +28,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
+import com.dollchestra.aperire.ui.designsystem.kit.LocalEmbeddedInDetailPane
 import com.dollchestra.aperire.ui.designsystem.kit.rememberDockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsCategory
@@ -147,6 +153,8 @@ fun ReaderSettingsContent(
     modifier: Modifier = Modifier,
     panelContent: @Composable (PaddingValues) -> Unit,
 ) {
+    val isEmbeddedDetail = LocalEmbeddedInDetailPane.current
+
     AperireScaffold(
         title = stringResource(R.string.reader_settings_title),
         onBack = onBack,
@@ -164,16 +172,42 @@ fun ReaderSettingsContent(
             }
         },
         scrollBehavior = scrollBehavior,
+        extendedHeader = if (isEmbeddedDetail) {
+            {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 8.dp),
+                ) {
+                    ButtonGroup(
+                        items = ReaderSettingsCategory.entries,
+                        selectedItem = selectedCategory,
+                        onItemSelected = onSelectCategory,
+                        variant = ButtonGroupVariant.Scrollable,
+                        modifier = Modifier
+                            .widthIn(max = AdaptiveBreakpoints.ReadableContentMaxWidth)
+                            .fillMaxWidth(),
+                        itemLabel = { stringResource(it.titleRes) },
+                    )
+                }
+            }
+        } else {
+            null
+        },
         bottomBar = {
-            ReaderSettingsDock(
-                selectedCategory = selectedCategory,
-                onCategorySelected = onSelectCategory,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentWidth(Alignment.CenterHorizontally)
-                    .navigationBarsPadding()
-                    .padding(bottom = DockMetrics.BottomMargin)
-            )
+            if (!isEmbeddedDetail) {
+                ReaderSettingsDock(
+                    selectedCategory = selectedCategory,
+                    onCategorySelected = onSelectCategory,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .wrapContentWidth(Alignment.CenterHorizontally)
+                        .navigationBarsPadding()
+                        .padding(bottom = DockMetrics.BottomMargin)
+                )
+            }
         },
         bottomInset = AperireBottomInset.MainFloatingBar,
         modifier = modifier,

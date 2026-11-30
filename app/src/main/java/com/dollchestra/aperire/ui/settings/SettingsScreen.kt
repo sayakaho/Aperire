@@ -1,12 +1,17 @@
 package com.dollchestra.aperire.ui.settings
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -23,8 +28,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,27 +44,42 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.resolveUserProfile
+import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.adaptive.PreviewAperireFormFactors
+import com.dollchestra.aperire.ui.designsystem.adaptive.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
+import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
+import com.dollchestra.aperire.ui.designsystem.kit.LocalEmbeddedInDetailPane
+import com.dollchestra.aperire.ui.designsystem.kit.LocalScaffoldTopBarLeadingAction
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.aperireTopEdgeFade
 import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.navigation.BookshelfImportRoute
+import com.dollchestra.aperire.ui.navigation.CategoryManagementRoute
+import com.dollchestra.aperire.ui.navigation.CustomCssEditorRoute
+import com.dollchestra.aperire.ui.navigation.DeveloperOptionsRoute
+import com.dollchestra.aperire.ui.navigation.GroupAliasManagementRoute
+import com.dollchestra.aperire.ui.navigation.LicensesRoute
+import com.dollchestra.aperire.ui.navigation.PalettePreviewRoute
+import com.dollchestra.aperire.ui.navigation.ReaderFontSettingsRoute
+import com.dollchestra.aperire.ui.navigation.RegularRoute
 
 private object SettingsDefaults {
     val AccountSectionSpacing = 16.dp
@@ -104,6 +129,25 @@ enum class SettingsCategory(
     )
 }
 
+enum class SettingsPaneDestination {
+    Accounts,
+    Appearance,
+    BookManagement,
+    Bookshelf,
+    Reader,
+    DataAndBackup,
+    About,
+}
+
+private fun SettingsCategory.toPaneDestination(): SettingsPaneDestination = when (this) {
+    SettingsCategory.Appearance -> SettingsPaneDestination.Appearance
+    SettingsCategory.BookManagement -> SettingsPaneDestination.BookManagement
+    SettingsCategory.Bookshelf -> SettingsPaneDestination.Bookshelf
+    SettingsCategory.Reader -> SettingsPaneDestination.Reader
+    SettingsCategory.DataAndBackup -> SettingsPaneDestination.DataAndBackup
+    SettingsCategory.About -> SettingsPaneDestination.About
+}
+
 sealed interface SettingsAction {
     data class NavigateToCategory(val category: SettingsCategory) : SettingsAction
     data object OpenAccount : SettingsAction
@@ -117,32 +161,147 @@ fun SettingsScreen(
     userAvatar: UserAvatar = UserAvatar.DEFAULT,
     onNavigateToCategory: (SettingsCategory) -> Unit = {},
     onAccountClick: () -> Unit = {},
+    onOpenRoute: ((RegularRoute) -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     scrollToTopController: DockScrollToTopController? = null,
 ) {
     val context = LocalContext.current
+    val adaptiveLayout = currentAperireAdaptiveLayout()
+    val useTwoPane = adaptiveLayout.isExpanded && onOpenRoute != null
+    var selectedPane by rememberSaveable { mutableStateOf(SettingsPaneDestination.Appearance) }
+
     LaunchedEffect(context) {
         AppWarmupCoordinator.warmupSettingsHub(context)
     }
 
-    val handleAction = remember(onNavigateToCategory, onAccountClick) {
+    val handleAction = remember(useTwoPane, onNavigateToCategory, onAccountClick) {
         { action: SettingsAction ->
-            when (action) {
-                is SettingsAction.NavigateToCategory -> onNavigateToCategory(action.category)
-                SettingsAction.OpenAccount -> onAccountClick()
+            if (useTwoPane) {
+                selectedPane = when (action) {
+                    is SettingsAction.NavigateToCategory -> action.category.toPaneDestination()
+                    SettingsAction.OpenAccount -> SettingsPaneDestination.Accounts
+                }
+            } else {
+                when (action) {
+                    is SettingsAction.NavigateToCategory -> onNavigateToCategory(action.category)
+                    SettingsAction.OpenAccount -> onAccountClick()
+                }
             }
         }
     }
 
-    SettingsContent(
-        googleProfile = googleProfile,
-        webDavConfig = webDavConfig,
-        userAvatar = userAvatar,
-        onAction = handleAction,
-        actions = actions,
-        scrollToTopController = scrollToTopController,
-        modifier = modifier,
-    )
+    if (adaptiveLayout.isExpanded && onOpenRoute != null) {
+        val openSubRoute = onOpenRoute
+        Row(modifier = modifier.fillMaxSize()) {
+            SettingsContent(
+                googleProfile = googleProfile,
+                webDavConfig = webDavConfig,
+                userAvatar = userAvatar,
+                onAction = handleAction,
+                selectedDestination = selectedPane,
+                contentWidth = AperireContentWidth.FullBleed,
+                actions = actions,
+                scrollToTopController = scrollToTopController,
+                modifier = Modifier
+                    .width(AdaptiveBreakpoints.SettingsMasterPaneWidth)
+                    .fillMaxHeight(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(1.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
+                CompositionLocalProvider(
+                    LocalEmbeddedInDetailPane provides true,
+                    LocalScaffoldTopBarLeadingAction provides null,
+                ) {
+                    Crossfade(
+                        targetState = selectedPane,
+                        label = "settings_two_pane_detail",
+                        modifier = Modifier.fillMaxSize(),
+                    ) { destination ->
+                        SettingsEmbeddedDetailPane(
+                            destination = destination,
+                            onSelectDestination = { selectedPane = it },
+                            onOpenRoute = openSubRoute,
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        SettingsContent(
+            googleProfile = googleProfile,
+            webDavConfig = webDavConfig,
+            userAvatar = userAvatar,
+            onAction = handleAction,
+            actions = actions,
+            scrollToTopController = scrollToTopController,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun SettingsEmbeddedDetailPane(
+    destination: SettingsPaneDestination,
+    onSelectDestination: (SettingsPaneDestination) -> Unit,
+    onOpenRoute: (RegularRoute) -> Unit,
+) {
+    when (destination) {
+        SettingsPaneDestination.Accounts -> {
+            AccountsSettingsScreen(
+                onBack = {},
+                viewModel = viewModel<AccountsSettingsViewModel>(),
+            )
+        }
+        SettingsPaneDestination.Appearance -> {
+            AppearanceSettingsScreen(
+                viewModel = viewModel<AppearanceSettingsViewModel>(),
+                onBack = {},
+                onNavigateToPalettePreview = { onOpenRoute(PalettePreviewRoute) },
+            )
+        }
+        SettingsPaneDestination.BookManagement -> {
+            BookManagementSettingsScreen(
+                viewModel = viewModel<BookManagementSettingsViewModel>(),
+                onBack = {},
+                onNavigateToImport = { onOpenRoute(BookshelfImportRoute) },
+                onNavigateToAccounts = { onSelectDestination(SettingsPaneDestination.Accounts) },
+            )
+        }
+        SettingsPaneDestination.Bookshelf -> {
+            BookshelfSettingsScreen(
+                viewModel = viewModel<BookshelfSettingsViewModel>(),
+                onBack = {},
+                onNavigateToCategoryManagement = { onOpenRoute(CategoryManagementRoute) },
+                onNavigateToGroupAliasManagement = { onOpenRoute(GroupAliasManagementRoute) },
+            )
+        }
+        SettingsPaneDestination.Reader -> {
+            ReaderSettingsScreen(
+                onBack = {},
+                onNavigateToCustomCss = { onOpenRoute(CustomCssEditorRoute) },
+                onNavigateToFontSettings = { onOpenRoute(ReaderFontSettingsRoute) },
+            )
+        }
+        SettingsPaneDestination.DataAndBackup -> {
+            StorageSettingsScreen(onBack = {})
+        }
+        SettingsPaneDestination.About -> {
+            AboutSettingsScreen(
+                onBack = {},
+                onNavigateToLicenses = { onOpenRoute(LicensesRoute) },
+                onNavigateToDeveloperOptions = { onOpenRoute(DeveloperOptionsRoute) },
+            )
+        }
+    }
 }
 
 @Composable
@@ -152,10 +311,13 @@ fun SettingsContent(
     googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
     webDavConfig: WebDavConfig = WebDavConfig(),
     userAvatar: UserAvatar = UserAvatar.DEFAULT,
+    selectedDestination: SettingsPaneDestination? = null,
+    contentWidth: AperireContentWidth = AperireContentWidth.Readable,
     actions: @Composable RowScope.() -> Unit = {},
     scrollToTopController: DockScrollToTopController? = null,
 ) {
     val listState = rememberLazyListState()
+    val isTwoPaneMaster = selectedDestination != null
     DockScrollToTopEffect(
         controller = scrollToTopController,
         listState = listState,
@@ -167,6 +329,7 @@ fun SettingsContent(
         actions = actions,
         featherEnabled = false,
         bottomInset = AperireBottomInset.MainFloatingBar,
+        contentWidth = contentWidth,
         modifier = modifier,
     ) { contentPadding ->
         LazyColumn(
@@ -188,6 +351,8 @@ fun SettingsContent(
                         googleProfile = googleProfile,
                         webDavConfig = webDavConfig,
                         userAvatar = userAvatar,
+                        selected = selectedDestination == SettingsPaneDestination.Accounts,
+                        showTrailingChevron = !isTwoPaneMaster,
                         onClick = { onAction(SettingsAction.OpenAccount) }
                     )
                 }
@@ -201,10 +366,13 @@ fun SettingsContent(
                     key = { it.name },
                     contentType = { "settings_category_item" },
                 ) { category ->
+                    val isSelected = selectedDestination == category.toPaneDestination()
                     SegmentedNavigationItem(
                         title = stringResource(category.titleRes),
                         subtitle = stringResource(category.descRes),
                         icon = category.icon,
+                        selected = isSelected,
+                        trailingIcon = if (isTwoPaneMaster) null else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         onClick = { onAction(SettingsAction.NavigateToCategory(category)) }
                     )
                 }
@@ -218,6 +386,8 @@ private fun SettingsAccountCard(
     googleProfile: GoogleAccountProfile,
     webDavConfig: WebDavConfig,
     userAvatar: UserAvatar,
+    selected: Boolean = false,
+    showTrailingChevron: Boolean = true,
     onClick: () -> Unit
 ) {
     val userProfile = remember(googleProfile, webDavConfig, userAvatar) {
@@ -234,6 +404,7 @@ private fun SettingsAccountCard(
 
     ExpressiveSegmentedListItem(
         onClick = onClick,
+        selected = selected,
         leadingContent = {
             ExpressiveUserAvatar(
                 avatar = userProfile.avatar,
@@ -246,7 +417,7 @@ private fun SettingsAccountCard(
                 text = titleText,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -304,16 +475,24 @@ private fun SettingsAccountCard(
                 Text(
                     text = stringResource(R.string.settings_account_desc),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
         },
-        trailingContent = {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline
-            )
+        trailingContent = if (showTrailingChevron) {
+            {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline
+                )
+            }
+        } else {
+            null
         }
     )
 }
@@ -348,7 +527,7 @@ private fun ServiceStatusBadge(
     }
 }
 
-@Preview(name = "Settings Screen Preview", showBackground = true)
+@PreviewAperireFormFactors
 @Composable
 private fun SettingsContentPreview() {
     AperireTheme {

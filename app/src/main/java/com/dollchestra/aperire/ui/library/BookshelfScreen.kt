@@ -207,6 +207,7 @@ import com.dollchestra.aperire.domain.library.buildSubGroupDisplayItems
 import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
 import com.dollchestra.aperire.domain.library.toAliasScope
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
+import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireFastScrollerOverlay
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
@@ -1027,29 +1028,32 @@ fun BookshelfContent(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         featherEnabled = false,
         bottomInset = AperireBottomInset.MainFloatingBar,
+        contentWidth = AperireContentWidth.FullBleed,
         contentTopSpacing = 0.dp,
         modifier = modifier,
     ) { innerPadding ->
         val density = LocalDensity.current
+        val layoutDirection = LocalLayoutDirection.current
         val windowInfo = LocalWindowInfo.current
         val topBarBottomDp = innerPadding.calculateTopPadding()
         val topBarHeightPx = with(density) { topBarBottomDp.roundToPx() }
         val contentBottomPadding = innerPadding.calculateBottomPadding()
+        val startPadding = innerPadding.calculateStartPadding(layoutDirection)
+        val endPadding = innerPadding.calculateEndPadding(layoutDirection)
         val horizontalPadding = AperireScaffoldDefaults.ContentHorizontalPadding
 
         Box(modifier = Modifier.fillMaxSize()) {
-            val availableWidth = with(density) { windowInfo.containerSize.width.toDp() }
-            val adaptiveColumns = when {
-                availableWidth < 600.dp -> 3
-                availableWidth < 840.dp -> 4
-                availableWidth < 1200.dp -> 6
-                else -> 8
-            }
+            val contentWidthDp = (with(density) { windowInfo.containerSize.width.toDp() } -
+                (startPadding - horizontalPadding).coerceAtLeast(0.dp) -
+                (endPadding - horizontalPadding).coerceAtLeast(0.dp)).coerceAtLeast(0.dp)
+            val adaptiveColumns = resolveAdaptiveBookshelfGridColumns(contentWidthDp)
+            val listColumns = resolveAdaptiveBookshelfListColumns(contentWidthDp)
             val columnCount = if (settings.gridColumns in 2..8) {
                 settings.gridColumns
             } else {
                 adaptiveColumns
             }
+            val currentListColumns by rememberUpdatedState(listColumns)
 
             val cardStyle = remember(
                 settings.skeuomorphicCover,
@@ -1086,10 +1090,10 @@ fun BookshelfContent(
                         } else {
                             topBarBottomDp + categoryDockHeightDp + BOOKSHELF_CONTENT_TOP_SPACING
                         }
-                        val masterContentPadding = remember(horizontalPadding, masterTopPadding, contentBottomPadding) {
+                        val masterContentPadding = remember(startPadding, endPadding, masterTopPadding, contentBottomPadding) {
                             PaddingValues(
-                                start = horizontalPadding,
-                                end = horizontalPadding,
+                                start = startPadding,
+                                end = endPadding,
                                 top = masterTopPadding,
                                 bottom = contentBottomPadding
                             )
@@ -1420,6 +1424,7 @@ fun BookshelfContent(
                                                 category = pageCategory,
                                                 pageData = pageData,
                                                 adaptiveColumns = adaptiveColumns,
+                                                listColumns = listColumns,
                                                 isCurrentPage = isCurrentPagerPage,
                                                 isMasterActive = currentPrimaryGroup == null,
                                                 isMasterRevealActive = isMasterRevealActive,
@@ -1492,8 +1497,10 @@ fun BookshelfContent(
                                             .padding(top = topBarBottomDp)
                                             .onSizeChanged { categoryDockHeightPx = it.height }
                                             .padding(
-                                                horizontal = horizontalPadding,
-                                                vertical = CategoryDockMetrics.VerticalPadding
+                                                start = startPadding,
+                                                end = endPadding,
+                                                top = CategoryDockMetrics.VerticalPadding,
+                                                bottom = CategoryDockMetrics.VerticalPadding
                                             )
                                     )
                                 }
@@ -1540,10 +1547,10 @@ fun BookshelfContent(
                                         )
                                     }
                                 }
-                                val detailContentPadding = remember(horizontalPadding, topBarBottomDp, contentBottomPadding) {
+                                val detailContentPadding = remember(startPadding, endPadding, topBarBottomDp, contentBottomPadding) {
                                     PaddingValues(
-                                        start = horizontalPadding,
-                                        end = horizontalPadding,
+                                        start = startPadding,
+                                        end = endPadding,
                                         top = topBarBottomDp + BOOKSHELF_CONTENT_TOP_SPACING,
                                         bottom = contentBottomPadding
                                     )
@@ -1572,22 +1579,23 @@ fun BookshelfContent(
                                         val detailGridState = rememberLazyGridState()
                                         val detailListState = rememberLazyListState()
                                         val isPrimaryLayerActive = currentPrimaryGroup != null && currentSecondaryGroup == null
+                                        val usesPrimaryGrid = settings.viewMode == BookshelfViewMode.Grid || listColumns > 1
                                         DockScrollToTopEffect(
                                             controller = scrollToTopController,
                                             gridState = detailGridState,
-                                            enabled = isPrimaryLayerActive && settings.viewMode == BookshelfViewMode.Grid,
+                                            enabled = isPrimaryLayerActive && usesPrimaryGrid,
                                             hasZeroHeightTopAnchor = true,
                                         )
                                         DockScrollToTopEffect(
                                             controller = scrollToTopController,
                                             listState = detailListState,
-                                            enabled = isPrimaryLayerActive && settings.viewMode != BookshelfViewMode.Grid,
+                                            enabled = isPrimaryLayerActive && !usesPrimaryGrid,
                                             topAnchorHeightPx = detailListTopAnchorHeightPx,
                                         )
                                         val detailFeatherScrollOffsetProvider = remember(detailGridState, detailListState) {
                                             {
                                                 if (!currentInitialDataLoaded) 0f
-                                                else if (currentViewMode == BookshelfViewMode.Grid) detailGridState.headerFeatherScrollOffsetPx()
+                                                else if (currentViewMode == BookshelfViewMode.Grid || currentListColumns > 1) detailGridState.headerFeatherScrollOffsetPx()
                                                 else detailListState.headerFeatherScrollOffsetPx()
                                             }
                                         }
@@ -1640,6 +1648,7 @@ fun BookshelfContent(
                                                     items = primaryItemsToRender,
                                                     viewMode = settings.viewMode,
                                                     gridColumns = columnCount,
+                                                    listColumns = listColumns,
                                                     cardStyle = cardStyle,
                                                     fastScrollMode = primaryFastScrollMode,
                                                     fastScrollerEnabled = isPrimaryLayerActive,
@@ -1675,22 +1684,23 @@ fun BookshelfContent(
                                                 val secondaryGridState = rememberLazyGridState()
                                                 val secondaryListState = rememberLazyListState()
                                                 val isSecondaryLayerActive = currentSecondaryGroup != null
+                                                val usesSecondaryGrid = settings.viewMode == BookshelfViewMode.Grid || listColumns > 1
                                                 DockScrollToTopEffect(
                                                     controller = scrollToTopController,
                                                     gridState = secondaryGridState,
-                                                    enabled = isSecondaryLayerActive && settings.viewMode == BookshelfViewMode.Grid,
+                                                    enabled = isSecondaryLayerActive && usesSecondaryGrid,
                                                     hasZeroHeightTopAnchor = true,
                                                 )
                                                 DockScrollToTopEffect(
                                                     controller = scrollToTopController,
                                                     listState = secondaryListState,
-                                                    enabled = isSecondaryLayerActive && settings.viewMode != BookshelfViewMode.Grid,
+                                                    enabled = isSecondaryLayerActive && !usesSecondaryGrid,
                                                     topAnchorHeightPx = detailListTopAnchorHeightPx,
                                                 )
                                                 val secondaryFeatherScrollOffsetProvider = remember(secondaryGridState, secondaryListState) {
                                                     {
                                                         if (!currentInitialDataLoaded) 0f
-                                                        else if (currentViewMode == BookshelfViewMode.Grid) secondaryGridState.headerFeatherScrollOffsetPx()
+                                                        else if (currentViewMode == BookshelfViewMode.Grid || currentListColumns > 1) secondaryGridState.headerFeatherScrollOffsetPx()
                                                         else secondaryListState.headerFeatherScrollOffsetPx()
                                                     }
                                                 }
@@ -1732,6 +1742,7 @@ fun BookshelfContent(
                                                             items = secondaryItemsToRender,
                                                             viewMode = settings.viewMode,
                                                             gridColumns = columnCount,
+                                                            listColumns = listColumns,
                                                             cardStyle = cardStyle,
                                                             fastScrollMode = secondaryFastScrollMode,
                                                             fastScrollerEnabled = isSecondaryLayerActive,
@@ -3016,6 +3027,7 @@ private fun BookshelfCategoryPage(
     category: BookshelfCategory,
     pageData: BookshelfCategoryPageData,
     adaptiveColumns: Int,
+    listColumns: Int,
     isCurrentPage: Boolean,
     isMasterActive: Boolean,
     isMasterRevealActive: Boolean,
@@ -3066,19 +3078,21 @@ private fun BookshelfCategoryPage(
     val pageGridState = rememberLazyGridState()
     val pageListState = rememberLazyListState()
     val currentPageViewMode by rememberUpdatedState(pageSettings.viewMode)
+    val currentListColumns by rememberUpdatedState(listColumns)
     val currentIsInitialDataLoaded by rememberUpdatedState(isInitialDataLoaded)
     val currentIsCurrentPage by rememberUpdatedState(isCurrentPage)
+    val usesGridContainer = pageSettings.viewMode == BookshelfViewMode.Grid || listColumns > 1
 
     DockScrollToTopEffect(
         controller = scrollToTopController,
         gridState = pageGridState,
-        enabled = isMasterActive && isCurrentPage && pageSettings.viewMode == BookshelfViewMode.Grid,
+        enabled = isMasterActive && isCurrentPage && usesGridContainer,
         hasZeroHeightTopAnchor = true,
     )
     DockScrollToTopEffect(
         controller = scrollToTopController,
         listState = pageListState,
-        enabled = isMasterActive && isCurrentPage && pageSettings.viewMode != BookshelfViewMode.Grid,
+        enabled = isMasterActive && isCurrentPage && !usesGridContainer,
         topAnchorHeightPx = listTopAnchorHeightPx,
     )
 
@@ -3086,14 +3100,15 @@ private fun BookshelfCategoryPage(
     LaunchedEffect(effectiveSearchScrollKey) {
         if (lastScrolledSearchKey != effectiveSearchScrollKey) {
             lastScrolledSearchKey = effectiveSearchScrollKey
+            val currentUsesGrid = currentPageViewMode == BookshelfViewMode.Grid || currentListColumns > 1
             if (currentIsCurrentPage) {
-                if (currentPageViewMode == BookshelfViewMode.Grid) {
+                if (currentUsesGrid) {
                     pageGridState.scrollToTopSmoothly(hasZeroHeightTopAnchor = true)
                 } else {
                     pageListState.scrollToTopSmoothly(topAnchorHeightPx = listTopAnchorHeightPx)
                 }
             } else {
-                if (currentPageViewMode == BookshelfViewMode.Grid) {
+                if (currentUsesGrid) {
                     pageGridState.scrollToItem(0)
                 } else {
                     pageListState.scrollToItem(0)
@@ -3105,7 +3120,7 @@ private fun BookshelfCategoryPage(
     val pageFeatherScrollOffsetProvider = remember(pageGridState, pageListState) {
         {
             if (!currentIsInitialDataLoaded) 0f
-            else if (currentPageViewMode == BookshelfViewMode.Grid) pageGridState.headerFeatherScrollOffsetPx()
+            else if (currentPageViewMode == BookshelfViewMode.Grid || currentListColumns > 1) pageGridState.headerFeatherScrollOffsetPx()
             else pageListState.headerFeatherScrollOffsetPx()
         }
     }
@@ -3116,6 +3131,7 @@ private fun BookshelfCategoryPage(
             items = pageData.displayItems,
             viewMode = pageSettings.viewMode,
             gridColumns = pageColumnCount,
+            listColumns = listColumns,
             cardStyle = pageCardStyle,
             fastScrollMode = if (trimmedSearchQuery.isNotEmpty()) {
                 BookshelfFastScrollMode.SearchRelevance
@@ -3248,6 +3264,7 @@ private fun BookshelfItemCanvas(
     onBookLongClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
     scrollContainerModifier: Modifier = Modifier,
+    listColumns: Int = 1,
     onGroupClick: ((BookGroup) -> Unit)? = null,
     onGroupLongClick: ((BookGroup) -> Unit)? = null,
     onGroupSelectToggle: ((BookGroup) -> Unit)? = null,
@@ -3265,9 +3282,13 @@ private fun BookshelfItemCanvas(
     val currentReadingProgressMap by rememberUpdatedState(readingProgressMap)
     var isFastScrollDragging by remember { mutableStateOf(false) }
 
-    val gridCoverSizePx = remember(containerWidthPx, gridColumns, density) {
+    val usesGridContainer = viewMode == BookshelfViewMode.Grid || listColumns > 1
+    val effectiveGridColumns = if (viewMode == BookshelfViewMode.Grid) gridColumns else listColumns
+
+    val gridCoverSizePx = remember(containerWidthPx, contentPadding, layoutDirection, gridColumns, density) {
         val horizontalPaddingPx = with(density) {
-            (AperireScaffoldDefaults.ContentHorizontalPadding * 2).toPx()
+            (contentPadding.calculateLeftPadding(layoutDirection) +
+                contentPadding.calculateRightPadding(layoutDirection)).toPx()
         }
         val spacingPx = with(density) { 12.dp.toPx() * (gridColumns - 1).coerceAtLeast(0) }
         val cellWidthPx = ((containerWidthPx - horizontalPaddingPx - spacingPx) / gridColumns.coerceAtLeast(1))
@@ -3280,19 +3301,19 @@ private fun BookshelfItemCanvas(
         BookCardDefaults.resolveListCoverSizePx(density)
     }
 
-    LaunchedEffect(items, viewMode, gridColumns, gridCoverSizePx, listCoverSizePx) {
+    LaunchedEffect(items, viewMode, usesGridContainer, effectiveGridColumns, gridCoverSizePx, listCoverSizePx) {
         if (items.isEmpty()) return@LaunchedEffect
         val targetSize = if (viewMode == BookshelfViewMode.Grid) gridCoverSizePx else listCoverSizePx
-        val lookaheadCount = if (viewMode == BookshelfViewMode.Grid) gridColumns * 3 else 8
+        val lookaheadCount = if (usesGridContainer) effectiveGridColumns * 3 else 8
         val prefetchedIndices = HashSet<Int>(lookaheadCount * 2)
         snapshotFlow {
-            val visibleIndices = if (viewMode == BookshelfViewMode.Grid) {
+            val visibleIndices = if (usesGridContainer) {
                 gridState.layoutInfo.visibleItemsInfo.map { it.index - 1 }.filter { it >= 0 }
             } else {
                 listState.layoutInfo.visibleItemsInfo.map { it.index - 1 }.filter { it >= 0 }
             }
             val firstVisible = visibleIndices.firstOrNull() ?: 0
-            val lastVisible = visibleIndices.lastOrNull() ?: if (viewMode == BookshelfViewMode.Grid) gridColumns * 2 else 6
+            val lastVisible = visibleIndices.lastOrNull() ?: if (usesGridContainer) effectiveGridColumns * 2 else 6
             Triple(isFastScrollDragging, firstVisible, lastVisible)
         }.collectLatest { (dragging, firstVisible, lastVisible) ->
             if (dragging) {
@@ -3338,8 +3359,12 @@ private fun BookshelfItemCanvas(
         items = items,
         mode = fastScrollMode,
     )
-    val isFullSpanItem = remember(items) {
-        { index: Int -> items.getOrNull(index) is BookshelfDisplayItem.SectionHeader }
+    val isFullSpanItem = remember(items, viewMode) {
+        { index: Int ->
+            val item = items.getOrNull(index)
+            item is BookshelfDisplayItem.SectionHeader ||
+                (viewMode == BookshelfViewMode.List && item is BookshelfDisplayItem.Group)
+        }
     }
     val listItemKindForIndex = remember(items) {
         { index: Int ->
@@ -3351,11 +3376,11 @@ private fun BookshelfItemCanvas(
         }
     }
     val listTopAnchorHeightPx = with(density) { BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT.toPx() }
-    val fastScrollState = if (viewMode == BookshelfViewMode.Grid) {
+    val fastScrollState = if (usesGridContainer) {
         rememberLazyGridFastScrollState(
             gridState = gridState,
             itemCount = items.size,
-            columns = gridColumns,
+            columns = effectiveGridColumns,
             isFullSpanItem = isFullSpanItem,
             headerItemCount = 1,
             topAnchorHeightPx = 0f,
@@ -3509,6 +3534,145 @@ private fun BookshelfItemCanvas(
                 }
             }
         }
+    } else if (listColumns > 1) {
+        LazyVerticalGrid(
+            state = gridState,
+            columns = GridCells.Fixed(listColumns),
+            contentPadding = anchoredListPadding,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = scrollContainerModifier.fillMaxSize()
+        ) {
+            item(
+                key = BOOKSHELF_TOP_ANCHOR_KEY,
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = "top_anchor"
+            ) {
+                Spacer(modifier = Modifier.fillMaxWidth().height(0.dp))
+            }
+            itemsIndexed(
+                items = items,
+                key = { _, item -> item.id },
+                span = { _, item ->
+                    when (item) {
+                        is BookshelfDisplayItem.SectionHeader,
+                        is BookshelfDisplayItem.Group -> GridItemSpan(maxLineSpan)
+                        is BookshelfDisplayItem.SingleBook -> GridItemSpan(1)
+                    }
+                },
+                contentType = { _, item ->
+                    when (item) {
+                        is BookshelfDisplayItem.SingleBook -> "single_book"
+                        is BookshelfDisplayItem.Group -> "group"
+                        is BookshelfDisplayItem.SectionHeader -> "section_header"
+                    }
+                }
+            ) { index, item ->
+                when (item) {
+                    is BookshelfDisplayItem.SectionHeader -> {
+                        BookshelfSectionHeader(
+                            header = item,
+                            isFirstSection = index == 0,
+                            isInSelectionMode = isInSelectionMode,
+                            selectedBookIds = selectedBookIds,
+                            onToggleGroupSelection = currentOnGroupSelectToggle ?: currentOnGroupLongClick,
+                            horizontalPadding = BookCardDefaults.ListShadowBleedHorizontal,
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = MotionTokens.SmoothPlacementFloat,
+                                placementSpec = MotionTokens.ItemReorderPlacement,
+                                fadeOutSpec = MotionTokens.ItemReorderFadeOut,
+                            )
+                        )
+                    }
+                    is BookshelfDisplayItem.SingleBook -> {
+                        val book = item.book
+                        val lastChapter = readingProgressMap[book.id]?.resumeChapterIndex ?: 0
+                        val isOpeningAsCover = book.isOpeningAsCover(lastChapter)
+                        val progress = readingProgressMap[book.id]?.readProgressPercent ?: 0f
+                        val isSelected = book.id in selectedBookIds
+                        val itemOnClick = remember(book, lastChapter, isOpeningAsCover) {
+                            { currentOnBookClick(book, lastChapter, isOpeningAsCover) }
+                        }
+                        val itemOnLongClick = remember(book.id) {
+                            { currentOnBookLongClick(book.id) }
+                        }
+                        val isUploading = uploadingBookProgressMap.containsKey(book.id)
+                        val uploadProgress = uploadingBookProgressMap[book.id]
+                        BookCard(
+                            book = book,
+                            onClick = itemOnClick,
+                            onLongClick = itemOnLongClick,
+                            viewMode = BookshelfViewMode.List,
+                            style = cardStyle,
+                            progressPercent = progress,
+                            isUploading = isUploading,
+                            uploadProgress = uploadProgress,
+                            isOpeningAsCover = isOpeningAsCover,
+                            isSelected = isSelected,
+                            isInSelectionMode = isInSelectionMode,
+                            coverTargetSizePx = listCoverSizePx,
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = MotionTokens.SmoothPlacementFloat,
+                                placementSpec = MotionTokens.ItemReorderPlacement,
+                                fadeOutSpec = MotionTokens.ItemReorderFadeOut,
+                            )
+                        )
+                    }
+                    is BookshelfDisplayItem.Group -> {
+                        val group = item.group
+                        val groupSelection = remember(group, selectedBookIds) {
+                            BookGroupSelection.resolve(group, selectedBookIds)
+                        }
+                        val itemOnClick = remember(group) {
+                            {
+                                if (currentIsInSelectionMode) {
+                                    (currentOnGroupSelectToggle ?: currentOnGroupLongClick)?.invoke(group)
+                                } else {
+                                    currentOnGroupClick?.invoke(group)
+                                }
+                                Unit
+                            }
+                        }
+                        val itemOnLongClick = remember(group) {
+                            { currentOnGroupLongClick?.invoke(group); Unit }
+                        }
+                        val itemOnBookClick = remember(item.id) {
+                            { clickedBook: Book ->
+                                val lastChapter = currentReadingProgressMap[clickedBook.id]?.resumeChapterIndex ?: 0
+                                val isOpeningAsCover = clickedBook.isOpeningAsCover(lastChapter)
+                                currentOnBookClick(clickedBook, lastChapter, isOpeningAsCover)
+                            }
+                        }
+                        val itemOnBookLongClick = remember(item.id) {
+                            { clickedBook: Book -> currentOnBookLongClick(clickedBook.id) }
+                        }
+                        val itemIsBookOpeningAsCover = remember(item.id) {
+                            { clickedBook: Book ->
+                                val lastChapter = currentReadingProgressMap[clickedBook.id]?.resumeChapterIndex ?: 0
+                                clickedBook.isOpeningAsCover(lastChapter)
+                            }
+                        }
+                        BookGroupCard(
+                            group = group,
+                            onClick = itemOnClick,
+                            onLongClick = itemOnLongClick,
+                            onBookClick = itemOnBookClick,
+                            onBookLongClick = itemOnBookLongClick,
+                            isBookOpeningAsCover = itemIsBookOpeningAsCover,
+                            selection = groupSelection,
+                            isInSelectionMode = isInSelectionMode,
+                            viewMode = BookshelfViewMode.List,
+                            style = cardStyle,
+                            uploadingBookProgressMap = uploadingBookProgressMap,
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = MotionTokens.SmoothPlacementFloat,
+                                placementSpec = MotionTokens.ItemReorderPlacement,
+                                fadeOutSpec = MotionTokens.ItemReorderFadeOut,
+                            )
+                        )
+                    }
+                }
+            }
+        }
     } else {
         LazyColumn(
             state = listState,
@@ -3646,6 +3810,21 @@ private fun BookshelfItemCanvas(
             onDraggingChange = { isFastScrollDragging = it },
         )
     }
+}
+
+internal fun resolveAdaptiveBookshelfGridColumns(contentWidthDp: Dp): Int = when {
+    contentWidthDp < 600.dp -> 3
+    contentWidthDp < 760.dp -> 4
+    contentWidthDp < 920.dp -> 5
+    contentWidthDp < 1120.dp -> 6
+    contentWidthDp < 1320.dp -> 7
+    else -> 8
+}
+
+internal fun resolveAdaptiveBookshelfListColumns(contentWidthDp: Dp): Int = when {
+    contentWidthDp < 600.dp -> 1
+    contentWidthDp < 1200.dp -> 2
+    else -> 3
 }
 
 @Composable

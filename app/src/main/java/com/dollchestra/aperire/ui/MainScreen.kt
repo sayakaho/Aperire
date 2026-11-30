@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -139,6 +140,7 @@ import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.ui.components.import.CloudTransferTopBarAction
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.placeholderRes
+import com.dollchestra.aperire.ui.designsystem.adaptive.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.kit.AperireChipSurfaceStyle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInputChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuFilterChip
@@ -167,6 +169,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.NavigationBackScope
 import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
 import com.dollchestra.aperire.ui.navigation.PageLayerTransform
 import com.dollchestra.aperire.ui.navigation.PredictiveBackSessionHandler
+import com.dollchestra.aperire.ui.navigation.RegularRoute
 import com.dollchestra.aperire.ui.navigation.StageScrim
 import com.dollchestra.aperire.ui.navigation.rememberAospStageTransitionController
 import com.dollchestra.aperire.ui.navigation.runStageSlideAnimation
@@ -584,6 +587,9 @@ fun MainScreen(
     val onAccountClick = remember(onAction) {
         { onAction(MainNavAction.OpenAccounts) }
     }
+    val onOpenRoute = remember(onAction) {
+        { route: RegularRoute -> onAction(MainNavAction.OpenRoute(route)) }
+    }
     var isBookshelfSelectionMode by remember { mutableStateOf(false) }
     val onBookshelfSelectionModeChange: (Boolean) -> Unit = remember {
         { inSelection -> isBookshelfSelectionMode = inSelection }
@@ -692,6 +698,7 @@ fun MainScreen(
                                             userAvatar = userAvatar,
                                             onNavigateToCategory = onNavigateToSettingsCategory,
                                             onAccountClick = onAccountClick,
+                                            onOpenRoute = onOpenRoute,
                                             actions = settingsTopBarActions,
                                             scrollToTopController = settingsScrollToTopController,
                                         )
@@ -1000,6 +1007,7 @@ fun MainFloatingNavBar(
     val expansionProvider: () -> Float = remember(expansionState) { { expansionState.value } }
     val expandedSearchWidthHolder = remember { IntArray(1) }
     val navInsets = WindowInsets.navigationBars
+    val cutoutInsets = WindowInsets.displayCutout
     val gestureInsets = WindowInsets.mandatorySystemGestures
     val imeInsets = WindowInsets.ime
 
@@ -1041,20 +1049,28 @@ fun MainFloatingNavBar(
             .padding(top = DockMetrics.ContentGap),
     ) { measurables, constraints ->
         val fullWidth = constraints.maxWidth
+        val leftSafePx = maxOf(navInsets.getLeft(this, layoutDirection), cutoutInsets.getLeft(this, layoutDirection))
+        val rightSafePx = maxOf(navInsets.getRight(this, layoutDirection), cutoutInsets.getRight(this, layoutDirection))
         val horizontalMarginPx = DockMetrics.HorizontalMargin.roundToPx()
-        val dockRowMaxWidth = (fullWidth - horizontalMarginPx * 2).coerceAtLeast(0)
+        val dockRowMaxWidth = (fullWidth - leftSafePx - rightSafePx - horizontalMarginPx * 2).coerceAtLeast(0)
+        val expandedSearchMaxWidth = minOf(dockRowMaxWidth, AdaptiveBreakpoints.ExpandedSearchMaxWidth.roundToPx())
+        val expandedSearchStartX = leftSafePx + horizontalMarginPx +
+            ((dockRowMaxWidth - expandedSearchMaxWidth) / 2).coerceAtLeast(0)
         val dockHeight = DockMetrics.Height.roundToPx()
         val gap = DOCK_ITEM_GAP.roundToPx()
         val accessoryGap = DOCK_SEARCH_ACCESSORY_GAP.roundToPx()
         val expansion = expansionProvider()
-        expandedSearchWidthHolder[0] = dockRowMaxWidth.coerceAtLeast(dockHeight)
+        expandedSearchWidthHolder[0] = expandedSearchMaxWidth.coerceAtLeast(dockHeight)
 
+        val searchMaxWidth = expandedSearchMaxWidth.coerceAtLeast(dockHeight)
         val tabsPlaceable = measurables[0].measure(Constraints(maxWidth = dockRowMaxWidth, maxHeight = dockHeight))
-        val searchPlaceable = measurables[1].measure(Constraints(maxWidth = dockRowMaxWidth, maxHeight = dockHeight))
+        val searchPlaceable = measurables[1].measure(Constraints(maxWidth = searchMaxWidth, maxHeight = dockHeight))
         val stripProgress = expansion.progressIn(DOCK_SEARCH_ACCESSORY_FADE_IN_START, 1f)
         val showAccessory = isSearchActive || stripProgress > DOCK_ACCESSORY_VISIBILITY_THRESHOLD
+        val accessoryWidth = (expandedSearchMaxWidth + horizontalMarginPx * 2).coerceAtMost(fullWidth)
+        val accessoryStartX = (expandedSearchStartX - horizontalMarginPx).coerceIn(0, (fullWidth - accessoryWidth).coerceAtLeast(0))
         val accessoryPlaceable = if (showAccessory) {
-            measurables[2].measure(Constraints(minWidth = fullWidth, maxWidth = fullWidth))
+            measurables[2].measure(Constraints(minWidth = accessoryWidth, maxWidth = accessoryWidth))
         } else {
             null
         }
@@ -1065,14 +1081,14 @@ fun MainFloatingNavBar(
         }
 
         val collapsedTotalWidth = (tabsPlaceable.width + gap + dockHeight).coerceAtMost(dockRowMaxWidth)
-        val collapsedStartX = horizontalMarginPx + ((dockRowMaxWidth - collapsedTotalWidth) / 2).coerceAtLeast(0)
+        val collapsedStartX = leftSafePx + horizontalMarginPx + ((dockRowMaxWidth - collapsedTotalWidth) / 2).coerceAtLeast(0)
         val collapsedSearchX = (collapsedStartX + tabsPlaceable.width + gap)
-            .coerceAtMost(horizontalMarginPx + dockRowMaxWidth - dockHeight)
-        val searchX = lerp(collapsedSearchX, horizontalMarginPx, expansion)
+            .coerceAtMost(leftSafePx + horizontalMarginPx + dockRowMaxWidth - dockHeight)
+        val searchX = lerp(collapsedSearchX, expandedSearchStartX, expansion)
         val totalHeight = dockHeight + accessorySlotHeight
 
         layout(fullWidth, totalHeight) {
-            accessoryPlaceable?.placeRelative(0, 0)
+            accessoryPlaceable?.placeRelative(accessoryStartX, 0)
             // 先完成 collapsedTotalWidth 测量后再在完全淡出时跳过 placeRelative，释放底部命中区域。
             if (expansion < DOCK_TABS_FADE_OUT_END) {
                 tabsPlaceable.placeRelative(

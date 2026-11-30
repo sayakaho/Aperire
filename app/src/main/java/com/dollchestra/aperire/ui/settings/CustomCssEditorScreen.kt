@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.isDark
@@ -191,6 +192,7 @@ fun CustomCssEditorScreen(
     AperireScaffold(
         title = stringResource(R.string.css_editor_title),
         onBack = onBack,
+        contentWidth = AperireContentWidth.FullBleed,
         actions = {
             IconButton(
                 onClick = { viewModel.resetCustomCss() },

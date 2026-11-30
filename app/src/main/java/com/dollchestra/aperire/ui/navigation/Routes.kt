@@ -25,6 +25,7 @@ sealed interface MainNavAction {
     data object OpenCategoryManagement : MainNavAction
     data object OpenAccounts : MainNavAction
     data class OpenSettingsCategory(val category: SettingsCategory) : MainNavAction
+    data class OpenRoute(val route: RegularRoute) : MainNavAction
 }
 
 /**
