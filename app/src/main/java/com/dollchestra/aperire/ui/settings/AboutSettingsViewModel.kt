@@ -8,6 +8,7 @@ import androidx.annotation.StringRes
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.dollchestra.aperire.BuildConfig
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.repository.AppUpdateRepository
@@ -44,8 +45,8 @@ data class AboutUiState(
     val updateState: UpdateCheckState = UpdateCheckState.Idle
 ) {
     companion object {
-        const val DEFAULT_VERSION_NAME = "1.0"
-        const val DEFAULT_VERSION_CODE = 1L
+        const val DEFAULT_VERSION_NAME = BuildConfig.VERSION_NAME
+        val DEFAULT_VERSION_CODE: Long = BuildConfig.VERSION_CODE.toLong()
     }
 }
 
@@ -124,6 +125,7 @@ class AboutSettingsViewModel(
         const val GITHUB_RELEASES = AppUpdateRepository.GITHUB_RELEASES
         const val GITHUB_ISSUES = AppUpdateRepository.GITHUB_ISSUES
         const val GITHUB_LICENSE = AppUpdateRepository.GITHUB_LICENSE
+        const val GITHUB_PRIVACY_POLICY = AppUpdateRepository.GITHUB_PRIVACY_POLICY
 
         private val versionLock = Any()
 

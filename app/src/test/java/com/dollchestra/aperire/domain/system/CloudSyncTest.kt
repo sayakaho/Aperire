@@ -116,6 +116,48 @@ class CloudSyncTest {
     }
 
     @Test
+    fun webDavConfig_protocolParsingAndHostClassification() {
+        val (httpProto, httpUrl) = WebDavConfig.parseServerInput(
+            rawInput = "192.168.1.10:5244/dav",
+            fallbackProtocol = WebDavProtocol.HTTP,
+        )
+        assertEquals(WebDavProtocol.HTTP, httpProto)
+        assertEquals("http://192.168.1.10:5244/dav", httpUrl)
+
+        val (detectedHttps, detectedUrl) = WebDavConfig.parseServerInput(
+            rawInput = "https://nas.example.com/dav",
+            fallbackProtocol = WebDavProtocol.HTTP,
+        )
+        assertEquals(WebDavProtocol.HTTPS, detectedHttps)
+        assertEquals("https://nas.example.com/dav", detectedUrl)
+
+        val lanConfig = WebDavConfig(
+            serverUrl = "http://192.168.31.100:5244/dav",
+            username = "admin",
+            password = "secret",
+        )
+        assertEquals(WebDavProtocol.HTTP, lanConfig.protocol)
+        assertEquals("192.168.31.100:5244/dav", lanConfig.endpointWithoutScheme)
+        assertEquals("192.168.31.100", lanConfig.host)
+        assertTrue(lanConfig.isLocalNetworkHost)
+        assertEquals("http://192.168.31.100:5244/dav/", lanConfig.normalizedBaseUrl)
+        assertEquals("https://192.168.31.100:5244/dav", lanConfig.withProtocol(WebDavProtocol.HTTPS).serverUrl)
+
+        val publicHttpConfig = WebDavConfig(
+            serverUrl = "http://dav.example.com/webdav",
+            username = "admin",
+            password = "secret",
+        )
+        assertFalse(publicHttpConfig.isLocalNetworkHost)
+        assertTrue(WebDavConfig(serverUrl = "http://10.0.0.8/dav").isLocalNetworkHost)
+        assertTrue(WebDavConfig(serverUrl = "http://172.16.0.2/dav").isLocalNetworkHost)
+        assertTrue(WebDavConfig(serverUrl = "http://100.64.1.2/dav").isLocalNetworkHost)
+        assertTrue(WebDavConfig(serverUrl = "http://nas.local/dav").isLocalNetworkHost)
+        assertTrue(WebDavConfig(serverUrl = "http://[::1]:5244/dav").isLocalNetworkHost)
+        assertFalse(WebDavConfig(serverUrl = "http://", username = "u", password = "p").isValid)
+    }
+
+    @Test
     fun googleAccountProfile_configuredOnlyWhenConnectedAndEmailNotBlank() {
         val disconnected = GoogleAccountProfile(email = "user@example.com", isConnected = false)
         assertFalse(disconnected.isConfigured)

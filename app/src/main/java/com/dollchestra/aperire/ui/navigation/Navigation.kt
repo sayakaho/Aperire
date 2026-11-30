@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.widget.Toast
+import com.dollchestra.aperire.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -116,6 +118,8 @@ fun AperireNavigation(
     historyViewModel: HistoryViewModel = viewModel(),
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
     openCloudTransfersTrigger: Int = 0,
+    pendingExternalBookRequest: ExternalBookRequest? = null,
+    onConsumeExternalBookRequest: (Long) -> Unit = {},
     onReaderFullscreenChanged: (Boolean) -> Unit = {},
     onStartupResumeReady: () -> Unit = {},
 ) {
@@ -129,7 +133,7 @@ fun AperireNavigation(
 
     val regularBackStack = rememberNavBackStack(BookshelfRoute)
     val initialReaderKeys = remember {
-        val resumeBookId = if (openCloudTransfersTrigger == 0) {
+        val resumeBookId = if (openCloudTransfersTrigger == 0 && pendingExternalBookRequest == null) {
             BookshelfSettingsStore.getStartupResumeReaderBookIdSync(application)
         } else {
             null
@@ -161,6 +165,7 @@ fun AperireNavigation(
 
     val latestOnReaderFullscreenChanged by rememberUpdatedState(onReaderFullscreenChanged)
     val latestOnStartupResumeReady by rememberUpdatedState(onStartupResumeReady)
+    val latestOnConsumeExternalBookRequest by rememberUpdatedState(onConsumeExternalBookRequest)
     val currentAppearanceSettings by rememberUpdatedState(appearanceSettings)
 
     val isReaderFullscreen = navigator.activeRoute != null &&
@@ -268,6 +273,43 @@ fun AperireNavigation(
     LaunchedEffect(openCloudTransfersTrigger) {
         if (openCloudTransfersTrigger > 0 && regularBackStack.lastOrNull() != CloudTransfersRoute) {
             navigateTo(CloudTransfersRoute)
+        }
+    }
+
+    LaunchedEffect(pendingExternalBookRequest?.id) {
+        val request = pendingExternalBookRequest ?: return@LaunchedEffect
+        val outcome = try {
+            importExternalBooks(
+                context = application,
+                bookLibraryService = AppDataRegistry.bookLibraryService(application),
+                request = request,
+            )
+        } finally {
+            latestOnConsumeExternalBookRequest(request.id)
+        }
+        when (outcome) {
+            is ExternalBookImportOutcome.OpenReader -> {
+                navigateTo(
+                    ReaderRoute(
+                        bookId = outcome.bookId,
+                        isOpeningAsCover = false,
+                    )
+                )
+            }
+            is ExternalBookImportOutcome.ImportedBatch -> {
+                val message = application.resources.getQuantityString(
+                    R.plurals.external_import_success_count,
+                    outcome.importedCount,
+                    outcome.importedCount,
+                )
+                Toast.makeText(application, message, Toast.LENGTH_SHORT).show()
+            }
+            ExternalBookImportOutcome.UnsupportedFormat -> {
+                Toast.makeText(application, R.string.external_import_unsupported_format, Toast.LENGTH_SHORT).show()
+            }
+            ExternalBookImportOutcome.Failed -> {
+                Toast.makeText(application, R.string.external_import_failed, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

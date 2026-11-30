@@ -1,8 +1,31 @@
-# Baseline Profile: 阅读器开书与核心排版路径 AOT 预编译规则
-HSPLcom/dollchestra/aperire/ui/reader/ReaderScreenKt;->**
-HSPLcom/dollchestra/aperire/ui/reader/canvas/**;->**
-HSPLcom/dollchestra/aperire/ui/reader/host/**;->**
-HSPLcom/dollchestra/aperire/ui/reader/shell/**;->**
-HSPLcom/dollchestra/aperire/domain/reader/**;->**
-HSPLcom/dollchestra/aperire/data/preferences/ReadingSettingsStore*;->**
-HSPLcom/dollchestra/aperire/ui/library/**;->**
+# Baseline Profile: 冷启动、书架首屏、开书解析与阅读器核心热路径 AOT 预编译规则
+
+# 1. 应用冷启动与宿主初始化
+HSPLcom/dollchestra/aperire/AperireApplication*;->**(**)**
+HSPLcom/dollchestra/aperire/MainActivity*;->**(**)**
+HSPLcom/dollchestra/aperire/AppWarmupCoordinator*;->**(**)**
+
+# 2. 导航舞台与 Design System 基础层
+HSPLcom/dollchestra/aperire/ui/MainScreen*;->**(**)**
+HSPLcom/dollchestra/aperire/ui/navigation/**;->**(**)**
+HSPLcom/dollchestra/aperire/ui/designsystem/theme/**;->**(**)**
+HSPLcom/dollchestra/aperire/ui/designsystem/kit/**;->**(**)**
+
+# 3. 书架与阅读器核心路径
+HSPLcom/dollchestra/aperire/ui/library/**;->**(**)**
+HSPLcom/dollchestra/aperire/ui/reader/ReaderScreen*;->**(**)**
+HSPLcom/dollchestra/aperire/ui/reader/ReaderViewModel*;->**(**)**
+HSPLcom/dollchestra/aperire/ui/reader/ReaderTheme*;->**(**)**
+HSPLcom/dollchestra/aperire/ui/reader/engine/**;->**(**)**
+HSPLcom/dollchestra/aperire/ui/reader/chrome/**;->**(**)**
+HSPLcom/dollchestra/aperire/domain/reader/**;->**(**)**
+
+# 4. 核心数据层与书籍解析热路径
+HSPLcom/dollchestra/aperire/data/AppDataRegistry*;->**(**)**
+HSPLcom/dollchestra/aperire/data/preferences/ReadingSettingsStore*;->**(**)**
+HSPLcom/dollchestra/aperire/data/preferences/BookshelfSettingsStore*;->**(**)**
+HSPLcom/dollchestra/aperire/data/preferences/AppearanceSettingsStore*;->**(**)**
+HSPLcom/dollchestra/aperire/data/repository/BookRepository*;->**(**)**
+HSPLcom/dollchestra/aperire/data/repository/BookLibraryService*;->**(**)**
+HSPLcom/dollchestra/aperire/data/parser/**;->**(**)**
+HSPLcom/dollchestra/aperire/data/db/**;->**(**)**

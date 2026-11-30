@@ -63,6 +63,17 @@ data class GoogleAccountProfile(
 }
 
 /**
+ * WebDAV 传输协议。
+ */
+enum class WebDavProtocol(val scheme: String) {
+    HTTPS("https"),
+    HTTP("http");
+
+    val prefix: String
+        get() = "$scheme://"
+}
+
+/**
  * WebDAV 客户端网络连接配置模型。
  */
 data class WebDavConfig(
@@ -71,15 +82,135 @@ data class WebDavConfig(
     val password: String = "",
     val rootDirectory: String = "/Aperire"
 ) {
+    val protocol: WebDavProtocol
+        get() = detectProtocol(serverUrl) ?: WebDavProtocol.HTTPS
+
+    val endpointWithoutScheme: String
+        get() = stripScheme(serverUrl)
+
+    val host: String
+        get() = extractHost(endpointWithoutScheme)
+
+    val isLocalNetworkHost: Boolean
+        get() = isLocalHost(host)
+
     val isValid: Boolean
-        get() = serverUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
+        get() = host.isNotBlank() && username.isNotBlank() && password.isNotBlank()
 
-    val normalizedBaseUrl: String = serverUrl.trim().let { if (it.endsWith("/")) it else "$it/" }
+    val normalizedBaseUrl: String
+        get() {
+            val trimmed = serverUrl.trim()
+            if (trimmed.isEmpty()) return "/"
+            val resolvedScheme = (detectProtocol(trimmed) ?: WebDavProtocol.HTTPS).prefix
+            val endpoint = stripScheme(trimmed)
+            val full = "$resolvedScheme$endpoint"
+            return if (full.endsWith("/")) full else "$full/"
+        }
 
-    val normalizedRootDir: String = rootDirectory.trim().trim('/').let { if (it.isEmpty()) "" else "/$it" }
+    val normalizedRootDir: String
+        get() = rootDirectory.trim().trim('/').let { if (it.isEmpty()) "" else "/$it" }
+
+    fun withProtocol(target: WebDavProtocol): WebDavConfig {
+        val endpoint = endpointWithoutScheme
+        val updatedUrl = if (endpoint.isBlank()) "" else "${target.prefix}$endpoint"
+        return copy(serverUrl = updatedUrl)
+    }
 
     companion object {
         val DEFAULT = WebDavConfig()
+
+        fun detectProtocol(rawUrl: String): WebDavProtocol? {
+            val trimmed = rawUrl.trim()
+            return when {
+                trimmed.startsWith(WebDavProtocol.HTTP.prefix, ignoreCase = true) -> WebDavProtocol.HTTP
+                trimmed.startsWith(WebDavProtocol.HTTPS.prefix, ignoreCase = true) -> WebDavProtocol.HTTPS
+                else -> null
+            }
+        }
+
+        fun stripScheme(rawUrl: String): String {
+            val trimmed = rawUrl.trim()
+            return when {
+                trimmed.startsWith(WebDavProtocol.HTTPS.prefix, ignoreCase = true) ->
+                    trimmed.substring(WebDavProtocol.HTTPS.prefix.length)
+                trimmed.startsWith(WebDavProtocol.HTTP.prefix, ignoreCase = true) ->
+                    trimmed.substring(WebDavProtocol.HTTP.prefix.length)
+                else -> trimmed
+            }
+        }
+
+        /**
+         * 解析服务器输入：若包含显式 `http://` / `https://` 前缀则自动切换协议并去重，
+         * 否则保留 [fallbackProtocol] 并拼装完整 URL（空白输入保持为空）。
+         */
+        fun parseServerInput(
+            rawInput: String,
+            fallbackProtocol: WebDavProtocol,
+        ): Pair<WebDavProtocol, String> {
+            val trimmed = rawInput.trim()
+            val detected = detectProtocol(trimmed)
+            val resolvedProtocol = detected ?: fallbackProtocol
+            val endpoint = stripScheme(trimmed)
+            val fullUrl = if (endpoint.isEmpty()) "" else "${resolvedProtocol.prefix}$endpoint"
+            return resolvedProtocol to fullUrl
+        }
+
+        internal fun extractHost(endpoint: String): String {
+            val authority = endpoint.trim()
+                .substringBefore('/')
+                .substringBefore('?')
+                .substringBefore('#')
+                .substringAfterLast('@')
+            if (authority.isEmpty()) return ""
+            if (authority.startsWith("[")) {
+                return authority.substringAfter('[').substringBefore(']')
+            }
+            return authority.substringBefore(':')
+        }
+
+        internal fun isLocalHost(host: String): Boolean {
+            val normalized = host.trim().lowercase()
+            if (normalized.isEmpty()) return false
+            return isLocalDomain(normalized) ||
+                isPrivateIpv6(normalized) ||
+                isPrivateIpv4(normalized)
+        }
+
+        private fun isLocalDomain(host: String): Boolean {
+            if (host == "localhost" || host == "::1") return true
+            return LOCAL_HOST_SUFFIXES.any { host.endsWith(it) }
+        }
+
+        private fun isPrivateIpv6(host: String): Boolean {
+            if (!host.contains(':')) return false
+            val firstHextet = host.substringBefore(':').toIntOrNull(16) ?: return false
+            // IPv6 ULA (fc00::/7) and Link-Local (fe80::/10)
+            return (firstHextet and IPV6_ULA_MASK) == IPV6_ULA_PREFIX ||
+                (firstHextet and IPV6_LINK_LOCAL_MASK) == IPV6_LINK_LOCAL_PREFIX
+        }
+
+        private fun isPrivateIpv4(host: String): Boolean {
+            val octets = host.split('.')
+            if (octets.size != IPV4_OCTET_COUNT) return false
+            val nums = octets.map { it.toIntOrNull() ?: return false }
+            if (nums.any { it !in 0..IPV4_MAX_OCTET }) return false
+            val first = nums[0]
+            val second = nums[1]
+            return first == 10 ||
+                first == 127 ||
+                (first == 172 && second in 16..31) ||
+                (first == 192 && second == 168) ||
+                (first == 169 && second == 254) ||
+                (first == 100 && second in 64..127)
+        }
+
+        private val LOCAL_HOST_SUFFIXES = listOf(".local", ".lan", ".home.arpa")
+        private const val IPV4_OCTET_COUNT = 4
+        private const val IPV4_MAX_OCTET = 255
+        private const val IPV6_ULA_MASK = 0xFE00
+        private const val IPV6_ULA_PREFIX = 0xFC00
+        private const val IPV6_LINK_LOCAL_MASK = 0xFFC0
+        private const val IPV6_LINK_LOCAL_PREFIX = 0xFE80
     }
 }
 

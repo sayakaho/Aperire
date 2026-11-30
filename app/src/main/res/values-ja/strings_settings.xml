@@ -245,7 +245,10 @@
     <string name="accounts_google_scope_label">保存先</string>
     <string name="accounts_google_scope_value">Google Drive / AppData / Aperire /</string>
     <string name="accounts_server_url">サーバー URL</string>
-    <string name="accounts_server_url_hint">https://dav.example.com/</string>
+    <string name="accounts_server_url_hint">dav.example.com/</string>
+    <string name="accounts_server_url_hint_http">192.168.1.10:5244/dav/</string>
+    <string name="accounts_webdav_http_lan_hint">ローカルネットワークや NAS 向けの HTTP 接続</string>
+    <string name="accounts_webdav_http_public_warning">暗号化されない HTTP は認証情報が平文で送信されます。外部ネットワークでは HTTPS を推奨します</string>
     <string name="accounts_username">ユーザー名</string>
     <string name="accounts_username_hint">ログインメールまたはユーザー名</string>
     <string name="accounts_password">パスワード</string>
@@ -314,6 +317,8 @@
     <string name="about_section_legal">ライセンスと規約</string>
     <string name="about_project_license">プロジェクトライセンス</string>
     <string name="about_project_license_desc">Apache License 2.0</string>
+    <string name="about_privacy_policy">プライバシーポリシー</string>
+    <string name="about_privacy_policy_desc">ローカルデータとクラウド同期権限の取り扱い</string>
     <string name="about_licenses">オープンソースライセンス</string>
     <string name="about_licenses_desc">使用しているサードパーティ製ライブラリ</string>
     <string name="about_licenses_error">ライセンス情報を読み込めませんでした</string>

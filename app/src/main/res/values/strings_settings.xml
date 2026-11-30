@@ -251,7 +251,10 @@
     <string name="accounts_google_scope_label">Storage location</string>
     <string name="accounts_google_scope_value">Google Drive / AppData / Aperire /</string>
     <string name="accounts_server_url">Server URL</string>
-    <string name="accounts_server_url_hint">https://dav.example.com/</string>
+    <string name="accounts_server_url_hint">dav.example.com/</string>
+    <string name="accounts_server_url_hint_http">192.168.1.10:5244/dav/</string>
+    <string name="accounts_webdav_http_lan_hint">Unencrypted HTTP connection for local network or NAS</string>
+    <string name="accounts_webdav_http_public_warning">Unencrypted HTTP transmits credentials in plaintext; HTTPS is recommended on public networks</string>
     <string name="accounts_username">Username</string>
     <string name="accounts_username_hint">Login email or username</string>
     <string name="accounts_password">Password</string>
@@ -320,6 +323,8 @@
     <string name="about_section_legal">Licenses &amp; legal</string>
     <string name="about_project_license">Project license</string>
     <string name="about_project_license_desc">Apache License 2.0</string>
+    <string name="about_privacy_policy">Privacy policy</string>
+    <string name="about_privacy_policy_desc">How local data and cloud sync permissions are handled</string>
     <string name="about_licenses">Open-source licenses</string>
     <string name="about_licenses_desc">Third-party software libraries and dependencies</string>
     <string name="about_licenses_error">Unable to load licenses</string>

@@ -52,6 +52,7 @@ class AppUpdateRepository(
         const val GITHUB_RELEASES = "$GITHUB_REPO/releases"
         const val GITHUB_ISSUES = "$GITHUB_REPO/issues"
         const val GITHUB_LICENSE = "$GITHUB_REPO/blob/main/LICENSE"
+        const val GITHUB_PRIVACY_POLICY = "$GITHUB_REPO/blob/main/PRIVACY.md"
         private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/sayakaho/Aperire/releases/latest"
         private const val GITHUB_USER_AGENT = "Aperire-Android-App"
 

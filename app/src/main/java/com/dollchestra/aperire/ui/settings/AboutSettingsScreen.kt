@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Copyright
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.MaterialTheme
@@ -259,6 +260,15 @@ fun AboutSettingsContent(
                         onClick = { onAction(AboutAction.OpenUrl(AboutSettingsViewModel.GITHUB_LICENSE)) }
                     )
                 }
+                item(key = "privacy_policy") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.about_privacy_policy),
+                        subtitle = stringResource(R.string.about_privacy_policy_desc),
+                        icon = Icons.Default.Policy,
+                        trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                        onClick = { onAction(AboutAction.OpenUrl(AboutSettingsViewModel.GITHUB_PRIVACY_POLICY)) }
+                    )
+                }
                 item(key = "open_source_licenses") {
                     SegmentedNavigationItem(
                         title = stringResource(R.string.about_licenses),
@@ -339,7 +349,7 @@ private fun AboutSettingsContentPreview() {
     AperireTheme {
         AboutSettingsContent(
             uiState = AboutUiState(),
-            fullVersionText = "1.0 (1)",
+            fullVersionText = "0.1.0 (1)",
             onAction = {}
         )
     }

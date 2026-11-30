@@ -33,6 +33,8 @@ import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.remote.CloudTransferForegroundService
 import com.dollchestra.aperire.ui.navigation.AperireNavigation
+import com.dollchestra.aperire.ui.navigation.ExternalBookRequest
+import com.dollchestra.aperire.ui.navigation.extractExternalBookRequest
 import com.dollchestra.aperire.ui.reader.LocalVolumeKeyDispatcher
 import com.dollchestra.aperire.ui.reader.VolumeKeyManager
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
@@ -51,6 +53,8 @@ class MainActivity : ComponentActivity() {
     private val volumeKeyManager = VolumeKeyManager()
     private var isSplashCleared by mutableStateOf(false)
     private var openCloudTransfersTrigger by mutableIntStateOf(0)
+    private var pendingExternalBookRequest by mutableStateOf<ExternalBookRequest?>(null)
+    private var nextExternalBookRequestId = 0L
     private var splashWatchdog: Runnable? = null
     private var startupResumeWatchdog: Runnable? = null
     @Volatile
@@ -70,6 +74,15 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(CloudTransferForegroundService.EXTRA_OPEN_CLOUD_TRANSFERS, false) == true) {
             intent.removeExtra(CloudTransferForegroundService.EXTRA_OPEN_CLOUD_TRANSFERS)
             openCloudTransfersTrigger += 1
+        }
+        val externalRequest = extractExternalBookRequest(
+            intent = intent,
+            context = this,
+            requestId = nextExternalBookRequestId + 1L,
+        )
+        if (externalRequest != null) {
+            nextExternalBookRequestId = externalRequest.id
+            pendingExternalBookRequest = externalRequest
         }
     }
 
@@ -98,7 +111,11 @@ class MainActivity : ComponentActivity() {
 
         handleLaunchIntent(intent)
 
-        val startupResumeBookId = if (savedInstanceState == null && openCloudTransfersTrigger == 0) {
+        val startupResumeBookId = if (
+            savedInstanceState == null &&
+            openCloudTransfersTrigger == 0 &&
+            pendingExternalBookRequest == null
+        ) {
             BookshelfSettingsStore.getStartupResumeReaderBookIdSync(applicationContext)
         } else {
             null
@@ -175,6 +192,12 @@ class MainActivity : ComponentActivity() {
                             AperireNavigation(
                                 appearanceSettings = appearanceSettings,
                                 openCloudTransfersTrigger = openCloudTransfersTrigger,
+                                pendingExternalBookRequest = pendingExternalBookRequest,
+                                onConsumeExternalBookRequest = { consumedId ->
+                                    if (pendingExternalBookRequest?.id == consumedId) {
+                                        pendingExternalBookRequest = null
+                                    }
+                                },
                                 onReaderFullscreenChanged = { active -> isReaderFullscreen = active },
                                 onStartupResumeReady = ::markStartupResumeReady,
                             )

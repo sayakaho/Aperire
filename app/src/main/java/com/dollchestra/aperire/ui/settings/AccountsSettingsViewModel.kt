@@ -30,6 +30,7 @@ import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.SyncSettings
 import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
+import com.dollchestra.aperire.domain.system.WebDavProtocol
 import com.dollchestra.aperire.domain.system.resolveUserProfile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -75,6 +76,7 @@ data class AccountsUiState(
     val userProfile: UserProfile = UserProfile(),
     val selectedService: CloudServiceType = CloudServiceType.WebDAV,
     val draftConfig: WebDavConfig = WebDavConfig(),
+    val draftWebDavProtocol: WebDavProtocol = WebDavProtocol.HTTPS,
     val savedConfig: WebDavConfig = WebDavConfig(),
     val googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
     val syncSettings: SyncSettings = SyncSettings(),
@@ -126,6 +128,7 @@ class AccountsSettingsViewModel(
 
     private val _selectedService = MutableStateFlow(CloudServiceType.WebDAV)
     private val _draftConfig = MutableStateFlow(WebDavConfig())
+    private val _draftProtocol = MutableStateFlow(WebDavProtocol.HTTPS)
     private val _taskState = MutableStateFlow<AccountTaskState>(AccountTaskState.Idle)
     private val _events = Channel<AccountsUiEvent>(Channel.BUFFERED)
     val events: Flow<AccountsUiEvent> = _events.receiveAsFlow()
@@ -158,6 +161,7 @@ class AccountsSettingsViewModel(
             val saved = webDavConfigStore.configFlow.first()
             if (!hasUserEditedDraft) {
                 _draftConfig.value = saved
+                _draftProtocol.value = saved.protocol
             }
         }
         viewModelScope.launch {
@@ -168,6 +172,7 @@ class AccountsSettingsViewModel(
     private data class CloudConfigs(
         val service: CloudServiceType,
         val draft: WebDavConfig,
+        val draftProtocol: WebDavProtocol,
         val savedConfig: WebDavConfig,
         val googleProfile: GoogleAccountProfile,
         val syncSettings: SyncSettings
@@ -188,14 +193,19 @@ class AccountsSettingsViewModel(
         val googleSync: Long
     )
 
+    private val draftPairFlow: Flow<Pair<WebDavConfig, WebDavProtocol>> = combine(
+        _draftConfig,
+        _draftProtocol,
+    ) { draft, protocol -> draft to protocol }
+
     private val cloudConfigsFlow: Flow<CloudConfigs> = combine(
         _selectedService,
-        _draftConfig,
+        draftPairFlow,
         webDavConfigStore.configFlow,
         googleAccountStore.profileFlow,
         syncSettingsStore.settingsFlow
-    ) { service, draft, savedWebDav, googleProfile, syncSettings ->
-        CloudConfigs(service, draft, savedWebDav, googleProfile, syncSettings)
+    ) { service, (draft, draftProtocol), savedWebDav, googleProfile, syncSettings ->
+        CloudConfigs(service, draft, draftProtocol, savedWebDav, googleProfile, syncSettings)
     }
 
     private val cloudManualStatusFlow: Flow<CloudManualStatus> = combine(
@@ -240,6 +250,7 @@ class AccountsSettingsViewModel(
             ),
             selectedService = configs.service,
             draftConfig = configs.draft,
+            draftWebDavProtocol = configs.draftProtocol,
             savedConfig = configs.savedConfig,
             googleProfile = configs.googleProfile,
             syncSettings = configs.syncSettings,
@@ -306,7 +317,18 @@ class AccountsSettingsViewModel(
         _selectedService.value = service
     }
 
-    fun onServerUrlChange(url: String) = updateDraft { copy(serverUrl = url) }
+    fun onWebDavProtocolChange(protocol: WebDavProtocol) {
+        hasUserEditedDraft = true
+        _draftProtocol.value = protocol
+        _draftConfig.update { it.withProtocol(protocol) }
+    }
+
+    fun onServerUrlChange(url: String) {
+        hasUserEditedDraft = true
+        val (resolvedProtocol, fullUrl) = WebDavConfig.parseServerInput(url, _draftProtocol.value)
+        _draftProtocol.value = resolvedProtocol
+        _draftConfig.update { it.copy(serverUrl = fullUrl) }
+    }
 
     fun onUsernameChange(username: String) = updateDraft { copy(username = username) }
 
@@ -385,6 +407,7 @@ class AccountsSettingsViewModel(
                 webDavConfigStore.clearConfig()
                 hasUserEditedDraft = false
                 _draftConfig.value = WebDavConfig()
+                _draftProtocol.value = WebDavProtocol.HTTPS
                 _webDavManualState.value = null
                 emitMessage(R.string.accounts_msg_config_cleared)
                 syncAutoSyncSchedule()

@@ -4,7 +4,7 @@
 
 # Aperire
 
-**A local-first EPUB & TXT reader for Android built with Jetpack Compose and Material 3 Expressive, powered by a dual-mode TypeScript reading stage.**
+**A local-first EPUB, MOBI, AZW3 & TXT reader for Android built with Jetpack Compose, Navigation 3, and Material 3 Expressive, powered by a unified TypeScript reading stage.**
 
 [![Android](https://img.shields.io/badge/Android-12%2B%20(API%2031--36)-3DDC84.svg)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.20-7F52FF.svg)](https://kotlinlang.org/)
@@ -12,24 +12,24 @@
 [![Gradle](https://img.shields.io/badge/Gradle-9.6.0-02303A.svg)](https://gradle.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-[Overview](#overview) · [Features](#features) · [Requirements](#requirements) · [Build & Run](#build--run) · [Architecture](#architecture) · [License](#license)
+[Overview](#overview) · [Features](#features) · [Requirements](#requirements) · [Build & Run](#build--run) · [Architecture](#architecture) · [Privacy](#privacy) · [License](#license)
 
 </div>
 
 ## Overview
 
-**Aperire** is an offline-first Android e-book reader designed around clean typography, tactile motion, and deterministic rendering. Imported `EPUB` and `TXT` books are copied into app-private sandbox storage so external SAF permissions never expire, parsed in the data layer into pre-structured chapter HTML with extracted covers and hierarchical TOCs, and rasterized inside a virtual-domain WebView running a lightweight TypeScript reading stage—while native Jetpack Compose orchestrates the chrome, transitions, library, and persistence.
+**Aperire** is an offline-first Android e-book reader designed around clean typography, tactile motion, and deterministic rendering. `EPUB`, `MOBI`, `AZW3`, and `TXT` books can be imported via folder scanning, cloud storage, or directly from other apps via Android's **Open with** / **Share** sheet. Files are parsed in the data layer into pre-structured chapter HTML with extracted covers and hierarchical TOCs, then rendered inside a persistent virtual-domain WebView running a TypeScript reading stage—while native Jetpack Compose orchestrates chrome, cover transitions, library management, TTS, and persistence.
 
 ## Features
 
-- **Dual-Mode Web Reading Stage**: Smooth chapter rendering backed by a dedicated TypeScript engine (`web-reader`) with zero runtime DOM reshuffling.
-  - **Paged & Vertical Scroll Modes**: Switch between horizontal multi-column pagination and continuous vertical scrolling with damped pull-to-switch chapter transitions and two-tier in-memory chapter caching.
-  - **In-Book Navigation & Study Tools**: Hierarchical TOC tree, illustration browsing, full-text search, bookmarks, text selection with highlights/annotations, and monotonic epoch-guarded progress persistence.
-- **Material 3 Expressive UI & Custom Styling**: Built with Compose BOM `2026.02.01` and Material 3 `1.5.0-alpha23` Expressive tokens.
-  - **Adaptive Surfaces & Motion**: Edge-to-edge system bar handling, floating navigation dock, segmented settings lists, dynamic color extraction (`material-kolor`), and spring-driven transitions.
-  - **Curated Palettes & Typography**: Five built-in reading themes (*Paper*, *Wheat*, *Grass*, *Deep Sea*, and *Sunset*) with paired light/dark palettes, custom theme creation, custom font import, and a built-in Sora-powered custom CSS editor.
-- **Library, History & Statistics**: Organize local collections with custom categories, flexible grid/list view options, smart charset detection (`UTF-8`, `GBK`, `UTF-16`, etc.) and regex chapter splitting for TXT, reading history timeline, and reading statistics.
-- **Storage Management, Backup & Cloud Sync**: Inspect per-book storage breakdown, enable automatic local backups, and optionally sync reading data via Google Drive or WebDAV.
+- **Unified Web Reading Stage (`EPUB` / `MOBI` / `AZW3` / `TXT`)**: Smooth chapter rendering backed by a dedicated TypeScript engine (`web-reader`) with zero client-side DOM reshuffling.
+  - **Paged, Vertical Scroll & Vertical-RTL Modes**: Switch between horizontal multi-column pagination, continuous vertical scrolling, and vertical right-to-left typography with damped pull-to-switch chapter transitions and two-tier chapter caching.
+  - **Reading & Study Tools**: Hierarchical TOC tree, illustration gallery, full-text search, bookmarks, text selection highlights/annotations, system Text-to-Speech (TTS) playback, auto page-turn, and Simplified/Traditional Chinese script conversion.
+- **Material 3 Expressive UI & Custom Styling**: Built with Compose BOM `2026.08.00`, Material 3 `1.5.0` Expressive tokens, and Jetpack Navigation 3 (`1.2.0`) with predictive back and cover-to-reader transitions.
+  - **Adaptive Surfaces & Motion**: Edge-to-edge layout, floating navigation dock, segmented settings lists, dynamic color extraction (`material-kolor`), tonal palette preview, and spring-driven transitions.
+  - **Curated Palettes & Typography**: Built-in paired light/dark reading themes, custom theme creation, custom font import (`TTF`/`OTF`), and an integrated Sora-powered custom CSS editor.
+- **Library, External Import, History & Statistics**: Open or share books directly from file managers and messaging apps (`ACTION_VIEW` / `ACTION_SEND`), organize with custom categories & auto-rules, smart TXT charset detection and regex chapter splitting, reading history timeline, and reading statistics.
+- **Storage Management, Local Backup & Cloud Sync**: Inspect per-book storage breakdown, schedule automatic local backups, and optionally sync reading data or transfer books via **Google Drive** or **WebDAV** (supporting both `HTTPS` and local-network/NAS `HTTP` + user-installed CA certificates).
 - **Multilingual Interface**: Available in English, Simplified Chinese (`zh-rCN`), and Japanese (`ja`).
 
 ## Requirements
@@ -37,8 +37,8 @@
 | Dependency | Version / Requirement | Scope |
 | :--- | :--- | :--- |
 | **Android Device / Emulator** | Android 12+ (`minSdk 31`, `targetSdk 36`, `compileSdk 37`) | Runtime |
-| **JDK** | Java 21 (Gradle toolchain compatible) | Build |
-| **Android Studio** | Meerkat / Narwhal or newer recommended | IDE |
+| **JDK** | Java 17+ (`compileOptions` targets Java 17; JDK 21 recommended for Gradle 9.6 / AGP 9.4) | Build |
+| **Android Studio** | Narwhal / Otter or newer recommended | IDE |
 | **Bun** | `>= 1.x` | Rebuilding `web-reader` |
 | **just** *(optional)* | Any recent version | Task runner (`Justfile`) |
 
@@ -69,6 +69,9 @@ Project tasks are managed via [`Justfile`](Justfile) (all Gradle commands work d
 | Purpose | `just` Recipe | Underlying Command |
 | :--- | :--- | :--- |
 | **Fast Kotlin typecheck** | `just check` | `./gradlew compileDebugKotlin` |
+| **Detekt + Compose rules** | `just detekt` / `just detekt-diff` | `./gradlew detekt` |
+| **Android Lint** | `just lint` | `./gradlew lintDebug` |
+| **Full static diagnostics** | `just static-check` | `./gradlew compileDebugKotlin detekt lintDebug --continue` |
 | **Web Reader typecheck** | `just check-web` | `bun run --cwd web-reader typecheck` |
 | **Bundle Web Reader JS** | `just build-web` | `bun run --cwd web-reader typecheck && bun build ...` |
 | **Run Web Reader tests** | `just test-web` | `bun test --cwd web-reader` |
@@ -77,34 +80,38 @@ Project tasks are managed via [`Justfile`](Justfile) (all Gradle commands work d
 | **Build Debug APK** | `just build` | `just build-web && ./gradlew assembleDebug` |
 | **Install & run on device** | `just run` | `just build-web && ./gradlew installDebug && adb shell am start ...` |
 
+### Releases & Versioning
+
+Releases follow Semantic Versioning (`vMAJOR.MINOR.PATCH`, starting from `v0.1.0`) and are automated via [`.github/workflows/release.yml`](.github/workflows/release.yml) when pushing a `v*` tag (rebuilding `web-reader`, signing `APK` & `AAB` via repository secrets, and publishing checksums to GitHub Releases).
+
 ## Architecture
 
-Aperire enforces strict unidirectional boundaries across three Kotlin layers paired with an isolated TypeScript reading canvas:
+Aperire enforces strict unidirectional boundaries across three Kotlin layers paired with an isolated TypeScript reading stage:
 
 ```text
 app/ (Single-Module Layered Architecture)
    │
    ├──► ui/ — Jetpack Compose Presentation & Chrome
    │       ├── Material 3 Expressive screens, floating dock & segmented lists
-   │       ├── Type-safe Navigation Compose routes & ViewModels (StateFlow)
-   │       └── ReaderWebViewCanvas, native cover transition & gesture wiring
+   │       ├── Navigation 3 routes, predictive back, cover transitions & external import
+   │       └── ReaderWebCanvas, WebEngineController, BookAssetProvider & TTS/search chrome
    │
    ├──► domain/ — 100% Pure Kotlin Domain Core
-   │       ├── Book, Chapter, Bookmark, Annotation & storage exceptions
+   │       ├── Book, BookFormat, Chapter, Bookmark, Annotation & storage exceptions
    │       ├── ReadingSettings, SeekMath, GestureMath & BridgeProtocol
-   │       └── Bookshelf categories, ReadingStatistics & system preferences
+   │       └── Bookshelf categories, ReadingStatistics, CloudSync & VersionMath
    │
    └──► data/ — Single Source of Truth (SSOT)
-           ├── Room 2.6.1 (KSP) + DataStore Preferences
-           ├── App-private sandbox storage & local auto-backup
-           ├── TXT (CharsetSniffer) & EPUB (EpubChapterPipeline) parsers
-           └── Google Drive & WebDAV remote sync gateways
+           ├── Room 2.6.1 (KSP) + DataStore Preferences + Keystore AES-GCM encryption
+           ├── App-private sandbox storage, local auto-backup & system TTS
+           ├── TXT (TxtParser), EPUB (EpubParser) & MOBI/AZW3 (MobiParser) pipelines
+           └── Google Drive & WebDAV remote sync / cloud directory transfer gateways
 
 web-reader/ — TypeScript Reading Stage (Bundled via Bun)
    └──► app/src/main/assets/reader/reader-bridge.js
-           ├── Two-tier ChapterCache & single-chapter stage lifecycle
-           ├── Paged multi-column & continuous vertical scroll layouts
-           └── Touch gestures, damped overscroll & selection bridge
+           ├── Persistent App Shell, two-tier ChapterCache & stage lifecycle
+           ├── Paged multi-column, continuous vertical scroll & vertical-RTL layouts
+           └── Touch gestures, damped overscroll, search/TTS highlights & selection bridge
 ```
 
 <details>
@@ -112,22 +119,25 @@ web-reader/ — TypeScript Reading Stage (Bundled via Bun)
 
 ```text
 Aperire/
+├── .github/workflows/              # CI verification & tagged Release pipelines
 ├── app/
 │   ├── src/main/java/com/dollchestra/aperire/
-│   │   ├── data/                   # Room DB, DataStore, parsers, repositories, remote sync, storage
+│   │   ├── data/                   # Room DB, DataStore, parsers, repositories, remote sync, TTS
 │   │   ├── domain/                 # Pure Kotlin models, reader math/protocol, library & stats
 │   │   ├── ui/                     # Compose screens, designsystem (kit/theme/icons), navigation, reader
 │   │   ├── AperireApplication.kt
 │   │   └── MainActivity.kt
 │   ├── src/main/assets/reader/     # Bundled Web Reader script output (reader-bridge.js)
-│   ├── src/main/res/               # Multilingual strings (en / zh-rCN / ja) & drawables
-│   ├── src/test/                   # JUnit / Robolectric unit tests mirroring package structure
+│   ├── src/main/res/               # Multilingual strings (en / zh-rCN / ja), xml configs & drawables
+│   ├── src/main/baseline-prof.txt  # ART AOT Baseline Profile rules
+│   ├── src/test/                   # JUnit / Robolectric unit & headless Compose UI tests
 │   └── build.gradle.kts
 ├── web-reader/
 │   ├── src/                        # Stage orchestrator, layouts, cache, gestures, selection, bridge & tests
 │   └── package.json
-├── gradle/libs.versions.toml       # Centralized dependency catalog (Compose BOM, M3E, Room, etc.)
+├── gradle/libs.versions.toml       # Centralized dependency catalog (Compose BOM, M3E, Nav3, Room, etc.)
 ├── Justfile                        # Developer task recipes
+├── PRIVACY.md                      # Privacy policy & Google API Limited Use disclosure
 ├── AGENTS.md                       # AI coding agent architectural rules & verification policy
 └── LICENSE
 ```
@@ -141,6 +151,10 @@ Comprehensive architectural documentation, technical specifications, and contrib
 - **Architecture**: [System Overview](docs/architecture/overview.md) · [Directory Structure](docs/architecture/directory-structure.md) · [Web Reader Engine](docs/architecture/web-reader-engine.md) · [TXT Pipeline](docs/architecture/txt-pipeline.md) · [Data Persistence](docs/architecture/data-persistence.md) · [Cloud Sync](docs/architecture/cloud-sync.md)
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution guidelines and [`AGENTS.md`](AGENTS.md) for coding agent rules and invariants.
+
+## Privacy
+
+Aperire is local-first and collects no analytics or telemetry. See [`PRIVACY.md`](PRIVACY.md) for full details on local storage, WebDAV connections, and Google Drive API permissions.
 
 ## License
 

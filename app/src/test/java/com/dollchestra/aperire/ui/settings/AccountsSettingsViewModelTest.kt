@@ -20,6 +20,7 @@ import com.dollchestra.aperire.domain.system.AvatarSource
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
+import com.dollchestra.aperire.domain.system.WebDavProtocol
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
@@ -412,6 +413,38 @@ class AccountsSettingsViewModelTest {
 
         assertEquals(AvatarSource.Google, viewModel.uiState.value.userProfile.avatar.source)
         assertFalse(viewModel.uiState.value.userProfile.avatar.isCustom)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun webDavProtocolSelection_syncsDraftSchemeAndAutoDetectsPastedUrl() = runBlocking {
+        val viewModel = createViewModel()
+        val collectJob = launch(Dispatchers.Unconfined) {
+            viewModel.uiState.collect {}
+        }
+        drainMain()
+
+        assertEquals(WebDavProtocol.HTTPS, viewModel.uiState.value.draftWebDavProtocol)
+
+        viewModel.onWebDavProtocolChange(WebDavProtocol.HTTP)
+        viewModel.onServerUrlChange("192.168.1.20:5244/dav")
+        drainMain()
+
+        assertEquals(WebDavProtocol.HTTP, viewModel.uiState.value.draftWebDavProtocol)
+        assertEquals("http://192.168.1.20:5244/dav", viewModel.uiState.value.draftConfig.serverUrl)
+
+        viewModel.onWebDavProtocolChange(WebDavProtocol.HTTPS)
+        drainMain()
+
+        assertEquals(WebDavProtocol.HTTPS, viewModel.uiState.value.draftWebDavProtocol)
+        assertEquals("https://192.168.1.20:5244/dav", viewModel.uiState.value.draftConfig.serverUrl)
+
+        viewModel.onServerUrlChange("http://nas.local:5005/books")
+        drainMain()
+
+        assertEquals(WebDavProtocol.HTTP, viewModel.uiState.value.draftWebDavProtocol)
+        assertEquals("http://nas.local:5005/books", viewModel.uiState.value.draftConfig.serverUrl)
 
         collectJob.cancel()
     }

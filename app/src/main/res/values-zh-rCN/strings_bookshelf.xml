@@ -444,4 +444,11 @@
     <string name="cloud_transfers_action_retry_all">全部重试</string>
     <string name="cloud_transfers_action_clear">清空</string>
     <string name="cloud_transfers_action_clear_finished">清空已结束</string>
+
+    <!-- 外部打开与分享导入 (External Open & Share Import) -->
+    <plurals name="external_import_success_count">
+        <item quantity="other">已导入 %1$d 本书籍</item>
+    </plurals>
+    <string name="external_import_unsupported_format">不支持的书籍格式</string>
+    <string name="external_import_failed">导入书籍失败</string>
 </resources>

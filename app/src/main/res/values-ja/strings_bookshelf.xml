@@ -444,4 +444,11 @@
     <string name="cloud_transfers_action_retry_all">すべて再試行</string>
     <string name="cloud_transfers_action_clear">クリア</string>
     <string name="cloud_transfers_action_clear_finished">完了済みをクリア</string>
+
+    <!-- 外部ファイルを開く・共有インポート (External Open & Share Import) -->
+    <plurals name="external_import_success_count">
+        <item quantity="other">%1$d 冊をインポートしました</item>
+    </plurals>
+    <string name="external_import_unsupported_format">対応していない書籍形式です</string>
+    <string name="external_import_failed">書籍をインポートできませんでした</string>
 </resources>

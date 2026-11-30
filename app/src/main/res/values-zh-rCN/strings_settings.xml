@@ -245,7 +245,10 @@
     <string name="accounts_google_scope_label">存储位置</string>
     <string name="accounts_google_scope_value">Google Drive / AppData / Aperire /</string>
     <string name="accounts_server_url">服务器地址</string>
-    <string name="accounts_server_url_hint">https://dav.example.com/</string>
+    <string name="accounts_server_url_hint">dav.example.com/</string>
+    <string name="accounts_server_url_hint_http">192.168.1.10:5244/dav/</string>
+    <string name="accounts_webdav_http_lan_hint">局域网或 NAS 明文 HTTP 连接</string>
+    <string name="accounts_webdav_http_public_warning">明文 HTTP 会直接传输账号密码，公网环境建议使用 HTTPS</string>
     <string name="accounts_username">用户名</string>
     <string name="accounts_username_hint">登录邮箱或用户名</string>
     <string name="accounts_password">密码</string>
@@ -314,6 +317,8 @@
     <string name="about_section_legal">许可与协议</string>
     <string name="about_project_license">开源协议</string>
     <string name="about_project_license_desc">Apache License 2.0</string>
+    <string name="about_privacy_policy">隐私政策</string>
+    <string name="about_privacy_policy_desc">本地数据存储与云端同步权限说明</string>
     <string name="about_licenses">开源许可</string>
     <string name="about_licenses_desc">第三方开源库与组件依赖</string>
     <string name="about_licenses_error">加载开源许可失败</string>

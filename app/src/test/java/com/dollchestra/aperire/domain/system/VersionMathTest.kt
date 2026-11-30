@@ -31,5 +31,11 @@ class VersionMathTest {
         assertFalse(VersionMath.isNewerVersion("1.0.0-beta", "1.0.0"))
         assertFalse(VersionMath.isNewerVersion("v1.0.0-rc1", "1.0.0"))
         assertFalse(VersionMath.isNewerVersion("1.0.0-beta", "1.0.0-beta"))
+        assertTrue(VersionMath.isNewerVersion("v0.1.0", "0.1.0-beta.1"))
+        assertTrue(VersionMath.isNewerVersion("v0.2.0", "0.1.0"))
+        assertTrue(VersionMath.isNewerVersion("v0.1.0-rc.10", "0.1.0-rc.2"))
+        assertTrue(VersionMath.isNewerVersion("V1.0.0-rc10", "1.0.0-rc2"))
+        assertFalse(VersionMath.isNewerVersion("v0.1.0-rc.2", "0.1.0-rc.10"))
+        assertFalse(VersionMath.isNewerVersion("v0.1.0+build.1", "0.1.0"))
     }
 }

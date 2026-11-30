@@ -8,7 +8,9 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,12 +24,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.RestartAlt
@@ -50,6 +54,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +64,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -82,14 +88,18 @@ import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
+import com.dollchestra.aperire.domain.system.WebDavProtocol
 import com.dollchestra.aperire.domain.system.toDataScopeOptions
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
+import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.DirectionalSwitchContent
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
+import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
@@ -100,6 +110,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SwitchTransition
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
+import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.navigation.findActivity
@@ -113,6 +124,8 @@ private object AccountsDefaults {
     val ServiceIconSize = 18.dp
     val BadgeIndicatorSize = 14.dp
     val ButtonSpinnerSize = 16.dp
+    val ProtocolMenuWidth = 160.dp
+    val ProtocolDividerHeight = 20.dp
 }
 
 private enum class AccountsModal {
@@ -127,6 +140,7 @@ sealed interface AccountsAction {
     data class UpdateCustomAvatar(val uri: Uri) : AccountsAction
     data object ClearCustomAvatar : AccountsAction
     data class SelectCloudService(val service: CloudServiceType) : AccountsAction
+    data class SelectWebDavProtocol(val protocol: WebDavProtocol) : AccountsAction
     data class UpdateServerUrl(val url: String) : AccountsAction
     data class UpdateUsername(val username: String) : AccountsAction
     data class UpdatePassword(val password: String) : AccountsAction
@@ -186,6 +200,7 @@ fun AccountsSettingsScreen(
                 is AccountsAction.UpdateCustomAvatar -> viewModel.updateCustomAvatar(action.uri)
                 AccountsAction.ClearCustomAvatar -> viewModel.clearCustomAvatar()
                 is AccountsAction.SelectCloudService -> viewModel.onSelectCloudService(action.service)
+                is AccountsAction.SelectWebDavProtocol -> viewModel.onWebDavProtocolChange(action.protocol)
                 is AccountsAction.UpdateServerUrl -> viewModel.onServerUrlChange(action.url)
                 is AccountsAction.UpdateUsername -> viewModel.onUsernameChange(action.username)
                 is AccountsAction.UpdatePassword -> viewModel.onPasswordChange(action.password)
@@ -334,11 +349,13 @@ fun AccountsSettingsContent(
                 CloudServiceConfigurationCard(
                     selectedService = uiState.selectedService,
                     draftConfig = uiState.draftConfig,
+                    draftWebDavProtocol = uiState.draftWebDavProtocol,
                     savedConfig = uiState.savedConfig,
                     googleProfile = uiState.googleProfile,
                     webDavError = (uiState.webDavState as? SyncServiceState.Error)?.message,
                     googleDriveError = (uiState.googleDriveState as? SyncServiceState.Error)?.message,
                     taskState = uiState.taskState,
+                    onWebDavProtocolChange = { onAction(AccountsAction.SelectWebDavProtocol(it)) },
                     onServerUrlChange = { onAction(AccountsAction.UpdateServerUrl(it)) },
                     onUsernameChange = { onAction(AccountsAction.UpdateUsername(it)) },
                     onPasswordChange = { onAction(AccountsAction.UpdatePassword(it)) },
@@ -725,11 +742,13 @@ private fun AvatarActionsBottomSheet(
 private fun CloudServiceConfigurationCard(
     selectedService: CloudServiceType,
     draftConfig: WebDavConfig,
+    draftWebDavProtocol: WebDavProtocol,
     savedConfig: WebDavConfig,
     googleProfile: GoogleAccountProfile,
     webDavError: String?,
     googleDriveError: String?,
     taskState: AccountTaskState,
+    onWebDavProtocolChange: (WebDavProtocol) -> Unit,
     onServerUrlChange: (String) -> Unit,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
@@ -765,10 +784,12 @@ private fun CloudServiceConfigurationCard(
                 CloudServiceType.WebDAV -> {
                     WebDavConfigurationContent(
                         draftConfig = draftConfig,
+                        selectedProtocol = draftWebDavProtocol,
                         savedConfig = savedConfig,
                         errorMessage = webDavError,
                         isTaskIdle = isTaskIdle,
                         isTestingConnection = isTestingConnection,
+                        onProtocolChange = onWebDavProtocolChange,
                         onServerUrlChange = onServerUrlChange,
                         onUsernameChange = onUsernameChange,
                         onPasswordChange = onPasswordChange,
@@ -800,10 +821,12 @@ private fun CloudServiceConfigurationCard(
 @Composable
 private fun WebDavConfigurationContent(
     draftConfig: WebDavConfig,
+    selectedProtocol: WebDavProtocol,
     savedConfig: WebDavConfig,
     errorMessage: String?,
     isTaskIdle: Boolean,
     isTestingConnection: Boolean,
+    onProtocolChange: (WebDavProtocol) -> Unit,
     onServerUrlChange: (String) -> Unit,
     onUsernameChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
@@ -814,6 +837,7 @@ private fun WebDavConfigurationContent(
 ) {
     var passwordVisible by remember { mutableStateOf(false) }
     var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var protocolMenuExpanded by remember { mutableStateOf(false) }
 
     if (showClearConfirmDialog) {
         AperireConfirmDialog(
@@ -830,6 +854,10 @@ private fun WebDavConfigurationContent(
         )
     }
 
+    val isCleartextPublicHost = selectedProtocol == WebDavProtocol.HTTP &&
+        draftConfig.host.isNotBlank() &&
+        !draftConfig.isLocalNetworkHost
+
     Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
@@ -837,11 +865,51 @@ private fun WebDavConfigurationContent(
             .padding(16.dp)
     ) {
         OutlinedTextField(
-            value = draftConfig.serverUrl,
+            value = draftConfig.endpointWithoutScheme,
             onValueChange = onServerUrlChange,
             label = { Text(stringResource(R.string.accounts_server_url)) },
-            placeholder = { Text(stringResource(R.string.accounts_server_url_hint)) },
-            leadingIcon = { Icon(Icons.Default.Dns, contentDescription = null) },
+            placeholder = {
+                Text(
+                    stringResource(
+                        if (selectedProtocol == WebDavProtocol.HTTP) {
+                            R.string.accounts_server_url_hint_http
+                        } else {
+                            R.string.accounts_server_url_hint
+                        }
+                    )
+                )
+            },
+            supportingText = if (selectedProtocol == WebDavProtocol.HTTP) {
+                {
+                    Text(
+                        text = stringResource(
+                            if (isCleartextPublicHost) {
+                                R.string.accounts_webdav_http_public_warning
+                            } else {
+                                R.string.accounts_webdav_http_lan_hint
+                            }
+                        ),
+                        color = if (isCleartextPublicHost) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            } else {
+                null
+            },
+            leadingIcon = {
+                WebDavProtocolPrefixSelector(
+                    selectedProtocol = selectedProtocol,
+                    expanded = protocolMenuExpanded,
+                    onExpandedChange = { protocolMenuExpanded = it },
+                    onSelectProtocol = { protocol ->
+                        protocolMenuExpanded = false
+                        onProtocolChange(protocol)
+                    },
+                )
+            },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth()
@@ -941,6 +1009,73 @@ private fun WebDavConfigurationContent(
                 Text(stringResource(R.string.accounts_save_config))
             }
         }
+    }
+}
+
+@Composable
+private fun WebDavProtocolPrefixSelector(
+    selectedProtocol: WebDavProtocol,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onSelectProtocol: (WebDavProtocol) -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(start = 8.dp, end = 4.dp),
+    ) {
+        Box {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(ExpressiveShapes.small)
+                    .clickable { onExpandedChange(!expanded) }
+                    .padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+            ) {
+                Text(
+                    text = selectedProtocol.prefix,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Icon(
+                    imageVector = Icons.Default.ArrowDropDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            AperirePopoverMenu(
+                expanded = expanded,
+                onDismissRequest = { onExpandedChange(false) },
+                alignment = PopoverAlignment.Start,
+                width = AccountsDefaults.ProtocolMenuWidth,
+            ) {
+                WebDavProtocol.entries.forEach { protocol ->
+                    AperireMenuItem(
+                        text = protocol.prefix,
+                        selected = protocol == selectedProtocol,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = when (protocol) {
+                                    WebDavProtocol.HTTPS -> Icons.Default.Lock
+                                    WebDavProtocol.HTTP -> Icons.Default.LockOpen
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        onClick = { onSelectProtocol(protocol) },
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.width(4.dp))
+        VerticalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier.height(AccountsDefaults.ProtocolDividerHeight),
+        )
     }
 }
 

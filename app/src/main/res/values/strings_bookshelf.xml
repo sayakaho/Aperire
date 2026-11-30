@@ -470,4 +470,12 @@
     <string name="cloud_transfers_action_retry_all">Retry all</string>
     <string name="cloud_transfers_action_clear">Clear</string>
     <string name="cloud_transfers_action_clear_finished">Clear finished</string>
+
+    <!-- External Open & Share Import -->
+    <plurals name="external_import_success_count">
+        <item quantity="one">Imported %1$d book</item>
+        <item quantity="other">Imported %1$d books</item>
+    </plurals>
+    <string name="external_import_unsupported_format">Unsupported book format</string>
+    <string name="external_import_failed">Unable to import book</string>
 </resources>
