@@ -68,6 +68,7 @@ class AccountsSettingsViewModelTest {
 
     @Before
     fun setUp() {
+        AppDataRegistry.resetForTest()
         context = RuntimeEnvironment.getApplication()
         webDavConfigStore = WebDavConfigStore(context)
         googleAccountStore = GoogleAccountStore(context)
@@ -108,6 +109,7 @@ class AccountsSettingsViewModelTest {
     @After
     fun tearDown() {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
+        AppDataRegistry.resetForTest()
     }
 
     private fun createRepository(): CloudSyncRepository {

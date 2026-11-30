@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import android.util.Log
 import androidx.core.net.toUri
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
+import com.dollchestra.aperire.domain.book.decodePercentUtf8
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import java.io.ByteArrayOutputStream
 import java.util.ArrayDeque
@@ -61,10 +62,10 @@ class BookScanner(private val context: Context) {
         }
 
         /**
-         * 解码百分号编码并保留 '+' 原字符（原生 Uri.decode 规范兼容）。
+         * 解码百分号编码并保留 '+' 原字符（RFC 3986 语义）。
          */
         fun decodePercent(input: String): String {
-            return android.net.Uri.decode(input) ?: input
+            return decodePercentUtf8(input)
         }
 
         fun extractDirectoryDisplayName(dirUriString: String): String {

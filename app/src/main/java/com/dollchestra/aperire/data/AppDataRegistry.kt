@@ -39,6 +39,16 @@ object AppDataRegistry {
     @Volatile
     private var instance: Holder? = null
 
+    /**
+     * 仅供 Robolectric 测试：每个测试方法会重建 application 与主 Looper，
+     * 必须丢弃缓存在旧 applicationContext 上的单例，否则其 DataStore 写入会
+     * 挂起等待已消亡的旧 Looper 而永久阻塞。
+     */
+    @androidx.annotation.VisibleForTesting
+    fun resetForTest() {
+        instance = null
+    }
+
     private class Holder(context: Context) {
         val sharedOkHttpClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             OkHttpClient.Builder().build()
