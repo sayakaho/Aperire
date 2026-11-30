@@ -124,62 +124,6 @@ class ButtonGroupTest {
     }
 
     @Test
-    fun testKeepAliveLayerStateTwoStageFadeAndSlide() {
-        val exitStart = resolveKeepAliveLayerState(
-            progress = 0f,
-            isEntering = false,
-            slideRatio = 0.1f,
-            direction = 1,
-            containerWidthPx = 1000,
-        )
-        assertEquals(1f, exitStart.alpha, 1e-4f)
-        assertEquals(0f, exitStart.translationX, 1e-4f)
-
-        val exitDone = resolveKeepAliveLayerState(
-            progress = 0.5f,
-            isEntering = false,
-            slideRatio = 0.1f,
-            direction = 1,
-            containerWidthPx = 1000,
-        )
-        assertEquals(0f, exitDone.alpha, 1e-4f)
-        assertEquals(-100f, exitDone.translationX, 1e-4f)
-
-        val enterDelay = resolveKeepAliveLayerState(
-            progress = 0.1f,
-            isEntering = true,
-            slideRatio = 0.1f,
-            direction = -1,
-            containerWidthPx = 1000,
-        )
-        assertEquals(0f, enterDelay.alpha, 1e-4f)
-        assertEquals(-100f, enterDelay.translationX, 1e-4f)
-
-        val enterEnd = resolveKeepAliveLayerState(
-            progress = 1f,
-            isEntering = true,
-            slideRatio = 0.1f,
-            direction = -1,
-            containerWidthPx = 1000,
-        )
-        assertEquals(1f, enterEnd.alpha, 1e-4f)
-        assertEquals(0f, enterEnd.translationX, 1e-4f)
-    }
-
-    @Test
-    fun testKeepAliveCrossfadeHasZeroTranslation() {
-        val midEnter = resolveKeepAliveLayerState(
-            progress = 0.6f,
-            isEntering = true,
-            slideRatio = 0f,
-            direction = 1,
-            containerWidthPx = 800,
-        )
-        assertTrue(midEnter.alpha in 0f..1f)
-        assertEquals(0f, midEnter.translationX, 1e-4f)
-    }
-
-    @Test
     fun testSwitchTransitionDefaults() {
         val sharedAxis = SwitchTransition.SharedAxis()
         assertEquals(SwitchSizeMode.Smooth, sharedAxis.sizeMode)

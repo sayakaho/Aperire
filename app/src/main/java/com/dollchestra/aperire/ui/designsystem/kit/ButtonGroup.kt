@@ -2,7 +2,6 @@ package com.dollchestra.aperire.ui.designsystem.kit
 
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,26 +33,15 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layoutId
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,9 +66,6 @@ private val IdealHorizontalPadding: Dp = 20.dp
 private val IdealStartPaddingWithIcon: Dp = 16.dp
 private val MinHorizontalPadding: Dp = 6.dp
 private val ZeroContentPadding = PaddingValues(0.dp)
-
-private const val KeepAliveExitEndProgress = 0.38f
-private const val KeepAliveEnterStartProgress = 0.22f
 
 enum class ButtonGroupVariant {
     Connected,
@@ -192,10 +177,7 @@ fun <T> ButtonGroup(
 }
 
 /**
- * 按 [orderedItems] 物理顺序驱动的受控切换容器，支持可分档转场策略与重型分支保活。
- *
- * 当 [keepAlive] 为 `true` 时，已访问分支会保留在组合树中（非激活态零测量与零绘制），
- * 切换仅通过单驱动 Draw-Phase 图层完成，避免多输入框等重型表单反复冷重建掉帧。
+ * 按 [orderedItems] 物理顺序驱动的受控切换容器，支持可分档转场策略。
  */
 @Composable
 fun <T> DirectionalSwitchContent(
@@ -203,53 +185,41 @@ fun <T> DirectionalSwitchContent(
     orderedItems: List<T>,
     modifier: Modifier = Modifier,
     transition: SwitchTransition = SwitchTransition.SharedAxis(),
-    keepAlive: Boolean = false,
     contentKey: (T) -> Any = { it ?: Unit },
     label: String = "directional_switch_content",
     content: @Composable (T) -> Unit,
 ) {
-    if (keepAlive) {
-        KeepAliveSwitchContent(
-            targetState = targetState,
-            orderedItems = orderedItems,
-            transition = transition,
-            contentKey = contentKey,
-            modifier = modifier,
-            content = content,
-        )
-    } else {
-        AnimatedContent(
-            targetState = targetState,
-            transitionSpec = {
-                val sizeSpec = transition.sizeMode.toIntSizeSpec()
-                when (transition) {
-                    is SwitchTransition.SharedAxis -> {
-                        val direction = MotionTokens.resolveSlideDirection(
-                            orderedItems = orderedItems,
-                            initial = initialState,
-                            target = targetState,
-                        )
-                        MotionTokens.horizontalSlideTransition(
-                            direction = direction,
-                            slideRatio = transition.slideRatio,
-                            clip = transition.clip,
-                            sizeAnimationSpec = sizeSpec,
-                        )
-                    }
-                    is SwitchTransition.Crossfade -> {
-                        MotionTokens.crossfadeTransition(
-                            clip = transition.clip,
-                            sizeAnimationSpec = sizeSpec,
-                        )
-                    }
+    AnimatedContent(
+        targetState = targetState,
+        transitionSpec = {
+            val sizeSpec = transition.sizeMode.toIntSizeSpec()
+            when (transition) {
+                is SwitchTransition.SharedAxis -> {
+                    val direction = MotionTokens.resolveSlideDirection(
+                        orderedItems = orderedItems,
+                        initial = initialState,
+                        target = targetState,
+                    )
+                    MotionTokens.horizontalSlideTransition(
+                        direction = direction,
+                        slideRatio = transition.slideRatio,
+                        clip = transition.clip,
+                        sizeAnimationSpec = sizeSpec,
+                    )
                 }
-            },
-            contentKey = contentKey,
-            label = label,
-            modifier = modifier,
-        ) { state ->
-            content(state)
-        }
+                is SwitchTransition.Crossfade -> {
+                    MotionTokens.crossfadeTransition(
+                        clip = transition.clip,
+                        sizeAnimationSpec = sizeSpec,
+                    )
+                }
+            }
+        },
+        contentKey = contentKey,
+        label = label,
+        modifier = modifier,
+    ) { state ->
+        content(state)
     }
 }
 
@@ -268,7 +238,6 @@ fun <T> ButtonGroupSwitcher(
     minItemWidth: Dp? = null,
     contentSpacing: Dp = AperireListSpacing.BlockGap,
     transition: SwitchTransition = SwitchTransition.SharedAxis(),
-    keepAlive: Boolean = false,
     buttonGroupModifier: Modifier = Modifier.fillMaxWidth(),
     contentModifier: Modifier = Modifier.fillMaxWidth(),
     itemIcon: ((T) -> ImageVector?)? = null,
@@ -299,7 +268,6 @@ fun <T> ButtonGroupSwitcher(
             targetState = selectedItem,
             orderedItems = items,
             transition = transition,
-            keepAlive = keepAlive,
             contentKey = contentKey,
             modifier = contentModifier,
             content = content,
@@ -309,190 +277,7 @@ fun <T> ButtonGroupSwitcher(
 
 // endregion
 
-// region 2. 保活切换引擎与按钮行布局
-
-private class MountedSwitchSlot<T>(
-    val key: Any,
-    state: T,
-) {
-    var state by mutableStateOf(state)
-}
-
-@Stable
-private class KeepAliveSwitchCoordinator<T>(
-    initialKey: Any,
-    initialState: T,
-) {
-    val mountedSlots = mutableStateListOf(MountedSwitchSlot(key = initialKey, state = initialState))
-    var settledKey by mutableStateOf(initialKey)
-        private set
-    var settledState by mutableStateOf(initialState)
-        private set
-    var exitingKey by mutableStateOf<Any?>(null)
-        private set
-    var slideDirection by mutableIntStateOf(1)
-        private set
-    var hasChildFocus: Boolean = false
-    var lastLayoutHeight: Int = 0
-    var transitionFromHeight: Int = 0
-        private set
-    // pendingGen 与 runningGen 同步标记首帧切换，避免 LaunchedEffect 介入前的单帧终态闪跳
-    var pendingGen by mutableIntStateOf(0)
-        private set
-    var runningGen by mutableIntStateOf(0)
-        private set
-    val progress = Animatable(1f)
-
-    fun syncTarget(targetKey: Any, targetState: T, orderedItems: List<T>) {
-        val existingSlot = mountedSlots.firstOrNull { it.key == targetKey }
-        if (existingSlot == null) {
-            mountedSlots.add(MountedSwitchSlot(key = targetKey, state = targetState))
-        } else if (existingSlot.state != targetState) {
-            existingSlot.state = targetState
-        }
-
-        if (settledKey != targetKey) {
-            val previousKey = settledKey
-            val previousState = settledState
-            settledKey = targetKey
-            settledState = targetState
-            exitingKey = previousKey
-            transitionFromHeight = lastLayoutHeight
-            slideDirection = MotionTokens.resolveSlideDirection(
-                orderedItems = orderedItems,
-                initial = previousState,
-                target = targetState,
-            )
-            pendingGen++
-        }
-    }
-
-    suspend fun runPendingTransition(activeGen: Int, sizeMode: SwitchSizeMode) {
-        progress.snapTo(0f)
-        runningGen = activeGen
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = sizeMode.toFloatSpec(),
-        )
-        if (pendingGen == activeGen) {
-            exitingKey = null
-        }
-    }
-
-    fun currentFraction(): Float =
-        if (pendingGen != runningGen) 0f else progress.value.coerceIn(0f, 1f)
-}
-
-@Composable
-private fun <T> KeepAliveSwitchContent(
-    targetState: T,
-    orderedItems: List<T>,
-    transition: SwitchTransition,
-    contentKey: (T) -> Any,
-    modifier: Modifier = Modifier,
-    content: @Composable (T) -> Unit,
-) {
-    val targetKey = contentKey(targetState)
-    val focusManager = LocalFocusManager.current
-    val coordinator = remember { KeepAliveSwitchCoordinator(initialKey = targetKey, initialState = targetState) }
-
-    SideEffect {
-        coordinator.syncTarget(
-            targetKey = targetKey,
-            targetState = targetState,
-            orderedItems = orderedItems,
-        )
-    }
-
-    LaunchedEffect(targetKey) {
-        if (coordinator.hasChildFocus) {
-            focusManager.clearFocus()
-        }
-    }
-
-    val pendingGen = coordinator.pendingGen
-    LaunchedEffect(pendingGen) {
-        if (pendingGen == 0) return@LaunchedEffect
-        coordinator.runPendingTransition(activeGen = pendingGen, sizeMode = transition.sizeMode)
-    }
-
-    val slideRatio = (transition as? SwitchTransition.SharedAxis)?.slideRatio ?: 0f
-    val activeExitingKey = coordinator.exitingKey
-    val isTransitioning = activeExitingKey != null && activeExitingKey != targetKey
-
-    val hostModifier = modifier
-        .onFocusChanged { coordinator.hasChildFocus = it.hasFocus }
-        .onSizeChanged { coordinator.lastLayoutHeight = it.height }
-        .then(if (transition.clip && isTransitioning) Modifier.clipToBounds() else Modifier)
-
-    Layout(
-        modifier = hostModifier,
-        content = {
-            coordinator.mountedSlots.forEach { slot ->
-                key(slot.key) {
-                    Box(modifier = Modifier.layoutId(slot.key)) {
-                        content(slot.state)
-                    }
-                }
-            }
-        },
-    ) { measurables, constraints ->
-        val childConstraints = constraints.copy(minHeight = 0)
-        val targetMeasurable = measurables.firstOrNull { it.layoutId == targetKey }
-        val exitingMeasurable = if (isTransitioning) {
-            measurables.firstOrNull { it.layoutId == activeExitingKey }
-        } else {
-            null
-        }
-
-        val targetPlaceable = targetMeasurable?.measure(childConstraints)
-        val exitingPlaceable = exitingMeasurable?.measure(childConstraints)
-
-        val naturalWidth = maxOf(targetPlaceable?.width ?: 0, exitingPlaceable?.width ?: 0)
-        val targetHeight = targetPlaceable?.height ?: 0
-        val fromHeight = coordinator.transitionFromHeight
-
-        val layoutWidth = constraints.constrainWidth(naturalWidth)
-        val layoutHeight = if (isTransitioning && fromHeight > 0) {
-            val fraction = coordinator.currentFraction()
-            val interpolated = fromHeight + ((targetHeight - fromHeight) * fraction).roundToInt()
-            constraints.constrainHeight(interpolated)
-        } else {
-            constraints.constrainHeight(targetHeight)
-        }
-
-        layout(layoutWidth, layoutHeight) {
-            if (!isTransitioning) {
-                targetPlaceable?.placeRelative(0, 0)
-                return@layout
-            }
-
-            exitingPlaceable?.placeRelativeWithLayer(0, 0, zIndex = 0f) {
-                val layer = resolveKeepAliveLayerState(
-                    progress = coordinator.currentFraction(),
-                    isEntering = false,
-                    slideRatio = slideRatio,
-                    direction = coordinator.slideDirection,
-                    containerWidthPx = layoutWidth,
-                )
-                alpha = layer.alpha
-                translationX = layer.translationX
-            }
-
-            targetPlaceable?.placeRelativeWithLayer(0, 0, zIndex = 1f) {
-                val layer = resolveKeepAliveLayerState(
-                    progress = coordinator.currentFraction(),
-                    isEntering = true,
-                    slideRatio = slideRatio,
-                    direction = coordinator.slideDirection,
-                    containerWidthPx = layoutWidth,
-                )
-                alpha = layer.alpha
-                translationX = layer.translationX
-            }
-        }
-    }
-}
+// region 2. 按钮行布局
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -723,45 +508,9 @@ private fun FlexiblePaddingContent(
 
 // region 4. 辅助契约与纯函数计算
 
-internal data class KeepAliveLayerState(
-    val alpha: Float,
-    val translationX: Float,
-)
-
-/** 将单一转场进度映射到两段式透明与横向偏移，快退慢进避免新旧层叠糊影。 */
-internal fun resolveKeepAliveLayerState(
-    progress: Float,
-    isEntering: Boolean,
-    slideRatio: Float,
-    direction: Int,
-    containerWidthPx: Int,
-): KeepAliveLayerState {
-    val clamped = progress.coerceIn(0f, 1f)
-    val maxOffset = containerWidthPx * slideRatio * direction
-    return if (isEntering) {
-        val enterFraction = ((clamped - KeepAliveEnterStartProgress) / (1f - KeepAliveEnterStartProgress))
-            .coerceIn(0f, 1f)
-        KeepAliveLayerState(
-            alpha = enterFraction,
-            translationX = maxOffset * (1f - enterFraction),
-        )
-    } else {
-        val exitFraction = (clamped / KeepAliveExitEndProgress).coerceIn(0f, 1f)
-        KeepAliveLayerState(
-            alpha = 1f - exitFraction,
-            translationX = -maxOffset * exitFraction,
-        )
-    }
-}
-
 private fun SwitchSizeMode.toIntSizeSpec(): FiniteAnimationSpec<IntSize> = when (this) {
     SwitchSizeMode.Smooth -> MotionTokens.SmoothPlacementIntSize
     SwitchSizeMode.Snappy -> MotionTokens.SnappyNoBounceIntSize
-}
-
-private fun SwitchSizeMode.toFloatSpec(): FiniteAnimationSpec<Float> = when (this) {
-    SwitchSizeMode.Smooth -> MotionTokens.SmoothPlacementFloat
-    SwitchSizeMode.Snappy -> MotionTokens.SnappyPlacementFloat
 }
 
 internal fun resolveFlexibleContentMaxWidth(

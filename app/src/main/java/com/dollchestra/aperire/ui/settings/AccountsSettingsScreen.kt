@@ -772,11 +772,7 @@ private fun CloudServiceConfigurationCard(
         DirectionalSwitchContent(
             targetState = selectedService,
             orderedItems = CloudServiceType.entries,
-            transition = SwitchTransition.Crossfade(
-                sizeMode = SwitchSizeMode.Snappy,
-                clip = false,
-            ),
-            keepAlive = true,
+            transition = SwitchTransition.Crossfade(sizeMode = SwitchSizeMode.Snappy),
             label = "cloud_service_card_transition",
             modifier = Modifier.fillMaxWidth()
         ) { targetService ->
