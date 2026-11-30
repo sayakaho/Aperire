@@ -30,6 +30,9 @@ import com.dollchestra.aperire.domain.library.CategoryRuleField
 import com.dollchestra.aperire.domain.library.CategoryRuleMatchMode
 import com.dollchestra.aperire.domain.library.CategoryRuleOperator
 import com.dollchestra.aperire.domain.library.ReadingSession
+import com.dollchestra.aperire.domain.reader.CustomFontItem
+import com.dollchestra.aperire.domain.reader.FontClassification
+import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -605,6 +608,72 @@ class SyncCoordinatorRestoreTest {
             listOf("精选"),
             categoryRepository.getCategoriesForBook(restoredArchived.id).first().map { it.name }
         )
+    }
+
+    @Test
+    fun backupAndRestoreExcludeLocalFontSettingsAndPreserveDeviceFonts() = runBlocking {
+        val localFont = CustomFontItem(
+            id = "custom_device_font",
+            name = "Device Serif",
+            fileName = "font_device.ttf",
+            fileSize = 1024L,
+            classification = FontClassification.Serif
+        )
+        val readingStore = ReadingSettingsStore(context)
+        readingStore.updateSettings(
+            ReadingSettings(
+                fontSizeSp = 21f,
+                selectedThemeId = "grass",
+                fontPreset = localFont.id,
+                fallbackFontPresets = listOf("serif"),
+                customFonts = listOf(localFont),
+                customFontSpecimenText = "Sample"
+            )
+        )
+
+        val coordinator = createCoordinator()
+        val exported = coordinator.buildSnapshot(DataScopeOptions.ALL)
+        val exportedReading = requireNotNull(exported.settings?.readingSettings)
+        assertEquals(21f, exportedReading.fontSizeSp, 0.01f)
+        assertEquals("grass", exportedReading.selectedThemeId)
+        assertEquals(ReadingSettings.DEFAULT.fontPreset, exportedReading.fontPreset)
+        assertTrue(exportedReading.fallbackFontPresets.isEmpty())
+        assertTrue(exportedReading.customFonts.isEmpty())
+        assertEquals("", exportedReading.customFontSpecimenText)
+
+        // Simulate a legacy remote snapshot that still carries stale custom font references
+        val remoteFont = CustomFontItem(
+            id = "custom_stale_remote",
+            name = "Stale Remote",
+            fileName = "font_stale.ttf",
+            fileSize = 2048L,
+            classification = FontClassification.SansSerif
+        )
+        val legacySnapshot = exported.copy(
+            settings = requireNotNull(exported.settings).copy(
+                readingSettings = ReadingSettings(
+                    fontSizeSp = 23f,
+                    selectedThemeId = "paper",
+                    fontPreset = remoteFont.id,
+                    fallbackFontPresets = listOf("system"),
+                    customFonts = listOf(remoteFont),
+                    customFontSpecimenText = "Stale"
+                )
+            )
+        )
+        coordinator.restoreLocalSnapshotJson(
+            content = coordinator.encodeSnapshot(legacySnapshot),
+            scope = DataScopeOptions.ALL,
+            extractedCoverHashes = emptySet()
+        )
+
+        val afterRestore = readingStore.settingsFlow.first()
+        assertEquals(23f, afterRestore.fontSizeSp, 0.01f)
+        assertEquals("paper", afterRestore.selectedThemeId)
+        assertEquals(localFont.id, afterRestore.fontPreset)
+        assertEquals(listOf("serif"), afterRestore.fallbackFontPresets)
+        assertEquals(listOf(localFont), afterRestore.customFonts)
+        assertEquals("Sample", afterRestore.customFontSpecimenText)
     }
 
     private fun createSamplePngBytes(width: Int, height: Int, color: Int): ByteArray {

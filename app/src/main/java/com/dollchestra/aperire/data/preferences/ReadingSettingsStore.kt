@@ -453,124 +453,141 @@ class ReadingSettingsStore(context: Context) {
     }
 
     suspend fun updateSettings(settings: ReadingSettings) {
-        val customThemesSerialized = serializeCustomThemes(settings.customThemes)
-        val customFontsSerialized = serializeCustomFonts(settings.customFonts)
         context.readingDataStore.edit { preferences ->
-            preferences[Keys.FONT_SIZE] = settings.fontSizeSp.coerceIn(
-                ReadingSettings.MIN_FONT_SIZE_SP,
-                ReadingSettings.MAX_FONT_SIZE_SP
-            )
-            preferences[Keys.LINE_HEIGHT_MULTIPLIER] = settings.lineHeightMultiplier.coerceIn(
-                ReadingSettings.MIN_LINE_HEIGHT_MULTIPLIER,
-                ReadingSettings.MAX_LINE_HEIGHT_MULTIPLIER
-            )
-            preferences[Keys.PARAGRAPH_SPACING] = settings.paragraphSpacingDp.coerceIn(
-                ReadingSettings.MIN_PARAGRAPH_SPACING_DP,
-                ReadingSettings.MAX_PARAGRAPH_SPACING_DP
-            )
-            preferences[Keys.PADDING_TOP] = settings.pagePaddingTopDp
-            preferences[Keys.PADDING_BOTTOM] = settings.pagePaddingBottomDp
-            preferences[Keys.PADDING_LEFT] = settings.pagePaddingLeftDp
-            preferences[Keys.PADDING_RIGHT] = settings.pagePaddingRightDp
-            preferences[Keys.SELECTED_THEME_ID] = settings.selectedThemeId
-            preferences[Keys.CUSTOM_THEMES_SERIALIZED] = customThemesSerialized
-            preferences[Keys.THEME_MODE] = settings.themeMode.name
-            preferences[Keys.PAGE_MODE] = settings.pageMode.name
-            preferences[Keys.WRITING_MODE] = settings.writingMode.name
-            preferences[Keys.DAMPED_PULL_SENSITIVITY] = settings.dampedPullSensitivity.name
-            preferences[Keys.PULL_TO_SWITCH_BOOK] = settings.pullToSwitchBook
-            preferences[Keys.PAGE_TURN_ANIMATION] = settings.pageTurnAnimation.name
-            preferences[Keys.PAGED_COLUMN_MODE] = settings.pagedColumnMode.name
-            preferences[Keys.SCREEN_ORIENTATION] = settings.screenOrientation.name
-            preferences[Keys.SCROLL_STEP_FRACTION] = settings.scrollStepFraction.coerceIn(
-                ReadingSettings.MIN_SCROLL_STEP_FRACTION,
-                ReadingSettings.MAX_SCROLL_STEP_FRACTION
-            )
-            preferences[Keys.EDGE_FADE_MASK] = settings.edgeFadeMask
-            preferences[Keys.TAP_SIDES_TO_TURN] = settings.tapSidesToTurn
-            preferences[Keys.SWAP_TAP_ZONES] = settings.swapTapZones
-            preferences[Keys.ONE_HANDED_MODE] = settings.oneHandedMode
-            preferences[Keys.TAP_INSTANT_TURN] = settings.tapInstantTurn
-            preferences[Keys.TAP_ZONE_LAYOUT] = settings.tapZoneLayout.name
-            preferences[Keys.CUSTOM_TAP_GRID_X1] = settings.customTapGridX1
-            preferences[Keys.CUSTOM_TAP_GRID_X2] = settings.customTapGridX2
-            preferences[Keys.CUSTOM_TAP_GRID_Y1] = settings.customTapGridY1
-            preferences[Keys.CUSTOM_TAP_GRID_Y2] = settings.customTapGridY2
-            preferences[Keys.CUSTOM_TAP_GRID_ACTIONS] = settings.customTapGridActions.joinToString(",") { it.name }
-            preferences[Keys.AUTO_TURN_ENABLED] = settings.autoTurnEnabled
-            preferences[Keys.AUTO_TURN_INTERVAL_SECONDS] = settings.autoTurnIntervalSeconds
-            preferences[Keys.DOUBLE_TAP_ACTION] = settings.doubleTapAction.name
-            preferences[Keys.TTS_SPEECH_RATE] = settings.ttsSpeechRate.coerceIn(
-                ReadingSettings.MIN_TTS_SPEECH_RATE,
-                ReadingSettings.MAX_TTS_SPEECH_RATE
-            )
-            preferences[Keys.TTS_PITCH] = settings.ttsPitch.coerceIn(
-                ReadingSettings.MIN_TTS_PITCH,
-                ReadingSettings.MAX_TTS_PITCH
-            )
-            preferences[Keys.TTS_ENGINE_PACKAGE] = settings.ttsEnginePackage
-            preferences[Keys.TTS_VOICE_ID] = settings.ttsVoiceId
-            preferences[Keys.TTS_AUTO_FOLLOW] = settings.ttsAutoFollow
-            preferences[Keys.VOLUME_KEY_TURN] = settings.volumeKeyTurn
-            preferences[Keys.REVERSE_VOLUME_KEYS] = settings.reverseVolumeKeys
-            preferences[Keys.HAPTIC_FEEDBACK] = settings.hapticFeedback
-            preferences[Keys.BOUNDARY_HAPTIC_FEEDBACK] = settings.boundaryHapticFeedback
-            preferences[Keys.KEEP_SCREEN_ON] = settings.keepScreenOn
-            preferences[Keys.FOLLOW_SYSTEM_BRIGHTNESS] = settings.followSystemBrightness
-            preferences[Keys.CUSTOM_BRIGHTNESS] = settings.customBrightness.coerceIn(
-                ReadingSettings.MIN_CUSTOM_BRIGHTNESS,
-                ReadingSettings.MAX_CUSTOM_BRIGHTNESS
-            )
-            preferences[Keys.DOCK_ACTION_ORDER] = settings.dockActionOrder.joinToString(",") { it.name }
-            preferences[Keys.OVERRIDE_BOOK_FONT] = settings.overrideBookFont
-            preferences[Keys.FONT_PRESET] = settings.fontPreset
-            preferences[Keys.FALLBACK_FONT_PRESETS] = serializeFallbackFontPresets(
+            preferences.writeReadingSettings(settings, includeLocalFonts = true)
+        }
+    }
+
+    /**
+     * 写入跨设备通用的便携阅读器偏好，保留本机字体预设、自定义字体列表与预览示例文本。
+     */
+    suspend fun updatePortableSettings(settings: ReadingSettings) {
+        context.readingDataStore.edit { preferences ->
+            preferences.writeReadingSettings(settings, includeLocalFonts = false)
+        }
+    }
+
+    private fun MutablePreferences.writeReadingSettings(
+        settings: ReadingSettings,
+        includeLocalFonts: Boolean
+    ) {
+        val customThemesSerialized = serializeCustomThemes(settings.customThemes)
+        this[Keys.FONT_SIZE] = settings.fontSizeSp.coerceIn(
+            ReadingSettings.MIN_FONT_SIZE_SP,
+            ReadingSettings.MAX_FONT_SIZE_SP
+        )
+        this[Keys.LINE_HEIGHT_MULTIPLIER] = settings.lineHeightMultiplier.coerceIn(
+            ReadingSettings.MIN_LINE_HEIGHT_MULTIPLIER,
+            ReadingSettings.MAX_LINE_HEIGHT_MULTIPLIER
+        )
+        this[Keys.PARAGRAPH_SPACING] = settings.paragraphSpacingDp.coerceIn(
+            ReadingSettings.MIN_PARAGRAPH_SPACING_DP,
+            ReadingSettings.MAX_PARAGRAPH_SPACING_DP
+        )
+        this[Keys.PADDING_TOP] = settings.pagePaddingTopDp
+        this[Keys.PADDING_BOTTOM] = settings.pagePaddingBottomDp
+        this[Keys.PADDING_LEFT] = settings.pagePaddingLeftDp
+        this[Keys.PADDING_RIGHT] = settings.pagePaddingRightDp
+        this[Keys.SELECTED_THEME_ID] = settings.selectedThemeId
+        this[Keys.CUSTOM_THEMES_SERIALIZED] = customThemesSerialized
+        this[Keys.THEME_MODE] = settings.themeMode.name
+        this[Keys.PAGE_MODE] = settings.pageMode.name
+        this[Keys.WRITING_MODE] = settings.writingMode.name
+        this[Keys.DAMPED_PULL_SENSITIVITY] = settings.dampedPullSensitivity.name
+        this[Keys.PULL_TO_SWITCH_BOOK] = settings.pullToSwitchBook
+        this[Keys.PAGE_TURN_ANIMATION] = settings.pageTurnAnimation.name
+        this[Keys.PAGED_COLUMN_MODE] = settings.pagedColumnMode.name
+        this[Keys.SCREEN_ORIENTATION] = settings.screenOrientation.name
+        this[Keys.SCROLL_STEP_FRACTION] = settings.scrollStepFraction.coerceIn(
+            ReadingSettings.MIN_SCROLL_STEP_FRACTION,
+            ReadingSettings.MAX_SCROLL_STEP_FRACTION
+        )
+        this[Keys.EDGE_FADE_MASK] = settings.edgeFadeMask
+        this[Keys.TAP_SIDES_TO_TURN] = settings.tapSidesToTurn
+        this[Keys.SWAP_TAP_ZONES] = settings.swapTapZones
+        this[Keys.ONE_HANDED_MODE] = settings.oneHandedMode
+        this[Keys.TAP_INSTANT_TURN] = settings.tapInstantTurn
+        this[Keys.TAP_ZONE_LAYOUT] = settings.tapZoneLayout.name
+        this[Keys.CUSTOM_TAP_GRID_X1] = settings.customTapGridX1
+        this[Keys.CUSTOM_TAP_GRID_X2] = settings.customTapGridX2
+        this[Keys.CUSTOM_TAP_GRID_Y1] = settings.customTapGridY1
+        this[Keys.CUSTOM_TAP_GRID_Y2] = settings.customTapGridY2
+        this[Keys.CUSTOM_TAP_GRID_ACTIONS] = settings.customTapGridActions.joinToString(",") { it.name }
+        this[Keys.AUTO_TURN_ENABLED] = settings.autoTurnEnabled
+        this[Keys.AUTO_TURN_INTERVAL_SECONDS] = settings.autoTurnIntervalSeconds
+        this[Keys.DOUBLE_TAP_ACTION] = settings.doubleTapAction.name
+        this[Keys.TTS_SPEECH_RATE] = settings.ttsSpeechRate.coerceIn(
+            ReadingSettings.MIN_TTS_SPEECH_RATE,
+            ReadingSettings.MAX_TTS_SPEECH_RATE
+        )
+        this[Keys.TTS_PITCH] = settings.ttsPitch.coerceIn(
+            ReadingSettings.MIN_TTS_PITCH,
+            ReadingSettings.MAX_TTS_PITCH
+        )
+        this[Keys.TTS_ENGINE_PACKAGE] = settings.ttsEnginePackage
+        this[Keys.TTS_VOICE_ID] = settings.ttsVoiceId
+        this[Keys.TTS_AUTO_FOLLOW] = settings.ttsAutoFollow
+        this[Keys.VOLUME_KEY_TURN] = settings.volumeKeyTurn
+        this[Keys.REVERSE_VOLUME_KEYS] = settings.reverseVolumeKeys
+        this[Keys.HAPTIC_FEEDBACK] = settings.hapticFeedback
+        this[Keys.BOUNDARY_HAPTIC_FEEDBACK] = settings.boundaryHapticFeedback
+        this[Keys.KEEP_SCREEN_ON] = settings.keepScreenOn
+        this[Keys.FOLLOW_SYSTEM_BRIGHTNESS] = settings.followSystemBrightness
+        this[Keys.CUSTOM_BRIGHTNESS] = settings.customBrightness.coerceIn(
+            ReadingSettings.MIN_CUSTOM_BRIGHTNESS,
+            ReadingSettings.MAX_CUSTOM_BRIGHTNESS
+        )
+        this[Keys.DOCK_ACTION_ORDER] = settings.dockActionOrder.joinToString(",") { it.name }
+        this[Keys.OVERRIDE_BOOK_FONT] = settings.overrideBookFont
+        if (includeLocalFonts) {
+            this[Keys.FONT_PRESET] = settings.fontPreset
+            this[Keys.FALLBACK_FONT_PRESETS] = serializeFallbackFontPresets(
                 settings.fallbackFontPresets,
                 settings.fontPreset
             )
-            preferences[Keys.CUSTOM_FONTS_SERIALIZED] = customFontsSerialized
-            preferences[Keys.CUSTOM_FONT_SPECIMEN_TEXT] = settings.customFontSpecimenText
-            preferences[Keys.FONT_WEIGHT] = settings.fontWeight.coerceIn(
-                ReadingSettings.MIN_FONT_WEIGHT,
-                ReadingSettings.MAX_FONT_WEIGHT
-            )
-            preferences[Keys.CUSTOM_CSS_TIMESTAMP] = settings.customCssTimestamp
-            preferences[Keys.OVERRIDE_BOOK_LAYOUT] = settings.overrideBookLayout
-            preferences[Keys.LETTER_SPACING] = settings.letterSpacingSp.coerceIn(
-                ReadingSettings.MIN_LETTER_SPACING_SP,
-                ReadingSettings.MAX_LETTER_SPACING_SP
-            )
-            preferences[Keys.WORD_SPACING] = settings.wordSpacingSp.coerceIn(
-                ReadingSettings.MIN_WORD_SPACING_SP,
-                ReadingSettings.MAX_WORD_SPACING_SP
-            )
-            preferences[Keys.INDENT_CHARS] = settings.indentChars.coerceIn(
-                ReadingSettings.MIN_INDENT_CHARS,
-                ReadingSettings.MAX_INDENT_CHARS
-            )
-            preferences[Keys.TEXT_ALIGN] = settings.textAlign.name
-            preferences[Keys.IS_HYPHENATION_ENABLED] = settings.isHyphenationEnabled
-            preferences[Keys.AUTO_SPACE_CJK_LATIN] = settings.autoSpaceCjkLatin
-            preferences[Keys.PUNCTUATION_TRIM] = settings.punctuationTrim.name
-            preferences[Keys.STRIP_LEADING_PARAGRAPH_SPACES] = settings.stripLeadingParagraphSpaces
-            preferences[Keys.CHINESE_CONVERSION] = settings.chineseConversion.name
-            preferences[Keys.COLLAPSE_BLANK_LINES] = settings.collapseBlankLines
-            preferences[Keys.DISABLED_CSS_FILTERS] = settings.disabledCssFilters.map { it.name }.toSet()
-            preferences[Keys.HEADER_LEFT_COMPONENTS] = serializeStatusBarComponents(settings.headerLeftComponents)
-            preferences[Keys.HEADER_CENTER_COMPONENTS] = serializeStatusBarComponents(settings.headerCenterComponents)
-            preferences[Keys.HEADER_RIGHT_COMPONENTS] = serializeStatusBarComponents(settings.headerRightComponents)
-            preferences[Keys.FOOTER_LEFT_COMPONENTS] = serializeStatusBarComponents(settings.footerLeftComponents)
-            preferences[Keys.FOOTER_CENTER_COMPONENTS] = serializeStatusBarComponents(settings.footerCenterComponents)
-            preferences[Keys.FOOTER_RIGHT_COMPONENTS] = serializeStatusBarComponents(settings.footerRightComponents)
-            preferences[Keys.STATUS_BAR_FONT_SIZE] = settings.statusBarFontSizeSp
-            preferences[Keys.STATUS_BAR_FOLLOW_BOOK_FONT] = settings.statusBarFollowBookFont
-            preferences[Keys.STATUS_BAR_DIMMED] = settings.statusBarDimmed
-            preferences[Keys.BATTERY_VARIANT] = settings.batteryVariant.name
-            preferences[Keys.CHAPTER_PAGES_VARIANT] = settings.chapterPagesVariant.name
-            preferences[Keys.PROGRESS_VARIANT] = settings.progressVariant.name
-            preferences[Keys.STANDARD_PAGE_CHAR_COUNT] = settings.standardPageCharCount
-            preferences[Keys.JUMP_TRAIL_DISPLAY_MODE] = settings.jumpTrailDisplayMode.name
+            this[Keys.CUSTOM_FONTS_SERIALIZED] = serializeCustomFonts(settings.customFonts)
+            this[Keys.CUSTOM_FONT_SPECIMEN_TEXT] = settings.customFontSpecimenText
         }
+        this[Keys.FONT_WEIGHT] = settings.fontWeight.coerceIn(
+            ReadingSettings.MIN_FONT_WEIGHT,
+            ReadingSettings.MAX_FONT_WEIGHT
+        )
+        this[Keys.CUSTOM_CSS_TIMESTAMP] = settings.customCssTimestamp
+        this[Keys.OVERRIDE_BOOK_LAYOUT] = settings.overrideBookLayout
+        this[Keys.LETTER_SPACING] = settings.letterSpacingSp.coerceIn(
+            ReadingSettings.MIN_LETTER_SPACING_SP,
+            ReadingSettings.MAX_LETTER_SPACING_SP
+        )
+        this[Keys.WORD_SPACING] = settings.wordSpacingSp.coerceIn(
+            ReadingSettings.MIN_WORD_SPACING_SP,
+            ReadingSettings.MAX_WORD_SPACING_SP
+        )
+        this[Keys.INDENT_CHARS] = settings.indentChars.coerceIn(
+            ReadingSettings.MIN_INDENT_CHARS,
+            ReadingSettings.MAX_INDENT_CHARS
+        )
+        this[Keys.TEXT_ALIGN] = settings.textAlign.name
+        this[Keys.IS_HYPHENATION_ENABLED] = settings.isHyphenationEnabled
+        this[Keys.AUTO_SPACE_CJK_LATIN] = settings.autoSpaceCjkLatin
+        this[Keys.PUNCTUATION_TRIM] = settings.punctuationTrim.name
+        this[Keys.STRIP_LEADING_PARAGRAPH_SPACES] = settings.stripLeadingParagraphSpaces
+        this[Keys.CHINESE_CONVERSION] = settings.chineseConversion.name
+        this[Keys.COLLAPSE_BLANK_LINES] = settings.collapseBlankLines
+        this[Keys.DISABLED_CSS_FILTERS] = settings.disabledCssFilters.map { it.name }.toSet()
+        this[Keys.HEADER_LEFT_COMPONENTS] = serializeStatusBarComponents(settings.headerLeftComponents)
+        this[Keys.HEADER_CENTER_COMPONENTS] = serializeStatusBarComponents(settings.headerCenterComponents)
+        this[Keys.HEADER_RIGHT_COMPONENTS] = serializeStatusBarComponents(settings.headerRightComponents)
+        this[Keys.FOOTER_LEFT_COMPONENTS] = serializeStatusBarComponents(settings.footerLeftComponents)
+        this[Keys.FOOTER_CENTER_COMPONENTS] = serializeStatusBarComponents(settings.footerCenterComponents)
+        this[Keys.FOOTER_RIGHT_COMPONENTS] = serializeStatusBarComponents(settings.footerRightComponents)
+        this[Keys.STATUS_BAR_FONT_SIZE] = settings.statusBarFontSizeSp
+        this[Keys.STATUS_BAR_FOLLOW_BOOK_FONT] = settings.statusBarFollowBookFont
+        this[Keys.STATUS_BAR_DIMMED] = settings.statusBarDimmed
+        this[Keys.BATTERY_VARIANT] = settings.batteryVariant.name
+        this[Keys.CHAPTER_PAGES_VARIANT] = settings.chapterPagesVariant.name
+        this[Keys.PROGRESS_VARIANT] = settings.progressVariant.name
+        this[Keys.STANDARD_PAGE_CHAR_COUNT] = settings.standardPageCharCount
+        this[Keys.JUMP_TRAIL_DISPLAY_MODE] = settings.jumpTrailDisplayMode.name
     }
 
     suspend fun updatePageMode(pageMode: PageMode) = updateKey(Keys.PAGE_MODE, pageMode.name)

@@ -198,7 +198,7 @@ data class SnapshotTombstone(
 )
 
 /**
- * 便携应用偏好快照（严格剔除本机目录路径与云盘认证凭据）。
+ * 便携应用偏好快照（严格剔除本机目录路径、本地字体配置与云盘认证凭据）。
  */
 @Serializable
 data class SnapshotAppSettingsRecord(

@@ -22,6 +22,7 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.ShelfState
 import com.dollchestra.aperire.domain.library.BookCategoryBinding
 import com.dollchestra.aperire.domain.library.ReadingSession
+import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.RestoreSnapshotResult
@@ -413,7 +414,12 @@ class SyncCoordinator(
     private suspend fun buildAppSettingsRecord(): SnapshotAppSettingsRecord = SnapshotAppSettingsRecord(
         updatedAt = System.currentTimeMillis(),
         appearanceSettings = appearanceSettingsStore.settingsFlow.first(),
-        readingSettings = readingSettingsStore.settingsFlow.first(),
+        readingSettings = readingSettingsStore.settingsFlow.first().copy(
+            fontPreset = ReadingSettings.DEFAULT.fontPreset,
+            fallbackFontPresets = emptyList(),
+            customFonts = emptyList(),
+            customFontSpecimenText = ""
+        ),
         bookshelfSettings = bookshelfSettingsStore.settingsFlow.first(),
         bookManagementSettings = bookManagementSettingsStore.settingsFlow.first().copy(
             scanDirectories = emptyList(),
@@ -577,7 +583,7 @@ class SyncCoordinator(
     private suspend fun mergeSettings(settings: SnapshotAppSettingsRecord?) {
         settings ?: return
         settings.appearanceSettings?.let { appearanceSettingsStore.updateSettings(it) }
-        settings.readingSettings?.let { readingSettingsStore.updateSettings(it) }
+        settings.readingSettings?.let { readingSettingsStore.updatePortableSettings(it) }
         settings.bookshelfSettings?.let { bookshelfSettingsStore.updateSettings(it) }
         settings.bookManagementSettings?.let { bookManagementSettingsStore.updatePortableSettings(it) }
     }

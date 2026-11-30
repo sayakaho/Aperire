@@ -309,4 +309,52 @@ class PreferenceStoresTest {
         assertEquals("paper", freshStore.settingsState.value.selectedThemeId)
         assertEquals(DarkModePreference.Dark, freshStore.settingsState.value.themeMode)
     }
+
+    @Test
+    fun readingSettingsStore_updatePortableSettingsPreservesLocalFonts() = runBlocking {
+        val store = ReadingSettingsStore(context)
+        val localFont = CustomFontItem(
+            id = "custom_local",
+            name = "Local Serif",
+            fileName = "font_local.ttf",
+            fileSize = 4096L,
+            classification = FontClassification.Serif
+        )
+        store.updateSettings(
+            com.dollchestra.aperire.domain.reader.ReadingSettings(
+                fontSizeSp = 18f,
+                selectedThemeId = "wheat",
+                fontPreset = localFont.id,
+                fallbackFontPresets = listOf("serif"),
+                customFonts = listOf(localFont),
+                customFontSpecimenText = "Local specimen"
+            )
+        )
+
+        val remoteFont = CustomFontItem(
+            id = "custom_remote",
+            name = "Remote Sans",
+            fileName = "font_remote.ttf",
+            fileSize = 8192L,
+            classification = FontClassification.SansSerif
+        )
+        store.updatePortableSettings(
+            com.dollchestra.aperire.domain.reader.ReadingSettings(
+                fontSizeSp = 22f,
+                selectedThemeId = "deep_sea",
+                fontPreset = remoteFont.id,
+                fallbackFontPresets = listOf("system"),
+                customFonts = listOf(remoteFont),
+                customFontSpecimenText = "Remote specimen"
+            )
+        )
+
+        val result = store.settingsFlow.first()
+        assertEquals(22f, result.fontSizeSp, 0.01f)
+        assertEquals("deep_sea", result.selectedThemeId)
+        assertEquals(localFont.id, result.fontPreset)
+        assertEquals(listOf("serif"), result.fallbackFontPresets)
+        assertEquals(listOf(localFont), result.customFonts)
+        assertEquals("Local specimen", result.customFontSpecimenText)
+    }
 }
