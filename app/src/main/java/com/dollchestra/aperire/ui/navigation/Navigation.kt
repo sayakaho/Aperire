@@ -1266,7 +1266,6 @@ private fun EntryProviderScope<NavKey>.libraryEntries(
         BookImportScreen(
             viewModel = importViewModel,
             onBack = popBackStack,
-            onNavigateToSettings = { navigateTo(BookManagementSettingsRoute) },
             onNavigateToAccounts = { navigateTo(AccountsSettingsRoute) },
             onOpenCloudTransfers = { navigateTo(CloudTransfersRoute) },
         )

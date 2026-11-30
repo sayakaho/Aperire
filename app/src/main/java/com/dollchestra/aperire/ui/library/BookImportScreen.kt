@@ -96,10 +96,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -256,7 +258,6 @@ internal fun resolveImportFolderHeaderDisplay(
 fun BookImportScreen(
     viewModel: BookImportViewModel,
     onBack: () -> Unit,
-    onNavigateToSettings: () -> Unit = {},
     onNavigateToAccounts: () -> Unit = {},
     onOpenCloudTransfers: () -> Unit = {}
 ) {
@@ -367,8 +368,6 @@ fun BookImportContent(
     modifier: Modifier = Modifier,
     bookshelfBooks: List<Book> = emptyList(),
     bookshelfBooksProvider: @Composable () -> List<Book> = { bookshelfBooks },
-    allCategories: List<Category> = state.allCategories,
-    mgmtSettings: BookManagementSettings = state.mgmtSettings,
     persistedUris: Set<String> = emptySet(),
     onBack: () -> Unit = {},
     onRefreshScan: () -> Unit = {},
@@ -396,6 +395,8 @@ fun BookImportContent(
     onOpenCloudTransfers: () -> Unit = {},
     onLaunchDriveAuth: () -> Unit = {}
 ) {
+    val allCategories = state.allCategories
+    val mgmtSettings = state.mgmtSettings
     val haptic = LocalHapticFeedback.current
     var collapsedGroupKeys by remember { mutableStateOf(emptySet<String>()) }
     var activeModal by remember { mutableStateOf<BookImportModal>(BookImportModal.None) }
@@ -530,67 +531,22 @@ fun BookImportContent(
                     )
                 }
                 ImportStageKind.Empty -> {
-                    val isDriveAuthNeeded = state.pendingDriveAuthIntent != null &&
-                        (state.selectedSourceFilter == ImportSourceFilter.All ||
-                            state.selectedSourceFilter == ImportSourceFilter.GoogleDrive)
-                    val emptyPrimaryLabel = when {
-                        isDriveAuthNeeded -> stringResource(R.string.cloud_import_drive_auth_action)
-                        state.selectedSourceFilter == ImportSourceFilter.WebDAV && !state.isWebDavConfigured ->
-                            stringResource(R.string.cloud_import_configure_accounts)
-                        state.selectedSourceFilter == ImportSourceFilter.GoogleDrive && !state.isGoogleDriveConfigured ->
-                            stringResource(R.string.cloud_import_configure_accounts)
-                        state.selectedSourceFilter == ImportSourceFilter.WebDAV &&
-                            mgmtSettings.cloudScanDirectories.none { it.serviceType == CloudServiceType.WebDAV } ->
-                            stringResource(R.string.cloud_import_add_webdav_dir)
-                        state.selectedSourceFilter == ImportSourceFilter.GoogleDrive &&
-                            mgmtSettings.cloudScanDirectories.none { it.serviceType == CloudServiceType.GoogleDrive } ->
-                            stringResource(R.string.cloud_import_add_drive_dir)
-                        else -> stringResource(R.string.bookshelf_import_settings_title)
-                    }
-                    val emptyPrimaryIcon = when {
-                        isDriveAuthNeeded -> Icons.Rounded.LockOpen
-                        state.selectedSourceFilter == ImportSourceFilter.WebDAV ||
-                            state.selectedSourceFilter == ImportSourceFilter.GoogleDrive -> Icons.Default.Add
-                        else -> Icons.Default.Tune
-                    }
+                    val emptySpec = resolveEmptyStageSpec(state)
                     ImportEmptyStageContainer(
                         contentPadding = contentPadding,
-                        title = if (isDriveAuthNeeded) {
-                            stringResource(R.string.cloud_import_drive_auth_title)
-                        } else {
-                            stringResource(R.string.bookshelf_import_scan_none)
-                        },
-                        icon = if (isDriveAuthNeeded) Icons.Rounded.LockOpen else Icons.Default.Search,
+                        title = stringResource(emptySpec.titleRes),
+                        icon = emptySpec.icon,
                         decoration = EmptyStateDecoration.Radar,
-                        primaryLabel = emptyPrimaryLabel,
-                        primaryIcon = emptyPrimaryIcon,
+                        primaryLabel = stringResource(emptySpec.primaryLabelRes),
+                        primaryIcon = emptySpec.primaryIcon,
                         onPrimaryClick = {
-                            when {
-                                isDriveAuthNeeded -> onLaunchDriveAuth()
-                                state.selectedSourceFilter == ImportSourceFilter.WebDAV && !state.isWebDavConfigured ->
-                                    onNavigateToAccounts()
-                                state.selectedSourceFilter == ImportSourceFilter.GoogleDrive && !state.isGoogleDriveConfigured ->
-                                    onNavigateToAccounts()
-                                state.selectedSourceFilter == ImportSourceFilter.WebDAV &&
-                                    mgmtSettings.cloudScanDirectories.none { it.serviceType == CloudServiceType.WebDAV } -> {
+                            when (val action = emptySpec.action) {
+                                EmptyStageAction.LaunchDriveAuth -> onLaunchDriveAuth()
+                                EmptyStageAction.NavigateToAccounts -> onNavigateToAccounts()
+                                is EmptyStageAction.OpenModal -> {
                                     activeModal = openBookImportModal(
                                         current = activeModal,
-                                        target = BookImportModal.PickCloudDirectory(CloudServiceType.WebDAV),
-                                        stage = state.stage
-                                    )
-                                }
-                                state.selectedSourceFilter == ImportSourceFilter.GoogleDrive &&
-                                    mgmtSettings.cloudScanDirectories.none { it.serviceType == CloudServiceType.GoogleDrive } -> {
-                                    activeModal = openBookImportModal(
-                                        current = activeModal,
-                                        target = BookImportModal.PickCloudDirectory(CloudServiceType.GoogleDrive),
-                                        stage = state.stage
-                                    )
-                                }
-                                else -> {
-                                    activeModal = openBookImportModal(
-                                        current = activeModal,
-                                        target = BookImportModal.Settings(BookImportSettingsTab.Filter),
+                                        target = action.modal,
                                         stage = state.stage
                                     )
                                 }
@@ -804,7 +760,7 @@ private fun ImportSourceMenuButton(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
-    val arrowRotation by animateFloatAsState(
+    val arrowRotationState = animateFloatAsState(
         targetValue = if (menuExpanded) 180f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "source_filter_arrow_rotation"
@@ -839,7 +795,7 @@ private fun ImportSourceMenuButton(
                 modifier = Modifier
                     .size(18.dp)
                     .graphicsLayer {
-                        rotationZ = arrowRotation
+                        rotationZ = arrowRotationState.value
                         transformOrigin = TransformOrigin.Center
                     }
             )
@@ -892,14 +848,83 @@ private fun CloudServiceType.sourceIcon() = when (this) {
     CloudServiceType.GoogleDrive -> Icons.Rounded.AddToDrive
 }
 
+private sealed interface EmptyStageAction {
+    data object LaunchDriveAuth : EmptyStageAction
+    data object NavigateToAccounts : EmptyStageAction
+    data class OpenModal(val modal: BookImportModal) : EmptyStageAction
+}
+
+private data class EmptyStageSpec(
+    val titleRes: Int,
+    val icon: ImageVector,
+    val primaryLabelRes: Int,
+    val primaryIcon: ImageVector,
+    val action: EmptyStageAction
+)
+
+private fun resolveEmptyStageSpec(state: BookImportUiState): EmptyStageSpec {
+    val filter = state.selectedSourceFilter
+    val cloudDirs = state.mgmtSettings.cloudScanDirectories
+    val isDriveAuthNeeded = state.pendingDriveAuthIntent != null &&
+        (filter == ImportSourceFilter.All || filter == ImportSourceFilter.GoogleDrive)
+    if (isDriveAuthNeeded) {
+        return EmptyStageSpec(
+            titleRes = R.string.cloud_import_drive_auth_title,
+            icon = Icons.Rounded.LockOpen,
+            primaryLabelRes = R.string.cloud_import_drive_auth_action,
+            primaryIcon = Icons.Rounded.LockOpen,
+            action = EmptyStageAction.LaunchDriveAuth
+        )
+    }
+    return when {
+        filter == ImportSourceFilter.WebDAV && !state.isWebDavConfigured -> EmptyStageSpec(
+            titleRes = R.string.bookshelf_import_scan_none,
+            icon = Icons.Default.Search,
+            primaryLabelRes = R.string.cloud_import_configure_accounts,
+            primaryIcon = Icons.Default.Add,
+            action = EmptyStageAction.NavigateToAccounts
+        )
+        filter == ImportSourceFilter.GoogleDrive && !state.isGoogleDriveConfigured -> EmptyStageSpec(
+            titleRes = R.string.bookshelf_import_scan_none,
+            icon = Icons.Default.Search,
+            primaryLabelRes = R.string.cloud_import_configure_accounts,
+            primaryIcon = Icons.Default.Add,
+            action = EmptyStageAction.NavigateToAccounts
+        )
+        filter == ImportSourceFilter.WebDAV && cloudDirs.none { it.serviceType == CloudServiceType.WebDAV } ->
+            EmptyStageSpec(
+                titleRes = R.string.bookshelf_import_scan_none,
+                icon = Icons.Default.Search,
+                primaryLabelRes = R.string.cloud_import_add_webdav_dir,
+                primaryIcon = Icons.Default.Add,
+                action = EmptyStageAction.OpenModal(BookImportModal.PickCloudDirectory(CloudServiceType.WebDAV))
+            )
+        filter == ImportSourceFilter.GoogleDrive && cloudDirs.none { it.serviceType == CloudServiceType.GoogleDrive } ->
+            EmptyStageSpec(
+                titleRes = R.string.bookshelf_import_scan_none,
+                icon = Icons.Default.Search,
+                primaryLabelRes = R.string.cloud_import_add_drive_dir,
+                primaryIcon = Icons.Default.Add,
+                action = EmptyStageAction.OpenModal(BookImportModal.PickCloudDirectory(CloudServiceType.GoogleDrive))
+            )
+        else -> EmptyStageSpec(
+            titleRes = R.string.bookshelf_import_scan_none,
+            icon = Icons.Default.Search,
+            primaryLabelRes = R.string.bookshelf_import_settings_title,
+            primaryIcon = Icons.Default.Tune,
+            action = EmptyStageAction.OpenModal(BookImportModal.Settings(BookImportSettingsTab.Filter))
+        )
+    }
+}
+
 @Composable
 private fun ImportEmptyStageContainer(
     contentPadding: PaddingValues,
     title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     decoration: EmptyStateDecoration,
     primaryLabel: String,
-    primaryIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    primaryIcon: ImageVector,
     onPrimaryClick: () -> Unit,
     onOpenFilePicker: () -> Unit
 ) {
@@ -1641,37 +1666,7 @@ private fun BookCandidateListItem(
     val isAlreadyExists = book.isAlreadyInBookshelf
     val isInActiveTransfer = book.isInActiveTransfer
     val isFailedTransfer = !isAlreadyExists && book.transferStatus == CloudTransferStatus.Failed
-
-    val titleColor = if (isAlreadyExists) {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val extContainerColor = if (isAlreadyExists) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    } else {
-        MaterialTheme.colorScheme.tertiaryContainer
-    }
-    val extContentColor = if (isAlreadyExists) {
-        MaterialTheme.colorScheme.outline
-    } else {
-        MaterialTheme.colorScheme.onTertiaryContainer
-    }
-    val sizeContainerColor = if (isAlreadyExists) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-    }
-    val sizeContentColor = if (isAlreadyExists) {
-        MaterialTheme.colorScheme.outline
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val dateColor = if (isAlreadyExists) {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-    } else {
-        MaterialTheme.colorScheme.outline
-    }
+    val colors = MaterialTheme.colorScheme
 
     ExpressiveSegmentedListItem(
         onClick = when {
@@ -1688,84 +1683,10 @@ private fun BookCandidateListItem(
                 modifier = Modifier.size(IMPORT_LEADING_SLOT_SIZE)
             ) {
                 if (isInActiveTransfer) {
-                    val density = LocalDensity.current
-                    val strokePx = with(density) { CANDIDATE_PROGRESS_STROKE.toPx() }
-                    val ringStroke = remember(strokePx) {
-                        Stroke(width = strokePx, cap = StrokeCap.Round)
-                    }
-                    when (book.transferStatus) {
-                        CloudTransferStatus.Downloading -> {
-                            val p = book.transferProgress
-                            if (p != null) {
-                                val animP by animateFloatAsState(
-                                    targetValue = p.coerceIn(0f, 1f),
-                                    animationSpec = MotionTokens.SmoothPlacementFloat,
-                                    label = "candidate_transfer_progress"
-                                )
-                                CircularWavyProgressIndicator(
-                                    progress = { animP },
-                                    stroke = ringStroke,
-                                    trackStroke = ringStroke,
-                                    wavelength = 9.dp,
-                                    waveSpeed = 3.5.dp,
-                                    amplitude = { prog -> if (prog <= 0.01f || prog >= 0.99f) 0f else 0.35f },
-                                    modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
-                                )
-                            } else {
-                                CircularWavyProgressIndicator(
-                                    stroke = ringStroke,
-                                    trackStroke = ringStroke,
-                                    wavelength = 9.dp,
-                                    waveSpeed = 3.5.dp,
-                                    amplitude = 0.35f,
-                                    modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
-                                )
-                            }
-                        }
-                        CloudTransferStatus.Importing -> {
-                            CircularWavyProgressIndicator(
-                                stroke = ringStroke,
-                                trackStroke = ringStroke,
-                                wavelength = 9.dp,
-                                waveSpeed = 3.5.dp,
-                                amplitude = 0.35f,
-                                modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
-                            )
-                        }
-                        CloudTransferStatus.Paused -> {
-                            val pausedProgress = (book.transferProgress ?: 0f).coerceIn(0f, 1f)
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
-                            ) {
-                                CircularWavyProgressIndicator(
-                                    progress = { pausedProgress },
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    stroke = ringStroke,
-                                    trackStroke = ringStroke,
-                                    wavelength = 9.dp,
-                                    waveSpeed = 3.5.dp,
-                                    amplitude = { 0f },
-                                    modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.Pause,
-                                    contentDescription = stringResource(R.string.cloud_transfers_status_paused),
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(11.dp)
-                                )
-                            }
-                        }
-                        else -> {
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = stringResource(R.string.cloud_transfers_status_queued_download),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+                    CandidateTransferLeadingIndicator(
+                        status = book.transferStatus,
+                        progress = book.transferProgress
+                    )
                 } else {
                     Checkbox(
                         checked = if (!book.isSelectable) false else isChecked,
@@ -1780,7 +1701,7 @@ private fun BookCandidateListItem(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = stringResource(R.string.cloud_transfers_title),
-                    tint = MaterialTheme.colorScheme.outline,
+                    tint = colors.outline,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -1797,118 +1718,40 @@ private fun BookCandidateListItem(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = titleColor
+                    color = if (isAlreadyExists) colors.onSurface.copy(alpha = 0.45f) else colors.onSurface
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Surface(
-                        shape = PillShape,
-                        color = extContainerColor
-                    ) {
-                        Text(
-                            text = book.extension,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = extContentColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    CandidatePill(
+                        text = book.extension,
+                        containerColor = if (isAlreadyExists) colors.surfaceContainerHigh else colors.tertiaryContainer,
+                        contentColor = if (isAlreadyExists) colors.outline else colors.onTertiaryContainer,
+                        fontWeight = FontWeight.Bold
+                    )
+                    CandidatePill(
+                        text = book.formattedSize,
+                        containerColor = if (isAlreadyExists) colors.surfaceContainerHigh else colors.surfaceContainerHighest,
+                        contentColor = if (isAlreadyExists) colors.outline else colors.onSurfaceVariant
+                    )
+                    when {
+                        isInActiveTransfer -> CandidateTransferBadge(
+                            status = book.transferStatus,
+                            progress = book.transferProgress
                         )
-                    }
-                    Surface(
-                        shape = PillShape,
-                        color = sizeContainerColor
-                    ) {
-                        Text(
-                            text = book.formattedSize,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = sizeContentColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        isFailedTransfer -> CandidatePill(
+                            text = stringResource(R.string.cloud_transfers_status_download_failed),
+                            containerColor = colors.errorContainer,
+                            contentColor = colors.onErrorContainer
                         )
-                    }
-                    if (isInActiveTransfer) {
-                        val badgeLabel = when (book.transferStatus) {
-                            CloudTransferStatus.Downloading -> {
-                                val pct = book.transferProgress?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
-                                if (pct != null) {
-                                    stringResource(R.string.cloud_import_badge_downloading_pct, pct)
-                                } else {
-                                    stringResource(R.string.cloud_transfers_status_downloading)
-                                }
-                            }
-                            CloudTransferStatus.Importing -> stringResource(R.string.cloud_transfers_status_importing)
-                            CloudTransferStatus.Paused -> {
-                                val pct = book.transferProgress?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
-                                if (pct != null) {
-                                    stringResource(R.string.cloud_import_badge_paused_pct, pct)
-                                } else {
-                                    stringResource(R.string.cloud_transfers_status_paused)
-                                }
-                            }
-                            else -> stringResource(R.string.cloud_transfers_status_queued_download)
-                        }
-                        val badgeContainer = when (book.transferStatus) {
-                            CloudTransferStatus.Downloading,
-                            CloudTransferStatus.Importing -> MaterialTheme.colorScheme.primaryContainer
-                            else -> MaterialTheme.colorScheme.secondaryContainer
-                        }
-                        val badgeContent = when (book.transferStatus) {
-                            CloudTransferStatus.Downloading,
-                            CloudTransferStatus.Importing -> MaterialTheme.colorScheme.onPrimaryContainer
-                            else -> MaterialTheme.colorScheme.onSecondaryContainer
-                        }
-                        Surface(
-                            shape = PillShape,
-                            color = badgeContainer
-                        ) {
-                            Text(
-                                text = badgeLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = badgeContent,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        else -> book.cloudSource?.let { cloud ->
+                            CandidatePill(
+                                text = stringResource(cloud.serviceType.labelRes()),
+                                containerColor = if (isAlreadyExists) colors.surfaceContainerHigh else colors.secondaryContainer,
+                                contentColor = if (isAlreadyExists) colors.outline else colors.onSecondaryContainer
                             )
-                        }
-                    } else if (isFailedTransfer) {
-                        Surface(
-                            shape = PillShape,
-                            color = MaterialTheme.colorScheme.errorContainer
-                        ) {
-                            Text(
-                                text = stringResource(R.string.cloud_transfers_status_download_failed),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    } else {
-                        book.cloudSource?.let { cloud ->
-                            Surface(
-                                shape = PillShape,
-                                color = if (isAlreadyExists) {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                }
-                            ) {
-                                Text(
-                                    text = when (cloud.serviceType) {
-                                        CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_source_webdav)
-                                        CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_source_google_drive)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (isAlreadyExists) {
-                                        MaterialTheme.colorScheme.outline
-                                    } else {
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    },
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
                         }
                     }
                     if (book.formattedDate != null) {
@@ -1916,13 +1759,156 @@ private fun BookCandidateListItem(
                         Text(
                             text = book.formattedDate,
                             style = MaterialTheme.typography.labelSmall,
-                            color = dateColor
+                            color = if (isAlreadyExists) colors.outline.copy(alpha = 0.5f) else colors.outline
                         )
                     }
                 }
             }
         },
         modifier = modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun CandidatePill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    fontWeight: FontWeight = FontWeight.Medium
+) {
+    Surface(
+        shape = PillShape,
+        color = containerColor
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = fontWeight,
+            color = contentColor,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CandidateTransferLeadingIndicator(
+    status: CloudTransferStatus?,
+    progress: Float?
+) {
+    val density = LocalDensity.current
+    val strokePx = with(density) { CANDIDATE_PROGRESS_STROKE.toPx() }
+    val ringStroke = remember(strokePx) {
+        Stroke(width = strokePx, cap = StrokeCap.Round)
+    }
+    when (status) {
+        CloudTransferStatus.Downloading -> {
+            if (progress != null) {
+                val animProgressState = animateFloatAsState(
+                    targetValue = progress.coerceIn(0f, 1f),
+                    animationSpec = MotionTokens.SmoothPlacementFloat,
+                    label = "candidate_transfer_progress"
+                )
+                CircularWavyProgressIndicator(
+                    progress = { animProgressState.value },
+                    stroke = ringStroke,
+                    trackStroke = ringStroke,
+                    wavelength = 9.dp,
+                    waveSpeed = 3.5.dp,
+                    amplitude = { prog -> if (prog <= 0.01f || prog >= 0.99f) 0f else 0.35f },
+                    modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
+                )
+            } else {
+                CircularWavyProgressIndicator(
+                    stroke = ringStroke,
+                    trackStroke = ringStroke,
+                    wavelength = 9.dp,
+                    waveSpeed = 3.5.dp,
+                    amplitude = 0.35f,
+                    modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
+                )
+            }
+        }
+        CloudTransferStatus.Importing -> {
+            CircularWavyProgressIndicator(
+                stroke = ringStroke,
+                trackStroke = ringStroke,
+                wavelength = 9.dp,
+                waveSpeed = 3.5.dp,
+                amplitude = 0.35f,
+                modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
+            )
+        }
+        CloudTransferStatus.Paused -> {
+            val pausedProgress = (progress ?: 0f).coerceIn(0f, 1f)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
+            ) {
+                CircularWavyProgressIndicator(
+                    progress = { pausedProgress },
+                    color = MaterialTheme.colorScheme.secondary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    stroke = ringStroke,
+                    trackStroke = ringStroke,
+                    wavelength = 9.dp,
+                    waveSpeed = 3.5.dp,
+                    amplitude = { 0f },
+                    modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
+                )
+                Icon(
+                    imageVector = Icons.Rounded.Pause,
+                    contentDescription = stringResource(R.string.cloud_transfers_status_paused),
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
+        }
+        else -> {
+            Icon(
+                imageVector = Icons.Rounded.Schedule,
+                contentDescription = stringResource(R.string.cloud_transfers_status_queued_download),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CandidateTransferBadge(
+    status: CloudTransferStatus?,
+    progress: Float?
+) {
+    val pct = progress?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
+    val label = when (status) {
+        CloudTransferStatus.Downloading -> if (pct != null) {
+            stringResource(R.string.cloud_import_badge_downloading_pct, pct)
+        } else {
+            stringResource(R.string.cloud_transfers_status_downloading)
+        }
+        CloudTransferStatus.Importing -> stringResource(R.string.cloud_transfers_status_importing)
+        CloudTransferStatus.Paused -> if (pct != null) {
+            stringResource(R.string.cloud_import_badge_paused_pct, pct)
+        } else {
+            stringResource(R.string.cloud_transfers_status_paused)
+        }
+        else -> stringResource(R.string.cloud_transfers_status_queued_download)
+    }
+    val isActivePrimary = status == CloudTransferStatus.Downloading || status == CloudTransferStatus.Importing
+    CandidatePill(
+        text = label,
+        containerColor = if (isActivePrimary) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.secondaryContainer
+        },
+        contentColor = if (isActivePrimary) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        },
+        fontWeight = FontWeight.SemiBold
     )
 }
 
@@ -1983,7 +1969,7 @@ private fun ImportSplitButton(
     var menuExpanded by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
 
-    val arrowRotation by animateFloatAsState(
+    val arrowRotationState = animateFloatAsState(
         targetValue = if (menuExpanded) 180f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "split_arrow_rotation"
@@ -2029,7 +2015,7 @@ private fun ImportSplitButton(
                         modifier = Modifier
                             .size(18.dp)
                             .graphicsLayer {
-                                rotationZ = arrowRotation
+                                rotationZ = arrowRotationState.value
                                 transformOrigin = TransformOrigin.Center
                             }
                     )
@@ -2218,11 +2204,8 @@ private fun BookImportScreenPreview() {
                 selectedCategoryIds = setOf(1L),
                 selectedUris = setOf("content://media/external/file/1"),
                 allCategories = categories,
-                mgmtSettings = settings,
-                allSelectableBooks = candidates.filter { !it.isAlreadyInBookshelf }
-            ),
-            allCategories = categories,
-            mgmtSettings = settings
+                mgmtSettings = settings
+            )
         )
     }
 }
@@ -2265,11 +2248,8 @@ private fun BookImportScreenDarkPreview() {
                 selectedCategoryIds = setOf(1L),
                 selectedUris = setOf("content://media/external/file/1"),
                 allCategories = categories,
-                mgmtSettings = settings,
-                allSelectableBooks = candidates
-            ),
-            allCategories = categories,
-            mgmtSettings = settings
+                mgmtSettings = settings
+            )
         )
     }
 }

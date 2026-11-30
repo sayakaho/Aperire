@@ -241,7 +241,6 @@ class BookImportStateTest {
 
         val snapshot = coordinator.snapshot.value
         assertEquals(totalPerSource, snapshot.manualBooks.size)
-        assertEquals(expectedAll, snapshot.allSelectableBooks.map { it.uriString }.toSet())
         assertEquals(expectedAll, snapshot.selectedUris)
         assertEquals(expectedAll, coordinator.snapshotSelectedBooks().map { it.uriString }.toSet())
     }
@@ -278,6 +277,27 @@ class BookImportStateTest {
 
         coordinator.selectAll()
         assertEquals(setOf("dir://1", "dir://2", "dir://3"), coordinator.snapshot.value.selectedUris)
+    }
+
+    @Test
+    fun coordinator_unrelatedTransferOverlays_shortCircuitWithoutPublishingNewSnapshot() {
+        val coordinator = BookImportSelectionCoordinator()
+        coordinator.applyDirectoryScanResult(
+            DirectoryScanInternalStage.Ready(
+                standaloneBooks = listOf(candidate("content://local/1")),
+                groups = emptyList()
+            )
+        )
+        val before = coordinator.snapshot.value
+        coordinator.applyTransferOverlays(
+            mapOf(
+                "webdav://Books/other.epub" to CloudTransferOverlay(
+                    status = com.dollchestra.aperire.domain.library.CloudTransferStatus.Downloading,
+                    progress = 0.42f
+                )
+            )
+        )
+        assertTrue(before === coordinator.snapshot.value)
     }
 
     @Test

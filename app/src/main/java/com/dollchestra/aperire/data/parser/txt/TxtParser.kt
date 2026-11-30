@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.data.parser.txt
 
+import android.os.ParcelFileDescriptor
 import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.data.parser.trimIncompleteUtf8TrailingBytes
 import com.dollchestra.aperire.domain.book.BookFormat
@@ -10,9 +11,11 @@ import com.dollchestra.aperire.domain.reader.BookSearchMatch
 import com.dollchestra.aperire.domain.reader.BookSearchSnippetExtractor
 import com.dollchestra.aperire.domain.reader.ChapterBundlePayload
 import com.dollchestra.aperire.domain.reader.ReaderJson
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
+import java.io.SequenceInputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.Charset
@@ -31,40 +34,54 @@ object TxtParser {
     private const val MAX_TITLE_UTF8_BYTES = MAX_TITLE_LENGTH * 4 + 32
     private const val UTF8_BOM = "\uFEFF"
 
-    fun parseBook(file: File, fallbackTitle: String): ParsedBook {
-        return parseBook(
-            inputStreamProvider = { FileInputStream(file) },
-            fileSize = file.length(),
-            fallbackTitle = fallbackTitle
-        )
+    fun parseBook(file: File, fallbackTitle: String): ParsedBook =
+        FileInputStream(file).use { stream ->
+            parseBookFromStream(stream, file.length(), fallbackTitle)
+        }
+
+    fun parseBook(
+        pfd: ParcelFileDescriptor,
+        fileSize: Long,
+        fallbackTitle: String
+    ): ParsedBook {
+        val stream = FileInputStream(pfd.fileDescriptor)
+        stream.channel.position(0L)
+        return parseBookFromStream(stream, fileSize, fallbackTitle)
     }
 
     /**
-     * 流式解析纯文本输入源的章节元数据与分章索引。
+     * 单次流式解析纯文本输入源的章节元数据与分章索引（前 8KB 采样测编码后无缝续读全文）。
      */
     fun parseBook(
         inputStreamProvider: () -> InputStream,
+        fileSize: Long,
+        fallbackTitle: String
+    ): ParsedBook = inputStreamProvider().use { stream ->
+        parseBookFromStream(stream, fileSize, fallbackTitle)
+    }
+
+    private fun parseBookFromStream(
+        stream: InputStream,
         fileSize: Long,
         fallbackTitle: String
     ): ParsedBook {
         val sampleSize = fileSize.coerceIn(0L, CHARSET_SAMPLE_SIZE.toLong()).toInt()
         val sampleBytes = ByteArray(sampleSize)
         var bytesRead = 0
-        if (sampleSize > 0) {
-            inputStreamProvider().use { stream ->
-                while (bytesRead < sampleSize) {
-                    val r = stream.read(sampleBytes, bytesRead, sampleSize - bytesRead)
-                    if (r <= 0) break
-                    bytesRead += r
-                }
-            }
+        while (bytesRead < sampleSize) {
+            val r = stream.read(sampleBytes, bytesRead, sampleSize - bytesRead)
+            if (r <= 0) break
+            bytesRead += r
         }
         val actualSample = if (bytesRead == sampleSize) sampleBytes else sampleBytes.copyOf(bytesRead)
         val detectedCharset = detectCharset(actualSample)
 
-        val chaptersResult = inputStreamProvider().use { input ->
-            extractChaptersWithCount(input, detectedCharset)
+        val fullStream = if (bytesRead > 0) {
+            SequenceInputStream(ByteArrayInputStream(actualSample), stream)
+        } else {
+            stream
         }
+        val chaptersResult = extractChaptersWithCount(fullStream, detectedCharset)
 
         return ParsedBook(
             title = fallbackTitle,

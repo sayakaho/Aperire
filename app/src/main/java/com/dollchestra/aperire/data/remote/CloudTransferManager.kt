@@ -654,17 +654,14 @@ class CloudTransferManager(
 
             val source = importTask.source ?: return
             val bookId = try {
-                val importedId = bookLibraryService.importBook(
+                bookLibraryService.importBook(
                     uri = Uri.fromFile(partFile),
                     displayName = importTask.fileName,
+                    categoryIds = importTask.targetCategoryIds,
                     sourceUri = source.canonicalUri,
                     sourceDisplayPath = source.displayPath,
                     isReference = false
                 )
-                if (importTask.targetCategoryIds.isNotEmpty()) {
-                    categoryRepository.setBookCategories(importedId, importTask.targetCategoryIds)
-                }
-                importedId
             } finally {
                 partFile.delete()
             }

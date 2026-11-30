@@ -3,6 +3,7 @@ package com.dollchestra.aperire.data.repository
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import androidx.room.withTransaction
@@ -105,16 +106,17 @@ class BookLibraryService(
         val pendingCoverFile: File? = null
     )
 
-    private sealed interface PreparedBatchItem {
+    private sealed interface PreparedImportItem {
         data class Existing(
             val row: BookWithSource,
             val updatedSource: BookSourceEntity? = null
-        ) : PreparedBatchItem
+        ) : PreparedImportItem
 
         data class ReadyToInsert(
             val payload: ParsedBookPayload,
             val displayName: String,
             val effectiveSourceUri: String,
+            val sourceDisplayPath: String? = null,
             val storedFileUri: String,
             val originType: BookSourceOrigin,
             val fileHash: String,
@@ -122,8 +124,53 @@ class BookLibraryService(
             val fileLastModified: Long,
             val sandboxFile: File? = null,
             val reviveTarget: BookWithSource? = null
-        ) : PreparedBatchItem
+        ) : PreparedImportItem
     }
+
+    private interface ExistingBookLookup {
+        suspend fun findByOrigin(originUri: String): BookWithSource?
+        suspend fun findByFile(hash: String, displayName: String, fileSize: Long): BookWithSource?
+        suspend fun reserveUuid(candidateUuid: String?): String
+    }
+
+    private val singleBookLookup = object : ExistingBookLookup {
+        override suspend fun findByOrigin(originUri: String): BookWithSource? =
+            bookDao.getBookByOriginUri(originUri)
+
+        override suspend fun findByFile(hash: String, displayName: String, fileSize: Long): BookWithSource? =
+            bookDao.getBookByHash(hash) ?: bookDao.getBookByOriginalFile(displayName, fileSize)
+
+        override suspend fun reserveUuid(candidateUuid: String?): String =
+            resolveUniqueBookUuid(candidateUuid)
+    }
+
+    private class BatchBookLookup(
+        private val existingBySource: Map<String, BookWithSource>,
+        private val existingByFile: Map<Pair<String, Long>, BookWithSource>,
+        private val existingByHash: Map<String, BookWithSource>,
+        private val reservedUuids: MutableSet<String>
+    ) : ExistingBookLookup {
+        override suspend fun findByOrigin(originUri: String): BookWithSource? =
+            existingBySource[originUri]
+
+        override suspend fun findByFile(hash: String, displayName: String, fileSize: Long): BookWithSource? =
+            existingByHash[hash] ?: existingByFile[displayName to fileSize]
+
+        override suspend fun reserveUuid(candidateUuid: String?): String {
+            val rawUuid = candidateUuid?.ifBlank { null } ?: UUID.randomUUID().toString()
+            var currentUuid = rawUuid
+            while (!reservedUuids.add(currentUuid)) {
+                currentUuid = "${rawUuid}_${UUID.randomUUID().toString().take(UUID_COLLISION_SUFFIX_LENGTH)}"
+            }
+            return currentUuid
+        }
+    }
+
+    private val BookWithSource.hasLocalSource: Boolean
+        get() = !source?.localFileUri.isNullOrBlank()
+
+    private val BookWithSource.isActiveLocalOnShelf: Boolean
+        get() = book.shelfState == ShelfState.ON_SHELF && hasLocalSource
 
     private data class CommittedBookRecord(
         val book: Book,
@@ -147,12 +194,13 @@ class BookLibraryService(
         uri: Uri,
         displayName: String,
         categoryName: String? = null,
+        categoryIds: List<Long> = emptyList(),
         sourceUri: String? = null,
         sourceDisplayPath: String? = null,
         isReference: Boolean = true
     ): Long = withContext(Dispatchers.IO) {
         importMutex.withLock {
-            importBookLocked(uri, displayName, categoryName, sourceUri, sourceDisplayPath, isReference)
+            importBookLocked(uri, displayName, categoryName, categoryIds, sourceUri, sourceDisplayPath, isReference)
         }
     }
 
@@ -244,30 +292,8 @@ class BookLibraryService(
         }
     }
 
-    suspend fun importBooks(
-        items: List<Pair<Uri, String>>,
-        categoryName: String? = null,
-        isReference: Boolean = true
-    ): List<Long> = importBooksBatch(
-        requests = items.map { (uri, name) -> ImportBookRequest(uri = uri, displayName = name) },
-        categoryName = categoryName,
-        categoryIds = emptyList(),
-        isReference = isReference
-    )
-
-    suspend fun importBooksWithCategories(
-        items: List<Pair<Uri, String>>,
-        categoryIds: List<Long>,
-        isReference: Boolean = true
-    ): List<Long> = importBooksBatch(
-        requests = items.map { (uri, name) -> ImportBookRequest(uri = uri, displayName = name) },
-        categoryName = null,
-        categoryIds = categoryIds,
-        isReference = isReference
-    )
-
     /**
-     * 批量导入管线：受控并发解析物理文件与封面，随后通过单次 Room 事务原子落库，
+     * 批量导入管线：预去重后受控并发解析物理文件与封面，随后通过单次 Room 事务原子落库，
      * 避免逐本提交触发 N 次全书库响应式重算与界面重绘风暴。
      */
     suspend fun importBooksBatch(
@@ -520,17 +546,12 @@ class BookLibraryService(
             throw t
         }
 
-        val committedPayload = if (preserveExistingCover) {
-            cleanupPendingCover(payload)
-            payload.copy(
-                coverRelativePath = verifiedFallbackCover,
-                coverHash = row.book.coverHash,
-                coverProbeState = CoverProbeState.READY,
-                pendingCoverFile = null
-            )
-        } else {
-            commitPendingCover(payload)
-        }
+        val committedCover = finalizeCover(
+            payload = payload,
+            existingValidCoverPath = verifiedFallbackCover,
+            existingCoverHash = row.book.coverHash
+        )
+        val committedPayload = committedCover.payload
 
         val parsed = committedPayload.parsed
         val now = System.currentTimeMillis()
@@ -570,11 +591,7 @@ class BookLibraryService(
                     )
                 }
 
-                val mergedBook = if (forceReparse) {
-                    row.book.mergeParsedMetadataArchiveFirst(parsed)
-                } else {
-                    row.book.mergeParsedMetadataArchiveFirst(parsed)
-                }.copy(
+                val mergedBook = row.book.mergeParsedMetadataArchiveFirst(parsed).copy(
                     bookUuid = row.book.bookUuid.ifBlank { committedPayload.bookUuid },
                     totalChapters = parsed.chapters.size,
                     wordCount = parsed.wordCount,
@@ -621,6 +638,7 @@ class BookLibraryService(
             }
         } catch (t: Throwable) {
             cleanupPendingCover(payload)
+            committedCover.newlyCreatedCoverFile?.let { if (it.exists()) it.delete() }
             throw t
         }
 
@@ -684,30 +702,17 @@ class BookLibraryService(
         )
     }
 
-    private data class StagedAttachFile(
-        val storedFileUri: String,
-        val fileSize: Long,
-        val fileHash: String,
-        val fileLastModified: Long,
-        val originType: BookSourceOrigin,
-        val copiedSandboxFile: File? = null
-    )
-
-    private fun stageLocalFileForAttach(
-        uri: Uri,
-        extension: String,
-        effectiveOriginUri: String,
-        isReference: Boolean
-    ): StagedAttachFile = if (isReference) {
-        stageReferenceFileForAttach(uri, effectiveOriginUri)
-    } else {
-        stageSandboxFileForAttach(uri, extension, effectiveOriginUri)
+    private fun openReadOnlyPfd(uri: Uri, uriLabel: String): ParcelFileDescriptor {
+        if (uri.scheme == "file") {
+            val file = File(requireNotNull(uri.path))
+            if (!file.exists()) throw BookFileNotFoundException(uriLabel)
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+        return context.contentResolver.openFileDescriptor(uri, "r")
+            ?: throw FileDescriptorOpenFailedException(uriLabel)
     }
 
-    private fun stageReferenceFileForAttach(
-        uri: Uri,
-        effectiveOriginUri: String
-    ): StagedAttachFile {
+    private fun takeReadPermissionIfContent(uri: Uri) {
         if (uri.scheme == "content") {
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
@@ -716,31 +721,16 @@ class BookLibraryService(
                 )
             }
         }
-        val (size, fp) = (
-            context.contentResolver.openFileDescriptor(uri, "r")
-                ?: throw FileDescriptorOpenFailedException(effectiveOriginUri)
-        ).use { pfd ->
-            val s = pfd.statSize
-            require(s > 0) { "Imported file is empty" }
-            s to BookStorageHelper.calculateFastFingerprint(pfd)
-        }
-        return StagedAttachFile(
-            storedFileUri = effectiveOriginUri,
-            fileSize = size,
-            fileHash = fp,
-            fileLastModified = BookStorageHelper.probeFile(context, effectiveOriginUri)?.lastModified ?: 0L,
-            originType = BookSourceOrigin.LOCAL_SAF
-        )
     }
 
-    private fun stageSandboxFileForAttach(
+    private fun copyUriToSandboxFile(
         uri: Uri,
         extension: String,
-        effectiveOriginUri: String
-    ): StagedAttachFile {
-        val booksDir = File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR).apply { if (!exists()) mkdirs() }
-        val targetFile = File(booksDir, "${UUID.randomUUID()}.$extension")
-        return try {
+        effectiveOriginUri: String,
+        sandboxBooksDir: File
+    ): File {
+        val targetFile = File(sandboxBooksDir, "${UUID.randomUUID()}.$extension")
+        try {
             val rawInput = if (uri.scheme == "file") {
                 FileInputStream(File(requireNotNull(uri.path)))
             } else {
@@ -748,23 +738,20 @@ class BookLibraryService(
                     ?: throw StoragePermissionRevokedException(effectiveOriginUri)
             }
             rawInput.use { input ->
-                FileOutputStream(targetFile).use { output -> input.copyTo(output) }
+                FileOutputStream(targetFile).use { output ->
+                    input.copyTo(output, BookStorageHelper.SANDBOX_COPY_BUFFER_BYTES)
+                }
             }
-            val size = targetFile.length()
-            require(size > 0) { "Imported file is empty" }
-            StagedAttachFile(
-                storedFileUri = targetFile.absolutePath,
-                fileSize = size,
-                fileHash = BookStorageHelper.calculateFastFingerprint(targetFile),
-                fileLastModified = targetFile.lastModified(),
-                originType = BookSourceOrigin.LOCAL_SANDBOX,
-                copiedSandboxFile = targetFile
-            )
+            require(targetFile.length() > 0L) { "Imported file is empty" }
+            return targetFile
         } catch (t: Throwable) {
             if (targetFile.exists()) targetFile.delete()
             throw t
         }
     }
+
+    private fun ensureSandboxBooksDir(): File =
+        File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR).apply { if (!exists()) mkdirs() }
 
     private suspend fun attachLocalSourceLocked(
         bookId: Long,
@@ -782,73 +769,110 @@ class BookLibraryService(
             ?.takeIf(String::isNotBlank)
             ?.let { BookStorageHelper.getSandboxFileOrNull(context, it) }
 
-        val staged = stageLocalFileForAttach(uri, extension, effectiveOriginUri, isReference)
+        val existingValidCover = targetRow.book.coverPath?.takeIf { File(context.filesDir, it).isFile }
+        val fallbackProbe = resolveFallbackCoverProbeState(existingValidCover, targetRow)
+        val fixedUuid = targetRow.book.bookUuid.ifBlank { null }
+
+        var copiedSandboxFile: File? = null
         var payload: ParsedBookPayload? = null
         var createdCoverFile: File? = null
 
         try {
-            val existingValidCover = targetRow.book.coverPath?.takeIf { File(context.filesDir, it).isFile }
-            val fallbackProbe = if (existingValidCover != null) {
-                CoverProbeState.READY
+            val storedFileUri: String
+            val fileSize: Long
+            val fileHash: String
+            val fileLastModified: Long
+            val originType: BookSourceOrigin
+
+            if (isReference) {
+                takeReadPermissionIfContent(uri)
+                val pfd = openReadOnlyPfd(uri, effectiveOriginUri)
+                var ownsPfd = true
+                try {
+                    fileSize = pfd.statSize
+                    require(fileSize > 0L) { "Imported file is empty" }
+                    fileHash = BookStorageHelper.calculateFastFingerprint(pfd)
+                    ownsPfd = false
+                    payload = parsePfdContent(
+                        pfd = pfd,
+                        extension = extension,
+                        cleanTitle = cleanTitle,
+                        fileSize = fileSize,
+                        fixedBookUuid = fixedUuid,
+                        fallbackCoverPath = existingValidCover,
+                        fallbackCoverHash = targetRow.book.coverHash,
+                        fallbackCoverProbeState = fallbackProbe,
+                        lookup = singleBookLookup,
+                        skipCoverExtraction = existingValidCover != null
+                    )
+                } finally {
+                    if (ownsPfd) runCatching { pfd.close() }
+                }
+                storedFileUri = effectiveOriginUri
+                fileLastModified = BookStorageHelper.probeFile(context, effectiveOriginUri)?.lastModified ?: 0L
+                originType = BookSourceOrigin.LOCAL_SAF
             } else {
-                targetRow.book.coverProbeState
-            }
-            payload = parseUriContent(
-                fileUri = staged.storedFileUri,
-                extension = extension,
-                cleanTitle = cleanTitle,
-                fileSize = staged.fileSize,
-                fixedBookUuid = targetRow.book.bookUuid.ifBlank { null },
-                fallbackCoverPath = existingValidCover,
-                fallbackCoverHash = targetRow.book.coverHash,
-                fallbackCoverProbeState = fallbackProbe,
-                skipCoverExtraction = existingValidCover != null
-            )
-            val committedPayload = if (existingValidCover != null) {
-                cleanupPendingCover(payload)
-                payload.copy(
-                    coverRelativePath = existingValidCover,
-                    coverHash = targetRow.book.coverHash,
-                    coverProbeState = CoverProbeState.READY,
-                    pendingCoverFile = null
+                val targetFile = copyUriToSandboxFile(
+                    uri = uri,
+                    extension = extension,
+                    effectiveOriginUri = effectiveOriginUri,
+                    sandboxBooksDir = ensureSandboxBooksDir()
                 )
-            } else {
-                val tracked = commitPendingCoverWithTracking(payload)
-                createdCoverFile = tracked.newlyCreatedCoverFile
-                tracked.payload
+                copiedSandboxFile = targetFile
+                fileSize = targetFile.length()
+                fileHash = BookStorageHelper.calculateFastFingerprint(targetFile)
+                fileLastModified = targetFile.lastModified()
+                storedFileUri = targetFile.absolutePath
+                originType = BookSourceOrigin.LOCAL_SANDBOX
+                payload = parseLocalFileContent(
+                    file = targetFile,
+                    extension = extension,
+                    cleanTitle = cleanTitle,
+                    fixedBookUuid = fixedUuid,
+                    fallbackCoverPath = existingValidCover,
+                    fallbackCoverHash = targetRow.book.coverHash,
+                    fallbackCoverProbeState = fallbackProbe,
+                    lookup = singleBookLookup,
+                    skipCoverExtraction = existingValidCover != null
+                )
             }
+
+            val committedCover = finalizeCover(
+                payload = requireNotNull(payload),
+                existingValidCoverPath = existingValidCover,
+                existingCoverHash = targetRow.book.coverHash
+            )
+            createdCoverFile = committedCover.newlyCreatedCoverFile
 
             val remoteSource = targetRow.source?.takeIf { it.originType.isRemote }
             val record = db.withTransaction {
                 commitBookInTransaction(
-                    payload = committedPayload,
+                    payload = committedCover.payload,
                     displayName = displayName,
                     effectiveSourceUri = remoteSource?.originUri ?: effectiveOriginUri,
                     sourceDisplayPath = remoteSource?.originDisplayPath,
-                    storedFileUri = staged.storedFileUri,
-                    originType = remoteSource?.originType ?: staged.originType,
-                    fileHash = staged.fileHash,
-                    fileSize = staged.fileSize,
-                    fileLastModified = staged.fileLastModified,
+                    storedFileUri = storedFileUri,
+                    originType = remoteSource?.originType ?: originType,
+                    fileHash = fileHash,
+                    fileSize = fileSize,
+                    fileLastModified = fileLastModified,
                     reviveTarget = targetRow
                 )
             }
 
             if (previousSandboxFile != null &&
-                previousSandboxFile.absolutePath != staged.storedFileUri &&
+                previousSandboxFile.absolutePath != storedFileUri &&
                 previousSandboxFile.exists()
             ) {
                 runCatching { previousSandboxFile.delete() }
             }
             BookSessionPool.evict(bookId)
-            bookRepository.cache.putBook(record.book, includesManifest = true)
-            record.chapters?.let { bookRepository.cache.putChapters(bookId, it) }
-            record.progress?.let { bookRepository.cache.putProgress(it) }
+            publishCommittedRecord(record)
             return record.book
         } catch (t: Throwable) {
             cleanupPendingCover(payload)
             createdCoverFile?.let { if (it.exists()) it.delete() }
-            staged.copiedSandboxFile?.let { if (it.exists()) it.delete() }
+            copiedSandboxFile?.let { if (it.exists()) it.delete() }
             throw t
         }
     }
@@ -879,25 +903,36 @@ class BookLibraryService(
         val newlyCreatedCoverFile: File? = null
     )
 
-    private fun commitPendingCoverWithTracking(payload: ParsedBookPayload): CommittedCoverPayload {
+    private fun finalizeCover(
+        payload: ParsedBookPayload,
+        existingValidCoverPath: String?,
+        existingCoverHash: String?
+    ): CommittedCoverPayload {
+        if (existingValidCoverPath != null) {
+            cleanupPendingCover(payload)
+            return CommittedCoverPayload(
+                payload = payload.copy(
+                    coverRelativePath = existingValidCoverPath,
+                    coverHash = existingCoverHash,
+                    coverProbeState = CoverProbeState.READY,
+                    pendingCoverFile = null
+                )
+            )
+        }
         val tempFile = payload.pendingCoverFile ?: return CommittedCoverPayload(payload)
-        val targetHash = runCatching { BookStorageHelper.computeCoverHash(tempFile) }.getOrNull()
-        val existedBefore = targetHash != null &&
-            BookStorageHelper.resolveCoverFileByHash(context, targetHash).let { it.isFile && it.length() > 0L }
         val committed = try {
-            BookStorageHelper.commitContentAddressedCover(context, tempFile)
+            BookStorageHelper.commitContentAddressedCoverWithStatus(context, tempFile)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to commit pending cover for book ${payload.bookUuid}", e)
             if (tempFile.exists()) tempFile.delete()
             null
         }
         return if (committed != null) {
-            val (coverHash, relativePath) = committed
-            val createdFile = if (!existedBefore) File(context.filesDir, relativePath) else null
+            val createdFile = if (committed.createdNewFile) File(context.filesDir, committed.relativePath) else null
             CommittedCoverPayload(
                 payload = payload.copy(
-                    coverRelativePath = relativePath,
-                    coverHash = coverHash,
+                    coverRelativePath = committed.relativePath,
+                    coverHash = committed.coverHash,
                     coverProbeState = CoverProbeState.READY,
                     pendingCoverFile = null
                 ),
@@ -915,9 +950,6 @@ class BookLibraryService(
         }
     }
 
-    private fun commitPendingCover(payload: ParsedBookPayload): ParsedBookPayload =
-        commitPendingCoverWithTracking(payload).payload
-
     private fun cleanupPendingCover(payload: ParsedBookPayload?) {
         payload?.pendingCoverFile?.let { tempFile ->
             if (tempFile.exists()) {
@@ -926,274 +958,88 @@ class BookLibraryService(
         }
     }
 
+    private fun publishCommittedRecord(record: CommittedBookRecord) {
+        bookRepository.cache.putBook(record.book, includesManifest = true)
+        record.chapters?.let { bookRepository.cache.putChapters(record.book.id, it) }
+        record.progress?.let { bookRepository.cache.putProgress(it) }
+    }
+
+    private suspend fun resolveEffectiveCategoryIds(
+        categoryIds: List<Long>,
+        categoryName: String?
+    ): List<Long> = when {
+        categoryIds.isNotEmpty() -> categoryIds
+        !categoryName.isNullOrBlank() -> listOf(categoryRepository.getOrCreateCategory(categoryName).id)
+        else -> emptyList()
+    }
+
     private suspend fun importBookLocked(
         uri: Uri,
         displayName: String,
         categoryName: String?,
+        categoryIds: List<Long>,
         sourceUri: String?,
         sourceDisplayPath: String?,
-        isReference: Boolean,
-        initialCategoryIds: List<Long>? = null
+        isReference: Boolean
     ): Long {
-        val effectiveSourceUri = sourceUri ?: uri.toString()
         val normalizedDisplayPath = sourceDisplayPath?.trim()?.takeIf { it.isNotEmpty() }
+        val sandboxBooksDir = if (isReference) null else ensureSandboxBooksDir()
+        val prepared = prepareImportItem(
+            request = ImportBookRequest(uri = uri, displayName = displayName),
+            isReference = isReference,
+            sandboxBooksDir = sandboxBooksDir,
+            lookup = singleBookLookup,
+            overrideSourceUri = sourceUri,
+            sourceDisplayPath = normalizedDisplayPath
+        )
 
-        val existingBySource = bookDao.getBookByOriginUri(effectiveSourceUri)
-        if (existingBySource != null && existingBySource.toDomain().hasLocalSource && existingBySource.book.shelfState == ShelfState.ON_SHELF) {
-            val currentSource = existingBySource.source
-            if (normalizedDisplayPath != null && currentSource != null && currentSource.originDisplayPath != normalizedDisplayPath) {
-                val updatedSource = currentSource.copy(originDisplayPath = normalizedDisplayPath)
-                bookDao.upsertSource(updatedSource)
-                val manifest = bookDao.getManifest(existingBySource.book.id)
-                bookRepository.cache.putBook(existingBySource.book.toDomain(updatedSource, manifest), includesManifest = true)
-            }
-            bindCategoriesIfPresent(existingBySource.book.id, categoryName, initialCategoryIds)
-            return existingBySource.book.id
-        }
+        val effectiveCategoryIds = resolveEffectiveCategoryIds(categoryIds, categoryName)
 
-        val extension = displayName.substringAfterLast('.', "").lowercase()
-        val cleanTitle = displayName.substringBeforeLast('.')
-
-        return if (isReference) {
-            importReferenceBook(
-                uri = uri,
-                displayName = displayName,
-                cleanTitle = cleanTitle,
-                extension = extension,
-                effectiveSourceUri = effectiveSourceUri,
-                sourceDisplayPath = normalizedDisplayPath,
-                categoryName = categoryName,
-                initialCategoryIds = initialCategoryIds,
-                preMatchedOriginTarget = existingBySource
-            )
-        } else {
-            importSandboxCopyBook(
-                uri = uri,
-                displayName = displayName,
-                cleanTitle = cleanTitle,
-                extension = extension,
-                effectiveSourceUri = effectiveSourceUri,
-                sourceDisplayPath = normalizedDisplayPath,
-                categoryName = categoryName,
-                initialCategoryIds = initialCategoryIds,
-                preMatchedOriginTarget = existingBySource
-            )
-        }
-    }
-
-    private suspend fun importReferenceBook(
-        uri: Uri,
-        displayName: String,
-        cleanTitle: String,
-        extension: String,
-        effectiveSourceUri: String,
-        sourceDisplayPath: String?,
-        categoryName: String?,
-        initialCategoryIds: List<Long>? = null,
-        preMatchedOriginTarget: BookWithSource? = null
-    ): Long {
-        val (fileSize, hash) = (
-            context.contentResolver.openFileDescriptor(uri, "r")
-                ?: throw FileDescriptorOpenFailedException(uri.toString())
-        ).use { pfd ->
-            val size = pfd.statSize
-            require(size > 0) { "Imported file is empty" }
-            size to BookStorageHelper.calculateFastFingerprint(pfd)
-        }
-
-        val existingByFile = preMatchedOriginTarget
-            ?: bookDao.getBookByHash(hash)
-            ?: bookDao.getBookByOriginalFile(displayName, fileSize)
-        if (existingByFile != null && existingByFile.toDomain().hasLocalSource && existingByFile.book.shelfState == ShelfState.ON_SHELF) {
-            val currentSource = existingByFile.source!!
-            val resolvedDisplayPath = sourceDisplayPath ?: currentSource.originDisplayPath
-            if (currentSource.originUri != effectiveSourceUri ||
-                currentSource.localFileUri != uri.toString() ||
-                currentSource.originDisplayPath != resolvedDisplayPath
-            ) {
-                val probe = BookStorageHelper.probeFile(context, uri.toString())
-                val updatedSource = currentSource.copy(
-                    originType = BookSourceOrigin.inferFromUri(effectiveSourceUri, isSandbox = false),
-                    originUri = effectiveSourceUri,
-                    originDisplayPath = resolvedDisplayPath,
-                    localFileUri = uri.toString(),
-                    originalFileName = displayName,
-                    fileSize = fileSize,
-                    fileLastModified = probe?.lastModified ?: currentSource.fileLastModified
-                )
-                bookDao.upsertSource(updatedSource)
-                val manifest = bookDao.getManifest(existingByFile.book.id)
-                bookRepository.cache.putBook(existingByFile.book.toDomain(updatedSource, manifest), includesManifest = true)
-            }
-            bindCategoriesIfPresent(existingByFile.book.id, categoryName, initialCategoryIds)
-            return existingByFile.book.id
-        }
-
-        val reviveTarget = existingByFile
-        val existingValidCoverPath = reviveTarget?.book?.coverPath?.takeIf { File(context.filesDir, it).isFile }
-        var payload: ParsedBookPayload? = null
-        try {
-            payload = parseUriContent(
-                fileUri = uri.toString(),
-                extension = extension,
-                cleanTitle = cleanTitle,
-                fileSize = fileSize,
-                fixedBookUuid = reviveTarget?.book?.bookUuid?.takeIf { it.isNotBlank() },
-                fallbackCoverPath = existingValidCoverPath,
-                fallbackCoverHash = reviveTarget?.book?.coverHash,
-                fallbackCoverProbeState = resolveFallbackCoverProbeState(existingValidCoverPath, reviveTarget),
-                skipCoverExtraction = existingValidCoverPath != null
-            )
-            val lastModified = BookStorageHelper.probeFile(context, effectiveSourceUri)?.lastModified ?: 0L
-            val committedPayload = if (existingValidCoverPath != null) {
-                cleanupPendingCover(payload)
-                payload.copy(
-                    coverRelativePath = existingValidCoverPath,
-                    coverHash = reviveTarget.book.coverHash,
-                    coverProbeState = CoverProbeState.READY,
-                    pendingCoverFile = null
-                )
-            } else {
-                commitPendingCover(payload)
-            }
-            return persistImportedBook(
-                payload = committedPayload,
-                displayName = displayName,
-                effectiveSourceUri = effectiveSourceUri,
-                sourceDisplayPath = sourceDisplayPath,
-                storedFileUri = effectiveSourceUri,
-                originType = BookSourceOrigin.inferFromUri(effectiveSourceUri, isSandbox = false),
-                fileHash = hash,
-                fileSize = fileSize,
-                fileLastModified = lastModified,
-                categoryName = categoryName,
-                initialCategoryIds = initialCategoryIds,
-                reviveTarget = reviveTarget
-            )
-        } catch (t: Throwable) {
-            cleanupPendingCover(payload)
-            throw t
-        }
-    }
-
-    private suspend fun importSandboxCopyBook(
-        uri: Uri,
-        displayName: String,
-        cleanTitle: String,
-        extension: String,
-        effectiveSourceUri: String,
-        sourceDisplayPath: String?,
-        categoryName: String?,
-        initialCategoryIds: List<Long>? = null,
-        preMatchedOriginTarget: BookWithSource? = null
-    ): Long {
-        val booksDir = File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR).apply { if (!exists()) mkdirs() }
-        val targetFile = File(booksDir, "${UUID.randomUUID()}.$extension")
-        var payload: ParsedBookPayload? = null
-
-        try {
-            val rawInput = if (uri.scheme == "file") {
-                FileInputStream(File(requireNotNull(uri.path)))
-            } else {
-                context.contentResolver.openInputStream(uri)
-                    ?: throw StoragePermissionRevokedException(uri.toString())
-            }
-            rawInput.use { input ->
-                FileOutputStream(targetFile).use { output ->
-                    input.copyTo(output)
-                }
-            }
-
-            val fileSize = targetFile.length()
-            require(fileSize > 0) { "Imported file is empty" }
-            val hash = BookStorageHelper.calculateFastFingerprint(targetFile)
-
-            val existingByFile = preMatchedOriginTarget
-                ?: bookDao.getBookByHash(hash)
-                ?: bookDao.getBookByOriginalFile(displayName, fileSize)
-            if (existingByFile != null && existingByFile.toDomain().hasLocalSource && existingByFile.book.shelfState == ShelfState.ON_SHELF) {
-                targetFile.delete()
-                val currentSource = existingByFile.source
-                val needsDisplayPathUpdate = currentSource != null &&
-                    sourceDisplayPath != null &&
-                    currentSource.originDisplayPath != sourceDisplayPath
-                val matchesOrigin = currentSource?.originUri == effectiveSourceUri ||
-                    currentSource?.originDisplayPath.isNullOrBlank()
-                if (needsDisplayPathUpdate && matchesOrigin) {
-                    val updatedSource = currentSource.copy(originDisplayPath = sourceDisplayPath)
+        when (prepared) {
+            is PreparedImportItem.Existing -> {
+                val bookId = prepared.row.book.id
+                prepared.updatedSource?.let { updatedSource ->
                     bookDao.upsertSource(updatedSource)
-                    val manifest = bookDao.getManifest(existingByFile.book.id)
-                    bookRepository.cache.putBook(existingByFile.book.toDomain(updatedSource, manifest), includesManifest = true)
-                }
-                bindCategoriesIfPresent(existingByFile.book.id, categoryName, initialCategoryIds)
-                return existingByFile.book.id
-            }
-
-            val reviveTarget = existingByFile
-            val existingValidCoverPath = reviveTarget?.book?.coverPath?.takeIf { File(context.filesDir, it).isFile }
-            val fixedUuid = reviveTarget?.book?.bookUuid?.takeIf { it.isNotBlank() }
-
-            payload = when {
-                BookFormat.isArchiveFormat(extension) -> {
-                    BookArchiveOpener.open(targetFile, extension).use { archive ->
-                        parseArchivePayload(
-                            archive = archive,
-                            extension = extension,
-                            cleanTitle = cleanTitle,
-                            fixedBookUuid = fixedUuid,
-                            fallbackCoverPath = existingValidCoverPath,
-                            fallbackCoverHash = reviveTarget?.book?.coverHash,
-                            fallbackCoverProbeState = resolveFallbackCoverProbeState(existingValidCoverPath, reviveTarget),
-                            skipCoverExtraction = existingValidCoverPath != null
-                        )
-                    }
-                }
-                extension.equals("txt", ignoreCase = true) -> {
-                    val txtParsed = TxtParser.parseBook(targetFile, cleanTitle)
-                    val finalUuid = fixedUuid ?: resolveUniqueBookUuid(txtParsed.bookUuid)
-                    ParsedBookPayload(
-                        parsed = txtParsed.copy(bookUuid = finalUuid),
-                        bookUuid = finalUuid,
-                        coverRelativePath = existingValidCoverPath,
-                        coverHash = reviveTarget?.book?.coverHash,
-                        coverProbeState = if (existingValidCoverPath != null) CoverProbeState.READY else CoverProbeState.MISSING
+                    val manifest = bookDao.getManifest(bookId)
+                    bookRepository.cache.putBook(
+                        prepared.row.book.toDomain(updatedSource, manifest),
+                        includesManifest = true
                     )
                 }
-                else -> error("Unsupported file format: .$extension")
+                if (effectiveCategoryIds.isNotEmpty()) {
+                    categoryDao.insertBookCategoryCrossRefs(
+                        effectiveCategoryIds.map { BookCategoryCrossRef(bookId, it) }
+                    )
+                }
+                return bookId
             }
-
-            val committedPayload = if (existingValidCoverPath != null) {
-                cleanupPendingCover(payload)
-                payload.copy(
-                    coverRelativePath = existingValidCoverPath,
-                    coverHash = reviveTarget.book.coverHash,
-                    coverProbeState = CoverProbeState.READY,
-                    pendingCoverFile = null
-                )
-            } else {
-                commitPendingCover(payload)
+            is PreparedImportItem.ReadyToInsert -> {
+                val previousCoverPath = prepared.reviveTarget?.book?.coverPath?.takeIf {
+                    File(context.filesDir, it).isFile
+                }
+                var createdCoverFile: File? = null
+                try {
+                    val committedCover = finalizeCover(
+                        payload = prepared.payload,
+                        existingValidCoverPath = previousCoverPath,
+                        existingCoverHash = prepared.reviveTarget?.book?.coverHash
+                    )
+                    createdCoverFile = committedCover.newlyCreatedCoverFile
+                    val record = db.withTransaction {
+                        insertPreparedBookInTransaction(
+                            item = prepared.copy(payload = committedCover.payload),
+                            explicitCategoryIds = effectiveCategoryIds
+                        )
+                    }
+                    publishCommittedRecord(record)
+                    return record.book.id
+                } catch (t: Throwable) {
+                    cleanupPendingCover(prepared.payload)
+                    createdCoverFile?.let { if (it.exists()) it.delete() }
+                    prepared.sandboxFile?.let { if (it.exists()) it.delete() }
+                    throw t
+                }
             }
-
-            return persistImportedBook(
-                payload = committedPayload,
-                displayName = displayName,
-                effectiveSourceUri = effectiveSourceUri,
-                sourceDisplayPath = sourceDisplayPath,
-                storedFileUri = targetFile.absolutePath,
-                originType = BookSourceOrigin.inferFromUri(effectiveSourceUri, isSandbox = true),
-                fileHash = hash,
-                fileSize = fileSize,
-                fileLastModified = targetFile.lastModified(),
-                categoryName = categoryName,
-                initialCategoryIds = initialCategoryIds,
-                reviveTarget = reviveTarget
-            )
-        } catch (e: Throwable) {
-            cleanupPendingCover(payload)
-            if (targetFile.exists()) {
-                targetFile.delete()
-            }
-            throw e
         }
     }
 
@@ -1205,19 +1051,37 @@ class BookLibraryService(
         onProgress: ((processed: Int, total: Int) -> Unit)?
     ): List<Long> {
         val total = requests.size
+        // 并发前按源 URI 预去重，避免同批次重复条目产生无谓的文件拷贝与解析。
+        val uniqueRequests = ArrayList<ImportBookRequest>(total)
+        val uniqueWeights = IntArray(total)
+        val requestToUniqueIdx = IntArray(total)
+        val uriToUniqueIdx = HashMap<String, Int>(total)
+        requests.forEachIndexed { idx, req ->
+            val key = req.uri.toString()
+            val existingUniqueIdx = uriToUniqueIdx[key]
+            if (existingUniqueIdx != null) {
+                requestToUniqueIdx[idx] = existingUniqueIdx
+                uniqueWeights[existingUniqueIdx]++
+            } else {
+                val newIdx = uniqueRequests.size
+                uriToUniqueIdx[key] = newIdx
+                uniqueRequests.add(req)
+                requestToUniqueIdx[idx] = newIdx
+                uniqueWeights[newIdx] = 1
+            }
+        }
+
         val existingBooks = bookDao.getAllBooksIncludingArchivedSnapshot()
         val existingFingerprints = bookDao.getAllFingerprints()
         val existingById = existingBooks.associateBy { it.book.id }
         val existingBySource = HashMap<String, BookWithSource>(existingBooks.size)
         val existingByFile = HashMap<Pair<String, Long>, BookWithSource>(existingBooks.size)
         val existingByHash = HashMap<String, BookWithSource>(existingBooks.size + existingFingerprints.size)
-        val reservedUuids = ConcurrentHashMap.newKeySet<String>(existingBooks.size + total)
+        val reservedUuids = ConcurrentHashMap.newKeySet<String>(existingBooks.size + uniqueRequests.size)
 
         fun isBetterCandidate(candidate: BookWithSource, current: BookWithSource?): Boolean {
             if (current == null) return true
-            val candidateActive = candidate.book.shelfState == ShelfState.ON_SHELF && candidate.toDomain().hasLocalSource
-            val currentActive = current.book.shelfState == ShelfState.ON_SHELF && current.toDomain().hasLocalSource
-            return candidateActive && !currentActive
+            return candidate.isActiveLocalOnShelf && !current.isActiveLocalOnShelf
         }
 
         for (row in existingBooks) {
@@ -1247,12 +1111,15 @@ class BookLibraryService(
             }
         }
 
+        val batchLookup = BatchBookLookup(
+            existingBySource = existingBySource,
+            existingByFile = existingByFile,
+            existingByHash = existingByHash,
+            reservedUuids = reservedUuids
+        )
+
         File(context.filesDir, BookStorageHelper.COVERS_DIR).mkdirs()
-        val sandboxBooksDir = if (!isReference) {
-            File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR).apply { if (!exists()) mkdirs() }
-        } else {
-            null
-        }
+        val sandboxBooksDir = if (isReference) null else ensureSandboxBooksDir()
 
         val concurrency = minOf(
             BATCH_PARSE_CONCURRENCY_MAX,
@@ -1261,27 +1128,24 @@ class BookLibraryService(
         val parseSemaphore = Semaphore(concurrency)
         val completedCounter = AtomicInteger(0)
         val lastProgressEmitAt = AtomicLong(0L)
-        val preparedToClean = Collections.synchronizedList(mutableListOf<PreparedBatchItem.ReadyToInsert>())
+        val preparedToClean = Collections.synchronizedList(mutableListOf<PreparedImportItem.ReadyToInsert>())
 
-        val preparedItems: List<PreparedBatchItem> = try {
+        val preparedItems: List<PreparedImportItem> = try {
             coroutineScope {
-                requests.map { request ->
+                uniqueRequests.mapIndexed { uniqueIdx, request ->
                     async(Dispatchers.IO) {
                         parseSemaphore.withPermit {
                             currentCoroutineContext().ensureActive()
-                            val item = prepareBatchItem(
+                            val item = prepareImportItem(
                                 request = request,
                                 isReference = isReference,
                                 sandboxBooksDir = sandboxBooksDir,
-                                existingBySource = existingBySource,
-                                existingByFile = existingByFile,
-                                existingByHash = existingByHash,
-                                reservedUuids = reservedUuids
+                                lookup = batchLookup
                             )
-                            if (item is PreparedBatchItem.ReadyToInsert) {
+                            if (item is PreparedImportItem.ReadyToInsert) {
                                 preparedToClean.add(item)
                             }
-                            val done = completedCounter.incrementAndGet()
+                            val done = completedCounter.addAndGet(uniqueWeights[uniqueIdx])
                             if (onProgress != null) {
                                 val now = SystemClock.uptimeMillis()
                                 val prev = lastProgressEmitAt.get()
@@ -1303,10 +1167,10 @@ class BookLibraryService(
         val batchFileOwner = HashMap<Pair<String, Long>, Int>()
         val batchHashOwner = HashMap<String, Int>()
         val duplicateOfIndex = IntArray(preparedItems.size) { -1 }
-        val uniqueInserts = mutableListOf<Pair<Int, PreparedBatchItem.ReadyToInsert>>()
+        val uniqueInserts = mutableListOf<Pair<Int, PreparedImportItem.ReadyToInsert>>()
 
         preparedItems.forEachIndexed { index, item ->
-            if (item is PreparedBatchItem.ReadyToInsert) {
+            if (item is PreparedImportItem.ReadyToInsert) {
                 val existingIdx = batchSourceOwner[item.effectiveSourceUri]
                     ?: batchFileOwner[item.displayName to item.fileSize]
                     ?: batchHashOwner[item.fileHash]
@@ -1324,44 +1188,28 @@ class BookLibraryService(
         }
 
         val committedCoverFiles = mutableListOf<File>()
-        val committedInserts = LinkedHashMap<Int, PreparedBatchItem.ReadyToInsert>(uniqueInserts.size)
+        val committedInserts = LinkedHashMap<Int, PreparedImportItem.ReadyToInsert>(uniqueInserts.size)
         val committedRecords = mutableListOf<CommittedBookRecord>()
-        val resultIds = LongArray(preparedItems.size)
+        val uniqueResultIds = LongArray(preparedItems.size)
 
         try {
             for ((index, item) in uniqueInserts) {
                 val previousCoverPath = item.reviveTarget?.book?.coverPath?.takeIf { File(context.filesDir, it).isFile }
-                val committedPayload = if (previousCoverPath != null) {
-                    cleanupPendingCover(item.payload)
-                    item.payload.copy(
-                        coverRelativePath = previousCoverPath,
-                        coverHash = item.reviveTarget.book.coverHash,
-                        coverProbeState = CoverProbeState.READY,
-                        pendingCoverFile = null
-                    )
-                } else {
-                    val tracked = commitPendingCoverWithTracking(item.payload)
-                    tracked.newlyCreatedCoverFile?.let { committedCoverFiles.add(it) }
-                    tracked.payload
-                }
-                committedInserts[index] = item.copy(payload = committedPayload)
+                val committedCover = finalizeCover(
+                    payload = item.payload,
+                    existingValidCoverPath = previousCoverPath,
+                    existingCoverHash = item.reviveTarget?.book?.coverHash
+                )
+                committedCover.newlyCreatedCoverFile?.let { committedCoverFiles.add(it) }
+                committedInserts[index] = item.copy(payload = committedCover.payload)
             }
 
-            val resolvedCategoryNameId = if (categoryIds.isEmpty() && !categoryName.isNullOrBlank()) {
-                categoryRepository.getOrCreateCategory(categoryName).id
-            } else {
-                null
-            }
-            val effectiveCategoryIds = when {
-                categoryIds.isNotEmpty() -> categoryIds
-                resolvedCategoryNameId != null -> listOf(resolvedCategoryNameId)
-                else -> emptyList()
-            }
+            val effectiveCategoryIds = resolveEffectiveCategoryIds(categoryIds, categoryName)
 
             db.withTransaction {
                 preparedItems.forEachIndexed { index, item ->
                     when (item) {
-                        is PreparedBatchItem.Existing -> {
+                        is PreparedImportItem.Existing -> {
                             val bookId = item.row.book.id
                             item.updatedSource?.let { updatedSource ->
                                 bookDao.upsertSource(updatedSource)
@@ -1373,12 +1221,12 @@ class BookLibraryService(
                                     effectiveCategoryIds.map { BookCategoryCrossRef(bookId = bookId, categoryId = it) }
                                 )
                             }
-                            resultIds[index] = bookId
+                            uniqueResultIds[index] = bookId
                         }
-                        is PreparedBatchItem.ReadyToInsert -> {
+                        is PreparedImportItem.ReadyToInsert -> {
                             val dupOwner = duplicateOfIndex[index]
                             if (dupOwner >= 0) {
-                                resultIds[index] = resultIds[dupOwner]
+                                uniqueResultIds[index] = uniqueResultIds[dupOwner]
                             } else {
                                 val ready = committedInserts.getValue(index)
                                 val record = insertPreparedBookInTransaction(
@@ -1386,7 +1234,7 @@ class BookLibraryService(
                                     explicitCategoryIds = effectiveCategoryIds
                                 )
                                 committedRecords.add(record)
-                                resultIds[index] = record.book.id
+                                uniqueResultIds[index] = record.book.id
                             }
                         }
                     }
@@ -1401,68 +1249,103 @@ class BookLibraryService(
         }
 
         for (record in committedRecords) {
-            bookRepository.cache.putBook(record.book, includesManifest = true)
-            record.chapters?.let { bookRepository.cache.putChapters(record.book.id, it) }
-            record.progress?.let { bookRepository.cache.putProgress(it) }
+            publishCommittedRecord(record)
         }
 
-        return resultIds.toList()
+        return List(total) { idx -> uniqueResultIds[requestToUniqueIdx[idx]] }
     }
 
-    private suspend fun prepareBatchItem(
+    private suspend fun prepareImportItem(
         request: ImportBookRequest,
         isReference: Boolean,
         sandboxBooksDir: File?,
-        existingBySource: Map<String, BookWithSource>,
-        existingByFile: Map<Pair<String, Long>, BookWithSource>,
-        existingByHash: Map<String, BookWithSource>,
-        reservedUuids: MutableSet<String>
-    ): PreparedBatchItem {
+        lookup: ExistingBookLookup,
+        overrideSourceUri: String? = null,
+        sourceDisplayPath: String? = null
+    ): PreparedImportItem {
         val uri = request.uri
         val displayName = request.displayName
-        val effectiveSourceUri = uri.toString()
+        val effectiveSourceUri = overrideSourceUri ?: uri.toString()
 
-        existingBySource[effectiveSourceUri]?.let { existing ->
-            if (existing.book.shelfState == ShelfState.ON_SHELF && existing.toDomain().hasLocalSource) {
-                return PreparedBatchItem.Existing(row = existing)
+        val existingByOrigin = lookup.findByOrigin(effectiveSourceUri)
+        if (existingByOrigin != null && existingByOrigin.isActiveLocalOnShelf) {
+            val currentSource = existingByOrigin.source
+            val updatedSource = if (sourceDisplayPath != null &&
+                currentSource != null &&
+                currentSource.originDisplayPath != sourceDisplayPath
+            ) {
+                currentSource.copy(originDisplayPath = sourceDisplayPath)
+            } else {
+                null
             }
+            return PreparedImportItem.Existing(row = existingByOrigin, updatedSource = updatedSource)
         }
 
         val extension = displayName.substringAfterLast('.', "").lowercase()
         val cleanTitle = displayName.substringBeforeLast('.')
 
-        if (isReference) {
-            if (uri.scheme == "content") {
-                runCatching {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                }
-            }
+        return if (isReference) {
+            prepareReferenceImportItem(
+                request = request,
+                extension = extension,
+                cleanTitle = cleanTitle,
+                effectiveSourceUri = effectiveSourceUri,
+                sourceDisplayPath = sourceDisplayPath,
+                preMatchedOrigin = existingByOrigin,
+                lookup = lookup
+            )
+        } else {
+            prepareSandboxImportItem(
+                uri = uri,
+                displayName = displayName,
+                extension = extension,
+                cleanTitle = cleanTitle,
+                effectiveSourceUri = effectiveSourceUri,
+                sourceDisplayPath = sourceDisplayPath,
+                sandboxBooksDir = requireNotNull(sandboxBooksDir),
+                preMatchedOrigin = existingByOrigin,
+                lookup = lookup
+            )
+        }
+    }
 
-            val (fileSize, hash) = (
-                context.contentResolver.openFileDescriptor(uri, "r")
-                    ?: throw FileDescriptorOpenFailedException(effectiveSourceUri)
-            ).use { pfd ->
-                val size = pfd.statSize
-                require(size > 0) { "Imported file is empty" }
-                size to BookStorageHelper.calculateFastFingerprint(pfd)
-            }
+    private suspend fun prepareReferenceImportItem(
+        request: ImportBookRequest,
+        extension: String,
+        cleanTitle: String,
+        effectiveSourceUri: String,
+        sourceDisplayPath: String?,
+        preMatchedOrigin: BookWithSource?,
+        lookup: ExistingBookLookup
+    ): PreparedImportItem {
+        val uri = request.uri
+        val displayName = request.displayName
+        takeReadPermissionIfContent(uri)
 
-            val existing = existingBySource[effectiveSourceUri]
-                ?: existingByHash[hash]
-                ?: existingByFile[displayName to fileSize]
-            if (existing != null && existing.book.shelfState == ShelfState.ON_SHELF && existing.toDomain().hasLocalSource) {
+        val pfd = openReadOnlyPfd(uri, uri.toString())
+        var ownsPfd = true
+        var payload: ParsedBookPayload? = null
+        try {
+            val fileSize = pfd.statSize
+            require(fileSize > 0L) { "Imported file is empty" }
+            val hash = BookStorageHelper.calculateFastFingerprint(pfd)
+
+            val existing = preMatchedOrigin ?: lookup.findByFile(hash, displayName, fileSize)
+            if (existing != null && existing.isActiveLocalOnShelf) {
                 val currentSource = existing.source!!
-                val updatedSource = if (currentSource.originUri != effectiveSourceUri || currentSource.localFileUri != effectiveSourceUri) {
+                val resolvedDisplayPath = sourceDisplayPath ?: currentSource.originDisplayPath
+                val updatedSource = if (currentSource.originUri != effectiveSourceUri ||
+                    currentSource.localFileUri != uri.toString() ||
+                    currentSource.originDisplayPath != resolvedDisplayPath
+                ) {
                     val lastModified = request.knownLastModified.takeIf { it > 0L }
-                        ?: BookStorageHelper.probeFile(context, effectiveSourceUri)?.lastModified
+                        ?: BookStorageHelper.probeFile(context, uri.toString())?.lastModified
                         ?: currentSource.fileLastModified
                     currentSource.copy(
                         originType = BookSourceOrigin.inferFromUri(effectiveSourceUri, isSandbox = false),
                         originUri = effectiveSourceUri,
-                        localFileUri = effectiveSourceUri,
+                        originDisplayPath = resolvedDisplayPath,
+                        localFileUri = uri.toString(),
                         originalFileName = displayName,
                         fileSize = fileSize,
                         fileLastModified = lastModified
@@ -1470,137 +1353,152 @@ class BookLibraryService(
                 } else {
                     null
                 }
-                return PreparedBatchItem.Existing(row = existing, updatedSource = updatedSource)
+                return PreparedImportItem.Existing(row = existing, updatedSource = updatedSource)
             }
 
             val reviveTarget = existing
             val existingValidCoverPath = reviveTarget?.book?.coverPath?.takeIf { File(context.filesDir, it).isFile }
-            var payload: ParsedBookPayload? = null
-            try {
-                payload = parseUriContent(
-                    fileUri = effectiveSourceUri,
-                    extension = extension,
-                    cleanTitle = cleanTitle,
-                    fileSize = fileSize,
-                    fixedBookUuid = reviveTarget?.book?.bookUuid?.takeIf { it.isNotBlank() },
-                    fallbackCoverPath = existingValidCoverPath,
-                    fallbackCoverHash = reviveTarget?.book?.coverHash,
-                    fallbackCoverProbeState = resolveFallbackCoverProbeState(existingValidCoverPath, reviveTarget),
-                    reservedUuids = reservedUuids,
-                    skipCoverExtraction = existingValidCoverPath != null
-                )
-                val lastModified = request.knownLastModified.takeIf { it > 0L }
-                    ?: BookStorageHelper.probeFile(context, effectiveSourceUri)?.lastModified
-                    ?: 0L
-                return PreparedBatchItem.ReadyToInsert(
-                    payload = payload,
-                    displayName = displayName,
-                    effectiveSourceUri = effectiveSourceUri,
-                    storedFileUri = effectiveSourceUri,
-                    originType = BookSourceOrigin.inferFromUri(effectiveSourceUri, isSandbox = false),
-                    fileHash = hash,
-                    fileSize = fileSize,
-                    fileLastModified = lastModified,
-                    reviveTarget = reviveTarget
-                )
-            } catch (t: Throwable) {
-                cleanupPendingCover(payload)
-                throw t
-            }
-        } else {
-            val booksDir = requireNotNull(sandboxBooksDir)
-            val targetFile = File(booksDir, "${UUID.randomUUID()}.$extension")
-            var payload: ParsedBookPayload? = null
-            try {
-                val rawInput = if (uri.scheme == "file") {
-                    FileInputStream(File(requireNotNull(uri.path)))
-                } else {
-                    context.contentResolver.openInputStream(uri)
-                        ?: throw StoragePermissionRevokedException(effectiveSourceUri)
-                }
-                rawInput.use { input ->
-                    FileOutputStream(targetFile).use { output ->
-                        input.copyTo(output)
-                    }
-                }
-
-                val fileSize = targetFile.length()
-                require(fileSize > 0) { "Imported file is empty" }
-                val hash = BookStorageHelper.calculateFastFingerprint(targetFile)
-
-                val existing = existingBySource[effectiveSourceUri]
-                    ?: existingByHash[hash]
-                    ?: existingByFile[displayName to fileSize]
-                if (existing != null && existing.book.shelfState == ShelfState.ON_SHELF && existing.toDomain().hasLocalSource) {
-                    targetFile.delete()
-                    return PreparedBatchItem.Existing(row = existing)
-                }
-
-                val reviveTarget = existing
-                val existingValidCoverPath = reviveTarget?.book?.coverPath?.takeIf { File(context.filesDir, it).isFile }
-                val fixedUuid = reviveTarget?.book?.bookUuid?.takeIf { it.isNotBlank() }
-
-                payload = when {
-                    BookFormat.isArchiveFormat(extension) -> {
-                        BookArchiveOpener.open(targetFile, extension).use { archive ->
-                            parseArchivePayload(
-                                archive = archive,
-                                extension = extension,
-                                cleanTitle = cleanTitle,
-                                fixedBookUuid = fixedUuid,
-                                fallbackCoverPath = existingValidCoverPath,
-                                fallbackCoverHash = reviveTarget?.book?.coverHash,
-                                fallbackCoverProbeState = resolveFallbackCoverProbeState(existingValidCoverPath, reviveTarget),
-                                reservedUuids = reservedUuids,
-                                skipCoverExtraction = existingValidCoverPath != null
-                            )
-                        }
-                    }
-                    extension.equals("txt", ignoreCase = true) -> {
-                        val txtParsed = TxtParser.parseBook(targetFile, cleanTitle)
-                        val finalUuid = fixedUuid ?: reserveUniqueBookUuid(txtParsed.bookUuid, reservedUuids)
-                        ParsedBookPayload(
-                            parsed = txtParsed.copy(bookUuid = finalUuid),
-                            bookUuid = finalUuid,
-                            coverRelativePath = existingValidCoverPath,
-                            coverHash = reviveTarget?.book?.coverHash,
-                            coverProbeState = if (existingValidCoverPath != null) CoverProbeState.READY else CoverProbeState.MISSING
-                        )
-                    }
-                    else -> error("Unsupported file format: .$extension")
-                }
-
-                return PreparedBatchItem.ReadyToInsert(
-                    payload = payload,
-                    displayName = displayName,
-                    effectiveSourceUri = effectiveSourceUri,
-                    storedFileUri = targetFile.absolutePath,
-                    originType = BookSourceOrigin.inferFromUri(effectiveSourceUri, isSandbox = true),
-                    fileHash = hash,
-                    fileSize = fileSize,
-                    fileLastModified = targetFile.lastModified(),
-                    sandboxFile = targetFile,
-                    reviveTarget = reviveTarget
-                )
-            } catch (t: Throwable) {
-                cleanupPendingCover(payload)
-                if (targetFile.exists()) {
-                    targetFile.delete()
-                }
-                throw t
-            }
+            ownsPfd = false
+            payload = parsePfdContent(
+                pfd = pfd,
+                extension = extension,
+                cleanTitle = cleanTitle,
+                fileSize = fileSize,
+                fixedBookUuid = reviveTarget?.book?.bookUuid?.takeIf { it.isNotBlank() },
+                fallbackCoverPath = existingValidCoverPath,
+                fallbackCoverHash = reviveTarget?.book?.coverHash,
+                fallbackCoverProbeState = resolveFallbackCoverProbeState(existingValidCoverPath, reviveTarget),
+                lookup = lookup,
+                skipCoverExtraction = existingValidCoverPath != null
+            )
+            val lastModified = request.knownLastModified.takeIf { it > 0L }
+                ?: BookStorageHelper.probeFile(context, uri.toString())?.lastModified
+                ?: 0L
+            return PreparedImportItem.ReadyToInsert(
+                payload = payload,
+                displayName = displayName,
+                effectiveSourceUri = effectiveSourceUri,
+                sourceDisplayPath = sourceDisplayPath,
+                storedFileUri = uri.toString(),
+                originType = BookSourceOrigin.inferFromUri(effectiveSourceUri, isSandbox = false),
+                fileHash = hash,
+                fileSize = fileSize,
+                fileLastModified = lastModified,
+                reviveTarget = reviveTarget
+            )
+        } catch (t: Throwable) {
+            cleanupPendingCover(payload)
+            throw t
+        } finally {
+            if (ownsPfd) runCatching { pfd.close() }
         }
     }
 
+    private suspend fun prepareSandboxImportItem(
+        uri: Uri,
+        displayName: String,
+        extension: String,
+        cleanTitle: String,
+        effectiveSourceUri: String,
+        sourceDisplayPath: String?,
+        sandboxBooksDir: File,
+        preMatchedOrigin: BookWithSource?,
+        lookup: ExistingBookLookup
+    ): PreparedImportItem {
+        // 本地 file:// 源文件先原位算指纹判重，已存在时 0 字节拷贝直接秒返。
+        var precomputedSize = -1L
+        var precomputedHash: String? = null
+        if (uri.scheme == "file") {
+            val sourceFile = File(requireNotNull(uri.path))
+            val sourceSize = sourceFile.length()
+            require(sourceSize > 0L) { "Imported file is empty" }
+            val sourceHash = BookStorageHelper.calculateFastFingerprint(sourceFile)
+            val existing = preMatchedOrigin ?: lookup.findByFile(sourceHash, displayName, sourceSize)
+            if (existing != null && existing.isActiveLocalOnShelf) {
+                return PreparedImportItem.Existing(
+                    row = existing,
+                    updatedSource = buildSandboxDisplayPathUpdate(existing, effectiveSourceUri, sourceDisplayPath)
+                )
+            }
+            precomputedSize = sourceSize
+            precomputedHash = sourceHash
+        }
+
+        val targetFile = copyUriToSandboxFile(
+            uri = uri,
+            extension = extension,
+            effectiveOriginUri = effectiveSourceUri,
+            sandboxBooksDir = sandboxBooksDir
+        )
+        var payload: ParsedBookPayload? = null
+        try {
+            val fileSize = if (precomputedSize > 0L) precomputedSize else targetFile.length()
+            val hash = precomputedHash ?: BookStorageHelper.calculateFastFingerprint(targetFile)
+
+            val existing = preMatchedOrigin ?: lookup.findByFile(hash, displayName, fileSize)
+            if (existing != null && existing.isActiveLocalOnShelf) {
+                targetFile.delete()
+                return PreparedImportItem.Existing(
+                    row = existing,
+                    updatedSource = buildSandboxDisplayPathUpdate(existing, effectiveSourceUri, sourceDisplayPath)
+                )
+            }
+
+            val reviveTarget = existing
+            val existingValidCoverPath = reviveTarget?.book?.coverPath?.takeIf { File(context.filesDir, it).isFile }
+            payload = parseLocalFileContent(
+                file = targetFile,
+                extension = extension,
+                cleanTitle = cleanTitle,
+                fixedBookUuid = reviveTarget?.book?.bookUuid?.takeIf { it.isNotBlank() },
+                fallbackCoverPath = existingValidCoverPath,
+                fallbackCoverHash = reviveTarget?.book?.coverHash,
+                fallbackCoverProbeState = resolveFallbackCoverProbeState(existingValidCoverPath, reviveTarget),
+                lookup = lookup,
+                skipCoverExtraction = existingValidCoverPath != null
+            )
+
+            return PreparedImportItem.ReadyToInsert(
+                payload = payload,
+                displayName = displayName,
+                effectiveSourceUri = effectiveSourceUri,
+                sourceDisplayPath = sourceDisplayPath,
+                storedFileUri = targetFile.absolutePath,
+                originType = BookSourceOrigin.inferFromUri(effectiveSourceUri, isSandbox = true),
+                fileHash = hash,
+                fileSize = fileSize,
+                fileLastModified = targetFile.lastModified(),
+                sandboxFile = targetFile,
+                reviveTarget = reviveTarget
+            )
+        } catch (t: Throwable) {
+            cleanupPendingCover(payload)
+            if (targetFile.exists()) targetFile.delete()
+            throw t
+        }
+    }
+
+    private fun buildSandboxDisplayPathUpdate(
+        existing: BookWithSource,
+        effectiveSourceUri: String,
+        sourceDisplayPath: String?
+    ): BookSourceEntity? {
+        val currentSource = existing.source ?: return null
+        if (sourceDisplayPath == null || currentSource.originDisplayPath == sourceDisplayPath) return null
+        val matchesOrigin = currentSource.originUri == effectiveSourceUri ||
+            currentSource.originDisplayPath.isNullOrBlank()
+        return if (matchesOrigin) currentSource.copy(originDisplayPath = sourceDisplayPath) else null
+    }
+
     private suspend fun insertPreparedBookInTransaction(
-        item: PreparedBatchItem.ReadyToInsert,
+        item: PreparedImportItem.ReadyToInsert,
         explicitCategoryIds: List<Long>
     ): CommittedBookRecord {
         val record = commitBookInTransaction(
             payload = item.payload,
             displayName = item.displayName,
             effectiveSourceUri = item.effectiveSourceUri,
-            sourceDisplayPath = null,
+            sourceDisplayPath = item.sourceDisplayPath,
             storedFileUri = item.storedFileUri,
             originType = item.originType,
             fileHash = item.fileHash,
@@ -1618,7 +1516,7 @@ class BookLibraryService(
         return record
     }
 
-    private fun cleanupPreparedBatchItems(items: List<PreparedBatchItem.ReadyToInsert>) {
+    private fun cleanupPreparedBatchItems(items: List<PreparedImportItem.ReadyToInsert>) {
         synchronized(items) {
             for (item in items) {
                 cleanupPendingCover(item.payload)
@@ -1638,70 +1536,159 @@ class BookLibraryService(
         fallbackCoverPath: String? = null,
         fallbackCoverHash: String? = null,
         fallbackCoverProbeState: CoverProbeState = CoverProbeState.UNPROBED,
-        reservedUuids: MutableSet<String>? = null,
+        lookup: ExistingBookLookup = singleBookLookup,
         skipCoverExtraction: Boolean = false
     ): ParsedBookPayload {
-        return if (BookFormat.isArchiveFormat(extension)) {
-            val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, fileUri)
-            if (sandboxFile != null) {
-                if (!sandboxFile.exists()) throw BookFileNotFoundException(fileUri)
-                BookArchiveOpener.open(sandboxFile, extension).use { archive ->
-                    parseArchivePayload(
-                        archive = archive,
-                        extension = extension,
-                        cleanTitle = cleanTitle,
-                        fixedBookUuid = fixedBookUuid,
-                        fallbackCoverPath = fallbackCoverPath,
-                        fallbackCoverHash = fallbackCoverHash,
-                        fallbackCoverProbeState = fallbackCoverProbeState,
-                        reservedUuids = reservedUuids,
-                        skipCoverExtraction = skipCoverExtraction
-                    )
-                }
-            } else {
-                val pfd = BookStorageHelper.openFileDescriptor(context, fileUri)
-                var archive: BookArchive? = null
-                try {
-                    archive = BookArchiveOpener.open(pfd, extension)
-                    parseArchivePayload(
-                        archive = archive,
-                        extension = extension,
-                        cleanTitle = cleanTitle,
-                        fixedBookUuid = fixedBookUuid,
-                        fallbackCoverPath = fallbackCoverPath,
-                        fallbackCoverHash = fallbackCoverHash,
-                        fallbackCoverProbeState = fallbackCoverProbeState,
-                        reservedUuids = reservedUuids,
-                        skipCoverExtraction = skipCoverExtraction
-                    )
-                } finally {
-                    if (archive != null) {
-                        archive.close()
-                    } else {
-                        runCatching { pfd.close() }
-                    }
-                }
-            }
-        } else {
-            val info = TxtParser.parseBook(
-                inputStreamProvider = { BookStorageHelper.openInputStream(context, fileUri) },
-                fileSize = fileSize,
-                fallbackTitle = cleanTitle
-            )
-            val finalUuid = fixedBookUuid ?: if (reservedUuids != null) {
-                reserveUniqueBookUuid(info.bookUuid, reservedUuids)
-            } else {
-                resolveUniqueBookUuid(info.bookUuid)
-            }
-            val probeState = if (fallbackCoverPath != null) CoverProbeState.READY else CoverProbeState.MISSING
-            ParsedBookPayload(
-                parsed = info.copy(bookUuid = finalUuid),
-                bookUuid = finalUuid,
-                coverRelativePath = fallbackCoverPath,
-                coverHash = fallbackCoverHash,
-                coverProbeState = probeState
+        val sandboxFile = BookStorageHelper.getSandboxFileOrNull(context, fileUri)
+        if (sandboxFile != null) {
+            if (!sandboxFile.exists()) throw BookFileNotFoundException(fileUri)
+            return parseLocalFileContent(
+                file = sandboxFile,
+                extension = extension,
+                cleanTitle = cleanTitle,
+                fixedBookUuid = fixedBookUuid,
+                fallbackCoverPath = fallbackCoverPath,
+                fallbackCoverHash = fallbackCoverHash,
+                fallbackCoverProbeState = fallbackCoverProbeState,
+                lookup = lookup,
+                skipCoverExtraction = skipCoverExtraction
             )
         }
+        if (extension.equals(BookFormat.TXT.extension, ignoreCase = true)) {
+            return buildTxtPayload(
+                parsed = TxtParser.parseBook(
+                    inputStreamProvider = { BookStorageHelper.openInputStream(context, fileUri) },
+                    fileSize = fileSize,
+                    fallbackTitle = cleanTitle
+                ),
+                fixedBookUuid = fixedBookUuid,
+                fallbackCoverPath = fallbackCoverPath,
+                fallbackCoverHash = fallbackCoverHash,
+                lookup = lookup
+            )
+        }
+        val pfd = BookStorageHelper.openFileDescriptor(context, fileUri)
+        return parsePfdContent(
+            pfd = pfd,
+            extension = extension,
+            cleanTitle = cleanTitle,
+            fileSize = fileSize,
+            fixedBookUuid = fixedBookUuid,
+            fallbackCoverPath = fallbackCoverPath,
+            fallbackCoverHash = fallbackCoverHash,
+            fallbackCoverProbeState = fallbackCoverProbeState,
+            lookup = lookup,
+            skipCoverExtraction = skipCoverExtraction
+        )
+    }
+
+    private suspend fun parseLocalFileContent(
+        file: File,
+        extension: String,
+        cleanTitle: String,
+        fixedBookUuid: String?,
+        fallbackCoverPath: String?,
+        fallbackCoverHash: String?,
+        fallbackCoverProbeState: CoverProbeState,
+        lookup: ExistingBookLookup,
+        skipCoverExtraction: Boolean
+    ): ParsedBookPayload = when {
+        BookFormat.isArchiveFormat(extension) -> {
+            BookArchiveOpener.open(file, extension).use { archive ->
+                parseArchivePayload(
+                    archive = archive,
+                    extension = extension,
+                    cleanTitle = cleanTitle,
+                    fixedBookUuid = fixedBookUuid,
+                    fallbackCoverPath = fallbackCoverPath,
+                    fallbackCoverHash = fallbackCoverHash,
+                    fallbackCoverProbeState = fallbackCoverProbeState,
+                    lookup = lookup,
+                    skipCoverExtraction = skipCoverExtraction
+                )
+            }
+        }
+        extension.equals(BookFormat.TXT.extension, ignoreCase = true) -> {
+            buildTxtPayload(
+                parsed = TxtParser.parseBook(file, cleanTitle),
+                fixedBookUuid = fixedBookUuid,
+                fallbackCoverPath = fallbackCoverPath,
+                fallbackCoverHash = fallbackCoverHash,
+                lookup = lookup
+            )
+        }
+        else -> error("Unsupported file format: .$extension")
+    }
+
+    // 接管传入 pfd 的关闭生命周期：归档成功打开后由 archive.close() 释放，其余路径均由本函数确保关闭。
+    private suspend fun parsePfdContent(
+        pfd: ParcelFileDescriptor,
+        extension: String,
+        cleanTitle: String,
+        fileSize: Long,
+        fixedBookUuid: String?,
+        fallbackCoverPath: String?,
+        fallbackCoverHash: String?,
+        fallbackCoverProbeState: CoverProbeState,
+        lookup: ExistingBookLookup,
+        skipCoverExtraction: Boolean
+    ): ParsedBookPayload = when {
+        BookFormat.isArchiveFormat(extension) -> {
+            var archive: BookArchive? = null
+            try {
+                archive = BookArchiveOpener.open(pfd, extension)
+                parseArchivePayload(
+                    archive = archive,
+                    extension = extension,
+                    cleanTitle = cleanTitle,
+                    fixedBookUuid = fixedBookUuid,
+                    fallbackCoverPath = fallbackCoverPath,
+                    fallbackCoverHash = fallbackCoverHash,
+                    fallbackCoverProbeState = fallbackCoverProbeState,
+                    lookup = lookup,
+                    skipCoverExtraction = skipCoverExtraction
+                )
+            } finally {
+                if (archive != null) {
+                    archive.close()
+                } else {
+                    runCatching { pfd.close() }
+                }
+            }
+        }
+        extension.equals(BookFormat.TXT.extension, ignoreCase = true) -> {
+            val txtParsed = pfd.use { descriptor ->
+                TxtParser.parseBook(descriptor, fileSize, cleanTitle)
+            }
+            buildTxtPayload(
+                parsed = txtParsed,
+                fixedBookUuid = fixedBookUuid,
+                fallbackCoverPath = fallbackCoverPath,
+                fallbackCoverHash = fallbackCoverHash,
+                lookup = lookup
+            )
+        }
+        else -> {
+            runCatching { pfd.close() }
+            error("Unsupported file format: .$extension")
+        }
+    }
+
+    private suspend fun buildTxtPayload(
+        parsed: ParsedBook,
+        fixedBookUuid: String?,
+        fallbackCoverPath: String?,
+        fallbackCoverHash: String?,
+        lookup: ExistingBookLookup
+    ): ParsedBookPayload {
+        val finalUuid = fixedBookUuid ?: lookup.reserveUuid(parsed.bookUuid)
+        return ParsedBookPayload(
+            parsed = parsed.copy(bookUuid = finalUuid),
+            bookUuid = finalUuid,
+            coverRelativePath = fallbackCoverPath,
+            coverHash = fallbackCoverHash,
+            coverProbeState = if (fallbackCoverPath != null) CoverProbeState.READY else CoverProbeState.MISSING
+        )
     }
 
     private suspend fun parseArchivePayload(
@@ -1712,7 +1699,7 @@ class BookLibraryService(
         fallbackCoverPath: String?,
         fallbackCoverHash: String?,
         fallbackCoverProbeState: CoverProbeState = CoverProbeState.UNPROBED,
-        reservedUuids: MutableSet<String>? = null,
+        lookup: ExistingBookLookup = singleBookLookup,
         skipCoverExtraction: Boolean = false
     ): ParsedBookPayload {
         val info = when (archive) {
@@ -1720,13 +1707,7 @@ class BookLibraryService(
             is MobiArchive -> MobiParser.parseMobi(archive, cleanTitle, extension)
             else -> error("Unsupported archive type: $extension")
         }
-        val finalUuid = fixedBookUuid ?: if (reservedUuids != null) {
-            reserveUniqueBookUuid(info.bookUuid, reservedUuids)
-        } else {
-            resolveUniqueBookUuid(info.bookUuid)
-        }
-        var coverRelativePath = fallbackCoverPath
-        var coverHash = fallbackCoverHash
+        val finalUuid = fixedBookUuid ?: lookup.reserveUuid(info.bookUuid)
         var coverProbeState = if (fallbackCoverPath != null) CoverProbeState.READY else fallbackCoverProbeState
         var pendingCoverFile: File? = null
 
@@ -1734,18 +1715,18 @@ class BookLibraryService(
             pendingCoverFile = extractNormalizedStagingCover(archive, info.coverPath)
             if (pendingCoverFile != null) {
                 coverProbeState = CoverProbeState.READY
-            } else if (coverRelativePath == null) {
+            } else if (fallbackCoverPath == null) {
                 coverProbeState = CoverProbeState.MISSING
             }
-        } else if (coverRelativePath == null) {
+        } else if (fallbackCoverPath == null) {
             coverProbeState = CoverProbeState.MISSING
         }
 
         return ParsedBookPayload(
             parsed = info.copy(bookUuid = finalUuid),
             bookUuid = finalUuid,
-            coverRelativePath = coverRelativePath,
-            coverHash = coverHash,
+            coverRelativePath = fallbackCoverPath,
+            coverHash = fallbackCoverHash,
             coverProbeState = coverProbeState,
             pendingCoverFile = pendingCoverFile
         )
@@ -1782,18 +1763,6 @@ class BookLibraryService(
         }
     }
 
-    private fun reserveUniqueBookUuid(
-        candidateUuid: String?,
-        reservedUuids: MutableSet<String>
-    ): String {
-        val rawUuid = candidateUuid?.ifBlank { null } ?: UUID.randomUUID().toString()
-        var currentUuid = rawUuid
-        while (!reservedUuids.add(currentUuid)) {
-            currentUuid = "${rawUuid}_${UUID.randomUUID().toString().take(UUID_COLLISION_SUFFIX_LENGTH)}"
-        }
-        return currentUuid
-    }
-
     private suspend fun resolveUniqueBookUuid(candidateUuid: String?): String {
         val rawUuid = candidateUuid?.ifBlank { null } ?: UUID.randomUUID().toString()
         var currentUuid = rawUuid
@@ -1801,61 +1770,6 @@ class BookLibraryService(
             currentUuid = "${rawUuid}_${UUID.randomUUID().toString().take(UUID_COLLISION_SUFFIX_LENGTH)}"
         }
         return currentUuid
-    }
-
-    private suspend fun bindCategoriesIfPresent(
-        bookId: Long,
-        categoryName: String?,
-        categoryIds: List<Long>?
-    ) {
-        if (!categoryIds.isNullOrEmpty()) {
-            categoryDao.insertBookCategoryCrossRefs(categoryIds.map { BookCategoryCrossRef(bookId, it) })
-        } else if (!categoryName.isNullOrBlank()) {
-            val category = categoryRepository.getOrCreateCategory(categoryName)
-            categoryRepository.addBookToCategory(bookId = bookId, categoryId = category.id)
-        }
-    }
-
-    private suspend fun persistImportedBook(
-        payload: ParsedBookPayload,
-        displayName: String,
-        effectiveSourceUri: String,
-        sourceDisplayPath: String? = null,
-        storedFileUri: String,
-        originType: BookSourceOrigin,
-        fileHash: String,
-        fileSize: Long,
-        fileLastModified: Long,
-        categoryName: String?,
-        initialCategoryIds: List<Long>? = null,
-        reviveTarget: BookWithSource? = null
-    ): Long {
-        val record = db.withTransaction {
-            val committed = commitBookInTransaction(
-                payload = payload,
-                displayName = displayName,
-                effectiveSourceUri = effectiveSourceUri,
-                sourceDisplayPath = sourceDisplayPath,
-                storedFileUri = storedFileUri,
-                originType = originType,
-                fileHash = fileHash,
-                fileSize = fileSize,
-                fileLastModified = fileLastModified,
-                reviveTarget = reviveTarget
-            )
-            bindCategoriesIfPresent(
-                bookId = committed.book.id,
-                categoryName = categoryName,
-                categoryIds = initialCategoryIds
-            )
-            committed
-        }
-
-        bookRepository.cache.putBook(record.book, includesManifest = true)
-        record.chapters?.let { bookRepository.cache.putChapters(record.book.id, it) }
-        record.progress?.let { bookRepository.cache.putProgress(it) }
-
-        return record.book.id
     }
 
     /**

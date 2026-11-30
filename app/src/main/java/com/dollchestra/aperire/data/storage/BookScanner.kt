@@ -9,10 +9,14 @@ import androidx.core.net.toUri
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
 import com.dollchestra.aperire.domain.book.decodePercentUtf8
 import com.dollchestra.aperire.domain.library.BookManagementSettings
-import java.io.ByteArrayOutputStream
 import java.util.ArrayDeque
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+
+private data class NormalizedExclusion(
+    val exact: String,
+    val prefix: String
+)
 
 data class ScannedFile(
     val uri: Uri,
@@ -49,16 +53,24 @@ class BookScanner(private val context: Context) {
             return decodePercent(rawDocId).trimEnd('/')
         }
 
+        private fun compileExclusions(excludedDocIds: Set<String>): List<NormalizedExclusion> =
+            excludedDocIds.mapNotNull { excluded ->
+                val clean = decodePercent(excluded).trimEnd('/')
+                if (clean.isEmpty()) null else NormalizedExclusion(exact = clean, prefix = "$clean/")
+            }
+
+        private fun isExcludedCompiled(docId: String, compiled: List<NormalizedExclusion>): Boolean {
+            if (compiled.isEmpty()) return false
+            val cleanDocId = decodePercent(docId).trimEnd('/')
+            return compiled.any { rule ->
+                cleanDocId.equals(rule.exact, ignoreCase = true) ||
+                    cleanDocId.startsWith(rule.prefix, ignoreCase = true)
+            }
+        }
+
         fun isExcluded(docId: String, excludedDocIds: Set<String>): Boolean {
             if (excludedDocIds.isEmpty()) return false
-            val cleanDocId = decodePercent(docId).trimEnd('/')
-            return excludedDocIds.any { excluded ->
-                val cleanExcluded = decodePercent(excluded).trimEnd('/')
-                cleanExcluded.isNotEmpty() && (
-                    cleanDocId.equals(cleanExcluded, ignoreCase = true) ||
-                        cleanDocId.startsWith("$cleanExcluded/", ignoreCase = true)
-                )
-            }
+            return isExcludedCompiled(docId, compileExclusions(excludedDocIds))
         }
 
         /**
@@ -88,10 +100,12 @@ class BookScanner(private val context: Context) {
         val minSizeBytes = settings.minFileSizeKb * 1024L
         val extensions = settings.supportedExtensions.map { it.lowercase() }.toSet()
         val excludedUris = settings.excludedDirectories.toSet()
-        val excludedDocIds = settings.excludedDirectories
-            .map { extractDocumentId(it) }
-            .filter { it.isNotEmpty() }
-            .toSet()
+        val excludedExclusions = compileExclusions(
+            settings.excludedDirectories
+                .map { extractDocumentId(it) }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        )
 
         var lastProgressEmitTime = 0L
         var lastEmittedCount = 0
@@ -104,7 +118,7 @@ class BookScanner(private val context: Context) {
             val treeUri = dirUriString.toUri()
             val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }
                 .getOrNull() ?: extractDocumentId(dirUriString)
-            if (rootDocId.isEmpty() || isExcluded(rootDocId, excludedDocIds)) continue
+            if (rootDocId.isEmpty() || isExcludedCompiled(rootDocId, excludedExclusions)) continue
 
             val baseDirName = if (isMultiDir) extractDirectoryDisplayName(dirUriString) else ""
             val queue = ArrayDeque<Pair<String, String>>()
@@ -142,7 +156,7 @@ class BookScanner(private val context: Context) {
                             val size = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else 0L
                             val lastModified = if (lastModifiedIndex >= 0 && !cursor.isNull(lastModifiedIndex)) cursor.getLong(lastModifiedIndex) else 0L
 
-                            if (isExcluded(docId, excludedDocIds)) continue
+                            if (isExcludedCompiled(docId, excludedExclusions)) continue
 
                             if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                                 val subDirName = if (currentDirName.isEmpty()) name else "$currentDirName/$name"

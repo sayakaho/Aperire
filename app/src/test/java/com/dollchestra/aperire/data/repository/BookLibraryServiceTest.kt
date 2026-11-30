@@ -859,7 +859,7 @@ class BookLibraryServiceTest {
     }
 
     @Test
-    fun importBooksWithCategories_transactionRollbackCleansCommittedCoverAndSkipsCache() = runBlocking {
+    fun importBooksBatch_transactionRollbackCleansCommittedCoverAndSkipsCache() = runBlocking {
         val epubFile = File(tempDir, "rollback_cover.epub")
         createValidEpubWithCover(
             targetFile = epubFile,
@@ -871,8 +871,8 @@ class BookLibraryServiceTest {
 
         var constraintError: SQLiteConstraintException? = null
         try {
-            service.importBooksWithCategories(
-                items = listOf(Uri.fromFile(epubFile) to "rollback_cover.epub"),
+            service.importBooksBatch(
+                requests = listOf(ImportBookRequest(Uri.fromFile(epubFile), "rollback_cover.epub")),
                 categoryIds = listOf(999_999L),
                 isReference = false
             )
@@ -885,6 +885,113 @@ class BookLibraryServiceTest {
         assertTrue((1L..100L).all { bookRepository.peekBook(it) == null })
         assertTrue(File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR).listFiles().orEmpty().isEmpty())
         assertTrue(File(context.filesDir, BookStorageHelper.COVERS_DIR).listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun importBook_singleImportRollbackCleansCommittedCoverAndSandboxFile() = runBlocking {
+        val epubFile = File(tempDir, "single_rollback_cover.epub")
+        createValidEpubWithCover(
+            targetFile = epubFile,
+            bookUuid = UUID.randomUUID().toString(),
+            title = "单本回滚清封面",
+            coverBytes = createSamplePngBytes(width = 120, height = 180, color = android.graphics.Color.rgb(88, 120, 40)),
+            chapters = listOf("第一章" to "正文")
+        )
+
+        var constraintError: SQLiteConstraintException? = null
+        try {
+            service.importBook(
+                uri = Uri.fromFile(epubFile),
+                displayName = "single_rollback_cover.epub",
+                categoryIds = listOf(999_999L),
+                isReference = false
+            )
+        } catch (e: SQLiteConstraintException) {
+            constraintError = e
+        }
+
+        assertNotNull(constraintError)
+        assertTrue(database.bookDao().getInitialBooks().isEmpty())
+        assertTrue(File(context.filesDir, BookStorageHelper.SANDBOX_BOOKS_DIR).listFiles().orEmpty().isEmpty())
+        assertTrue(File(context.filesDir, BookStorageHelper.COVERS_DIR).listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun importBook_referenceModeReusesSinglePfdForFingerprintAndParse() = runBlocking {
+        val epubFile = File(tempDir, "single_pfd_ref.epub")
+        createValidEpubWithCover(
+            targetFile = epubFile,
+            bookUuid = UUID.randomUUID().toString(),
+            title = "单FD复用测试",
+            coverBytes = createSamplePngBytes(width = 100, height = 150, color = android.graphics.Color.rgb(50, 90, 140)),
+            chapters = listOf("第一章" to "正文内容")
+        )
+        val uri = Uri.parse("content://${TestDocumentProvider.AUTHORITY}/single_pfd_${UUID.randomUUID()}.epub")
+        val openedPfds = CopyOnWriteArrayList<ParcelFileDescriptor>()
+
+        TestDocumentProvider.onOpenFile = { requestedUri, _ ->
+            if (requestedUri == uri) {
+                ParcelFileDescriptor.open(epubFile, ParcelFileDescriptor.MODE_READ_ONLY).also {
+                    openedPfds.add(it)
+                }
+            } else {
+                null
+            }
+        }
+        TestDocumentProvider.onQuery = { requestedUri, _ ->
+            if (requestedUri == uri) probeCursor(epubFile.length(), 12_345L) else null
+        }
+
+        val bookId = service.importBook(
+            uri = uri,
+            displayName = "single_pfd_ref.epub",
+            isReference = true
+        )
+
+        assertEquals(1, openedPfds.size)
+        assertFalse(openedPfds.single().fileDescriptor.valid())
+        val saved = requireNotNull(bookRepository.getBook(bookId))
+        assertEquals("单FD复用测试", saved.title)
+        assertEquals(1, saved.totalChapters)
+    }
+
+    @Test
+    fun importBooksBatch_deduplicatesIdenticalRequestUrisBeforeParsing() = runBlocking {
+        val txtFile = File(tempDir, "dup_batch.txt").apply {
+            writeText("第一章 开始\n这是一段正文测试内容。\n")
+        }
+        val uri = Uri.parse("content://${TestDocumentProvider.AUTHORITY}/dup_batch_${UUID.randomUUID()}.txt")
+        val openedPfds = CopyOnWriteArrayList<ParcelFileDescriptor>()
+
+        TestDocumentProvider.onOpenFile = { requestedUri, _ ->
+            if (requestedUri == uri) {
+                ParcelFileDescriptor.open(txtFile, ParcelFileDescriptor.MODE_READ_ONLY).also {
+                    openedPfds.add(it)
+                }
+            } else {
+                null
+            }
+        }
+        TestDocumentProvider.onQuery = { requestedUri, _ ->
+            if (requestedUri == uri) probeCursor(txtFile.length(), 55_000L) else null
+        }
+
+        val progressEvents = mutableListOf<Pair<Int, Int>>()
+        val ids = service.importBooksBatch(
+            requests = listOf(
+                ImportBookRequest(uri, "dup_batch.txt", knownLastModified = 55_000L),
+                ImportBookRequest(uri, "dup_batch.txt", knownLastModified = 55_000L)
+            ),
+            isReference = true
+        ) { done, total ->
+            progressEvents.add(done to total)
+        }
+
+        assertEquals(2, ids.size)
+        assertEquals(ids[0], ids[1])
+        assertEquals(1, openedPfds.size)
+        assertFalse(openedPfds.single().fileDescriptor.valid())
+        assertEquals(2 to 2, progressEvents.last())
     }
 
     private suspend fun seedBook(

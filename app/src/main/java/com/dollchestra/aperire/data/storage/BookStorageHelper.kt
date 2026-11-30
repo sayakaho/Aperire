@@ -32,6 +32,12 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
+data class CommittedCover(
+    val coverHash: String,
+    val relativePath: String,
+    val createdNewFile: Boolean
+)
+
 /**
  * 本地沙盒与外部 SAF 书籍文件的底层存储访问与物理状态探针工具。
  */
@@ -44,16 +50,14 @@ object BookStorageHelper {
     const val TEMP_FILE_SUFFIX = ".tmp"
 
     private val ILLEGAL_FILE_NAME_CHARS = Regex("""[/\\:*?"<>|\r\n\t]+""")
+    const val SANDBOX_COPY_BUFFER_BYTES = 64 * 1024
     private const val STREAM_COPY_BUFFER_BYTES = 16 * 1024
-    private const val FINGERPRINT_SAMPLE_BYTES = 64 * 1024
     private const val CONTENT_URI_SCHEME_PREFIX = "content://"
-    private const val FILE_SIZE_BUFFER_BYTES = 8
     const val DEFAULT_COVER_MAX_DIMENSION_PX = 2048
     const val DEFAULT_COVER_WEBP_QUALITY = 88
     const val BACKUP_COVER_MAX_DIMENSION_PX = 640
     const val BACKUP_COVER_WEBP_QUALITY = 82
     private const val COVER_HASH_BYTES = 8
-    private const val SIMPLE_LOSSY_WEBP_HEADER_BYTES = 16
     private const val SVG_SNIFF_MAX_BYTES = 512
     private val SVG_IMAGE_TAG_REGEX = Regex("""<image\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val SVG_DATA_URI_HREF_REGEX = Regex(
@@ -92,9 +96,9 @@ object BookStorageHelper {
     }
 
     /**
-     * 将暂存封面按内容哈希原子提交到 `covers/{coverHash}.webp`，天然去重且避免旧缓存脏读。
+     * 将暂存封面按内容哈希原子提交到 `covers/{coverHash}.webp`，单次读取计算哈希并回报是否新落盘。
      */
-    fun commitContentAddressedCover(context: Context, stagingFile: File): Pair<String, String>? {
+    fun commitContentAddressedCoverWithStatus(context: Context, stagingFile: File): CommittedCover? {
         if (!stagingFile.isFile || stagingFile.length() <= 0L) {
             stagingFile.delete()
             return null
@@ -104,14 +108,20 @@ object BookStorageHelper {
         val targetFile = File(context.filesDir, relativePath)
         if (targetFile.isFile && targetFile.length() > 0L) {
             stagingFile.delete()
-            return coverHash to relativePath
+            return CommittedCover(coverHash, relativePath, createdNewFile = false)
         }
         return if (commitStagingFile(stagingFile, targetFile)) {
-            coverHash to relativePath
+            CommittedCover(coverHash, relativePath, createdNewFile = true)
         } else {
             null
         }
     }
+
+    /**
+     * 将暂存封面按内容哈希原子提交到 `covers/{coverHash}.webp`，天然去重且避免旧缓存脏读。
+     */
+    fun commitContentAddressedCover(context: Context, stagingFile: File): Pair<String, String>? =
+        commitContentAddressedCoverWithStatus(context, stagingFile)?.let { it.coverHash to it.relativePath }
 
     /**
      * 将封面字节直接以内容寻址方式写入本地 `covers/{coverHash}.webp`（供备份恢复与云同步落盘）。
@@ -263,30 +273,6 @@ object BookStorageHelper {
         }
         val source = ImageDecoder.createSource(ByteBuffer.wrap(rawBytes))
         writeNormalizedCover(source, outputFile, maxDimensionPx, quality)
-    }
-
-    // 仅识别简单 VP8（非 VP8X）块，确保不含 EXIF 旋转、透明通道或动画帧
-    private fun isSimpleOpaqueLossyWebpWithinBounds(rawBytes: ByteArray, maxDimensionPx: Int): Boolean {
-        if (rawBytes.size < SIMPLE_LOSSY_WEBP_HEADER_BYTES) return false
-        val isRiffWebpVp8 = rawBytes[0] == 'R'.code.toByte() &&
-            rawBytes[1] == 'I'.code.toByte() &&
-            rawBytes[2] == 'F'.code.toByte() &&
-            rawBytes[3] == 'F'.code.toByte() &&
-            rawBytes[8] == 'W'.code.toByte() &&
-            rawBytes[9] == 'E'.code.toByte() &&
-            rawBytes[10] == 'B'.code.toByte() &&
-            rawBytes[11] == 'P'.code.toByte() &&
-            rawBytes[12] == 'V'.code.toByte() &&
-            rawBytes[13] == 'P'.code.toByte() &&
-            rawBytes[14] == '8'.code.toByte() &&
-            rawBytes[15] == ' '.code.toByte()
-        if (!isRiffWebpVp8) return false
-
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        runCatching { BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds) }
-        val w = bounds.outWidth
-        val h = bounds.outHeight
-        return w > 0 && h > 0 && maxOf(w, h) <= maxDimensionPx
     }
 
     /**
@@ -491,30 +477,6 @@ object BookStorageHelper {
         }
     }.getOrNull()
 
-    @OptIn(ExperimentalStdlibApi::class)
-    private fun computeChannelFingerprint(channel: FileChannel, size: Long): String {
-        val md = MessageDigest.getInstance("MD5")
-        val sizeBytes = ByteBuffer.allocate(FILE_SIZE_BUFFER_BYTES).putLong(size).array()
-        md.update(sizeBytes)
-        val buffer = ByteArray(FINGERPRINT_SAMPLE_BYTES)
-        val byteBuffer = ByteBuffer.wrap(buffer)
-        channel.position(0)
-        val readFirst = channel.read(byteBuffer)
-        if (readFirst > 0) {
-            md.update(buffer, 0, readFirst)
-        }
-        if (size > FINGERPRINT_SAMPLE_BYTES) {
-            val tailStart = maxOf(FINGERPRINT_SAMPLE_BYTES.toLong(), size - FINGERPRINT_SAMPLE_BYTES)
-            channel.position(tailStart)
-            byteBuffer.clear()
-            val readLast = channel.read(byteBuffer)
-            if (readLast > 0) {
-                md.update(buffer, 0, readLast)
-            }
-        }
-        return md.digest().toHexString()
-    }
-
     /**
      * 为本地沙盒物理文件生成极速内容指纹。
      */
@@ -522,11 +484,15 @@ object BookStorageHelper {
         FileInputStream(file).use { computeChannelFingerprint(it.channel, file.length()) }
 
     /**
-     * 为原生 [ParcelFileDescriptor] 生成极速内容指纹。
+     * 为原生 [ParcelFileDescriptor] 生成极速内容指纹，并在读取后将通道偏移复位至 0 以便原地复用。
      */
     fun calculateFastFingerprint(pfd: ParcelFileDescriptor): String {
         val channel = FileInputStream(pfd.fileDescriptor).channel
-        return computeChannelFingerprint(channel, pfd.statSize)
+        return try {
+            computeChannelFingerprint(channel, pfd.statSize)
+        } finally {
+            runCatching { channel.position(0L) }
+        }
     }
 
     /**
@@ -579,42 +545,6 @@ object BookStorageHelper {
         return decodeRasterSampledBitmap(bytes, reqWidth, reqHeight, allocator, mutable, scaleMode, sharpenOnDownscale)
     }
 
-    private fun decodeRasterSampledBitmap(
-        bytes: ByteArray,
-        reqWidth: Int,
-        reqHeight: Int,
-        allocator: Int,
-        mutable: Boolean,
-        scaleMode: BitmapScaleMode,
-        sharpenOnDownscale: Boolean
-    ): Bitmap? {
-        val source = runCatching { ImageDecoder.createSource(ByteBuffer.wrap(bytes)) }.getOrNull() ?: return null
-        return decodeSampledBitmap(source, reqWidth, reqHeight, allocator, mutable, scaleMode, sharpenOnDownscale)
-    }
-
-    private fun decodeSvgBitmap(
-        bytes: ByteArray,
-        reqWidth: Int,
-        reqHeight: Int,
-        allocator: Int,
-        mutable: Boolean,
-        scaleMode: BitmapScaleMode,
-        sharpenOnDownscale: Boolean
-    ): Bitmap? {
-        extractSingleEmbeddedImageBytes(bytes)?.let { embeddedBytes ->
-            decodeRasterSampledBitmap(
-                embeddedBytes,
-                reqWidth,
-                reqHeight,
-                allocator,
-                mutable,
-                scaleMode,
-                sharpenOnDownscale
-            )?.let { return it }
-        }
-        return renderSvgToBitmap(bytes, reqWidth, reqHeight, scaleMode)
-    }
-
     internal fun isLikelySvgBytes(bytes: ByteArray): Boolean {
         var offset = if (hasUtf8Bom(bytes)) 3 else 0
         while (offset < bytes.size && bytes[offset].toInt() in intArrayOf(' '.code, '\t'.code, '\r'.code, '\n'.code)) {
@@ -624,11 +554,6 @@ object BookStorageHelper {
         val len = minOf(bytes.size - offset, SVG_SNIFF_MAX_BYTES)
         val header = String(bytes, offset, len, Charsets.UTF_8)
         return header.contains("<svg", ignoreCase = true)
-    }
-
-    private fun hasUtf8Bom(bytes: ByteArray): Boolean {
-        if (bytes.size < 3) return false
-        return bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
     }
 
     internal fun extractSingleEmbeddedImageBytes(svgBytes: ByteArray): ByteArray? {
@@ -643,113 +568,205 @@ object BookStorageHelper {
             Base64.decode(base64Payload, Base64.DEFAULT)
         }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
+}
 
-    private fun renderSvgToBitmap(
-        bytes: ByteArray,
-        reqWidth: Int,
-        reqHeight: Int,
-        scaleMode: BitmapScaleMode
-    ): Bitmap? = runCatching {
-        val svg = SVG.getFromInputStream(ByteArrayInputStream(bytes)) ?: return null
-        val viewBox = svg.documentViewBox
-        val rawWidth = when {
-            viewBox != null && viewBox.width() > 0f -> viewBox.width()
-            svg.documentWidth > 0f -> svg.documentWidth
-            else -> reqWidth.toFloat()
-        }
-        val rawHeight = when {
-            viewBox != null && viewBox.height() > 0f -> viewBox.height()
-            svg.documentHeight > 0f -> svg.documentHeight
-            else -> reqHeight.toFloat()
-        }
-        val (targetWidth, targetHeight) = computeTargetDecodeDimensions(
-            srcWidth = rawWidth,
-            srcHeight = rawHeight,
+private const val SIMPLE_LOSSY_WEBP_HEADER_BYTES = 16
+private const val FILE_SIZE_BUFFER_BYTES = 8
+private const val FINGERPRINT_SAMPLE_BYTES = 64 * 1024
+private const val MAX_FILL_ASPECT_MULTIPLIER = 4
+
+// 仅识别简单 VP8（非 VP8X）块，确保不含 EXIF 旋转、透明通道或动画帧
+private fun isSimpleOpaqueLossyWebpWithinBounds(rawBytes: ByteArray, maxDimensionPx: Int): Boolean {
+    if (rawBytes.size < SIMPLE_LOSSY_WEBP_HEADER_BYTES) return false
+    val isRiffWebpVp8 = rawBytes[0] == 'R'.code.toByte() &&
+        rawBytes[1] == 'I'.code.toByte() &&
+        rawBytes[2] == 'F'.code.toByte() &&
+        rawBytes[3] == 'F'.code.toByte() &&
+        rawBytes[8] == 'W'.code.toByte() &&
+        rawBytes[9] == 'E'.code.toByte() &&
+        rawBytes[10] == 'B'.code.toByte() &&
+        rawBytes[11] == 'P'.code.toByte() &&
+        rawBytes[12] == 'V'.code.toByte() &&
+        rawBytes[13] == 'P'.code.toByte() &&
+        rawBytes[14] == '8'.code.toByte() &&
+        rawBytes[15] == ' '.code.toByte()
+    if (!isRiffWebpVp8) return false
+
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    runCatching { BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds) }
+    val w = bounds.outWidth
+    val h = bounds.outHeight
+    return w > 0 && h > 0 && maxOf(w, h) <= maxDimensionPx
+}
+
+private fun hasUtf8Bom(bytes: ByteArray): Boolean {
+    if (bytes.size < 3) return false
+    return bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()
+}
+
+private fun decodeRasterSampledBitmap(
+    bytes: ByteArray,
+    reqWidth: Int,
+    reqHeight: Int,
+    allocator: Int,
+    mutable: Boolean,
+    scaleMode: BitmapScaleMode,
+    sharpenOnDownscale: Boolean
+): Bitmap? {
+    val source = runCatching { ImageDecoder.createSource(ByteBuffer.wrap(bytes)) }.getOrNull() ?: return null
+    return decodeSampledBitmapSource(source, reqWidth, reqHeight, allocator, mutable, scaleMode, sharpenOnDownscale)
+}
+
+private fun decodeSvgBitmap(
+    bytes: ByteArray,
+    reqWidth: Int,
+    reqHeight: Int,
+    allocator: Int,
+    mutable: Boolean,
+    scaleMode: BitmapScaleMode,
+    sharpenOnDownscale: Boolean
+): Bitmap? {
+    BookStorageHelper.extractSingleEmbeddedImageBytes(bytes)?.let { embeddedBytes ->
+        decodeRasterSampledBitmap(
+            embeddedBytes,
+            reqWidth,
+            reqHeight,
+            allocator,
+            mutable,
+            scaleMode,
+            sharpenOnDownscale
+        )?.let { return it }
+    }
+    return renderSvgToBitmap(bytes, reqWidth, reqHeight, scaleMode)
+}
+
+private fun renderSvgToBitmap(
+    bytes: ByteArray,
+    reqWidth: Int,
+    reqHeight: Int,
+    scaleMode: BitmapScaleMode
+): Bitmap? = runCatching {
+    val svg = SVG.getFromInputStream(ByteArrayInputStream(bytes)) ?: return null
+    val viewBox = svg.documentViewBox
+    val rawWidth = when {
+        viewBox != null && viewBox.width() > 0f -> viewBox.width()
+        svg.documentWidth > 0f -> svg.documentWidth
+        else -> reqWidth.toFloat()
+    }
+    val rawHeight = when {
+        viewBox != null && viewBox.height() > 0f -> viewBox.height()
+        svg.documentHeight > 0f -> svg.documentHeight
+        else -> reqHeight.toFloat()
+    }
+    val (targetWidth, targetHeight) = computeTargetDecodeDimensions(
+        srcWidth = rawWidth,
+        srcHeight = rawHeight,
+        reqWidth = reqWidth,
+        reqHeight = reqHeight,
+        scaleMode = scaleMode
+    )
+    if (viewBox == null) {
+        svg.setDocumentViewBox(0f, 0f, rawWidth, rawHeight)
+    }
+    svg.documentWidth = targetWidth.toFloat()
+    svg.documentHeight = targetHeight.toFloat()
+    val bitmap = createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    svg.renderToCanvas(canvas)
+    bitmap
+}.getOrNull()
+
+private fun decodeSampledBitmapSource(
+    source: ImageDecoder.Source,
+    reqWidth: Int,
+    reqHeight: Int,
+    allocator: Int,
+    mutable: Boolean,
+    scaleMode: BitmapScaleMode,
+    sharpenOnDownscale: Boolean
+): Bitmap? {
+    val effectiveAllocator = if (mutable) ImageDecoder.ALLOCATOR_SOFTWARE else allocator
+    val decoded = decodeWithAllocator(
+        source = source,
+        reqWidth = reqWidth,
+        reqHeight = reqHeight,
+        allocator = effectiveAllocator,
+        mutable = mutable,
+        scaleMode = scaleMode,
+        sharpenOnDownscale = sharpenOnDownscale
+    )
+    if (decoded != null || effectiveAllocator == ImageDecoder.ALLOCATOR_SOFTWARE) {
+        return decoded
+    }
+    return decodeWithAllocator(
+        source = source,
+        reqWidth = reqWidth,
+        reqHeight = reqHeight,
+        allocator = ImageDecoder.ALLOCATOR_SOFTWARE,
+        mutable = mutable,
+        scaleMode = scaleMode,
+        sharpenOnDownscale = sharpenOnDownscale
+    )
+}
+
+private fun decodeWithAllocator(
+    source: ImageDecoder.Source,
+    reqWidth: Int,
+    reqHeight: Int,
+    allocator: Int,
+    mutable: Boolean,
+    scaleMode: BitmapScaleMode,
+    sharpenOnDownscale: Boolean
+): Bitmap? = runCatching {
+    var didDownscale = false
+    val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        val srcW = info.size.width.coerceAtLeast(1)
+        val srcH = info.size.height.coerceAtLeast(1)
+        val (targetW, targetH) = computeTargetDecodeDimensions(
+            srcWidth = srcW.toFloat(),
+            srcHeight = srcH.toFloat(),
             reqWidth = reqWidth,
             reqHeight = reqHeight,
             scaleMode = scaleMode
         )
-        if (viewBox == null) {
-            svg.setDocumentViewBox(0f, 0f, rawWidth, rawHeight)
+        val willDownscale = targetW < srcW || targetH < srcH
+        didDownscale = willDownscale
+        val needsSoftwareWritable = mutable || (sharpenOnDownscale && willDownscale)
+        decoder.allocator = if (needsSoftwareWritable) ImageDecoder.ALLOCATOR_SOFTWARE else allocator
+        decoder.isMutableRequired = needsSoftwareWritable
+        if (willDownscale) {
+            decoder.setTargetSize(targetW, targetH)
         }
-        svg.documentWidth = targetWidth.toFloat()
-        svg.documentHeight = targetHeight.toFloat()
-        val bitmap = createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        svg.renderToCanvas(canvas)
-        bitmap
-    }.getOrNull()
-
-    private fun decodeSampledBitmap(
-        source: ImageDecoder.Source,
-        reqWidth: Int,
-        reqHeight: Int,
-        allocator: Int,
-        mutable: Boolean,
-        scaleMode: BitmapScaleMode,
-        sharpenOnDownscale: Boolean
-    ): Bitmap? {
-        val effectiveAllocator = if (mutable) ImageDecoder.ALLOCATOR_SOFTWARE else allocator
-        val decoded = decodeWithAllocator(
-            source = source,
-            reqWidth = reqWidth,
-            reqHeight = reqHeight,
-            allocator = effectiveAllocator,
-            mutable = mutable,
-            scaleMode = scaleMode,
-            sharpenOnDownscale = sharpenOnDownscale
-        )
-        if (decoded != null || effectiveAllocator == ImageDecoder.ALLOCATOR_SOFTWARE) {
-            return decoded
-        }
-        return decodeWithAllocator(
-            source = source,
-            reqWidth = reqWidth,
-            reqHeight = reqHeight,
-            allocator = ImageDecoder.ALLOCATOR_SOFTWARE,
-            mutable = mutable,
-            scaleMode = scaleMode,
-            sharpenOnDownscale = sharpenOnDownscale
-        )
     }
+    if (sharpenOnDownscale && didDownscale) {
+        sharpenThumbnailInPlace(bitmap)
+    }
+    bitmap
+}.getOrNull()
 
-    private fun decodeWithAllocator(
-        source: ImageDecoder.Source,
-        reqWidth: Int,
-        reqHeight: Int,
-        allocator: Int,
-        mutable: Boolean,
-        scaleMode: BitmapScaleMode,
-        sharpenOnDownscale: Boolean
-    ): Bitmap? = runCatching {
-        var didDownscale = false
-        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            val srcW = info.size.width.coerceAtLeast(1)
-            val srcH = info.size.height.coerceAtLeast(1)
-            val (targetW, targetH) = computeTargetDecodeDimensions(
-                srcWidth = srcW.toFloat(),
-                srcHeight = srcH.toFloat(),
-                reqWidth = reqWidth,
-                reqHeight = reqHeight,
-                scaleMode = scaleMode
-            )
-            val willDownscale = targetW < srcW || targetH < srcH
-            didDownscale = willDownscale
-            val needsSoftwareWritable = mutable || (sharpenOnDownscale && willDownscale)
-            decoder.allocator = if (needsSoftwareWritable) ImageDecoder.ALLOCATOR_SOFTWARE else allocator
-            decoder.isMutableRequired = needsSoftwareWritable
-            if (willDownscale) {
-                decoder.setTargetSize(targetW, targetH)
-            }
+@OptIn(ExperimentalStdlibApi::class)
+private fun computeChannelFingerprint(channel: FileChannel, size: Long): String {
+    val md = MessageDigest.getInstance("MD5")
+    val sizeBytes = ByteBuffer.allocate(FILE_SIZE_BUFFER_BYTES).putLong(size).array()
+    md.update(sizeBytes)
+    val buffer = ByteArray(FINGERPRINT_SAMPLE_BYTES)
+    val byteBuffer = ByteBuffer.wrap(buffer)
+    channel.position(0)
+    val readFirst = channel.read(byteBuffer)
+    if (readFirst > 0) {
+        md.update(buffer, 0, readFirst)
+    }
+    if (size > FINGERPRINT_SAMPLE_BYTES) {
+        val tailStart = maxOf(FINGERPRINT_SAMPLE_BYTES.toLong(), size - FINGERPRINT_SAMPLE_BYTES)
+        channel.position(tailStart)
+        byteBuffer.clear()
+        val readLast = channel.read(byteBuffer)
+        if (readLast > 0) {
+            md.update(buffer, 0, readLast)
         }
-        if (sharpenOnDownscale && didDownscale) {
-            sharpenThumbnailInPlace(bitmap)
-        }
-        bitmap
-    }.getOrNull()
+    }
+    return md.digest().toHexString()
 }
-
-private const val MAX_FILL_ASPECT_MULTIPLIER = 4
 private const val MAX_DECODE_DIMENSION_PX = 4096
 private const val THUMB_SHARPEN_LUMA_THRESHOLD = 6
 private const val THUMB_SHARPEN_AMOUNT_NUM = 5
