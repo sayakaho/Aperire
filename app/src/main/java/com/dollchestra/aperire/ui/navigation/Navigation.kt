@@ -60,6 +60,7 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
+import com.dollchestra.aperire.ui.components.NotificationPermissionHost
 import com.dollchestra.aperire.ui.components.import.CloudTransferTopBarAction
 import com.dollchestra.aperire.ui.designsystem.kit.LocalScaffoldTopBarLeadingAction
 import com.dollchestra.aperire.ui.designsystem.kit.NavigationBackScope
@@ -481,6 +482,7 @@ fun AperireNavigation(
                 )
             }
         }
+        NotificationPermissionHost()
     }
 }
 

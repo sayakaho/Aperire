@@ -62,4 +62,14 @@
     <string name="color_picker_hue">色相</string>
     <string name="color_picker_saturation">饱和度</string>
     <string name="color_picker_brightness">亮度</string>
+
+    <!-- 通知权限 (Notification Permission) -->
+    <string name="notification_permission_title">开启通知</string>
+    <string name="notification_permission_rationale_tts">在通知栏和锁屏界面显示语音朗读控制</string>
+    <string name="notification_permission_rationale_cloud_transfer">在通知栏显示书籍下载与上传进度</string>
+    <string name="notification_permission_settings_tts">通知权限已关闭。可在应用设置中开启，以显示语音朗读控制。</string>
+    <string name="notification_permission_settings_cloud_transfer">通知权限已关闭。可在应用设置中开启，以显示书籍传输进度。</string>
+    <string name="notification_permission_allow">允许</string>
+    <string name="notification_permission_open_settings">前往设置</string>
+    <string name="notification_permission_not_now">暂不</string>
 </resources>

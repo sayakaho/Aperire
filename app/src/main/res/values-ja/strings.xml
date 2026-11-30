@@ -62,4 +62,14 @@
     <string name="color_picker_hue">色相</string>
     <string name="color_picker_saturation">彩度</string>
     <string name="color_picker_brightness">明度</string>
+
+    <!-- 通知権限 (Notification Permission) -->
+    <string name="notification_permission_title">通知を有効にする</string>
+    <string name="notification_permission_rationale_tts">通知パネルやロック画面に音声読み上げのコントロールを表示します</string>
+    <string name="notification_permission_rationale_cloud_transfer">通知パネルに書籍のダウンロードとアップロードの進捗を表示します</string>
+    <string name="notification_permission_settings_tts">通知が無効になっています。音声読み上げのコントロールを表示するには、アプリの設定で通知を許可してください。</string>
+    <string name="notification_permission_settings_cloud_transfer">通知が無効になっています。書籍の転送進捗を表示するには、アプリの設定で通知を許可してください。</string>
+    <string name="notification_permission_allow">許可</string>
+    <string name="notification_permission_open_settings">設定を開く</string>
+    <string name="notification_permission_not_now">今はしない</string>
 </resources>

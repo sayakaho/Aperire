@@ -65,4 +65,14 @@
     <string name="color_picker_hue">Hue</string>
     <string name="color_picker_saturation">Saturation</string>
     <string name="color_picker_brightness">Brightness</string>
+
+    <!-- Notification Permission -->
+    <string name="notification_permission_title">Enable notifications</string>
+    <string name="notification_permission_rationale_tts">Show read-aloud playback controls in the notification shade and on the lock screen</string>
+    <string name="notification_permission_rationale_cloud_transfer">Show book download and upload progress in the notification shade</string>
+    <string name="notification_permission_settings_tts">Notifications are turned off. Enable them in app settings to show read-aloud playback controls.</string>
+    <string name="notification_permission_settings_cloud_transfer">Notifications are turned off. Enable them in app settings to show book transfer progress.</string>
+    <string name="notification_permission_allow">Allow</string>
+    <string name="notification_permission_open_settings">Open settings</string>
+    <string name="notification_permission_not_now">Not now</string>
 </resources>
