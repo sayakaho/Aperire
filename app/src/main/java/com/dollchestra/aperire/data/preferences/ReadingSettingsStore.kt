@@ -47,6 +47,8 @@ import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.StatusBarLayoutPreset
 import com.dollchestra.aperire.domain.reader.StatusBarSlot
 import com.dollchestra.aperire.domain.reader.ProgressVariant
+import com.dollchestra.aperire.domain.reader.ReadingTimerVariant
+import com.dollchestra.aperire.domain.reader.TimeRemainingVariant
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.ReaderDockAction
@@ -164,6 +166,8 @@ class ReadingSettingsStore(context: Context) {
         val BATTERY_VARIANT = stringPreferencesKey("status_bar_battery_variant")
         val CHAPTER_PAGES_VARIANT = stringPreferencesKey("status_bar_chapter_pages_variant")
         val PROGRESS_VARIANT = stringPreferencesKey("status_bar_progress_variant")
+        val TIME_REMAINING_VARIANT = stringPreferencesKey("status_bar_time_remaining_variant")
+        val READING_TIMER_VARIANT = stringPreferencesKey("status_bar_reading_timer_variant")
         val STANDARD_PAGE_CHAR_COUNT = intPreferencesKey("status_bar_standard_page_char_count")
         val JUMP_TRAIL_DISPLAY_MODE = stringPreferencesKey("jump_trail_display_mode")
     }
@@ -415,6 +419,8 @@ class ReadingSettingsStore(context: Context) {
                 batteryVariant = preferences[Keys.BATTERY_VARIANT].toEnumOrDefault(default.batteryVariant),
                 chapterPagesVariant = preferences[Keys.CHAPTER_PAGES_VARIANT].toEnumOrDefault(default.chapterPagesVariant),
                 progressVariant = preferences[Keys.PROGRESS_VARIANT].toEnumOrDefault(default.progressVariant),
+                timeRemainingVariant = preferences[Keys.TIME_REMAINING_VARIANT].toEnumOrDefault(default.timeRemainingVariant),
+                readingTimerVariant = preferences[Keys.READING_TIMER_VARIANT].toEnumOrDefault(default.readingTimerVariant),
                 standardPageCharCount = preferences[Keys.STANDARD_PAGE_CHAR_COUNT] ?: default.standardPageCharCount,
                 jumpTrailDisplayMode = preferences[Keys.JUMP_TRAIL_DISPLAY_MODE].toEnumOrDefault(default.jumpTrailDisplayMode)
             )
@@ -586,6 +592,8 @@ class ReadingSettingsStore(context: Context) {
         this[Keys.BATTERY_VARIANT] = settings.batteryVariant.name
         this[Keys.CHAPTER_PAGES_VARIANT] = settings.chapterPagesVariant.name
         this[Keys.PROGRESS_VARIANT] = settings.progressVariant.name
+        this[Keys.TIME_REMAINING_VARIANT] = settings.timeRemainingVariant.name
+        this[Keys.READING_TIMER_VARIANT] = settings.readingTimerVariant.name
         this[Keys.STANDARD_PAGE_CHAR_COUNT] = settings.standardPageCharCount
         this[Keys.JUMP_TRAIL_DISPLAY_MODE] = settings.jumpTrailDisplayMode.name
     }
@@ -969,6 +977,12 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updateProgressVariant(variant: ProgressVariant) =
         updateKey(Keys.PROGRESS_VARIANT, variant.name)
 
+    suspend fun updateTimeRemainingVariant(variant: TimeRemainingVariant) =
+        updateKey(Keys.TIME_REMAINING_VARIANT, variant.name)
+
+    suspend fun updateReadingTimerVariant(variant: ReadingTimerVariant) =
+        updateKey(Keys.READING_TIMER_VARIANT, variant.name)
+
     suspend fun updateStatusBarFollowBookFont(follow: Boolean) =
         updateKey(Keys.STATUS_BAR_FOLLOW_BOOK_FONT, follow)
 
@@ -989,15 +1003,7 @@ class ReadingSettingsStore(context: Context) {
                 footerCenter = default.footerCenterComponents,
                 footerRight = default.footerRightComponents
             )
-            if (!slotsChanged &&
-                preferences[Keys.STATUS_BAR_FONT_SIZE] == default.statusBarFontSizeSp &&
-                preferences[Keys.STATUS_BAR_FOLLOW_BOOK_FONT] == default.statusBarFollowBookFont &&
-                preferences[Keys.STATUS_BAR_DIMMED] == default.statusBarDimmed &&
-                preferences[Keys.BATTERY_VARIANT] == default.batteryVariant.name &&
-                preferences[Keys.CHAPTER_PAGES_VARIANT] == default.chapterPagesVariant.name &&
-                preferences[Keys.PROGRESS_VARIANT] == default.progressVariant.name &&
-                preferences[Keys.STANDARD_PAGE_CHAR_COUNT] == default.standardPageCharCount
-            ) return@edit
+            if (!slotsChanged && preferences.matchesDefaultStatusBarOptions(default)) return@edit
 
             preferences[Keys.STATUS_BAR_FONT_SIZE] = default.statusBarFontSizeSp
             preferences[Keys.STATUS_BAR_FOLLOW_BOOK_FONT] = default.statusBarFollowBookFont
@@ -1005,8 +1011,23 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.BATTERY_VARIANT] = default.batteryVariant.name
             preferences[Keys.CHAPTER_PAGES_VARIANT] = default.chapterPagesVariant.name
             preferences[Keys.PROGRESS_VARIANT] = default.progressVariant.name
+            preferences[Keys.TIME_REMAINING_VARIANT] = default.timeRemainingVariant.name
+            preferences[Keys.READING_TIMER_VARIANT] = default.readingTimerVariant.name
             preferences[Keys.STANDARD_PAGE_CHAR_COUNT] = default.standardPageCharCount
         }
+    }
+
+    private fun Preferences.matchesDefaultStatusBarOptions(default: ReadingSettings): Boolean {
+        val styleMatches = this[Keys.STATUS_BAR_FONT_SIZE] == default.statusBarFontSizeSp &&
+            this[Keys.STATUS_BAR_FOLLOW_BOOK_FONT] == default.statusBarFollowBookFont &&
+            this[Keys.STATUS_BAR_DIMMED] == default.statusBarDimmed
+        val primaryVariantsMatch = this[Keys.BATTERY_VARIANT] == default.batteryVariant.name &&
+            this[Keys.CHAPTER_PAGES_VARIANT] == default.chapterPagesVariant.name &&
+            this[Keys.PROGRESS_VARIANT] == default.progressVariant.name
+        val extraVariantsMatch = this[Keys.TIME_REMAINING_VARIANT] == default.timeRemainingVariant.name &&
+            this[Keys.READING_TIMER_VARIANT] == default.readingTimerVariant.name &&
+            this[Keys.STANDARD_PAGE_CHAR_COUNT] == default.standardPageCharCount
+        return styleMatches && primaryVariantsMatch && extraVariantsMatch
     }
 
     suspend fun updateSelectedThemeId(themeId: String) {

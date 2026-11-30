@@ -24,6 +24,8 @@ import com.dollchestra.aperire.domain.reader.ScreenOrientation
 import com.dollchestra.aperire.domain.reader.WritingMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.ProgressVariant
+import com.dollchestra.aperire.domain.reader.ReadingTimerVariant
+import com.dollchestra.aperire.domain.reader.TimeRemainingVariant
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
@@ -142,6 +144,8 @@ sealed interface PageThemeAction {
     data class SetChapterPagesVariant(val variant: ChapterPagesVariant) : PageThemeAction
     data class SetBatteryVariant(val variant: BatteryVariant) : PageThemeAction
     data class SetProgressVariant(val variant: ProgressVariant) : PageThemeAction
+    data class SetTimeRemainingVariant(val variant: TimeRemainingVariant) : PageThemeAction
+    data class SetReadingTimerVariant(val variant: ReadingTimerVariant) : PageThemeAction
     data class SetStandardPageCharCount(val count: Int) : PageThemeAction
     data class SetStatusBarFontSize(val fontSize: Float) : PageThemeAction
     data class SetStatusBarFollowBookFont(val follow: Boolean) : PageThemeAction
@@ -736,6 +740,14 @@ class ReaderSettingsViewModel internal constructor(
             is PageThemeAction.SetProgressVariant -> updateAndPersist(
                 transform = { copy(progressVariant = action.variant) },
                 persist = { updateProgressVariant(action.variant) }
+            )
+            is PageThemeAction.SetTimeRemainingVariant -> updateAndPersist(
+                transform = { copy(timeRemainingVariant = action.variant) },
+                persist = { updateTimeRemainingVariant(action.variant) }
+            )
+            is PageThemeAction.SetReadingTimerVariant -> updateAndPersist(
+                transform = { copy(readingTimerVariant = action.variant) },
+                persist = { updateReadingTimerVariant(action.variant) }
             )
             is PageThemeAction.SetStandardPageCharCount -> updateSlider(SliderCommitGroup.StatusBar) { copy(standardPageCharCount = action.count) }
             is PageThemeAction.SetStatusBarFontSize -> updateSlider(SliderCommitGroup.StatusBar) { copy(statusBarFontSizeSp = action.fontSize) }

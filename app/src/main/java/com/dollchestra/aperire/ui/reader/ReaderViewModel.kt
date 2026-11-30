@@ -40,11 +40,15 @@ import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderDockAction
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.domain.reader.ReaderStatusBarMath
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingAnchor
 import com.dollchestra.aperire.domain.reader.ReadingJumpHistory
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.ReadingTimerSnapshot
 import com.dollchestra.aperire.domain.reader.TtsPlaybackState
+import java.time.Instant
+import java.time.ZoneId
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.book.BOOK_COVER_VIRTUAL_URL
 import com.dollchestra.aperire.ui.library.androidBookshelfTextBucketResolver
@@ -243,6 +247,35 @@ class ReaderViewModel(
     private var sessionState: ReadingSessionState = ReadingSessionState.Inactive
     private val readTracker = ContinuousReadingTracker()
     private val chapterPageCounts = HashMap<Int, Int>()
+    private val paceTracker = ReaderStatusBarMath.ReadingPaceTracker()
+    private var paceBookId: Long = -1L
+
+    private val _readingWordsPerMinute = MutableStateFlow(ReaderStatusBarMath.DEFAULT_MIXED_WORDS_PER_MINUTE)
+    val readingWordsPerMinute: StateFlow<Float> = _readingWordsPerMinute.asStateFlow()
+
+    private val _sessionTimerState = MutableStateFlow(SessionTimerState())
+    val readingTimerSnapshot: StateFlow<ReadingTimerSnapshot> = combine(
+        _sessionTimerState,
+        repository.observeReadingSessions()
+    ) { sessionTimer, sessions ->
+        val now = clockMillis()
+        val zone = ZoneId.systemDefault()
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        ReadingTimerSnapshot(
+            activeSessionStartedAtMs = sessionTimer.activeSessionStartedAtMs,
+            pausedSessionDurationMs = sessionTimer.pausedSessionDurationMs,
+            todayCompletedDurationMs = ReaderStatusBarMath.calculateTodayCompletedDurationMs(
+                sessions = sessions,
+                today = today,
+                zone = zone
+            ),
+            todayEpochDay = today.toEpochDay()
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(FLOW_SUBSCRIPTION_TIMEOUT_MS),
+        initialValue = ReadingTimerSnapshot()
+    )
 
     init {
         val peekedBook = repository.peekBook(bookId)
@@ -279,6 +312,7 @@ class ReaderViewModel(
         uiState = _uiState.asStateFlow()
 
         if (initialSeeded != null) {
+            syncPaceBaselineIfNeeded(peekedBook, initialState.currentProgressPercent)
             beginReadingSessionIfReady()
             launchStageTwoMetadataEnrichment(peekedBook!!, peekedChapters!!, initialLoadGen)
         }
@@ -316,8 +350,11 @@ class ReaderViewModel(
                 val state = _uiState.value
                 if (state.contentState == BookContentState.Ready && state.chapters.isNotEmpty()) {
                     sessionState = createActiveSession(now = now, chapterIndex = state.currentChapterIndex)
+                    syncSessionTimerState(now)
+                    paceTracker.resetAnchor(now, state.currentProgressPercent)
                 } else if (state.contentState is BookContentState.Loading) {
                     sessionState = ReadingSessionState.PendingStart
+                    syncSessionTimerState(now)
                 }
             }
             ReadingSessionState.PendingStart,
@@ -328,16 +365,20 @@ class ReaderViewModel(
                     snapshot = current.snapshot,
                     continuousWindowStartedAt = current.continuousWindowStartedAt ?: now
                 )
+                syncSessionTimerState(now)
+                paceTracker.resetAnchor(now, _uiState.value.currentProgressPercent)
             }
         }
     }
 
     fun pauseReadingSession() {
+        val pauseNow = clockMillis()
         when (val current = sessionState) {
             ReadingSessionState.Inactive,
             is ReadingSessionState.GracePaused -> Unit
             ReadingSessionState.PendingStart -> {
                 sessionState = ReadingSessionState.Inactive
+                syncSessionTimerState(pauseNow)
             }
             is ReadingSessionState.Active -> {
                 lateinit var commitJob: Job
@@ -345,8 +386,9 @@ class ReaderViewModel(
                     delay(sessionPauseGraceMs)
                     val paused = sessionState as? ReadingSessionState.GracePaused ?: return@launch
                     if (paused.commitJob !== commitJob) return@launch
-                    sessionState = ReadingSessionState.Inactive
                     val now = clockMillis()
+                    sessionState = ReadingSessionState.Inactive
+                    syncSessionTimerState(now)
                     val session = buildReadingSessionOrNull(paused.snapshot, endedAt = now) ?: return@launch
                     backgroundScope.launch {
                         try {
@@ -363,6 +405,8 @@ class ReaderViewModel(
                     continuousWindowStartedAt = current.continuousWindowStartedAt,
                     commitJob = commitJob
                 )
+                syncSessionTimerState(pauseNow)
+                paceTracker.resetAnchor()
                 commitJob.start()
             }
         }
@@ -441,6 +485,7 @@ class ReaderViewModel(
         _activeBookId.value = targetBookId
         if (wasSessionTracking) {
             sessionState = ReadingSessionState.PendingStart
+            syncSessionTimerState()
         }
 
         val peekedBook = repository.peekBook(targetBookId)
@@ -524,6 +569,7 @@ class ReaderViewModel(
 
         if (isJump) {
             resetContinuousReading()
+            paceTracker.resetAnchor(now, progressPercent = null)
         }
 
         watchdogJob?.cancel()
@@ -1051,6 +1097,24 @@ class ReaderViewModel(
         updateSessionChapter(chapterIndex)
         val now = clockMillis()
         commitReadProgressIfEligible(now, chapterIndex, charOffset, chapterProgress, percent)
+        if (!state.isChapterCover(chapterIndex)) {
+            if (immediate || state.navigationPhase is ReaderNavigationPhase.Seeking) {
+                paceTracker.resetAnchor(now, percent)
+            } else {
+                val effectiveTotalWords = ReaderStatusBarMath.resolveEffectiveTotalWords(
+                    bookWordCount = state.book?.wordCount ?: 0L,
+                    totalBytes = state.totalBytes
+                )
+                val updatedWpm = paceTracker.recordProgress(
+                    nowMs = now,
+                    totalWords = effectiveTotalWords,
+                    progressPercent = percent
+                )
+                if (updatedWpm != _readingWordsPerMinute.value) {
+                    _readingWordsPerMinute.value = updatedWpm
+                }
+            }
+        }
 
         val progress = ReadingProgress(
             bookId = activeBookId,
@@ -1304,6 +1368,7 @@ class ReaderViewModel(
             explicitInitialChapterIndex = explicitInitialChapterIndex
         )
         _uiState.value = readyState
+        syncPaceBaselineIfNeeded(book, readyState.currentProgressPercent)
         val seekingPhase = readyState.navigationPhase as? ReaderNavigationPhase.Seeking
         if (seekingPhase != null) {
             startNavigationWatchdog(seekingPhase.epoch)
@@ -1743,7 +1808,10 @@ class ReaderViewModel(
         if (sessionState !== ReadingSessionState.PendingStart) return
         val state = _uiState.value
         if (state.contentState != BookContentState.Ready || state.chapters.isEmpty()) return
-        sessionState = createActiveSession(now = clockMillis(), chapterIndex = state.currentChapterIndex)
+        val now = clockMillis()
+        sessionState = createActiveSession(now = now, chapterIndex = state.currentChapterIndex)
+        syncSessionTimerState(now)
+        paceTracker.resetAnchor(now, state.currentProgressPercent)
     }
 
     private fun resetPendingSessionOnLoadAbort() {
@@ -1752,10 +1820,12 @@ class ReaderViewModel(
             ReadingSessionState.PendingStart,
             is ReadingSessionState.Active -> {
                 sessionState = ReadingSessionState.Inactive
+                syncSessionTimerState()
             }
             is ReadingSessionState.GracePaused -> {
                 current.commitJob.cancel()
                 sessionState = ReadingSessionState.Inactive
+                syncSessionTimerState()
             }
         }
     }
@@ -1794,19 +1864,51 @@ class ReaderViewModel(
             ReadingSessionState.Inactive,
             ReadingSessionState.PendingStart -> {
                 sessionState = ReadingSessionState.Inactive
+                syncSessionTimerState(now)
                 return null
             }
             is ReadingSessionState.Active -> {
                 sessionState = ReadingSessionState.Inactive
+                syncSessionTimerState(now)
                 current.snapshot
             }
             is ReadingSessionState.GracePaused -> {
                 current.commitJob.cancel()
                 sessionState = ReadingSessionState.Inactive
+                syncSessionTimerState(now)
                 current.snapshot
             }
         }
         return buildReadingSessionOrNull(snapshotToSettle, endedAt = now, targetBookId = targetBookId)
+    }
+
+    private fun syncSessionTimerState(nowMs: Long = clockMillis()) {
+        _sessionTimerState.value = when (val current = sessionState) {
+            is ReadingSessionState.Active -> SessionTimerState(
+                activeSessionStartedAtMs = current.snapshot.startedAt,
+                pausedSessionDurationMs = 0L
+            )
+            is ReadingSessionState.GracePaused -> SessionTimerState(
+                activeSessionStartedAtMs = null,
+                pausedSessionDurationMs = (nowMs - current.snapshot.startedAt).coerceAtLeast(0L)
+            )
+            ReadingSessionState.Inactive,
+            ReadingSessionState.PendingStart -> SessionTimerState()
+        }
+    }
+
+    private fun syncPaceBaselineIfNeeded(book: Book?, initialProgress: Float) {
+        if (book == null || book.id == paceBookId) return
+        paceBookId = book.id
+        val isVertical = book.resolveWritingLayout(settings.value.writingMode).isVertical
+        val baseline = ReaderStatusBarMath.resolveBaselineWordsPerMinute(
+            language = book.language,
+            bookTitle = book.title,
+            isVertical = isVertical
+        )
+        paceTracker.reset(baseline)
+        paceTracker.resetAnchor(clockMillis(), initialProgress)
+        _readingWordsPerMinute.value = paceTracker.wordsPerMinute
     }
 
     private fun currentReadingProgress(targetBookId: Long = activeBookId): ReadingProgress? {
@@ -1890,6 +1992,11 @@ class ReaderViewModel(
                 book.title == candidate.title &&
                 book.totalChapters == candidate.totalChapters
     }
+
+    private data class SessionTimerState(
+        val activeSessionStartedAtMs: Long? = null,
+        val pausedSessionDurationMs: Long = 0L
+    )
 
     private data class ReadingSessionSnapshot(
         val startedAt: Long,

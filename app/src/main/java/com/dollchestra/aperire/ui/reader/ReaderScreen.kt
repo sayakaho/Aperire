@@ -112,8 +112,11 @@ import com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderDockAction
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
+import com.dollchestra.aperire.domain.reader.ReaderStatusBarMath
 import com.dollchestra.aperire.domain.reader.ReadingJumpHistory
+import com.dollchestra.aperire.domain.reader.ReadingTimerSnapshot
 import com.dollchestra.aperire.domain.reader.SelectionAnchorMath
+import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.navigation.findActivity
@@ -771,18 +774,42 @@ fun ReaderScreen(
             label = "reader_bg"
         )
 
+        val needsTimeRemaining = remember(settings) {
+            settings.hasStatusBarComponent(StatusBarComponent.TimeRemaining)
+        }
+        val needsReadingTimer = remember(settings) {
+            settings.hasStatusBarComponent(StatusBarComponent.ReadingTimer)
+        }
+        val readingWordsPerMinute = if (needsTimeRemaining) {
+            viewModel.readingWordsPerMinute.collectAsState().value
+        } else {
+            ReaderStatusBarMath.DEFAULT_MIXED_WORDS_PER_MINUTE
+        }
+        val readingTimerSnapshot = if (needsReadingTimer) {
+            viewModel.readingTimerSnapshot.collectAsState().value
+        } else {
+            ReadingTimerSnapshot()
+        }
+
         val statusBarMetrics = remember(
             uiState.book?.title,
             uiState.book?.wordCount,
             uiState.chapters,
+            uiState.chapterByteOffsets,
             uiState.currentChapterIndex,
+            uiState.currentChapterProgress,
             uiState.currentPage,
             uiState.totalPages,
             uiState.currentProgressPercent,
             uiState.totalBytes,
-            settings.standardPageCharCount
+            settings.standardPageCharCount,
+            readingWordsPerMinute
         ) {
-            ReaderStatusBarMetrics.from(uiState, settings.standardPageCharCount)
+            ReaderStatusBarMetrics.from(
+                uiState = uiState,
+                standardPageCharCount = settings.standardPageCharCount,
+                readingWordsPerMinute = readingWordsPerMinute
+            )
         }
 
         val containerSize = LocalWindowInfo.current.containerSize
@@ -992,7 +1019,8 @@ fun ReaderScreen(
                         ReaderStatusBarOverlay(
                             visible = !isControlsVisible && isContentReady && !isCoverChapter,
                             metrics = statusBarMetrics,
-                            settings = settings
+                            settings = settings,
+                            readingTimerSnapshot = readingTimerSnapshot
                         ) {
                             pageContent()
 

@@ -238,6 +238,8 @@ enum class StatusBarComponent {
     ChapterTitle,
     ChapterPages,
     ReadingProgress,
+    TimeRemaining,
+    ReadingTimer,
     Time,
     Battery;
 
@@ -281,6 +283,24 @@ enum class ProgressVariant {
     TotalPercentage,
     TotalChapters,
     StandardPages
+}
+
+/**
+ * 预计剩余阅读时间的统计范围。
+ */
+@Serializable
+enum class TimeRemainingVariant {
+    Chapter,
+    Book
+}
+
+/**
+ * 阅读计时的统计范围。
+ */
+@Serializable
+enum class ReadingTimerVariant {
+    Session,
+    Today
 }
 
 /**
@@ -465,6 +485,8 @@ data class ReadingSettings(
     val batteryVariant: BatteryVariant = BatteryVariant.IconOnly,
     val chapterPagesVariant: ChapterPagesVariant = ChapterPagesVariant.CurrentAndTotal,
     val progressVariant: ProgressVariant = ProgressVariant.TotalPercentage,
+    val timeRemainingVariant: TimeRemainingVariant = TimeRemainingVariant.Chapter,
+    val readingTimerVariant: ReadingTimerVariant = ReadingTimerVariant.Session,
     val standardPageCharCount: Int = 800,
     val jumpTrailDisplayMode: JumpTrailDisplayMode = JumpTrailDisplayMode.AutoHide
 ) {
@@ -591,6 +613,8 @@ data class ReadingSettings(
             batteryVariant = default.batteryVariant,
             chapterPagesVariant = default.chapterPagesVariant,
             progressVariant = default.progressVariant,
+            timeRemainingVariant = default.timeRemainingVariant,
+            readingTimerVariant = default.readingTimerVariant,
             standardPageCharCount = default.standardPageCharCount
         )
     }

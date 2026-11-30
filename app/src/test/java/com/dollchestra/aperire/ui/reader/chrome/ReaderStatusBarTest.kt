@@ -75,6 +75,7 @@ class ReaderStatusBarTest {
         assertEquals(0.40f, metrics.progressPercent, 0.001f)
         assertEquals(100, metrics.totalStandardPages)
         assertEquals(41, metrics.currentStandardPage)
+        assertEquals(56, metrics.bookRemainingMinutes)
     }
 
     @Test

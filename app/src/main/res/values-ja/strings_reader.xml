@@ -177,6 +177,8 @@
     <string name="status_bar_component_chapter_title">章タイトル</string>
     <string name="status_bar_component_chapter_pages">章ページ</string>
     <string name="status_bar_component_reading_progress">読書進捗</string>
+    <string name="status_bar_component_time_remaining">残り読書時間</string>
+    <string name="status_bar_component_reading_timer">読書タイマー</string>
     <string name="status_bar_component_time">時刻</string>
     <string name="status_bar_component_battery">バッテリー</string>
     <string name="status_bar_variant_chapter_pages">章ページ</string>
@@ -203,6 +205,24 @@
     </plurals>
     <string name="status_bar_standard_page_chars_min">300 文字</string>
     <string name="status_bar_standard_page_chars_max">2000 文字</string>
+    <string name="status_bar_variant_time_remaining">残り読書時間</string>
+    <string name="status_bar_time_remaining_chapter">章の残り</string>
+    <string name="status_bar_time_remaining_book">本の残り</string>
+    <string name="status_bar_time_remaining_under_min">残り 1 分未満</string>
+    <string name="status_bar_time_remaining_minutes_val">残り %1$d 分</string>
+    <string name="status_bar_time_remaining_hours_val">残り %1$d 時間</string>
+    <string name="status_bar_time_remaining_hours_minutes_val">残り %1$d 時間 %2$d 分</string>
+    <string name="status_bar_variant_reading_timer">読書タイマー</string>
+    <string name="status_bar_reading_timer_session">今回の読書</string>
+    <string name="status_bar_reading_timer_today">今日の合計</string>
+    <string name="status_bar_timer_session_under_min">読書 1 分未満</string>
+    <string name="status_bar_timer_session_minutes_val">読書 %1$d 分</string>
+    <string name="status_bar_timer_session_hours_val">読書 %1$d 時間</string>
+    <string name="status_bar_timer_session_hours_minutes_val">読書 %1$d 時間 %2$d 分</string>
+    <string name="status_bar_timer_today_under_min">今日 1 分未満</string>
+    <string name="status_bar_timer_today_minutes_val">今日 %1$d 分</string>
+    <string name="status_bar_timer_today_hours_val">今日 %1$d 時間</string>
+    <string name="status_bar_timer_today_hours_minutes_val">今日 %1$d 時間 %2$d 分</string>
     <string name="status_bar_font_size">ステータスバー文字サイズ</string>
     <string name="status_bar_font_size_val">%1$d sp</string>
     <string name="status_bar_font_size_min">10 sp</string>

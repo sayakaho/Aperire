@@ -52,10 +52,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,7 +97,9 @@ import com.dollchestra.aperire.domain.reader.PagedColumnMode
 import com.dollchestra.aperire.domain.reader.ProgressVariant
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.ReadingTimerVariant
 import com.dollchestra.aperire.domain.reader.ScreenOrientation
+import com.dollchestra.aperire.domain.reader.TimeRemainingVariant
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
@@ -214,6 +218,19 @@ internal fun PageThemeSettingsContent(
     val showProgressVariant = rememberSetting(settingsProvider) {
         it.hasStatusBarComponent(StatusBarComponent.ReadingProgress)
     }
+    val showTimeRemainingVariant = rememberSetting(settingsProvider) {
+        it.hasStatusBarComponent(StatusBarComponent.TimeRemaining)
+    }
+    val showReadingTimerVariant = rememberSetting(settingsProvider) {
+        it.hasStatusBarComponent(StatusBarComponent.ReadingTimer)
+    }
+    val hasAnyVariantOption = listOf(
+        showChapterPagesVariant,
+        showBatteryVariant,
+        showProgressVariant,
+        showTimeRemainingVariant,
+        showReadingTimerVariant
+    ).any { it }
     val isStandardPagesProgress = rememberSetting(settingsProvider) {
         it.progressVariant == ProgressVariant.StandardPages
     }
@@ -840,7 +857,7 @@ internal fun PageThemeSettingsContent(
                     )
                 }
 
-                if (showChapterPagesVariant || showBatteryVariant || showProgressVariant) {
+                if (hasAnyVariantOption) {
                     segmentedGroup(key = "variants") {
                         if (showChapterPagesVariant) {
                             item(key = "chapterPagesVariant") {
@@ -917,6 +934,42 @@ internal fun PageThemeSettingsContent(
                                         maxLabel = stringResource(R.string.status_bar_standard_page_chars_max)
                                     )
                                 }
+                            }
+                        }
+
+                        if (showTimeRemainingVariant) {
+                            item(key = "timeRemainingVariant") {
+                                val timeRemainingVariant = rememberSetting(settingsProvider) { it.timeRemainingVariant }
+                                SegmentedDropdownItem(
+                                    title = stringResource(R.string.status_bar_variant_time_remaining),
+                                    selectedValue = timeRemainingVariant,
+                                    options = TimeRemainingVariant.entries,
+                                    onOptionSelected = { onAction(PageThemeAction.SetTimeRemainingVariant(it)) },
+                                    labelProvider = { variant ->
+                                        when (variant) {
+                                            TimeRemainingVariant.Chapter -> stringResource(R.string.status_bar_time_remaining_chapter)
+                                            TimeRemainingVariant.Book -> stringResource(R.string.status_bar_time_remaining_book)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        if (showReadingTimerVariant) {
+                            item(key = "readingTimerVariant") {
+                                val readingTimerVariant = rememberSetting(settingsProvider) { it.readingTimerVariant }
+                                SegmentedDropdownItem(
+                                    title = stringResource(R.string.status_bar_variant_reading_timer),
+                                    selectedValue = readingTimerVariant,
+                                    options = ReadingTimerVariant.entries,
+                                    onOptionSelected = { onAction(PageThemeAction.SetReadingTimerVariant(it)) },
+                                    labelProvider = { variant ->
+                                        when (variant) {
+                                            ReadingTimerVariant.Session -> stringResource(R.string.status_bar_reading_timer_session)
+                                            ReadingTimerVariant.Today -> stringResource(R.string.status_bar_reading_timer_today)
+                                        }
+                                    }
+                                )
                             }
                         }
                     }
@@ -1520,6 +1573,8 @@ private fun StatusBarComponent.displayName(): String = when (this) {
     StatusBarComponent.ChapterTitle -> stringResource(R.string.status_bar_component_chapter_title)
     StatusBarComponent.ChapterPages -> stringResource(R.string.status_bar_component_chapter_pages)
     StatusBarComponent.ReadingProgress -> stringResource(R.string.status_bar_component_reading_progress)
+    StatusBarComponent.TimeRemaining -> stringResource(R.string.status_bar_component_time_remaining)
+    StatusBarComponent.ReadingTimer -> stringResource(R.string.status_bar_component_reading_timer)
     StatusBarComponent.Time -> stringResource(R.string.status_bar_component_time)
     StatusBarComponent.Battery -> stringResource(R.string.status_bar_component_battery)
 }
@@ -1529,6 +1584,8 @@ private fun StatusBarComponent.icon(): ImageVector = when (this) {
     StatusBarComponent.ChapterTitle -> Icons.AutoMirrored.Filled.MenuBook
     StatusBarComponent.ChapterPages -> Icons.Default.FormatListNumbered
     StatusBarComponent.ReadingProgress -> Icons.Default.QueryStats
+    StatusBarComponent.TimeRemaining -> Icons.Default.HourglassBottom
+    StatusBarComponent.ReadingTimer -> Icons.Default.Timer
     StatusBarComponent.Time -> Icons.Default.Schedule
     StatusBarComponent.Battery -> Icons.Default.BatteryFull
 }

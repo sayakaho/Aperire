@@ -83,6 +83,8 @@ class ReadingSettingsTest {
         assertEquals(BatteryVariant.IconOnly, settings.batteryVariant)
         assertEquals(ChapterPagesVariant.CurrentAndTotal, settings.chapterPagesVariant)
         assertEquals(ProgressVariant.TotalPercentage, settings.progressVariant)
+        assertEquals(TimeRemainingVariant.Chapter, settings.timeRemainingVariant)
+        assertEquals(ReadingTimerVariant.Session, settings.readingTimerVariant)
         assertEquals(800, settings.standardPageCharCount)
         assertEquals(StatusBarLayoutPreset.Standard, settings.matchedStatusBarPreset())
 
@@ -142,6 +144,8 @@ class ReadingSettingsTest {
                 StatusBarComponent.ChapterTitle,
                 StatusBarComponent.ChapterPages,
                 StatusBarComponent.ReadingProgress,
+                StatusBarComponent.TimeRemaining,
+                StatusBarComponent.ReadingTimer,
                 StatusBarComponent.Time,
                 StatusBarComponent.Battery
             ),
@@ -169,6 +173,14 @@ class ReadingSettingsTest {
                 ProgressVariant.StandardPages
             ),
             ProgressVariant.entries
+        )
+        assertEquals(
+            listOf(TimeRemainingVariant.Chapter, TimeRemainingVariant.Book),
+            TimeRemainingVariant.entries
+        )
+        assertEquals(
+            listOf(ReadingTimerVariant.Session, ReadingTimerVariant.Today),
+            ReadingTimerVariant.entries
         )
         assertEquals(
             listOf(
@@ -374,6 +386,8 @@ class ReadingSettingsTest {
             batteryVariant = BatteryVariant.IconAndPercentage,
             chapterPagesVariant = ChapterPagesVariant.Remaining,
             progressVariant = ProgressVariant.StandardPages,
+            timeRemainingVariant = TimeRemainingVariant.Book,
+            readingTimerVariant = ReadingTimerVariant.Today,
             standardPageCharCount = 1200
         ).withStatusBarPreset(StatusBarLayoutPreset.Clean)
 
@@ -387,6 +401,8 @@ class ReadingSettingsTest {
         assertEquals(ReadingSettings.DEFAULT.batteryVariant, reset.batteryVariant)
         assertEquals(ReadingSettings.DEFAULT.chapterPagesVariant, reset.chapterPagesVariant)
         assertEquals(ReadingSettings.DEFAULT.progressVariant, reset.progressVariant)
+        assertEquals(ReadingSettings.DEFAULT.timeRemainingVariant, reset.timeRemainingVariant)
+        assertEquals(ReadingSettings.DEFAULT.readingTimerVariant, reset.readingTimerVariant)
         assertEquals(ReadingSettings.DEFAULT.standardPageCharCount, reset.standardPageCharCount)
         assertEquals(24f, reset.fontSizeSp, 0.001f)
         assertEquals("deep_sea", reset.selectedThemeId)

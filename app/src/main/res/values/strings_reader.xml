@@ -178,6 +178,8 @@
     <string name="status_bar_component_chapter_title">Chapter title</string>
     <string name="status_bar_component_chapter_pages">Chapter pages</string>
     <string name="status_bar_component_reading_progress">Reading progress</string>
+    <string name="status_bar_component_time_remaining">Time remaining</string>
+    <string name="status_bar_component_reading_timer">Reading timer</string>
     <string name="status_bar_component_time">Time</string>
     <string name="status_bar_component_battery">Battery</string>
     <string name="status_bar_variant_chapter_pages">Chapter pages</string>
@@ -206,6 +208,24 @@
     </plurals>
     <string name="status_bar_standard_page_chars_min">300 chars</string>
     <string name="status_bar_standard_page_chars_max">2000 chars</string>
+    <string name="status_bar_variant_time_remaining">Time remaining</string>
+    <string name="status_bar_time_remaining_chapter">Chapter</string>
+    <string name="status_bar_time_remaining_book">Book</string>
+    <string name="status_bar_time_remaining_under_min">&lt; 1m left</string>
+    <string name="status_bar_time_remaining_minutes_val">%1$dm left</string>
+    <string name="status_bar_time_remaining_hours_val">%1$dh left</string>
+    <string name="status_bar_time_remaining_hours_minutes_val">%1$dh %2$dm left</string>
+    <string name="status_bar_variant_reading_timer">Reading timer</string>
+    <string name="status_bar_reading_timer_session">Current session</string>
+    <string name="status_bar_reading_timer_today">Today</string>
+    <string name="status_bar_timer_session_under_min">&lt; 1m</string>
+    <string name="status_bar_timer_session_minutes_val">%1$dm</string>
+    <string name="status_bar_timer_session_hours_val">%1$dh</string>
+    <string name="status_bar_timer_session_hours_minutes_val">%1$dh %2$dm</string>
+    <string name="status_bar_timer_today_under_min">Today &lt; 1m</string>
+    <string name="status_bar_timer_today_minutes_val">Today %1$dm</string>
+    <string name="status_bar_timer_today_hours_val">Today %1$dh</string>
+    <string name="status_bar_timer_today_hours_minutes_val">Today %1$dh %2$dm</string>
     <string name="status_bar_font_size">Status bar font size</string>
     <string name="status_bar_font_size_val">%1$d sp</string>
     <string name="status_bar_font_size_min">10 sp</string>
