@@ -9,7 +9,6 @@ export type PagedColumnMode = 'auto' | 'single' | 'double';
 
 /** 布局引擎管理的 html/body 保留类名集合，章节切换与 DOM 清洗时受统一白名单保护 */
 export const LAYOUT_MANAGED_CLASSES: ReadonlySet<string> = new Set([
-    'mr-ready', 'mr-mode-paged', 'mr-mode-scroll',
     'paged-mode', 'scroll-mode', 'paged-double-column',
     'writing-horizontal', 'writing-vertical-rl',
     'progression-ltr', 'progression-rtl',

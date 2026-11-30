@@ -6,8 +6,7 @@ import type {
 } from './types';
 import { THEME_MANAGED_CLASSES } from './types';
 import { readerStore, resolvePagedColumnCount } from './store';
-import { purgeInitialTheme, getViewportWidth, getViewportHeight } from './utils';
-import { annotateBlankLines, annotateLeadingSpaces } from './stage/blank-lines';
+import { getViewportWidth, getViewportHeight } from './utils';
 
 export function applyPaletteToDom(palette: PaletteState): void {
     if (typeof document === 'undefined' || !document.documentElement) return;
@@ -57,15 +56,6 @@ export function applyTypographyToDom(typography: TypographyState): void {
 
     if (typography.styleClasses) {
         setStyleClasses(typography.styleClasses);
-        const shouldAnnotateBlank = typography.styleClasses.includes('collapse-blank-lines');
-        const shouldAnnotateLeading = typography.styleClasses.includes('strip-leading-spaces');
-        if ((shouldAnnotateBlank || shouldAnnotateLeading) && typeof document.querySelectorAll === 'function') {
-            const sections = document.querySelectorAll<HTMLElement>('section.mr-chapter');
-            for (let i = 0; i < sections.length; i++) {
-                if (shouldAnnotateBlank) annotateBlankLines(sections[i]);
-                if (shouldAnnotateLeading) annotateLeadingSpaces(sections[i]);
-            }
-        }
     }
 
     if (typography.customFonts) {
@@ -99,30 +89,35 @@ function prewarmActiveCustomFonts(
     }
 }
 
-export function applyCustomFontsToDom(fonts?: CustomFontDto[]): void {
+function upsertHeadStyle(id: string, cssText: string): void {
     if (typeof document === 'undefined' || !document.head) return;
-    let styleEl = document.getElementById?.('mr-custom-fonts') as HTMLStyleElement | null;
-    if (!fonts || fonts.length === 0) {
-        if (styleEl) styleEl.textContent = '';
+    let styleEl = document.getElementById?.(id) as HTMLStyleElement | null;
+    if (!cssText) {
+        if (styleEl && styleEl.textContent !== '') styleEl.textContent = '';
         return;
     }
     if (!styleEl) {
         styleEl = document.createElement('style');
-        styleEl.id = 'mr-custom-fonts';
+        styleEl.id = id;
         document.head.appendChild(styleEl);
+    }
+    if (styleEl.textContent !== cssText) {
+        styleEl.textContent = cssText;
+    }
+}
+
+export function applyCustomFontsToDom(fonts?: CustomFontDto[]): void {
+    if (!fonts || fonts.length === 0) {
+        upsertHeadStyle('mr-custom-fonts', '');
+        return;
     }
     const rules = fonts.map((font) => {
         const weightDesc = font.isVariable
             ? `font-weight: ${font.minWeight ?? 100} ${font.maxWeight ?? 900};`
             : (font.nativeWeight ? `font-weight: ${font.nativeWeight};` : '');
-        return `@font-face {
-  font-family: '${font.id}';
-  src: url('${font.url}') format('${font.format}');
-  font-display: swap;
-  ${weightDesc}
-}`;
+        return `@font-face {\n  font-family: '${font.id}';\n  src: url('${font.url}') format('${font.format}');\n  font-display: swap;\n  ${weightDesc}\n}`;
     }).join('\n');
-    styleEl.textContent = rules;
+    upsertHeadStyle('mr-custom-fonts', rules);
 }
 
 export function applyCustomCssToDom(cssText: string): void {
@@ -133,7 +128,9 @@ export function applyCustomCssToDom(cssText: string): void {
         styleEl.id = 'mr-custom-css';
         document.head.appendChild(styleEl);
     }
-    styleEl.textContent = cssText;
+    if (styleEl.textContent !== cssText) {
+        styleEl.textContent = cssText;
+    }
 }
 
 export function applyLayoutClassesToDom(
@@ -179,32 +176,28 @@ export function setStyleClasses(classes: string[]): void {
     }
 }
 
-/**
- * 在 DOM 就绪时全量同步当前 Store 的全部主题与布局类名至 DOM
- */
 export function syncAllThemeToDom(): void {
     if (typeof document === 'undefined') return;
-    purgeInitialTheme();
     const state = readerStore.getState();
     applyPaletteToDom(state.palette);
     applyTypographyToDom(state.typography);
     applyLayoutClassesToDom(state.layout);
 }
 
-readerStore.subscribeKey('palette', (curr) => {
-    applyPaletteToDom(curr);
-});
-
-readerStore.subscribeKey('typography', (curr) => {
-    applyTypographyToDom(curr);
-});
-
-readerStore.subscribeKey('layout', (curr) => {
-    applyLayoutClassesToDom(curr);
-});
+readerStore.subscribeKey('palette', applyPaletteToDom);
+readerStore.subscribeKey('typography', applyTypographyToDom);
+readerStore.subscribeKey('layout', (curr) => applyLayoutClassesToDom(curr));
 
 let lastViewportW = 0;
 let lastViewportH = 0;
+const viewportResizeListeners = new Set<() => void>();
+
+export function subscribeViewportResize(listener: () => void): () => void {
+    viewportResizeListeners.add(listener);
+    return () => {
+        viewportResizeListeners.delete(listener);
+    };
+}
 
 export const updateViewportVars = (): void => {
     if (typeof document === 'undefined' || !document.documentElement) return;
@@ -219,6 +212,9 @@ export const updateViewportVars = (): void => {
     root.style.setProperty('--reader-viewport-height', `${h}px`);
     root.style.setProperty('--reader-viewport-width', `${w}px`);
     applyLayoutClassesToDom(readerStore.getState().layout, w);
+    for (const listener of viewportResizeListeners) {
+        listener();
+    }
 };
 
 let viewportObserverInitialized = false;
@@ -239,9 +235,7 @@ export function initViewportVars(): () => void {
     window.addEventListener('resize', handleResize, { passive: true });
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
-        observer = new ResizeObserver(() => {
-            updateViewportVars();
-        });
+        observer = new ResizeObserver(handleResize);
         observer.observe(document.documentElement);
     }
 

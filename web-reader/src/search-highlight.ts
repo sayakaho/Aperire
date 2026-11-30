@@ -1,4 +1,4 @@
-import { BLOCK_SELECTOR } from './utils';
+import { BLOCK_SELECTOR, getElementFirstRect } from './utils';
 
 export interface SearchHighlightTarget {
     query: string;
@@ -50,16 +50,11 @@ export function supportsCustomHighlightApi(): boolean {
     );
 }
 
-export function clearSearchHighlights(root?: ParentNode | null): void {
-    if (supportsCustomHighlightApi()) {
-        CSS.highlights.delete(HIGHLIGHT_HIT_NAME);
-        CSS.highlights.delete(HIGHLIGHT_ACTIVE_NAME);
-    }
-
+export function clearMarkElements(markClass: string, root?: ParentNode | null): void {
     const scope = root ?? (typeof document !== 'undefined' ? document.body : null);
     if (!scope || typeof scope.querySelectorAll !== 'function') return;
 
-    const marks = scope.querySelectorAll<HTMLElement>(`mark.${MARK_CLASS}`);
+    const marks = scope.querySelectorAll<HTMLElement>(`mark.${markClass}`);
     if (marks.length === 0) return;
 
     const parentsToNormalize = new Set<Node>();
@@ -78,6 +73,63 @@ export function clearSearchHighlights(root?: ParentNode | null): void {
             parent.normalize();
         }
     });
+}
+
+export function wrapRangeWithMarkClass(range: Range, className: string): HTMLElement | null {
+    if (typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') return null;
+
+    const slices: Array<{ node: Text; start: number; end: number }> = [];
+    const root = range.commonAncestorContainer;
+
+    if (root.nodeType === 3) {
+        slices.push({
+            node: root as Text,
+            start: range.startOffset,
+            end: range.endOffset
+        });
+    } else {
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let current = walker.nextNode() as Text | null;
+        while (current) {
+            const len = current.nodeValue?.length ?? 0;
+            if (len > 0 && range.intersectsNode(current)) {
+                const start = current === range.startContainer ? range.startOffset : 0;
+                const end = current === range.endContainer ? range.endOffset : len;
+                if (end > start) {
+                    slices.push({ node: current, start, end });
+                }
+            }
+            current = walker.nextNode() as Text | null;
+        }
+    }
+
+    let firstMark: HTMLElement | null = null;
+    for (let i = slices.length - 1; i >= 0; i--) {
+        const slice = slices[i];
+        const parent = slice.node.parentNode;
+        if (!parent) continue;
+        let targetNode = slice.node;
+        if (slice.end < (targetNode.nodeValue?.length ?? 0)) {
+            targetNode.splitText(slice.end);
+        }
+        if (slice.start > 0) {
+            targetNode = targetNode.splitText(slice.start);
+        }
+        const mark = document.createElement('mark');
+        mark.className = className;
+        parent.replaceChild(mark, targetNode);
+        mark.appendChild(targetNode);
+        firstMark = mark;
+    }
+    return firstMark;
+}
+
+export function clearSearchHighlights(root?: ParentNode | null): void {
+    if (supportsCustomHighlightApi()) {
+        CSS.highlights.delete(HIGHLIGHT_HIT_NAME);
+        CSS.highlights.delete(HIGHLIGHT_ACTIVE_NAME);
+    }
+    clearMarkElements(MARK_CLASS, root);
 }
 
 function collectBlockSegments(
@@ -120,8 +172,7 @@ export function buildBlockTextModel(block: HTMLElement, blockSet: Set<HTMLElemen
     }
     if (!rawTotal) return null;
 
-    const needsNormalization = /^\s|\s$|[\r\n\t]|\s{2,}/.test(rawTotal);
-    if (!needsNormalization) {
+    if (!/^\s|\s$|[\r\n\t]|\s{2,}/.test(rawTotal)) {
         const offsets: number[] = new Array(segments.length);
         let acc = 0;
         for (let i = 0; i < segments.length; i++) {
@@ -194,10 +245,9 @@ export function buildBlockTextModel(block: HTMLElement, blockSet: Set<HTMLElemen
     }
 
     if (chars.length === 0) return null;
-    const normalized = chars.join('');
 
     return {
-        normalized,
+        normalized: chars.join(''),
         locateRange: (start: number, end: number): Range | null => {
             if (start < 0 || end <= start || end > chars.length) return null;
             const sSeg = segments[startSeg[start]];
@@ -212,68 +262,7 @@ export function buildBlockTextModel(block: HTMLElement, blockSet: Set<HTMLElemen
 }
 
 export function getClientRectFromRange(range: Range): DOMRect | null {
-    if (typeof range.getClientRects === 'function') {
-        const rects = range.getClientRects();
-        if (rects && rects.length > 0) {
-            return rects[0];
-        }
-    }
-    if (typeof range.getBoundingClientRect === 'function') {
-        const rect = range.getBoundingClientRect();
-        if (rect && (rect.width > 0 || rect.height > 0)) {
-            return rect;
-        }
-    }
-    return null;
-}
-
-function wrapRangeWithMarks(range: Range, isActive: boolean): HTMLElement | null {
-    if (typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') return null;
-
-    const slices: Array<{ node: Text; start: number; end: number }> = [];
-    const root = range.commonAncestorContainer;
-
-    if (root.nodeType === 3) {
-        slices.push({
-            node: root as Text,
-            start: range.startOffset,
-            end: range.endOffset
-        });
-    } else {
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        let current = walker.nextNode() as Text | null;
-        while (current) {
-            const len = current.nodeValue?.length ?? 0;
-            if (len > 0 && range.intersectsNode(current)) {
-                const start = current === range.startContainer ? range.startOffset : 0;
-                const end = current === range.endContainer ? range.endOffset : len;
-                if (end > start) {
-                    slices.push({ node: current, start, end });
-                }
-            }
-            current = walker.nextNode() as Text | null;
-        }
-    }
-
-    let firstMark: HTMLElement | null = null;
-    for (let i = slices.length - 1; i >= 0; i--) {
-        const slice = slices[i];
-        const parent = slice.node.parentNode;
-        if (!parent) continue;
-        let targetNode = slice.node;
-        if (slice.end < (targetNode.nodeValue?.length ?? 0)) {
-            targetNode.splitText(slice.end);
-        }
-        if (slice.start > 0) {
-            targetNode = targetNode.splitText(slice.start);
-        }
-        const mark = document.createElement('mark');
-        mark.className = isActive ? `${MARK_CLASS} ${MARK_ACTIVE_CLASS}` : MARK_CLASS;
-        parent.replaceChild(mark, targetNode);
-        mark.appendChild(targetNode);
-        firstMark = mark;
-    }
-    return firstMark;
+    return getElementFirstRect(range);
 }
 
 function selectActiveMatch(
@@ -291,9 +280,7 @@ function selectActiveMatch(
     if (byBlockAndOcc) return byBlockAndOcc;
 
     if (target.activeOccurrenceInChapter >= 0) {
-        const byChapterOcc = matches.find(
-            (m) => m.occurrenceInChapter === target.activeOccurrenceInChapter
-        );
+        const byChapterOcc = matches.find((m) => m.occurrenceInChapter === target.activeOccurrenceInChapter);
         if (byChapterOcc) return byChapterOcc;
     }
 
@@ -307,19 +294,14 @@ export function applySearchHighlightsToSection(
 ): SearchHighlightResult {
     clearSearchHighlights(section);
 
-    if (!section || !target) {
-        return { totalMatches: 0, activeAnchor: null };
-    }
-
+    if (!section || !target) return { totalMatches: 0, activeAnchor: null };
     const query = target.query.trim();
     if (!query || typeof section.querySelectorAll !== 'function') {
         return { totalMatches: 0, activeAnchor: null };
     }
 
     const blocks = Array.from(section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
-    if (blocks.length === 0) {
-        return { totalMatches: 0, activeAnchor: null };
-    }
+    if (blocks.length === 0) return { totalMatches: 0, activeAnchor: null };
 
     const blockSet = new Set(blocks);
     const lowerQuery = query.toLowerCase();
@@ -350,19 +332,12 @@ export function applySearchHighlightsToSection(
         }
     }
 
-    if (matches.length === 0) {
-        return { totalMatches: 0, activeAnchor: null };
-    }
+    if (matches.length === 0) return { totalMatches: 0, activeAnchor: null };
 
     const activeMatch = selectActiveMatch(matches, chapterIndex, target);
 
     if (supportsCustomHighlightApi()) {
-        const otherRanges: Range[] = [];
-        for (const m of matches) {
-            if (m !== activeMatch) {
-                otherRanges.push(m.range);
-            }
-        }
+        const otherRanges = matches.filter((m) => m !== activeMatch).map((m) => m.range);
         if (otherRanges.length > 0) {
             CSS.highlights.set(HIGHLIGHT_HIT_NAME, new Highlight(...otherRanges));
         }
@@ -372,10 +347,7 @@ export function applySearchHighlightsToSection(
         return {
             totalMatches: matches.length,
             activeAnchor: activeMatch
-                ? {
-                    blockIndex: activeMatch.blockIndex,
-                    getClientRect: () => getClientRectFromRange(activeMatch.range)
-                }
+                ? { blockIndex: activeMatch.blockIndex, getClientRect: () => getElementFirstRect(activeMatch.range) }
                 : null
         };
     }
@@ -384,26 +356,14 @@ export function applySearchHighlightsToSection(
     for (let i = matches.length - 1; i >= 0; i--) {
         const m = matches[i];
         const isActive = m === activeMatch;
-        const mark = wrapRangeWithMarks(m.range, isActive);
-        if (isActive && mark) {
-            activeMark = mark;
-        }
+        const mark = wrapRangeWithMarkClass(m.range, isActive ? `${MARK_CLASS} ${MARK_ACTIVE_CLASS}` : MARK_CLASS);
+        if (isActive && mark) activeMark = mark;
     }
 
     return {
         totalMatches: matches.length,
         activeAnchor: activeMatch
-            ? {
-                blockIndex: activeMatch.blockIndex,
-                getClientRect: () => {
-                    if (!activeMark) return null;
-                    if (typeof activeMark.getClientRects === 'function') {
-                        const rects = activeMark.getClientRects();
-                        if (rects && rects.length > 0) return rects[0];
-                    }
-                    return activeMark.getBoundingClientRect();
-                }
-            }
+            ? { blockIndex: activeMatch.blockIndex, getClientRect: () => getElementFirstRect(activeMark) }
             : null
     };
 }

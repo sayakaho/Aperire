@@ -3,16 +3,37 @@ import { THEME_MANAGED_CLASSES } from './types';
 /** 段落级内容块 CSS 选择器，用于二分进度探查与 blockIndex 定位 */
 export const BLOCK_SELECTOR = 'p, h1, h2, h3, h4, h5, h6, blockquote, pre, div.paragraph, div.image-wrapper, div.center, div.illust, figure, img, svg:has(image)';
 
-/** 统一段落块可见性探查结果 */
 export interface VisibleBlock {
     index: number;
     element: HTMLElement;
 }
 
-/**
- * 统一 body CSS class 同步工具
- * 清除非保留类名后，重新应用章节来源的 body 类名
- */
+export interface FrameHandle {
+    readonly id: number;
+    readonly viaTimeout: boolean;
+}
+
+export function scheduleFrame(callback: FrameRequestCallback, fallbackDelayMs = 0): FrameHandle {
+    if (typeof requestAnimationFrame === 'function') {
+        return { id: requestAnimationFrame(callback), viaTimeout: false };
+    }
+    return {
+        id: setTimeout(() => callback(Date.now()), fallbackDelayMs) as unknown as number,
+        viaTimeout: true,
+    };
+}
+
+export function cancelFrame(handle: FrameHandle | null | undefined): void {
+    if (!handle) return;
+    if (!handle.viaTimeout) {
+        if (typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(handle.id);
+        }
+    } else {
+        clearTimeout(handle.id as unknown as ReturnType<typeof setTimeout>);
+    }
+}
+
 export function syncBodyClasses(newClasses: string[], preserved: ReadonlySet<string>): void {
     const current = Array.from(document.body.classList);
     for (const cls of current) {
@@ -27,26 +48,35 @@ export function syncBodyClasses(newClasses: string[], preserved: ReadonlySet<str
     }
 }
 
-/**
- * 幂等且同步清除初始主题内联样式标签，彻底根除 #mr-initial-theme 残留导致的 !important 样式阻断
- */
-export function purgeInitialTheme(): void {
-    if (typeof document === 'undefined') return;
-    const initialTheme = document.getElementById('mr-initial-theme');
-    if (initialTheme) {
-        initialTheme.remove();
+export function resolveChapterIndexFromSection(
+    section: HTMLElement | null | undefined,
+    explicitChapterIndex?: number
+): number | undefined {
+    if (typeof explicitChapterIndex === 'number' && Number.isInteger(explicitChapterIndex) && explicitChapterIndex >= 0) {
+        return explicitChapterIndex;
     }
+    if (!section) return undefined;
+    const raw = section.getAttribute('data-chapter-index');
+    if (raw === null) return undefined;
+    const parsed = parseInt(raw, 10);
+    return !isNaN(parsed) && parsed >= 0 ? parsed : undefined;
 }
 
-/**
- * 幂等展示主舞台并清理初始主题内联样式标签，解决 #mr-initial-theme 残留导致动态样式失效
- */
-export function revealStageOnce(): void {
-    if (typeof document === 'undefined') return;
-    if (document.body && !document.body.classList.contains('mr-ready')) {
-        document.body.classList.add('mr-ready');
+export function getElementFirstRect(el: Element | Range | null | undefined): DOMRect | null {
+    if (!el) return null;
+    if (typeof el.getClientRects === 'function') {
+        const rects = el.getClientRects();
+        if (rects && rects.length > 0) {
+            return rects[0];
+        }
     }
-    purgeInitialTheme();
+    if (typeof el.getBoundingClientRect === 'function') {
+        const rect = el.getBoundingClientRect();
+        if (rect && (rect.width > 0 || rect.height > 0)) {
+            return rect;
+        }
+    }
+    return null;
 }
 
 export function getScrollY(): number {
@@ -83,8 +113,7 @@ export function getScrollWidth(): number {
 }
 
 /**
- * 获取高精度浮点视口宽度（CSS像素）。
- * 杜绝 window.innerWidth 将高分屏非整数视口宽度向下截断为整数导致的累计分页偏移（Subpixel Drift）。
+ * 获取高精度浮点视口宽度（CSS 像素），避免 window.innerWidth 整数截断引发累计分页偏移。
  */
 export function getViewportWidth(): number {
     if (typeof window === 'undefined') return 1;
@@ -98,9 +127,6 @@ export function getViewportWidth(): number {
     return window.innerWidth || 1;
 }
 
-/**
- * 获取高精度浮点视口高度（CSS像素）。
- */
 export function getViewportHeight(): number {
     if (typeof window === 'undefined') return 1;
     if (window.visualViewport && typeof window.visualViewport.height === 'number' && window.visualViewport.height > 0) {
@@ -114,8 +140,7 @@ export function getViewportHeight(): number {
 }
 
 function waitForHtmlImage(img: HTMLImageElement): Promise<void> {
-    if (!img.src) return Promise.resolve();
-    if (img.complete && img.naturalHeight > 0) return Promise.resolve();
+    if (!img.src || (img.complete && img.naturalHeight > 0)) return Promise.resolve();
 
     return new Promise<void>((resolve) => {
         let settled = false;
@@ -154,25 +179,17 @@ function waitForSvgImage(img: SVGImageElement): Promise<void> {
 }
 
 /**
- * 确保指定容器内的所有图片加载并由 GPU 完成位图解码
- * 杜绝异步图片未展开导致的高度与滚动位置计算偏差。
- * 采用原生 img.decode() 保证准确性，配有 1500ms 宽容熔断看门狗（与 Native 端 5000ms 看门狗留足预算），
- * 既防止大图解码被过早截断导致阅读跳变，又杜绝死图导致 Promise 永远卡住。
+ * 确保容器内所有图片加载并由 GPU 完成位图解码；配 1500ms 看门狗与 Native 5000ms 看门狗留足预算。
  */
 export function ensureImagesLoaded(container?: HTMLElement | null, timeoutMs = 1500): Promise<void> {
     const target = container || document.body;
-    const htmlImgs = Array.from(target.querySelectorAll<HTMLImageElement>('img'));
-    const svgImgs = Array.from(target.querySelectorAll<SVGImageElement>('image'));
+    const htmlImgs = target.querySelectorAll<HTMLImageElement>('img');
+    const svgImgs = target.querySelectorAll<SVGImageElement>('image');
+    if (htmlImgs.length === 0 && svgImgs.length === 0) return Promise.resolve();
 
     const tasks: Promise<void>[] = [];
-    for (const img of htmlImgs) {
-        tasks.push(waitForHtmlImage(img));
-    }
-    for (const svgImg of svgImgs) {
-        tasks.push(waitForSvgImage(svgImg));
-    }
-
-    if (tasks.length === 0) return Promise.resolve();
+    for (let i = 0; i < htmlImgs.length; i++) tasks.push(waitForHtmlImage(htmlImgs[i]));
+    for (let i = 0; i < svgImgs.length; i++) tasks.push(waitForSvgImage(svgImgs[i]));
 
     let timer: ReturnType<typeof setTimeout> | null = null;
     const allImagesPromise = Promise.all(tasks).then(() => {});
@@ -181,26 +198,25 @@ export function ensureImagesLoaded(container?: HTMLElement | null, timeoutMs = 1
     });
 
     return Promise.race([allImagesPromise, watchdogPromise]).finally(() => {
-        if (timer !== null) {
-            clearTimeout(timer);
-        }
+        if (timer !== null) clearTimeout(timer);
     });
 }
 
-/**
- * 在章节容器内按规范化路径查找对应的 <img> 或 <image> 元素
- */
-export function findImageElementByPath(
-    container: HTMLElement | null | undefined,
-    targetImagePath?: string | null
-): Element | null {
-    if (!container || !targetImagePath) return null;
-    const cleanTarget = targetImagePath
+function normalizeAssetPath(raw: string): string {
+    return raw
         .split('?')[0]
         .split('#')[0]
         .replace(/^https?:\/\/[^/]+\//i, '')
         .replace(/^\/+/, '')
         .toLowerCase();
+}
+
+export function findImageElementByPath(
+    container: HTMLElement | null | undefined,
+    targetImagePath?: string | null
+): Element | null {
+    if (!container || !targetImagePath) return null;
+    const cleanTarget = normalizeAssetPath(targetImagePath);
     if (!cleanTarget) return null;
 
     const candidates = container.querySelectorAll('img[src], image[href], image');
@@ -217,12 +233,7 @@ export function findImageElementByPath(
         } catch {
             decoded = rawSrc;
         }
-        const normSrc = decoded
-            .split('?')[0]
-            .split('#')[0]
-            .replace(/^https?:\/\/[^/]+\//i, '')
-            .replace(/^\/+/, '')
-            .toLowerCase();
+        const normSrc = normalizeAssetPath(decoded);
         if (normSrc === cleanTarget || normSrc.endsWith('/' + cleanTarget)) {
             return el;
         }
@@ -231,10 +242,7 @@ export function findImageElementByPath(
 }
 
 /**
- * 通用 O(log N) 二分查找：在容器内找到第一个满足可见性谓词的段落块
- *
- * - 水平多栏 (PagedLayout): `predicate = (rect) => rect.right > 20`
- * - 垂直滚动 (ScrollLayout): `predicate = (rect) => rect.bottom > 120`
+ * 通用 O(log N) 二分查找：在容器内找到第一个满足可见性谓词的段落块。
  */
 export function findFirstVisibleBlock(
     containerOrBlocks: HTMLElement | readonly HTMLElement[],
@@ -252,8 +260,7 @@ export function findFirstVisibleBlock(
 
     while (low <= high) {
         const mid = (low + high) >>> 1;
-        const rect = blocks[mid].getBoundingClientRect();
-        if (predicate(rect)) {
+        if (predicate(blocks[mid].getBoundingClientRect())) {
             resultIndex = mid;
             high = mid - 1;
         } else {
@@ -261,10 +268,7 @@ export function findFirstVisibleBlock(
         }
     }
 
-    if (resultIndex === -1) {
-        resultIndex = count - 1;
-    }
-
+    if (resultIndex === -1) resultIndex = count - 1;
     return { index: resultIndex, element: blocks[resultIndex] };
 }
 
@@ -280,9 +284,7 @@ function readCleanBlockText(element: HTMLElement): string {
                 const tag = (node as Element).tagName;
                 if (tag === 'RT' || tag === 'RP') return;
                 const children = node.childNodes;
-                for (let i = 0; i < children.length; i++) {
-                    walk(children[i]);
-                }
+                for (let i = 0; i < children.length; i++) walk(children[i]);
             }
         };
         walk(element);
@@ -291,9 +293,6 @@ function readCleanBlockText(element: HTMLElement): string {
     return element.textContent ?? '';
 }
 
-/**
- * 从当前可见段落块起提取最多 `maxLength` 字符的纯文本摘录，用于阅读足迹菜单预览。
- */
 export function extractBlockSnippet(
     containerOrBlocks: HTMLElement | readonly HTMLElement[] | null | undefined,
     startIndex: number,

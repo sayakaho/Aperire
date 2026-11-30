@@ -8,6 +8,7 @@ import type {
     PagedColumnMode,
     CustomFontDto
 } from './types';
+import { scheduleFrame, cancelFrame, type FrameHandle } from './utils';
 
 export interface NativeBridge {
     onNativeEvent(type: string, payloadJson: string): void;
@@ -213,7 +214,7 @@ function getBridge(): NativeBridge | null {
     return window.ReaderBridge ?? null;
 }
 
-let progressRafId: number | null = null;
+let progressRafHandle: FrameHandle | null = null;
 let pendingProgressPayload: ReaderOutboundEventMap['PROGRESS_CHANGED'] | null = null;
 let lastDispatchedProgress: ReaderOutboundEventMap['PROGRESS_CHANGED'] | null = null;
 
@@ -335,25 +336,10 @@ export const Bridge = {
             ...(normalizedSnippet ? { snippet: normalizedSnippet } : {})
         };
 
-        const safeCancelRaf = (id: number) => {
-            if (typeof cancelAnimationFrame === 'function') {
-                cancelAnimationFrame(id);
-            } else {
-                clearTimeout(id as any);
-            }
-        };
-
-        const safeRequestRaf = (cb: () => void): number => {
-            if (typeof requestAnimationFrame === 'function') {
-                return requestAnimationFrame(cb);
-            }
-            return setTimeout(cb, 16) as unknown as number;
-        };
-
         if (immediate) {
-            if (progressRafId !== null) {
-                safeCancelRaf(progressRafId);
-                progressRafId = null;
+            if (progressRafHandle !== null) {
+                cancelFrame(progressRafHandle);
+                progressRafHandle = null;
             }
             pendingProgressPayload = null;
             lastDispatchedProgress = payload;
@@ -367,9 +353,9 @@ export const Bridge = {
 
         pendingProgressPayload = payload;
 
-        if (progressRafId === null) {
-            progressRafId = safeRequestRaf(() => {
-                progressRafId = null;
+        if (progressRafHandle === null) {
+            progressRafHandle = scheduleFrame(() => {
+                progressRafHandle = null;
                 if (pendingProgressPayload) {
                     if (!isSameProgressPayload(lastDispatchedProgress, pendingProgressPayload)) {
                         const toSend = pendingProgressPayload;
@@ -380,7 +366,7 @@ export const Bridge = {
                         pendingProgressPayload = null;
                     }
                 }
-            });
+            }, 16);
         }
     },
 
@@ -486,14 +472,8 @@ export function _resetInboundBridgeForTesting(): void {
     isClientReady = false;
     isReplaying = false;
     pendingCommands.length = 0;
-    if (progressRafId !== null) {
-        if (typeof cancelAnimationFrame === 'function') {
-            cancelAnimationFrame(progressRafId);
-        } else {
-            clearTimeout(progressRafId as any);
-        }
-        progressRafId = null;
-    }
+    cancelFrame(progressRafHandle);
+    progressRafHandle = null;
     pendingProgressPayload = null;
     lastDispatchedProgress = null;
 }

@@ -1,41 +1,27 @@
 import { Bridge } from './bridge';
-import { BLOCK_SELECTOR } from './utils';
+import { BLOCK_SELECTOR, scheduleFrame, cancelFrame, type FrameHandle } from './utils';
 
 const SCROLL_DEBOUNCE_MS = 120;
 
 let selectionActive = false;
 let scrollDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-let syncRafId: number | null = null;
+let syncRafHandle: FrameHandle | null = null;
 let isCurrentlyScrolling = false;
 let selectionEpoch = 0;
 let activeCleanup: (() => void) | null = null;
-
-function requestFrame(callback: FrameRequestCallback): number {
-    if (typeof requestAnimationFrame === 'function') {
-        return requestAnimationFrame(callback);
-    }
-    return setTimeout(() => callback(Date.now()), 0) as unknown as number;
-}
-
-function cancelFrame(id: number | null): void {
-    if (id === null) return;
-    if (typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(id);
-    } else {
-        clearTimeout(id as unknown as ReturnType<typeof setTimeout>);
-    }
-}
 
 function cancelPendingSync(): void {
     if (scrollDebounceTimer !== null) {
         clearTimeout(scrollDebounceTimer);
         scrollDebounceTimer = null;
     }
-    if (syncRafId !== null) {
-        cancelFrame(syncRafId);
-        syncRafId = null;
-    }
+    cancelFrame(syncRafHandle);
+    syncRafHandle = null;
     isCurrentlyScrolling = false;
+}
+
+function hasPendingOrActiveState(): boolean {
+    return selectionActive || scrollDebounceTimer !== null || syncRafHandle !== null || isCurrentlyScrolling;
 }
 
 function deactivateSelection(notifyBridge: boolean): void {
@@ -56,11 +42,7 @@ export function isSelectionActive(): boolean {
  * 先推进 selectionEpoch 并复位内部状态再移除 DOM Range，防止同步 selectionchange 回调重入。
  */
 export function clearSelection(): void {
-    const shouldNotify = selectionActive
-        || scrollDebounceTimer !== null
-        || syncRafId !== null
-        || isCurrentlyScrolling;
-
+    const shouldNotify = hasPendingOrActiveState();
     deactivateSelection(false);
 
     if (typeof window !== 'undefined' && typeof window.getSelection === 'function') {
@@ -84,9 +66,13 @@ function findBlockIndex(node: Node | null): { blockIndex: number; blockElement: 
     if (!section || typeof section.querySelectorAll !== 'function') {
         return { blockIndex: 0, blockElement: block };
     }
-    const blocks = Array.from(section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
-    const idx = blocks.indexOf(block);
-    return { blockIndex: Math.max(0, idx), blockElement: block };
+    const blocks = section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR);
+    for (let i = 0; i < blocks.length; i++) {
+        if (blocks[i] === block) {
+            return { blockIndex: i, blockElement: block };
+        }
+    }
+    return { blockIndex: 0, blockElement: block };
 }
 
 export interface QuoteAnchor {
@@ -130,17 +116,13 @@ export function syncSelectionCoordinates(isScrolling = false): void {
     if (typeof window === 'undefined' || typeof window.getSelection !== 'function') return;
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
-        if (selectionActive || scrollDebounceTimer !== null || syncRafId !== null || isCurrentlyScrolling) {
-            deactivateSelection(true);
-        }
+        if (hasPendingOrActiveState()) deactivateSelection(true);
         return;
     }
 
     const text = sel.toString().trim();
     if (!text) {
-        if (selectionActive || scrollDebounceTimer !== null || syncRafId !== null || isCurrentlyScrolling) {
-            deactivateSelection(true);
-        }
+        if (hasPendingOrActiveState()) deactivateSelection(true);
         return;
     }
 
@@ -162,8 +144,6 @@ export function syncSelectionCoordinates(isScrolling = false): void {
     const lastLine = clientRects.length > 0 ? clientRects[clientRects.length - 1] : rect;
     const dpr = window.devicePixelRatio || 1;
 
-    const anchor = extractQuoteAnchor(range, text);
-
     Bridge.sendEvent('TEXT_SELECTION_CHANGED', {
         active: true,
         isScrolling: false,
@@ -180,7 +160,7 @@ export function syncSelectionCoordinates(isScrolling = false): void {
             lastLineTop: lastLine.top * dpr,
             lastLineBottom: lastLine.bottom * dpr,
         },
-        anchor
+        anchor: extractQuoteAnchor(range, text)
     });
 }
 
@@ -194,18 +174,12 @@ export function destroySelection(): void {
 
 export function initSelection(): () => void {
     destroySelection();
-    if (typeof document === 'undefined') {
-        return () => {};
-    }
+    if (typeof document === 'undefined') return () => {};
 
     const onSelectionChange = (): void => {
-        if (isCurrentlyScrolling) {
-            return;
-        }
-        syncSelectionCoordinates(false);
+        if (!isCurrentlyScrolling) syncSelectionCoordinates(false);
     };
 
-    // 垂直滚动监听：边滑动边选词时淡出菜单，滚动暂停后立即刷新吸附
     const onScroll = (): void => {
         if (!selectionActive) return;
 
@@ -219,10 +193,8 @@ export function initSelection(): () => void {
             clearTimeout(scrollDebounceTimer);
             scrollDebounceTimer = null;
         }
-        if (syncRafId !== null) {
-            cancelFrame(syncRafId);
-            syncRafId = null;
-        }
+        cancelFrame(syncRafHandle);
+        syncRafHandle = null;
 
         const epoch = selectionEpoch;
         scrollDebounceTimer = setTimeout(() => {
@@ -232,25 +204,24 @@ export function initSelection(): () => void {
                 return;
             }
             isCurrentlyScrolling = false;
-            syncRafId = requestFrame(() => {
-                syncRafId = null;
-                if (epoch !== selectionEpoch || !selectionActive) return;
-                syncSelectionCoordinates(false);
+            syncRafHandle = scheduleFrame(() => {
+                syncRafHandle = null;
+                if (epoch === selectionEpoch && selectionActive) {
+                    syncSelectionCoordinates(false);
+                }
             });
         }, SCROLL_DEBOUNCE_MS);
     };
 
     const onTouchEnd = (): void => {
         if (!selectionActive || isCurrentlyScrolling) return;
-        if (syncRafId !== null) {
-            cancelFrame(syncRafId);
-            syncRafId = null;
-        }
+        cancelFrame(syncRafHandle);
         const epoch = selectionEpoch;
-        syncRafId = requestFrame(() => {
-            syncRafId = null;
-            if (epoch !== selectionEpoch || !selectionActive || isCurrentlyScrolling) return;
-            syncSelectionCoordinates(false);
+        syncRafHandle = scheduleFrame(() => {
+            syncRafHandle = null;
+            if (epoch === selectionEpoch && selectionActive && !isCurrentlyScrolling) {
+                syncSelectionCoordinates(false);
+            }
         });
     };
 

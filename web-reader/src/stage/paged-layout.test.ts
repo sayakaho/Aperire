@@ -95,21 +95,7 @@ describe('PagedLayout Isolation & Zero-Scroll Transform Engine', () => {
         (globalThis as any).window = origWindow;
     });
 
-    it('should strip head styles belonging to other chapters upon mount', () => {
-        let removedCh1 = false;
-        let removedCh2 = false;
-
-        headElements = [
-            {
-                getAttribute: (attr: string) => attr === 'data-chapter-index' ? '1' : null,
-                remove: () => { removedCh1 = true; }
-            },
-            {
-                getAttribute: (attr: string) => attr === 'data-chapter-index' ? '2' : null,
-                remove: () => { removedCh2 = true; }
-            }
-        ];
-
+    it('should reset transform and animation layers upon mount', () => {
         const dummySection = {
             scrollWidth: 1200,
             querySelector: () => null,
@@ -118,7 +104,7 @@ describe('PagedLayout Isolation & Zero-Scroll Transform Engine', () => {
             setAttribute: () => {},
             getAttribute: () => '2',
             getAnimations: () => [],
-            style: {}
+            style: { transform: 'translate3d(-416px, 0, 0)', opacity: '0.5' }
         } as unknown as HTMLElement;
 
         const entryChapter2: StageEntry = {
@@ -130,9 +116,8 @@ describe('PagedLayout Isolation & Zero-Scroll Transform Engine', () => {
 
         pagedLayout.mount(entryChapter2);
 
-        expect(removedCh1).toBe(true);
-        expect(removedCh2).toBe(false);
         expect(dummySection.style.transform).toBe('translate3d(0px, 0, 0)');
+        expect(dummySection.style.opacity).toBe('1');
     });
 
     it('should implement getVisibleBlockIndex returning 0 when no visible blocks found', () => {

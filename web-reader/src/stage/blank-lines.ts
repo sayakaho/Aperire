@@ -1,9 +1,8 @@
 /**
  * Idempotent blank-line & redundant <br> annotator for mounted chapter sections.
  *
- * Strictly annotates elements with CSS classes (`mr-blank-line` / `mr-redundant-br`)
- * without inserting or removing DOM nodes, keeping block indices stable for search,
- * selection anchors, and TTS playback.
+ * Annotates elements with CSS classes (`mr-blank-line` / `mr-redundant-br`) or wraps
+ * leading whitespace in `span.mr-leading-space` without altering block indices.
  */
 
 const IGNORED_WHITESPACE_REGEX = /[\s\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u3000\uFEFF]+/g;
@@ -29,37 +28,14 @@ function isProtectedContainer(el: HTMLElement): boolean {
     ) {
         return true;
     }
-    if (typeof el.closest === 'function' && el.closest('figure, pre, code, table')) {
-        return true;
-    }
-    return false;
+    return typeof el.closest === 'function' && Boolean(el.closest('figure, pre, code, table'));
 }
 
-function findPrevSignificantSibling(node: Node): Node | null {
-    let cur = node.previousSibling;
+function findSignificantSibling(node: Node, dir: 'previousSibling' | 'nextSibling'): Node | null {
+    let cur = node[dir];
     while (cur) {
-        if (cur.nodeType === 8) { // Comment
-            cur = cur.previousSibling;
-            continue;
-        }
-        if (cur.nodeType === 3 && isEffectivelyBlankText(cur.textContent)) {
-            cur = cur.previousSibling;
-            continue;
-        }
-        return cur;
-    }
-    return null;
-}
-
-function findNextSignificantSibling(node: Node): Node | null {
-    let cur = node.nextSibling;
-    while (cur) {
-        if (cur.nodeType === 8) {
-            cur = cur.nextSibling;
-            continue;
-        }
-        if (cur.nodeType === 3 && isEffectivelyBlankText(cur.textContent)) {
-            cur = cur.nextSibling;
+        if (cur.nodeType === 8 || (cur.nodeType === 3 && isEffectivelyBlankText(cur.textContent))) {
+            cur = cur[dir];
             continue;
         }
         return cur;
@@ -95,8 +71,8 @@ export function annotateBlankLines(section: HTMLElement | null | undefined): voi
         if (typeof br.closest === 'function' && br.closest('pre, code, .mr-blank-line')) {
             continue;
         }
-        const prev = findPrevSignificantSibling(br);
-        const next = findNextSignificantSibling(br);
+        const prev = findSignificantSibling(br, 'previousSibling');
+        const next = findSignificantSibling(br, 'nextSibling');
         if (isBrElement(prev) || (prev !== null && next === null)) {
             br.classList?.add?.('mr-redundant-br');
         }
@@ -118,23 +94,20 @@ function wrapLeadingWhitespaceInBlock(container: Node): boolean {
             if (raw.length === 0) continue;
 
             const match = LEADING_WHITESPACE_REGEX.exec(raw);
-            if (!match) {
-                return true;
-            }
+            if (!match) return true;
 
             const leadingLen = match[0].length;
-            const span = doc.createElement('span');
-            span.className = 'mr-leading-space';
             const parent = textNode.parentNode;
             if (!parent) return true;
 
+            const span = doc.createElement('span');
+            span.className = 'mr-leading-space';
             if (leadingLen < raw.length) {
                 textNode.splitText(leadingLen);
                 parent.insertBefore(span, textNode);
                 span.appendChild(textNode);
                 return true;
             }
-
             parent.insertBefore(span, textNode);
             span.appendChild(textNode);
             continue;
@@ -146,10 +119,7 @@ function wrapLeadingWhitespaceInBlock(container: Node): boolean {
             if (LEADING_SPACE_SKIP_TAGS.has(tag) || el.classList?.contains?.('mr-leading-space')) {
                 continue;
             }
-            if (LEADING_SPACE_STOP_TAGS.has(tag)) {
-                return true;
-            }
-            if (wrapLeadingWhitespaceInBlock(el)) {
+            if (LEADING_SPACE_STOP_TAGS.has(tag) || wrapLeadingWhitespaceInBlock(el)) {
                 return true;
             }
         }
@@ -157,10 +127,6 @@ function wrapLeadingWhitespaceInBlock(container: Node): boolean {
     return false;
 }
 
-/**
- * 幂等包裹段落开头的多余空白为 `span.mr-leading-space`，
- * 仅在启用 `body.strip-leading-spaces` 时隐藏，确保可随时无损恢复且不改变块索引。
- */
 export function annotateLeadingSpaces(section: HTMLElement | null | undefined): void {
     if (!section || typeof section.querySelectorAll !== 'function') return;
     if (leadingSpaceAnnotatedSections.has(section)) return;
@@ -169,12 +135,24 @@ export function annotateLeadingSpaces(section: HTMLElement | null | undefined): 
     const blocks = section.querySelectorAll<HTMLElement>('p, div');
     for (let i = 0; i < blocks.length; i++) {
         const el = blocks[i];
-        if (isProtectedContainer(el)) continue;
-        if (el.classList?.contains?.('mr-blank-line')) continue;
+        if (isProtectedContainer(el) || el.classList?.contains?.('mr-blank-line')) continue;
         if (el.tagName?.toUpperCase() === 'DIV' && el.querySelector(BLOCK_DESCENDANT_SELECTOR) !== null) {
             continue;
         }
         if (isEffectivelyBlankText(el.textContent)) continue;
         wrapLeadingWhitespaceInBlock(el);
+    }
+}
+
+export function annotateSectionIfEnabled(
+    section: HTMLElement | null | undefined,
+    styleClasses?: readonly string[]
+): void {
+    if (!section || !styleClasses || styleClasses.length === 0) return;
+    if (styleClasses.includes('collapse-blank-lines')) {
+        annotateBlankLines(section);
+    }
+    if (styleClasses.includes('strip-leading-spaces')) {
+        annotateLeadingSpaces(section);
     }
 }

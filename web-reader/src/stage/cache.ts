@@ -1,6 +1,6 @@
 import type { ChapterBundlePayload } from '../types';
-import { getMetadata } from '../store';
-import { annotateBlankLines, annotateLeadingSpaces } from './blank-lines';
+import { getMetadata, readerStore } from '../store';
+import { annotateSectionIfEnabled } from './blank-lines';
 
 const IMG_SRC_GLOBAL_REGEX = /<img\b[^>]*?\bsrc=["']([^"']+)["']/gi;
 const DEFAULT_MAX_CACHED_CHAPTERS = 10;
@@ -9,31 +9,24 @@ const MAX_PREWARM_IMAGES_PER_CHAPTER = 3;
 const MAX_PREPARED_IMAGES_PER_CHAPTER = 8;
 const MAX_PREPARED_SECTIONS = 2;
 
-interface IdleDeadlineLike {
-    didTimeout: boolean;
-    timeRemaining(): number;
+interface IdleHandle {
+    readonly id: number;
+    readonly isIdle: boolean;
 }
 
-type IdleScheduleFn = (cb: (deadline: IdleDeadlineLike) => void, opts?: { timeout: number }) => number;
-type IdleCancelFn = (id: number) => void;
-
-function scheduleIdleTask(cb: () => void): { id: number; isIdle: boolean } {
+function scheduleIdleTask(cb: () => void): IdleHandle {
     const g = globalThis as unknown as {
-        requestIdleCallback?: IdleScheduleFn;
+        requestIdleCallback?: (fn: () => void, opts?: { timeout: number }) => number;
     };
     if (typeof g.requestIdleCallback === 'function') {
-        const id = g.requestIdleCallback(() => cb(), { timeout: 350 });
-        return { id, isIdle: true };
+        return { id: g.requestIdleCallback(cb, { timeout: 350 }), isIdle: true };
     }
-    const id = setTimeout(cb, 0) as unknown as number;
-    return { id, isIdle: false };
+    return { id: setTimeout(cb, 0) as unknown as number, isIdle: false };
 }
 
-function cancelIdleTask(handle: { id: number; isIdle: boolean } | null): void {
+function cancelIdleTask(handle: IdleHandle | null): void {
     if (!handle) return;
-    const g = globalThis as unknown as {
-        cancelIdleCallback?: IdleCancelFn;
-    };
+    const g = globalThis as unknown as { cancelIdleCallback?: (id: number) => void };
     if (handle.isIdle && typeof g.cancelIdleCallback === 'function') {
         g.cancelIdleCallback(handle.id);
     } else {
@@ -51,8 +44,8 @@ export class ChapterCache {
     private warmedResourceUrls = new Set<string>();
     private lastAnchorIndex = 0;
     private preloadGeneration = 0;
-    private pendingIdleHandle: { id: number; isIdle: boolean } | null = null;
-    private pendingPrepareHandle: { id: number; isIdle: boolean } | null = null;
+    private pendingIdleHandle: IdleHandle | null = null;
+    private pendingPrepareHandle: IdleHandle | null = null;
 
     has(chapterIndex: number): boolean {
         return this.bundleCache.has(chapterIndex);
@@ -80,23 +73,15 @@ export class ChapterCache {
         fallbackUrl?: string
     ): Promise<ChapterBundlePayload | null> {
         const cached = this.bundleCache.get(chapterIndex);
-        if (cached !== undefined) {
-            return cached;
-        }
+        if (cached !== undefined) return cached;
 
         const inFlight = this.loadingPromises.get(chapterIndex);
-        if (inFlight) {
-            return inFlight;
-        }
+        if (inFlight) return inFlight;
 
         const meta = getMetadata();
-        let url = (chapterIndex >= 0 && chapterIndex < meta.chapterUrls.length) ? meta.chapterUrls[chapterIndex] : null;
-        if (!url && fallbackUrl) {
-            url = fallbackUrl;
-            if (meta.chapterUrls && chapterIndex >= 0) {
-                meta.chapterUrls[chapterIndex] = fallbackUrl;
-            }
-        }
+        const url = ((chapterIndex >= 0 && chapterIndex < meta.chapterUrls.length)
+            ? meta.chapterUrls[chapterIndex]
+            : null) || fallbackUrl || null;
         if (!url) return null;
 
         let promise: Promise<ChapterBundlePayload | null>;
@@ -112,10 +97,6 @@ export class ChapterCache {
                     this.bundleCache.set(chapterIndex, payload);
                     this.evictFarthestIfNeeded(chapterIndex);
                     return payload;
-                })
-                .catch((err) => {
-                    this.loadingPromises.delete(chapterIndex);
-                    throw err;
                 })
                 .finally(() => {
                     this.loadingPromises.delete(chapterIndex);
@@ -136,11 +117,7 @@ export class ChapterCache {
         }
         this.preparedSections.delete(chapterIndex);
         this.preparedSections.set(chapterIndex, section);
-        while (this.preparedSections.size > MAX_PREPARED_SECTIONS) {
-            const oldestKey = this.preparedSections.keys().next().value;
-            if (oldestKey === undefined || oldestKey === chapterIndex) break;
-            this.preparedSections.delete(oldestKey);
-        }
+        this.trimPreparedSections(chapterIndex);
     }
 
     scheduleWindowPreload(centerIndex: number): void {
@@ -182,9 +159,7 @@ export class ChapterCache {
             };
 
             if (cached) {
-                if (shouldWarmAssets) {
-                    this.prewarmBundleAssets(cached);
-                }
+                if (shouldWarmAssets) this.prewarmBundleAssets(cached);
                 scheduleStep();
                 return;
             }
@@ -196,15 +171,12 @@ export class ChapterCache {
 
             this.loadChapter(idx)
                 .then((bundle) => {
-                    if (generation !== this.preloadGeneration) return;
-                    if (bundle && shouldWarmAssets) {
+                    if (generation === this.preloadGeneration && bundle && shouldWarmAssets) {
                         this.prewarmBundleAssets(bundle);
                     }
                 })
                 .catch(() => {})
-                .finally(() => {
-                    scheduleStep();
-                });
+                .finally(scheduleStep);
         };
 
         this.pendingIdleHandle = scheduleIdleTask(runNext);
@@ -235,8 +207,9 @@ export class ChapterCache {
             }
             this.loadChapter(chapterIndex)
                 .then((bundle) => {
-                    if (!bundle || generation !== this.preloadGeneration) return;
-                    this.buildPreparedSection(chapterIndex, bundle);
+                    if (bundle && generation === this.preloadGeneration) {
+                        this.buildPreparedSection(chapterIndex, bundle);
+                    }
                 })
                 .catch(() => {});
         });
@@ -262,13 +235,15 @@ export class ChapterCache {
         if (!section.getAttribute('data-chapter-index')) {
             section.setAttribute('data-chapter-index', `${chapterIndex}`);
         }
-        annotateBlankLines(section);
-        annotateLeadingSpaces(section);
+        annotateSectionIfEnabled(section, readerStore.getState().typography.styleClasses);
         this.preparedSections.set(chapterIndex, section);
+        this.trimPreparedSections(chapterIndex);
+    }
 
+    private trimPreparedSections(protectedChapterIndex: number): void {
         while (this.preparedSections.size > MAX_PREPARED_SECTIONS) {
             const oldestKey = this.preparedSections.keys().next().value;
-            if (oldestKey === undefined || oldestKey === chapterIndex) break;
+            if (oldestKey === undefined || oldestKey === protectedChapterIndex) break;
             this.preparedSections.delete(oldestKey);
         }
     }
@@ -316,12 +291,8 @@ export class ChapterCache {
             if (cssUrl && !this.warmedResourceUrls.has(cssUrl)) {
                 this.warmedResourceUrls.add(cssUrl);
                 fetch(cssUrl)
-                    .then((res) => {
-                        if (!res.ok) this.warmedResourceUrls.delete(cssUrl);
-                    })
-                    .catch(() => {
-                        this.warmedResourceUrls.delete(cssUrl);
-                    });
+                    .then((res) => { if (!res.ok) this.warmedResourceUrls.delete(cssUrl); })
+                    .catch(() => { this.warmedResourceUrls.delete(cssUrl); });
             }
         }
 
@@ -336,23 +307,16 @@ export class ChapterCache {
             this.warmedResourceUrls.add(imgSrc);
             if (typeof Image === 'function') {
                 const img = new Image();
-                img.onerror = () => {
-                    this.warmedResourceUrls.delete(imgSrc);
-                };
+                const release = () => { this.warmedResourceUrls.delete(imgSrc); };
+                img.onerror = release;
                 img.src = imgSrc;
                 if (typeof img.decode === 'function') {
-                    img.decode().catch(() => {
-                        this.warmedResourceUrls.delete(imgSrc);
-                    });
+                    img.decode().catch(release);
                 }
             } else {
                 fetch(imgSrc)
-                    .then((res) => {
-                        if (!res.ok) this.warmedResourceUrls.delete(imgSrc);
-                    })
-                    .catch(() => {
-                        this.warmedResourceUrls.delete(imgSrc);
-                    });
+                    .then((res) => { if (!res.ok) this.warmedResourceUrls.delete(imgSrc); })
+                    .catch(() => { this.warmedResourceUrls.delete(imgSrc); });
             }
         }
     }

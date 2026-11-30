@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { annotateBlankLines, annotateLeadingSpaces, isEffectivelyBlankText } from './blank-lines';
+import { annotateBlankLines, annotateLeadingSpaces, annotateSectionIfEnabled, isEffectivelyBlankText } from './blank-lines';
 
 interface FakeNode {
     nodeType: number;
@@ -287,5 +287,32 @@ describe('annotateLeadingSpaces', () => {
 
         expect(preP.childNodes.length).toBe(1);
         expect(preP.childNodes[0].textContent).toBe('    indented code');
+    });
+
+    it('skips DOM traversal and mutation when collapse/strip style classes are disabled', () => {
+        const { createEl, createText } = createDomTree();
+        const blankP = createEl('p');
+        blankP.appendChild(createText('\u3000'));
+        const indentedP = createEl('p');
+        indentedP.appendChild(createText('\u3000正文'));
+
+        let queries = 0;
+        const section: any = {
+            querySelectorAll: (sel: string) => {
+                queries += 1;
+                return sel === 'p, div' ? [blankP, indentedP] : [];
+            }
+        };
+
+        annotateSectionIfEnabled(section, []);
+        expect(queries).toBe(0);
+        expect(blankP.classList.contains('mr-blank-line')).toBe(false);
+        expect(indentedP.childNodes.length).toBe(1);
+
+        annotateSectionIfEnabled(section, ['collapse-blank-lines', 'strip-leading-spaces']);
+        expect(queries).toBeGreaterThan(0);
+        expect(blankP.classList.contains('mr-blank-line')).toBe(true);
+        expect(indentedP.childNodes.length).toBe(2);
+        expect(indentedP.childNodes[0].classList.contains('mr-leading-space')).toBe(true);
     });
 });

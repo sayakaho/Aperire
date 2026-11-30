@@ -10,147 +10,8 @@ import {
 } from './bridge';
 import { readerStore, getMetadata } from './store';
 
-interface FrameHandle {
-    readonly id: number;
-    readonly viaTimeout: boolean;
-}
-
-function requestFrame(callback: FrameRequestCallback): FrameHandle {
-    if (typeof requestAnimationFrame === 'function') {
-        return {
-            id: requestAnimationFrame(callback),
-            viaTimeout: false,
-        };
-    }
-    return {
-        id: setTimeout(() => callback(Date.now()), 0) as unknown as number,
-        viaTimeout: true,
-    };
-}
-
-function cancelFrame(handle: FrameHandle | null): void {
-    if (!handle) return;
-    if (!handle.viaTimeout) {
-        if (typeof cancelAnimationFrame === 'function') {
-            cancelAnimationFrame(handle.id);
-        }
-    } else {
-        clearTimeout(handle.id as unknown as ReturnType<typeof setTimeout>);
-    }
-}
-
-let activeReanchorToken = 0;
-let reanchorRafHandle: FrameHandle | null = null;
-let cleanupInteractionListeners: (() => void) | null = null;
-
-function detachReanchorInteractionListeners(): void {
-    if (cleanupInteractionListeners) {
-        cleanupInteractionListeners();
-        cleanupInteractionListeners = null;
-    }
-}
-
 export function cancelPendingReanchor(): void {
-    activeReanchorToken += 1;
-    cancelFrame(reanchorRafHandle);
-    reanchorRafHandle = null;
-    detachReanchorInteractionListeners();
-}
-
-function attachReanchorInteractionListeners(token: number): void {
-    detachReanchorInteractionListeners();
-
-    const targetWindow = typeof window !== 'undefined' && typeof window.addEventListener === 'function'
-        ? window
-        : null;
-    const targetDocument = typeof document !== 'undefined' && typeof document.addEventListener === 'function'
-        ? document
-        : null;
-
-    if (!targetWindow && !targetDocument) {
-        return;
-    }
-
-    const onUserInteraction = () => {
-        if (token === activeReanchorToken) {
-            cancelPendingReanchor();
-        }
-    };
-
-    if (targetWindow) {
-        targetWindow.addEventListener('wheel', onUserInteraction, { passive: true });
-        targetWindow.addEventListener('keydown', onUserInteraction, { passive: true });
-        targetWindow.addEventListener('touchmove', onUserInteraction, { passive: true });
-    }
-    if (targetDocument) {
-        targetDocument.addEventListener('touchmove', onUserInteraction, { passive: true });
-    }
-
-    cleanupInteractionListeners = () => {
-        if (targetWindow && typeof targetWindow.removeEventListener === 'function') {
-            targetWindow.removeEventListener('wheel', onUserInteraction);
-            targetWindow.removeEventListener('keydown', onUserInteraction);
-            targetWindow.removeEventListener('touchmove', onUserInteraction);
-        }
-        if (targetDocument && typeof targetDocument.removeEventListener === 'function') {
-            targetDocument.removeEventListener('touchmove', onUserInteraction);
-        }
-    };
-}
-
-function isReanchorValid(
-    token: number,
-    capturedChapter: number,
-    capturedEpoch: number
-): boolean {
-    return (
-        token === activeReanchorToken &&
-        stageManager.isStageSettled() &&
-        stageManager.getCurrentChapterIndex() === capturedChapter &&
-        stageManager.getStageEpoch() === capturedEpoch
-    );
-}
-
-function scheduleReanchor(anchorBlockIndex: number, awaitFontsReady: boolean): void {
-    cancelPendingReanchor();
-
-    if (!stageManager.isStageSettled() || anchorBlockIndex < 0) {
-        return;
-    }
-
-    const token = activeReanchorToken;
-    const capturedChapter = stageManager.getCurrentChapterIndex();
-    const capturedEpoch = stageManager.getStageEpoch();
-
-    attachReanchorInteractionListeners(token);
-
-    const scheduleFrameStep = () => {
-        if (!isReanchorValid(token, capturedChapter, capturedEpoch)) {
-            if (token === activeReanchorToken) {
-                cancelPendingReanchor();
-            }
-            return;
-        }
-
-        reanchorRafHandle = requestFrame(() => {
-            if (token === activeReanchorToken) {
-                reanchorRafHandle = null;
-                detachReanchorInteractionListeners();
-            }
-            if (!isReanchorValid(token, capturedChapter, capturedEpoch)) {
-                return;
-            }
-            stageManager.scrollToBlock(anchorBlockIndex);
-        });
-    };
-
-    const fontsReady =
-        awaitFontsReady && typeof document !== 'undefined' ? document.fonts?.ready : undefined;
-    if (fontsReady && typeof fontsReady.then === 'function') {
-        fontsReady.then(scheduleFrameStep, scheduleFrameStep);
-    } else {
-        scheduleFrameStep();
-    }
+    stageManager.cancelPendingReanchor();
 }
 
 export function handleReaderCommand(cmd: ReaderInboundCommand): void {
@@ -159,7 +20,6 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
             const prevUuid = getMetadata().bookUuid;
             const isBookChanged = Boolean(prevUuid && prevUuid !== cmd.bookUuid);
             if (isBookChanged) {
-                cancelPendingReanchor();
                 stageManager.resetStage();
             }
             readerStore.update('metadata', {
@@ -172,16 +32,14 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
             });
             break;
         }
-        case 'SET_BOOK_BOUNDARIES': {
+        case 'SET_BOOK_BOUNDARIES':
             readerStore.update('metadata', {
                 canPullPrevBook: Boolean(cmd.canPullPrevBook),
                 canPullNextBook: Boolean(cmd.canPullNextBook),
             });
             break;
-        }
         case 'RESET_STAGE': {
             const preserveCache = Boolean(cmd.preserveCache);
-            cancelPendingReanchor();
             stageManager.resetStage(preserveCache);
             if (!preserveCache) {
                 readerStore.update('metadata', {
@@ -205,9 +63,7 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
             break;
         case 'APPLY_TYPOGRAPHY': {
             const canReanchor = stageManager.isStageSettled();
-            const anchorBlockIndex = canReanchor
-                ? stageManager.getVisibleBlockIndex()
-                : -1;
+            const anchorBlockIndex = canReanchor ? stageManager.getVisibleBlockIndex() : -1;
             readerStore.update('typography', {
                 fontSizePx: cmd.fontSizePx,
                 lineHeight: cmd.lineHeight,
@@ -225,32 +81,28 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 customFonts: cmd.customFonts,
             });
             if (canReanchor && anchorBlockIndex >= 0) {
-                scheduleReanchor(anchorBlockIndex, true);
+                stageManager.scheduleReanchor(anchorBlockIndex, true);
             } else {
-                cancelPendingReanchor();
+                stageManager.cancelPendingReanchor();
             }
             break;
         }
-        case 'RELOAD_CHAPTER': {
-            cancelPendingReanchor();
+        case 'RELOAD_CHAPTER':
             stageManager.reloadCurrentChapter().catch((err: any) => {
                 console.error('[WebReader] RELOAD_CHAPTER failed:', err);
                 Bridge.reportError(err?.message || String(err), err?.stack);
             });
             break;
-        }
         case 'APPLY_CUSTOM_CSS': {
             const canReanchor = stageManager.isStageSettled();
-            const anchorBlockIndex = canReanchor
-                ? stageManager.getVisibleBlockIndex()
-                : -1;
+            const anchorBlockIndex = canReanchor ? stageManager.getVisibleBlockIndex() : -1;
             applyCustomCssToDom(cmd.cssText);
             if (canReanchor && anchorBlockIndex >= 0) {
                 stageManager.pagedLayout.markDirty();
                 stageManager.scrollLayout.markDirty();
-                scheduleReanchor(anchorBlockIndex, false);
+                stageManager.scheduleReanchor(anchorBlockIndex, false);
             } else {
-                cancelPendingReanchor();
+                stageManager.cancelPendingReanchor();
             }
             break;
         }
@@ -271,7 +123,7 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 prevLayout.progression !== nextProgression ||
                 prevLayout.columnMode !== nextColumnMode
             ) {
-                cancelPendingReanchor();
+                stageManager.cancelPendingReanchor();
             }
             readerStore.update('layout', {
                 mode: nextMode,
@@ -286,7 +138,6 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
             break;
         }
         case 'NAVIGATE':
-            cancelPendingReanchor();
             stageManager.navigate({
                 requestId: cmd.requestId,
                 chapterIndex: cmd.chapterIndex,
@@ -305,7 +156,6 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
             });
             break;
         case 'TURN_PAGE':
-            cancelPendingReanchor();
             if (cmd.forward) {
                 stageManager.turnNextPage();
             } else {
@@ -341,7 +191,7 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
 }
 
 export function bootstrap(): void {
-    cancelPendingReanchor();
+    stageManager.cancelPendingReanchor();
     syncAllThemeToDom();
     markInboundReady();
     Bridge.notifyInitReady();
