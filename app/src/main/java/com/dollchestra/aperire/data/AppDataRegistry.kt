@@ -12,6 +12,7 @@ import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.CloudDirectoryScanner
+import com.dollchestra.aperire.data.remote.CloudScanCacheStore
 import com.dollchestra.aperire.data.remote.CloudTransferManager
 import com.dollchestra.aperire.data.remote.CoverSearchService
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
@@ -136,7 +137,8 @@ object AppDataRegistry {
             CloudDirectoryScanner(
                 webDavConfigStore = webDavConfigStore,
                 googleAccountStore = googleAccountStore,
-                googleAuthManager = googleAuthManager
+                googleAuthManager = googleAuthManager,
+                cacheStore = CloudScanCacheStore(context)
             )
         }
         val cloudTransferManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {

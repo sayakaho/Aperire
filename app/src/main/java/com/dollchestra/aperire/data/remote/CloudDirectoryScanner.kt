@@ -3,6 +3,7 @@ package com.dollchestra.aperire.data.remote
 import android.os.SystemClock
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
+import com.dollchestra.aperire.data.remote.google.DriveChangesPage
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
@@ -11,6 +12,7 @@ import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -19,11 +21,15 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
+@Serializable
 data class CloudScannedBook(
     val source: CloudImportSource,
     val name: String,
@@ -31,6 +37,7 @@ data class CloudScannedBook(
     val lastModifiedMillis: Long,
     val directoryDisplayName: String,
     val boundDirectoryId: String,
+    val parentFolderId: String? = null,
 )
 
 data class CloudScanReport(
@@ -51,29 +58,92 @@ data class CloudCacheLookupResult(
         get() = freshDirectoryIds.isNotEmpty() || staleDirectoryIds.isNotEmpty()
 }
 
+@Serializable
+internal data class TrackedDriveFolder(
+    val id: String,
+    val parentId: String?,
+    val name: String,
+    val depth: Int,
+)
+
+@Serializable
 internal data class CloudCachedDirectoryBucket(
     val directoryId: String,
     val serviceType: CloudServiceType,
     val accountFingerprint: String,
     val rawFiles: List<CloudScannedBook>,
     val scannedAtMillis: Long,
+    val rootRemoteIdOrPath: String = "",
+    val rootDisplayPath: String = "",
+    val driveCanonicalRootId: String? = null,
+    val driveChangePageToken: String? = null,
+    val trackedDriveFolders: List<TrackedDriveFolder> = emptyList(),
 )
 
 /**
- * 进程会话级云端目录原始文件缓存，支持 5 分钟 Fresh 命中与超时 SWR 复用，
+ * 云端目录原始文件缓存（支持可选磁盘持久化），提供 5 分钟 Fresh 命中与冷启动 SWR 复用，
  * 过滤规则变更（扩展名/最小体积）纯内存重算零网络开销。
  */
 internal class CloudScanMemoryCache(
     private val freshTtlMillis: Long = DEFAULT_FRESH_TTL_MILLIS,
+    private val persistence: CloudScanCacheStore? = null,
 ) {
     companion object {
         const val DEFAULT_FRESH_TTL_MILLIS = 5L * 60L * 1000L
     }
 
+    private val loadLock = Any()
+    private val loadedFromDisk = AtomicBoolean(persistence == null)
     private val buckets = ConcurrentHashMap<String, CloudCachedDirectoryBucket>()
 
+    private fun ensureLoaded() {
+        if (loadedFromDisk.get()) return
+        synchronized(loadLock) {
+            if (loadedFromDisk.get()) return
+            persistence?.loadBuckets()?.forEach { bucket ->
+                buckets[bucket.directoryId] = bucket
+            }
+            loadedFromDisk.set(true)
+        }
+    }
+
+    private fun persistSnapshot() {
+        persistence?.saveBuckets(buckets.values.toList())
+    }
+
+    fun getBucket(directoryId: String): CloudCachedDirectoryBucket? {
+        ensureLoaded()
+        return buckets[directoryId]
+    }
+
     fun put(bucket: CloudCachedDirectoryBucket) {
+        ensureLoaded()
         buckets[bucket.directoryId] = bucket
+        persistSnapshot()
+    }
+
+    fun retainOnly(activeDirectoryIds: Set<String>) {
+        ensureLoaded()
+        var removed = false
+        val iterator = buckets.keys.iterator()
+        while (iterator.hasNext()) {
+            if (iterator.next() !in activeDirectoryIds) {
+                iterator.remove()
+                removed = true
+            }
+        }
+        if (removed) {
+            persistSnapshot()
+        }
+    }
+
+    fun markAllStale() {
+        ensureLoaded()
+        if (buckets.isEmpty()) return
+        for ((key, bucket) in buckets) {
+            buckets[key] = bucket.copy(scannedAtMillis = 0L)
+        }
+        persistSnapshot()
     }
 
     fun lookup(
@@ -83,6 +153,7 @@ internal class CloudScanMemoryCache(
         minFileSizeKb: Int,
         nowMillis: Long,
     ): CloudCacheLookupResult {
+        ensureLoaded()
         if (directories.isEmpty()) return CloudCacheLookupResult()
 
         val normalizedExts = supportedExtensions.map { it.trim().lowercase() }.toSet()
@@ -104,8 +175,8 @@ internal class CloudScanMemoryCache(
                 continue
             }
 
-            val ageMillis = (nowMillis - cached.scannedAtMillis).coerceAtLeast(0L)
-            if (ageMillis <= freshTtlMillis) {
+            val ageMillis = nowMillis - cached.scannedAtMillis
+            if (cached.scannedAtMillis > 0L && ageMillis in 0L..freshTtlMillis) {
                 freshIds.add(dir.id)
             } else {
                 staleIds.add(dir.id)
@@ -127,7 +198,11 @@ internal class CloudScanMemoryCache(
     }
 
     fun clear() {
-        buckets.clear()
+        synchronized(loadLock) {
+            buckets.clear()
+            loadedFromDisk.set(true)
+        }
+        persistence?.clear()
     }
 }
 
@@ -146,10 +221,10 @@ internal fun matchesCloudBookFilter(
 /**
  * 统一云端目录浏览器与绑定目录递归扫描器（WebDAV / Google Drive）。
  *
- * 内置进程会话级 5 分钟 Fresh 缓存与 SWR 增量刷新：
- * - 短时间重复进入导入页直接复用缓存，修改扩展名/体积过滤或删除目录零网络开销；
- * - 新增目录仅扫描新增项，手动刷新则强制穿透缓存；
- * - 各云端来源独立容错，单个服务离线或鉴权过期不影响其它来源与既有缓存。
+ * - 持久化缓存 + 5 分钟 Fresh + 冷启动 SWR 瞬开；
+ * - Google Drive 冷扫采用官方 Batch API（`/batch/drive/v3`）按层合并至多 100 目录/往返，
+ *   复扫优先通过 `changes.list` 增量同步；
+ * - 支持流式回调 [onPartialBooks]，首次冷扫边扫边产出结果。
  */
 class CloudDirectoryScanner(
     private val webDavConfigStore: WebDavConfigStore,
@@ -157,17 +232,20 @@ class CloudDirectoryScanner(
     private val googleAuthManager: GoogleAuthManager,
     private val webDavClient: WebDavClient = WebDavClient(),
     private val googleDriveClient: GoogleDriveClient = GoogleDriveClient(),
-    private val clockMillis: () -> Long = { SystemClock.elapsedRealtime() },
+    cacheStore: CloudScanCacheStore? = null,
+    private val clockMillis: () -> Long = { System.currentTimeMillis() },
 ) {
     companion object {
-        private const val MAX_RECURSION_DEPTH = 6
-        private const val MAX_CONCURRENT_REQUESTS_PER_SERVICE = 3
+        internal const val MAX_RECURSION_DEPTH = 6
+        private const val MAX_CONCURRENT_REQUESTS_PER_SERVICE = 6
+        private const val PARTIAL_EMIT_INTERVAL_MS = 250L
     }
 
-    private val memoryCache = CloudScanMemoryCache()
+    private val memoryCache = CloudScanMemoryCache(persistence = cacheStore)
 
+    /** 标记缓存过期以便下次打开后台刷新，但保留磁盘 SWR 与 Drive 增量游标。 */
     fun invalidateCache() {
-        memoryCache.clear()
+        memoryCache.markAllStale()
     }
 
     suspend fun browseDirectory(
@@ -199,9 +277,6 @@ class CloudDirectoryScanner(
         }
     }
 
-    /**
-     * 读取当前绑定云端目录的会话级缓存命中状态，供导入页决定 0ms 瞬开还是 SWR 静默刷新。
-     */
     suspend fun readCachedScanState(
         directories: List<CloudScanDirectory>,
         supportedExtensions: Set<String>,
@@ -209,13 +284,15 @@ class CloudDirectoryScanner(
     ): CloudCacheLookupResult {
         if (directories.isEmpty()) return CloudCacheLookupResult()
         val fingerprints = resolveAccountFingerprints()
-        return memoryCache.lookup(
-            directories = directories,
-            accountFingerprints = fingerprints,
-            supportedExtensions = supportedExtensions,
-            minFileSizeKb = minFileSizeKb,
-            nowMillis = clockMillis(),
-        )
+        return withContext(Dispatchers.IO) {
+            memoryCache.lookup(
+                directories = directories,
+                accountFingerprints = fingerprints,
+                supportedExtensions = supportedExtensions,
+                minFileSizeKb = minFileSizeKb,
+                nowMillis = clockMillis(),
+            )
+        }
     }
 
     suspend fun scanBoundDirectories(
@@ -224,18 +301,21 @@ class CloudDirectoryScanner(
         minFileSizeKb: Int,
         forceRefresh: Boolean = false,
         onProgress: ((scannedCount: Int) -> Unit)? = null,
+        onPartialBooks: ((books: List<CloudScannedBook>) -> Unit)? = null,
     ): CloudScanReport = coroutineScope {
         if (directories.isEmpty()) return@coroutineScope CloudScanReport()
 
         val now = clockMillis()
         val fingerprints = resolveAccountFingerprints()
-        val lookup = memoryCache.lookup(
-            directories = directories,
-            accountFingerprints = fingerprints,
-            supportedExtensions = supportedExtensions,
-            minFileSizeKb = minFileSizeKb,
-            nowMillis = now,
-        )
+        val lookup = withContext(Dispatchers.IO) {
+            memoryCache.lookup(
+                directories = directories,
+                accountFingerprints = fingerprints,
+                supportedExtensions = supportedExtensions,
+                minFileSizeKb = minFileSizeKb,
+                nowMillis = now,
+            )
+        }
 
         val dirsToScan = if (forceRefresh) {
             directories
@@ -252,9 +332,16 @@ class CloudDirectoryScanner(
         val minBytes = minFileSizeKb.coerceAtLeast(0).toLong() * 1024L
         val foundCount = AtomicInteger(0)
         val errors = ConcurrentHashMap<CloudServiceType, Throwable>()
+        val emitPartial = buildPartialEmitter(
+            directories = directories,
+            freshIds = if (forceRefresh) emptySet() else lookup.freshDirectoryIds,
+            normalizedExts = normalizedExts,
+            minBytes = minBytes,
+            onPartialBooks = onPartialBooks,
+        )
 
         val grouped = dirsToScan.groupBy { it.serviceType }
-        val jobs = grouped.map { (serviceType, serviceDirs) ->
+        grouped.map { (serviceType, serviceDirs) ->
             async {
                 when (serviceType) {
                     CloudServiceType.WebDAV -> scanWebDavDirectories(
@@ -264,7 +351,8 @@ class CloudDirectoryScanner(
                         minBytes = minBytes,
                         foundCount = foundCount,
                         errors = errors,
-                        onProgress = onProgress
+                        onProgress = onProgress,
+                        onPartialDirSnapshot = emitPartial,
                     )
                     CloudServiceType.GoogleDrive -> scanGoogleDriveDirectories(
                         directories = serviceDirs,
@@ -273,24 +361,75 @@ class CloudDirectoryScanner(
                         minBytes = minBytes,
                         foundCount = foundCount,
                         errors = errors,
-                        onProgress = onProgress
+                        onProgress = onProgress,
+                        onPartialDirSnapshot = emitPartial,
                     )
                 }
             }
-        }
-        jobs.awaitAll()
+        }.awaitAll()
 
-        val mergedLookup = memoryCache.lookup(
-            directories = directories,
-            accountFingerprints = fingerprints,
-            supportedExtensions = supportedExtensions,
-            minFileSizeKb = minFileSizeKb,
-            nowMillis = clockMillis(),
-        )
+        val mergedLookup = withContext(Dispatchers.IO) {
+            memoryCache.retainOnly(directories.mapTo(HashSet(directories.size)) { it.id })
+            memoryCache.lookup(
+                directories = directories,
+                accountFingerprints = fingerprints,
+                supportedExtensions = supportedExtensions,
+                minFileSizeKb = minFileSizeKb,
+                nowMillis = clockMillis(),
+            )
+        }
         CloudScanReport(
             books = mergedLookup.cachedBooks,
             errorsByService = errors.toMap()
         )
+    }
+
+    private fun buildPartialEmitter(
+        directories: List<CloudScanDirectory>,
+        freshIds: Set<String>,
+        normalizedExts: Set<String>,
+        minBytes: Long,
+        onPartialBooks: ((List<CloudScannedBook>) -> Unit)?,
+    ): (String, List<CloudScannedBook>) -> Unit {
+        if (onPartialBooks == null) return { _, _ -> }
+        val partialRawByDir = ConcurrentHashMap<String, List<CloudScannedBook>>()
+        for (dir in directories) {
+            if (dir.id in freshIds) {
+                memoryCache.getBucket(dir.id)?.let { bucket ->
+                    partialRawByDir[dir.id] = bucket.rawFiles
+                }
+            }
+        }
+        val lastEmitMs = AtomicLong(0L)
+        return { dirId, rawFiles ->
+            partialRawByDir[dirId] = rawFiles
+            val nowUptime = SystemClock.uptimeMillis()
+            val prev = lastEmitMs.get()
+            if (nowUptime - prev >= PARTIAL_EMIT_INTERVAL_MS && lastEmitMs.compareAndSet(prev, nowUptime)) {
+                val filtered = collectFilteredPartial(directories, partialRawByDir, normalizedExts, minBytes)
+                if (filtered.isNotEmpty()) {
+                    onPartialBooks(filtered)
+                }
+            }
+        }
+    }
+
+    private fun collectFilteredPartial(
+        directories: List<CloudScanDirectory>,
+        partialRawByDir: Map<String, List<CloudScannedBook>>,
+        normalizedExts: Set<String>,
+        minBytes: Long,
+    ): List<CloudScannedBook> {
+        val matched = ArrayList<CloudScannedBook>()
+        for (dir in directories) {
+            val files = partialRawByDir[dir.id] ?: continue
+            for (file in files) {
+                if (matchesCloudBookFilter(file.name, file.size, normalizedExts, minBytes)) {
+                    matched.add(file)
+                }
+            }
+        }
+        return matched.distinctBy { it.source.canonicalUri }
     }
 
     private suspend fun resolveAccountFingerprints(): Map<CloudServiceType, String> {
@@ -310,6 +449,8 @@ class CloudDirectoryScanner(
         )
     }
 
+    // region WebDAV Scanning
+
     private suspend fun scanWebDavDirectories(
         directories: List<CloudScanDirectory>,
         accountFingerprint: String,
@@ -318,6 +459,7 @@ class CloudDirectoryScanner(
         foundCount: AtomicInteger,
         errors: MutableMap<CloudServiceType, Throwable>,
         onProgress: ((Int) -> Unit)?,
+        onPartialDirSnapshot: (String, List<CloudScannedBook>) -> Unit,
     ) {
         val config = webDavConfigStore.configFlow.first()
         if (!config.isValid) {
@@ -346,18 +488,26 @@ class CloudDirectoryScanner(
                         rawCollected = rawCollected,
                         dirHadError = dirHadError,
                         errors = errors,
-                        onProgress = onProgress
+                        onProgress = onProgress,
+                        onPartialDirSnapshot = onPartialDirSnapshot,
                     )
                     if (!dirHadError.get()) {
-                        memoryCache.put(
-                            CloudCachedDirectoryBucket(
-                                directoryId = rootDir.id,
-                                serviceType = CloudServiceType.WebDAV,
-                                accountFingerprint = accountFingerprint,
-                                rawFiles = rawCollected.distinctBy { it.source.canonicalUri },
-                                scannedAtMillis = clockMillis()
+                        val snapshot = synchronized(rawCollected) {
+                            rawCollected.distinctBy { it.source.canonicalUri }
+                        }
+                        withContext(Dispatchers.IO) {
+                            memoryCache.put(
+                                CloudCachedDirectoryBucket(
+                                    directoryId = rootDir.id,
+                                    serviceType = CloudServiceType.WebDAV,
+                                    accountFingerprint = accountFingerprint,
+                                    rawFiles = snapshot,
+                                    scannedAtMillis = clockMillis(),
+                                    rootRemoteIdOrPath = rootDir.remotePathOrId,
+                                    rootDisplayPath = rootDir.displayPath,
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }.awaitAll()
@@ -379,6 +529,7 @@ class CloudDirectoryScanner(
         dirHadError: AtomicBoolean,
         errors: MutableMap<CloudServiceType, Throwable>,
         onProgress: ((Int) -> Unit)?,
+        onPartialDirSnapshot: (String, List<CloudScannedBook>) -> Unit,
     ) {
         currentCoroutineContext().ensureActive()
         if (depth > MAX_RECURSION_DEPTH) return
@@ -398,28 +549,35 @@ class CloudDirectoryScanner(
 
         val entries = listResult.getOrDefault(emptyList())
         val subDirs = mutableListOf<RemoteFileEntry>()
+        var addedAnyBook = false
         for (entry in entries) {
             if (entry.isDirectory) {
                 subDirs.add(entry)
             } else {
                 val itemDisplayPath = "${currentDisplayPath.trimEnd('/')}/${entry.name}"
-                val scannedBook = CloudScannedBook(
-                    source = CloudImportSource(
-                        serviceType = CloudServiceType.WebDAV,
-                        remoteIdOrPath = entry.idOrPath,
-                        displayPath = itemDisplayPath,
-                    ),
-                    name = entry.name,
-                    size = entry.size,
-                    lastModifiedMillis = entry.lastModifiedMillis,
-                    directoryDisplayName = currentDisplayPath,
-                    boundDirectoryId = boundDirectory.id,
+                rawCollected.add(
+                    CloudScannedBook(
+                        source = CloudImportSource(
+                            serviceType = CloudServiceType.WebDAV,
+                            remoteIdOrPath = entry.idOrPath,
+                            displayPath = itemDisplayPath,
+                        ),
+                        name = entry.name,
+                        size = entry.size,
+                        lastModifiedMillis = entry.lastModifiedMillis,
+                        directoryDisplayName = currentDisplayPath,
+                        boundDirectoryId = boundDirectory.id,
+                    )
                 )
-                rawCollected.add(scannedBook)
                 if (matchesCloudBookFilter(entry.name, entry.size, supportedExtensions, minBytes)) {
+                    addedAnyBook = true
                     onProgress?.invoke(foundCount.incrementAndGet())
                 }
             }
+        }
+        if (addedAnyBook) {
+            val snapshot = synchronized(rawCollected) { ArrayList(rawCollected) }
+            onPartialDirSnapshot(boundDirectory.id, snapshot)
         }
 
         if (depth < MAX_RECURSION_DEPTH && subDirs.isNotEmpty()) {
@@ -441,13 +599,18 @@ class CloudDirectoryScanner(
                             rawCollected = rawCollected,
                             dirHadError = dirHadError,
                             errors = errors,
-                            onProgress = onProgress
+                            onProgress = onProgress,
+                            onPartialDirSnapshot = onPartialDirSnapshot,
                         )
                     }
                 }.awaitAll()
             }
         }
     }
+
+    // endregion
+
+    // region Google Drive Batch BFS & Incremental Changes Sync
 
     private suspend fun scanGoogleDriveDirectories(
         directories: List<CloudScanDirectory>,
@@ -457,6 +620,7 @@ class CloudDirectoryScanner(
         foundCount: AtomicInteger,
         errors: MutableMap<CloudServiceType, Throwable>,
         onProgress: ((Int) -> Unit)?,
+        onPartialDirSnapshot: (String, List<CloudScannedBook>) -> Unit,
     ) {
         val profile = googleAccountStore.profileFlow.first()
         if (!profile.isConfigured) {
@@ -472,38 +636,41 @@ class CloudDirectoryScanner(
         }
         val accessToken = tokenResult.getOrThrow()
         val semaphore = Semaphore(MAX_CONCURRENT_REQUESTS_PER_SERVICE)
+        val sharedChangesByToken = ConcurrentHashMap<String, Result<DriveChangesPage>>()
 
         coroutineScope {
             directories.map { rootDir ->
                 async {
-                    val rawCollected = Collections.synchronizedList(mutableListOf<CloudScannedBook>())
-                    val visited = ConcurrentHashMap.newKeySet<String>()
-                    val dirHadError = AtomicBoolean(false)
-                    walkGoogleDriveRecursive(
-                        accessToken = accessToken,
-                        boundDirectory = rootDir,
-                        folderId = rootDir.remotePathOrId.ifBlank { GoogleDriveClient.DRIVE_ROOT_FOLDER_ID },
-                        currentDisplayPath = rootDir.displayPath,
-                        depth = 0,
-                        visited = visited,
-                        semaphore = semaphore,
-                        supportedExtensions = supportedExtensions,
-                        minBytes = minBytes,
-                        foundCount = foundCount,
-                        rawCollected = rawCollected,
-                        dirHadError = dirHadError,
-                        errors = errors,
-                        onProgress = onProgress
-                    )
-                    if (!dirHadError.get()) {
-                        memoryCache.put(
-                            CloudCachedDirectoryBucket(
-                                directoryId = rootDir.id,
-                                serviceType = CloudServiceType.GoogleDrive,
-                                accountFingerprint = accountFingerprint,
-                                rawFiles = rawCollected.distinctBy { it.source.canonicalUri },
-                                scannedAtMillis = clockMillis()
-                            )
+                    val existingBucket = memoryCache.getBucket(rootDir.id)
+                    val deltaSynced = if (existingBucket != null && canUseDriveDeltaSync(existingBucket, rootDir, accountFingerprint)) {
+                        tryIncrementalDriveSync(
+                            accessToken = accessToken,
+                            rootDir = rootDir,
+                            existingBucket = existingBucket,
+                            accountFingerprint = accountFingerprint,
+                            semaphore = semaphore,
+                            sharedChangesByToken = sharedChangesByToken,
+                            supportedExtensions = supportedExtensions,
+                            minBytes = minBytes,
+                            foundCount = foundCount,
+                            errors = errors,
+                            onProgress = onProgress,
+                        )
+                    } else {
+                        false
+                    }
+                    if (!deltaSynced && errors[CloudServiceType.GoogleDrive] !is RemoteAuthException) {
+                        scanGoogleDriveDirectoryCold(
+                            accessToken = accessToken,
+                            rootDir = rootDir,
+                            accountFingerprint = accountFingerprint,
+                            semaphore = semaphore,
+                            supportedExtensions = supportedExtensions,
+                            minBytes = minBytes,
+                            foundCount = foundCount,
+                            errors = errors,
+                            onProgress = onProgress,
+                            onPartialDirSnapshot = onPartialDirSnapshot,
                         )
                     }
                 }
@@ -511,87 +678,198 @@ class CloudDirectoryScanner(
         }
     }
 
-    private suspend fun walkGoogleDriveRecursive(
+    private fun canUseDriveDeltaSync(
+        bucket: CloudCachedDirectoryBucket,
+        rootDir: CloudScanDirectory,
+        accountFingerprint: String,
+    ): Boolean = bucket.serviceType == CloudServiceType.GoogleDrive &&
+        bucket.accountFingerprint == accountFingerprint &&
+        bucket.rootRemoteIdOrPath == rootDir.remotePathOrId &&
+        bucket.rootDisplayPath == rootDir.displayPath &&
+        !bucket.driveCanonicalRootId.isNullOrBlank() &&
+        !bucket.driveChangePageToken.isNullOrBlank() &&
+        bucket.trackedDriveFolders.isNotEmpty()
+
+    private suspend fun tryIncrementalDriveSync(
         accessToken: String,
-        boundDirectory: CloudScanDirectory,
-        folderId: String,
-        currentDisplayPath: String,
-        depth: Int,
-        visited: MutableSet<String>,
+        rootDir: CloudScanDirectory,
+        existingBucket: CloudCachedDirectoryBucket,
+        accountFingerprint: String,
+        semaphore: Semaphore,
+        sharedChangesByToken: ConcurrentHashMap<String, Result<DriveChangesPage>>,
+        supportedExtensions: Set<String>,
+        minBytes: Long,
+        foundCount: AtomicInteger,
+        errors: MutableMap<CloudServiceType, Throwable>,
+        onProgress: ((Int) -> Unit)?,
+    ): Boolean {
+        val pageToken = existingBucket.driveChangePageToken ?: return false
+        val canonicalRootId = existingBucket.driveCanonicalRootId ?: return false
+
+        val changesResult = sharedChangesByToken[pageToken] ?: semaphore.withPermit {
+            googleDriveClient.listChanges(accessToken, pageToken)
+        }.also { sharedChangesByToken.putIfAbsent(pageToken, it) }
+
+        if (changesResult.isFailure) {
+            val error = changesResult.exceptionOrNull()
+            if (error is CancellationException) throw error
+            if (isDriveInvalidTokenError(error)) return false
+            if (error != null) errors.putIfAbsent(CloudServiceType.GoogleDrive, error)
+            return true
+        }
+
+        val changesPage = changesResult.getOrThrow()
+        val outcome = applyDriveChangesToSubtree(
+            boundDirectoryId = rootDir.id,
+            canonicalRootId = canonicalRootId,
+            rootDisplayPath = rootDir.displayPath,
+            existingFolders = existingBucket.trackedDriveFolders,
+            existingFiles = existingBucket.rawFiles,
+            changes = changesPage.changes,
+            maxDepth = MAX_RECURSION_DEPTH,
+        )
+        if (outcome !is DriveDeltaApplyOutcome.Applied) return false
+
+        val trackedFolders = LinkedHashMap<String, TrackedDriveFolder>(outcome.updatedFolders.size)
+        outcome.updatedFolders.forEach { trackedFolders[it.id] = it }
+        val rawFilesById = LinkedHashMap<String, CloudScannedBook>(outcome.updatedFiles.size)
+        outcome.updatedFiles.forEach { rawFilesById[it.source.remoteIdOrPath] = it }
+
+        if (outcome.newlyEnteredFolderIds.isNotEmpty()) {
+            val dirHadError = AtomicBoolean(false)
+            val crawler = DriveBatchCrawlContext(
+                googleDriveClient = googleDriveClient,
+                accessToken = accessToken,
+                boundDirectory = rootDir,
+                semaphore = semaphore,
+                trackedFolders = trackedFolders,
+                folderDisplayPaths = HashMap(outcome.folderDisplayPaths),
+                folderDepths = HashMap(outcome.folderDepths),
+                rawFilesById = rawFilesById,
+                supportedExtensions = supportedExtensions,
+                minBytes = minBytes,
+                foundCount = foundCount,
+                dirHadError = dirHadError,
+                errors = errors,
+                maxDepth = MAX_RECURSION_DEPTH,
+                onProgress = onProgress,
+                onPartialWave = null,
+            )
+            crawler.crawl(outcome.newlyEnteredFolderIds.map { id -> id to (outcome.folderDepths[id] ?: 1) })
+            if (dirHadError.get()) return true
+        }
+
+        withContext(Dispatchers.IO) {
+            memoryCache.put(
+                CloudCachedDirectoryBucket(
+                    directoryId = rootDir.id,
+                    serviceType = CloudServiceType.GoogleDrive,
+                    accountFingerprint = accountFingerprint,
+                    rawFiles = rawFilesById.values.distinctBy { it.source.canonicalUri },
+                    scannedAtMillis = clockMillis(),
+                    rootRemoteIdOrPath = rootDir.remotePathOrId,
+                    rootDisplayPath = rootDir.displayPath,
+                    driveCanonicalRootId = canonicalRootId,
+                    driveChangePageToken = changesPage.newStartPageToken,
+                    trackedDriveFolders = trackedFolders.values.toList(),
+                )
+            )
+        }
+        return true
+    }
+
+    private fun isDriveInvalidTokenError(error: Throwable?): Boolean = when (error) {
+        is RemoteNotFoundException, is RemoteBodyException -> true
+        is RemoteHttpException -> error.statusCode == 400 || error.statusCode == 410
+        else -> false
+    }
+
+    private suspend fun scanGoogleDriveDirectoryCold(
+        accessToken: String,
+        rootDir: CloudScanDirectory,
+        accountFingerprint: String,
         semaphore: Semaphore,
         supportedExtensions: Set<String>,
         minBytes: Long,
         foundCount: AtomicInteger,
-        rawCollected: MutableList<CloudScannedBook>,
-        dirHadError: AtomicBoolean,
         errors: MutableMap<CloudServiceType, Throwable>,
         onProgress: ((Int) -> Unit)?,
+        onPartialDirSnapshot: (String, List<CloudScannedBook>) -> Unit,
     ) {
-        currentCoroutineContext().ensureActive()
-        if (depth > MAX_RECURSION_DEPTH) return
-        if (!visited.add(folderId)) return
-
-        val listResult = semaphore.withPermit {
-            googleDriveClient.listDriveChildren(accessToken, folderId)
+        val startTokenResult = semaphore.withPermit {
+            googleDriveClient.getChangesStartPageToken(accessToken)
         }
-        if (listResult.isFailure) {
-            val error = listResult.exceptionOrNull()
-            if (error is CancellationException) throw error
-            dirHadError.set(true)
-            if (error != null) errors.putIfAbsent(CloudServiceType.GoogleDrive, error)
-            return
+        val startPageToken = if (startTokenResult.isSuccess) {
+            startTokenResult.getOrNull()
+        } else {
+            val tokenErr = startTokenResult.exceptionOrNull()
+            if (tokenErr is CancellationException) throw tokenErr
+            if (tokenErr is RemoteAuthException || tokenErr is RemoteForbiddenException) {
+                errors.putIfAbsent(CloudServiceType.GoogleDrive, tokenErr)
+                return
+            }
+            null
         }
 
-        val entries = listResult.getOrDefault(emptyList())
-        val subDirs = mutableListOf<RemoteFileEntry>()
-        for (entry in entries) {
-            if (entry.isDirectory) {
-                subDirs.add(entry)
-            } else {
-                val itemDisplayPath = "${currentDisplayPath.trimEnd('/')}/${entry.name}"
-                val scannedBook = CloudScannedBook(
-                    source = CloudImportSource(
-                        serviceType = CloudServiceType.GoogleDrive,
-                        remoteIdOrPath = entry.idOrPath,
-                        displayPath = itemDisplayPath,
-                    ),
-                    name = entry.name,
-                    size = entry.size,
-                    lastModifiedMillis = entry.lastModifiedMillis,
-                    directoryDisplayName = currentDisplayPath,
-                    boundDirectoryId = boundDirectory.id,
+        val initialRootId = rootDir.remotePathOrId.ifBlank { GoogleDriveClient.DRIVE_ROOT_FOLDER_ID }
+        val trackedFolders = LinkedHashMap<String, TrackedDriveFolder>().apply {
+            put(
+                initialRootId,
+                TrackedDriveFolder(id = initialRootId, parentId = null, name = rootDir.displayPath, depth = 0)
+            )
+        }
+        val rawFilesById = LinkedHashMap<String, CloudScannedBook>()
+        val dirHadError = AtomicBoolean(false)
+
+        val crawler = DriveBatchCrawlContext(
+            googleDriveClient = googleDriveClient,
+            accessToken = accessToken,
+            boundDirectory = rootDir,
+            semaphore = semaphore,
+            trackedFolders = trackedFolders,
+            folderDisplayPaths = HashMap<String, String>().apply { put(initialRootId, rootDir.displayPath) },
+            folderDepths = HashMap<String, Int>().apply { put(initialRootId, 0) },
+            rawFilesById = rawFilesById,
+            supportedExtensions = supportedExtensions,
+            minBytes = minBytes,
+            foundCount = foundCount,
+            dirHadError = dirHadError,
+            errors = errors,
+            maxDepth = MAX_RECURSION_DEPTH,
+            onProgress = onProgress,
+            onPartialWave = { snapshot -> onPartialDirSnapshot(rootDir.id, snapshot) },
+        )
+        val discoveredCanonicalRoot = crawler.crawl(listOf(initialRootId to 0))
+        if (dirHadError.get()) return
+
+        val canonicalRootId = when {
+            initialRootId != GoogleDriveClient.DRIVE_ROOT_FOLDER_ID -> initialRootId
+            !discoveredCanonicalRoot.isNullOrBlank() -> discoveredCanonicalRoot
+            else -> semaphore.withPermit {
+                googleDriveClient.resolveCanonicalFolderId(accessToken, initialRootId)
+            }.getOrNull() ?: initialRootId
+        }
+
+        val finalizedFolders = remapDriveRootIdInFolders(trackedFolders.values, initialRootId, canonicalRootId)
+        val finalizedFiles = remapDriveRootIdInFiles(rawFilesById.values, initialRootId, canonicalRootId)
+
+        withContext(Dispatchers.IO) {
+            memoryCache.put(
+                CloudCachedDirectoryBucket(
+                    directoryId = rootDir.id,
+                    serviceType = CloudServiceType.GoogleDrive,
+                    accountFingerprint = accountFingerprint,
+                    rawFiles = finalizedFiles.distinctBy { it.source.canonicalUri },
+                    scannedAtMillis = clockMillis(),
+                    rootRemoteIdOrPath = rootDir.remotePathOrId,
+                    rootDisplayPath = rootDir.displayPath,
+                    driveCanonicalRootId = canonicalRootId,
+                    driveChangePageToken = startPageToken,
+                    trackedDriveFolders = finalizedFolders,
                 )
-                rawCollected.add(scannedBook)
-                if (matchesCloudBookFilter(entry.name, entry.size, supportedExtensions, minBytes)) {
-                    onProgress?.invoke(foundCount.incrementAndGet())
-                }
-            }
-        }
-
-        if (depth < MAX_RECURSION_DEPTH && subDirs.isNotEmpty()) {
-            coroutineScope {
-                subDirs.map { child ->
-                    async {
-                        val childDisplayPath = "${currentDisplayPath.trimEnd('/')}/${child.name}"
-                        walkGoogleDriveRecursive(
-                            accessToken = accessToken,
-                            boundDirectory = boundDirectory,
-                            folderId = child.idOrPath,
-                            currentDisplayPath = childDisplayPath,
-                            depth = depth + 1,
-                            visited = visited,
-                            semaphore = semaphore,
-                            supportedExtensions = supportedExtensions,
-                            minBytes = minBytes,
-                            foundCount = foundCount,
-                            rawCollected = rawCollected,
-                            dirHadError = dirHadError,
-                            errors = errors,
-                            onProgress = onProgress
-                        )
-                    }
-                }.awaitAll()
-            }
+            )
         }
     }
+
+    // endregion
 }

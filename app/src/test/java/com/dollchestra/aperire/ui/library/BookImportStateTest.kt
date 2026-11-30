@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.library
 
+import com.dollchestra.aperire.domain.system.CloudServiceType
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -339,6 +340,85 @@ class BookImportStateTest {
         assertEquals(
             settings,
             resolveBookImportModalOnStage(settings, ImportWorkspaceStage.Scanning(scannedCount = 12))
+        )
+    }
+
+    @Test
+    fun resolveImportFolderHeaderDisplay_splitsLeafAndParentAcrossLocalAndCloudPaths() {
+        assertEquals(
+            ImportFolderHeaderDisplay(title = "手动选择的文件", showTrailingSlash = false, parentPath = null),
+            resolveImportFolderHeaderDisplay(
+                rawPath = "手动选择的文件",
+                isFilePath = false,
+                serviceType = null
+            )
+        )
+        assertEquals(
+            ImportFolderHeaderDisplay(title = "/", showTrailingSlash = false, parentPath = null),
+            resolveImportFolderHeaderDisplay(
+                rawPath = "/",
+                isFilePath = true,
+                serviceType = null
+            )
+        )
+        assertEquals(
+            ImportFolderHeaderDisplay(title = "轻小说", showTrailingSlash = true, parentPath = null),
+            resolveImportFolderHeaderDisplay(
+                rawPath = "轻小说",
+                isFilePath = true,
+                serviceType = null
+            )
+        )
+        assertEquals(
+            ImportFolderHeaderDisplay(title = "轻小说", showTrailingSlash = true, parentPath = "Books / 2025"),
+            resolveImportFolderHeaderDisplay(
+                rawPath = "Books/2025/轻小说",
+                isFilePath = true,
+                serviceType = null
+            )
+        )
+        assertEquals(
+            ImportFolderHeaderDisplay(title = "科幻", showTrailingSlash = true, parentPath = "Books / 2025"),
+            resolveImportFolderHeaderDisplay(
+                rawPath = "/Books/2025/科幻",
+                isFilePath = true,
+                serviceType = CloudServiceType.WebDAV
+            )
+        )
+        assertEquals(
+            ImportFolderHeaderDisplay(title = "Books", showTrailingSlash = true, parentPath = null),
+            resolveImportFolderHeaderDisplay(
+                rawPath = "/Books",
+                isFilePath = true,
+                serviceType = CloudServiceType.WebDAV
+            )
+        )
+        assertEquals(
+            ImportFolderHeaderDisplay(title = "轻小说", showTrailingSlash = true, parentPath = "电子书 / 2025"),
+            resolveImportFolderHeaderDisplay(
+                rawPath = "我的云端硬盘 / 电子书/2025/轻小说",
+                isFilePath = true,
+                serviceType = CloudServiceType.GoogleDrive,
+                currentDriveRootLabel = "我的云端硬盘"
+            )
+        )
+        assertEquals(
+            ImportFolderHeaderDisplay(title = "电子书", showTrailingSlash = true, parentPath = null),
+            resolveImportFolderHeaderDisplay(
+                rawPath = "My Drive / 电子书",
+                isFilePath = true,
+                serviceType = CloudServiceType.GoogleDrive,
+                currentDriveRootLabel = "我的云端硬盘"
+            )
+        )
+        assertEquals(
+            ImportFolderHeaderDisplay(title = "我的云端硬盘", showTrailingSlash = false, parentPath = null),
+            resolveImportFolderHeaderDisplay(
+                rawPath = "我的云端硬盘",
+                isFilePath = true,
+                serviceType = CloudServiceType.GoogleDrive,
+                currentDriveRootLabel = "我的云端硬盘"
+            )
         )
     }
 }

@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -150,6 +151,8 @@ private val IMPORT_LEADING_SLOT_SIZE = 24.dp
 private val CANDIDATE_PROGRESS_RING_SIZE = 22.dp
 private val CANDIDATE_PROGRESS_STROKE = 2.2.dp
 private const val STAGE_FADE_OUT_MS = 110
+private val IMPORT_ITEM_FADE_OUT_SPEC = tween<Float>(durationMillis = STAGE_FADE_OUT_MS)
+private val BUILTIN_DRIVE_ROOT_LABELS = setOf("我的云端硬盘", "My Drive", "マイドライブ")
 
 internal sealed interface BookImportModal {
     data object None : BookImportModal
@@ -189,6 +192,64 @@ internal fun openBookImportModal(
     if (stage is ImportWorkspaceStage.Importing) return BookImportModal.None
     if (target == BookImportModal.None) return BookImportModal.None
     return if (current == BookImportModal.None) target else current
+}
+
+internal data class ImportFolderHeaderDisplay(
+    val title: String,
+    val showTrailingSlash: Boolean,
+    val parentPath: String?
+)
+
+internal fun resolveImportFolderHeaderDisplay(
+    rawPath: String,
+    isFilePath: Boolean,
+    serviceType: CloudServiceType?,
+    currentDriveRootLabel: String = ""
+): ImportFolderHeaderDisplay {
+    if (!isFilePath) {
+        return ImportFolderHeaderDisplay(
+            title = rawPath,
+            showTrailingSlash = false,
+            parentPath = null
+        )
+    }
+    val rawSegments = rawPath
+        .split('/')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+    if (rawSegments.isEmpty()) {
+        return ImportFolderHeaderDisplay(
+            title = "/",
+            showTrailingSlash = false,
+            parentPath = null
+        )
+    }
+
+    val isDriveRootFirst = serviceType == CloudServiceType.GoogleDrive && (
+        (currentDriveRootLabel.isNotEmpty() && rawSegments.first() == currentDriveRootLabel) ||
+            rawSegments.first() in BUILTIN_DRIVE_ROOT_LABELS
+    )
+
+    if (isDriveRootFirst && rawSegments.size == 1) {
+        return ImportFolderHeaderDisplay(
+            title = rawSegments.first(),
+            showTrailingSlash = false,
+            parentPath = null
+        )
+    }
+
+    val effectiveSegments = if (isDriveRootFirst) rawSegments.drop(1) else rawSegments
+    val parentPath = if (effectiveSegments.size > 1) {
+        effectiveSegments.dropLast(1).joinToString(" / ")
+    } else {
+        null
+    }
+    return ImportFolderHeaderDisplay(
+        title = effectiveSegments.last(),
+        showTrailingSlash = true,
+        parentPath = parentPath
+    )
 }
 
 @Composable
@@ -821,6 +882,16 @@ private fun ImportSourceFilter.sourceIcon() = when (this) {
     ImportSourceFilter.GoogleDrive -> Icons.Rounded.AddToDrive
 }
 
+private fun CloudServiceType.labelRes(): Int = when (this) {
+    CloudServiceType.WebDAV -> R.string.cloud_import_source_webdav
+    CloudServiceType.GoogleDrive -> R.string.cloud_import_source_google_drive
+}
+
+private fun CloudServiceType.sourceIcon() = when (this) {
+    CloudServiceType.WebDAV -> Icons.Rounded.Cloud
+    CloudServiceType.GoogleDrive -> Icons.Rounded.AddToDrive
+}
+
 @Composable
 private fun ImportEmptyStageContainer(
     contentPadding: PaddingValues,
@@ -911,8 +982,6 @@ private fun ImportCandidateList(
     onOpenCloudTransfers: () -> Unit = {}
 ) {
     val manualGroupLabel = stringResource(R.string.book_import_files_group)
-    val webDavSourceLabel = stringResource(R.string.cloud_import_source_webdav)
-    val googleDriveSourceLabel = stringResource(R.string.cloud_import_source_google_drive)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -932,9 +1001,7 @@ private fun ImportCandidateList(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = SECTION_GROUP_GAP)
+                    modifier = importItemModifier(addBottomGap = true)
                 ) {
                     Column(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -961,9 +1028,7 @@ private fun ImportCandidateList(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = SECTION_GROUP_GAP)
+                    modifier = importItemModifier(addBottomGap = true)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -998,9 +1063,7 @@ private fun ImportCandidateList(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = SECTION_GROUP_GAP)
+                    modifier = importItemModifier(addBottomGap = true)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1077,7 +1140,7 @@ private fun ImportCandidateList(
                                 ),
                                 onToggle = { checked -> onToggleBook(book.uriString, checked) },
                                 onOpenCloudTransfers = onOpenCloudTransfers,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = importItemModifier()
                             )
                         }
                     }
@@ -1086,17 +1149,13 @@ private fun ImportCandidateList(
                 layout.groups.forEachIndexed { groupIdx, group ->
                     val isLastGroup = groupIdx == layout.groups.lastIndex
                     val sectionKey = group.serviceType?.let { "${it.name}:${group.directoryName}" } ?: group.directoryName
-                    val displayFolderName = when (group.serviceType) {
-                        CloudServiceType.WebDAV -> "$webDavSourceLabel · ${group.directoryName}"
-                        CloudServiceType.GoogleDrive -> "$googleDriveSourceLabel · ${group.directoryName}"
-                        null -> group.directoryName
-                    }
                     importFolderSection(
                         sectionKey = sectionKey,
-                        folderName = displayFolderName,
+                        folderName = group.directoryName,
                         books = group.books,
                         selectableUris = group.selectableUris,
-                        isFilePath = group.serviceType == null,
+                        isFilePath = true,
+                        serviceType = group.serviceType,
                         isExpanded = sectionKey !in collapsedGroupKeys,
                         addSectionBottomGap = !isLastGroup,
                         selectedUris = selectedUris,
@@ -1122,13 +1181,27 @@ private fun ImportCandidateList(
                         ),
                         onToggle = { checked -> onToggleBook(book.uriString, checked) },
                         onOpenCloudTransfers = onOpenCloudTransfers,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = importItemModifier()
                     )
                 }
             }
         }
     }
 }
+
+private fun LazyItemScope.importItemModifier(
+    addBottomGap: Boolean = false
+): Modifier = Modifier
+    .fillMaxWidth()
+    .animateItem(
+        fadeInSpec = MotionTokens.SmoothPlacementFloat,
+        placementSpec = MotionTokens.SmoothPlacementIntOffset,
+        fadeOutSpec = IMPORT_ITEM_FADE_OUT_SPEC
+    )
+    .then(
+        if (addBottomGap) Modifier.padding(bottom = SECTION_GROUP_GAP)
+        else Modifier
+    )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun LazyListScope.importFolderSection(
@@ -1143,6 +1216,7 @@ private fun LazyListScope.importFolderSection(
     onToggleExpand: () -> Unit,
     onToggleBook: (String, Boolean) -> Unit,
     onToggleAllInGroup: (Set<String>, Boolean) -> Unit,
+    serviceType: CloudServiceType? = null,
     onOpenCloudTransfers: () -> Unit = {}
 ) {
     item(key = "hdr_$sectionKey", contentType = "import_group_header") {
@@ -1159,14 +1233,11 @@ private fun LazyListScope.importFolderSection(
             selectableCount = selectableUris.size,
             selectedCount = selectedCount,
             isFilePath = isFilePath,
+            serviceType = serviceType,
             isExpanded = isExpanded,
             onToggleExpand = onToggleExpand,
             onToggleAll = { selectAll -> onToggleAllInGroup(selectableUris, selectAll) },
-            modifier = if (!isExpanded && addSectionBottomGap) {
-                Modifier.padding(bottom = SECTION_GROUP_GAP)
-            } else {
-                Modifier
-            }
+            modifier = importItemModifier(addBottomGap = !isExpanded && addSectionBottomGap)
         )
     }
 
@@ -1187,17 +1258,7 @@ private fun LazyListScope.importFolderSection(
                 ),
                 onToggle = { checked -> onToggleBook(book.uriString, checked) },
                 onOpenCloudTransfers = onOpenCloudTransfers,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateItem(
-                        fadeInSpec = MotionTokens.SmoothPlacementFloat,
-                        placementSpec = MotionTokens.SmoothPlacementIntOffset,
-                        fadeOutSpec = tween(durationMillis = STAGE_FADE_OUT_MS)
-                    )
-                    .then(
-                        if (isLast && addSectionBottomGap) Modifier.padding(bottom = SECTION_GROUP_GAP)
-                        else Modifier
-                    )
+                modifier = importItemModifier(addBottomGap = isLast && addSectionBottomGap)
             )
         }
     }
@@ -1355,6 +1416,7 @@ private fun ImportFolderHeaderItem(
     selectableCount: Int,
     selectedCount: Int,
     isFilePath: Boolean,
+    serviceType: CloudServiceType?,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onToggleAll: (Boolean) -> Unit,
@@ -1394,19 +1456,30 @@ private fun ImportFolderHeaderItem(
         )
     }
 
+    val driveRootLabel = stringResource(R.string.cloud_import_drive_root)
+    val serviceLabel = serviceType?.let { stringResource(it.labelRes()) }
+    val headerDisplay = remember(folderName, isFilePath, serviceType, driveRootLabel) {
+        resolveImportFolderHeaderDisplay(
+            rawPath = folderName,
+            isFilePath = isFilePath,
+            serviceType = serviceType,
+            currentDriveRootLabel = driveRootLabel
+        )
+    }
+
     val slashColor = MaterialTheme.colorScheme.outline
-    val titleAnnotated = remember(folderName, isFilePath, slashColor) {
+    val titleAnnotated = remember(headerDisplay, slashColor) {
         buildAnnotatedString {
-            if (!isFilePath) {
-                append(folderName)
-            } else if (folderName == "/") {
+            if (headerDisplay.title == "/") {
                 withStyle(SpanStyle(color = slashColor, fontWeight = FontWeight.Normal)) {
                     append("/")
                 }
             } else {
-                append(folderName.trimEnd('/'))
-                withStyle(SpanStyle(color = slashColor, fontWeight = FontWeight.Normal)) {
-                    append("/")
+                append(headerDisplay.title)
+                if (headerDisplay.showTrailingSlash) {
+                    withStyle(SpanStyle(color = slashColor, fontWeight = FontWeight.Normal)) {
+                        append("/")
+                    }
                 }
             }
         }
@@ -1414,6 +1487,7 @@ private fun ImportFolderHeaderItem(
 
     val canToggle = selectableCount > 0
     val toggleFolder = { onToggleAll(toggleState != ToggleableState.On) }
+    val subtitleText = headerDisplay.parentPath ?: serviceLabel
 
     ExpressiveSegmentedListItem(
         onClick = onToggleExpand,
@@ -1442,35 +1516,28 @@ private fun ImportFolderHeaderItem(
                 overflow = TextOverflow.Ellipsis
             )
         },
+        supportingContent = if (serviceType != null || subtitleText != null) {
+            {
+                ImportFolderSubtitle(
+                    serviceType = serviceType,
+                    serviceLabel = serviceLabel,
+                    subtitleText = subtitleText,
+                    describeServiceIcon = headerDisplay.parentPath != null
+                )
+            }
+        } else {
+            null
+        },
         trailingContent = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(
-                    shape = PillShape,
-                    color = when (toggleState) {
-                        ToggleableState.On -> MaterialTheme.colorScheme.primaryContainer
-                        ToggleableState.Indeterminate -> MaterialTheme.colorScheme.tertiaryContainer
-                        ToggleableState.Off -> MaterialTheme.colorScheme.surfaceContainerHighest
-                    },
-                    contentColor = when (toggleState) {
-                        ToggleableState.On -> MaterialTheme.colorScheme.onPrimaryContainer
-                        ToggleableState.Indeterminate -> MaterialTheme.colorScheme.onTertiaryContainer
-                        ToggleableState.Off -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                ) {
-                    Text(
-                        text = when (toggleState) {
-                            ToggleableState.On -> stringResource(R.string.book_import_badge_all, totalBookCount)
-                            ToggleableState.Indeterminate -> stringResource(R.string.book_import_badge_selected, selectedCount, totalBookCount)
-                            ToggleableState.Off -> pluralStringResource(R.plurals.book_import_badge_count, totalBookCount, totalBookCount)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
+                ImportFolderCountBadge(
+                    toggleState = toggleState,
+                    selectedCount = selectedCount,
+                    totalBookCount = totalBookCount
+                )
 
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowDown,
@@ -1496,6 +1563,69 @@ private fun ImportFolderHeaderItem(
                 clip = true
             }
     )
+}
+
+@Composable
+private fun ImportFolderSubtitle(
+    serviceType: CloudServiceType?,
+    serviceLabel: String?,
+    subtitleText: String?,
+    describeServiceIcon: Boolean
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (serviceType != null) {
+            Icon(
+                imageVector = serviceType.sourceIcon(),
+                contentDescription = if (describeServiceIcon) serviceLabel else null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+        if (!subtitleText.isNullOrEmpty()) {
+            Text(
+                text = subtitleText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.StartEllipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ImportFolderCountBadge(
+    toggleState: ToggleableState,
+    selectedCount: Int,
+    totalBookCount: Int
+) {
+    Surface(
+        shape = PillShape,
+        color = when (toggleState) {
+            ToggleableState.On -> MaterialTheme.colorScheme.primaryContainer
+            ToggleableState.Indeterminate -> MaterialTheme.colorScheme.tertiaryContainer
+            ToggleableState.Off -> MaterialTheme.colorScheme.surfaceContainerHighest
+        },
+        contentColor = when (toggleState) {
+            ToggleableState.On -> MaterialTheme.colorScheme.onPrimaryContainer
+            ToggleableState.Indeterminate -> MaterialTheme.colorScheme.onTertiaryContainer
+            ToggleableState.Off -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    ) {
+        Text(
+            text = when (toggleState) {
+                ToggleableState.On -> stringResource(R.string.book_import_badge_all, totalBookCount)
+                ToggleableState.Indeterminate -> stringResource(R.string.book_import_badge_selected, selectedCount, totalBookCount)
+                ToggleableState.Off -> pluralStringResource(R.plurals.book_import_badge_count, totalBookCount, totalBookCount)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

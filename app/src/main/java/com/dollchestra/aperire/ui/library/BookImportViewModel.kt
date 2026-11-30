@@ -1030,6 +1030,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                 _isCloudScanning.value = true
                 try {
                     val baseCount = localStandaloneBooks.size + immediateGroups.sumOf { it.books.size }
+                    val streamPartialToUi = cachedCloudGroups.isEmpty()
                     val report = cloudDirectoryScanner.scanBoundDirectories(
                         directories = config.cloudScanDirectories,
                         supportedExtensions = config.supportedExtensions,
@@ -1039,6 +1040,23 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                             if (scanJob?.isActive == true && _importingStage.value == null && baseCount == 0) {
                                 selectionCoordinator.updateScanningProgress(cloudCount)
                             }
+                        },
+                        onPartialBooks = if (streamPartialToUi) {
+                            { partialCloudBooks ->
+                                if (scanJob?.isActive == true && _importingStage.value == null) {
+                                    val partialGroups = localGroups + buildCloudGroups(partialCloudBooks, existing)
+                                    if (localStandaloneBooks.isNotEmpty() || partialGroups.isNotEmpty()) {
+                                        selectionCoordinator.applyDirectoryScanResult(
+                                            DirectoryScanInternalStage.Ready(
+                                                standaloneBooks = localStandaloneBooks,
+                                                groups = partialGroups
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            null
                         }
                     )
 

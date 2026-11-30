@@ -30,9 +30,40 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.time.Instant
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+
+data class DriveChildrenPageRequest(
+    val parentFolderId: String,
+    val pageToken: String? = null
+)
+
+data class DriveChildrenPageResult(
+    val parentFolderId: String,
+    val entries: List<RemoteFileEntry> = emptyList(),
+    val nextPageToken: String? = null,
+    val canonicalParentId: String? = null,
+    val error: Throwable? = null
+)
+
+data class DriveChangeItem(
+    val fileId: String,
+    val removed: Boolean,
+    val trashed: Boolean = false,
+    val name: String? = null,
+    val isDirectory: Boolean = false,
+    val isGoogleWorkspaceDoc: Boolean = false,
+    val size: Long = 0L,
+    val lastModifiedMillis: Long = 0L,
+    val parents: List<String> = emptyList()
+)
+
+data class DriveChangesPage(
+    val changes: List<DriveChangeItem>,
+    val newStartPageToken: String
+)
 
 /**
  * Google Drive REST API v3 AppData 隐藏空间通信客户端。
@@ -46,13 +77,19 @@ class GoogleDriveClient(
     companion object {
         private const val API_BASE_URL = "https://www.googleapis.com/drive/v3/files"
         private const val UPLOAD_BASE_URL = "https://www.googleapis.com/upload/drive/v3/files"
+        private const val BATCH_BASE_URL = "https://www.googleapis.com/batch/drive/v3"
+        private const val CHANGES_BASE_URL = "https://www.googleapis.com/drive/v3/changes"
         private const val APP_DATA_FOLDER_SPACE = "appDataFolder"
         private const val USER_DRIVE_SPACE = "drive"
         private const val DRIVE_FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
         const val DRIVE_ROOT_FOLDER_ID = "root"
+        const val MAX_BATCH_SIZE = 100
         private const val LIST_PAGE_SIZE = 1000
         private const val LIST_FIELDS = "nextPageToken,files(id,name)"
         private const val USER_DRIVE_LIST_FIELDS = "nextPageToken,files(id,name,mimeType,size,modifiedTime)"
+        private const val USER_DRIVE_SCAN_LIST_FIELDS = "nextPageToken,files(id,name,mimeType,size,modifiedTime,parents)"
+        private const val CHANGES_LIST_FIELDS =
+            "nextPageToken,newStartPageToken,changes(fileId,removed,file(id,name,mimeType,size,modifiedTime,parents,trashed))"
         private const val CONNECT_TIMEOUT_SECONDS = 15L
         private const val READ_WRITE_TIMEOUT_SECONDS = 30L
         private const val UPLOAD_WRITE_TIMEOUT_SECONDS = 120L
@@ -490,6 +527,466 @@ class GoogleDriveClient(
             if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
+    }
+
+    /**
+     * 通过 Google Drive Batch API（`POST /batch/drive/v3`）在单次 HTTP 往返内并发列举最多 100 个父目录的一页内容。
+     * 扫描场景不传 `orderBy` 以规避服务端排序延迟，并返回 `parents` 以便自动解析 `"root"` 的真实目录 ID。
+     */
+    suspend fun listDriveChildrenBatch(
+        accessToken: String,
+        requests: List<DriveChildrenPageRequest>
+    ): Result<List<DriveChildrenPageResult>> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
+        if (requests.isEmpty()) return@withContext Result.success(emptyList())
+        if (requests.size == 1) {
+            return@withContext listSingleScanPage(accessToken, requests.first()).map { listOf(it) }
+        }
+        try {
+            val aggregated = ArrayList<DriveChildrenPageResult>(requests.size)
+            for (chunk in requests.chunked(MAX_BATCH_SIZE)) {
+                currentCoroutineContext().ensureActive()
+                val chunkResult = executeBatchChunk(accessToken, chunk)
+                if (chunkResult.isFailure) {
+                    return@withContext Result.failure(requireNotNull(chunkResult.exceptionOrNull()))
+                }
+                aggregated.addAll(chunkResult.getOrThrow())
+            }
+            Result.success(aggregated)
+        } catch (e: JSONException) {
+            Result.failure(RemoteBodyException("Invalid Google Drive batch JSON: ${e.message}", e))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        }
+    }
+
+    /**
+     * 获取当前用户 Google Drive 的增量变更起始游标（`changes.getStartPageToken`）。
+     */
+    suspend fun getChangesStartPageToken(accessToken: String): Result<String> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
+        val request = Request.Builder()
+            .url("$CHANGES_BASE_URL/startPageToken")
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+        try {
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                }
+                val json = JSONObject(response.body?.string().orEmpty())
+                val token = json.optString("startPageToken")
+                    .takeIf { !json.isNull("startPageToken") && it.isNotBlank() }
+                    ?: return@withContext Result.failure(RemoteBodyException("Missing startPageToken"))
+                Result.success(token)
+            }
+        } catch (e: JSONException) {
+            Result.failure(RemoteBodyException("Invalid Google Drive startPageToken JSON: ${e.message}", e))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        }
+    }
+
+    /**
+     * 将别名目录 ID（如 `"root"`）解析为真实规范 ID，用于与 `changes.list` 返回的 `parents` 精确匹配。
+     */
+    suspend fun resolveCanonicalFolderId(
+        accessToken: String,
+        folderId: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
+        val targetId = folderId.ifBlank { DRIVE_ROOT_FOLDER_ID }
+        val url = "$API_BASE_URL/$targetId".toHttpUrl().newBuilder()
+            .addQueryParameter("fields", "id")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+        try {
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                }
+                val json = JSONObject(response.body?.string().orEmpty())
+                val resolvedId = json.optString("id")
+                    .takeIf { !json.isNull("id") && it.isNotBlank() }
+                    ?: return@withContext Result.failure(RemoteBodyException("Missing canonical folder ID"))
+                Result.success(resolvedId)
+            }
+        } catch (e: JSONException) {
+            Result.failure(RemoteBodyException("Invalid Google Drive folder metadata JSON: ${e.message}", e))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        }
+    }
+
+    /**
+     * 拉取自 [pageToken] 以来用户 Google Drive 的全部增量变更，直到拿到最新的 `newStartPageToken`。
+     */
+    suspend fun listChanges(
+        accessToken: String,
+        pageToken: String
+    ): Result<DriveChangesPage> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
+        if (pageToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Drive changes pageToken"))
+
+        val collected = ArrayList<DriveChangeItem>()
+        val seenTokens = HashSet<String>()
+        var currentToken = pageToken
+
+        try {
+            var resolvedStartToken: String? = null
+            while (resolvedStartToken == null) {
+                currentCoroutineContext().ensureActive()
+                if (!seenTokens.add(currentToken)) {
+                    return@withContext Result.failure(
+                        RemoteBodyException("Duplicate changes pagination token returned by Google Drive")
+                    )
+                }
+                val url = CHANGES_BASE_URL.toHttpUrl().newBuilder()
+                    .addQueryParameter("pageToken", currentToken)
+                    .addQueryParameter("spaces", USER_DRIVE_SPACE)
+                    .addQueryParameter("pageSize", LIST_PAGE_SIZE.toString())
+                    .addQueryParameter("includeRemoved", "true")
+                    .addQueryParameter("fields", CHANGES_LIST_FIELDS)
+                    .build()
+                val request = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $accessToken")
+                    .get()
+                    .build()
+
+                val pageOutcome = okHttpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                    }
+                    parseChangesResponsePage(response.body?.string().orEmpty(), collected)
+                }
+
+                if (pageOutcome.newStartPageToken != null) {
+                    resolvedStartToken = pageOutcome.newStartPageToken
+                } else {
+                    currentToken = pageOutcome.nextPageToken
+                        ?: return@withContext Result.failure(
+                            RemoteBodyException("Missing nextPageToken and newStartPageToken in Drive changes response")
+                        )
+                }
+            }
+            Result.success(
+                DriveChangesPage(
+                    changes = collected,
+                    newStartPageToken = resolvedStartToken
+                )
+            )
+        } catch (e: JSONException) {
+            Result.failure(RemoteBodyException("Invalid Google Drive changes JSON: ${e.message}", e))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        }
+    }
+
+    private fun buildScanListUrl(req: DriveChildrenPageRequest) = API_BASE_URL.toHttpUrl().newBuilder().apply {
+        val escapedParent = req.parentFolderId.ifBlank { DRIVE_ROOT_FOLDER_ID }
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+        addQueryParameter("spaces", USER_DRIVE_SPACE)
+        addQueryParameter("q", "'$escapedParent' in parents and trashed=false")
+        addQueryParameter("pageSize", LIST_PAGE_SIZE.toString())
+        addQueryParameter("fields", USER_DRIVE_SCAN_LIST_FIELDS)
+        if (!req.pageToken.isNullOrBlank()) {
+            addQueryParameter("pageToken", req.pageToken)
+        }
+    }.build()
+
+    private fun listSingleScanPage(
+        accessToken: String,
+        req: DriveChildrenPageRequest
+    ): Result<DriveChildrenPageResult> {
+        val request = Request.Builder()
+            .url(buildScanListUrl(req))
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+        return try {
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+                } else {
+                    Result.success(parseScanPageJson(req.parentFolderId, response.body?.string().orEmpty()))
+                }
+            }
+        } catch (e: JSONException) {
+            Result.failure(RemoteBodyException("Invalid Google Drive response JSON: ${e.message}", e))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
+        }
+    }
+
+    private fun executeBatchChunk(
+        accessToken: String,
+        chunk: List<DriveChildrenPageRequest>
+    ): Result<List<DriveChildrenPageResult>> {
+        val boundary = "batch_aperire_${UUID.randomUUID().toString().replace("-", "")}"
+        val payload = buildBatchMultipartPayload(chunk, boundary)
+        val request = Request.Builder()
+            .url(BATCH_BASE_URL)
+            .header("Authorization", "Bearer $accessToken")
+            .post(payload.toRequestBody("multipart/mixed; boundary=$boundary".toMediaType()))
+            .build()
+
+        return okHttpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                return Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
+            }
+            val respBoundary = extractMultipartBoundary(response.header("Content-Type"))
+                ?: return Result.failure(RemoteBodyException("Missing multipart boundary in Drive batch response"))
+            val bodyString = response.body?.string().orEmpty()
+            Result.success(parseBatchMultipartResponse(bodyString, respBoundary, chunk))
+        }
+    }
+
+    private fun buildBatchMultipartPayload(
+        chunk: List<DriveChildrenPageRequest>,
+        boundary: String
+    ): String = buildString(chunk.size * 256) {
+        chunk.forEachIndexed { idx, req ->
+            val url = buildScanListUrl(req)
+            val relativeTarget = buildString {
+                append(url.encodedPath)
+                url.encodedQuery?.let { query ->
+                    append('?')
+                    append(query)
+                }
+            }
+            append("--").append(boundary).append("\r\n")
+            append("Content-Type: application/http\r\n")
+            append("Content-ID: <item-").append(idx).append(">\r\n")
+            append("\r\n")
+            append("GET ").append(relativeTarget).append(" HTTP/1.1\r\n")
+            append("\r\n")
+        }
+        append("--").append(boundary).append("--\r\n")
+    }
+
+    private fun parseBatchMultipartResponse(
+        rawBody: String,
+        boundary: String,
+        chunk: List<DriveChildrenPageRequest>
+    ): List<DriveChildrenPageResult> {
+        val results = arrayOfNulls<DriveChildrenPageResult>(chunk.size)
+        val delimiter = "--$boundary"
+        val sections = rawBody.split(delimiter)
+        var fallbackIndex = 0
+        for (rawSection in sections) {
+            val section = rawSection.trimStart('\r', '\n')
+            if (section.isEmpty() || section.startsWith("--")) continue
+            val (partHeaders, innerHttp) = splitHeaderAndBody(section) ?: continue
+            val resolvedIndex = parseBatchContentIdIndex(partHeaders) ?: fallbackIndex
+            fallbackIndex++
+            if (resolvedIndex !in chunk.indices) continue
+            val req = chunk[resolvedIndex]
+            results[resolvedIndex] = parseBatchInnerHttp(req.parentFolderId, innerHttp.trimStart('\r', '\n'))
+        }
+        return chunk.indices.map { i ->
+            results[i] ?: DriveChildrenPageResult(
+                parentFolderId = chunk[i].parentFolderId,
+                error = RemoteBodyException("Missing batch part response for index $i")
+            )
+        }
+    }
+
+    private fun parseBatchInnerHttp(
+        parentFolderId: String,
+        innerHttp: String
+    ): DriveChildrenPageResult {
+        val statusEnd = innerHttp.indexOf('\n')
+        if (statusEnd <= 0) {
+            return DriveChildrenPageResult(
+                parentFolderId = parentFolderId,
+                error = RemoteBodyException("Malformed inner HTTP status in batch part")
+            )
+        }
+        val statusLine = innerHttp.substring(0, statusEnd).trimEnd('\r')
+        val statusTokens = statusLine.split(' ', limit = 3)
+        val statusCode = statusTokens.getOrNull(1)?.toIntOrNull()
+            ?: return DriveChildrenPageResult(
+                parentFolderId = parentFolderId,
+                error = RemoteBodyException("Unparseable inner HTTP status: $statusLine")
+            )
+        val statusMessage = statusTokens.getOrNull(2).orEmpty()
+        val afterStatus = innerHttp.substring(statusEnd + 1)
+        val bodyText = splitHeaderAndBody(afterStatus)?.second?.trim().orEmpty()
+        if (statusCode !in 200..299) {
+            return DriveChildrenPageResult(
+                parentFolderId = parentFolderId,
+                error = RemoteSyncException.fromHttpCode(statusCode, statusMessage)
+            )
+        }
+        return runCatching {
+            parseScanPageJson(parentFolderId, bodyText)
+        }.getOrElse { t ->
+            DriveChildrenPageResult(
+                parentFolderId = parentFolderId,
+                error = RemoteBodyException("Invalid JSON in batch part: ${t.message}", t)
+            )
+        }
+    }
+
+    private fun parseScanPageJson(
+        parentFolderId: String,
+        bodyString: String
+    ): DriveChildrenPageResult {
+        val json = JSONObject(bodyString)
+        val files = json.optJSONArray("files")
+        val entries = ArrayList<RemoteFileEntry>(files?.length() ?: 0)
+        var canonicalParentId: String? = null
+        if (files != null) {
+            for (i in 0 until files.length()) {
+                val item = files.getJSONObject(i)
+                if (canonicalParentId == null) {
+                    canonicalParentId = extractFirstParentId(item)
+                }
+                val entry = parseDriveRemoteFileEntry(item) ?: continue
+                entries.add(entry)
+            }
+        }
+        val nextToken = if (json.isNull("nextPageToken")) null
+        else json.optString("nextPageToken").takeIf { it.isNotBlank() }
+        return DriveChildrenPageResult(
+            parentFolderId = parentFolderId,
+            entries = entries,
+            nextPageToken = nextToken,
+            canonicalParentId = canonicalParentId
+        )
+    }
+
+    private fun parseDriveRemoteFileEntry(item: JSONObject): RemoteFileEntry? {
+        val id = item.optString("id").takeIf { !item.isNull("id") && it.isNotBlank() } ?: return null
+        val name = item.optString("name").takeIf { !item.isNull("name") && it.isNotBlank() } ?: return null
+        val mimeType = item.optString("mimeType").takeIf { !item.isNull("mimeType") }.orEmpty()
+        val isDir = mimeType == DRIVE_FOLDER_MIME_TYPE
+        if (!isDir && mimeType.startsWith("application/vnd.google-apps.")) return null
+        val size = if (item.isNull("size")) 0L else item.optString("size").toLongOrNull() ?: 0L
+        val modifiedTimeMillis = parseDriveModifiedTime(item)
+        return RemoteFileEntry(
+            idOrPath = id,
+            name = name,
+            isDirectory = isDir,
+            size = size,
+            lastModifiedMillis = modifiedTimeMillis,
+            displayPath = name
+        )
+    }
+
+    private data class ChangesPageOutcome(
+        val nextPageToken: String?,
+        val newStartPageToken: String?
+    )
+
+    private fun parseChangesResponsePage(
+        bodyString: String,
+        outChanges: MutableList<DriveChangeItem>
+    ): ChangesPageOutcome {
+        val json = JSONObject(bodyString)
+        val changesArray = json.optJSONArray("changes")
+        if (changesArray != null) {
+            for (i in 0 until changesArray.length()) {
+                val obj = changesArray.getJSONObject(i)
+                val fileId = obj.optString("fileId").takeIf { !obj.isNull("fileId") && it.isNotBlank() } ?: continue
+                val removed = obj.optBoolean("removed", false)
+                val fileObj = if (obj.isNull("file")) null else obj.optJSONObject("file")
+                if (fileObj == null) {
+                    outChanges.add(DriveChangeItem(fileId = fileId, removed = removed))
+                    continue
+                }
+                val mimeType = fileObj.optString("mimeType").takeIf { !fileObj.isNull("mimeType") }.orEmpty()
+                val isDir = mimeType == DRIVE_FOLDER_MIME_TYPE
+                val isWorkspaceDoc = !isDir && mimeType.startsWith("application/vnd.google-apps.")
+                val parents = extractParentIds(fileObj)
+                outChanges.add(
+                    DriveChangeItem(
+                        fileId = fileId,
+                        removed = removed,
+                        trashed = fileObj.optBoolean("trashed", false),
+                        name = fileObj.optString("name").takeIf { !fileObj.isNull("name") && it.isNotBlank() },
+                        isDirectory = isDir,
+                        isGoogleWorkspaceDoc = isWorkspaceDoc,
+                        size = if (fileObj.isNull("size")) 0L else fileObj.optString("size").toLongOrNull() ?: 0L,
+                        lastModifiedMillis = parseDriveModifiedTime(fileObj),
+                        parents = parents
+                    )
+                )
+            }
+        }
+        val nextToken = if (json.isNull("nextPageToken")) null
+        else json.optString("nextPageToken").takeIf { it.isNotBlank() }
+        val newStart = if (json.isNull("newStartPageToken")) null
+        else json.optString("newStartPageToken").takeIf { it.isNotBlank() }
+        return ChangesPageOutcome(nextPageToken = nextToken, newStartPageToken = newStart)
+    }
+
+    private fun parseDriveModifiedTime(item: JSONObject): Long {
+        if (item.isNull("modifiedTime")) return 0L
+        return runCatching { Instant.parse(item.optString("modifiedTime")).toEpochMilli() }.getOrDefault(0L)
+    }
+
+    private fun extractFirstParentId(item: JSONObject): String? {
+        val parents = if (item.isNull("parents")) null else item.optJSONArray("parents")
+        if (parents == null || parents.length() == 0) return null
+        return parents.optString(0).takeIf { it.isNotBlank() }
+    }
+
+    private fun extractParentIds(item: JSONObject): List<String> {
+        val parents = if (item.isNull("parents")) null else item.optJSONArray("parents")
+        if (parents == null || parents.length() == 0) return emptyList()
+        val list = ArrayList<String>(parents.length())
+        for (i in 0 until parents.length()) {
+            val id = parents.optString(i)
+            if (id.isNotBlank()) list.add(id)
+        }
+        return list
+    }
+
+    private fun extractMultipartBoundary(contentType: String?): String? {
+        if (contentType.isNullOrBlank()) return null
+        for (part in contentType.split(';')) {
+            val trimmed = part.trim()
+            if (trimmed.startsWith("boundary=", ignoreCase = true)) {
+                return trimmed.substringAfter('=').trim().trim('"').takeIf { it.isNotEmpty() }
+            }
+        }
+        return null
+    }
+
+    private fun parseBatchContentIdIndex(headers: String): Int? {
+        for (line in headers.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("Content-ID:", ignoreCase = true)) {
+                val value = trimmed.substringAfter(':').trim().trim('<', '>')
+                return value.substringAfterLast('-').toIntOrNull()
+            }
+        }
+        return null
+    }
+
+    private fun splitHeaderAndBody(text: String): Pair<String, String>? {
+        val crlfIdx = text.indexOf("\r\n\r\n")
+        if (crlfIdx >= 0) {
+            return text.substring(0, crlfIdx) to text.substring(crlfIdx + 4)
+        }
+        val lfIdx = text.indexOf("\n\n")
+        if (lfIdx >= 0) {
+            return text.substring(0, lfIdx) to text.substring(lfIdx + 2)
+        }
+        return null
     }
 
     /**
