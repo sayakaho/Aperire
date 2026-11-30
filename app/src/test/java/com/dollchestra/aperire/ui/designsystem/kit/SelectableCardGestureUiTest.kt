@@ -1,11 +1,17 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
+import android.view.SoundEffectConstants
+import android.view.View
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -32,8 +38,9 @@ class SelectableCardGestureUiTest {
         var clickCount = 0
         var longClickCount = 0
         var pressed = false
+        val soundEffects = mutableListOf<Int>()
 
-        composeRule.setContent {
+        setCardContent(soundEffects) {
             val interactionSource = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
@@ -57,7 +64,72 @@ class SelectableCardGestureUiTest {
 
         assertEquals(1, clickCount)
         assertEquals(0, longClickCount)
+        assertEquals(listOf(SoundEffectConstants.CLICK), soundEffects)
         assertFalse(pressed)
+    }
+
+    @Test
+    fun pressBeyondGuardWithoutLongClickTriggersSystemClickFeedbackOnRelease() {
+        var clickCount = 0
+        val soundEffects = mutableListOf<Int>()
+
+        setCardContent(soundEffects) {
+            val interactionSource = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(120.dp)
+                    .testTag("card")
+                    .selectableCardGesture(
+                        interactionSource = interactionSource,
+                        onPressedChange = {},
+                        onClick = { clickCount++ },
+                        onLongClick = null,
+                    )
+            )
+        }
+
+        composeRule.onNodeWithTag("card").performTouchInput {
+            down(center)
+            advanceEventTime(80L)
+            up()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, clickCount)
+        assertEquals(listOf(SoundEffectConstants.CLICK), soundEffects)
+    }
+
+    @Test
+    fun pressPastGuardBeforeLongClickTriggersSystemClickFeedbackOnRelease() {
+        var clickCount = 0
+        var longClickCount = 0
+        val soundEffects = mutableListOf<Int>()
+
+        setCardContent(soundEffects) {
+            val interactionSource = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(120.dp)
+                    .testTag("card")
+                    .selectableCardGesture(
+                        interactionSource = interactionSource,
+                        onPressedChange = {},
+                        onClick = { clickCount++ },
+                        onLongClick = { longClickCount++ },
+                    )
+            )
+        }
+
+        composeRule.onNodeWithTag("card").performTouchInput {
+            down(center)
+            advanceEventTime(80L)
+            up()
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(1, clickCount)
+        assertEquals(0, longClickCount)
+        assertEquals(listOf(SoundEffectConstants.CLICK), soundEffects)
     }
 
     @Test
@@ -67,8 +139,9 @@ class SelectableCardGestureUiTest {
         var pressed = false
         var pressedDuringHold = false
         var pressedAtLongClick = true
+        val soundEffects = mutableListOf<Int>()
 
-        composeRule.setContent {
+        setCardContent(soundEffects) {
             val interactionSource = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
@@ -109,6 +182,7 @@ class SelectableCardGestureUiTest {
 
             assertEquals(0, clickCount)
             assertEquals(1, longClickCount)
+            assertTrue(soundEffects.isEmpty())
         } finally {
             composeRule.mainClock.autoAdvance = true
         }
@@ -191,5 +265,24 @@ class SelectableCardGestureUiTest {
 
         assertEquals(1, childLongClicks)
         assertEquals(0, parentLongClicks)
+    }
+
+    private fun setCardContent(
+        soundEffects: MutableList<Int>,
+        content: @Composable () -> Unit,
+    ) {
+        composeRule.setContent {
+            val context = LocalContext.current
+            val hostView = remember(context) {
+                object : View(context) {
+                    override fun playSoundEffect(soundConstant: Int) {
+                        soundEffects.add(soundConstant)
+                    }
+                }
+            }
+            CompositionLocalProvider(LocalView provides hostView) {
+                content()
+            }
+        }
     }
 }

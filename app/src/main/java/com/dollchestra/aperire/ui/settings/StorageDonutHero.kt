@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.settings
 
+import android.view.SoundEffectConstants
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
@@ -60,6 +61,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextLayoutResult
@@ -269,6 +271,7 @@ private fun StorageDonutChart(
     val currentFractionStates by rememberUpdatedState(animatedFractionStates)
     val currentItems by rememberUpdatedState(items)
     val currentOnToggleSector by rememberUpdatedState(onToggleSector)
+    val currentView by rememberUpdatedState(LocalView.current)
 
     val isAllSelected = selectedIds.size == items.size
     val innerHoleDiameter = chartDiameter - (strokeThickness * 2)
@@ -291,6 +294,7 @@ private fun StorageDonutChart(
                             fractionStates = currentFractionStates,
                         )
                         if (tappedId != null) {
+                            currentView.playSoundEffect(SoundEffectConstants.CLICK)
                             currentOnToggleSector(tappedId)
                         }
                     }

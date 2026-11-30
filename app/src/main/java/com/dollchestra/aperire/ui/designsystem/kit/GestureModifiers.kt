@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
+import android.view.SoundEffectConstants
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -11,9 +12,12 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
@@ -127,7 +131,7 @@ private class SelectableCardGestureNode(
     private var onClick: () -> Unit,
     private var onLongClick: (() -> Unit)?,
     private var onPressDown: (() -> Unit)?,
-) : DelegatingNode() {
+) : DelegatingNode(), CompositionLocalConsumerModifierNode {
 
     private var activePress: PressInteraction.Press? = null
 
@@ -169,6 +173,11 @@ private class SelectableCardGestureNode(
         onPressedChange(false)
     }
 
+    private fun dispatchClick() {
+        currentValueOf(LocalView).playSoundEffect(SoundEffectConstants.CLICK)
+        onClick()
+    }
+
     init {
         delegate(
             SuspendingPointerInputModifierNode {
@@ -189,7 +198,7 @@ private class SelectableCardGestureNode(
                                 val quickPress = PressInteraction.Press(downPos)
                                 interactionSource.tryEmit(quickPress)
                                 interactionSource.tryEmit(PressInteraction.Release(quickPress))
-                                onClick()
+                                dispatchClick()
                                 return@awaitEachGesture
                             }
                             CardGestureOutcome.Cancelled -> return@awaitEachGesture
@@ -207,7 +216,7 @@ private class SelectableCardGestureNode(
                             val outcome = awaitCardPointerTermination(down.id, downPos, touchSlopSq, consumeUp = true)
                             releaseActivePress(cancelled = outcome != CardGestureOutcome.Lifted)
                             if (outcome == CardGestureOutcome.Lifted) {
-                                onClick()
+                                dispatchClick()
                             }
                             return@awaitEachGesture
                         }
@@ -218,7 +227,7 @@ private class SelectableCardGestureNode(
                         when (holdOutcome) {
                             CardGestureOutcome.Lifted -> {
                                 releaseActivePress(cancelled = false)
-                                onClick()
+                                dispatchClick()
                             }
                             CardGestureOutcome.Cancelled -> {
                                 releaseActivePress(cancelled = true)
