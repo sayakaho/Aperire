@@ -126,6 +126,7 @@ val BookshelfGroupBy.ungroupedSectionLabelRes: Int
 val BookshelfSortBy.labelRes: Int
     get() = when (this) {
         BookshelfSortBy.Title -> R.string.bookshelf_settings_sort_book_title
+        BookshelfSortBy.FileName -> R.string.bookshelf_settings_sort_file_name
         BookshelfSortBy.Author -> R.string.bookshelf_settings_sort_author
         BookshelfSortBy.Series -> R.string.bookshelf_settings_sort_series
         BookshelfSortBy.DateAdded -> R.string.bookshelf_settings_sort_date_added

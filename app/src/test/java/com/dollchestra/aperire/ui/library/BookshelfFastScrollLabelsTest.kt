@@ -35,6 +35,7 @@ class BookshelfFastScrollLabelsTest {
         seriesPosition: Float? = null,
         createdAt: Long = 0L,
         publishDate: String? = null,
+        originalFileName: String = "",
     ): Book = Book(
         id = id,
         title = title,
@@ -49,6 +50,7 @@ class BookshelfFastScrollLabelsTest {
         source = BookSource(
             bookId = id,
             localFileUri = "file:///book_$id.epub",
+            originalFileName = originalFileName,
             fileSize = 1024L,
             format = "epub",
             charset = "UTF-8"
@@ -464,6 +466,44 @@ class BookshelfFastScrollLabelsTest {
             buildBookshelfFastScrollLabels(
                 items = items,
                 mode = BookshelfFastScrollMode.Sorted(BookshelfSortBy.Title),
+                yearMonthFormatter = ymFormatter,
+                ungroupedLabelResolver = { "未分组" },
+                indexLocale = BookshelfIndexLocale.Pinyin,
+                zoneId = ZoneOffset.UTC,
+            ),
+        )
+    }
+
+    @Test
+    fun fileNameSort_usesFileNameBucketsAndFallsBackToPositionOnSingleBucket() {
+        val ymFormatter = DateTimeFormatter.ofPattern("yyyy-MM", Locale.US)
+
+        val alphaItems = listOf(
+            BookshelfDisplayItem.SingleBook(sampleBook(1L, title = "魔法石", originalFileName = "alpha_01.epub")),
+            BookshelfDisplayItem.SingleBook(sampleBook(2L, title = "密室", originalFileName = "beta_02.epub")),
+        )
+        assertEquals(
+            listOf("A", "B"),
+            buildBookshelfFastScrollLabels(
+                items = alphaItems,
+                mode = BookshelfFastScrollMode.Sorted(BookshelfSortBy.FileName),
+                yearMonthFormatter = ymFormatter,
+                ungroupedLabelResolver = { "未分组" },
+                indexLocale = BookshelfIndexLocale.Pinyin,
+                zoneId = ZoneOffset.UTC,
+            ),
+        )
+
+        // 全数字前缀文件名同落 `#` 桶时应直接退化为位置序号，避免回落到无序的书名首字母桶
+        val numberedItems = listOf(
+            BookshelfDisplayItem.SingleBook(sampleBook(1L, title = "魔法石", originalFileName = "01_Stone.epub")),
+            BookshelfDisplayItem.SingleBook(sampleBook(2L, title = "阿兹卡班", originalFileName = "02_Azkaban.epub")),
+        )
+        assertEquals(
+            listOf("1 / 2", "2 / 2"),
+            buildBookshelfFastScrollLabels(
+                items = numberedItems,
+                mode = BookshelfFastScrollMode.Sorted(BookshelfSortBy.FileName),
                 yearMonthFormatter = ymFormatter,
                 ungroupedLabelResolver = { "未分组" },
                 indexLocale = BookshelfIndexLocale.Pinyin,

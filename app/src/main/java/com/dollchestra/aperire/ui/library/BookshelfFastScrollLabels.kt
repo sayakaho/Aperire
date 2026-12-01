@@ -198,7 +198,10 @@ private fun buildSortedFastScrollLabels(
     }
 
     // 主排序维度全页落入同一桶时，若次级排序已按 Title 排好（Author/Series/PublishDate），优先降级到 Title 索引。
-    if (effectiveSortBy != BookshelfSortBy.Title && effectiveSortBy != BookshelfSortBy.DateAdded) {
+    if (effectiveSortBy != BookshelfSortBy.Title &&
+        effectiveSortBy != BookshelfSortBy.FileName &&
+        effectiveSortBy != BookshelfSortBy.DateAdded
+    ) {
         val titleFallbackLabels = List(items.size) { index ->
             resolveSortedDisplayItemLabel(
                 item = items[index],
@@ -319,7 +322,7 @@ private fun resolveSingleBookLabel(
     }
     return when (sortBy) {
         BookshelfSortBy.Title -> titleFallback()
-        BookshelfSortBy.Author, BookshelfSortBy.Series -> {
+        BookshelfSortBy.FileName, BookshelfSortBy.Author, BookshelfSortBy.Series -> {
             val primaryText = resolveBookSortText(book, sortBy, indexLocale)
             if (primaryText.isNotBlank()) {
                 extractTextIndexBucket(primaryText, indexLocale, bucketResolver)
@@ -353,7 +356,7 @@ private fun resolveGroupLabel(
         extractTextIndexBucket(group.name, indexLocale, bucketResolver)
     }
     return when (sortBy) {
-        BookshelfSortBy.Title -> titleFallback()
+        BookshelfSortBy.Title, BookshelfSortBy.FileName -> titleFallback()
         BookshelfSortBy.Author, BookshelfSortBy.Series -> {
             val primaryText = resolveGroupSortText(group, sortBy, indexLocale)
             if (primaryText.isNotBlank()) {

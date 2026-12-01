@@ -712,6 +712,7 @@ enum class BookshelfGridTitleDisplay {
 @Serializable
 enum class BookshelfSortBy {
     Title,
+    FileName,
     Author,
     Series,
     DateAdded,
@@ -1465,7 +1466,7 @@ fun bookshelfTextBucketResolver(
 
 /**
  * Bucket-First 书架文本比较器：第一关键字严格按 [bucketResolver] 桶序排列，确保与快滚索引单调一致；
- * 同桶内按目标语言 Collator 与大小写不敏感字典序稳定破平。
+ * 同桶内按目标语言 Collator 与自然数值序稳定比较。
  */
 fun bookshelfTextComparator(
     indexLocale: BookshelfIndexLocale,
@@ -1484,8 +1485,7 @@ fun bookshelfTextComparator(
             BookshelfJapaneseCollator.get()
         else -> BookshelfPinyinCollator.get()
     }
-    val primary = collator?.compare(keyA, keyB) ?: 0
-    if (primary != 0) primary else String.CASE_INSENSITIVE_ORDER.compare(keyA, keyB)
+    compareNaturalBookshelfText(keyA, keyB, collator)
 }
 
 /**
@@ -1522,6 +1522,7 @@ fun resolveBookSortText(
     } else {
         book.title
     }
+    BookshelfSortBy.FileName -> stripFileNameExtension(book.originalFileName)
     BookshelfSortBy.Author -> if (indexLocale == BookshelfIndexLocale.Japanese) {
         book.authorSort?.takeIf { it.isNotBlank() } ?: book.author.orEmpty()
     } else {
@@ -1549,7 +1550,11 @@ fun resolveGroupSortText(
             group.books.firstOrNull()?.author.orEmpty()
         }
     }
-    BookshelfSortBy.Title, BookshelfSortBy.Series, BookshelfSortBy.DateAdded, BookshelfSortBy.PublishDate -> group.name
+    BookshelfSortBy.Title,
+    BookshelfSortBy.FileName,
+    BookshelfSortBy.Series,
+    BookshelfSortBy.DateAdded,
+    BookshelfSortBy.PublishDate -> group.name
 }
 
 /**
@@ -1572,6 +1577,13 @@ fun bookshelfBookComparator(
                 descending = descending,
                 blankLast = false,
             )
+            BookshelfSortBy.FileName -> compareBookshelfSortText(
+                a = resolveBookSortText(a, BookshelfSortBy.FileName, indexLocale),
+                b = resolveBookSortText(b, BookshelfSortBy.FileName, indexLocale),
+                textComparator = textComparator,
+                descending = descending,
+                blankLast = true,
+            )
             BookshelfSortBy.Author -> compareBookshelfSortText(
                 a = resolveBookSortText(a, BookshelfSortBy.Author, indexLocale),
                 b = resolveBookSortText(b, BookshelfSortBy.Author, indexLocale),
@@ -1579,13 +1591,22 @@ fun bookshelfBookComparator(
                 descending = descending,
                 blankLast = true,
             )
-            BookshelfSortBy.Series -> compareBookshelfSortText(
-                a = resolveBookSortText(a, BookshelfSortBy.Series, indexLocale),
-                b = resolveBookSortText(b, BookshelfSortBy.Series, indexLocale),
-                textComparator = textComparator,
-                descending = descending,
-                blankLast = true,
-            )
+            BookshelfSortBy.Series -> {
+                val seriesCmp = compareBookshelfSortText(
+                    a = resolveBookSortText(a, BookshelfSortBy.Series, indexLocale),
+                    b = resolveBookSortText(b, BookshelfSortBy.Series, indexLocale),
+                    textComparator = textComparator,
+                    descending = descending,
+                    blankLast = true,
+                )
+                if (seriesCmp != 0) {
+                    seriesCmp
+                } else if (!a.series.isNullOrBlank() && !b.series.isNullOrBlank()) {
+                    compareSeriesPositions(a.seriesPosition, b.seriesPosition, descending = descending)
+                } else {
+                    0
+                }
+            }
             BookshelfSortBy.DateAdded -> compareEpochMillis(a.createdAt, b.createdAt, descending = descending)
             BookshelfSortBy.PublishDate -> comparePublishDateKeys(
                 a = parsePublishDateSortKey(a.publishDate),
@@ -1605,6 +1626,15 @@ fun bookshelfBookComparator(
     }
 }
 
+private fun compareSeriesPositions(a: Float?, b: Float?, descending: Boolean): Int {
+    val validA = a?.takeIf { it.isFinite() }
+    val validB = b?.takeIf { it.isFinite() }
+    if (validA == null && validB == null) return 0
+    if (validA == null) return 1
+    if (validB == null) return -1
+    return if (descending) validB.compareTo(validA) else validA.compareTo(validB)
+}
+
 private fun sortBookGroups(
     groups: List<BookGroup>,
     settings: BookshelfSettings,
@@ -1615,9 +1645,9 @@ private fun sortBookGroups(
     val descending = settings.sortOrder == BookshelfSortOrder.Descending
     val comparator = Comparator<BookGroup> { a, b ->
         val primary = when (settings.sortBy) {
-            BookshelfSortBy.Title -> compareBookshelfSortText(
-                a = resolveGroupSortText(a, BookshelfSortBy.Title, indexLocale),
-                b = resolveGroupSortText(b, BookshelfSortBy.Title, indexLocale),
+            BookshelfSortBy.Title, BookshelfSortBy.FileName -> compareBookshelfSortText(
+                a = resolveGroupSortText(a, settings.sortBy, indexLocale),
+                b = resolveGroupSortText(b, settings.sortBy, indexLocale),
                 textComparator = textComparator,
                 descending = descending,
                 blankLast = false,

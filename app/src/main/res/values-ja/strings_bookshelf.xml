@@ -241,6 +241,7 @@
     <string name="bookshelf_settings_show_progress_indicator">読書進捗を表示</string>
     <string name="bookshelf_settings_show_import_origin_badge">保存先バッジを表示</string>
     <string name="bookshelf_settings_sort_book_title">タイトル</string>
+    <string name="bookshelf_settings_sort_file_name">ファイル名</string>
     <string name="bookshelf_settings_sort_author">作者</string>
     <string name="bookshelf_settings_sort_series">シリーズ</string>
     <string name="bookshelf_settings_sort_date_added">追加日時</string>

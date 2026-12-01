@@ -241,6 +241,7 @@
     <string name="bookshelf_settings_show_progress_indicator">显示阅读进度</string>
     <string name="bookshelf_settings_show_import_origin_badge">显示来源角标</string>
     <string name="bookshelf_settings_sort_book_title">书名</string>
+    <string name="bookshelf_settings_sort_file_name">文件名</string>
     <string name="bookshelf_settings_sort_author">作者</string>
     <string name="bookshelf_settings_sort_series">系列</string>
     <string name="bookshelf_settings_sort_date_added">添加日期</string>

@@ -177,14 +177,16 @@ class BookshelfTest {
     @Test
     fun sortByEnum_hasCorrectStringResourcesAndOrder() {
         val entries = BookshelfSortBy.entries
-        assertEquals(5, entries.size)
+        assertEquals(6, entries.size)
         assertEquals(BookshelfSortBy.Title, entries[0])
-        assertEquals(BookshelfSortBy.Author, entries[1])
-        assertEquals(BookshelfSortBy.Series, entries[2])
-        assertEquals(BookshelfSortBy.DateAdded, entries[3])
-        assertEquals(BookshelfSortBy.PublishDate, entries[4])
+        assertEquals(BookshelfSortBy.FileName, entries[1])
+        assertEquals(BookshelfSortBy.Author, entries[2])
+        assertEquals(BookshelfSortBy.Series, entries[3])
+        assertEquals(BookshelfSortBy.DateAdded, entries[4])
+        assertEquals(BookshelfSortBy.PublishDate, entries[5])
 
         assertEquals(R.string.bookshelf_settings_sort_book_title, BookshelfSortBy.Title.labelRes)
+        assertEquals(R.string.bookshelf_settings_sort_file_name, BookshelfSortBy.FileName.labelRes)
         assertEquals(R.string.bookshelf_settings_sort_author, BookshelfSortBy.Author.labelRes)
         assertEquals(R.string.bookshelf_settings_sort_series, BookshelfSortBy.Series.labelRes)
         assertEquals(R.string.bookshelf_settings_sort_date_added, BookshelfSortBy.DateAdded.labelRes)
@@ -1064,5 +1066,108 @@ class BookshelfTest {
         )
         assertTrue(degradedItems.all { it is BookshelfDisplayItem.SingleBook })
         assertEquals(listOf(soloSeriesBook.id, standaloneBook.id), degradedItems.map { (it as BookshelfDisplayItem.SingleBook).book.id })
+    }
+
+    @Test
+    fun sortByTitle_inNonSeriesGroup_sortsChineseAndArabicVolumesNaturally() {
+        val books = listOf(
+            Book(id = 1L, title = "魔戒 第十卷", author = "托尔金", totalChapters = 1),
+            Book(id = 2L, title = "魔戒 第一卷", author = "托尔金", totalChapters = 1),
+            Book(id = 3L, title = "魔戒 第八卷", author = "托尔金", totalChapters = 1),
+            Book(id = 4L, title = "魔戒 第二卷", author = "托尔金", totalChapters = 1),
+            Book(id = 5L, title = "魔戒 第十二卷", author = "托尔金", totalChapters = 1),
+        )
+        val settings = BookshelfSettings(
+            groupBy = BookshelfGroupBy.Author,
+            sortBy = BookshelfSortBy.Title,
+            sortOrder = BookshelfSortOrder.Ascending,
+        )
+        val sortedBooks = books.sortedWith(
+            bookshelfBookComparator(settings.sortBy, settings.sortOrder, BookshelfIndexLocale.Pinyin)
+        )
+        val items = buildBookshelfDisplayItems(
+            books = sortedBooks,
+            settings = settings,
+            indexLocale = BookshelfIndexLocale.Pinyin,
+        )
+        val authorGroup = items.single() as BookshelfDisplayItem.Group
+        assertEquals(
+            listOf("魔戒 第一卷", "魔戒 第二卷", "魔戒 第八卷", "魔戒 第十卷", "魔戒 第十二卷"),
+            authorGroup.group.books.map { it.title }
+        )
+    }
+
+    @Test
+    fun sortByFileName_sortsNaturallyStrippingExtensionWithBlankLast() {
+        fun bookWithFile(id: Long, title: String, fileName: String?, dir: String = "HP") = Book(
+            id = id,
+            title = title,
+            totalChapters = 1,
+            source = fileName?.let {
+                BookSource(
+                    bookId = id,
+                    originType = BookSourceOrigin.LOCAL_SAF,
+                    originUri = "file:///storage/emulated/0/Books/$dir/$it",
+                    originalFileName = it,
+                    fileSize = 100,
+                    charset = "UTF-8",
+                )
+            }
+        )
+
+        val b10 = bookWithFile(1L, "死亡圣器", "10_DeathlyHallows.epub")
+        val b2 = bookWithFile(2L, "密室", "2_Chamber.epub")
+        val b1 = bookWithFile(3L, "魔法石", "1_Philosopher.epub")
+        val bBase = bookWithFile(4L, "番外", "0_Intro.epub")
+        val bNoFile = bookWithFile(5L, "无源文件书", null)
+
+        val asc = listOf(b10, bNoFile, b2, b1, bBase).sortedWith(
+            bookshelfBookComparator(BookshelfSortBy.FileName, BookshelfSortOrder.Ascending, BookshelfIndexLocale.Pinyin)
+        )
+        assertEquals(listOf(bBase.id, b1.id, b2.id, b10.id, bNoFile.id), asc.map { it.id })
+
+        val desc = listOf(b10, bNoFile, b2, b1, bBase).sortedWith(
+            bookshelfBookComparator(BookshelfSortBy.FileName, BookshelfSortOrder.Descending, BookshelfIndexLocale.Pinyin)
+        )
+        // 无文件名的书在升序和降序下都固定沉底
+        assertEquals(listOf(b10.id, b2.id, b1.id, bBase.id, bNoFile.id), desc.map { it.id })
+
+        // 目录分组名也应按自然排序排列
+        val dir10 = bookWithFile(10L, "书A", "a.epub", dir = "10_科幻")
+        val dir2 = bookWithFile(11L, "书B", "b.epub", dir = "2_奇幻")
+        val dir1 = bookWithFile(12L, "书C", "c.epub", dir = "1_推理")
+        val settings = BookshelfSettings(
+            groupBy = BookshelfGroupBy.Directory,
+            sortBy = BookshelfSortBy.FileName,
+            sortOrder = BookshelfSortOrder.Ascending,
+        )
+        val grouped = buildBookshelfDisplayItems(
+            books = listOf(dir10, dir2, dir1),
+            settings = settings,
+            indexLocale = BookshelfIndexLocale.Pinyin,
+        )
+        assertEquals(
+            listOf("1_推理", "2_奇幻", "10_科幻"),
+            grouped.map { (it as BookshelfDisplayItem.Group).group.name }
+        )
+    }
+
+    @Test
+    fun sortBySeries_usesSeriesPositionTieBreakerWithinSameSeries() {
+        val vol3 = Book(id = 1L, title = "阿兹卡班的囚徒", series = "哈利波特", seriesPosition = 3f, totalChapters = 1)
+        val vol1 = Book(id = 2L, title = "魔法石", series = "哈利波特", seriesPosition = 1f, totalChapters = 1)
+        val vol2 = Book(id = 3L, title = "密室", series = "哈利波特", seriesPosition = 2f, totalChapters = 1)
+        val noPos = Book(id = 4L, title = "神奇动物在哪里", series = "哈利波特", seriesPosition = null, totalChapters = 1)
+        val noSeries = Book(id = 5L, title = "散书", series = null, totalChapters = 1)
+
+        val asc = listOf(noSeries, noPos, vol3, vol1, vol2).sortedWith(
+            bookshelfBookComparator(BookshelfSortBy.Series, BookshelfSortOrder.Ascending, BookshelfIndexLocale.Pinyin)
+        )
+        assertEquals(listOf(vol1.id, vol2.id, vol3.id, noPos.id, noSeries.id), asc.map { it.id })
+
+        val desc = listOf(noSeries, noPos, vol3, vol1, vol2).sortedWith(
+            bookshelfBookComparator(BookshelfSortBy.Series, BookshelfSortOrder.Descending, BookshelfIndexLocale.Pinyin)
+        )
+        assertEquals(listOf(vol3.id, vol2.id, vol1.id, noPos.id, noSeries.id), desc.map { it.id })
     }
 }
