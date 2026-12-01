@@ -26,9 +26,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 
-private const val MISSING_DATE_BUCKET = "—"
-private const val DATE_SKELETON_YEAR_MONTH = "yyyyMMM"
-private const val DATE_SKELETON_MONTH_DAY = "MMMd"
+internal const val MISSING_DATE_BUCKET = "—"
+internal const val DATE_SKELETON_YEAR_MONTH = "yyyyMMM"
+internal const val DATE_SKELETON_MONTH_DAY = "MMMd"
 private const val NO_LATIN_SENTINEL = '\u0000'
 
 private val PinyinTransliterator: ThreadLocal<Transliterator?> = ThreadLocal.withInitial {

@@ -21,6 +21,8 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
 import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.library.BookManagementSettings
+import com.dollchestra.aperire.domain.library.BookshelfIndexLocale
+import com.dollchestra.aperire.domain.library.BookshelfTextBucketResolver
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.CloudDownloadRequest
@@ -32,6 +34,8 @@ import com.dollchestra.aperire.domain.library.CloudTransferStatus
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.library.ImportSourceFilter
+import com.dollchestra.aperire.domain.library.bookshelfTextComparator
+import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import java.time.Instant
 import java.time.ZoneId
@@ -197,8 +201,53 @@ private data class ImportDisplayOptions(
     val sortBy: ImportSortBy,
     val sortOrder: ImportSortOrder,
     val hideImportedBooks: Boolean,
-    val sourceFilter: ImportSourceFilter
+    val sourceFilter: ImportSourceFilter,
+    val indexLocale: BookshelfIndexLocale,
 )
+
+internal fun ImportCandidateBook.sortTitleText(): String = displayTitle.ifBlank { name }
+
+internal fun buildImportCandidateComparator(
+    sortBy: ImportSortBy,
+    sortOrder: ImportSortOrder,
+    indexLocale: BookshelfIndexLocale = resolveBookshelfIndexLocale(),
+    bucketResolver: BookshelfTextBucketResolver = androidBookshelfTextBucketResolver(indexLocale),
+): Comparator<ImportCandidateBook> {
+    val textComparator = bookshelfTextComparator(indexLocale, bucketResolver)
+    val descending = sortOrder == ImportSortOrder.Descending
+    val directed = Comparator<ImportCandidateBook> { a, b ->
+        val primary = when (sortBy) {
+            ImportSortBy.Name -> {
+                val cmp = textComparator.compare(a.sortTitleText(), b.sortTitleText())
+                if (descending) -cmp else cmp
+            }
+            ImportSortBy.Date -> {
+                val aHasDate = a.lastModified > 0L
+                val bHasDate = b.lastModified > 0L
+                when {
+                    !aHasDate && !bHasDate -> 0
+                    !aHasDate -> 1
+                    !bHasDate -> -1
+                    else -> {
+                        val cmp = a.lastModified.compareTo(b.lastModified)
+                        if (descending) -cmp else cmp
+                    }
+                }
+            }
+            ImportSortBy.Size -> {
+                val cmp = a.size.compareTo(b.size)
+                if (descending) -cmp else cmp
+            }
+        }
+        if (primary != 0) return@Comparator primary
+        val titleTie = textComparator.compare(a.sortTitleText(), b.sortTitleText())
+        if (titleTie != 0) return@Comparator titleTie
+        String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name)
+    }
+    return compareBy<ImportCandidateBook> { it.isAlreadyInBookshelf }
+        .thenBy { it.isInActiveTransfer }
+        .then(directed)
+}
 
 private data class CloudStatusMeta(
     val isCloudScanning: Boolean,
@@ -597,6 +646,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     private val _importingStage = MutableStateFlow<ImportWorkspaceStage.Importing?>(null)
     private val _selectedCategoryIds = MutableStateFlow<Set<Long>>(emptySet())
     private val _selectedSourceFilter = MutableStateFlow(ImportSourceFilter.All)
+    private val _indexLocale = MutableStateFlow(resolveBookshelfIndexLocale())
     private val _isCloudScanning = MutableStateFlow(false)
     private val _cloudScanErrors = MutableStateFlow<Map<CloudServiceType, String>>(emptyMap())
     private val _pendingDriveAuthIntent = MutableStateFlow<PendingIntent?>(null)
@@ -653,14 +703,16 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             .distinctUntilChanged(),
         combine(
             bookManagementStore.settingsState,
-            _selectedSourceFilter
-        ) { settings, sourceFilter ->
+            _selectedSourceFilter,
+            _indexLocale,
+        ) { settings, sourceFilter, indexLocale ->
             ImportDisplayOptions(
                 groupByDirectory = settings.importGroupByDirectory,
                 sortBy = settings.importSortBy,
                 sortOrder = settings.importSortOrder,
                 hideImportedBooks = settings.hideImportedBooks,
-                sourceFilter = sourceFilter
+                sourceFilter = sourceFilter,
+                indexLocale = indexLocale,
             )
         }.distinctUntilChanged()
     ) { input, options ->
@@ -734,21 +786,11 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                 visibleSelectableUris = emptySet()
             )
             else -> {
-                val fieldComparator: Comparator<ImportCandidateBook> = when (options.sortBy) {
-                    ImportSortBy.Name -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-                    ImportSortBy.Date -> compareBy<ImportCandidateBook> { it.lastModified }
-                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-                    ImportSortBy.Size -> compareBy<ImportCandidateBook> { it.size }
-                        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
-                }
-                val directed = if (options.sortOrder == ImportSortOrder.Descending) {
-                    fieldComparator.reversed()
-                } else {
-                    fieldComparator
-                }
-                val bookComparator = compareBy<ImportCandidateBook> { it.isAlreadyInBookshelf }
-                    .thenBy { it.isInActiveTransfer }
-                    .then(directed)
+                val bookComparator = buildImportCandidateComparator(
+                    sortBy = options.sortBy,
+                    sortOrder = options.sortOrder,
+                    indexLocale = options.indexLocale,
+                )
 
                 fun matchesSource(book: ImportCandidateBook): Boolean = when (options.sourceFilter) {
                     ImportSourceFilter.All -> true
@@ -1109,6 +1151,10 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setSourceFilter(filter: ImportSourceFilter) {
         _selectedSourceFilter.value = filter
+    }
+
+    fun updateIndexLocale(indexLocale: BookshelfIndexLocale) {
+        _indexLocale.value = indexLocale
     }
 
     fun toggleSelectAllVisible() {
