@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.dollchestra.aperire.BuildConfig
 
 @Database(
     entities = [
@@ -20,7 +21,7 @@ import androidx.room.RoomDatabase
         BookshelfStateEntity::class,
         BookmarkEntity::class
     ],
-    version = 9,
+    version = 1,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,7 +45,11 @@ abstract class AppDatabase : RoomDatabase() {
                     DATABASE_NAME
                 )
                     .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .fallbackToDestructiveMigration()
+                    .apply {
+                        if (BuildConfig.DEBUG) {
+                            fallbackToDestructiveMigration()
+                        }
+                    }
                     .build()
                     .also { INSTANCE = it }
             }

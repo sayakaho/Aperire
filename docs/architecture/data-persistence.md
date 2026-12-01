@@ -19,7 +19,7 @@
 
 ---
 
-## 2. 数据库 ER 拓扑图（12 张实体表 · Room v9）
+## 2. 数据库 ER 拓扑图（12 张实体表 · Room v1）
 
 ```mermaid
 erDiagram
@@ -163,7 +163,7 @@ erDiagram
 
 | 组件 | 源码文件 | 职责 |
 | :--- | :--- | :--- |
-| **Database** | [`AppDatabase.kt`](../../app/src/main/java/com/dollchestra/aperire/data/db/AppDatabase.kt) | Room v9 数据库，托管 12 个实体表与 4 个 DAO。 |
+| **Database** | [`AppDatabase.kt`](../../app/src/main/java/com/dollchestra/aperire/data/db/AppDatabase.kt) | Room v1 数据库，托管 12 个实体表与 4 个 DAO。 |
 | **Book DB** | [`BookDb.kt`](../../app/src/main/java/com/dollchestra/aperire/data/db/BookDb.kt) | `books`、`book_sources`、`book_fingerprints`、`book_tombstones`、`book_manifests`、`chapters`、`reading_progress` 与 `BookWithSource` 投影。 |
 | **Book Repository** | [`BookRepository.kt`](../../app/src/main/java/com/dollchestra/aperire/data/repository/BookRepository.kt) | 书目生命周期事务、一级热缓存、内容寻址封面读写、双轨进度节流与阅读会话持久化。 |
 | **Library Service** | [`BookLibraryService.kt`](../../app/src/main/java/com/dollchestra/aperire/data/repository/BookLibraryService.kt) | 并发导入管线、指纹自动复活、`attachLocalSourceToBook` 手动关联、`addCloudBookToShelf` 免下载入架与原位自愈。 |

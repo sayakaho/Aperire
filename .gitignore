@@ -47,9 +47,6 @@ app/src/main/assets/reader/reader-bridge.js
 test_split.kt
 .kotlin/
 
-# Room generated schema snapshots
-app/schemas/
-
 # Local/ephemeral Claude Code & agent files
 .claude/worktrees/
 .claude/settings.local.json
