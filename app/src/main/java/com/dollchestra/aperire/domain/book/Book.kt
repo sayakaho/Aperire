@@ -68,10 +68,11 @@ enum class BookImportOrigin(val ruleValue: String) {
     Local("local"),
     WebDAV("webdav"),
     GoogleDrive("google_drive"),
+    OneDrive("onedrive"),
     OnlinePlugin("online_plugin");
 
     val isCloud: Boolean
-        get() = this == WebDAV || this == GoogleDrive
+        get() = this == WebDAV || this == GoogleDrive || this == OneDrive
 
     val isRemote: Boolean
         get() = this != Local
@@ -98,21 +99,23 @@ enum class BookSourceOrigin {
     LOCAL_SAF,
     WEBDAV,
     GOOGLE_DRIVE,
+    ONEDRIVE,
     ONLINE_PLUGIN;
 
     val isLocal: Boolean
         get() = this == LOCAL_SANDBOX || this == LOCAL_SAF
 
     val isCloud: Boolean
-        get() = this == WEBDAV || this == GOOGLE_DRIVE
+        get() = this == WEBDAV || this == GOOGLE_DRIVE || this == ONEDRIVE
 
     val isRemote: Boolean
-        get() = this == WEBDAV || this == GOOGLE_DRIVE || this == ONLINE_PLUGIN
+        get() = this == WEBDAV || this == GOOGLE_DRIVE || this == ONEDRIVE || this == ONLINE_PLUGIN
 
     fun toImportOrigin(): BookImportOrigin = when (this) {
         LOCAL_SANDBOX, LOCAL_SAF -> BookImportOrigin.Local
         WEBDAV -> BookImportOrigin.WebDAV
         GOOGLE_DRIVE -> BookImportOrigin.GoogleDrive
+        ONEDRIVE -> BookImportOrigin.OneDrive
         ONLINE_PLUGIN -> BookImportOrigin.OnlinePlugin
     }
 
@@ -122,6 +125,7 @@ enum class BookSourceOrigin {
             return when {
                 uri.startsWith("webdav://", ignoreCase = true) -> WEBDAV
                 uri.startsWith("gdrive://", ignoreCase = true) -> GOOGLE_DRIVE
+                uri.startsWith("onedrive://", ignoreCase = true) -> ONEDRIVE
                 uri.startsWith("plugin://", ignoreCase = true) -> ONLINE_PLUGIN
                 isSandbox -> LOCAL_SANDBOX
                 else -> LOCAL_SAF
@@ -355,6 +359,7 @@ fun Book.resolveImportOrigin(): BookImportOrigin {
     return when {
         uri.startsWith("webdav://", ignoreCase = true) -> BookImportOrigin.WebDAV
         uri.startsWith("gdrive://", ignoreCase = true) -> BookImportOrigin.GoogleDrive
+        uri.startsWith("onedrive://", ignoreCase = true) -> BookImportOrigin.OneDrive
         uri.startsWith("plugin://", ignoreCase = true) -> BookImportOrigin.OnlinePlugin
         else -> BookImportOrigin.Local
     }
@@ -515,6 +520,7 @@ fun Book.extractCloudDirectoryPath(): String? {
                 if (!stripped.isNullOrBlank()) "/${decodePercentUtf8(stripped)}" else null
             }
             BookImportOrigin.GoogleDrive,
+            BookImportOrigin.OneDrive,
             BookImportOrigin.OnlinePlugin,
             BookImportOrigin.Local -> null
         }

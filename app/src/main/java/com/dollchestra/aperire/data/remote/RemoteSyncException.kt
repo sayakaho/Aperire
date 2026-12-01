@@ -52,3 +52,13 @@ class GoogleAuthResolutionRequiredException(
     message: String = "Google Drive authorization resolution required",
     cause: Throwable? = null
 ) : RemoteSyncException(message, cause)
+
+/** 未在构建配置中注入 Microsoft Entra (OneDrive) Client ID。 */
+class OneDriveNotConfiguredException(
+    message: String = "OneDrive client ID is not configured"
+) : RemoteSyncException(message)
+
+/** 用户主动取消了 OneDrive OAuth 浏览器授权流程。 */
+class OneDriveAuthCancelledException(
+    message: String = "OneDrive sign-in cancelled"
+) : RemoteSyncException(message)

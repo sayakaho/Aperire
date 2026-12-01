@@ -25,6 +25,7 @@ data class CloudImportSource(
         get() = when (serviceType) {
             CloudServiceType.WebDAV -> "webdav://${remoteIdOrPath.trimStart('/')}"
             CloudServiceType.GoogleDrive -> "gdrive://$remoteIdOrPath"
+            CloudServiceType.OneDrive -> "onedrive://$remoteIdOrPath"
         }
 }
 
@@ -50,7 +51,8 @@ data class CloudUploadDestination(
                     "$prefix/${cleanSubs.joinToString("/")}"
                 }
             }
-            CloudServiceType.GoogleDrive -> {
+            CloudServiceType.GoogleDrive,
+            CloudServiceType.OneDrive -> {
                 val base = directoryDisplayPath.trim().trimEnd('/')
                 if (cleanSubs.isEmpty()) {
                     base
@@ -70,7 +72,8 @@ data class CloudUploadDestination(
             CloudServiceType.WebDAV -> {
                 if (dirPath.isEmpty() || dirPath == "/") "/$cleanName" else "${dirPath.trimEnd('/')}/$cleanName"
             }
-            CloudServiceType.GoogleDrive -> {
+            CloudServiceType.GoogleDrive,
+            CloudServiceType.OneDrive -> {
                 if (dirPath.isEmpty()) cleanName else "$dirPath / $cleanName"
             }
         }

@@ -13,13 +13,17 @@ import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
+import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
+import com.dollchestra.aperire.data.remote.OneDriveAuthCancelledException
+import com.dollchestra.aperire.data.remote.OneDriveNotConfiguredException
 import com.dollchestra.aperire.data.remote.RemoteHttpException
 import com.dollchestra.aperire.data.remote.RemoteSyncException
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleSignInResult
+import com.dollchestra.aperire.data.remote.onedrive.OneDriveAuthManager
 import com.dollchestra.aperire.data.remote.sync.CloudAutoSyncManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.data.repository.UserAvatarRepository
@@ -27,6 +31,7 @@ import com.dollchestra.aperire.domain.system.AutoSyncInterval
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
+import com.dollchestra.aperire.domain.system.OneDriveAccountProfile
 import com.dollchestra.aperire.domain.system.SyncSettings
 import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
@@ -70,6 +75,7 @@ sealed interface AccountTaskState {
     data object Uploading : AccountTaskState
     data object Syncing : AccountTaskState
     data object GoogleSigningIn : AccountTaskState
+    data object OneDriveSigningIn : AccountTaskState
 }
 
 data class AccountsUiState(
@@ -79,9 +85,11 @@ data class AccountsUiState(
     val draftWebDavProtocol: WebDavProtocol = WebDavProtocol.HTTPS,
     val savedConfig: WebDavConfig = WebDavConfig(),
     val googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
+    val oneDriveProfile: OneDriveAccountProfile = OneDriveAccountProfile(),
     val syncSettings: SyncSettings = SyncSettings(),
     val webDavState: SyncServiceState = SyncServiceState.Disconnected,
     val googleDriveState: SyncServiceState = SyncServiceState.Disconnected,
+    val oneDriveState: SyncServiceState = SyncServiceState.Disconnected,
     val lastUploadTime: Long = 0L,
     val lastSyncTime: Long = 0L,
     val taskState: AccountTaskState = AccountTaskState.Idle,
@@ -92,12 +100,14 @@ data class AccountsUiState(
         get() = when (selectedService) {
             CloudServiceType.WebDAV -> webDavState
             CloudServiceType.GoogleDrive -> googleDriveState
+            CloudServiceType.OneDrive -> oneDriveState
         }
 
     val isCurrentServiceConfigured: Boolean
         get() = when (selectedService) {
             CloudServiceType.WebDAV -> savedConfig.isValid
             CloudServiceType.GoogleDrive -> googleProfile.isConfigured
+            CloudServiceType.OneDrive -> oneDriveProfile.isConfigured
         }
 }
 
@@ -114,7 +124,9 @@ class AccountsSettingsViewModel(
     private val userAvatarRepository: UserAvatarRepository = AppDataRegistry.userAvatarRepository(application),
     private val syncSettingsStore: SyncSettingsStore = AppDataRegistry.syncSettingsStore(application),
     private val googleAuthManager: GoogleAuthManager = AppDataRegistry.googleAuthManager(application),
-    private val cloudAutoSyncManager: CloudAutoSyncManager = AppDataRegistry.cloudAutoSyncManager(application)
+    private val cloudAutoSyncManager: CloudAutoSyncManager = AppDataRegistry.cloudAutoSyncManager(application),
+    private val oneDriveAccountStore: OneDriveAccountStore = AppDataRegistry.oneDriveAccountStore(application),
+    private val oneDriveAuthManager: OneDriveAuthManager = AppDataRegistry.oneDriveAuthManager(application)
 ) : AndroidViewModel(application) {
 
     constructor(
@@ -135,6 +147,7 @@ class AccountsSettingsViewModel(
 
     private val _webDavManualState = MutableStateFlow<SyncServiceState?>(null)
     private val _googleDriveManualState = MutableStateFlow<SyncServiceState?>(null)
+    private val _oneDriveManualState = MutableStateFlow<SyncServiceState?>(null)
     private val _pendingAuthIntent = MutableStateFlow<PendingIntent?>(null)
     private val _isUpdatingAvatar = MutableStateFlow(false)
 
@@ -166,6 +179,7 @@ class AccountsSettingsViewModel(
         }
         viewModelScope.launch {
             userAvatarRepository.syncGoogleAvatarIfNeeded()
+            userAvatarRepository.syncOneDriveAvatarIfNeeded()
         }
     }
 
@@ -175,12 +189,14 @@ class AccountsSettingsViewModel(
         val draftProtocol: WebDavProtocol,
         val savedConfig: WebDavConfig,
         val googleProfile: GoogleAccountProfile,
+        val oneDriveProfile: OneDriveAccountProfile,
         val syncSettings: SyncSettings
     )
 
     private data class CloudManualStatus(
         val webDavManualState: SyncServiceState?,
         val googleDriveManualState: SyncServiceState?,
+        val oneDriveManualState: SyncServiceState?,
         val taskState: AccountTaskState,
         val isUpdatingAvatar: Boolean,
         val pendingAuthIntent: PendingIntent?
@@ -190,7 +206,9 @@ class AccountsSettingsViewModel(
         val webDavUp: Long,
         val webDavSync: Long,
         val googleUp: Long,
-        val googleSync: Long
+        val googleSync: Long,
+        val oneDriveUp: Long,
+        val oneDriveSync: Long
     )
 
     private val draftPairFlow: Flow<Pair<WebDavConfig, WebDavProtocol>> = combine(
@@ -198,33 +216,49 @@ class AccountsSettingsViewModel(
         _draftProtocol,
     ) { draft, protocol -> draft to protocol }
 
+    private val cloudAccountProfilesFlow: Flow<Pair<GoogleAccountProfile, OneDriveAccountProfile>> = combine(
+        googleAccountStore.profileFlow,
+        oneDriveAccountStore.profileFlow
+    ) { google, oneDrive -> google to oneDrive }
+
     private val cloudConfigsFlow: Flow<CloudConfigs> = combine(
         _selectedService,
         draftPairFlow,
         webDavConfigStore.configFlow,
-        googleAccountStore.profileFlow,
+        cloudAccountProfilesFlow,
         syncSettingsStore.settingsFlow
-    ) { service, (draft, draftProtocol), savedWebDav, googleProfile, syncSettings ->
-        CloudConfigs(service, draft, draftProtocol, savedWebDav, googleProfile, syncSettings)
+    ) { service, (draft, draftProtocol), savedWebDav, (googleProfile, oneDriveProfile), syncSettings ->
+        CloudConfigs(service, draft, draftProtocol, savedWebDav, googleProfile, oneDriveProfile, syncSettings)
     }
 
-    private val cloudManualStatusFlow: Flow<CloudManualStatus> = combine(
+    private val manualServiceStatesFlow: Flow<Triple<SyncServiceState?, SyncServiceState?, SyncServiceState?>> = combine(
         _webDavManualState,
         _googleDriveManualState,
+        _oneDriveManualState
+    ) { webDav, google, oneDrive -> Triple(webDav, google, oneDrive) }
+
+    private val cloudManualStatusFlow: Flow<CloudManualStatus> = combine(
+        manualServiceStatesFlow,
         _taskState,
         _isUpdatingAvatar,
         _pendingAuthIntent
-    ) { webDav, google, task, updatingAvatar, authIntent ->
-        CloudManualStatus(webDav, google, task, updatingAvatar, authIntent)
+    ) { (webDav, google, oneDrive), task, updatingAvatar, authIntent ->
+        CloudManualStatus(webDav, google, oneDrive, task, updatingAvatar, authIntent)
     }
+
+    private val oneDriveTimesFlow: Flow<Pair<Long, Long>> = combine(
+        oneDriveAccountStore.lastUploadTimeFlow,
+        oneDriveAccountStore.lastSyncTimeFlow
+    ) { up, sync -> up to sync }
 
     private val cloudTimesFlow: Flow<CloudTimes> = combine(
         webDavConfigStore.lastUploadTimeFlow,
         webDavConfigStore.lastSyncTimeFlow,
         googleAccountStore.lastUploadTimeFlow,
-        googleAccountStore.lastSyncTimeFlow
-    ) { webDavUp, webDavSync, googleUp, googleSync ->
-        CloudTimes(webDavUp, webDavSync, googleUp, googleSync)
+        googleAccountStore.lastSyncTimeFlow,
+        oneDriveTimesFlow
+    ) { webDavUp, webDavSync, googleUp, googleSync, (oneDriveUp, oneDriveSync) ->
+        CloudTimes(webDavUp, webDavSync, googleUp, googleSync, oneDriveUp, oneDriveSync)
     }
 
     val uiState: StateFlow<AccountsUiState> = combine(
@@ -233,7 +267,6 @@ class AccountsSettingsViewModel(
         cloudTimesFlow,
         userAvatarRepository.avatarFlow
     ) { configs, status, times, avatar ->
-        val isGoogleSelected = configs.service == CloudServiceType.GoogleDrive
         val webDavState = resolveServiceState(
             isConfigured = configs.savedConfig.isValid,
             manualState = status.webDavManualState,
@@ -242,22 +275,34 @@ class AccountsSettingsViewModel(
             isConfigured = configs.googleProfile.isConfigured,
             manualState = status.googleDriveManualState,
         )
+        val oneDriveState = resolveServiceState(
+            isConfigured = configs.oneDriveProfile.isConfigured,
+            manualState = status.oneDriveManualState,
+        )
+        val (lastUp, lastSync) = when (configs.service) {
+            CloudServiceType.GoogleDrive -> times.googleUp to times.googleSync
+            CloudServiceType.OneDrive -> times.oneDriveUp to times.oneDriveSync
+            CloudServiceType.WebDAV -> times.webDavUp to times.webDavSync
+        }
         AccountsUiState(
             userProfile = resolveUserProfile(
                 googleProfile = configs.googleProfile,
                 webDavConfig = configs.savedConfig,
-                avatar = avatar
+                avatar = avatar,
+                oneDriveProfile = configs.oneDriveProfile
             ),
             selectedService = configs.service,
             draftConfig = configs.draft,
             draftWebDavProtocol = configs.draftProtocol,
             savedConfig = configs.savedConfig,
             googleProfile = configs.googleProfile,
+            oneDriveProfile = configs.oneDriveProfile,
             syncSettings = configs.syncSettings,
             webDavState = webDavState,
             googleDriveState = googleDriveState,
-            lastUploadTime = if (isGoogleSelected) times.googleUp else times.webDavUp,
-            lastSyncTime = if (isGoogleSelected) times.googleSync else times.webDavSync,
+            oneDriveState = oneDriveState,
+            lastUploadTime = lastUp,
+            lastSyncTime = lastSync,
             taskState = status.taskState,
             isUpdatingAvatar = status.isUpdatingAvatar,
             pendingAuthIntent = status.pendingAuthIntent
@@ -293,13 +338,14 @@ class AccountsSettingsViewModel(
         viewModelScope.launch {
             try {
                 val hasGoogleAccount = googleAccountStore.profileFlow.first().isConfigured
+                val hasOneDriveAccount = oneDriveAccountStore.profileFlow.first().isConfigured
                 userAvatarRepository.clearCustomAvatar()
                     .onSuccess {
                         emitMessage(
-                            if (hasGoogleAccount) {
-                                R.string.accounts_msg_avatar_reverted_google
-                            } else {
-                                R.string.accounts_msg_avatar_cleared
+                            when {
+                                hasGoogleAccount -> R.string.accounts_msg_avatar_reverted_google
+                                hasOneDriveAccount -> R.string.accounts_msg_avatar_reverted_onedrive
+                                else -> R.string.accounts_msg_avatar_cleared
                             }
                         )
                     }
@@ -516,13 +562,73 @@ class AccountsSettingsViewModel(
         }
     }
 
+    fun signInOneDrive(activity: Activity) {
+        if (!_taskState.compareAndSet(AccountTaskState.Idle, AccountTaskState.OneDriveSigningIn)) return
+        _oneDriveManualState.value = SyncServiceState.Connecting
+        viewModelScope.launch {
+            try {
+                val result = oneDriveAuthManager.signIn(activity)
+                result.onSuccess {
+                    _oneDriveManualState.value = null
+                    emitMessage(R.string.accounts_msg_onedrive_signed_in)
+                    syncAutoSyncSchedule()
+                }.onFailure { err ->
+                    if (err is CancellationException) throw err
+                    when (err) {
+                        is OneDriveAuthCancelledException -> {
+                            _oneDriveManualState.value = null
+                        }
+                        is OneDriveNotConfiguredException -> {
+                            val errorMsg = getStringRes(R.string.accounts_onedrive_not_configured)
+                            _oneDriveManualState.value = SyncServiceState.Error(errorMsg)
+                            emitMessage(R.string.accounts_msg_onedrive_sign_in_failed, errorMsg)
+                        }
+                        else -> {
+                            val errorMsg = resolveErrorMessage(err)
+                            _oneDriveManualState.value = SyncServiceState.Error(errorMsg)
+                            emitMessage(R.string.accounts_msg_onedrive_sign_in_failed, errorMsg)
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                _oneDriveManualState.value = null
+                throw e
+            } finally {
+                _taskState.value = AccountTaskState.Idle
+            }
+        }
+    }
+
+    fun reportOneDriveSignInUnavailable() {
+        val errorMsg = getStringRes(R.string.accounts_error_unknown)
+        _oneDriveManualState.value = SyncServiceState.Error(errorMsg)
+        emitMessage(R.string.accounts_msg_onedrive_sign_in_failed, errorMsg)
+    }
+
+    fun onHostResumed() {
+        oneDriveAuthManager.cancelAwaitingBrowserOnResume()
+    }
+
+    fun signOutOneDrive() {
+        if (_taskState.value != AccountTaskState.Idle) return
+        viewModelScope.launch {
+            configMutationMutex.withLock {
+                if (_taskState.value != AccountTaskState.Idle) return@withLock
+                oneDriveAuthManager.signOut()
+                _oneDriveManualState.value = null
+                emitMessage(R.string.accounts_msg_onedrive_signed_out)
+                syncAutoSyncSchedule()
+            }
+        }
+    }
+
     fun uploadSnapshot() = runCloudTransferTask(AccountTaskState.Uploading) { service ->
         repository.upload(service)
             .onSuccess {
-                val messageRes = if (service == CloudServiceType.GoogleDrive) {
-                    R.string.accounts_msg_upload_google_ok
-                } else {
-                    R.string.accounts_msg_upload_ok
+                val messageRes = when (service) {
+                    CloudServiceType.GoogleDrive -> R.string.accounts_msg_upload_google_ok
+                    CloudServiceType.OneDrive -> R.string.accounts_msg_upload_onedrive_ok
+                    CloudServiceType.WebDAV -> R.string.accounts_msg_upload_ok
                 }
                 emitMessage(messageRes)
             }
@@ -535,23 +641,31 @@ class AccountsSettingsViewModel(
     fun syncSnapshot() = runCloudTransferTask(AccountTaskState.Syncing) { service ->
         repository.pull(service)
             .onSuccess { content ->
-                val messageRes = if (service == CloudServiceType.GoogleDrive) {
-                    if (content.isNullOrBlank()) {
-                        R.string.accounts_msg_sync_google_empty
-                    } else {
-                        R.string.accounts_msg_sync_google_ok
+                val messageRes = when (service) {
+                    CloudServiceType.GoogleDrive -> {
+                        if (content.isNullOrBlank()) {
+                            R.string.accounts_msg_sync_google_empty
+                        } else {
+                            R.string.accounts_msg_sync_google_ok
+                        }
                     }
-                } else {
-                    R.string.accounts_msg_sync_ok
+                    CloudServiceType.OneDrive -> {
+                        if (content.isNullOrBlank()) {
+                            R.string.accounts_msg_sync_onedrive_empty
+                        } else {
+                            R.string.accounts_msg_sync_onedrive_ok
+                        }
+                    }
+                    CloudServiceType.WebDAV -> R.string.accounts_msg_sync_ok
                 }
                 emitMessage(messageRes)
             }
             .onFailure { err ->
                 if (handleTransferAuthResolution(err)) return@onFailure
-                val messageRes = if (service == CloudServiceType.GoogleDrive) {
-                    R.string.accounts_msg_sync_google_failed
-                } else {
-                    R.string.accounts_msg_sync_failed
+                val messageRes = when (service) {
+                    CloudServiceType.GoogleDrive -> R.string.accounts_msg_sync_google_failed
+                    CloudServiceType.OneDrive -> R.string.accounts_msg_sync_onedrive_failed
+                    CloudServiceType.WebDAV -> R.string.accounts_msg_sync_failed
                 }
                 emitMessage(messageRes, err.describeRemote())
             }
@@ -618,6 +732,11 @@ class AccountsSettingsViewModel(
             CloudServiceType.GoogleDrive -> {
                 val configured = googleAccountStore.profileFlow.first().isConfigured
                 if (!configured) emitMessage(R.string.accounts_msg_google_required)
+                configured
+            }
+            CloudServiceType.OneDrive -> {
+                val configured = oneDriveAccountStore.profileFlow.first().isConfigured
+                if (!configured) emitMessage(R.string.accounts_msg_onedrive_required)
                 configured
             }
             CloudServiceType.WebDAV -> {

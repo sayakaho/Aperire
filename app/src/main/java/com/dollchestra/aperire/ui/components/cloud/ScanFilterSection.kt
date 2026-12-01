@@ -31,6 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -169,6 +171,8 @@ fun CloudDirectoryListSection(
     onRemoveClick: (String) -> Unit,
     onConfigureCloudAccounts: () -> Unit,
     modifier: Modifier = Modifier,
+    isOneDriveConfigured: Boolean = false,
+    onAddOneDriveClick: () -> Unit = {},
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -193,104 +197,160 @@ fun CloudDirectoryListSection(
                     items = directories,
                     key = { it.id }
                 ) { dir ->
-                    val isConfigured = when (dir.serviceType) {
-                        CloudServiceType.WebDAV -> isWebDavConfigured
-                        CloudServiceType.GoogleDrive -> isGoogleConfigured
-                    }
-                    val serviceLabel = when (dir.serviceType) {
-                        CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_source_webdav)
-                        CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_source_google_drive)
-                    }
-                    ExpressiveSegmentedListItem(
-                        onClick = if (!isConfigured) onConfigureCloudAccounts else null,
-                        leadingContent = {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isConfigured) {
-                                    MaterialTheme.colorScheme.tertiaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.errorContainer
-                                },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = when (dir.serviceType) {
-                                            CloudServiceType.WebDAV -> Icons.Rounded.Cloud
-                                            CloudServiceType.GoogleDrive -> Icons.Rounded.AddToDrive
-                                        },
-                                        contentDescription = null,
-                                        tint = if (isConfigured) {
-                                            MaterialTheme.colorScheme.onTertiaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onErrorContainer
-                                        },
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
+                    CloudDirectoryRow(
+                        dir = dir,
+                        isConfigured = when (dir.serviceType) {
+                            CloudServiceType.WebDAV -> isWebDavConfigured
+                            CloudServiceType.GoogleDrive -> isGoogleConfigured
+                            CloudServiceType.OneDrive -> isOneDriveConfigured
                         },
-                        content = {
-                            Text(
-                                text = dir.displayPath,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        supportingContent = {
-                            Text(
-                                text = if (isConfigured) {
-                                    serviceLabel
-                                } else {
-                                    stringResource(R.string.cloud_import_account_not_connected, serviceLabel)
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isConfigured) {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MaterialTheme.colorScheme.error
-                                }
-                            )
-                        },
-                        trailingContent = {
-                            IconButton(onClick = { onRemoveClick(dir.id) }) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.book_management_remove_dir),
-                                    tint = MaterialTheme.colorScheme.outline
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
+                        onRemoveClick = { onRemoveClick(dir.id) },
+                        onConfigureCloudAccounts = onConfigureCloudAccounts
                     )
                 }
             }
         }
 
-        if (!isWebDavConfigured && !isGoogleConfigured) {
-            OutlinedButton(
-                onClick = onConfigureCloudAccounts,
-                shape = PillShape,
-                modifier = Modifier.fillMaxWidth()
+        CloudDirectoryAddActions(
+            isWebDavConfigured = isWebDavConfigured,
+            isGoogleConfigured = isGoogleConfigured,
+            isOneDriveConfigured = isOneDriveConfigured,
+            onAddWebDavClick = onAddWebDavClick,
+            onAddGoogleDriveClick = onAddGoogleDriveClick,
+            onAddOneDriveClick = onAddOneDriveClick,
+            onConfigureCloudAccounts = onConfigureCloudAccounts
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CloudDirectoryRow(
+    dir: CloudScanDirectory,
+    isConfigured: Boolean,
+    onRemoveClick: () -> Unit,
+    onConfigureCloudAccounts: () -> Unit,
+) {
+    val serviceLabel = when (dir.serviceType) {
+        CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_source_webdav)
+        CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_source_google_drive)
+        CloudServiceType.OneDrive -> stringResource(R.string.cloud_import_source_onedrive)
+    }
+    ExpressiveSegmentedListItem(
+        onClick = if (!isConfigured) onConfigureCloudAccounts else null,
+        leadingContent = {
+            Surface(
+                shape = CircleShape,
+                color = if (isConfigured) {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.errorContainer
+                },
+                modifier = Modifier.size(36.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Cloud,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = stringResource(R.string.cloud_import_configure_accounts))
+                Box(contentAlignment = Alignment.Center) {
+                    when (dir.serviceType) {
+                        CloudServiceType.OneDrive -> Icon(
+                            painter = painterResource(R.drawable.ic_onedrive),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        CloudServiceType.GoogleDrive -> Icon(
+                            painter = painterResource(R.drawable.ic_google_drive),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        CloudServiceType.WebDAV -> Icon(
+                            imageVector = Icons.Rounded.Cloud,
+                            contentDescription = null,
+                            tint = if (isConfigured) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
-        } else {
+        },
+        content = {
+            Text(
+                text = dir.displayPath,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        supportingContent = {
+            Text(
+                text = if (isConfigured) {
+                    serviceLabel
+                } else {
+                    stringResource(R.string.cloud_import_account_not_connected, serviceLabel)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isConfigured) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.error
+                }
+            )
+        },
+        trailingContent = {
+            IconButton(onClick = onRemoveClick) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.book_management_remove_dir),
+                    tint = MaterialTheme.colorScheme.outline
+                )
+            }
+        },
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun CloudDirectoryAddActions(
+    isWebDavConfigured: Boolean,
+    isGoogleConfigured: Boolean,
+    isOneDriveConfigured: Boolean,
+    onAddWebDavClick: () -> Unit,
+    onAddGoogleDriveClick: () -> Unit,
+    onAddOneDriveClick: () -> Unit,
+    onConfigureCloudAccounts: () -> Unit,
+) {
+    val addButtons = buildList<Pair<Int, () -> Unit>> {
+        if (isWebDavConfigured) add(R.string.cloud_import_add_webdav_dir to onAddWebDavClick)
+        if (isGoogleConfigured) add(R.string.cloud_import_add_drive_dir to onAddGoogleDriveClick)
+        if (isOneDriveConfigured) add(R.string.cloud_import_add_onedrive_dir to onAddOneDriveClick)
+    }
+    if (addButtons.isEmpty()) {
+        OutlinedButton(
+            onClick = onConfigureCloudAccounts,
+            shape = PillShape,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Cloud,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text = stringResource(R.string.cloud_import_configure_accounts))
+        }
+    } else {
+        addButtons.chunked(2).forEach { rowButtons ->
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                if (isWebDavConfigured) {
+                rowButtons.forEach { (labelRes, onClick) ->
                     OutlinedButton(
-                        onClick = onAddWebDavClick,
+                        onClick = onClick,
                         shape = PillShape,
                         modifier = Modifier.weight(1f)
                     ) {
@@ -301,26 +361,7 @@ fun CloudDirectoryListSection(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = stringResource(R.string.cloud_import_add_webdav_dir),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                if (isGoogleConfigured) {
-                    OutlinedButton(
-                        onClick = onAddGoogleDriveClick,
-                        shape = PillShape,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.cloud_import_add_drive_dir),
+                            text = stringResource(labelRes),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

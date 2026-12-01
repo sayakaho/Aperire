@@ -369,7 +369,10 @@ private fun StandardButtonGroupRow(
             content(Modifier)
         }
     } else {
-        content(modifier)
+        // 解除外部 fillMaxWidth() 传入的紧约束（minWidth == maxWidth），避免 M3ButtonGroup 溢出重算时触发 Constraints 非法异常
+        Box(modifier = modifier) {
+            content(Modifier)
+        }
     }
 }
 

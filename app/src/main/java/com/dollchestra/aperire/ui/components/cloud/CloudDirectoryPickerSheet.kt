@@ -58,6 +58,7 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
 import com.dollchestra.aperire.data.remote.RemoteFileEntry
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
+import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
@@ -93,10 +94,12 @@ fun CloudDirectoryPickerSheet(
     val rootName = when (serviceType) {
         CloudServiceType.WebDAV -> "/"
         CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_drive_root)
+        CloudServiceType.OneDrive -> stringResource(R.string.cloud_import_onedrive_root)
     }
     val rootIdOrPath = when (serviceType) {
         CloudServiceType.WebDAV -> ""
         CloudServiceType.GoogleDrive -> GoogleDriveClient.DRIVE_ROOT_FOLDER_ID
+        CloudServiceType.OneDrive -> OneDriveClient.DRIVE_ROOT_FOLDER_ID
     }
 
     var pathStack by remember(serviceType) {
@@ -120,7 +123,8 @@ fun CloudDirectoryPickerSheet(
                 if (pathStack.size == 1) "/"
                 else "/" + pathStack.drop(1).joinToString("/") { it.name }
             }
-            CloudServiceType.GoogleDrive -> {
+            CloudServiceType.GoogleDrive,
+            CloudServiceType.OneDrive -> {
                 pathStack.joinToString(" / ") { it.name }
             }
         }
@@ -182,6 +186,7 @@ fun CloudDirectoryPickerSheet(
                             text = when (serviceType) {
                                 CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_picker_title_webdav)
                                 CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_picker_title_google_drive)
+                                CloudServiceType.OneDrive -> stringResource(R.string.cloud_import_picker_title_onedrive)
                             },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,

@@ -229,6 +229,7 @@
     <string name="book_detail_import_source_local">Local storage</string>
     <string name="book_detail_import_source_webdav">WebDAV</string>
     <string name="book_detail_import_source_google_drive">Google Drive</string>
+    <string name="book_detail_import_source_onedrive">OneDrive</string>
     <string name="book_detail_import_source_online_plugin">Online library</string>
     <string name="book_detail_source_folder">Source folder</string>
     <string name="book_detail_remote_path">Remote path</string>
@@ -386,6 +387,7 @@
     <string name="cloud_import_dirs_empty">No cloud folders added yet</string>
     <string name="cloud_import_add_webdav_dir">WebDAV folder</string>
     <string name="cloud_import_add_drive_dir">Drive folder</string>
+    <string name="cloud_import_add_onedrive_dir">OneDrive folder</string>
     <string name="cloud_import_configure_accounts">Configure cloud accounts</string>
     <string name="cloud_import_account_not_connected">%1$s not connected. Tap to configure.</string>
     <string name="cloud_import_source_menu_title">Import source</string>
@@ -393,10 +395,13 @@
     <string name="cloud_import_source_local">Local</string>
     <string name="cloud_import_source_webdav">WebDAV</string>
     <string name="cloud_import_source_google_drive">Google Drive</string>
+    <string name="cloud_import_source_onedrive">OneDrive</string>
     <string name="cloud_import_drive_root">My Drive</string>
+    <string name="cloud_import_onedrive_root">My files</string>
     <string name="cloud_import_picker_parent_cd">Up one folder</string>
     <string name="cloud_import_picker_title_webdav">Select WebDAV folder</string>
     <string name="cloud_import_picker_title_google_drive">Select Google Drive folder</string>
+    <string name="cloud_import_picker_title_onedrive">Select OneDrive folder</string>
     <string name="cloud_import_picker_no_subfolders">No subfolders in this folder</string>
     <plurals name="cloud_import_picker_files_hint">
         <item quantity="one">%1$d file</item>
@@ -423,7 +428,7 @@
         <item quantity="other">%1$d cloud books skipped</item>
     </plurals>
     <string name="cloud_upload_no_service_title">No cloud service connected</string>
-    <string name="cloud_upload_no_service_desc">Connect WebDAV or Google Drive in Accounts to upload books</string>
+    <string name="cloud_upload_no_service_desc">Connect WebDAV, Google Drive, or OneDrive in Accounts to upload books</string>
     <string name="cloud_upload_configure_account">Open Accounts</string>
     <string name="cloud_upload_target_directory">Destination folder</string>
     <string name="cloud_upload_browse_directory">Browse another folder…</string>

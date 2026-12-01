@@ -10,9 +10,14 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
+import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
+import com.dollchestra.aperire.data.remote.onedrive.OneDriveAuthManager
+import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.system.AvatarSource
+import com.dollchestra.aperire.domain.system.OneDriveAccountProfile
 import com.dollchestra.aperire.domain.system.UserAvatar
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +50,7 @@ private val Context.userAvatarDataStore by preferencesDataStore(name = AVATAR_PR
 /**
  * 用户头像本地沙盒 SSOT。
  *
- * 优先级恒定为：本地自定义头像 > 已登录 Google 账号离线缓存 > 默认占位。
+ * 优先级恒定为：本地自定义头像 > 已登录 Google 账号离线缓存 > 已登录 OneDrive 账号离线缓存 > 默认占位。
  * 所有头像均归一化为 512x512 WebP 并以版本化文件名原子写入 `filesDir/avatars/`，
  * 确保离线可用且彻底规避 Coil 内存缓存命中旧图。
  */
@@ -55,7 +60,10 @@ class UserAvatarRepository(
     httpClient: OkHttpClient,
     private val imageEncoder: AvatarImageEncoder = ImageDecoderAvatarEncoder(context.applicationContext),
     private val nowMs: () -> Long = { System.currentTimeMillis() },
-    autoSyncGoogleAvatar: Boolean = true
+    autoSyncGoogleAvatar: Boolean = true,
+    private val oneDriveAccountStore: OneDriveAccountStore? = null,
+    private val oneDriveAuthManager: OneDriveAuthManager? = null,
+    private val oneDriveClient: OneDriveClient = OneDriveClient()
 ) {
     private val context: Context = context.applicationContext
     private val avatarHttpClient: OkHttpClient = httpClient.newBuilder()
@@ -70,12 +78,16 @@ class UserAvatarRepository(
         val CUSTOM_AVATAR_PATH = stringPreferencesKey("custom_avatar_path")
         val GOOGLE_AVATAR_PATH = stringPreferencesKey("google_avatar_path")
         val GOOGLE_AVATAR_URL = stringPreferencesKey("google_avatar_url")
+        val ONEDRIVE_AVATAR_PATH = stringPreferencesKey("onedrive_avatar_path")
+        val ONEDRIVE_AVATAR_ACCOUNT = stringPreferencesKey("onedrive_avatar_account")
     }
 
     private data class StoredAvatarPaths(
         val customPath: String?,
         val googlePath: String?,
-        val googleUrl: String?
+        val googleUrl: String?,
+        val oneDrivePath: String?,
+        val oneDriveAccount: String?
     )
 
     private val storedPathsFlow: Flow<StoredAvatarPaths> = context.userAvatarDataStore.data
@@ -86,15 +98,21 @@ class UserAvatarRepository(
             StoredAvatarPaths(
                 customPath = prefs[Keys.CUSTOM_AVATAR_PATH],
                 googlePath = prefs[Keys.GOOGLE_AVATAR_PATH],
-                googleUrl = prefs[Keys.GOOGLE_AVATAR_URL]
+                googleUrl = prefs[Keys.GOOGLE_AVATAR_URL],
+                oneDrivePath = prefs[Keys.ONEDRIVE_AVATAR_PATH],
+                oneDriveAccount = prefs[Keys.ONEDRIVE_AVATAR_ACCOUNT]
             )
         }
         .distinctUntilChanged()
 
+    private val oneDriveProfileFlow: Flow<OneDriveAccountProfile> =
+        oneDriveAccountStore?.profileFlow ?: flowOf(OneDriveAccountProfile.DEFAULT)
+
     val avatarFlow: Flow<UserAvatar> = combine(
         storedPathsFlow,
-        googleAccountStore.profileFlow
-    ) { stored, googleProfile ->
+        googleAccountStore.profileFlow,
+        oneDriveProfileFlow
+    ) { stored, googleProfile, oneDriveProfile ->
         val customPath = stored.customPath
         if (!customPath.isNullOrBlank() && resolveAvatarFile(customPath).isValidAvatarFile()) {
             return@combine UserAvatar(localPath = customPath, source = AvatarSource.Custom)
@@ -103,6 +121,12 @@ class UserAvatarRepository(
             val googlePath = stored.googlePath
             if (!googlePath.isNullOrBlank() && resolveAvatarFile(googlePath).isValidAvatarFile()) {
                 return@combine UserAvatar(localPath = googlePath, source = AvatarSource.Google)
+            }
+        }
+        if (oneDriveProfile.isConfigured) {
+            val oneDrivePath = stored.oneDrivePath
+            if (!oneDrivePath.isNullOrBlank() && resolveAvatarFile(oneDrivePath).isValidAvatarFile()) {
+                return@combine UserAvatar(localPath = oneDrivePath, source = AvatarSource.OneDrive)
             }
         }
         UserAvatar.DEFAULT
@@ -123,6 +147,23 @@ class UserAvatarRepository(
                             if (err is CancellationException) throw err
                         }
                     }
+            }
+            if (oneDriveAccountStore != null && oneDriveAuthManager != null) {
+                syncScope.launch {
+                    oneDriveAccountStore.profileFlow
+                        .map { it.isConfigured to it.accountFingerprint }
+                        .distinctUntilChanged()
+                        .collect { (isConfigured, fingerprint) ->
+                            runCatching {
+                                syncOneDriveAvatarInternal(
+                                    isConfigured = isConfigured,
+                                    accountFingerprint = fingerprint
+                                )
+                            }.onFailure { err ->
+                                if (err is CancellationException) throw err
+                            }
+                        }
+                }
             }
         }
     }
@@ -167,9 +208,90 @@ class UserAvatarRepository(
                 deleteFilesWithPrefix(ensureAvatarsDir(), CUSTOM_AVATAR_PREFIX, keepFileName = null)
             }
             syncGoogleAvatarIfNeeded()
+            syncOneDriveAvatarIfNeeded()
         }.onFailure { err ->
             if (err is CancellationException) throw err
         }
+    }
+
+    suspend fun syncOneDriveAvatarIfNeeded() {
+        val store = oneDriveAccountStore ?: return
+        if (oneDriveAuthManager == null) return
+        withContext(Dispatchers.IO) {
+            val profile = store.profileFlow.first()
+            runCatching {
+                syncOneDriveAvatarInternal(
+                    isConfigured = profile.isConfigured,
+                    accountFingerprint = profile.accountFingerprint
+                )
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+            }
+        }
+    }
+
+    private suspend fun syncOneDriveAvatarInternal(
+        isConfigured: Boolean,
+        accountFingerprint: String
+    ) {
+        val auth = oneDriveAuthManager ?: return
+        val store = oneDriveAccountStore ?: return
+        if (!isConfigured || accountFingerprint.isBlank()) {
+            fileMutationMutex.withLock {
+                clearOneDriveAvatarLocked()
+            }
+            return
+        }
+
+        val currentStored = storedPathsFlow.first()
+        if (currentStored.oneDriveAccount == accountFingerprint &&
+            !currentStored.oneDrivePath.isNullOrBlank() &&
+            resolveAvatarFile(currentStored.oneDrivePath).isValidAvatarFile()
+        ) {
+            return
+        }
+
+        val token = auth.getAccessToken(forceRefresh = false).getOrNull() ?: return
+        val bytes = oneDriveClient.fetchUserPhotoBytes(token).getOrNull() ?: return
+
+        fileMutationMutex.withLock {
+            val latestProfile = store.profileFlow.first()
+            if (!latestProfile.isConfigured || latestProfile.accountFingerprint != accountFingerprint) {
+                return@withLock
+            }
+
+            val avatarsDir = ensureAvatarsDir()
+            val accountHash = shortSha256(accountFingerprint)
+            val fileName = "${ONEDRIVE_AVATAR_PREFIX}${accountHash}.$AVATAR_EXTENSION"
+            val relativePath = "$AVATARS_DIR/$fileName"
+            val targetFile = File(avatarsDir, fileName)
+            val stagingFile = File(avatarsDir, "$fileName${BookStorageHelper.TEMP_FILE_SUFFIX}")
+
+            try {
+                imageEncoder.encodeBytesToSquareWebp(bytes, stagingFile, AVATAR_TARGET_SIZE_PX)
+                if (!BookStorageHelper.commitStagingFile(stagingFile, targetFile)) {
+                    return@withLock
+                }
+            } catch (t: Throwable) {
+                stagingFile.delete()
+                if (t is CancellationException) throw t
+                return@withLock
+            }
+
+            context.userAvatarDataStore.edit { prefs ->
+                prefs[Keys.ONEDRIVE_AVATAR_PATH] = relativePath
+                prefs[Keys.ONEDRIVE_AVATAR_ACCOUNT] = accountFingerprint
+            }
+            deleteFilesWithPrefix(avatarsDir, ONEDRIVE_AVATAR_PREFIX, keepFileName = fileName)
+        }
+    }
+
+    private suspend fun clearOneDriveAvatarLocked() {
+        context.userAvatarDataStore.edit { prefs ->
+            prefs.remove(Keys.ONEDRIVE_AVATAR_PATH)
+            prefs.remove(Keys.ONEDRIVE_AVATAR_ACCOUNT)
+        }
+        deleteFilesWithPrefix(ensureAvatarsDir(), ONEDRIVE_AVATAR_PREFIX, keepFileName = null)
     }
 
     suspend fun syncGoogleAvatarIfNeeded() {
@@ -298,6 +420,7 @@ class UserAvatarRepository(
 
         private const val CUSTOM_AVATAR_PREFIX = "custom_"
         private const val GOOGLE_AVATAR_PREFIX = "google_"
+        private const val ONEDRIVE_AVATAR_PREFIX = "onedrive_"
         private const val AVATAR_EXTENSION = "webp"
         private const val DOWNLOAD_TIMEOUT_SECONDS = 15L
         private const val MAX_REMOTE_AVATAR_BYTES = 8L * 1024L * 1024L

@@ -49,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
+import com.dollchestra.aperire.domain.system.OneDriveAccountProfile
 import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.resolveUserProfile
@@ -157,6 +158,7 @@ sealed interface SettingsAction {
 fun SettingsScreen(
     modifier: Modifier = Modifier,
     googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
+    oneDriveProfile: OneDriveAccountProfile = OneDriveAccountProfile(),
     webDavConfig: WebDavConfig = WebDavConfig(),
     userAvatar: UserAvatar = UserAvatar.DEFAULT,
     onNavigateToCategory: (SettingsCategory) -> Unit = {},
@@ -195,6 +197,7 @@ fun SettingsScreen(
         Row(modifier = modifier.fillMaxSize()) {
             SettingsContent(
                 googleProfile = googleProfile,
+                oneDriveProfile = oneDriveProfile,
                 webDavConfig = webDavConfig,
                 userAvatar = userAvatar,
                 onAction = handleAction,
@@ -238,6 +241,7 @@ fun SettingsScreen(
     } else {
         SettingsContent(
             googleProfile = googleProfile,
+            oneDriveProfile = oneDriveProfile,
             webDavConfig = webDavConfig,
             userAvatar = userAvatar,
             onAction = handleAction,
@@ -309,6 +313,7 @@ fun SettingsContent(
     onAction: (SettingsAction) -> Unit,
     modifier: Modifier = Modifier,
     googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
+    oneDriveProfile: OneDriveAccountProfile = OneDriveAccountProfile(),
     webDavConfig: WebDavConfig = WebDavConfig(),
     userAvatar: UserAvatar = UserAvatar.DEFAULT,
     selectedDestination: SettingsPaneDestination? = null,
@@ -349,6 +354,7 @@ fun SettingsContent(
                 item(key = "account_card", contentType = "account_card") {
                     SettingsAccountCard(
                         googleProfile = googleProfile,
+                        oneDriveProfile = oneDriveProfile,
                         webDavConfig = webDavConfig,
                         userAvatar = userAvatar,
                         selected = selectedDestination == SettingsPaneDestination.Accounts,
@@ -384,17 +390,23 @@ fun SettingsContent(
 @Composable
 private fun SettingsAccountCard(
     googleProfile: GoogleAccountProfile,
+    oneDriveProfile: OneDriveAccountProfile,
     webDavConfig: WebDavConfig,
     userAvatar: UserAvatar,
     selected: Boolean = false,
     showTrailingChevron: Boolean = true,
     onClick: () -> Unit
 ) {
-    val userProfile = remember(googleProfile, webDavConfig, userAvatar) {
-        resolveUserProfile(googleProfile, webDavConfig, userAvatar)
+    val userProfile = remember(googleProfile, oneDriveProfile, webDavConfig, userAvatar) {
+        resolveUserProfile(
+            googleProfile = googleProfile,
+            webDavConfig = webDavConfig,
+            avatar = userAvatar,
+            oneDriveProfile = oneDriveProfile
+        )
     }
 
-    val hasLoggedInService = googleProfile.isConfigured || webDavConfig.isValid
+    val hasLoggedInService = googleProfile.isConfigured || oneDriveProfile.isConfigured || webDavConfig.isValid
 
     val titleText = if (hasLoggedInService && userProfile.displayName.isNotBlank()) {
         userProfile.displayName
@@ -444,8 +456,32 @@ private fun SettingsAccountCard(
                             }
                         )
                     }
+                    if (oneDriveProfile.isConfigured) {
+                        val isSecondary = googleProfile.isConfigured
+                        ServiceStatusBadge(
+                            text = stringResource(R.string.accounts_service_onedrive),
+                            containerColor = if (isSecondary) {
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
+                            contentColor = if (isSecondary) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_onedrive),
+                                    contentDescription = null,
+                                    tint = Color.Unspecified,
+                                    modifier = Modifier.size(SettingsDefaults.BadgeIconSize)
+                                )
+                            }
+                        )
+                    }
                     if (webDavConfig.isValid) {
-                        val isDual = googleProfile.isConfigured
+                        val isDual = googleProfile.isConfigured || oneDriveProfile.isConfigured
                         val containerColor = if (isDual) {
                             MaterialTheme.colorScheme.surfaceContainerHighest
                         } else {

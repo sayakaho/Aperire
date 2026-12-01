@@ -79,6 +79,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
@@ -86,6 +87,7 @@ import com.dollchestra.aperire.domain.system.AutoSyncInterval
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
+import com.dollchestra.aperire.domain.system.OneDriveAccountProfile
 import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.WebDavProtocol
@@ -150,6 +152,8 @@ sealed interface AccountsAction {
     data object ClearConfig : AccountsAction
     data object SignInGoogle : AccountsAction
     data object SignOutGoogle : AccountsAction
+    data object SignInOneDrive : AccountsAction
+    data object SignOutOneDrive : AccountsAction
     data class DriveAuthorizationResult(val isSuccess: Boolean) : AccountsAction
     data object PendingAuthIntentConsumed : AccountsAction
     data class UpdateSyncScope(val scope: DataScopeOptions) : AccountsAction
@@ -174,6 +178,11 @@ fun AccountsSettingsScreen(
     val context = LocalContext.current
     val currentResources by rememberUpdatedState(LocalResources.current)
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onHostResumed()
+        onPauseOrDispose {}
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -217,6 +226,15 @@ fun AccountsSettingsScreen(
                     }
                 }
                 AccountsAction.SignOutGoogle -> viewModel.signOutGoogle()
+                AccountsAction.SignInOneDrive -> {
+                    val activity = context.findActivity()
+                    if (activity == null) {
+                        viewModel.reportOneDriveSignInUnavailable()
+                    } else {
+                        viewModel.signInOneDrive(activity)
+                    }
+                }
+                AccountsAction.SignOutOneDrive -> viewModel.signOutOneDrive()
                 is AccountsAction.DriveAuthorizationResult -> viewModel.onDriveAuthorizationResult(action.isSuccess)
                 AccountsAction.PendingAuthIntentConsumed -> viewModel.onPendingAuthIntentConsumed()
                 is AccountsAction.UpdateSyncScope -> viewModel.updateSyncScope(action.scope)
@@ -314,7 +332,7 @@ fun AccountsSettingsContent(
                         items = CloudServiceType.entries,
                         selectedItem = uiState.selectedService,
                         onItemSelected = { onAction(AccountsAction.SelectCloudService(it)) },
-                        variant = ButtonGroupVariant.Standard,
+                        variant = ButtonGroupVariant.Scrollable,
                         customIcon = { service ->
                             when (service) {
                                 CloudServiceType.WebDAV -> {
@@ -332,12 +350,21 @@ fun AccountsSettingsContent(
                                         modifier = Modifier.size(AccountsDefaults.ServiceIconSize)
                                     )
                                 }
+                                CloudServiceType.OneDrive -> {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_onedrive),
+                                        contentDescription = null,
+                                        tint = Color.Unspecified,
+                                        modifier = Modifier.size(AccountsDefaults.ServiceIconSize)
+                                    )
+                                }
                             }
                         },
                         itemLabel = { service ->
                             when (service) {
                                 CloudServiceType.WebDAV -> stringResource(R.string.accounts_service_webdav)
                                 CloudServiceType.GoogleDrive -> stringResource(R.string.accounts_service_google_drive)
+                                CloudServiceType.OneDrive -> stringResource(R.string.accounts_service_onedrive)
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -352,8 +379,10 @@ fun AccountsSettingsContent(
                     draftWebDavProtocol = uiState.draftWebDavProtocol,
                     savedConfig = uiState.savedConfig,
                     googleProfile = uiState.googleProfile,
+                    oneDriveProfile = uiState.oneDriveProfile,
                     webDavError = (uiState.webDavState as? SyncServiceState.Error)?.message,
                     googleDriveError = (uiState.googleDriveState as? SyncServiceState.Error)?.message,
+                    oneDriveError = (uiState.oneDriveState as? SyncServiceState.Error)?.message,
                     taskState = uiState.taskState,
                     onWebDavProtocolChange = { onAction(AccountsAction.SelectWebDavProtocol(it)) },
                     onServerUrlChange = { onAction(AccountsAction.UpdateServerUrl(it)) },
@@ -365,6 +394,8 @@ fun AccountsSettingsContent(
                     onClearConfig = { onAction(AccountsAction.ClearConfig) },
                     onSignInGoogle = { onAction(AccountsAction.SignInGoogle) },
                     onSignOutGoogle = { onAction(AccountsAction.SignOutGoogle) },
+                    onSignInOneDrive = { onAction(AccountsAction.SignInOneDrive) },
+                    onSignOutOneDrive = { onAction(AccountsAction.SignOutOneDrive) },
                     modifier = Modifier.padding(bottom = AccountsDefaults.SectionSpacing)
                 )
             }
@@ -472,6 +503,7 @@ fun AccountsSettingsContent(
         AccountsModal.AvatarActions -> {
             AvatarActionsBottomSheet(
                 hasGoogleAccount = uiState.googleProfile.isConfigured,
+                hasOneDriveAccount = uiState.oneDriveProfile.isConfigured,
                 onChoosePhoto = {
                     activeModal = AccountsModal.None
                     launchAvatarPicker()
@@ -565,6 +597,11 @@ private fun AccountProfileHero(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             text = stringResource(R.string.accounts_google_signing_in)
+        )
+        taskState == AccountTaskState.OneDriveSigningIn && selectedService == CloudServiceType.OneDrive -> AccountStatusBadge(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            text = stringResource(R.string.accounts_onedrive_signing_in)
         )
         taskState == AccountTaskState.Idle -> when {
             currentServiceState is SyncServiceState.Error -> AccountStatusBadge(
@@ -683,10 +720,12 @@ private fun AccountProfileHero(
 @Composable
 private fun AvatarActionsBottomSheet(
     hasGoogleAccount: Boolean,
+    hasOneDriveAccount: Boolean,
     onChoosePhoto: () -> Unit,
     onResetAvatar: () -> Unit,
     onDismissRequest: () -> Unit
 ) {
+    val hasCloudAccountAvatar = hasGoogleAccount || hasOneDriveAccount
     AperireModalBottomSheet(onDismissRequest = onDismissRequest) {
         Column(
             modifier = Modifier
@@ -714,20 +753,20 @@ private fun AvatarActionsBottomSheet(
                 item {
                     SegmentedNavigationItem(
                         title = stringResource(
-                            if (hasGoogleAccount) {
-                                R.string.accounts_avatar_use_google
-                            } else {
-                                R.string.accounts_avatar_reset_default
+                            when {
+                                hasGoogleAccount -> R.string.accounts_avatar_use_google
+                                hasOneDriveAccount -> R.string.accounts_avatar_use_onedrive
+                                else -> R.string.accounts_avatar_reset_default
                             }
                         ),
                         subtitle = stringResource(
-                            if (hasGoogleAccount) {
-                                R.string.accounts_avatar_use_google_desc
-                            } else {
-                                R.string.accounts_avatar_reset_default_desc
+                            when {
+                                hasGoogleAccount -> R.string.accounts_avatar_use_google_desc
+                                hasOneDriveAccount -> R.string.accounts_avatar_use_onedrive_desc
+                                else -> R.string.accounts_avatar_reset_default_desc
                             }
                         ),
-                        icon = if (hasGoogleAccount) Icons.Default.RestartAlt else Icons.Default.DeleteOutline,
+                        icon = if (hasCloudAccountAvatar) Icons.Default.RestartAlt else Icons.Default.DeleteOutline,
                         onClick = onResetAvatar
                     )
                 }
@@ -745,8 +784,10 @@ private fun CloudServiceConfigurationCard(
     draftWebDavProtocol: WebDavProtocol,
     savedConfig: WebDavConfig,
     googleProfile: GoogleAccountProfile,
+    oneDriveProfile: OneDriveAccountProfile,
     webDavError: String?,
     googleDriveError: String?,
+    oneDriveError: String?,
     taskState: AccountTaskState,
     onWebDavProtocolChange: (WebDavProtocol) -> Unit,
     onServerUrlChange: (String) -> Unit,
@@ -758,11 +799,14 @@ private fun CloudServiceConfigurationCard(
     onClearConfig: () -> Unit,
     onSignInGoogle: () -> Unit,
     onSignOutGoogle: () -> Unit,
+    onSignInOneDrive: () -> Unit,
+    onSignOutOneDrive: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isTaskIdle = taskState == AccountTaskState.Idle
     val isTestingConnection = taskState == AccountTaskState.TestingConnection
     val isGoogleSigningIn = taskState == AccountTaskState.GoogleSigningIn
+    val isOneDriveSigningIn = taskState == AccountTaskState.OneDriveSigningIn
 
     Surface(
         shape = CardShape,
@@ -803,6 +847,16 @@ private fun CloudServiceConfigurationCard(
                         isSigningIn = isGoogleSigningIn,
                         onSignIn = onSignInGoogle,
                         onSignOut = onSignOutGoogle
+                    )
+                }
+                CloudServiceType.OneDrive -> {
+                    OneDriveConfigurationContent(
+                        oneDriveProfile = oneDriveProfile,
+                        errorMessage = oneDriveError,
+                        isTaskIdle = isTaskIdle,
+                        isSigningIn = isOneDriveSigningIn,
+                        onSignIn = onSignInOneDrive,
+                        onSignOut = onSignOutOneDrive
                     )
                 }
             }
@@ -1173,6 +1227,111 @@ private fun GoogleDriveConfigurationContent(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(stringResource(R.string.accounts_google_sign_in))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OneDriveConfigurationContent(
+    oneDriveProfile: OneDriveAccountProfile,
+    errorMessage: String?,
+    isTaskIdle: Boolean,
+    isSigningIn: Boolean,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    val isConnected = oneDriveProfile.isConfigured
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(20.dp)
+    ) {
+        if (isConnected) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.accounts_onedrive_account_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = oneDriveProfile.email.ifBlank { oneDriveProfile.displayName },
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.accounts_onedrive_scope_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = stringResource(R.string.accounts_onedrive_scope_value),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                OutlinedButton(
+                    onClick = onSignOut,
+                    enabled = isTaskIdle,
+                    shape = PillShape,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Text(text = stringResource(R.string.accounts_onedrive_sign_out))
+                }
+            }
+        } else {
+            Text(
+                text = stringResource(R.string.accounts_onedrive_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (errorMessage != null) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(
+                    onClick = onSignIn,
+                    enabled = isTaskIdle,
+                    shape = PillShape
+                ) {
+                    if (isSigningIn) {
+                        BusyButtonIndicator(size = AccountsDefaults.ButtonSpinnerSize)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.accounts_onedrive_signing_in))
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_onedrive),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(AccountsDefaults.ServiceIconSize)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.accounts_onedrive_sign_in))
                     }
                 }
             }

@@ -61,6 +61,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
+import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.extractLocalRelativeSubdirectories
@@ -71,6 +72,7 @@ import com.dollchestra.aperire.domain.library.CloudUploadDestination
 import com.dollchestra.aperire.domain.library.CloudUploadRequest
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
+import com.dollchestra.aperire.domain.system.OneDriveAccountProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
@@ -100,12 +102,14 @@ fun CloudUploadDestinationSheet(
 
     val webDavStore = remember(appContext) { AppDataRegistry.webDavConfigStore(appContext) }
     val googleStore = remember(appContext) { AppDataRegistry.googleAccountStore(appContext) }
+    val oneDriveStore = remember(appContext) { AppDataRegistry.oneDriveAccountStore(appContext) }
     val bookMgmtStore = remember(appContext) { AppDataRegistry.bookManagementSettingsStore(appContext) }
     val googleAuthManager = remember(appContext) { AppDataRegistry.googleAuthManager(appContext) }
     val transferManager = remember(appContext) { AppDataRegistry.cloudTransferManager(appContext) }
 
     val webDavConfig by webDavStore.configFlow.collectAsStateWithLifecycle(initialValue = WebDavConfig.DEFAULT)
     val googleProfile by googleStore.profileFlow.collectAsStateWithLifecycle(initialValue = GoogleAccountProfile.DEFAULT)
+    val oneDriveProfile by oneDriveStore.profileFlow.collectAsStateWithLifecycle(initialValue = OneDriveAccountProfile.DEFAULT)
     val bookMgmtSettings by bookMgmtStore.settingsState.collectAsStateWithLifecycle()
 
     val localBooks = remember(books) {
@@ -123,10 +127,11 @@ fun CloudUploadDestinationSheet(
     val hasAnyRelativeDirectory = sampleRelativeDirs.isNotEmpty()
     var preserveLocalStructure by remember { mutableStateOf(true) }
 
-    val availableServices = remember(webDavConfig.isValid, googleProfile.isConfigured) {
+    val availableServices = remember(webDavConfig.isValid, googleProfile.isConfigured, oneDriveProfile.isConfigured) {
         buildList {
             if (webDavConfig.isValid) add(CloudServiceType.WebDAV)
             if (googleProfile.isConfigured) add(CloudServiceType.GoogleDrive)
+            if (oneDriveProfile.isConfigured) add(CloudServiceType.OneDrive)
         }
     }
 
@@ -142,11 +147,13 @@ fun CloudUploadDestinationSheet(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val driveRootLabel = stringResource(R.string.cloud_import_drive_root)
+    val oneDriveRootLabel = stringResource(R.string.cloud_import_onedrive_root)
     val candidateDirectories = remember(
         selectedService,
         bookMgmtSettings.cloudScanDirectories,
         customDirectoryByService,
-        driveRootLabel
+        driveRootLabel,
+        oneDriveRootLabel
     ) {
         val service = selectedService ?: return@remember emptyList()
         val bound = bookMgmtSettings.cloudScanDirectories.filter { it.serviceType == service }
@@ -172,6 +179,13 @@ fun CloudUploadDestinationSheet(
                             remotePathOrId = GoogleDriveClient.DRIVE_ROOT_FOLDER_ID,
                             displayName = driveRootLabel,
                             displayPath = driveRootLabel
+                        )
+                        CloudServiceType.OneDrive -> CloudScanDirectory(
+                            id = "${service.name}:${OneDriveClient.DRIVE_ROOT_FOLDER_ID}",
+                            serviceType = service,
+                            remotePathOrId = OneDriveClient.DRIVE_ROOT_FOLDER_ID,
+                            displayName = oneDriveRootLabel,
+                            displayPath = oneDriveRootLabel
                         )
                     }
                 )
@@ -333,7 +347,7 @@ fun CloudUploadDestinationSheet(
                     items = availableServices,
                     selectedItem = selectedService!!,
                     onItemSelected = { selectedService = it },
-                    variant = ButtonGroupVariant.Standard,
+                    variant = ButtonGroupVariant.Scrollable,
                     customIcon = { service ->
                         when (service) {
                             CloudServiceType.WebDAV -> Icon(
@@ -347,12 +361,19 @@ fun CloudUploadDestinationSheet(
                                 tint = Color.Unspecified,
                                 modifier = Modifier.size(18.dp)
                             )
+                            CloudServiceType.OneDrive -> Icon(
+                                painter = painterResource(R.drawable.ic_onedrive),
+                                contentDescription = null,
+                                tint = Color.Unspecified,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     },
                     itemLabel = { service ->
                         when (service) {
                             CloudServiceType.WebDAV -> stringResource(R.string.accounts_service_webdav)
                             CloudServiceType.GoogleDrive -> stringResource(R.string.accounts_service_google_drive)
+                            CloudServiceType.OneDrive -> stringResource(R.string.accounts_service_onedrive)
                         }
                     },
                     modifier = Modifier.fillMaxWidth()

@@ -61,12 +61,14 @@ fun Book.resolveReadingStatus(progress: ReadingProgress?): BookshelfReadingStatu
 enum class BookshelfOriginFilter {
     Local,
     WebDAV,
-    GoogleDrive;
+    GoogleDrive,
+    OneDrive;
 
     fun matches(origin: com.dollchestra.aperire.domain.book.BookImportOrigin): Boolean = when (this) {
         Local -> origin == com.dollchestra.aperire.domain.book.BookImportOrigin.Local
         WebDAV -> origin == com.dollchestra.aperire.domain.book.BookImportOrigin.WebDAV
         GoogleDrive -> origin == com.dollchestra.aperire.domain.book.BookImportOrigin.GoogleDrive
+        OneDrive -> origin == com.dollchestra.aperire.domain.book.BookImportOrigin.OneDrive
     }
 
     companion object {
@@ -74,6 +76,7 @@ enum class BookshelfOriginFilter {
             com.dollchestra.aperire.domain.book.BookImportOrigin.Local -> Local
             com.dollchestra.aperire.domain.book.BookImportOrigin.WebDAV -> WebDAV
             com.dollchestra.aperire.domain.book.BookImportOrigin.GoogleDrive -> GoogleDrive
+            com.dollchestra.aperire.domain.book.BookImportOrigin.OneDrive -> OneDrive
             com.dollchestra.aperire.domain.book.BookImportOrigin.OnlinePlugin -> WebDAV
         }
     }

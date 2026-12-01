@@ -38,6 +38,7 @@ internal fun applyDriveChangesToSubtree(
     existingFiles: List<CloudScannedBook>,
     changes: List<DriveChangeItem>,
     maxDepth: Int,
+    serviceType: CloudServiceType = CloudServiceType.GoogleDrive,
 ): DriveDeltaApplyOutcome {
     val foldersById = LinkedHashMap<String, TrackedDriveFolder>(existingFolders.size)
     existingFolders.forEach { foldersById[it.id] = it }
@@ -72,6 +73,7 @@ internal fun applyDriveChangesToSubtree(
         changes = changes,
         displayPaths = rebuilt.displayPaths,
         filesById = prunedFiles,
+        serviceType = serviceType,
     )
 
     val validNewlyEntered = newlyEntered.filter { id ->
@@ -187,10 +189,11 @@ private fun applyDriveFileChanges(
     changes: List<DriveChangeItem>,
     displayPaths: Map<String, String>,
     filesById: MutableMap<String, CloudScannedBook>,
+    serviceType: CloudServiceType,
 ) {
     val activeFileChanges = changes.filter { !it.removed && !it.trashed && !it.isDirectory }
     for (change in activeFileChanges) {
-        applySingleFileChange(boundDirectoryId, change, displayPaths, filesById)
+        applySingleFileChange(boundDirectoryId, change, displayPaths, filesById, serviceType)
     }
 }
 
@@ -199,6 +202,7 @@ private fun applySingleFileChange(
     change: DriveChangeItem,
     displayPaths: Map<String, String>,
     filesById: MutableMap<String, CloudScannedBook>,
+    serviceType: CloudServiceType,
 ) {
     if (change.isGoogleWorkspaceDoc) {
         filesById.remove(change.fileId)
@@ -214,7 +218,7 @@ private fun applySingleFileChange(
     val itemDisplayPath = "${parentDisplayPath.trimEnd('/')}/$name"
     filesById[change.fileId] = CloudScannedBook(
         source = CloudImportSource(
-            serviceType = CloudServiceType.GoogleDrive,
+            serviceType = serviceType,
             remoteIdOrPath = change.fileId,
             displayPath = itemDisplayPath,
         ),

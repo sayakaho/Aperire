@@ -7,13 +7,15 @@ import kotlinx.serialization.Serializable
  */
 enum class CloudServiceType {
     WebDAV,
-    GoogleDrive
+    GoogleDrive,
+    OneDrive
 }
 
 enum class AvatarSource {
     Default,
     Custom,
-    Google
+    Google,
+    OneDrive
 }
 
 /**
@@ -59,6 +61,27 @@ data class GoogleAccountProfile(
 
     companion object {
         val DEFAULT = GoogleAccountProfile()
+    }
+}
+
+/**
+ * Microsoft / OneDrive 登录用户身份档案及远端连接状态实体。
+ */
+@Serializable
+data class OneDriveAccountProfile(
+    val userId: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val isConnected: Boolean = false
+) {
+    val isConfigured: Boolean
+        get() = isConnected && (email.isNotBlank() || userId.isNotBlank())
+
+    val accountFingerprint: String
+        get() = email.trim().ifBlank { userId.trim() }.lowercase()
+
+    companion object {
+        val DEFAULT = OneDriveAccountProfile()
     }
 }
 
@@ -217,12 +240,18 @@ data class WebDavConfig(
 fun resolveUserProfile(
     googleProfile: GoogleAccountProfile,
     webDavConfig: WebDavConfig,
-    avatar: UserAvatar = UserAvatar.DEFAULT
+    avatar: UserAvatar = UserAvatar.DEFAULT,
+    oneDriveProfile: OneDriveAccountProfile = OneDriveAccountProfile.DEFAULT
 ): UserProfile = when {
     googleProfile.isConfigured -> UserProfile(
         displayName = googleProfile.displayName.ifBlank { googleProfile.email },
         avatar = avatar,
         serviceType = CloudServiceType.GoogleDrive
+    )
+    oneDriveProfile.isConfigured -> UserProfile(
+        displayName = oneDriveProfile.displayName.ifBlank { oneDriveProfile.email },
+        avatar = avatar,
+        serviceType = CloudServiceType.OneDrive
     )
     webDavConfig.isValid -> UserProfile(
         displayName = webDavConfig.username,

@@ -113,6 +113,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -164,7 +165,14 @@ private val CANDIDATE_PROGRESS_RING_SIZE = 22.dp
 private val CANDIDATE_PROGRESS_STROKE = 2.2.dp
 private const val STAGE_FADE_OUT_MS = 110
 private const val DISABLED_CHECKBOX_ALPHA = 0.38f
-private val BUILTIN_DRIVE_ROOT_LABELS = setOf("我的云端硬盘", "My Drive", "マイドライブ")
+private val BUILTIN_DRIVE_ROOT_LABELS = setOf(
+    "我的云端硬盘",
+    "My Drive",
+    "マイドライブ",
+    "我的文件",
+    "My files",
+    "マイ ファイル"
+)
 
 private val ImportSegmentSingleShape: Shape = RoundedCornerShape(16.dp)
 private val ImportSegmentTopShape: Shape = RoundedCornerShape(
@@ -261,7 +269,7 @@ internal fun resolveImportFolderHeaderDisplay(
         )
     }
 
-    val isDriveRootFirst = serviceType == CloudServiceType.GoogleDrive && (
+    val isDriveRootFirst = (serviceType == CloudServiceType.GoogleDrive || serviceType == CloudServiceType.OneDrive) && (
         (currentDriveRootLabel.isNotEmpty() && rawSegments.first() == currentDriveRootLabel) ||
             rawSegments.first() in BUILTIN_DRIVE_ROOT_LABELS
     )
@@ -666,6 +674,7 @@ fun BookImportContent(
                 persistedUris = resolvedPersistedUris,
                 isWebDavConfigured = state.isWebDavConfigured,
                 isGoogleConfigured = state.isGoogleDriveConfigured,
+                isOneDriveConfigured = state.isOneDriveConfigured,
                 onImportGroupByDirectoryChange = onUpdateImportGroupByDirectory,
                 onImportSortByChange = onUpdateImportSortBy,
                 onImportSortOrderChange = onUpdateImportSortOrder,
@@ -820,9 +829,8 @@ private fun ImportSourceMenuButton(
             enabled = enabled,
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            Icon(
-                imageVector = selectedSourceFilter.sourceIcon(),
-                contentDescription = null,
+            ImportSourceFilterIcon(
+                filter = selectedSourceFilter,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -874,18 +882,71 @@ private fun ImportSourceFilter.labelRes(): Int = when (this) {
     ImportSourceFilter.Local -> R.string.cloud_import_source_local
     ImportSourceFilter.WebDAV -> R.string.cloud_import_source_webdav
     ImportSourceFilter.GoogleDrive -> R.string.cloud_import_source_google_drive
+    ImportSourceFilter.OneDrive -> R.string.cloud_import_source_onedrive
 }
 
-private fun ImportSourceFilter.sourceIcon() = when (this) {
-    ImportSourceFilter.All -> Icons.Rounded.AllInbox
-    ImportSourceFilter.Local -> Icons.Rounded.Smartphone
-    ImportSourceFilter.WebDAV -> Icons.Rounded.Cloud
-    ImportSourceFilter.GoogleDrive -> Icons.Rounded.AddToDrive
+@Composable
+private fun ImportSourceFilterIcon(
+    filter: ImportSourceFilter,
+    modifier: Modifier = Modifier
+) {
+    when (filter) {
+        ImportSourceFilter.All -> Icon(
+            imageVector = Icons.Rounded.AllInbox,
+            contentDescription = null,
+            modifier = modifier
+        )
+        ImportSourceFilter.Local -> Icon(
+            imageVector = Icons.Rounded.Smartphone,
+            contentDescription = null,
+            modifier = modifier
+        )
+        ImportSourceFilter.WebDAV -> Icon(
+            imageVector = Icons.Rounded.Cloud,
+            contentDescription = null,
+            modifier = modifier
+        )
+        ImportSourceFilter.GoogleDrive -> Icon(
+            painter = painterResource(R.drawable.ic_google_drive),
+            contentDescription = null,
+            tint = Color.Unspecified,
+            modifier = modifier
+        )
+        ImportSourceFilter.OneDrive -> Icon(
+            painter = painterResource(R.drawable.ic_onedrive),
+            contentDescription = null,
+            tint = Color.Unspecified,
+            modifier = modifier
+        )
+    }
 }
 
-private fun CloudServiceType.sourceIcon() = when (this) {
-    CloudServiceType.WebDAV -> Icons.Rounded.Cloud
-    CloudServiceType.GoogleDrive -> Icons.Rounded.AddToDrive
+@Composable
+private fun CloudServiceTypeIcon(
+    serviceType: CloudServiceType,
+    contentDescription: String?,
+    modifier: Modifier = Modifier
+) {
+    when (serviceType) {
+        CloudServiceType.WebDAV -> Icon(
+            imageVector = Icons.Rounded.Cloud,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier
+        )
+        CloudServiceType.GoogleDrive -> Icon(
+            painter = painterResource(R.drawable.ic_google_drive),
+            contentDescription = contentDescription,
+            tint = Color.Unspecified,
+            modifier = modifier
+        )
+        CloudServiceType.OneDrive -> Icon(
+            painter = painterResource(R.drawable.ic_onedrive),
+            contentDescription = contentDescription,
+            tint = Color.Unspecified,
+            modifier = modifier
+        )
+    }
 }
 
 private sealed interface EmptyStageAction {
@@ -931,6 +992,13 @@ private fun resolveEmptyStageSpec(state: BookImportUiState): EmptyStageSpec {
             primaryIcon = Icons.Default.Add,
             action = EmptyStageAction.NavigateToAccounts
         )
+        filter == ImportSourceFilter.OneDrive && !state.isOneDriveConfigured -> EmptyStageSpec(
+            titleRes = R.string.bookshelf_import_scan_none,
+            icon = Icons.Default.Search,
+            primaryLabelRes = R.string.cloud_import_configure_accounts,
+            primaryIcon = Icons.Default.Add,
+            action = EmptyStageAction.NavigateToAccounts
+        )
         filter == ImportSourceFilter.WebDAV && cloudDirs.none { it.serviceType == CloudServiceType.WebDAV } ->
             EmptyStageSpec(
                 titleRes = R.string.bookshelf_import_scan_none,
@@ -946,6 +1014,14 @@ private fun resolveEmptyStageSpec(state: BookImportUiState): EmptyStageSpec {
                 primaryLabelRes = R.string.cloud_import_add_drive_dir,
                 primaryIcon = Icons.Default.Add,
                 action = EmptyStageAction.OpenModal(BookImportModal.PickCloudDirectory(CloudServiceType.GoogleDrive))
+            )
+        filter == ImportSourceFilter.OneDrive && cloudDirs.none { it.serviceType == CloudServiceType.OneDrive } ->
+            EmptyStageSpec(
+                titleRes = R.string.bookshelf_import_scan_none,
+                icon = Icons.Default.Search,
+                primaryLabelRes = R.string.cloud_import_add_onedrive_dir,
+                primaryIcon = Icons.Default.Add,
+                action = EmptyStageAction.OpenModal(BookImportModal.PickCloudDirectory(CloudServiceType.OneDrive))
             )
         else -> EmptyStageSpec(
             titleRes = R.string.bookshelf_import_scan_none,
@@ -1060,6 +1136,7 @@ private fun ImportCandidateList(
     val driveRootLabel = stringResource(R.string.cloud_import_drive_root)
     val webDavLabel = stringResource(R.string.cloud_import_source_webdav)
     val googleDriveLabel = stringResource(R.string.cloud_import_source_google_drive)
+    val oneDriveLabel = stringResource(R.string.cloud_import_source_onedrive)
     val downloadFailedLabel = stringResource(R.string.cloud_transfers_status_download_failed)
     val containerColor = defaultSegmentedContainerColor()
     val listState = rememberLazyListState()
@@ -1123,6 +1200,7 @@ private fun ImportCandidateList(
                         val serviceLabel = when (row.serviceType) {
                             CloudServiceType.WebDAV -> webDavLabel
                             CloudServiceType.GoogleDrive -> googleDriveLabel
+                            CloudServiceType.OneDrive -> oneDriveLabel
                             null -> null
                         }
                         ImportFolderHeaderItem(
@@ -1147,6 +1225,7 @@ private fun ImportCandidateList(
                         val cloudLabel = when (row.book.cloudSource?.serviceType) {
                             CloudServiceType.WebDAV -> webDavLabel
                             CloudServiceType.GoogleDrive -> googleDriveLabel
+                            CloudServiceType.OneDrive -> oneDriveLabel
                             null -> null
                         }
                         BookCandidateListItem(
@@ -1567,10 +1646,9 @@ private fun ImportFolderSubtitle(
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (serviceType != null) {
-            Icon(
-                imageVector = serviceType.sourceIcon(),
+            CloudServiceTypeIcon(
+                serviceType = serviceType,
                 contentDescription = if (describeServiceIcon) serviceLabel else null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(14.dp)
             )
         }

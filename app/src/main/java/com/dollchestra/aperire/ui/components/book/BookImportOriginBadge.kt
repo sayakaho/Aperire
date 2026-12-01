@@ -62,6 +62,14 @@ fun BookImportOriginIcon(
                 modifier = modifier
             )
         }
+        BookImportOrigin.OneDrive -> {
+            Icon(
+                painter = painterResource(R.drawable.ic_onedrive),
+                contentDescription = contentDescription,
+                tint = Color.Unspecified,
+                modifier = modifier
+            )
+        }
         BookImportOrigin.WebDAV -> {
             Icon(
                 imageVector = Icons.Rounded.Cloud,

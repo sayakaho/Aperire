@@ -214,6 +214,7 @@
     <string name="book_detail_import_source_local">本地存储</string>
     <string name="book_detail_import_source_webdav">WebDAV</string>
     <string name="book_detail_import_source_google_drive">Google Drive</string>
+    <string name="book_detail_import_source_onedrive">OneDrive</string>
     <string name="book_detail_import_source_online_plugin">在线书库</string>
     <string name="book_detail_source_folder">来源目录</string>
     <string name="book_detail_remote_path">远端路径</string>
@@ -364,6 +365,7 @@
     <string name="cloud_import_dirs_empty">暂未添加云端目录</string>
     <string name="cloud_import_add_webdav_dir">WebDAV 目录</string>
     <string name="cloud_import_add_drive_dir">Drive 目录</string>
+    <string name="cloud_import_add_onedrive_dir">OneDrive 目录</string>
     <string name="cloud_import_configure_accounts">配置云端账号</string>
     <string name="cloud_import_account_not_connected">%1$s 未连接，点击配置</string>
     <string name="cloud_import_source_menu_title">导入来源</string>
@@ -371,10 +373,13 @@
     <string name="cloud_import_source_local">本地</string>
     <string name="cloud_import_source_webdav">WebDAV</string>
     <string name="cloud_import_source_google_drive">Google Drive</string>
+    <string name="cloud_import_source_onedrive">OneDrive</string>
     <string name="cloud_import_drive_root">我的云端硬盘</string>
+    <string name="cloud_import_onedrive_root">我的文件</string>
     <string name="cloud_import_picker_parent_cd">返回上级目录</string>
     <string name="cloud_import_picker_title_webdav">选择 WebDAV 目录</string>
     <string name="cloud_import_picker_title_google_drive">选择 Google Drive 目录</string>
+    <string name="cloud_import_picker_title_onedrive">选择 OneDrive 目录</string>
     <string name="cloud_import_picker_no_subfolders">当前目录下无子文件夹</string>
     <plurals name="cloud_import_picker_files_hint">
         <item quantity="other">包含 %1$d 个文件</item>
@@ -398,7 +403,7 @@
         <item quantity="other">已跳过 %1$d 本云盘书籍</item>
     </plurals>
     <string name="cloud_upload_no_service_title">尚未连接云盘服务</string>
-    <string name="cloud_upload_no_service_desc">前往账号与同步配置 WebDAV 或 Google Drive 后即可上传书籍</string>
+    <string name="cloud_upload_no_service_desc">前往账号与同步配置 WebDAV、Google Drive 或 OneDrive 后即可上传书籍</string>
     <string name="cloud_upload_configure_account">前往账号与同步</string>
     <string name="cloud_upload_target_directory">目标目录</string>
     <string name="cloud_upload_browse_directory">浏览其他目录…</string>

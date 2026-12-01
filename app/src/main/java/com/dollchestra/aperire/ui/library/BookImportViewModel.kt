@@ -169,6 +169,7 @@ data class BookImportUiState(
     val pendingDriveAuthIntent: PendingIntent? = null,
     val isWebDavConfigured: Boolean = false,
     val isGoogleDriveConfigured: Boolean = false,
+    val isOneDriveConfigured: Boolean = false,
 ) {
     val isBusy: Boolean
         get() = stage is ImportWorkspaceStage.Scanning || stage is ImportWorkspaceStage.Importing
@@ -255,6 +256,7 @@ private data class CloudStatusMeta(
     val pendingDriveAuthIntent: PendingIntent?,
     val isWebDavConfigured: Boolean,
     val isGoogleDriveConfigured: Boolean,
+    val isOneDriveConfigured: Boolean,
 )
 
 private data class ResolvedStageWithVisible(
@@ -632,6 +634,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     private val bookManagementStore = AppDataRegistry.bookManagementSettingsStore(application)
     private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
     private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
+    private val oneDriveAccountStore = AppDataRegistry.oneDriveAccountStore(application)
     private val cloudDirectoryScanner = AppDataRegistry.cloudDirectoryScanner(application)
     private val cloudTransferManager = AppDataRegistry.cloudTransferManager(application)
 
@@ -723,19 +726,25 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         .map { it.selectedUris }
         .distinctUntilChanged()
 
+    private val configuredCloudServicesFlow: Flow<Triple<Boolean, Boolean, Boolean>> = combine(
+        webDavConfigStore.configFlow.map { it.isValid }.distinctUntilChanged(),
+        googleAccountStore.profileFlow.map { it.isConfigured }.distinctUntilChanged(),
+        oneDriveAccountStore.profileFlow.map { it.isConfigured }.distinctUntilChanged(),
+    ) { webDav, google, oneDrive -> Triple(webDav, google, oneDrive) }.distinctUntilChanged()
+
     private val cloudStatusMetaFlow: Flow<CloudStatusMeta> = combine(
         _isCloudScanning,
         _cloudScanErrors,
         _pendingDriveAuthIntent,
-        webDavConfigStore.configFlow.map { it.isValid }.distinctUntilChanged(),
-        googleAccountStore.profileFlow.map { it.isConfigured }.distinctUntilChanged(),
-    ) { isCloudScanning, errors, pendingAuth, webDavConfigured, googleConfigured ->
+        configuredCloudServicesFlow,
+    ) { isCloudScanning, errors, pendingAuth, (webDavConfigured, googleConfigured, oneDriveConfigured) ->
         CloudStatusMeta(
             isCloudScanning = isCloudScanning,
             cloudScanErrors = errors,
             pendingDriveAuthIntent = pendingAuth,
             isWebDavConfigured = webDavConfigured,
             isGoogleDriveConfigured = googleConfigured,
+            isOneDriveConfigured = oneDriveConfigured,
         )
     }.distinctUntilChanged()
 
@@ -769,6 +778,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             pendingDriveAuthIntent = cloudMeta.pendingDriveAuthIntent,
             isWebDavConfigured = cloudMeta.isWebDavConfigured,
             isGoogleDriveConfigured = cloudMeta.isGoogleDriveConfigured,
+            isOneDriveConfigured = cloudMeta.isOneDriveConfigured,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -914,6 +924,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             val sourceFilter = when (book.source.serviceType) {
                 CloudServiceType.WebDAV -> ImportSourceFilter.WebDAV
                 CloudServiceType.GoogleDrive -> ImportSourceFilter.GoogleDrive
+                CloudServiceType.OneDrive -> ImportSourceFilter.OneDrive
             }
             val candidate = ImportCandidateBook(
                 uriString = canonicalUri,

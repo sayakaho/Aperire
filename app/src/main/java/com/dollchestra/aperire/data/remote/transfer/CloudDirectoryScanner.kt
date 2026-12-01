@@ -2,10 +2,13 @@ package com.dollchestra.aperire.data.remote.transfer
 
 import android.os.SystemClock
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
+import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.google.DriveChangesPage
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
+import com.dollchestra.aperire.data.remote.onedrive.OneDriveAuthManager
+import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
 import com.dollchestra.aperire.domain.library.CloudImportSource
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
@@ -225,11 +228,12 @@ internal fun matchesCloudBookFilter(
 }
 
 /**
- * 统一云端目录浏览器与绑定目录递归扫描器（WebDAV / Google Drive）。
+ * 统一云端目录浏览器与绑定目录递归扫描器（WebDAV / Google Drive / OneDrive）。
  *
  * - 持久化缓存 + 5 分钟 Fresh + 冷启动 SWR 瞬开；
  * - Google Drive 冷扫采用官方 Batch API（`/batch/drive/v3`）按层合并至多 100 目录/往返，
  *   复扫优先通过 `changes.list` 增量同步；
+ * - OneDrive 冷扫并发 BFS 并记录 `/me/drive/root/delta` 游标，复扫走 Graph Delta 增量收敛；
  * - 支持流式回调 [onPartialBooks]，首次冷扫边扫边产出结果。
  */
 class CloudDirectoryScanner(
@@ -240,6 +244,9 @@ class CloudDirectoryScanner(
     private val googleDriveClient: GoogleDriveClient = GoogleDriveClient(),
     cacheStore: CloudScanCacheStore? = null,
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
+    private val oneDriveAccountStore: OneDriveAccountStore? = null,
+    private val oneDriveAuthManager: OneDriveAuthManager? = null,
+    private val oneDriveClient: OneDriveClient = OneDriveClient(),
 ) {
     companion object {
         internal const val MAX_RECURSION_DEPTH = 6
@@ -248,6 +255,12 @@ class CloudDirectoryScanner(
     }
 
     private val memoryCache = CloudScanMemoryCache(persistence = cacheStore)
+    private val oneDriveSubtreeScanner = OneDriveSubtreeScanner(
+        oneDriveClient = oneDriveClient,
+        memoryCache = memoryCache,
+        maxDepth = MAX_RECURSION_DEPTH,
+        clockMillis = clockMillis,
+    )
 
     /** 标记缓存过期以便下次打开后台刷新，但保留磁盘 SWR 与 Drive 增量游标。 */
     fun invalidateCache() {
@@ -281,6 +294,7 @@ class CloudDirectoryScanner(
                 }
             }
         }
+        CloudServiceType.OneDrive -> oneDriveSubtreeScanner.browseDirectory(oneDriveAuthManager, folderIdOrPath)
     }
 
     suspend fun readCachedScanState(
@@ -370,6 +384,19 @@ class CloudDirectoryScanner(
                         onProgress = onProgress,
                         onPartialDirSnapshot = emitPartial,
                     )
+                    CloudServiceType.OneDrive -> oneDriveSubtreeScanner.scanDirectories(
+                        accountStore = oneDriveAccountStore,
+                        authManager = oneDriveAuthManager,
+                        directories = serviceDirs,
+                        accountFingerprint = fingerprints[CloudServiceType.OneDrive].orEmpty(),
+                        semaphore = Semaphore(MAX_CONCURRENT_REQUESTS_PER_SERVICE),
+                        supportedExtensions = normalizedExts,
+                        minBytes = minBytes,
+                        foundCount = foundCount,
+                        errors = errors,
+                        onProgress = onProgress,
+                        onPartialDirSnapshot = emitPartial,
+                    )
                 }
             }
         }.awaitAll()
@@ -441,6 +468,7 @@ class CloudDirectoryScanner(
     private suspend fun resolveAccountFingerprints(): Map<CloudServiceType, String> {
         val webDavConfig = webDavConfigStore.configFlow.first()
         val googleProfile = googleAccountStore.profileFlow.first()
+        val oneDriveProfile = oneDriveAccountStore?.profileFlow?.first()
         return mapOf(
             CloudServiceType.WebDAV to if (webDavConfig.isValid) {
                 "${webDavConfig.normalizedBaseUrl}|${webDavConfig.username.trim()}"
@@ -449,6 +477,11 @@ class CloudDirectoryScanner(
             },
             CloudServiceType.GoogleDrive to if (googleProfile.isConfigured) {
                 googleProfile.email.trim().lowercase()
+            } else {
+                ""
+            },
+            CloudServiceType.OneDrive to if (oneDriveProfile?.isConfigured == true) {
+                oneDriveProfile.accountFingerprint
             } else {
                 ""
             }

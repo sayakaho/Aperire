@@ -620,6 +620,7 @@ private fun CloudTransferTaskRow(
     val serviceLabel = when (task.serviceType) {
         CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_source_webdav)
         CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_source_google_drive)
+        CloudServiceType.OneDrive -> stringResource(R.string.cloud_import_source_onedrive)
     }
 
     val statusSubtitle = when (task.status) {

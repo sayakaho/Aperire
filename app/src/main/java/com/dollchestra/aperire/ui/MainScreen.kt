@@ -135,6 +135,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestionKind
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
+import com.dollchestra.aperire.domain.system.OneDriveAccountProfile
 import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.ui.components.cloud.CloudTransferTopBarAction
@@ -386,9 +387,11 @@ fun MainScreen(
     )
 
     val googleAccountStore = remember(context) { AppDataRegistry.googleAccountStore(context.applicationContext) }
+    val oneDriveAccountStore = remember(context) { AppDataRegistry.oneDriveAccountStore(context.applicationContext) }
     val webDavConfigStore = remember(context) { AppDataRegistry.webDavConfigStore(context.applicationContext) }
     val userAvatarRepository = remember(context) { AppDataRegistry.userAvatarRepository(context.applicationContext) }
     val googleProfile by googleAccountStore.profileFlow.collectAsStateWithLifecycle(initialValue = GoogleAccountProfile())
+    val oneDriveProfile by oneDriveAccountStore.profileFlow.collectAsStateWithLifecycle(initialValue = OneDriveAccountProfile())
     val webDavConfig by webDavConfigStore.configFlow.collectAsStateWithLifecycle(initialValue = WebDavConfig())
     val userAvatar by userAvatarRepository.avatarFlow.collectAsStateWithLifecycle(initialValue = UserAvatar.DEFAULT)
     val tabSaveableStateHolder = rememberSaveableStateHolder()
@@ -694,6 +697,7 @@ fun MainScreen(
                                         )
                                         MainNavTab.Settings -> SettingsScreen(
                                             googleProfile = googleProfile,
+                                            oneDriveProfile = oneDriveProfile,
                                             webDavConfig = webDavConfig,
                                             userAvatar = userAvatar,
                                             onNavigateToCategory = onNavigateToSettingsCategory,

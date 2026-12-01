@@ -5,9 +5,12 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
+import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
+import com.dollchestra.aperire.data.remote.onedrive.OneDriveAuthManager
+import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
@@ -38,6 +41,7 @@ import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.util.UUID
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
+import com.dollchestra.aperire.data.remote.RemoteAuthException
 import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.remote.RemoteHttpException
 
@@ -69,6 +73,9 @@ class CloudTransferManager(
         if (needed) CloudTransferForegroundService.start(context)
     },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val oneDriveAccountStore: OneDriveAccountStore? = null,
+    private val oneDriveAuthManager: OneDriveAuthManager? = null,
+    private val oneDriveClient: OneDriveClient = OneDriveClient(),
 ) {
     companion object {
         private const val TAG = "CloudTransferManager"
@@ -848,6 +855,24 @@ class CloudTransferManager(
                 }
             }
         }
+        CloudServiceType.OneDrive -> {
+            val store = oneDriveAccountStore
+            val auth = oneDriveAuthManager
+            if (store == null || auth == null || !store.profileFlow.first().isConfigured) {
+                Result.failure(RemoteBodyException("OneDrive account is not connected"))
+            } else {
+                withOneDriveTokenRetry(auth) { accessToken ->
+                    oneDriveClient.downloadDriveFileWithProgress(
+                        accessToken = accessToken,
+                        itemId = source.remoteIdOrPath,
+                        targetFile = partFile,
+                        resumeFromExisting = true,
+                        deletePartialOnCancel = false,
+                        onProgress = onProgress
+                    )
+                }
+            }
+        }
     }
 
     private suspend fun performUpload(
@@ -936,6 +961,62 @@ class CloudTransferManager(
                 }
             }
         }
+        CloudServiceType.OneDrive -> {
+            val auth = oneDriveAuthManager
+            val profile = oneDriveAccountStore?.profileFlow?.first()?.takeIf { it.isConfigured }
+            if (auth == null || profile == null) {
+                Result.failure(RemoteBodyException("OneDrive account is not connected"))
+            } else {
+                withOneDriveTokenRetry(auth) { accessToken ->
+                    val rootParentId = destination.parentRemoteIdOrPath.ifBlank {
+                        OneDriveClient.DRIVE_ROOT_FOLDER_ID
+                    }
+                    val targetFolderResult = oneDriveClient.ensureDriveFolderPath(
+                        accessToken = accessToken,
+                        rootParentFolderId = rootParentId,
+                        relativeSubdirectories = destination.relativeSubdirectories,
+                        cacheNamespace = profile.accountFingerprint
+                    )
+                    if (targetFolderResult.isFailure) {
+                        Result.failure(requireNotNull(targetFolderResult.exceptionOrNull()))
+                    } else {
+                        oneDriveClient.uploadDriveFileWithProgress(
+                            accessToken = accessToken,
+                            parentFolderId = targetFolderResult.getOrThrow(),
+                            fileName = fileName,
+                            contentLength = contentLength,
+                            inputStreamProvider = { BookStorageHelper.openInputStream(appContext, localFileUri) },
+                            onProgress = onProgress
+                        ).onFailure { err ->
+                            if ((err as? RemoteHttpException)?.statusCode == 404 &&
+                                destination.relativeSubdirectories.isNotEmpty()
+                            ) {
+                                oneDriveClient.invalidateFolderCache(profile.accountFingerprint)
+                            }
+                        }.map { uploadedItemId ->
+                            CloudImportSource(
+                                serviceType = CloudServiceType.OneDrive,
+                                remoteIdOrPath = uploadedItemId,
+                                displayPath = destination.resolveDisplayPath(fileName)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun <T> withOneDriveTokenRetry(
+        auth: OneDriveAuthManager,
+        block: suspend (accessToken: String) -> Result<T>
+    ): Result<T> {
+        val token = auth.getAccessToken(forceRefresh = false).getOrElse { return Result.failure(it) }
+        val first = block(token)
+        if (first.isFailure && first.exceptionOrNull() is RemoteAuthException) {
+            val refreshed = auth.getAccessToken(forceRefresh = true).getOrElse { return first }
+            return block(refreshed)
+        }
+        return first
     }
 
     private fun updateProgress(

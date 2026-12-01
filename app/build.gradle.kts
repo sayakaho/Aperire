@@ -14,6 +14,18 @@ android {
     namespace = "com.dollchestra.aperire"
     compileSdk = 37
 
+    val localPropertiesFile = rootProject.file("local.properties")
+    val localProperties = Properties()
+    if (localPropertiesFile.exists()) {
+        FileInputStream(localPropertiesFile).use { localProperties.load(it) }
+    }
+    val oneDriveClientId = (
+        providers.environmentVariable("ONEDRIVE_CLIENT_ID").orNull
+            ?: providers.gradleProperty("ONEDRIVE_CLIENT_ID").orNull
+            ?: localProperties.getProperty("onedrive.clientId")
+            ?: "1d54159e-a1fe-4bdb-a6ba-0f2270f4c543"
+    ).trim()
+
     defaultConfig {
         applicationId = "com.dollchestra.aperire"
         minSdk = 31
@@ -21,6 +33,9 @@ android {
         versionCode = providers.gradleProperty("aperireVersionCode").orNull?.toIntOrNull() ?: 1
         versionName = providers.gradleProperty("aperireVersionName").orNull?.takeIf { it.isNotBlank() } ?: "0.1.0"
         manifestPlaceholders["appName"] = "@string/app_name"
+        manifestPlaceholders["oneDriveAuthScheme"] = "aperire"
+        buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"${oneDriveClientId.replace("\"", "\\\"")}\"")
+        buildConfigField("String", "ONEDRIVE_REDIRECT_URI", "\"aperire://auth/onedrive\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -69,6 +84,8 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             manifestPlaceholders["appName"] = "Aperire Debug"
+            manifestPlaceholders["oneDriveAuthScheme"] = "aperire-debug"
+            buildConfigField("String", "ONEDRIVE_REDIRECT_URI", "\"aperire-debug://auth/onedrive\"")
         }
         release {
             isMinifyEnabled = true

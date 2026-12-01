@@ -4,10 +4,14 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
+import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
+import com.dollchestra.aperire.data.remote.RemoteAuthException
 import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
+import com.dollchestra.aperire.data.remote.onedrive.OneDriveAuthManager
+import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
@@ -29,9 +33,10 @@ private const val TAG = "CloudSyncRepository"
 private const val SYNC_SNAPSHOT_FILENAME = "sync_snapshot.json"
 private const val WEBDAV_COVERS_DIR = "covers"
 private const val GDRIVE_COVER_PREFIX = "cover_"
+private const val ONEDRIVE_COVER_PREFIX = "cover_"
 
 /**
- * 本地 `.aperire` 备份归档与多源云端同步（Google Drive 与 WebDAV）统一门面仓储。
+ * 本地 `.aperire` 备份归档与多源云端同步（Google Drive / OneDrive / WebDAV）统一门面仓储。
  *
  * 所有云端同步与本地快照读写均经由 [syncMutex] 串行化，防止锁外读旧凭据及并发撕裂状态；
  * 云端元数据走 `sync_snapshot.json` 毫秒级收敛，封面按 `coverHash` 差量增量同步。
@@ -43,7 +48,10 @@ open class CloudSyncRepository(
     private val googleAuthManager: GoogleAuthManager,
     private val googleDriveClient: GoogleDriveClient = GoogleDriveClient(),
     private val webDavClient: WebDavClient = WebDavClient(),
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val oneDriveAccountStore: OneDriveAccountStore? = null,
+    private val oneDriveAuthManager: OneDriveAuthManager? = null,
+    private val oneDriveClient: OneDriveClient = OneDriveClient()
 ) {
     private val syncMutex = Mutex()
 
@@ -110,6 +118,7 @@ open class CloudSyncRepository(
     suspend fun upload(service: CloudServiceType): Result<Unit> = syncMutex.withLock {
         when (service) {
             CloudServiceType.GoogleDrive -> uploadToGoogleLocked()
+            CloudServiceType.OneDrive -> uploadToOneDriveLocked()
             CloudServiceType.WebDAV -> uploadToWebDavLocked()
         }
     }
@@ -117,6 +126,7 @@ open class CloudSyncRepository(
     suspend fun pull(service: CloudServiceType): Result<String?> = syncMutex.withLock {
         when (service) {
             CloudServiceType.GoogleDrive -> pullFromGoogleLocked()
+            CloudServiceType.OneDrive -> pullFromOneDriveLocked()
             CloudServiceType.WebDAV -> pullFromWebDavLocked()
         }
     }
@@ -124,14 +134,16 @@ open class CloudSyncRepository(
     /** 按当前生效凭据解析优先云渠道；均未配置时返回 null。 */
     suspend fun resolveActiveService(): CloudServiceType? = when {
         googleAccountStore.profileFlow.first().isConfigured -> CloudServiceType.GoogleDrive
+        oneDriveAccountStore?.profileFlow?.first()?.isConfigured == true -> CloudServiceType.OneDrive
         webDavConfigStore.configFlow.first().isValid -> CloudServiceType.WebDAV
         else -> null
     }
 
-    /** 按当前生效凭据选择渠道拉取；两渠道均未配置时返回 null 内容表示跳过。 */
+    /** 按当前生效凭据选择渠道拉取；各渠道均未配置时返回 null 内容表示跳过。 */
     suspend fun pullActive(useAutoSyncScope: Boolean = false): Result<String?> = syncMutex.withLock {
         when (resolveActiveService()) {
             CloudServiceType.GoogleDrive -> pullFromGoogleLocked(useAutoSyncScope)
+            CloudServiceType.OneDrive -> pullFromOneDriveLocked(useAutoSyncScope)
             CloudServiceType.WebDAV -> pullFromWebDavLocked(useAutoSyncScope)
             null -> Result.success(null)
         }
@@ -142,6 +154,7 @@ open class CloudSyncRepository(
         val service = resolveActiveService() ?: return@withLock Result.success(false)
         val pullResult = when (service) {
             CloudServiceType.GoogleDrive -> pullFromGoogleLocked(useAutoSyncScope)
+            CloudServiceType.OneDrive -> pullFromOneDriveLocked(useAutoSyncScope)
             CloudServiceType.WebDAV -> pullFromWebDavLocked(useAutoSyncScope)
         }
         if (pullResult.isFailure) {
@@ -149,6 +162,7 @@ open class CloudSyncRepository(
         }
         val uploadResult = when (service) {
             CloudServiceType.GoogleDrive -> uploadToGoogleLocked(useAutoSyncScope)
+            CloudServiceType.OneDrive -> uploadToOneDriveLocked(useAutoSyncScope)
             CloudServiceType.WebDAV -> uploadToWebDavLocked(useAutoSyncScope)
         }
         uploadResult.map { true }
@@ -193,6 +207,46 @@ open class CloudSyncRepository(
         )
         if (result.isSuccess && scope.includeCovers) {
             downloadMissingCoversFromGoogleBestEffort(token)
+        }
+        return result
+    }
+
+    private suspend fun uploadToOneDriveLocked(useAutoSyncScope: Boolean = false): Result<Unit> {
+        val store = oneDriveAccountStore ?: return Result.failure(RemoteBodyException("OneDrive store unavailable"))
+        val scope = syncCoordinator.resolveSyncScope(useAutoSyncScope)
+        var resolvedToken: String? = null
+        val result = uploadSnapshotLocked(
+            uploadMetadata = { payload ->
+                withOneDriveTokenRetry { token ->
+                    resolvedToken = token
+                    oneDriveClient.uploadText(token, SYNC_SNAPSHOT_FILENAME, payload)
+                }
+            },
+            recordUpload = store::recordUpload,
+            scope = scope
+        )
+        if (result.isSuccess && scope.includeCovers) {
+            resolvedToken?.let { uploadMissingCoversToOneDriveBestEffort(it) }
+        }
+        return result
+    }
+
+    private suspend fun pullFromOneDriveLocked(useAutoSyncScope: Boolean = false): Result<String?> {
+        val store = oneDriveAccountStore ?: return Result.failure(RemoteBodyException("OneDrive store unavailable"))
+        val scope = syncCoordinator.resolveSyncScope(useAutoSyncScope)
+        var resolvedToken: String? = null
+        val result = pullSnapshotLocked(
+            downloadMetadata = {
+                withOneDriveTokenRetry { token ->
+                    resolvedToken = token
+                    oneDriveClient.downloadText(token, SYNC_SNAPSHOT_FILENAME)
+                }
+            },
+            recordSync = store::recordSync,
+            useAutoSyncScope = useAutoSyncScope
+        )
+        if (result.isSuccess && scope.includeCovers) {
+            resolvedToken?.let { downloadMissingCoversFromOneDriveBestEffort(it) }
         }
         return result
     }
@@ -357,6 +411,69 @@ open class CloudSyncRepository(
                 if (stagingFile.exists()) stagingFile.delete()
             }
         }
+    }
+
+    private suspend fun uploadMissingCoversToOneDriveBestEffort(token: String) {
+        val localCovers = syncCoordinator.getLocalAvailableCovers()
+        if (localCovers.isEmpty()) return
+        val remoteNames = oneDriveClient.listFileNames(token).getOrElse { return }
+        for ((hash, file) in localCovers) {
+            val remoteName = "$ONEDRIVE_COVER_PREFIX$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}"
+            val bytes = if (remoteName in remoteNames) null else BookStorageHelper.encodeBackupCoverWebp(file)
+            if (bytes != null) {
+                oneDriveClient.uploadBinary(
+                    accessToken = token,
+                    fileName = remoteName,
+                    contentLength = bytes.size.toLong(),
+                    inputStreamProvider = { ByteArrayInputStream(bytes) }
+                ).onFailure { err ->
+                    Log.w(TAG, "OneDrive cover upload skipped for $hash: ${err.message}")
+                }
+            }
+        }
+    }
+
+    private suspend fun downloadMissingCoversFromOneDriveBestEffort(token: String) {
+        val ctx = context ?: return
+        val missingHashes = syncCoordinator.getMissingLocalCoverHashes()
+        if (missingHashes.isEmpty()) return
+        val remoteNames = oneDriveClient.listFileNames(token).getOrElse { return }
+        val coversDir = File(ctx.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
+        for (hash in missingHashes) {
+            val remoteName = "$ONEDRIVE_COVER_PREFIX$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}"
+            if (remoteName !in remoteNames) continue
+            val targetFile = File(coversDir, "$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}")
+            val stagingFile = File.createTempFile("sync_cover_", BookStorageHelper.TEMP_FILE_SUFFIX, coversDir)
+            try {
+                val downloaded = oneDriveClient.downloadBinary(
+                    accessToken = token,
+                    fileName = remoteName,
+                    targetFile = stagingFile
+                ).getOrDefault(false)
+                if (downloaded && BookStorageHelper.commitStagingFile(stagingFile, targetFile)) {
+                    syncCoordinator.applyDownloadedCover(hash)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w(TAG, "OneDrive cover download skipped for $hash: ${e.message}")
+            } finally {
+                if (stagingFile.exists()) stagingFile.delete()
+            }
+        }
+    }
+
+    private suspend fun <T> withOneDriveTokenRetry(
+        block: suspend (accessToken: String) -> Result<T>
+    ): Result<T> {
+        val auth = oneDriveAuthManager ?: return Result.failure(RemoteBodyException("OneDrive auth unavailable"))
+        val token = auth.getAccessToken(forceRefresh = false).getOrElse { return Result.failure(it) }
+        val firstResult = block(token)
+        if (firstResult.isFailure && firstResult.exceptionOrNull() is RemoteAuthException) {
+            val refreshed = auth.getAccessToken(forceRefresh = true).getOrElse { return firstResult }
+            return block(refreshed)
+        }
+        return firstResult
     }
 
     private suspend fun googleAccessToken(): Result<String> {
