@@ -173,6 +173,8 @@ fun CloudDirectoryListSection(
     modifier: Modifier = Modifier,
     isOneDriveConfigured: Boolean = false,
     onAddOneDriveClick: () -> Unit = {},
+    isS3Configured: Boolean = false,
+    onAddS3Click: () -> Unit = {},
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -201,6 +203,7 @@ fun CloudDirectoryListSection(
                         dir = dir,
                         isConfigured = when (dir.serviceType) {
                             CloudServiceType.WebDAV -> isWebDavConfigured
+                            CloudServiceType.S3 -> isS3Configured
                             CloudServiceType.GoogleDrive -> isGoogleConfigured
                             CloudServiceType.OneDrive -> isOneDriveConfigured
                         },
@@ -213,9 +216,11 @@ fun CloudDirectoryListSection(
 
         CloudDirectoryAddActions(
             isWebDavConfigured = isWebDavConfigured,
+            isS3Configured = isS3Configured,
             isGoogleConfigured = isGoogleConfigured,
             isOneDriveConfigured = isOneDriveConfigured,
             onAddWebDavClick = onAddWebDavClick,
+            onAddS3Click = onAddS3Click,
             onAddGoogleDriveClick = onAddGoogleDriveClick,
             onAddOneDriveClick = onAddOneDriveClick,
             onConfigureCloudAccounts = onConfigureCloudAccounts
@@ -233,6 +238,7 @@ private fun CloudDirectoryRow(
 ) {
     val serviceLabel = when (dir.serviceType) {
         CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_source_webdav)
+        CloudServiceType.S3 -> stringResource(R.string.cloud_import_source_s3)
         CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_source_google_drive)
         CloudServiceType.OneDrive -> stringResource(R.string.cloud_import_source_onedrive)
     }
@@ -258,6 +264,12 @@ private fun CloudDirectoryRow(
                         )
                         CloudServiceType.GoogleDrive -> Icon(
                             painter = painterResource(R.drawable.ic_google_drive),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        CloudServiceType.S3 -> Icon(
+                            painter = painterResource(R.drawable.ic_s3),
                             contentDescription = null,
                             tint = Color.Unspecified,
                             modifier = Modifier.size(20.dp)
@@ -316,15 +328,18 @@ private fun CloudDirectoryRow(
 @Composable
 private fun CloudDirectoryAddActions(
     isWebDavConfigured: Boolean,
+    isS3Configured: Boolean,
     isGoogleConfigured: Boolean,
     isOneDriveConfigured: Boolean,
     onAddWebDavClick: () -> Unit,
+    onAddS3Click: () -> Unit,
     onAddGoogleDriveClick: () -> Unit,
     onAddOneDriveClick: () -> Unit,
     onConfigureCloudAccounts: () -> Unit,
 ) {
     val addButtons = buildList<Pair<Int, () -> Unit>> {
         if (isWebDavConfigured) add(R.string.cloud_import_add_webdav_dir to onAddWebDavClick)
+        if (isS3Configured) add(R.string.cloud_import_add_s3_dir to onAddS3Click)
         if (isGoogleConfigured) add(R.string.cloud_import_add_drive_dir to onAddGoogleDriveClick)
         if (isOneDriveConfigured) add(R.string.cloud_import_add_onedrive_dir to onAddOneDriveClick)
     }

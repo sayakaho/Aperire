@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
  */
 enum class CloudServiceType {
     WebDAV,
+    S3,
     GoogleDrive,
     OneDrive
 }
@@ -237,11 +238,80 @@ data class WebDavConfig(
     }
 }
 
+/**
+ * S3 兼容对象存储连接配置模型（支持 Cloudflare R2 / MinIO / AWS S3 / OSS / COS / B2 等）。
+ */
+data class S3Config(
+    val endpointUrl: String = "",
+    val region: String = DEFAULT_REGION,
+    val bucket: String = "",
+    val accessKeyId: String = "",
+    val secretAccessKey: String = "",
+    val rootDirectory: String = DEFAULT_ROOT_DIRECTORY,
+    val pathStyle: Boolean = true
+) {
+    val protocol: WebDavProtocol
+        get() = WebDavConfig.detectProtocol(endpointUrl) ?: WebDavProtocol.HTTPS
+
+    val endpointWithoutScheme: String
+        get() = WebDavConfig.stripScheme(endpointUrl)
+
+    val host: String
+        get() = WebDavConfig.extractHost(endpointWithoutScheme)
+
+    val isLocalNetworkHost: Boolean
+        get() = WebDavConfig.isLocalHost(host)
+
+    val isValid: Boolean
+        get() = host.isNotBlank() &&
+            bucket.trim().isNotBlank() &&
+            accessKeyId.trim().isNotBlank() &&
+            secretAccessKey.isNotBlank()
+
+    val effectiveRegion: String
+        get() = region.trim().ifEmpty { DEFAULT_REGION }
+
+    val normalizedEndpointUrl: String
+        get() {
+            val trimmed = endpointUrl.trim()
+            if (trimmed.isEmpty()) return ""
+            val resolvedScheme = (WebDavConfig.detectProtocol(trimmed) ?: WebDavProtocol.HTTPS).prefix
+            val endpoint = WebDavConfig.stripScheme(trimmed).trimEnd('/')
+            return if (endpoint.isEmpty()) "" else "$resolvedScheme$endpoint"
+        }
+
+    val normalizedRootDir: String
+        get() = rootDirectory.trim().trim('/').let { if (it.isEmpty()) "" else "/$it" }
+
+    val normalizedRootPrefix: String
+        get() = rootDirectory.trim().trim('/')
+
+    val accountFingerprint: String
+        get() = if (isValid) {
+            "$normalizedEndpointUrl|${bucket.trim()}|${accessKeyId.trim()}|$pathStyle"
+        } else {
+            ""
+        }
+
+    fun withProtocol(target: WebDavProtocol): S3Config {
+        val endpoint = endpointWithoutScheme
+        val updatedUrl = if (endpoint.isBlank()) "" else "${target.prefix}$endpoint"
+        return copy(endpointUrl = updatedUrl)
+    }
+
+    companion object {
+        const val DEFAULT_REGION = "auto"
+        const val DEFAULT_ROOT_DIRECTORY = "/Aperire"
+        val DEFAULT = S3Config()
+    }
+}
+
 fun resolveUserProfile(
     googleProfile: GoogleAccountProfile,
     webDavConfig: WebDavConfig,
     avatar: UserAvatar = UserAvatar.DEFAULT,
-    oneDriveProfile: OneDriveAccountProfile = OneDriveAccountProfile.DEFAULT
+    oneDriveProfile: OneDriveAccountProfile = OneDriveAccountProfile.DEFAULT,
+    s3Config: S3Config = S3Config.DEFAULT
 ): UserProfile = when {
     googleProfile.isConfigured -> UserProfile(
         displayName = googleProfile.displayName.ifBlank { googleProfile.email },
@@ -257,6 +327,11 @@ fun resolveUserProfile(
         displayName = webDavConfig.username,
         avatar = avatar,
         serviceType = CloudServiceType.WebDAV
+    )
+    s3Config.isValid -> UserProfile(
+        displayName = s3Config.bucket.trim().ifBlank { s3Config.host },
+        avatar = avatar,
+        serviceType = CloudServiceType.S3
     )
     else -> UserProfile(avatar = avatar)
 }

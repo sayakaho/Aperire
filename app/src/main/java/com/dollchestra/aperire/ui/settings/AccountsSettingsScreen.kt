@@ -28,12 +28,14 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Sync
@@ -53,6 +55,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -88,6 +91,7 @@ import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.OneDriveAccountProfile
+import com.dollchestra.aperire.domain.system.S3Config
 import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.WebDavProtocol
@@ -150,6 +154,17 @@ sealed interface AccountsAction {
     data object TestConnection : AccountsAction
     data object SaveConfig : AccountsAction
     data object ClearConfig : AccountsAction
+    data class SelectS3Protocol(val protocol: WebDavProtocol) : AccountsAction
+    data class UpdateS3Endpoint(val endpoint: String) : AccountsAction
+    data class UpdateS3Region(val region: String) : AccountsAction
+    data class UpdateS3Bucket(val bucket: String) : AccountsAction
+    data class UpdateS3AccessKey(val accessKeyId: String) : AccountsAction
+    data class UpdateS3SecretKey(val secretAccessKey: String) : AccountsAction
+    data class UpdateS3RootDir(val dir: String) : AccountsAction
+    data class ToggleS3PathStyle(val pathStyle: Boolean) : AccountsAction
+    data object TestS3Connection : AccountsAction
+    data object SaveS3Config : AccountsAction
+    data object ClearS3Config : AccountsAction
     data object SignInGoogle : AccountsAction
     data object SignOutGoogle : AccountsAction
     data object SignInOneDrive : AccountsAction
@@ -217,6 +232,17 @@ fun AccountsSettingsScreen(
                 AccountsAction.TestConnection -> viewModel.testConnection()
                 AccountsAction.SaveConfig -> viewModel.saveConfig()
                 AccountsAction.ClearConfig -> viewModel.clearConfig()
+                is AccountsAction.SelectS3Protocol -> viewModel.onS3ProtocolChange(action.protocol)
+                is AccountsAction.UpdateS3Endpoint -> viewModel.onS3EndpointChange(action.endpoint)
+                is AccountsAction.UpdateS3Region -> viewModel.onS3RegionChange(action.region)
+                is AccountsAction.UpdateS3Bucket -> viewModel.onS3BucketChange(action.bucket)
+                is AccountsAction.UpdateS3AccessKey -> viewModel.onS3AccessKeyChange(action.accessKeyId)
+                is AccountsAction.UpdateS3SecretKey -> viewModel.onS3SecretKeyChange(action.secretAccessKey)
+                is AccountsAction.UpdateS3RootDir -> viewModel.onS3RootDirChange(action.dir)
+                is AccountsAction.ToggleS3PathStyle -> viewModel.onS3PathStyleChange(action.pathStyle)
+                AccountsAction.TestS3Connection -> viewModel.testS3Connection()
+                AccountsAction.SaveS3Config -> viewModel.saveS3Config()
+                AccountsAction.ClearS3Config -> viewModel.clearS3Config()
                 AccountsAction.SignInGoogle -> {
                     val activity = context.findActivity()
                     if (activity == null) {
@@ -342,6 +368,14 @@ fun AccountsSettingsContent(
                                         modifier = Modifier.size(AccountsDefaults.ServiceIconSize)
                                     )
                                 }
+                                CloudServiceType.S3 -> {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_s3),
+                                        contentDescription = null,
+                                        tint = Color.Unspecified,
+                                        modifier = Modifier.size(AccountsDefaults.ServiceIconSize)
+                                    )
+                                }
                                 CloudServiceType.GoogleDrive -> {
                                     Icon(
                                         painter = painterResource(R.drawable.ic_google_drive),
@@ -363,6 +397,7 @@ fun AccountsSettingsContent(
                         itemLabel = { service ->
                             when (service) {
                                 CloudServiceType.WebDAV -> stringResource(R.string.accounts_service_webdav)
+                                CloudServiceType.S3 -> stringResource(R.string.accounts_service_s3)
                                 CloudServiceType.GoogleDrive -> stringResource(R.string.accounts_service_google_drive)
                                 CloudServiceType.OneDrive -> stringResource(R.string.accounts_service_onedrive)
                             }
@@ -378,9 +413,13 @@ fun AccountsSettingsContent(
                     draftConfig = uiState.draftConfig,
                     draftWebDavProtocol = uiState.draftWebDavProtocol,
                     savedConfig = uiState.savedConfig,
+                    draftS3Config = uiState.draftS3Config,
+                    draftS3Protocol = uiState.draftS3Protocol,
+                    savedS3Config = uiState.savedS3Config,
                     googleProfile = uiState.googleProfile,
                     oneDriveProfile = uiState.oneDriveProfile,
                     webDavError = (uiState.webDavState as? SyncServiceState.Error)?.message,
+                    s3Error = (uiState.s3State as? SyncServiceState.Error)?.message,
                     googleDriveError = (uiState.googleDriveState as? SyncServiceState.Error)?.message,
                     oneDriveError = (uiState.oneDriveState as? SyncServiceState.Error)?.message,
                     taskState = uiState.taskState,
@@ -392,6 +431,17 @@ fun AccountsSettingsContent(
                     onTestConnection = { onAction(AccountsAction.TestConnection) },
                     onSaveConfig = { onAction(AccountsAction.SaveConfig) },
                     onClearConfig = { onAction(AccountsAction.ClearConfig) },
+                    onS3ProtocolChange = { onAction(AccountsAction.SelectS3Protocol(it)) },
+                    onS3EndpointChange = { onAction(AccountsAction.UpdateS3Endpoint(it)) },
+                    onS3RegionChange = { onAction(AccountsAction.UpdateS3Region(it)) },
+                    onS3BucketChange = { onAction(AccountsAction.UpdateS3Bucket(it)) },
+                    onS3AccessKeyChange = { onAction(AccountsAction.UpdateS3AccessKey(it)) },
+                    onS3SecretKeyChange = { onAction(AccountsAction.UpdateS3SecretKey(it)) },
+                    onS3RootDirChange = { onAction(AccountsAction.UpdateS3RootDir(it)) },
+                    onS3PathStyleChange = { onAction(AccountsAction.ToggleS3PathStyle(it)) },
+                    onTestS3Connection = { onAction(AccountsAction.TestS3Connection) },
+                    onSaveS3Config = { onAction(AccountsAction.SaveS3Config) },
+                    onClearS3Config = { onAction(AccountsAction.ClearS3Config) },
                     onSignInGoogle = { onAction(AccountsAction.SignInGoogle) },
                     onSignOutGoogle = { onAction(AccountsAction.SignOutGoogle) },
                     onSignInOneDrive = { onAction(AccountsAction.SignInOneDrive) },
@@ -587,7 +637,8 @@ private fun AccountProfileHero(
             text = stringResource(R.string.accounts_syncing),
             icon = Icons.Default.CloudDownload
         )
-        taskState == AccountTaskState.TestingConnection && selectedService == CloudServiceType.WebDAV -> AccountStatusBadge(
+        taskState == AccountTaskState.TestingConnection &&
+            (selectedService == CloudServiceType.WebDAV || selectedService == CloudServiceType.S3) -> AccountStatusBadge(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             text = stringResource(R.string.accounts_status_connecting),
@@ -783,9 +834,13 @@ private fun CloudServiceConfigurationCard(
     draftConfig: WebDavConfig,
     draftWebDavProtocol: WebDavProtocol,
     savedConfig: WebDavConfig,
+    draftS3Config: S3Config,
+    draftS3Protocol: WebDavProtocol,
+    savedS3Config: S3Config,
     googleProfile: GoogleAccountProfile,
     oneDriveProfile: OneDriveAccountProfile,
     webDavError: String?,
+    s3Error: String?,
     googleDriveError: String?,
     oneDriveError: String?,
     taskState: AccountTaskState,
@@ -797,6 +852,17 @@ private fun CloudServiceConfigurationCard(
     onTestConnection: () -> Unit,
     onSaveConfig: () -> Unit,
     onClearConfig: () -> Unit,
+    onS3ProtocolChange: (WebDavProtocol) -> Unit,
+    onS3EndpointChange: (String) -> Unit,
+    onS3RegionChange: (String) -> Unit,
+    onS3BucketChange: (String) -> Unit,
+    onS3AccessKeyChange: (String) -> Unit,
+    onS3SecretKeyChange: (String) -> Unit,
+    onS3RootDirChange: (String) -> Unit,
+    onS3PathStyleChange: (Boolean) -> Unit,
+    onTestS3Connection: () -> Unit,
+    onSaveS3Config: () -> Unit,
+    onClearS3Config: () -> Unit,
     onSignInGoogle: () -> Unit,
     onSignOutGoogle: () -> Unit,
     onSignInOneDrive: () -> Unit,
@@ -837,6 +903,27 @@ private fun CloudServiceConfigurationCard(
                         onTestConnection = onTestConnection,
                         onSaveConfig = onSaveConfig,
                         onClearConfig = onClearConfig
+                    )
+                }
+                CloudServiceType.S3 -> {
+                    S3ConfigurationContent(
+                        draftConfig = draftS3Config,
+                        selectedProtocol = draftS3Protocol,
+                        savedConfig = savedS3Config,
+                        errorMessage = s3Error,
+                        isTaskIdle = isTaskIdle,
+                        isTestingConnection = isTestingConnection,
+                        onProtocolChange = onS3ProtocolChange,
+                        onEndpointChange = onS3EndpointChange,
+                        onRegionChange = onS3RegionChange,
+                        onBucketChange = onS3BucketChange,
+                        onAccessKeyChange = onS3AccessKeyChange,
+                        onSecretKeyChange = onS3SecretKeyChange,
+                        onRootDirChange = onS3RootDirChange,
+                        onPathStyleChange = onS3PathStyleChange,
+                        onTestConnection = onTestS3Connection,
+                        onSaveConfig = onSaveS3Config,
+                        onClearConfig = onClearS3Config
                     )
                 }
                 CloudServiceType.GoogleDrive -> {
@@ -1005,6 +1092,254 @@ private fun WebDavConfigurationContent(
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
+
+        if (errorMessage != null) {
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = onTestConnection,
+                    enabled = isTaskIdle && draftConfig.isValid,
+                    shape = PillShape
+                ) {
+                    if (isTestingConnection) {
+                        BusyButtonIndicator(size = AccountsDefaults.ButtonSpinnerSize)
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(stringResource(R.string.accounts_test_connection))
+                }
+
+                if (savedConfig.isValid) {
+                    OutlinedButton(
+                        onClick = { showClearConfirmDialog = true },
+                        enabled = isTaskIdle,
+                        shape = PillShape,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        )
+                    ) {
+                        Text(stringResource(R.string.accounts_clear_config))
+                    }
+                }
+            }
+
+            Button(
+                onClick = onSaveConfig,
+                enabled = isTaskIdle && draftConfig.isValid && draftConfig != savedConfig,
+                shape = PillShape
+            ) {
+                Text(stringResource(R.string.accounts_save_config))
+            }
+        }
+    }
+}
+
+@Composable
+private fun S3ConfigurationContent(
+    draftConfig: S3Config,
+    selectedProtocol: WebDavProtocol,
+    savedConfig: S3Config,
+    errorMessage: String?,
+    isTaskIdle: Boolean,
+    isTestingConnection: Boolean,
+    onProtocolChange: (WebDavProtocol) -> Unit,
+    onEndpointChange: (String) -> Unit,
+    onRegionChange: (String) -> Unit,
+    onBucketChange: (String) -> Unit,
+    onAccessKeyChange: (String) -> Unit,
+    onSecretKeyChange: (String) -> Unit,
+    onRootDirChange: (String) -> Unit,
+    onPathStyleChange: (Boolean) -> Unit,
+    onTestConnection: () -> Unit,
+    onSaveConfig: () -> Unit,
+    onClearConfig: () -> Unit
+) {
+    var secretVisible by remember { mutableStateOf(false) }
+    var showClearConfirmDialog by remember { mutableStateOf(false) }
+    var protocolMenuExpanded by remember { mutableStateOf(false) }
+
+    if (showClearConfirmDialog) {
+        AperireConfirmDialog(
+            title = stringResource(R.string.accounts_clear_config),
+            message = stringResource(R.string.accounts_s3_clear_config_confirm),
+            isDestructive = true,
+            confirmText = stringResource(R.string.action_confirm),
+            dismissText = stringResource(R.string.action_cancel),
+            onConfirm = {
+                showClearConfirmDialog = false
+                onClearConfig()
+            },
+            onDismiss = { showClearConfirmDialog = false }
+        )
+    }
+
+    val isCleartextPublicHost = selectedProtocol == WebDavProtocol.HTTP &&
+        draftConfig.host.isNotBlank() &&
+        !draftConfig.isLocalNetworkHost
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp)
+    ) {
+        OutlinedTextField(
+            value = draftConfig.endpointWithoutScheme,
+            onValueChange = onEndpointChange,
+            label = { Text(stringResource(R.string.accounts_s3_endpoint)) },
+            placeholder = {
+                Text(
+                    stringResource(
+                        if (selectedProtocol == WebDavProtocol.HTTP) {
+                            R.string.accounts_s3_endpoint_hint_http
+                        } else {
+                            R.string.accounts_s3_endpoint_hint
+                        }
+                    )
+                )
+            },
+            supportingText = if (selectedProtocol == WebDavProtocol.HTTP) {
+                {
+                    Text(
+                        text = stringResource(
+                            if (isCleartextPublicHost) {
+                                R.string.accounts_webdav_http_public_warning
+                            } else {
+                                R.string.accounts_webdav_http_lan_hint
+                            }
+                        ),
+                        color = if (isCleartextPublicHost) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            } else {
+                null
+            },
+            leadingIcon = {
+                WebDavProtocolPrefixSelector(
+                    selectedProtocol = selectedProtocol,
+                    expanded = protocolMenuExpanded,
+                    onExpandedChange = { protocolMenuExpanded = it },
+                    onSelectProtocol = { protocol ->
+                        protocolMenuExpanded = false
+                        onProtocolChange(protocol)
+                    },
+                )
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        OutlinedTextField(
+            value = draftConfig.bucket,
+            onValueChange = onBucketChange,
+            label = { Text(stringResource(R.string.accounts_s3_bucket)) },
+            placeholder = { Text(stringResource(R.string.accounts_s3_bucket_hint)) },
+            leadingIcon = { Icon(Icons.Default.Dns, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        OutlinedTextField(
+            value = draftConfig.region,
+            onValueChange = onRegionChange,
+            label = { Text(stringResource(R.string.accounts_s3_region)) },
+            placeholder = { Text(stringResource(R.string.accounts_s3_region_hint)) },
+            leadingIcon = { Icon(Icons.Default.Public, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        OutlinedTextField(
+            value = draftConfig.accessKeyId,
+            onValueChange = onAccessKeyChange,
+            label = { Text(stringResource(R.string.accounts_s3_access_key)) },
+            placeholder = { Text(stringResource(R.string.accounts_s3_access_key_hint)) },
+            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        OutlinedTextField(
+            value = draftConfig.secretAccessKey,
+            onValueChange = onSecretKeyChange,
+            label = { Text(stringResource(R.string.accounts_s3_secret_key)) },
+            placeholder = { Text(stringResource(R.string.accounts_s3_secret_key_hint)) },
+            leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
+            trailingIcon = {
+                IconButton(onClick = { secretVisible = !secretVisible }) {
+                    Icon(
+                        imageVector = if (secretVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        contentDescription = stringResource(
+                            if (secretVisible) R.string.accounts_password_hide else R.string.accounts_password_show
+                        )
+                    )
+                }
+            },
+            visualTransformation = if (secretVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        OutlinedTextField(
+            value = draftConfig.rootDirectory,
+            onValueChange = onRootDirChange,
+            label = { Text(stringResource(R.string.accounts_root_dir)) },
+            leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(ExpressiveShapes.medium)
+                .clickable { onPathStyleChange(!draftConfig.pathStyle) }
+                .padding(horizontal = 4.dp, vertical = 4.dp)
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = stringResource(R.string.accounts_s3_path_style),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.accounts_s3_path_style_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = draftConfig.pathStyle,
+                onCheckedChange = onPathStyleChange
+            )
+        }
 
         if (errorMessage != null) {
             Text(

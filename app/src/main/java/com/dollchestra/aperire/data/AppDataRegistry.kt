@@ -10,6 +10,7 @@ import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.preferences.LocalBackupSettingsStore
 import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
+import com.dollchestra.aperire.data.preferences.S3ConfigStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.transfer.CloudDirectoryScanner
@@ -19,6 +20,7 @@ import com.dollchestra.aperire.data.remote.CoverSearchService
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveAuthManager
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
+import com.dollchestra.aperire.data.remote.s3.S3Client
 import com.dollchestra.aperire.data.remote.sync.CloudAutoSyncManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
@@ -75,6 +77,8 @@ object AppDataRegistry {
         val developerSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { DeveloperSettingsStore(context) }
         val bookManagementSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookManagementSettingsStore(context) }
         val webDavConfigStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { WebDavConfigStore(context) }
+        val s3ConfigStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { S3ConfigStore(context) }
+        val s3Client by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { S3Client() }
         val googleAccountStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { GoogleAccountStore(context) }
         val oneDriveAccountStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { OneDriveAccountStore(context) }
         val oneDriveClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { OneDriveClient() }
@@ -117,7 +121,9 @@ object AppDataRegistry {
                 context = context,
                 oneDriveAccountStore = oneDriveAccountStore,
                 oneDriveAuthManager = oneDriveAuthManager,
-                oneDriveClient = oneDriveClient
+                oneDriveClient = oneDriveClient,
+                s3ConfigStore = s3ConfigStore,
+                s3Client = s3Client
             )
         }
         val cloudAutoSyncManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -155,7 +161,9 @@ object AppDataRegistry {
                 cacheStore = CloudScanCacheStore(context),
                 oneDriveAccountStore = oneDriveAccountStore,
                 oneDriveAuthManager = oneDriveAuthManager,
-                oneDriveClient = oneDriveClient
+                oneDriveClient = oneDriveClient,
+                s3ConfigStore = s3ConfigStore,
+                s3Client = s3Client
             )
         }
         val cloudTransferManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -170,7 +178,9 @@ object AppDataRegistry {
                 cloudDirectoryScanner = cloudDirectoryScanner,
                 oneDriveAccountStore = oneDriveAccountStore,
                 oneDriveAuthManager = oneDriveAuthManager,
-                oneDriveClient = oneDriveClient
+                oneDriveClient = oneDriveClient,
+                s3ConfigStore = s3ConfigStore,
+                s3Client = s3Client
             )
         }
     }
@@ -204,6 +214,8 @@ object AppDataRegistry {
     fun bookManagementSettingsStore(context: Context): BookManagementSettingsStore = holder(context).bookManagementSettingsStore
 
     fun webDavConfigStore(context: Context): WebDavConfigStore = holder(context).webDavConfigStore
+
+    fun s3ConfigStore(context: Context): S3ConfigStore = holder(context).s3ConfigStore
 
     fun googleAccountStore(context: Context): GoogleAccountStore = holder(context).googleAccountStore
 

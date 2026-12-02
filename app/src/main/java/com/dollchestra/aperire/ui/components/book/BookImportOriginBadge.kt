@@ -78,6 +78,14 @@ fun BookImportOriginIcon(
                 modifier = modifier
             )
         }
+        BookImportOrigin.S3 -> {
+            Icon(
+                painter = painterResource(R.drawable.ic_s3),
+                contentDescription = contentDescription,
+                tint = Color.Unspecified,
+                modifier = modifier
+            )
+        }
         BookImportOrigin.Local -> {
             Icon(
                 imageVector = Icons.Rounded.Smartphone,

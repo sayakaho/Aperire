@@ -91,6 +91,7 @@ fun BookManagementSettingsScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val persistedUris by viewModel.persistedUris.collectAsStateWithLifecycle()
     val isWebDavConfigured by viewModel.isWebDavConfigured.collectAsStateWithLifecycle()
+    val isS3Configured by viewModel.isS3Configured.collectAsStateWithLifecycle()
     val isGoogleConfigured by viewModel.isGoogleConfigured.collectAsStateWithLifecycle()
     val isOneDriveConfigured by viewModel.isOneDriveConfigured.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -131,6 +132,7 @@ fun BookManagementSettingsScreen(
         settings = settings,
         persistedUris = persistedUris,
         isWebDavConfigured = isWebDavConfigured,
+        isS3Configured = isS3Configured,
         isGoogleConfigured = isGoogleConfigured,
         isOneDriveConfigured = isOneDriveConfigured,
         snackbarHostState = snackbarHostState,
@@ -174,6 +176,7 @@ fun BookManagementSettingsContent(
     modifier: Modifier = Modifier,
     persistedUris: Set<String> = emptySet(),
     isWebDavConfigured: Boolean = false,
+    isS3Configured: Boolean = false,
     isGoogleConfigured: Boolean = false,
     isOneDriveConfigured: Boolean = false,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
@@ -216,10 +219,14 @@ fun BookManagementSettingsContent(
                         CloudDirectoryListSection(
                             directories = settings.cloudScanDirectories,
                             isWebDavConfigured = isWebDavConfigured,
+                            isS3Configured = isS3Configured,
                             isGoogleConfigured = isGoogleConfigured,
                             isOneDriveConfigured = isOneDriveConfigured,
                             onAddWebDavClick = {
                                 onAction(BookManagementAction.RequestAddCloudScanDirectory(CloudServiceType.WebDAV))
+                            },
+                            onAddS3Click = {
+                                onAction(BookManagementAction.RequestAddCloudScanDirectory(CloudServiceType.S3))
                             },
                             onAddGoogleDriveClick = {
                                 onAction(BookManagementAction.RequestAddCloudScanDirectory(CloudServiceType.GoogleDrive))

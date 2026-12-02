@@ -673,6 +673,7 @@ fun BookImportContent(
                 initialTab = modal.initialTab,
                 persistedUris = resolvedPersistedUris,
                 isWebDavConfigured = state.isWebDavConfigured,
+                isS3Configured = state.isS3Configured,
                 isGoogleConfigured = state.isGoogleDriveConfigured,
                 isOneDriveConfigured = state.isOneDriveConfigured,
                 onImportGroupByDirectoryChange = onUpdateImportGroupByDirectory,
@@ -881,6 +882,7 @@ private fun ImportSourceFilter.labelRes(): Int = when (this) {
     ImportSourceFilter.All -> R.string.cloud_import_source_all
     ImportSourceFilter.Local -> R.string.cloud_import_source_local
     ImportSourceFilter.WebDAV -> R.string.cloud_import_source_webdav
+    ImportSourceFilter.S3 -> R.string.cloud_import_source_s3
     ImportSourceFilter.GoogleDrive -> R.string.cloud_import_source_google_drive
     ImportSourceFilter.OneDrive -> R.string.cloud_import_source_onedrive
 }
@@ -904,6 +906,12 @@ private fun ImportSourceFilterIcon(
         ImportSourceFilter.WebDAV -> Icon(
             imageVector = Icons.Rounded.Cloud,
             contentDescription = null,
+            modifier = modifier
+        )
+        ImportSourceFilter.S3 -> Icon(
+            painter = painterResource(R.drawable.ic_s3),
+            contentDescription = null,
+            tint = Color.Unspecified,
             modifier = modifier
         )
         ImportSourceFilter.GoogleDrive -> Icon(
@@ -932,6 +940,12 @@ private fun CloudServiceTypeIcon(
             imageVector = Icons.Rounded.Cloud,
             contentDescription = contentDescription,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier
+        )
+        CloudServiceType.S3 -> Icon(
+            painter = painterResource(R.drawable.ic_s3),
+            contentDescription = contentDescription,
+            tint = Color.Unspecified,
             modifier = modifier
         )
         CloudServiceType.GoogleDrive -> Icon(
@@ -963,9 +977,31 @@ private data class EmptyStageSpec(
     val action: EmptyStageAction
 )
 
+private fun ImportSourceFilter.toCloudServiceTypeOrNull(): CloudServiceType? = when (this) {
+    ImportSourceFilter.WebDAV -> CloudServiceType.WebDAV
+    ImportSourceFilter.S3 -> CloudServiceType.S3
+    ImportSourceFilter.GoogleDrive -> CloudServiceType.GoogleDrive
+    ImportSourceFilter.OneDrive -> CloudServiceType.OneDrive
+    ImportSourceFilter.All,
+    ImportSourceFilter.Local -> null
+}
+
+private fun BookImportUiState.isServiceConfigured(service: CloudServiceType): Boolean = when (service) {
+    CloudServiceType.WebDAV -> isWebDavConfigured
+    CloudServiceType.S3 -> isS3Configured
+    CloudServiceType.GoogleDrive -> isGoogleDriveConfigured
+    CloudServiceType.OneDrive -> isOneDriveConfigured
+}
+
+private fun CloudServiceType.addDirLabelRes(): Int = when (this) {
+    CloudServiceType.WebDAV -> R.string.cloud_import_add_webdav_dir
+    CloudServiceType.S3 -> R.string.cloud_import_add_s3_dir
+    CloudServiceType.GoogleDrive -> R.string.cloud_import_add_drive_dir
+    CloudServiceType.OneDrive -> R.string.cloud_import_add_onedrive_dir
+}
+
 private fun resolveEmptyStageSpec(state: BookImportUiState): EmptyStageSpec {
     val filter = state.selectedSourceFilter
-    val cloudDirs = state.mgmtSettings.cloudScanDirectories
     val isDriveAuthNeeded = state.pendingDriveAuthIntent != null &&
         (filter == ImportSourceFilter.All || filter == ImportSourceFilter.GoogleDrive)
     if (isDriveAuthNeeded) {
@@ -977,51 +1013,22 @@ private fun resolveEmptyStageSpec(state: BookImportUiState): EmptyStageSpec {
             action = EmptyStageAction.LaunchDriveAuth
         )
     }
+    val cloudService = filter.toCloudServiceTypeOrNull()
     return when {
-        filter == ImportSourceFilter.WebDAV && !state.isWebDavConfigured -> EmptyStageSpec(
+        cloudService != null && !state.isServiceConfigured(cloudService) -> EmptyStageSpec(
             titleRes = R.string.bookshelf_import_scan_none,
             icon = Icons.Default.Search,
             primaryLabelRes = R.string.cloud_import_configure_accounts,
             primaryIcon = Icons.Default.Add,
             action = EmptyStageAction.NavigateToAccounts
         )
-        filter == ImportSourceFilter.GoogleDrive && !state.isGoogleDriveConfigured -> EmptyStageSpec(
-            titleRes = R.string.bookshelf_import_scan_none,
-            icon = Icons.Default.Search,
-            primaryLabelRes = R.string.cloud_import_configure_accounts,
-            primaryIcon = Icons.Default.Add,
-            action = EmptyStageAction.NavigateToAccounts
-        )
-        filter == ImportSourceFilter.OneDrive && !state.isOneDriveConfigured -> EmptyStageSpec(
-            titleRes = R.string.bookshelf_import_scan_none,
-            icon = Icons.Default.Search,
-            primaryLabelRes = R.string.cloud_import_configure_accounts,
-            primaryIcon = Icons.Default.Add,
-            action = EmptyStageAction.NavigateToAccounts
-        )
-        filter == ImportSourceFilter.WebDAV && cloudDirs.none { it.serviceType == CloudServiceType.WebDAV } ->
+        cloudService != null && state.mgmtSettings.cloudScanDirectories.none { it.serviceType == cloudService } ->
             EmptyStageSpec(
                 titleRes = R.string.bookshelf_import_scan_none,
                 icon = Icons.Default.Search,
-                primaryLabelRes = R.string.cloud_import_add_webdav_dir,
+                primaryLabelRes = cloudService.addDirLabelRes(),
                 primaryIcon = Icons.Default.Add,
-                action = EmptyStageAction.OpenModal(BookImportModal.PickCloudDirectory(CloudServiceType.WebDAV))
-            )
-        filter == ImportSourceFilter.GoogleDrive && cloudDirs.none { it.serviceType == CloudServiceType.GoogleDrive } ->
-            EmptyStageSpec(
-                titleRes = R.string.bookshelf_import_scan_none,
-                icon = Icons.Default.Search,
-                primaryLabelRes = R.string.cloud_import_add_drive_dir,
-                primaryIcon = Icons.Default.Add,
-                action = EmptyStageAction.OpenModal(BookImportModal.PickCloudDirectory(CloudServiceType.GoogleDrive))
-            )
-        filter == ImportSourceFilter.OneDrive && cloudDirs.none { it.serviceType == CloudServiceType.OneDrive } ->
-            EmptyStageSpec(
-                titleRes = R.string.bookshelf_import_scan_none,
-                icon = Icons.Default.Search,
-                primaryLabelRes = R.string.cloud_import_add_onedrive_dir,
-                primaryIcon = Icons.Default.Add,
-                action = EmptyStageAction.OpenModal(BookImportModal.PickCloudDirectory(CloudServiceType.OneDrive))
+                action = EmptyStageAction.OpenModal(BookImportModal.PickCloudDirectory(cloudService))
             )
         else -> EmptyStageSpec(
             titleRes = R.string.bookshelf_import_scan_none,
@@ -1135,6 +1142,7 @@ private fun ImportCandidateList(
     val manualGroupLabel = stringResource(R.string.book_import_files_group)
     val driveRootLabel = stringResource(R.string.cloud_import_drive_root)
     val webDavLabel = stringResource(R.string.cloud_import_source_webdav)
+    val s3Label = stringResource(R.string.cloud_import_source_s3)
     val googleDriveLabel = stringResource(R.string.cloud_import_source_google_drive)
     val oneDriveLabel = stringResource(R.string.cloud_import_source_onedrive)
     val downloadFailedLabel = stringResource(R.string.cloud_transfers_status_download_failed)
@@ -1199,6 +1207,7 @@ private fun ImportCandidateList(
                         }
                         val serviceLabel = when (row.serviceType) {
                             CloudServiceType.WebDAV -> webDavLabel
+                            CloudServiceType.S3 -> s3Label
                             CloudServiceType.GoogleDrive -> googleDriveLabel
                             CloudServiceType.OneDrive -> oneDriveLabel
                             null -> null
@@ -1224,6 +1233,7 @@ private fun ImportCandidateList(
                     is ImportDisplayRow.BookItem -> {
                         val cloudLabel = when (row.book.cloudSource?.serviceType) {
                             CloudServiceType.WebDAV -> webDavLabel
+                            CloudServiceType.S3 -> s3Label
                             CloudServiceType.GoogleDrive -> googleDriveLabel
                             CloudServiceType.OneDrive -> oneDriveLabel
                             null -> null

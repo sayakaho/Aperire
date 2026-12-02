@@ -14,6 +14,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
+import com.dollchestra.aperire.data.preferences.S3ConfigStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
@@ -32,6 +33,7 @@ import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.OneDriveAccountProfile
+import com.dollchestra.aperire.domain.system.S3Config
 import com.dollchestra.aperire.domain.system.SyncSettings
 import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
@@ -84,10 +86,14 @@ data class AccountsUiState(
     val draftConfig: WebDavConfig = WebDavConfig(),
     val draftWebDavProtocol: WebDavProtocol = WebDavProtocol.HTTPS,
     val savedConfig: WebDavConfig = WebDavConfig(),
+    val draftS3Config: S3Config = S3Config(),
+    val draftS3Protocol: WebDavProtocol = WebDavProtocol.HTTPS,
+    val savedS3Config: S3Config = S3Config(),
     val googleProfile: GoogleAccountProfile = GoogleAccountProfile(),
     val oneDriveProfile: OneDriveAccountProfile = OneDriveAccountProfile(),
     val syncSettings: SyncSettings = SyncSettings(),
     val webDavState: SyncServiceState = SyncServiceState.Disconnected,
+    val s3State: SyncServiceState = SyncServiceState.Disconnected,
     val googleDriveState: SyncServiceState = SyncServiceState.Disconnected,
     val oneDriveState: SyncServiceState = SyncServiceState.Disconnected,
     val lastUploadTime: Long = 0L,
@@ -99,6 +105,7 @@ data class AccountsUiState(
     val currentServiceState: SyncServiceState
         get() = when (selectedService) {
             CloudServiceType.WebDAV -> webDavState
+            CloudServiceType.S3 -> s3State
             CloudServiceType.GoogleDrive -> googleDriveState
             CloudServiceType.OneDrive -> oneDriveState
         }
@@ -106,6 +113,7 @@ data class AccountsUiState(
     val isCurrentServiceConfigured: Boolean
         get() = when (selectedService) {
             CloudServiceType.WebDAV -> savedConfig.isValid
+            CloudServiceType.S3 -> savedS3Config.isValid
             CloudServiceType.GoogleDrive -> googleProfile.isConfigured
             CloudServiceType.OneDrive -> oneDriveProfile.isConfigured
         }
@@ -114,6 +122,51 @@ data class AccountsUiState(
 // endregion
 
 // region 2. ViewModel & State Pipeline
+
+private data class S3ConfigBundle(
+    val draft: S3Config,
+    val draftProtocol: WebDavProtocol,
+    val saved: S3Config
+)
+
+private data class CloudConfigs(
+    val service: CloudServiceType,
+    val draft: WebDavConfig,
+    val draftProtocol: WebDavProtocol,
+    val savedConfig: WebDavConfig,
+    val s3: S3ConfigBundle,
+    val googleProfile: GoogleAccountProfile,
+    val oneDriveProfile: OneDriveAccountProfile,
+    val syncSettings: SyncSettings
+)
+
+private data class ManualServiceStates(
+    val webDav: SyncServiceState?,
+    val s3: SyncServiceState?,
+    val google: SyncServiceState?,
+    val oneDrive: SyncServiceState?
+)
+
+private data class CloudManualStatus(
+    val webDavManualState: SyncServiceState?,
+    val s3ManualState: SyncServiceState?,
+    val googleDriveManualState: SyncServiceState?,
+    val oneDriveManualState: SyncServiceState?,
+    val taskState: AccountTaskState,
+    val isUpdatingAvatar: Boolean,
+    val pendingAuthIntent: PendingIntent?
+)
+
+private data class CloudTimes(
+    val webDavUp: Long,
+    val webDavSync: Long,
+    val s3Up: Long,
+    val s3Sync: Long,
+    val googleUp: Long,
+    val googleSync: Long,
+    val oneDriveUp: Long,
+    val oneDriveSync: Long
+)
 
 class AccountsSettingsViewModel(
     application: Application,
@@ -126,7 +179,8 @@ class AccountsSettingsViewModel(
     private val googleAuthManager: GoogleAuthManager = AppDataRegistry.googleAuthManager(application),
     private val cloudAutoSyncManager: CloudAutoSyncManager = AppDataRegistry.cloudAutoSyncManager(application),
     private val oneDriveAccountStore: OneDriveAccountStore = AppDataRegistry.oneDriveAccountStore(application),
-    private val oneDriveAuthManager: OneDriveAuthManager = AppDataRegistry.oneDriveAuthManager(application)
+    private val oneDriveAuthManager: OneDriveAuthManager = AppDataRegistry.oneDriveAuthManager(application),
+    private val s3ConfigStore: S3ConfigStore = AppDataRegistry.s3ConfigStore(application)
 ) : AndroidViewModel(application) {
 
     constructor(
@@ -141,11 +195,14 @@ class AccountsSettingsViewModel(
     private val _selectedService = MutableStateFlow(CloudServiceType.WebDAV)
     private val _draftConfig = MutableStateFlow(WebDavConfig())
     private val _draftProtocol = MutableStateFlow(WebDavProtocol.HTTPS)
+    private val _draftS3Config = MutableStateFlow(S3Config())
+    private val _draftS3Protocol = MutableStateFlow(WebDavProtocol.HTTPS)
     private val _taskState = MutableStateFlow<AccountTaskState>(AccountTaskState.Idle)
     private val _events = Channel<AccountsUiEvent>(Channel.BUFFERED)
     val events: Flow<AccountsUiEvent> = _events.receiveAsFlow()
 
     private val _webDavManualState = MutableStateFlow<SyncServiceState?>(null)
+    private val _s3ManualState = MutableStateFlow<SyncServiceState?>(null)
     private val _googleDriveManualState = MutableStateFlow<SyncServiceState?>(null)
     private val _oneDriveManualState = MutableStateFlow<SyncServiceState?>(null)
     private val _pendingAuthIntent = MutableStateFlow<PendingIntent?>(null)
@@ -155,6 +212,9 @@ class AccountsSettingsViewModel(
 
     @Volatile
     private var hasUserEditedDraft = false
+
+    @Volatile
+    private var hasUserEditedS3Draft = false
 
     private var pendingGoogleProfile: GoogleAccountProfile?
         get() = savedStateHandle.get<String>(KEY_PENDING_GOOGLE_PROFILE)?.let { raw ->
@@ -178,43 +238,29 @@ class AccountsSettingsViewModel(
             }
         }
         viewModelScope.launch {
+            val savedS3 = s3ConfigStore.configFlow.first()
+            if (!hasUserEditedS3Draft) {
+                _draftS3Config.value = savedS3
+                _draftS3Protocol.value = savedS3.protocol
+            }
+        }
+        viewModelScope.launch {
             userAvatarRepository.syncGoogleAvatarIfNeeded()
             userAvatarRepository.syncOneDriveAvatarIfNeeded()
         }
     }
 
-    private data class CloudConfigs(
-        val service: CloudServiceType,
-        val draft: WebDavConfig,
-        val draftProtocol: WebDavProtocol,
-        val savedConfig: WebDavConfig,
-        val googleProfile: GoogleAccountProfile,
-        val oneDriveProfile: OneDriveAccountProfile,
-        val syncSettings: SyncSettings
-    )
-
-    private data class CloudManualStatus(
-        val webDavManualState: SyncServiceState?,
-        val googleDriveManualState: SyncServiceState?,
-        val oneDriveManualState: SyncServiceState?,
-        val taskState: AccountTaskState,
-        val isUpdatingAvatar: Boolean,
-        val pendingAuthIntent: PendingIntent?
-    )
-
-    private data class CloudTimes(
-        val webDavUp: Long,
-        val webDavSync: Long,
-        val googleUp: Long,
-        val googleSync: Long,
-        val oneDriveUp: Long,
-        val oneDriveSync: Long
-    )
-
-    private val draftPairFlow: Flow<Pair<WebDavConfig, WebDavProtocol>> = combine(
+    private val webDavBundleFlow: Flow<Triple<WebDavConfig, WebDavProtocol, WebDavConfig>> = combine(
         _draftConfig,
         _draftProtocol,
-    ) { draft, protocol -> draft to protocol }
+        webDavConfigStore.configFlow,
+    ) { draft, protocol, saved -> Triple(draft, protocol, saved) }
+
+    private val s3BundleFlow: Flow<S3ConfigBundle> = combine(
+        _draftS3Config,
+        _draftS3Protocol,
+        s3ConfigStore.configFlow,
+    ) { draft, protocol, saved -> S3ConfigBundle(draft, protocol, saved) }
 
     private val cloudAccountProfilesFlow: Flow<Pair<GoogleAccountProfile, OneDriveAccountProfile>> = combine(
         googleAccountStore.profileFlow,
@@ -223,28 +269,44 @@ class AccountsSettingsViewModel(
 
     private val cloudConfigsFlow: Flow<CloudConfigs> = combine(
         _selectedService,
-        draftPairFlow,
-        webDavConfigStore.configFlow,
+        webDavBundleFlow,
+        s3BundleFlow,
         cloudAccountProfilesFlow,
         syncSettingsStore.settingsFlow
-    ) { service, (draft, draftProtocol), savedWebDav, (googleProfile, oneDriveProfile), syncSettings ->
-        CloudConfigs(service, draft, draftProtocol, savedWebDav, googleProfile, oneDriveProfile, syncSettings)
+    ) { service, (draft, draftProtocol, savedWebDav), s3Bundle, (googleProfile, oneDriveProfile), syncSettings ->
+        CloudConfigs(service, draft, draftProtocol, savedWebDav, s3Bundle, googleProfile, oneDriveProfile, syncSettings)
     }
 
-    private val manualServiceStatesFlow: Flow<Triple<SyncServiceState?, SyncServiceState?, SyncServiceState?>> = combine(
+    private val manualServiceStatesFlow: Flow<ManualServiceStates> = combine(
         _webDavManualState,
+        _s3ManualState,
         _googleDriveManualState,
         _oneDriveManualState
-    ) { webDav, google, oneDrive -> Triple(webDav, google, oneDrive) }
+    ) { webDav, s3, google, oneDrive -> ManualServiceStates(webDav, s3, google, oneDrive) }
 
     private val cloudManualStatusFlow: Flow<CloudManualStatus> = combine(
         manualServiceStatesFlow,
         _taskState,
         _isUpdatingAvatar,
         _pendingAuthIntent
-    ) { (webDav, google, oneDrive), task, updatingAvatar, authIntent ->
-        CloudManualStatus(webDav, google, oneDrive, task, updatingAvatar, authIntent)
+    ) { states, task, updatingAvatar, authIntent ->
+        CloudManualStatus(states.webDav, states.s3, states.google, states.oneDrive, task, updatingAvatar, authIntent)
     }
+
+    private val webDavTimesFlow: Flow<Pair<Long, Long>> = combine(
+        webDavConfigStore.lastUploadTimeFlow,
+        webDavConfigStore.lastSyncTimeFlow
+    ) { up, sync -> up to sync }
+
+    private val s3TimesFlow: Flow<Pair<Long, Long>> = combine(
+        s3ConfigStore.lastUploadTimeFlow,
+        s3ConfigStore.lastSyncTimeFlow
+    ) { up, sync -> up to sync }
+
+    private val googleTimesFlow: Flow<Pair<Long, Long>> = combine(
+        googleAccountStore.lastUploadTimeFlow,
+        googleAccountStore.lastSyncTimeFlow
+    ) { up, sync -> up to sync }
 
     private val oneDriveTimesFlow: Flow<Pair<Long, Long>> = combine(
         oneDriveAccountStore.lastUploadTimeFlow,
@@ -252,13 +314,12 @@ class AccountsSettingsViewModel(
     ) { up, sync -> up to sync }
 
     private val cloudTimesFlow: Flow<CloudTimes> = combine(
-        webDavConfigStore.lastUploadTimeFlow,
-        webDavConfigStore.lastSyncTimeFlow,
-        googleAccountStore.lastUploadTimeFlow,
-        googleAccountStore.lastSyncTimeFlow,
+        webDavTimesFlow,
+        s3TimesFlow,
+        googleTimesFlow,
         oneDriveTimesFlow
-    ) { webDavUp, webDavSync, googleUp, googleSync, (oneDriveUp, oneDriveSync) ->
-        CloudTimes(webDavUp, webDavSync, googleUp, googleSync, oneDriveUp, oneDriveSync)
+    ) { (webDavUp, webDavSync), (s3Up, s3Sync), (googleUp, googleSync), (oneDriveUp, oneDriveSync) ->
+        CloudTimes(webDavUp, webDavSync, s3Up, s3Sync, googleUp, googleSync, oneDriveUp, oneDriveSync)
     }
 
     val uiState: StateFlow<AccountsUiState> = combine(
@@ -270,6 +331,10 @@ class AccountsSettingsViewModel(
         val webDavState = resolveServiceState(
             isConfigured = configs.savedConfig.isValid,
             manualState = status.webDavManualState,
+        )
+        val s3State = resolveServiceState(
+            isConfigured = configs.s3.saved.isValid,
+            manualState = status.s3ManualState,
         )
         val googleDriveState = resolveServiceState(
             isConfigured = configs.googleProfile.isConfigured,
@@ -283,22 +348,28 @@ class AccountsSettingsViewModel(
             CloudServiceType.GoogleDrive -> times.googleUp to times.googleSync
             CloudServiceType.OneDrive -> times.oneDriveUp to times.oneDriveSync
             CloudServiceType.WebDAV -> times.webDavUp to times.webDavSync
+            CloudServiceType.S3 -> times.s3Up to times.s3Sync
         }
         AccountsUiState(
             userProfile = resolveUserProfile(
                 googleProfile = configs.googleProfile,
                 webDavConfig = configs.savedConfig,
                 avatar = avatar,
-                oneDriveProfile = configs.oneDriveProfile
+                oneDriveProfile = configs.oneDriveProfile,
+                s3Config = configs.s3.saved
             ),
             selectedService = configs.service,
             draftConfig = configs.draft,
             draftWebDavProtocol = configs.draftProtocol,
             savedConfig = configs.savedConfig,
+            draftS3Config = configs.s3.draft,
+            draftS3Protocol = configs.s3.draftProtocol,
+            savedS3Config = configs.s3.saved,
             googleProfile = configs.googleProfile,
             oneDriveProfile = configs.oneDriveProfile,
             syncSettings = configs.syncSettings,
             webDavState = webDavState,
+            s3State = s3State,
             googleDriveState = googleDriveState,
             oneDriveState = oneDriveState,
             lastUploadTime = lastUp,
@@ -382,6 +453,31 @@ class AccountsSettingsViewModel(
 
     fun onRootDirChange(dir: String) = updateDraft { copy(rootDirectory = dir) }
 
+    fun onS3ProtocolChange(protocol: WebDavProtocol) {
+        hasUserEditedS3Draft = true
+        _draftS3Protocol.value = protocol
+        _draftS3Config.update { it.withProtocol(protocol) }
+    }
+
+    fun onS3EndpointChange(endpoint: String) {
+        hasUserEditedS3Draft = true
+        val (resolvedProtocol, fullUrl) = WebDavConfig.parseServerInput(endpoint, _draftS3Protocol.value)
+        _draftS3Protocol.value = resolvedProtocol
+        _draftS3Config.update { it.copy(endpointUrl = fullUrl) }
+    }
+
+    fun onS3RegionChange(region: String) = updateS3Draft { copy(region = region) }
+
+    fun onS3BucketChange(bucket: String) = updateS3Draft { copy(bucket = bucket) }
+
+    fun onS3AccessKeyChange(accessKeyId: String) = updateS3Draft { copy(accessKeyId = accessKeyId) }
+
+    fun onS3SecretKeyChange(secretAccessKey: String) = updateS3Draft { copy(secretAccessKey = secretAccessKey) }
+
+    fun onS3RootDirChange(dir: String) = updateS3Draft { copy(rootDirectory = dir) }
+
+    fun onS3PathStyleChange(pathStyle: Boolean) = updateS3Draft { copy(pathStyle = pathStyle) }
+
     fun updateSyncScope(scope: DataScopeOptions) {
         viewModelScope.launch {
             syncSettingsStore.updateManualSyncScope(scope)
@@ -431,63 +527,93 @@ class AccountsSettingsViewModel(
 
     // region 4. Account Auth & Cloud Transfer Operations
 
-    fun saveConfig() {
+    fun saveConfig() = mutateIdleConfig {
+        webDavConfigStore.updateConfig(_draftConfig.value)
+        _webDavManualState.value = null
+        emitMessage(R.string.accounts_msg_config_saved)
+        syncAutoSyncSchedule()
+    }
+
+    fun clearConfig() = mutateIdleConfig {
+        webDavConfigStore.clearConfig()
+        hasUserEditedDraft = false
+        _draftConfig.value = WebDavConfig()
+        _draftProtocol.value = WebDavProtocol.HTTPS
+        _webDavManualState.value = null
+        emitMessage(R.string.accounts_msg_config_cleared)
+        syncAutoSyncSchedule()
+    }
+
+    fun testConnection() = runConnectionTest(
+        isValid = _draftConfig.value.isValid,
+        manualState = _webDavManualState,
+        probe = { repository.testWebDavConnection(_draftConfig.value) },
+        persistOnSuccess = { webDavConfigStore.updateConfig(_draftConfig.value) }
+    )
+
+    fun saveS3Config() = mutateIdleConfig {
+        s3ConfigStore.updateConfig(_draftS3Config.value)
+        _s3ManualState.value = null
+        emitMessage(R.string.accounts_msg_config_saved)
+        syncAutoSyncSchedule()
+    }
+
+    fun clearS3Config() = mutateIdleConfig {
+        s3ConfigStore.clearConfig()
+        hasUserEditedS3Draft = false
+        _draftS3Config.value = S3Config()
+        _draftS3Protocol.value = WebDavProtocol.HTTPS
+        _s3ManualState.value = null
+        emitMessage(R.string.accounts_msg_config_cleared)
+        syncAutoSyncSchedule()
+    }
+
+    fun testS3Connection() = runConnectionTest(
+        isValid = _draftS3Config.value.isValid,
+        manualState = _s3ManualState,
+        probe = { repository.testS3Connection(_draftS3Config.value) },
+        persistOnSuccess = { s3ConfigStore.updateConfig(_draftS3Config.value) }
+    )
+
+    private fun mutateIdleConfig(block: suspend () -> Unit) {
         if (_taskState.value != AccountTaskState.Idle) return
         viewModelScope.launch {
             configMutationMutex.withLock {
                 if (_taskState.value != AccountTaskState.Idle) return@withLock
-                val draft = _draftConfig.value
-                webDavConfigStore.updateConfig(draft)
-                _webDavManualState.value = null
-                emitMessage(R.string.accounts_msg_config_saved)
-                syncAutoSyncSchedule()
+                block()
             }
         }
     }
 
-    fun clearConfig() {
-        if (_taskState.value != AccountTaskState.Idle) return
-        viewModelScope.launch {
-            configMutationMutex.withLock {
-                if (_taskState.value != AccountTaskState.Idle) return@withLock
-                webDavConfigStore.clearConfig()
-                hasUserEditedDraft = false
-                _draftConfig.value = WebDavConfig()
-                _draftProtocol.value = WebDavProtocol.HTTPS
-                _webDavManualState.value = null
-                emitMessage(R.string.accounts_msg_config_cleared)
-                syncAutoSyncSchedule()
-            }
-        }
-    }
-
-    fun testConnection() {
-        val draft = _draftConfig.value
-        if (!draft.isValid) {
+    private fun runConnectionTest(
+        isValid: Boolean,
+        manualState: MutableStateFlow<SyncServiceState?>,
+        probe: suspend () -> Result<Unit>,
+        persistOnSuccess: suspend () -> Unit
+    ) {
+        if (!isValid) {
             if (_taskState.value == AccountTaskState.Idle) {
                 emitMessage(R.string.accounts_msg_config_incomplete)
             }
             return
         }
         if (!_taskState.compareAndSet(AccountTaskState.Idle, AccountTaskState.TestingConnection)) return
-
         viewModelScope.launch {
-            _webDavManualState.value = SyncServiceState.Connecting
+            manualState.value = SyncServiceState.Connecting
             try {
-                val result = repository.testWebDavConnection(draft)
-                result.onSuccess {
-                    _webDavManualState.value = SyncServiceState.Connected
+                probe().onSuccess {
+                    manualState.value = SyncServiceState.Connected
                     emitMessage(R.string.accounts_msg_connection_ok)
-                    webDavConfigStore.updateConfig(draft)
+                    persistOnSuccess()
                     syncAutoSyncSchedule()
                 }.onFailure { err ->
                     if (err is CancellationException) throw err
                     val errorMsg = resolveErrorMessage(err)
-                    _webDavManualState.value = SyncServiceState.Error(errorMsg)
+                    manualState.value = SyncServiceState.Error(errorMsg)
                     emitMessage(R.string.accounts_msg_connection_failed, errorMsg)
                 }
             } catch (e: CancellationException) {
-                _webDavManualState.value = null
+                manualState.value = null
                 throw e
             } finally {
                 _taskState.value = AccountTaskState.Idle
@@ -629,6 +755,7 @@ class AccountsSettingsViewModel(
                     CloudServiceType.GoogleDrive -> R.string.accounts_msg_upload_google_ok
                     CloudServiceType.OneDrive -> R.string.accounts_msg_upload_onedrive_ok
                     CloudServiceType.WebDAV -> R.string.accounts_msg_upload_ok
+                    CloudServiceType.S3 -> R.string.accounts_msg_upload_s3_ok
                 }
                 emitMessage(messageRes)
             }
@@ -656,6 +783,13 @@ class AccountsSettingsViewModel(
                             R.string.accounts_msg_sync_onedrive_ok
                         }
                     }
+                    CloudServiceType.S3 -> {
+                        if (content.isNullOrBlank()) {
+                            R.string.accounts_msg_sync_s3_empty
+                        } else {
+                            R.string.accounts_msg_sync_s3_ok
+                        }
+                    }
                     CloudServiceType.WebDAV -> R.string.accounts_msg_sync_ok
                 }
                 emitMessage(messageRes)
@@ -665,6 +799,7 @@ class AccountsSettingsViewModel(
                 val messageRes = when (service) {
                     CloudServiceType.GoogleDrive -> R.string.accounts_msg_sync_google_failed
                     CloudServiceType.OneDrive -> R.string.accounts_msg_sync_onedrive_failed
+                    CloudServiceType.S3 -> R.string.accounts_msg_sync_s3_failed
                     CloudServiceType.WebDAV -> R.string.accounts_msg_sync_failed
                 }
                 emitMessage(messageRes, err.describeRemote())
@@ -678,6 +813,11 @@ class AccountsSettingsViewModel(
     private fun updateDraft(transform: WebDavConfig.() -> WebDavConfig) {
         hasUserEditedDraft = true
         _draftConfig.update(transform)
+    }
+
+    private fun updateS3Draft(transform: S3Config.() -> S3Config) {
+        hasUserEditedS3Draft = true
+        _draftS3Config.update(transform)
     }
 
     private fun emitMessage(@StringRes resId: Int, arg: String? = null) {
@@ -741,6 +881,11 @@ class AccountsSettingsViewModel(
             }
             CloudServiceType.WebDAV -> {
                 val valid = webDavConfigStore.configFlow.first().isValid
+                if (!valid) emitMessage(R.string.accounts_msg_config_incomplete)
+                valid
+            }
+            CloudServiceType.S3 -> {
+                val valid = s3ConfigStore.configFlow.first().isValid
                 if (!valid) emitMessage(R.string.accounts_msg_config_incomplete)
                 valid
             }

@@ -619,6 +619,7 @@ private fun CloudTransferTaskRow(
     val isUpload = task.direction == CloudTransferDirection.Upload
     val serviceLabel = when (task.serviceType) {
         CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_source_webdav)
+        CloudServiceType.S3 -> stringResource(R.string.cloud_import_source_s3)
         CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_source_google_drive)
         CloudServiceType.OneDrive -> stringResource(R.string.cloud_import_source_onedrive)
     }

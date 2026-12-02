@@ -25,12 +25,17 @@ class BookManagementSettingsViewModel(application: Application) : AndroidViewMod
 
     private val settingsStore = AppDataRegistry.bookManagementSettingsStore(application)
     private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
+    private val s3ConfigStore = AppDataRegistry.s3ConfigStore(application)
     private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
     private val oneDriveAccountStore = AppDataRegistry.oneDriveAccountStore(application)
 
     val settings: StateFlow<BookManagementSettings> = settingsStore.settingsState
 
     val isWebDavConfigured: StateFlow<Boolean> = webDavConfigStore.configFlow
+        .map { it.isValid }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SETTINGS_FLOW_STOP_TIMEOUT_MS), false)
+
+    val isS3Configured: StateFlow<Boolean> = s3ConfigStore.configFlow
         .map { it.isValid }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(SETTINGS_FLOW_STOP_TIMEOUT_MS), false)
 

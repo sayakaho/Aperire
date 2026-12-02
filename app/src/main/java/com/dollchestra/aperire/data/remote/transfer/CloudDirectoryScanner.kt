@@ -3,12 +3,14 @@ package com.dollchestra.aperire.data.remote.transfer
 import android.os.SystemClock
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
+import com.dollchestra.aperire.data.preferences.S3ConfigStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.google.DriveChangesPage
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveAuthManager
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
+import com.dollchestra.aperire.data.remote.s3.S3Client
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
 import com.dollchestra.aperire.domain.library.CloudImportSource
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
@@ -247,6 +249,8 @@ class CloudDirectoryScanner(
     private val oneDriveAccountStore: OneDriveAccountStore? = null,
     private val oneDriveAuthManager: OneDriveAuthManager? = null,
     private val oneDriveClient: OneDriveClient = OneDriveClient(),
+    private val s3ConfigStore: S3ConfigStore? = null,
+    private val s3Client: S3Client = S3Client(),
 ) {
     companion object {
         internal const val MAX_RECURSION_DEPTH = 6
@@ -257,6 +261,12 @@ class CloudDirectoryScanner(
     private val memoryCache = CloudScanMemoryCache(persistence = cacheStore)
     private val oneDriveSubtreeScanner = OneDriveSubtreeScanner(
         oneDriveClient = oneDriveClient,
+        memoryCache = memoryCache,
+        maxDepth = MAX_RECURSION_DEPTH,
+        clockMillis = clockMillis,
+    )
+    private val s3SubtreeScanner = S3SubtreeScanner(
+        s3Client = s3Client,
         memoryCache = memoryCache,
         maxDepth = MAX_RECURSION_DEPTH,
         clockMillis = clockMillis,
@@ -295,6 +305,7 @@ class CloudDirectoryScanner(
             }
         }
         CloudServiceType.OneDrive -> oneDriveSubtreeScanner.browseDirectory(oneDriveAuthManager, folderIdOrPath)
+        CloudServiceType.S3 -> s3SubtreeScanner.browseDirectory(s3ConfigStore, folderIdOrPath)
     }
 
     suspend fun readCachedScanState(
@@ -397,6 +408,18 @@ class CloudDirectoryScanner(
                         onProgress = onProgress,
                         onPartialDirSnapshot = emitPartial,
                     )
+                    CloudServiceType.S3 -> s3SubtreeScanner.scanDirectories(
+                        configStore = s3ConfigStore,
+                        directories = serviceDirs,
+                        accountFingerprint = fingerprints[CloudServiceType.S3].orEmpty(),
+                        semaphore = Semaphore(MAX_CONCURRENT_REQUESTS_PER_SERVICE),
+                        supportedExtensions = normalizedExts,
+                        minBytes = minBytes,
+                        foundCount = foundCount,
+                        errors = errors,
+                        onProgress = onProgress,
+                        onPartialDirSnapshot = emitPartial,
+                    )
                 }
             }
         }.awaitAll()
@@ -467,6 +490,7 @@ class CloudDirectoryScanner(
 
     private suspend fun resolveAccountFingerprints(): Map<CloudServiceType, String> {
         val webDavConfig = webDavConfigStore.configFlow.first()
+        val s3Config = s3ConfigStore?.configFlow?.first()
         val googleProfile = googleAccountStore.profileFlow.first()
         val oneDriveProfile = oneDriveAccountStore?.profileFlow?.first()
         return mapOf(
@@ -475,6 +499,7 @@ class CloudDirectoryScanner(
             } else {
                 ""
             },
+            CloudServiceType.S3 to s3Config?.accountFingerprint.orEmpty(),
             CloudServiceType.GoogleDrive to if (googleProfile.isConfigured) {
                 googleProfile.email.trim().lowercase()
             } else {

@@ -213,6 +213,7 @@
     <string name="book_detail_import_source">インポート元</string>
     <string name="book_detail_import_source_local">ローカルストレージ</string>
     <string name="book_detail_import_source_webdav">WebDAV</string>
+    <string name="book_detail_import_source_s3">S3</string>
     <string name="book_detail_import_source_google_drive">Google Drive</string>
     <string name="book_detail_import_source_onedrive">OneDrive</string>
     <string name="book_detail_import_source_online_plugin">オンライン書庫</string>
@@ -364,6 +365,7 @@
     <string name="cloud_import_section_cloud_dirs">クラウドフォルダ</string>
     <string name="cloud_import_dirs_empty">クラウドフォルダが追加されていません</string>
     <string name="cloud_import_add_webdav_dir">WebDAV フォルダ</string>
+    <string name="cloud_import_add_s3_dir">S3 フォルダ</string>
     <string name="cloud_import_add_drive_dir">Drive フォルダ</string>
     <string name="cloud_import_add_onedrive_dir">OneDrive フォルダ</string>
     <string name="cloud_import_configure_accounts">クラウドアカウントを設定</string>
@@ -372,12 +374,14 @@
     <string name="cloud_import_source_all">すべて</string>
     <string name="cloud_import_source_local">ローカル</string>
     <string name="cloud_import_source_webdav">WebDAV</string>
+    <string name="cloud_import_source_s3">S3</string>
     <string name="cloud_import_source_google_drive">Google Drive</string>
     <string name="cloud_import_source_onedrive">OneDrive</string>
     <string name="cloud_import_drive_root">マイドライブ</string>
     <string name="cloud_import_onedrive_root">マイ ファイル</string>
     <string name="cloud_import_picker_parent_cd">上のフォルダへ</string>
     <string name="cloud_import_picker_title_webdav">WebDAV フォルダを選択</string>
+    <string name="cloud_import_picker_title_s3">S3 フォルダを選択</string>
     <string name="cloud_import_picker_title_google_drive">Google Drive フォルダを選択</string>
     <string name="cloud_import_picker_title_onedrive">OneDrive フォルダを選択</string>
     <string name="cloud_import_picker_no_subfolders">サブフォルダはありません</string>
@@ -403,7 +407,7 @@
         <item quantity="other">クラウド書籍 %1$d 冊はスキップされます</item>
     </plurals>
     <string name="cloud_upload_no_service_title">クラウドサービス未接続</string>
-    <string name="cloud_upload_no_service_desc">アカウント設定で WebDAV、Google Drive、または OneDrive を接続するとアップロードできます</string>
+    <string name="cloud_upload_no_service_desc">アカウント設定で WebDAV、S3、Google Drive、または OneDrive を接続するとアップロードできます</string>
     <string name="cloud_upload_configure_account">アカウント設定を開く</string>
     <string name="cloud_upload_target_directory">保存先フォルダ</string>
     <string name="cloud_upload_browse_directory">別のフォルダを参照…</string>

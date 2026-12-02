@@ -173,6 +173,7 @@ val BookImportOrigin.labelRes: Int
     get() = when (this) {
         BookImportOrigin.Local -> R.string.book_detail_import_source_local
         BookImportOrigin.WebDAV -> R.string.book_detail_import_source_webdav
+        BookImportOrigin.S3 -> R.string.book_detail_import_source_s3
         BookImportOrigin.GoogleDrive -> R.string.book_detail_import_source_google_drive
         BookImportOrigin.OneDrive -> R.string.book_detail_import_source_onedrive
         BookImportOrigin.OnlinePlugin -> R.string.book_detail_import_source_online_plugin
@@ -183,6 +184,7 @@ val BookshelfOriginFilter.labelRes: Int
     get() = when (this) {
         BookshelfOriginFilter.Local -> R.string.search_filter_origin_local
         BookshelfOriginFilter.WebDAV -> R.string.book_detail_import_source_webdav
+        BookshelfOriginFilter.S3 -> R.string.book_detail_import_source_s3
         BookshelfOriginFilter.GoogleDrive -> R.string.book_detail_import_source_google_drive
         BookshelfOriginFilter.OneDrive -> R.string.book_detail_import_source_onedrive
     }

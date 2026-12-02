@@ -24,6 +24,7 @@ data class CloudImportSource(
     val canonicalUri: String
         get() = when (serviceType) {
             CloudServiceType.WebDAV -> "webdav://${remoteIdOrPath.trimStart('/')}"
+            CloudServiceType.S3 -> "s3://${remoteIdOrPath.trimStart('/')}"
             CloudServiceType.GoogleDrive -> "gdrive://$remoteIdOrPath"
             CloudServiceType.OneDrive -> "onedrive://$remoteIdOrPath"
         }
@@ -42,7 +43,8 @@ data class CloudUploadDestination(
     fun resolveDisplayDirectory(): String {
         val cleanSubs = relativeSubdirectories.map { it.trim() }.filter { it.isNotEmpty() }
         return when (serviceType) {
-            CloudServiceType.WebDAV -> {
+            CloudServiceType.WebDAV,
+            CloudServiceType.S3 -> {
                 val base = directoryDisplayPath.trim().trimEnd('/')
                 val prefix = if (base.isEmpty() || base == "/") "" else base
                 if (cleanSubs.isEmpty()) {
@@ -69,7 +71,8 @@ data class CloudUploadDestination(
         val cleanName = fileName.trim().trimStart('/')
         val dirPath = resolveDisplayDirectory()
         return when (serviceType) {
-            CloudServiceType.WebDAV -> {
+            CloudServiceType.WebDAV,
+            CloudServiceType.S3 -> {
                 if (dirPath.isEmpty() || dirPath == "/") "/$cleanName" else "${dirPath.trimEnd('/')}/$cleanName"
             }
             CloudServiceType.GoogleDrive,

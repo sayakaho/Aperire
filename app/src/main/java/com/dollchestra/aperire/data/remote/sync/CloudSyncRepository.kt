@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
+import com.dollchestra.aperire.data.preferences.S3ConfigStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.RemoteAuthException
 import com.dollchestra.aperire.data.remote.RemoteBodyException
@@ -12,12 +13,14 @@ import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveAuthManager
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
+import com.dollchestra.aperire.data.remote.s3.S3Client
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.RestoreSnapshotResult
+import com.dollchestra.aperire.domain.system.S3Config
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -32,11 +35,12 @@ import kotlinx.coroutines.withContext
 private const val TAG = "CloudSyncRepository"
 private const val SYNC_SNAPSHOT_FILENAME = "sync_snapshot.json"
 private const val WEBDAV_COVERS_DIR = "covers"
+private const val S3_COVERS_DIR = "covers"
 private const val GDRIVE_COVER_PREFIX = "cover_"
 private const val ONEDRIVE_COVER_PREFIX = "cover_"
 
 /**
- * 本地 `.aperire` 备份归档与多源云端同步（Google Drive / OneDrive / WebDAV）统一门面仓储。
+ * 本地 `.aperire` 备份归档与多源云端同步（Google Drive / OneDrive / WebDAV / S3）统一门面仓储。
  *
  * 所有云端同步与本地快照读写均经由 [syncMutex] 串行化，防止锁外读旧凭据及并发撕裂状态；
  * 云端元数据走 `sync_snapshot.json` 毫秒级收敛，封面按 `coverHash` 差量增量同步。
@@ -51,7 +55,9 @@ open class CloudSyncRepository(
     private val context: Context? = null,
     private val oneDriveAccountStore: OneDriveAccountStore? = null,
     private val oneDriveAuthManager: OneDriveAuthManager? = null,
-    private val oneDriveClient: OneDriveClient = OneDriveClient()
+    private val oneDriveClient: OneDriveClient = OneDriveClient(),
+    private val s3ConfigStore: S3ConfigStore? = null,
+    private val s3Client: S3Client = S3Client()
 ) {
     private val syncMutex = Mutex()
 
@@ -115,11 +121,15 @@ open class CloudSyncRepository(
     suspend fun testWebDavConnection(config: WebDavConfig): Result<Unit> =
         webDavClient.testConnection(config).onSuccess { webDavConfigStore.recordVerified() }
 
+    suspend fun testS3Connection(config: S3Config): Result<Unit> =
+        s3Client.testConnection(config).onSuccess { s3ConfigStore?.recordVerified() }
+
     suspend fun upload(service: CloudServiceType): Result<Unit> = syncMutex.withLock {
         when (service) {
             CloudServiceType.GoogleDrive -> uploadToGoogleLocked()
             CloudServiceType.OneDrive -> uploadToOneDriveLocked()
             CloudServiceType.WebDAV -> uploadToWebDavLocked()
+            CloudServiceType.S3 -> uploadToS3Locked()
         }
     }
 
@@ -128,6 +138,7 @@ open class CloudSyncRepository(
             CloudServiceType.GoogleDrive -> pullFromGoogleLocked()
             CloudServiceType.OneDrive -> pullFromOneDriveLocked()
             CloudServiceType.WebDAV -> pullFromWebDavLocked()
+            CloudServiceType.S3 -> pullFromS3Locked()
         }
     }
 
@@ -136,6 +147,7 @@ open class CloudSyncRepository(
         googleAccountStore.profileFlow.first().isConfigured -> CloudServiceType.GoogleDrive
         oneDriveAccountStore?.profileFlow?.first()?.isConfigured == true -> CloudServiceType.OneDrive
         webDavConfigStore.configFlow.first().isValid -> CloudServiceType.WebDAV
+        s3ConfigStore?.configFlow?.first()?.isValid == true -> CloudServiceType.S3
         else -> null
     }
 
@@ -145,6 +157,7 @@ open class CloudSyncRepository(
             CloudServiceType.GoogleDrive -> pullFromGoogleLocked(useAutoSyncScope)
             CloudServiceType.OneDrive -> pullFromOneDriveLocked(useAutoSyncScope)
             CloudServiceType.WebDAV -> pullFromWebDavLocked(useAutoSyncScope)
+            CloudServiceType.S3 -> pullFromS3Locked(useAutoSyncScope)
             null -> Result.success(null)
         }
     }
@@ -156,6 +169,7 @@ open class CloudSyncRepository(
             CloudServiceType.GoogleDrive -> pullFromGoogleLocked(useAutoSyncScope)
             CloudServiceType.OneDrive -> pullFromOneDriveLocked(useAutoSyncScope)
             CloudServiceType.WebDAV -> pullFromWebDavLocked(useAutoSyncScope)
+            CloudServiceType.S3 -> pullFromS3Locked(useAutoSyncScope)
         }
         if (pullResult.isFailure) {
             return@withLock Result.failure(pullResult.exceptionOrNull() ?: Exception("Pull failed"))
@@ -164,6 +178,7 @@ open class CloudSyncRepository(
             CloudServiceType.GoogleDrive -> uploadToGoogleLocked(useAutoSyncScope)
             CloudServiceType.OneDrive -> uploadToOneDriveLocked(useAutoSyncScope)
             CloudServiceType.WebDAV -> uploadToWebDavLocked(useAutoSyncScope)
+            CloudServiceType.S3 -> uploadToS3Locked(useAutoSyncScope)
         }
         uploadResult.map { true }
     }
@@ -275,6 +290,36 @@ open class CloudSyncRepository(
         )
         if (result.isSuccess && scope.includeCovers) {
             downloadMissingCoversFromWebDavBestEffort(config)
+        }
+        return result
+    }
+
+    private suspend fun uploadToS3Locked(useAutoSyncScope: Boolean = false): Result<Unit> {
+        val store = s3ConfigStore ?: return Result.failure(RemoteBodyException("S3 store unavailable"))
+        val config = s3Config().getOrElse { return Result.failure(it) }
+        val scope = syncCoordinator.resolveSyncScope(useAutoSyncScope)
+        val result = uploadSnapshotLocked(
+            uploadMetadata = { s3Client.uploadText(config, SYNC_SNAPSHOT_FILENAME, it) },
+            recordUpload = store::recordUpload,
+            scope = scope
+        )
+        if (result.isSuccess && scope.includeCovers) {
+            uploadMissingCoversToS3BestEffort(config)
+        }
+        return result
+    }
+
+    private suspend fun pullFromS3Locked(useAutoSyncScope: Boolean = false): Result<String?> {
+        val store = s3ConfigStore ?: return Result.failure(RemoteBodyException("S3 store unavailable"))
+        val config = s3Config().getOrElse { return Result.failure(it) }
+        val scope = syncCoordinator.resolveSyncScope(useAutoSyncScope)
+        val result = pullSnapshotLocked(
+            downloadMetadata = { s3Client.downloadText(config, SYNC_SNAPSHOT_FILENAME) },
+            recordSync = store::recordSync,
+            useAutoSyncScope = useAutoSyncScope
+        )
+        if (result.isSuccess && scope.includeCovers) {
+            downloadMissingCoversFromS3BestEffort(config)
         }
         return result
     }
@@ -490,6 +535,65 @@ open class CloudSyncRepository(
             Result.success(config)
         } else {
             Result.failure(RemoteBodyException("Incomplete WebDAV configuration"))
+        }
+    }
+
+    private suspend fun s3Config(): Result<S3Config> {
+        val config = s3ConfigStore?.configFlow?.first()
+            ?: return Result.failure(RemoteBodyException("S3 store unavailable"))
+        return if (config.isValid) {
+            Result.success(config)
+        } else {
+            Result.failure(RemoteBodyException("Incomplete S3 configuration"))
+        }
+    }
+
+    private suspend fun uploadMissingCoversToS3BestEffort(config: S3Config) {
+        val localCovers = syncCoordinator.getLocalAvailableCovers()
+        if (localCovers.isEmpty()) return
+        val remoteNames = s3Client.listFiles(config, S3_COVERS_DIR).getOrElse { return }.toSet()
+        for ((hash, file) in localCovers) {
+            val fileName = "$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}"
+            val bytes = if (fileName in remoteNames) null else BookStorageHelper.encodeBackupCoverWebp(file)
+            if (bytes != null) {
+                s3Client.uploadBinary(
+                    config = config,
+                    relativePath = "$S3_COVERS_DIR/$fileName",
+                    bytes = bytes
+                ).onFailure { err ->
+                    Log.w(TAG, "S3 cover upload skipped for $hash: ${err.message}")
+                }
+            }
+        }
+    }
+
+    private suspend fun downloadMissingCoversFromS3BestEffort(config: S3Config) {
+        val ctx = context ?: return
+        val missingHashes = syncCoordinator.getMissingLocalCoverHashes()
+        if (missingHashes.isEmpty()) return
+        val remoteNames = s3Client.listFiles(config, S3_COVERS_DIR).getOrElse { return }.toSet()
+        val coversDir = File(ctx.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
+        for (hash in missingHashes) {
+            val fileName = "$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}"
+            if (fileName !in remoteNames) continue
+            val targetFile = File(coversDir, fileName)
+            val stagingFile = File.createTempFile("sync_cover_", BookStorageHelper.TEMP_FILE_SUFFIX, coversDir)
+            try {
+                val downloaded = s3Client.downloadBinary(
+                    config = config,
+                    relativePath = "$S3_COVERS_DIR/$fileName",
+                    targetFile = stagingFile
+                ).getOrDefault(false)
+                if (downloaded && BookStorageHelper.commitStagingFile(stagingFile, targetFile)) {
+                    syncCoordinator.applyDownloadedCover(hash)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.w(TAG, "S3 cover download skipped for $hash: ${e.message}")
+            } finally {
+                if (stagingFile.exists()) stagingFile.delete()
+            }
         }
     }
 }

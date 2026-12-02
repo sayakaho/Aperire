@@ -245,6 +245,7 @@
     <string name="accounts_status_connecting">正在测试连接…</string>
     <string name="accounts_section_services">选择云端服务</string>
     <string name="accounts_service_webdav">WebDAV</string>
+    <string name="accounts_service_s3">S3</string>
     <string name="accounts_service_google_drive">Google Drive</string>
     <string name="accounts_service_onedrive">OneDrive</string>
     <string name="accounts_google_sign_in">使用 Google 账号登录</string>
@@ -278,6 +279,20 @@
     <string name="accounts_save_config">保存配置</string>
     <string name="accounts_clear_config">断开并清除配置</string>
     <string name="accounts_clear_config_confirm">确定要断开连接并清除当前 WebDAV 账号配置吗？</string>
+    <string name="accounts_s3_endpoint">服务端点</string>
+    <string name="accounts_s3_endpoint_hint">s3.example.com</string>
+    <string name="accounts_s3_endpoint_hint_http">192.168.1.10:9000</string>
+    <string name="accounts_s3_bucket">存储桶</string>
+    <string name="accounts_s3_bucket_hint">my-books</string>
+    <string name="accounts_s3_region">区域</string>
+    <string name="accounts_s3_region_hint">auto</string>
+    <string name="accounts_s3_access_key">Access Key ID</string>
+    <string name="accounts_s3_access_key_hint">填写 Access Key ID</string>
+    <string name="accounts_s3_secret_key">Secret Access Key</string>
+    <string name="accounts_s3_secret_key_hint">填写 Secret Access Key</string>
+    <string name="accounts_s3_path_style">路径风格寻址</string>
+    <string name="accounts_s3_path_style_desc">使用 endpoint/bucket 路径，兼容 MinIO、R2 与自建服务</string>
+    <string name="accounts_s3_clear_config_confirm">确定要断开连接并清除当前 S3 存储配置吗？</string>
     <string name="accounts_sync_progress">阅读进度</string>
     <string name="accounts_sync_progress_desc">断点续读位置与完成百分比</string>
     <string name="accounts_sync_annotations">书签与笔记</string>
@@ -361,6 +376,7 @@
     <string name="accounts_msg_onedrive_required">请先登录 OneDrive 账号</string>
     <string name="accounts_msg_upload_google_ok">备份数据已上传到 Google Drive</string>
     <string name="accounts_msg_upload_onedrive_ok">备份数据已上传到 OneDrive</string>
+    <string name="accounts_msg_upload_s3_ok">备份数据已上传到 S3</string>
     <string name="accounts_msg_upload_failed">上传失败：%1$s</string>
     <string name="accounts_msg_upload_ok">备份数据已上传</string>
     <string name="accounts_msg_sync_google_ok">已从 Google Drive 同步</string>
@@ -369,6 +385,9 @@
     <string name="accounts_msg_sync_onedrive_ok">已从 OneDrive 同步</string>
     <string name="accounts_msg_sync_onedrive_empty">OneDrive 暂无备份数据</string>
     <string name="accounts_msg_sync_onedrive_failed">OneDrive 同步失败：%1$s</string>
+    <string name="accounts_msg_sync_s3_ok">已从 S3 同步</string>
+    <string name="accounts_msg_sync_s3_empty">S3 暂无备份数据</string>
+    <string name="accounts_msg_sync_s3_failed">S3 同步失败：%1$s</string>
     <string name="accounts_msg_sync_ok">已从云端同步</string>
     <string name="accounts_msg_sync_failed">同步失败：%1$s</string>
     <string name="accounts_error_unknown">未知错误</string>

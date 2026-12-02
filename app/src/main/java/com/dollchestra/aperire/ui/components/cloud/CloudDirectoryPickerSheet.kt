@@ -92,12 +92,14 @@ fun CloudDirectoryPickerSheet(
     val scanner = remember(context) { AppDataRegistry.cloudDirectoryScanner(context.applicationContext) }
 
     val rootName = when (serviceType) {
-        CloudServiceType.WebDAV -> "/"
+        CloudServiceType.WebDAV,
+        CloudServiceType.S3 -> "/"
         CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_drive_root)
         CloudServiceType.OneDrive -> stringResource(R.string.cloud_import_onedrive_root)
     }
     val rootIdOrPath = when (serviceType) {
-        CloudServiceType.WebDAV -> ""
+        CloudServiceType.WebDAV,
+        CloudServiceType.S3 -> ""
         CloudServiceType.GoogleDrive -> GoogleDriveClient.DRIVE_ROOT_FOLDER_ID
         CloudServiceType.OneDrive -> OneDriveClient.DRIVE_ROOT_FOLDER_ID
     }
@@ -119,7 +121,8 @@ fun CloudDirectoryPickerSheet(
     val currentCrumb = pathStack.last()
     val currentDisplayPath = remember(pathStack, serviceType) {
         when (serviceType) {
-            CloudServiceType.WebDAV -> {
+            CloudServiceType.WebDAV,
+            CloudServiceType.S3 -> {
                 if (pathStack.size == 1) "/"
                 else "/" + pathStack.drop(1).joinToString("/") { it.name }
             }
@@ -185,6 +188,7 @@ fun CloudDirectoryPickerSheet(
                         Text(
                             text = when (serviceType) {
                                 CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_picker_title_webdav)
+                                CloudServiceType.S3 -> stringResource(R.string.cloud_import_picker_title_s3)
                                 CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_picker_title_google_drive)
                                 CloudServiceType.OneDrive -> stringResource(R.string.cloud_import_picker_title_onedrive)
                             },

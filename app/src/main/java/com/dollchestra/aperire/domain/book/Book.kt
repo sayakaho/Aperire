@@ -67,12 +67,13 @@ enum class CoverProbeState {
 enum class BookImportOrigin(val ruleValue: String) {
     Local("local"),
     WebDAV("webdav"),
+    S3("s3"),
     GoogleDrive("google_drive"),
     OneDrive("onedrive"),
     OnlinePlugin("online_plugin");
 
     val isCloud: Boolean
-        get() = this == WebDAV || this == GoogleDrive || this == OneDrive
+        get() = this == WebDAV || this == S3 || this == GoogleDrive || this == OneDrive
 
     val isRemote: Boolean
         get() = this != Local
@@ -98,6 +99,7 @@ enum class BookSourceOrigin {
     LOCAL_SANDBOX,
     LOCAL_SAF,
     WEBDAV,
+    S3,
     GOOGLE_DRIVE,
     ONEDRIVE,
     ONLINE_PLUGIN;
@@ -106,14 +108,15 @@ enum class BookSourceOrigin {
         get() = this == LOCAL_SANDBOX || this == LOCAL_SAF
 
     val isCloud: Boolean
-        get() = this == WEBDAV || this == GOOGLE_DRIVE || this == ONEDRIVE
+        get() = this == WEBDAV || this == S3 || this == GOOGLE_DRIVE || this == ONEDRIVE
 
     val isRemote: Boolean
-        get() = this == WEBDAV || this == GOOGLE_DRIVE || this == ONEDRIVE || this == ONLINE_PLUGIN
+        get() = this == WEBDAV || this == S3 || this == GOOGLE_DRIVE || this == ONEDRIVE || this == ONLINE_PLUGIN
 
     fun toImportOrigin(): BookImportOrigin = when (this) {
         LOCAL_SANDBOX, LOCAL_SAF -> BookImportOrigin.Local
         WEBDAV -> BookImportOrigin.WebDAV
+        S3 -> BookImportOrigin.S3
         GOOGLE_DRIVE -> BookImportOrigin.GoogleDrive
         ONEDRIVE -> BookImportOrigin.OneDrive
         ONLINE_PLUGIN -> BookImportOrigin.OnlinePlugin
@@ -124,6 +127,7 @@ enum class BookSourceOrigin {
             val uri = originUri?.trim().orEmpty()
             return when {
                 uri.startsWith("webdav://", ignoreCase = true) -> WEBDAV
+                uri.startsWith("s3://", ignoreCase = true) -> S3
                 uri.startsWith("gdrive://", ignoreCase = true) -> GOOGLE_DRIVE
                 uri.startsWith("onedrive://", ignoreCase = true) -> ONEDRIVE
                 uri.startsWith("plugin://", ignoreCase = true) -> ONLINE_PLUGIN
@@ -358,6 +362,7 @@ fun Book.resolveImportOrigin(): BookImportOrigin {
     val uri = sourceUri?.trim().orEmpty()
     return when {
         uri.startsWith("webdav://", ignoreCase = true) -> BookImportOrigin.WebDAV
+        uri.startsWith("s3://", ignoreCase = true) -> BookImportOrigin.S3
         uri.startsWith("gdrive://", ignoreCase = true) -> BookImportOrigin.GoogleDrive
         uri.startsWith("onedrive://", ignoreCase = true) -> BookImportOrigin.OneDrive
         uri.startsWith("plugin://", ignoreCase = true) -> BookImportOrigin.OnlinePlugin
@@ -397,13 +402,14 @@ fun Book.extractLocalRelativeSubdirectories(
 }
 
 private val ILLEGAL_SUBDIR_CHARS = Regex("""[/\\:*?"<>|\r\n]""")
+private val CLOUD_SOURCE_URI_PREFIXES = listOf("webdav://", "s3://", "gdrive://", "onedrive://")
 
 internal fun extractLocalRelativeSubdirectories(
     sourceUri: String?,
     scanDirectories: List<String> = emptyList()
 ): List<String> {
     val raw = sourceUri?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
-    if (raw.startsWith("webdav://", ignoreCase = true) || raw.startsWith("gdrive://", ignoreCase = true)) {
+    if (CLOUD_SOURCE_URI_PREFIXES.any { raw.startsWith(it, ignoreCase = true) }) {
         return emptyList()
     }
 
@@ -515,7 +521,8 @@ fun Book.extractCloudDirectoryPath(): String? {
 
     val rawPath = sourceDisplayPath?.trim()?.takeIf { it.isNotBlank() }
         ?: when (origin) {
-            BookImportOrigin.WebDAV -> {
+            BookImportOrigin.WebDAV,
+            BookImportOrigin.S3 -> {
                 val stripped = sourceUri?.trim()?.substringAfter("://", "")?.trimStart('/')
                 if (!stripped.isNullOrBlank()) "/${decodePercentUtf8(stripped)}" else null
             }

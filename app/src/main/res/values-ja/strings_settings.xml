@@ -245,6 +245,7 @@
     <string name="accounts_status_connecting">接続テスト中…</string>
     <string name="accounts_section_services">クラウドサービスの選択</string>
     <string name="accounts_service_webdav">WebDAV</string>
+    <string name="accounts_service_s3">S3</string>
     <string name="accounts_service_google_drive">Google Drive</string>
     <string name="accounts_service_onedrive">OneDrive</string>
     <string name="accounts_google_sign_in">Google でサインイン</string>
@@ -278,6 +279,20 @@
     <string name="accounts_save_config">設定を保存</string>
     <string name="accounts_clear_config">切断して設定をクリア</string>
     <string name="accounts_clear_config_confirm">現在の WebDAV アカウント設定を切断してクリアしてもよろしいですか？</string>
+    <string name="accounts_s3_endpoint">エンドポイント</string>
+    <string name="accounts_s3_endpoint_hint">s3.example.com</string>
+    <string name="accounts_s3_endpoint_hint_http">192.168.1.10:9000</string>
+    <string name="accounts_s3_bucket">バケット</string>
+    <string name="accounts_s3_bucket_hint">my-books</string>
+    <string name="accounts_s3_region">リージョン</string>
+    <string name="accounts_s3_region_hint">auto</string>
+    <string name="accounts_s3_access_key">Access Key ID</string>
+    <string name="accounts_s3_access_key_hint">Access Key ID を入力</string>
+    <string name="accounts_s3_secret_key">Secret Access Key</string>
+    <string name="accounts_s3_secret_key_hint">Secret Access Key を入力</string>
+    <string name="accounts_s3_path_style">パス形式アクセス</string>
+    <string name="accounts_s3_path_style_desc">MinIO・R2・セルフホスト向けに endpoint/bucket 形式を使用します</string>
+    <string name="accounts_s3_clear_config_confirm">現在の S3 設定を切断してクリアしてもよろしいですか？</string>
     <string name="accounts_sync_progress">読書進捗</string>
     <string name="accounts_sync_progress_desc">再開位置と完了パーセンテージ</string>
     <string name="accounts_sync_annotations">しおりとノート</string>
@@ -361,6 +376,7 @@
     <string name="accounts_msg_onedrive_required">先に OneDrive でサインインしてください</string>
     <string name="accounts_msg_upload_google_ok">バックアップを Google Drive にアップロードしました</string>
     <string name="accounts_msg_upload_onedrive_ok">バックアップを OneDrive にアップロードしました</string>
+    <string name="accounts_msg_upload_s3_ok">バックアップを S3 にアップロードしました</string>
     <string name="accounts_msg_upload_failed">アップロードに失敗しました：%1$s</string>
     <string name="accounts_msg_upload_ok">バックアップをアップロードしました</string>
     <string name="accounts_msg_sync_google_ok">Google Drive から同期しました</string>
@@ -369,6 +385,9 @@
     <string name="accounts_msg_sync_onedrive_ok">OneDrive から同期しました</string>
     <string name="accounts_msg_sync_onedrive_empty">OneDrive にバックアップがありません</string>
     <string name="accounts_msg_sync_onedrive_failed">OneDrive からの同期に失敗しました：%1$s</string>
+    <string name="accounts_msg_sync_s3_ok">S3 から同期しました</string>
+    <string name="accounts_msg_sync_s3_empty">S3 にバックアップがありません</string>
+    <string name="accounts_msg_sync_s3_failed">S3 からの同期に失敗しました：%1$s</string>
     <string name="accounts_msg_sync_ok">クラウドから同期しました</string>
     <string name="accounts_msg_sync_failed">同期に失敗しました：%1$s</string>
     <string name="accounts_error_unknown">不明なエラー</string>

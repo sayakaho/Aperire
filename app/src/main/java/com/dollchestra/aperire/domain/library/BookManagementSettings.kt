@@ -29,6 +29,7 @@ enum class ImportSourceFilter {
     All,
     Local,
     WebDAV,
+    S3,
     GoogleDrive,
     OneDrive
 }

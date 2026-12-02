@@ -168,6 +168,7 @@ data class BookImportUiState(
     val cloudScanErrors: Map<CloudServiceType, String> = emptyMap(),
     val pendingDriveAuthIntent: PendingIntent? = null,
     val isWebDavConfigured: Boolean = false,
+    val isS3Configured: Boolean = false,
     val isGoogleDriveConfigured: Boolean = false,
     val isOneDriveConfigured: Boolean = false,
 ) {
@@ -255,6 +256,14 @@ private data class CloudStatusMeta(
     val cloudScanErrors: Map<CloudServiceType, String>,
     val pendingDriveAuthIntent: PendingIntent?,
     val isWebDavConfigured: Boolean,
+    val isS3Configured: Boolean,
+    val isGoogleDriveConfigured: Boolean,
+    val isOneDriveConfigured: Boolean,
+)
+
+private data class ConfiguredCloudServices(
+    val isWebDavConfigured: Boolean,
+    val isS3Configured: Boolean,
     val isGoogleDriveConfigured: Boolean,
     val isOneDriveConfigured: Boolean,
 )
@@ -633,6 +642,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     private val categoryRepository = AppDataRegistry.categoryRepository(application)
     private val bookManagementStore = AppDataRegistry.bookManagementSettingsStore(application)
     private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
+    private val s3ConfigStore = AppDataRegistry.s3ConfigStore(application)
     private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
     private val oneDriveAccountStore = AppDataRegistry.oneDriveAccountStore(application)
     private val cloudDirectoryScanner = AppDataRegistry.cloudDirectoryScanner(application)
@@ -726,25 +736,34 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         .map { it.selectedUris }
         .distinctUntilChanged()
 
-    private val configuredCloudServicesFlow: Flow<Triple<Boolean, Boolean, Boolean>> = combine(
+    private val configuredCloudServicesFlow: Flow<ConfiguredCloudServices> = combine(
         webDavConfigStore.configFlow.map { it.isValid }.distinctUntilChanged(),
+        s3ConfigStore.configFlow.map { it.isValid }.distinctUntilChanged(),
         googleAccountStore.profileFlow.map { it.isConfigured }.distinctUntilChanged(),
         oneDriveAccountStore.profileFlow.map { it.isConfigured }.distinctUntilChanged(),
-    ) { webDav, google, oneDrive -> Triple(webDav, google, oneDrive) }.distinctUntilChanged()
+    ) { webDav, s3, google, oneDrive ->
+        ConfiguredCloudServices(
+            isWebDavConfigured = webDav,
+            isS3Configured = s3,
+            isGoogleDriveConfigured = google,
+            isOneDriveConfigured = oneDrive,
+        )
+    }.distinctUntilChanged()
 
     private val cloudStatusMetaFlow: Flow<CloudStatusMeta> = combine(
         _isCloudScanning,
         _cloudScanErrors,
         _pendingDriveAuthIntent,
         configuredCloudServicesFlow,
-    ) { isCloudScanning, errors, pendingAuth, (webDavConfigured, googleConfigured, oneDriveConfigured) ->
+    ) { isCloudScanning, errors, pendingAuth, configured ->
         CloudStatusMeta(
             isCloudScanning = isCloudScanning,
             cloudScanErrors = errors,
             pendingDriveAuthIntent = pendingAuth,
-            isWebDavConfigured = webDavConfigured,
-            isGoogleDriveConfigured = googleConfigured,
-            isOneDriveConfigured = oneDriveConfigured,
+            isWebDavConfigured = configured.isWebDavConfigured,
+            isS3Configured = configured.isS3Configured,
+            isGoogleDriveConfigured = configured.isGoogleDriveConfigured,
+            isOneDriveConfigured = configured.isOneDriveConfigured,
         )
     }.distinctUntilChanged()
 
@@ -777,6 +796,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             cloudScanErrors = cloudMeta.cloudScanErrors,
             pendingDriveAuthIntent = cloudMeta.pendingDriveAuthIntent,
             isWebDavConfigured = cloudMeta.isWebDavConfigured,
+            isS3Configured = cloudMeta.isS3Configured,
             isGoogleDriveConfigured = cloudMeta.isGoogleDriveConfigured,
             isOneDriveConfigured = cloudMeta.isOneDriveConfigured,
         )
@@ -923,6 +943,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             val canonicalUri = book.source.canonicalUri
             val sourceFilter = when (book.source.serviceType) {
                 CloudServiceType.WebDAV -> ImportSourceFilter.WebDAV
+                CloudServiceType.S3 -> ImportSourceFilter.S3
                 CloudServiceType.GoogleDrive -> ImportSourceFilter.GoogleDrive
                 CloudServiceType.OneDrive -> ImportSourceFilter.OneDrive
             }

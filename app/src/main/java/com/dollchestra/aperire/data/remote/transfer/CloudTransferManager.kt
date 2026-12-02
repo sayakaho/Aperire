@@ -6,11 +6,13 @@ import android.net.Uri
 import android.util.Log
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
+import com.dollchestra.aperire.data.preferences.S3ConfigStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveAuthManager
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
+import com.dollchestra.aperire.data.remote.s3.S3Client
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
@@ -76,6 +78,8 @@ class CloudTransferManager(
     private val oneDriveAccountStore: OneDriveAccountStore? = null,
     private val oneDriveAuthManager: OneDriveAuthManager? = null,
     private val oneDriveClient: OneDriveClient = OneDriveClient(),
+    private val s3ConfigStore: S3ConfigStore? = null,
+    private val s3Client: S3Client = S3Client(),
 ) {
     companion object {
         private const val TAG = "CloudTransferManager"
@@ -873,6 +877,21 @@ class CloudTransferManager(
                 }
             }
         }
+        CloudServiceType.S3 -> {
+            val config = s3ConfigStore?.configFlow?.first()
+            if (config == null || !config.isValid) {
+                Result.failure(RemoteBodyException("S3 is not configured"))
+            } else {
+                s3Client.downloadAbsoluteFileWithProgress(
+                    config = config,
+                    objectKey = source.remoteIdOrPath,
+                    targetFile = partFile,
+                    resumeFromExisting = true,
+                    deletePartialOnCancel = false,
+                    onProgress = onProgress
+                )
+            }
+        }
     }
 
     private suspend fun performUpload(
@@ -1001,6 +1020,39 @@ class CloudTransferManager(
                             )
                         }
                     }
+                }
+            }
+        }
+        CloudServiceType.S3 -> {
+            val config = s3ConfigStore?.configFlow?.first()
+            if (config == null || !config.isValid) {
+                Result.failure(RemoteBodyException("S3 is not configured"))
+            } else {
+                val pathSegments = buildList {
+                    destination.parentRemoteIdOrPath
+                        .split('/')
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .let(::addAll)
+                    destination.relativeSubdirectories
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .let(::addAll)
+                    add(fileName)
+                }
+                val remotePath = "/${pathSegments.joinToString("/")}"
+                s3Client.uploadAbsoluteFileWithProgress(
+                    config = config,
+                    objectKey = remotePath,
+                    contentLength = contentLength,
+                    inputStreamProvider = { BookStorageHelper.openInputStream(appContext, localFileUri) },
+                    onProgress = onProgress
+                ).map {
+                    CloudImportSource(
+                        serviceType = CloudServiceType.S3,
+                        remoteIdOrPath = remotePath,
+                        displayPath = destination.resolveDisplayPath(fileName)
+                    )
                 }
             }
         }

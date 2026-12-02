@@ -137,6 +137,7 @@ import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.OneDriveAccountProfile
 import com.dollchestra.aperire.domain.system.UserAvatar
+import com.dollchestra.aperire.domain.system.S3Config
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.ui.components.cloud.CloudTransferTopBarAction
 import com.dollchestra.aperire.ui.components.labelRes
@@ -389,10 +390,12 @@ fun MainScreen(
     val googleAccountStore = remember(context) { AppDataRegistry.googleAccountStore(context.applicationContext) }
     val oneDriveAccountStore = remember(context) { AppDataRegistry.oneDriveAccountStore(context.applicationContext) }
     val webDavConfigStore = remember(context) { AppDataRegistry.webDavConfigStore(context.applicationContext) }
+    val s3ConfigStore = remember(context) { AppDataRegistry.s3ConfigStore(context.applicationContext) }
     val userAvatarRepository = remember(context) { AppDataRegistry.userAvatarRepository(context.applicationContext) }
     val googleProfile by googleAccountStore.profileFlow.collectAsStateWithLifecycle(initialValue = GoogleAccountProfile())
     val oneDriveProfile by oneDriveAccountStore.profileFlow.collectAsStateWithLifecycle(initialValue = OneDriveAccountProfile())
     val webDavConfig by webDavConfigStore.configFlow.collectAsStateWithLifecycle(initialValue = WebDavConfig())
+    val s3Config by s3ConfigStore.configFlow.collectAsStateWithLifecycle(initialValue = S3Config())
     val userAvatar by userAvatarRepository.avatarFlow.collectAsStateWithLifecycle(initialValue = UserAvatar.DEFAULT)
     val tabSaveableStateHolder = rememberSaveableStateHolder()
 
@@ -699,6 +702,7 @@ fun MainScreen(
                                             googleProfile = googleProfile,
                                             oneDriveProfile = oneDriveProfile,
                                             webDavConfig = webDavConfig,
+                                            s3Config = s3Config,
                                             userAvatar = userAvatar,
                                             onNavigateToCategory = onNavigateToSettingsCategory,
                                             onAccountClick = onAccountClick,
