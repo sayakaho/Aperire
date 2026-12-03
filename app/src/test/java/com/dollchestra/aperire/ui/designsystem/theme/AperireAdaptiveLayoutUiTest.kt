@@ -116,7 +116,7 @@ class AperireAdaptiveLayoutUiTest {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(100.dp)
+                                .weight(1f)
                                 .onSizeChanged { measuredContentWidthPx = it.width }
                                 .testTag("side_sheet_content")
                         ) {
@@ -137,6 +137,14 @@ class AperireAdaptiveLayoutUiTest {
         assertTrue(
             "Expected End side sheet anchored on right half of 1280dp tablet, left=${bounds.left}",
             bounds.left >= 800.dp
+        )
+        assertTrue(
+            "Expected side sheet top padding >= 12dp, got top=${bounds.top}",
+            bounds.top >= 11.dp
+        )
+        assertTrue(
+            "Expected side sheet bottom padding >= 12dp on 800dp height, got bottom=${bounds.bottom}",
+            bounds.bottom <= 800.dp - 11.dp
         )
     }
 }

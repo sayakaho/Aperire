@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -95,6 +96,7 @@ fun ReaderTypographySettings(
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    listState: LazyListState = rememberLazyListState(),
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
 ) {
@@ -107,6 +109,7 @@ fun ReaderTypographySettings(
         onNavigateToFontSettings = onNavigateToFontSettings,
         contentPadding = contentPadding,
         modifier = modifier,
+        listState = listState,
         scrollToTopController = scrollToTopController,
         onScrollRemainingPx = onScrollRemainingPx,
     )
@@ -121,10 +124,10 @@ internal fun TypographySettingsContent(
     onNavigateToFontSettings: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    listState: LazyListState = rememberLazyListState(),
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
 ) {
-    val listState = rememberLazyListState()
     DockScrollToTopEffect(
         controller = scrollToTopController,
         listState = listState,

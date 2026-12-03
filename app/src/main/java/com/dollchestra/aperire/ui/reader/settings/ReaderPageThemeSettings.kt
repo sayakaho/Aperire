@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -159,6 +160,7 @@ fun ReaderPageThemeSettings(
     modifier: Modifier = Modifier,
     viewModel: ReaderSettingsViewModel = viewModel(),
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    listState: LazyListState = rememberLazyListState(),
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
 ) {
@@ -169,6 +171,7 @@ fun ReaderPageThemeSettings(
         onAction = viewModel::onPageThemeAction,
         contentPadding = contentPadding,
         modifier = modifier,
+        listState = listState,
         scrollToTopController = scrollToTopController,
         onScrollRemainingPx = onScrollRemainingPx,
     )
@@ -181,10 +184,10 @@ internal fun PageThemeSettingsContent(
     onAction: (PageThemeAction) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    listState: LazyListState = rememberLazyListState(),
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
 ) {
-    val listState = rememberLazyListState()
     DockScrollToTopEffect(
         controller = scrollToTopController,
         listState = listState,

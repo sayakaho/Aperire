@@ -146,6 +146,7 @@ import com.dollchestra.aperire.ui.reader.engine.ReaderCanvas
 import com.dollchestra.aperire.ui.reader.engine.ReaderCanvasState
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineHandle
 import com.dollchestra.aperire.ui.reader.settings.ReaderSettingsSheet
+import com.dollchestra.aperire.ui.reader.settings.rememberReaderSettingsSheetState
 
 private val SCROLL_EDGE_FADE_SIZE = 28.dp
 private val TOP_BAR_PARALLAX_OFFSET = 36.dp
@@ -1341,6 +1342,7 @@ fun ReaderScreen(
                 }
             )
 
+            val settingsSheetState = rememberReaderSettingsSheetState()
             if (isContentReady) {
                 val isRtlReading = remember(
                     uiState.book?.primaryWritingMode,
@@ -1352,6 +1354,7 @@ fun ReaderScreen(
                 ReaderSettingsSheet(
                     visible = chromeMode is ReaderChromeMode.Modal.Settings,
                     onDismiss = { chromeMode = chromeMode.reduce(ChromeEvent.DismissModal) },
+                    state = settingsSheetState,
                     isRtlReading = isRtlReading,
                     onNavigateToCustomCss = {
                         chromeMode = chromeMode.reduce(ChromeEvent.DismissModal)

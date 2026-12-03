@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.FormatSize
@@ -21,6 +24,8 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
@@ -57,10 +63,57 @@ enum class ReaderSettingsCategory(
     Controls(R.string.reader_settings_cat_controls, Icons.Default.TouchApp)
 }
 
+@Stable
+class ReaderSettingsSheetState internal constructor(
+    private val selectedCategoryState: MutableState<ReaderSettingsCategory>,
+    val typographyListState: LazyListState,
+    val pageThemeListState: LazyListState,
+    val controlsListState: LazyListState,
+) {
+    constructor(
+        initialCategory: ReaderSettingsCategory = ReaderSettingsCategory.Typography,
+        typographyListState: LazyListState = LazyListState(),
+        pageThemeListState: LazyListState = LazyListState(),
+        controlsListState: LazyListState = LazyListState(),
+    ) : this(
+        selectedCategoryState = mutableStateOf(initialCategory),
+        typographyListState = typographyListState,
+        pageThemeListState = pageThemeListState,
+        controlsListState = controlsListState,
+    )
+
+    var selectedCategory: ReaderSettingsCategory by selectedCategoryState
+
+    fun listStateFor(category: ReaderSettingsCategory): LazyListState = when (category) {
+        ReaderSettingsCategory.Typography -> typographyListState
+        ReaderSettingsCategory.PageTheme -> pageThemeListState
+        ReaderSettingsCategory.Controls -> controlsListState
+    }
+}
+
+@Composable
+fun rememberReaderSettingsSheetState(
+    initialCategory: ReaderSettingsCategory = ReaderSettingsCategory.Typography,
+): ReaderSettingsSheetState {
+    val selectedCategoryState = rememberSaveable { mutableStateOf(initialCategory) }
+    val typographyListState = rememberLazyListState()
+    val pageThemeListState = rememberLazyListState()
+    val controlsListState = rememberLazyListState()
+    return remember(selectedCategoryState, typographyListState, pageThemeListState, controlsListState) {
+        ReaderSettingsSheetState(
+            selectedCategoryState = selectedCategoryState,
+            typographyListState = typographyListState,
+            pageThemeListState = pageThemeListState,
+            controlsListState = controlsListState,
+        )
+    }
+}
+
 @Composable
 fun ReaderSettingsSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
+    state: ReaderSettingsSheetState = rememberReaderSettingsSheetState(),
     isRtlReading: Boolean? = null,
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
@@ -89,13 +142,9 @@ fun ReaderSettingsSheet(
             onDismiss()
         }
     ) {
-        var selectedCategory by rememberSaveable { mutableStateOf(ReaderSettingsCategory.Typography) }
-        if (isSideSheet) {
-            Spacer(modifier = Modifier.height(8.dp))
-        }
         ReaderSettingsPanel(
-            selectedCategory = selectedCategory,
-            onCategorySelected = { selectedCategory = it },
+            selectedCategory = state.selectedCategory,
+            onCategorySelected = { state.selectedCategory = it },
             viewModel = viewModel,
             isRtlReading = isRtlReading,
             onNavigateToCustomCss = {
@@ -106,6 +155,8 @@ fun ReaderSettingsSheet(
                 viewModel.flushPendingChangesNow()
                 onNavigateToFontSettings()
             },
+            bottomDockMargin = if (isSideSheet) 0.dp else DockMetrics.BottomMargin,
+            listStateForCategory = state::listStateFor,
             modifier = Modifier.weight(1f)
         )
     }
@@ -121,13 +172,20 @@ fun ReaderSettingsPanel(
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
     showBottomDock: Boolean = true,
+    bottomDockMargin: Dp = DockMetrics.BottomMargin,
     scrollToTopController: DockScrollToTopController? = null,
     onScrollRemainingPx: (Float) -> Unit = {},
+    listStateForCategory: ((ReaderSettingsCategory) -> LazyListState)? = null,
     contentPadding: PaddingValues = PaddingValues(
         start = 16.dp,
         end = 16.dp,
         top = 8.dp,
-        bottom = if (showBottomDock) DockMetrics.Height + DockMetrics.BottomMargin + 16.dp else 16.dp
+        bottom = if (showBottomDock) {
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+                DockMetrics.Height + bottomDockMargin + 16.dp
+        } else {
+            16.dp
+        }
     )
 ) {
     val typographyScrollController = rememberDockScrollToTopController()
@@ -163,6 +221,7 @@ fun ReaderSettingsPanel(
                         onNavigateToCustomCss = onNavigateToCustomCss,
                         onNavigateToFontSettings = onNavigateToFontSettings,
                         contentPadding = contentPadding,
+                        listState = listStateForCategory?.invoke(category) ?: rememberLazyListState(),
                         scrollToTopController = typographyScrollController,
                         onScrollRemainingPx = onScrollRemainingPx,
                     )
@@ -171,6 +230,7 @@ fun ReaderSettingsPanel(
                     ReaderPageThemeSettings(
                         viewModel = viewModel,
                         contentPadding = contentPadding,
+                        listState = listStateForCategory?.invoke(category) ?: rememberLazyListState(),
                         scrollToTopController = pageThemeScrollController,
                         onScrollRemainingPx = onScrollRemainingPx,
                     )
@@ -180,6 +240,7 @@ fun ReaderSettingsPanel(
                         viewModel = viewModel,
                         isRtlReading = isRtlReading,
                         contentPadding = contentPadding,
+                        listState = listStateForCategory?.invoke(category) ?: rememberLazyListState(),
                         scrollToTopController = controlsScrollController,
                         onScrollRemainingPx = onScrollRemainingPx,
                     )
@@ -200,7 +261,7 @@ fun ReaderSettingsPanel(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = DockMetrics.BottomMargin)
+                    .padding(bottom = bottomDockMargin)
             )
         }
     }

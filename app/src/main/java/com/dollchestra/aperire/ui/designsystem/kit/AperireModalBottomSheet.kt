@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
@@ -59,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,6 +87,7 @@ private val SHEET_PREDICTIVE_BACK_SHIFT = 48.dp
 private val SHEET_SHADOW_ELEVATION = 8.dp
 private val SHEET_DRAG_HANDLE_HEIGHT = 48.dp
 private val SIDE_SHEET_CORNER_RADIUS = 28.dp
+private val SIDE_SHEET_VERTICAL_PADDING = 12.dp
 private val SIDE_SHEET_END_SHAPE = RoundedCornerShape(
     topStart = SIDE_SHEET_CORNER_RADIUS,
     bottomStart = SIDE_SHEET_CORNER_RADIUS,
@@ -439,10 +442,12 @@ private fun AnimatedVisibilityScope.InWindowSheetContainer(
     }
     val sideSafeInsetsModifier = if (isSideSheet) {
         val horizontalSide = if (isStartEdge) WindowInsetsSides.Start else WindowInsetsSides.End
-        val outerHorizontalInsets = WindowInsets.navigationBars
+        val outerSafeInsets = WindowInsets.navigationBars
             .union(WindowInsets.displayCutout)
-            .only(horizontalSide)
-        Modifier.windowInsetsPadding(WindowInsets.statusBars.union(outerHorizontalInsets))
+            .only(horizontalSide + WindowInsetsSides.Bottom)
+        Modifier
+            .windowInsetsPadding(WindowInsets.statusBars.union(outerSafeInsets))
+            .padding(vertical = SIDE_SHEET_VERTICAL_PADDING)
     } else {
         Modifier
     }
@@ -493,6 +498,7 @@ private fun AnimatedVisibilityScope.InWindowSheetContainer(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .clip(sheetShape)
                     .then(sideSafeInsetsModifier)
             ) {
                 if (!isSideSheet) {

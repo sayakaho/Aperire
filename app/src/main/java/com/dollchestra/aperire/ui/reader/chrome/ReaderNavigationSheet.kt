@@ -66,7 +66,6 @@ import com.dollchestra.aperire.ui.components.book.TopNodeRail
 import com.dollchestra.aperire.ui.components.book.flattenAllNodes
 import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
-import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.AdaptiveSheetEdge
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -97,8 +96,6 @@ fun ReaderNavigationSheet(
     progressByBookId: Map<Long, ReadingProgress> = emptyMap(),
     onSelectBook: ((Long) -> Unit)? = null
 ) {
-    val isSideSheet = currentAperireAdaptiveLayout().isExpanded
-
     AperireInWindowModalSheet(
         visible = visible,
         heightFraction = 0.85f,
@@ -134,7 +131,6 @@ fun ReaderNavigationSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(top = if (isSideSheet) 8.dp else 0.dp)
                 .navigationBarsPadding()
         )
     }
