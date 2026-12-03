@@ -265,6 +265,8 @@
     <string name="reader_settings_scroll_step_val">%1$d%%</string>
     <string name="reader_settings_scroll_step_min">50%</string>
     <string name="reader_settings_scroll_step_max">100%</string>
+    <string name="reader_settings_scroll_guide_line">Scroll guide line</string>
+    <string name="reader_settings_scroll_guide_line_desc">Briefly mark the previous screen edge after turning</string>
     <string name="reader_settings_edge_fade_mask">Edge fade</string>
     <string name="reader_settings_edge_fade_mask_desc">Softly fade page edges while scrolling</string>
     <string name="reader_settings_damped_pull_sensitivity">Chapter pull sensitivity</string>

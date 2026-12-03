@@ -878,6 +878,46 @@ body.scroll-mode.writing-vertical-rl {
     z-index: 9998;
 }
 
+/* --- Scroll Overlap Guide Line (managed by scroll-layout.ts) --- */
+#mr-scroll-guide {
+    position: fixed;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+    z-index: 9997;
+    opacity: 0;
+    will-change: transform, opacity;
+    transform: translate3d(-9999px, -9999px, 0);
+}
+
+#mr-scroll-guide[data-orientation="horizontal"] {
+    right: 0;
+    bottom: auto;
+    height: 2px;
+    width: auto;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        var(--reader-fg, currentColor) 8%,
+        var(--reader-fg, currentColor) 92%,
+        transparent 100%
+    );
+}
+
+#mr-scroll-guide[data-orientation="vertical"] {
+    bottom: 0;
+    right: auto;
+    width: 2px;
+    height: auto;
+    background: linear-gradient(
+        180deg,
+        transparent 0%,
+        var(--reader-fg, currentColor) 8%,
+        var(--reader-fg, currentColor) 92%,
+        transparent 100%
+    );
+}
+
 /* ==========================================================================
    4. Search & TTS Highlights (CSS Custom Highlight API + <mark> Fallback)
    ========================================================================== */

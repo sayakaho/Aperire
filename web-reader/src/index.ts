@@ -133,6 +133,9 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 ...(cmd.animation ? { animation: cmd.animation } : {}),
                 ...(typeof cmd.scrollStepFraction === 'number' && Number.isFinite(cmd.scrollStepFraction)
                     ? { scrollStepFraction: cmd.scrollStepFraction }
+                    : {}),
+                ...(typeof cmd.scrollGuideLine === 'boolean'
+                    ? { scrollGuideLine: cmd.scrollGuideLine }
                     : {})
             });
             break;

@@ -145,6 +145,7 @@ export interface InboundSetPageModeCommand {
     animation: PageTurnAnimationType;
     columnMode?: PagedColumnMode;
     scrollStepFraction?: number;
+    scrollGuideLine?: boolean;
 }
 
 export interface InboundNavigateCommand {

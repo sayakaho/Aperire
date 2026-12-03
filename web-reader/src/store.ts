@@ -50,6 +50,7 @@ export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
         animation: 'slide',
         columnMode: 'auto',
         scrollStepFraction: DEFAULT_SCROLL_STEP_FRACTION,
+        scrollGuideLine: false,
     }),
     gestures: DEFAULT_TAP_CONFIG,
     metadata: Object.freeze({
@@ -188,4 +189,8 @@ export function resolvePagedColumnCount(
 
 export function getScrollStepFraction(): number {
     return readerStore.getState().layout.scrollStepFraction;
+}
+
+export function isScrollGuideLineEnabled(): boolean {
+    return Boolean(readerStore.getState().layout.scrollGuideLine);
 }

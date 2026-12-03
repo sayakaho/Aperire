@@ -28,6 +28,7 @@ export interface TurnPageContext {
     minChapterIndex?: number;
     totalChapters: number;
     scrollStepFraction: number;
+    scrollGuideLine?: boolean;
     fromX?: number;
     velocity?: number;
     instant?: boolean;

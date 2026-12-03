@@ -262,6 +262,8 @@
     <string name="reader_settings_scroll_step_val">%1$d%%</string>
     <string name="reader_settings_scroll_step_min">50%</string>
     <string name="reader_settings_scroll_step_max">100%</string>
+    <string name="reader_settings_scroll_guide_line">スクロール位置ガイド</string>
+    <string name="reader_settings_scroll_guide_line_desc">画面送り後に前の画面の境界を一時表示します</string>
     <string name="reader_settings_edge_fade_mask">エッジフェード</string>
     <string name="reader_settings_edge_fade_mask_desc">スクロール時にページ端を滑らかにフェードします</string>
     <string name="reader_settings_damped_pull_sensitivity">引っ張り切替感度</string>

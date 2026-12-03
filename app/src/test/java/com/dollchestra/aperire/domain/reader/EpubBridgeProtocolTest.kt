@@ -285,7 +285,11 @@ class EpubBridgeProtocolTest {
         assertEquals("serif", typographyCmd.fontFamily)
 
         val pageModeCmd = EpubSliceMapper.createPageModeCommand(
-            settings = settings.copy(pagedColumnMode = PagedColumnMode.Double, scrollStepFraction = 0.65f),
+            settings = settings.copy(
+                pagedColumnMode = PagedColumnMode.Double,
+                scrollStepFraction = 0.65f,
+                scrollGuideLine = true
+            ),
             resolvedLayout = ResolvedWritingLayout.VERTICAL_RTL
         )
         assertEquals(ReaderPageMode.PAGED, pageModeCmd.mode)
@@ -293,6 +297,7 @@ class EpubBridgeProtocolTest {
         assertEquals(ReaderProgression.RTL, pageModeCmd.progression)
         assertEquals(ReaderPagedColumnMode.DOUBLE, pageModeCmd.columnMode)
         assertEquals(0.65f, pageModeCmd.scrollStepFraction, 0.001f)
+        assertTrue(pageModeCmd.scrollGuideLine)
 
         val gesturesCmd = EpubSliceMapper.createGesturesCommand(settings)
         assertTrue(gesturesCmd.tapConfig.tapSidesToTurn)
@@ -318,6 +323,7 @@ class EpubBridgeProtocolTest {
         val baseSig = base.computeLayoutSignature()
 
         assertEquals(baseSig, base.copy(tapSidesToTurn = false).computeLayoutSignature())
+        assertEquals(baseSig, base.copy(scrollGuideLine = true).computeLayoutSignature())
         assertNotEquals(baseSig, base.copy(fontSizeSp = 22f).computeLayoutSignature())
         assertNotEquals(baseSig, base.copy(pagedColumnMode = PagedColumnMode.Double).computeLayoutSignature())
         assertNotEquals(baseSig, base.copy(scrollStepFraction = 0.65f).computeLayoutSignature())

@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { ScrollLayout, computeScrollPagination } from './scroll-layout';
+import {
+    ScrollLayout,
+    computeScrollPagination,
+    mergeLineIntervals,
+    alignOffsetWithLineIntervals,
+    alignGuideAnchorWithLineIntervals,
+} from './scroll-layout';
 import { StageManager } from './index';
 import { readerStore, setMetadata, DEFAULT_READER_STATE } from '../store';
 import { SpringPhysicsTokens } from '../motion';
@@ -437,5 +443,157 @@ describe('StageManager.destroy() Layout Engine Cleanup Integration Specification
         // 推进时间验证无任何孤儿帧回调被调度
         const ranAfterDestroy = harness.advanceAllFrames(10);
         expect(ranAfterDestroy).toBe(0);
+    });
+});
+
+describe('Line-Aligned Scroll Stepping & Overlap Guide Line', () => {
+    let harness: MockScrollHarness;
+    let scrollLayout: ScrollLayout;
+
+    beforeEach(() => {
+        harness = new MockScrollHarness();
+        harness.install();
+        readerStore.update('layout', { mode: 'scroll', animation: 'none', scrollStepFraction: 0.9, scrollGuideLine: false });
+        scrollLayout = new ScrollLayout();
+    });
+
+    afterEach(() => {
+        scrollLayout.destroy();
+        readerStore.update('layout', { ...DEFAULT_READER_STATE.layout });
+        harness.restore();
+    });
+
+    it('merges overlapping inline rects into unified visual line intervals', () => {
+        const merged = mergeLineIntervals([
+            { start: 130, end: 150 },
+            { start: 100, end: 120 },
+            { start: 102, end: 122 },
+            { start: 131, end: 149 },
+        ]);
+        expect(merged).toEqual([
+            { start: 100, end: 122 },
+            { start: 130, end: 150 },
+        ]);
+    });
+
+    it('aligns forward and backward targets to inter-line boundaries without skipping lines', () => {
+        const lines = [
+            { start: 860, end: 882 },
+            { start: 890, end: 912 },
+            { start: 920, end: 942 },
+        ];
+
+        // Next: rawTarget 900 slices line [890, 912] -> snaps up into gap [882, 890] at 886
+        expect(alignOffsetWithLineIntervals(900, 'next', 0, 900, 1000, lines)).toBe(886);
+        // Next: rawTarget 886 is already in whitespace -> unchanged
+        expect(alignOffsetWithLineIntervals(886, 'next', 0, 886, 1000, lines)).toBe(886);
+        // Prev: rawTarget 900 slices line [890, 912] -> snaps down into gap [912, 920] at 916
+        expect(alignOffsetWithLineIntervals(900, 'prev', 1800, 900, 1000, lines)).toBe(916);
+    });
+
+    it('ignores oversized non-text intervals so tall media cannot hijack scroll step', () => {
+        const tallMedia = [{ start: 600, end: 1200 }];
+        expect(alignOffsetWithLineIntervals(900, 'next', 0, 900, 1000, tallMedia)).toBe(900);
+        expect(alignGuideAnchorWithLineIntervals(1000, 'next', 1000, tallMedia)).toBe(1000);
+    });
+
+    it('aligns guide anchor into inter-line gap so the guide never cuts through text', () => {
+        const lines = [
+            { start: 960, end: 982 },
+            { start: 990, end: 1012 },
+            { start: 1020, end: 1042 },
+        ];
+        // Next: previous bottom edge 1000 slices [990, 1012] -> anchor snaps above line at 986
+        expect(alignGuideAnchorWithLineIntervals(1000, 'next', 1000, lines)).toBe(986);
+        // Prev: previous top edge 1000 slices [990, 1012] -> anchor snaps below line at 1016
+        expect(alignGuideAnchorWithLineIntervals(1000, 'prev', 1000, lines)).toBe(1016);
+    });
+
+    it('aligns live DOM turnNextPage by default and positions/clears #mr-scroll-guide when enabled', () => {
+        const elementsById = new Map<string, any>();
+        const doc = (globalThis as any).document;
+        doc.getElementById = (id: string) => elementsById.get(id) ?? null;
+        doc.body.appendChild = (el: any) => {
+            if (el.id) elementsById.set(el.id, el);
+            return el;
+        };
+        doc.createElement = (tag: string) => {
+            const attrs = new Map<string, string>();
+            return {
+                tagName: tag.toUpperCase(),
+                id: '',
+                style: {} as Record<string, string>,
+                setAttribute: (k: string, v: string) => attrs.set(k, v),
+                getAttribute: (k: string) => attrs.get(k) ?? null,
+                getAnimations: () => [],
+            };
+        };
+
+        const textNode = { nodeType: 3, nodeValue: 'Sample paragraph text', childNodes: [] };
+        const paragraph = {
+            tagName: 'P',
+            childNodes: [textNode],
+            contains: () => false,
+            getBoundingClientRect: () => ({
+                top: 850 - harness.scrollY,
+                bottom: 1050 - harness.scrollY,
+                left: 0,
+                right: 800,
+                width: 800,
+                height: 200,
+            }),
+        };
+        const mockSection: any = {
+            offsetHeight: 3000,
+            style: {},
+            querySelectorAll: () => [paragraph],
+            getAttribute: () => '0',
+        };
+
+        doc.createRange = () => ({
+            selectNodeContents: () => {},
+            getClientRects: () => [
+                { top: 860 - harness.scrollY, bottom: 882 - harness.scrollY, left: 0, right: 800, width: 800, height: 22 },
+                { top: 890 - harness.scrollY, bottom: 912 - harness.scrollY, left: 0, right: 800, width: 800, height: 22 },
+                { top: 960 - harness.scrollY, bottom: 982 - harness.scrollY, left: 0, right: 800, width: 800, height: 22 },
+                { top: 990 - harness.scrollY, bottom: 1012 - harness.scrollY, left: 0, right: 800, width: 800, height: 22 },
+            ],
+        });
+
+        scrollLayout.mount({ chapterIndex: 0, section: mockSection, newBodyClasses: [] });
+        scrollLayout.measureMetrics(mockSection);
+
+        // With scrollGuideLine disabled: aligns to 886 by default, does not create guide element
+        scrollLayout.turnNextPage({
+            currentChapterIndex: 0,
+            totalChapters: 3,
+            scrollStepFraction: 0.9,
+            scrollGuideLine: false,
+            instant: true,
+        });
+        expect(harness.scrollY).toBe(886);
+        expect(elementsById.has('mr-scroll-guide')).toBe(false);
+
+        // Reset to top and turn with scrollGuideLine enabled
+        harness.scrollY = 0;
+        scrollLayout.turnNextPage({
+            currentChapterIndex: 0,
+            totalChapters: 3,
+            scrollStepFraction: 0.9,
+            scrollGuideLine: true,
+            instant: true,
+        });
+        expect(harness.scrollY).toBe(886);
+        const guideEl = elementsById.get('mr-scroll-guide');
+        expect(guideEl).toBeDefined();
+        expect(guideEl.getAttribute('data-orientation')).toBe('horizontal');
+        // Guide anchor 986 at offset 886 -> viewportY = 100 -> centered at 99px
+        expect(guideEl.style.transform).toBe('translate3d(0, 99px, 0)');
+        expect(guideEl.style.opacity).toBe('0.36');
+
+        // Manual stopScroll clears guide immediately
+        scrollLayout.stopScroll();
+        expect(guideEl.style.opacity).toBe('0');
+        expect(guideEl.style.transform).toBe('translate3d(-9999px, -9999px, 0)');
     });
 });

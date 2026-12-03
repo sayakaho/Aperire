@@ -88,6 +88,7 @@ sealed interface ControlsAction {
     data class SelectDampedPullSensitivity(val sensitivity: DampedPullSensitivity) : ControlsAction
     data class SelectPageTurnAnimation(val animation: PageTurnAnimation) : ControlsAction
     data class SetScrollStepFraction(val fraction: Float) : ControlsAction
+    data class ToggleScrollGuideLine(val enabled: Boolean) : ControlsAction
     data class ToggleEdgeFadeMask(val enabled: Boolean) : ControlsAction
     data class ToggleTapSidesToTurn(val enabled: Boolean) : ControlsAction
     data class ToggleSwapTapZones(val enabled: Boolean) : ControlsAction
@@ -503,6 +504,10 @@ class ReaderSettingsViewModel internal constructor(
                 persist = { updatePageTurnAnimation(action.animation) }
             )
             is ControlsAction.SetScrollStepFraction -> updateSlider(SliderCommitGroup.Controls) { copy(scrollStepFraction = action.fraction) }
+            is ControlsAction.ToggleScrollGuideLine -> updateAndPersist(
+                transform = { copy(scrollGuideLine = action.enabled) },
+                persist = { updateScrollGuideLine(action.enabled) }
+            )
             is ControlsAction.ToggleEdgeFadeMask -> updateAndPersist(
                 transform = { copy(edgeFadeMask = action.enabled) },
                 persist = { updateEdgeFadeMask(action.enabled) }

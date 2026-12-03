@@ -262,6 +262,16 @@ internal fun ControlsSettingsContent(
                                     )
                                 }
 
+                                item(key = "scrollGuideLine") {
+                                    val scrollGuideLine = rememberSetting(settingsProvider) { it.scrollGuideLine }
+                                    SegmentedSwitchItem(
+                                        title = stringResource(R.string.reader_settings_scroll_guide_line),
+                                        subtitle = stringResource(R.string.reader_settings_scroll_guide_line_desc),
+                                        checked = scrollGuideLine,
+                                        onCheckedChange = { onAction(ControlsAction.ToggleScrollGuideLine(it)) }
+                                    )
+                                }
+
                                 item(key = "edgeFadeMask") {
                                     val edgeFadeMask = rememberSetting(settingsProvider) { it.edgeFadeMask }
                                     SegmentedSwitchItem(

@@ -244,7 +244,8 @@ sealed class ReaderInboundCommand {
         val progression: ReaderProgression = ReaderProgression.LTR,
         val animation: ReaderPageTurnAnimation,
         val columnMode: ReaderPagedColumnMode = ReaderPagedColumnMode.AUTO,
-        val scrollStepFraction: Float = ReadingSettings.DEFAULT_SCROLL_STEP_FRACTION
+        val scrollStepFraction: Float = ReadingSettings.DEFAULT_SCROLL_STEP_FRACTION,
+        val scrollGuideLine: Boolean = false
     ) : ReaderInboundCommand()
 
     @Serializable
@@ -621,7 +622,8 @@ object EpubSliceMapper {
         scrollStepFraction = settings.scrollStepFraction.coerceIn(
             ReadingSettings.MIN_SCROLL_STEP_FRACTION,
             ReadingSettings.MAX_SCROLL_STEP_FRACTION
-        )
+        ),
+        scrollGuideLine = settings.scrollGuideLine
     )
 
     fun createGesturesCommand(settings: ReadingSettings): ReaderInboundCommand.UpdateGestures =

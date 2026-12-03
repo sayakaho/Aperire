@@ -6,7 +6,7 @@ import { ScrollLayout } from './scroll-layout';
 import { ChapterCache } from './cache';
 import { annotateSectionIfEnabled } from './blank-lines';
 import { Bridge } from '../bridge';
-import { readerStore, getMetadata, isPaged, isVerticalWriting, isRtlProgression, getScrollStepFraction } from '../store';
+import { readerStore, getMetadata, isPaged, isVerticalWriting, isRtlProgression, getScrollStepFraction, isScrollGuideLineEnabled } from '../store';
 import { subscribeViewportResize } from '../theme';
 import {
     ensureImagesLoaded,
@@ -871,6 +871,7 @@ export class StageManager implements StageEngine {
             minChapterIndex,
             totalChapters,
             scrollStepFraction: getScrollStepFraction(),
+            scrollGuideLine: isScrollGuideLineEnabled(),
             fromX,
             velocity,
             instant,
@@ -939,6 +940,7 @@ export class StageManager implements StageEngine {
     onPageModeChanged(wasPaged?: boolean): void {
         clearSelection();
         this.cancelPendingReanchor();
+        this.scrollLayout.clearScrollGuide();
         const currentIdx = this.getCurrentChapterIndex();
         const currentSection = this.resolveActiveSection(currentIdx);
         let currentBlockIndex = 0;
@@ -1038,6 +1040,8 @@ readerStore.subscribeKey('layout', (curr, prev) => {
         stageManager.onPageModeChanged(prev.mode === 'paged');
     } else if (curr.scrollStepFraction !== prev.scrollStepFraction) {
         stageManager.checkScrollState();
+    } else if (curr.scrollGuideLine !== prev.scrollGuideLine && !curr.scrollGuideLine) {
+        stageManager.scrollLayout.clearScrollGuide();
     }
 });
 

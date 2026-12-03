@@ -95,6 +95,7 @@ class ReadingSettingsStore(context: Context) {
 
         // 连续滚动模式专属
         val SCROLL_STEP_FRACTION = floatPreferencesKey("scroll_step_fraction")
+        val SCROLL_GUIDE_LINE = booleanPreferencesKey("scroll_guide_line")
         val EDGE_FADE_MASK = booleanPreferencesKey("edge_fade_mask")
 
         // 触控与点击翻页（通用）
@@ -343,6 +344,7 @@ class ReadingSettingsStore(context: Context) {
                 screenOrientation = preferences[Keys.SCREEN_ORIENTATION].toEnumOrDefault(default.screenOrientation),
                 scrollStepFraction = (preferences[Keys.SCROLL_STEP_FRACTION] ?: default.scrollStepFraction)
                     .coerceIn(ReadingSettings.MIN_SCROLL_STEP_FRACTION, ReadingSettings.MAX_SCROLL_STEP_FRACTION),
+                scrollGuideLine = preferences[Keys.SCROLL_GUIDE_LINE] ?: default.scrollGuideLine,
                 edgeFadeMask = preferences[Keys.EDGE_FADE_MASK] ?: default.edgeFadeMask,
                 tapSidesToTurn = preferences[Keys.TAP_SIDES_TO_TURN] ?: default.tapSidesToTurn,
                 swapTapZones = preferences[Keys.SWAP_TAP_ZONES] ?: default.swapTapZones,
@@ -508,6 +510,7 @@ class ReadingSettingsStore(context: Context) {
             ReadingSettings.MIN_SCROLL_STEP_FRACTION,
             ReadingSettings.MAX_SCROLL_STEP_FRACTION
         )
+        this[Keys.SCROLL_GUIDE_LINE] = settings.scrollGuideLine
         this[Keys.EDGE_FADE_MASK] = settings.edgeFadeMask
         this[Keys.TAP_SIDES_TO_TURN] = settings.tapSidesToTurn
         this[Keys.SWAP_TAP_ZONES] = settings.swapTapZones
@@ -610,6 +613,8 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updateScreenOrientation(orientation: ScreenOrientation) =
         updateKey(Keys.SCREEN_ORIENTATION, orientation.name)
+
+    suspend fun updateScrollGuideLine(enabled: Boolean) = updateKey(Keys.SCROLL_GUIDE_LINE, enabled)
 
     suspend fun updateEdgeFadeMask(enabled: Boolean) = updateKey(Keys.EDGE_FADE_MASK, enabled)
 
