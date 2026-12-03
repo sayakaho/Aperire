@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.library
 
+import com.dollchestra.aperire.domain.library.ImportSourceFilter
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -29,12 +30,14 @@ class BookImportStateTest {
     private fun candidate(
         uri: String,
         name: String = "$uri.epub",
-        alreadyImported: Boolean = false
+        alreadyImported: Boolean = false,
+        sourceType: ImportSourceFilter = ImportSourceFilter.Local,
     ) = ImportCandidateBook(
         uriString = uri,
         name = name,
         size = 1024L,
-        isAlreadyInBookshelf = alreadyImported
+        isAlreadyInBookshelf = alreadyImported,
+        sourceType = sourceType,
     )
 
     @Test
@@ -298,6 +301,74 @@ class BookImportStateTest {
             )
         )
         assertTrue(before === coordinator.snapshot.value)
+    }
+
+    @Test
+    fun sourceFilter_scopesVisibleSelectionAndConfirmedSnapshotWithoutLosingOtherSources() {
+        val coordinator = BookImportSelectionCoordinator()
+        coordinator.appendManualBooks(listOf(candidate("manual://local-1", sourceType = ImportSourceFilter.Local)))
+        coordinator.applyDirectoryScanResult(
+            DirectoryScanInternalStage.Ready(
+                standaloneBooks = listOf(candidate("local://1", sourceType = ImportSourceFilter.Local)),
+                groups = listOf(
+                    ImportCandidateGroup(
+                        directoryName = "/Books",
+                        serviceType = CloudServiceType.WebDAV,
+                        books = listOf(
+                            candidate("webdav://1", sourceType = ImportSourceFilter.WebDAV),
+                            candidate("webdav://2", sourceType = ImportSourceFilter.WebDAV),
+                        )
+                    ),
+                    ImportCandidateGroup(
+                        directoryName = "Drive",
+                        serviceType = CloudServiceType.GoogleDrive,
+                        books = listOf(
+                            candidate("gdrive://1", sourceType = ImportSourceFilter.GoogleDrive),
+                        )
+                    )
+                )
+            )
+        )
+
+        val allSelected = coordinator.snapshot.value.selectedUris
+        val webDavVisible = setOf("webdav://1", "webdav://2")
+        val localVisible = setOf("manual://local-1", "local://1")
+
+        assertEquals(webDavVisible, resolveScopedSelectedUris(allSelected, webDavVisible))
+        assertEquals(localVisible, resolveScopedSelectedUris(allSelected, localVisible))
+        assertEquals(emptySet<String>(), resolveScopedSelectedUris(allSelected, emptySet()))
+
+        assertEquals(
+            setOf("webdav://1", "webdav://2"),
+            coordinator.snapshotSelectedBooks(ImportSourceFilter.WebDAV).map { it.uriString }.toSet()
+        )
+        assertEquals(
+            setOf("manual://local-1", "local://1"),
+            coordinator.snapshotSelectedBooks(ImportSourceFilter.Local).map { it.uriString }.toSet()
+        )
+        assertEquals(
+            emptySet<String>(),
+            coordinator.snapshotSelectedBooks(ImportSourceFilter.S3).map { it.uriString }.toSet()
+        )
+
+        // Toggling select-all within WebDAV only clears WebDAV while preserving Local and GoogleDrive selections.
+        coordinator.toggleSelectAllForVisible(webDavVisible)
+        assertEquals(
+            emptySet<String>(),
+            resolveScopedSelectedUris(coordinator.snapshot.value.selectedUris, webDavVisible)
+        )
+        assertEquals(
+            emptySet<String>(),
+            coordinator.snapshotSelectedBooks(ImportSourceFilter.WebDAV).map { it.uriString }.toSet()
+        )
+        assertEquals(
+            setOf("manual://local-1", "local://1"),
+            coordinator.snapshotSelectedBooks(ImportSourceFilter.Local).map { it.uriString }.toSet()
+        )
+        assertEquals(
+            setOf("manual://local-1", "local://1", "gdrive://1"),
+            coordinator.snapshotSelectedBooks(ImportSourceFilter.All).map { it.uriString }.toSet()
+        )
     }
 
     @Test

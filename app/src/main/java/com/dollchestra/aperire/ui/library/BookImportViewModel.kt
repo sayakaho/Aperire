@@ -209,6 +209,11 @@ private data class ImportDisplayOptions(
 
 internal fun ImportCandidateBook.sortTitleText(): String = displayTitle.ifBlank { name }
 
+internal fun ImportCandidateBook.matchesSourceFilter(filter: ImportSourceFilter): Boolean = when (filter) {
+    ImportSourceFilter.All -> true
+    else -> sourceType == filter
+}
+
 internal fun buildImportCandidateComparator(
     sortBy: ImportSortBy,
     sortOrder: ImportSortOrder,
@@ -268,10 +273,20 @@ private data class ConfiguredCloudServices(
     val isOneDriveConfigured: Boolean,
 )
 
-private data class ResolvedStageWithVisible(
+internal data class ResolvedStageWithVisible(
     val stage: ImportWorkspaceStage,
     val visibleSelectableUris: Set<String>,
+    val sourceFilter: ImportSourceFilter,
 )
+
+internal fun resolveScopedSelectedUris(
+    selectedUris: Set<String>,
+    visibleSelectableUris: Set<String>,
+): Set<String> = if (selectedUris.isEmpty() || visibleSelectableUris.isEmpty()) {
+    emptySet()
+} else {
+    selectedUris intersect visibleSelectableUris
+}
 
 private data class CandidateLayoutInput(
     val manualBooks: List<ImportCandidateBook>,
@@ -568,8 +583,12 @@ internal class BookImportSelectionCoordinator {
         }
     }
 
-    fun snapshotSelectedBooks(): List<ImportCandidateBook> = synchronized(lock) {
-        cachedSelectableBooks.filter { it.uriString in selectedUris }
+    fun snapshotSelectedBooks(
+        sourceFilter: ImportSourceFilter = ImportSourceFilter.All
+    ): List<ImportCandidateBook> = synchronized(lock) {
+        cachedSelectableBooks.filter { book ->
+            book.uriString in selectedUris && book.matchesSourceFilter(sourceFilter)
+        }
     }
 
     private fun collectSelectableUrisLocked(): Set<String> = (manualBooks + resolvedDirBooks)
@@ -772,13 +791,12 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         selectedUrisFlow,
         _importingStage,
         bookManagementStore.settingsState,
-        _selectedSourceFilter
-    ) { resolved, selectedUris, importingStage, settings, sourceFilter ->
+    ) { resolved, selectedUris, importingStage, settings ->
         BookImportUiState(
             stage = importingStage ?: resolved.stage,
-            selectedUris = selectedUris,
+            selectedUris = resolveScopedSelectedUris(selectedUris, resolved.visibleSelectableUris),
             mgmtSettings = settings,
-            selectedSourceFilter = sourceFilter,
+            selectedSourceFilter = resolved.sourceFilter,
             visibleSelectableUris = resolved.visibleSelectableUris,
         )
     }
@@ -813,7 +831,8 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         return when (val dirStage = input.directoryStage) {
             is DirectoryScanInternalStage.Scanning -> ResolvedStageWithVisible(
                 stage = ImportWorkspaceStage.Scanning(dirStage.count),
-                visibleSelectableUris = emptySet()
+                visibleSelectableUris = emptySet(),
+                sourceFilter = options.sourceFilter,
             )
             else -> {
                 val bookComparator = buildImportCandidateComparator(
@@ -822,14 +841,10 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                     indexLocale = options.indexLocale,
                 )
 
-                fun matchesSource(book: ImportCandidateBook): Boolean = when (options.sourceFilter) {
-                    ImportSourceFilter.All -> true
-                    else -> book.sourceType == options.sourceFilter
-                }
-
                 fun filterAndSort(books: List<ImportCandidateBook>): List<ImportCandidateBook> {
                     val filtered = books.filter { book ->
-                        matchesSource(book) && (!options.hideImportedBooks || !book.isAlreadyInBookshelf)
+                        book.matchesSourceFilter(options.sourceFilter) &&
+                            (!options.hideImportedBooks || !book.isAlreadyInBookshelf)
                     }
                     return filtered.sortedWith(bookComparator)
                 }
@@ -882,7 +897,8 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                 }
                 ResolvedStageWithVisible(
                     stage = stage,
-                    visibleSelectableUris = visibleSelectableUris
+                    visibleSelectableUris = visibleSelectableUris,
+                    sourceFilter = options.sourceFilter,
                 )
             }
         }
@@ -1227,7 +1243,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     fun executeConfirmedImport(onCompleted: () -> Unit) {
         if (_importingStage.value != null) return
 
-        val selectedBooks = selectionCoordinator.snapshotSelectedBooks()
+        val selectedBooks = selectionCoordinator.snapshotSelectedBooks(_selectedSourceFilter.value)
         if (selectedBooks.isEmpty()) return
 
         val categoryIds = _selectedCategoryIds.value.toList()
