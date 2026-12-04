@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -47,6 +48,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -76,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -86,6 +89,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -104,7 +108,10 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
+import com.dollchestra.aperire.ui.designsystem.theme.isDark
+import com.dollchestra.aperire.ui.designsystem.theme.isPureDark
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -126,6 +133,8 @@ private object DockTokens {
     val CardCorner = 16.dp
     val CardShape = RoundedCornerShape(CardCorner)
     val CardHeight = 52.dp
+    val CardActiveCorner = CardHeight / 2
+    val CardBorderWidth = 0.5.dp
     val CardHorizontalPadding = 14.dp
     val CardIconLabelGap = 10.dp
     const val PANEL_COLUMNS = 2
@@ -474,7 +483,6 @@ private fun DockSubPanelSurface(
         Surface(
             shape = ExpressiveShapes.large,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
             modifier = surfaceModifier
                 .widthIn(max = DockTokens.SubPanelMaxWidth)
@@ -714,13 +722,14 @@ private fun ActionPanelSection(
                                     pageIndex * DockTokens.PANEL_ITEMS_PER_PAGE +
                                     row * DockTokens.PANEL_COLUMNS +
                                     col
+                                val isTileActive = action.isItemActive() && action.enabled
                                 ReorderSlot(
                                     state = reorderState,
                                     index = slotIndex,
                                     action = action.action,
                                     enabled = reorderEnabled,
                                     canStartDrag = isPageActive && !pagerState.isScrollInProgress,
-                                    wellShape = DockTokens.CardShape,
+                                    wellShape = if (isTileActive) PillShape else DockTokens.CardShape,
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(DockTokens.CardHeight)
@@ -799,6 +808,51 @@ private fun ActionPanelPageIndicator(
     }
 }
 
+private data class ActionTilePalette(
+    val container: Color,
+    val content: Color,
+    val border: Color
+)
+
+private fun resolveActionTilePalette(
+    colorScheme: ColorScheme,
+    isActive: Boolean,
+    enabled: Boolean
+): ActionTilePalette {
+    val isDark = colorScheme.isDark
+    return when {
+        !enabled -> ActionTilePalette(
+            container = colorScheme.surfaceContainerHighest.copy(alpha = if (isDark) 0.28f else 0.45f),
+            content = colorScheme.onSurface.copy(alpha = 0.38f),
+            border = Color.Transparent
+        )
+        isActive -> ActionTilePalette(
+            container = lerpColor(
+                colorScheme.primaryContainer,
+                colorScheme.surfaceContainerHigh,
+                if (isDark) 0.18f else 0.12f
+            ),
+            content = colorScheme.onPrimaryContainer,
+            border = colorScheme.primary.copy(alpha = if (isDark) 0.22f else 0.16f)
+        )
+        colorScheme.isPureDark -> ActionTilePalette(
+            container = colorScheme.surfaceContainerHighest,
+            content = colorScheme.onSurface,
+            border = colorScheme.onSurface.copy(alpha = 0.05f)
+        )
+        isDark -> ActionTilePalette(
+            container = lerpColor(colorScheme.surfaceContainerHigh, colorScheme.surfaceContainerHighest, 0.72f),
+            content = colorScheme.onSurface,
+            border = colorScheme.onSurface.copy(alpha = 0.04f)
+        )
+        else -> ActionTilePalette(
+            container = lerpColor(colorScheme.surfaceContainerHighest, colorScheme.outlineVariant, 0.16f),
+            content = colorScheme.onSurface,
+            border = colorScheme.outlineVariant.copy(alpha = 0.18f)
+        )
+    }
+}
+
 @Composable
 private fun ActionPanelCard(
     action: DockActionItem,
@@ -806,30 +860,45 @@ private fun ActionPanelCard(
     modifier: Modifier = Modifier
 ) {
     val isActive = action.isItemActive() && action.enabled
+    val targetPalette = resolveActionTilePalette(
+        colorScheme = MaterialTheme.colorScheme,
+        isActive = isActive,
+        enabled = action.enabled
+    )
 
-    val containerColor = if (isActive) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = if (action.enabled) 0.65f else 0.35f)
-    }
-
-    val contentColor = when {
-        !action.enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-        isActive -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurface
-    }
+    val containerColor by animateColorAsState(
+        targetValue = targetPalette.container,
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "action_tile_bg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = targetPalette.content,
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "action_tile_content"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = targetPalette.border,
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "action_tile_border"
+    )
+    val cornerRadius by animateDpAsState(
+        targetValue = if (isActive) DockTokens.CardActiveCorner else DockTokens.CardCorner,
+        animationSpec = MotionTokens.snappyToggle(),
+        label = "action_tile_corner"
+    )
+    val tileShape = RoundedCornerShape(cornerRadius.coerceAtLeast(0.dp))
 
     Surface(
-        shape = DockTokens.CardShape,
+        shape = tileShape,
         color = containerColor,
+        border = if (borderColor.alpha > 0f) BorderStroke(DockTokens.CardBorderWidth, borderColor) else null,
         modifier = modifier
-            .clip(DockTokens.CardShape)
-            .clickable(enabled = action.enabled, onClick = onClick)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .clickable(enabled = action.enabled, role = Role.Button, onClick = onClick)
                 .padding(horizontal = DockTokens.CardHorizontalPadding)
         ) {
             AnimatedActionIcon(
@@ -985,17 +1054,14 @@ private fun MorphingGhost(
     item: DockActionItem,
     modifier: Modifier = Modifier
 ) {
-    val isActive = item.isItemActive()
-    val containerColor = if (isActive) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-    }
-    val contentColor = if (isActive) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
+    val isActive = item.isItemActive() && item.enabled
+    val palette = resolveActionTilePalette(
+        colorScheme = MaterialTheme.colorScheme,
+        isActive = isActive,
+        enabled = item.enabled
+    )
+    val containerColor = palette.container
+    val contentColor = palette.content
 
     fun Density.iconX(): Float {
         val centeredX = (state.ghostSize().width - DockTokens.ActionIconSize.toPx()) / 2f
@@ -1025,7 +1091,8 @@ private fun MorphingGhost(
                 scaleX = 1f + 0.06f * l
                 scaleY = 1f + 0.06f * l
                 shadowElevation = 12.dp.toPx() * l
-                shape = RoundedCornerShape(lerp(DockTokens.CardCorner.toPx(), size.height / 2f, state.morph.value))
+                val startCornerPx = if (isActive) size.height / 2f else DockTokens.CardCorner.toPx()
+                shape = RoundedCornerShape(lerp(startCornerPx, size.height / 2f, state.morph.value))
                 clip = true
             }
             .background(containerColor)

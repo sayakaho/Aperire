@@ -1,6 +1,9 @@
 package com.dollchestra.aperire.ui.reader.chrome
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -28,11 +31,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
@@ -40,6 +63,14 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
+
+private val MARQUEE_INITIAL_DELAY = 1500.milliseconds
+private val MARQUEE_VELOCITY = 28.dp
+private val MARQUEE_SPACING = 32.dp
+private val MARQUEE_EDGE_FADE_WIDTH = 20.dp
 
 @Composable
 fun ReaderTopBar(
@@ -94,11 +125,9 @@ fun ReaderTopBar(
                         )
                     }
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    ReaderTopBarTitle(
+                        title = title,
+                        visible = visible,
                         modifier = Modifier.weight(1f)
                     )
                     if (onOpenDetail != null) {
@@ -112,6 +141,136 @@ fun ReaderTopBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReaderTopBarTitle(
+    title: String,
+    visible: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val spacingPx = with(density) { MARQUEE_SPACING.toPx() }
+    val velocityPxPerSec = with(density) { MARQUEE_VELOCITY.toPx() }
+    val edgeFadeWidthPx = with(density) { MARQUEE_EDGE_FADE_WIDTH.toPx() }
+
+    var textWidthPx by remember { mutableIntStateOf(0) }
+    var viewportWidthPx by remember { mutableIntStateOf(0) }
+    val isOverflowing = textWidthPx > viewportWidthPx && viewportWidthPx > 0
+    val cyclePx = if (isOverflowing) textWidthPx + spacingPx else 0f
+    val scrollOffset = remember { Animatable(0f) }
+
+    LaunchedEffect(visible, title, isOverflowing, cyclePx, velocityPxPerSec) {
+        scrollOffset.snapTo(0f)
+        if (!visible || cyclePx <= 0f || velocityPxPerSec <= 0f) {
+            return@LaunchedEffect
+        }
+        delay(MARQUEE_INITIAL_DELAY)
+        val durationMs = ((cyclePx / velocityPxPerSec) * 1000f).roundToInt().coerceAtLeast(1)
+        scrollOffset.animateTo(
+            targetValue = cyclePx,
+            animationSpec = tween(durationMillis = durationMs, easing = LinearEasing)
+        )
+        scrollOffset.snapTo(0f)
+    }
+
+    Layout(
+        content = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                softWrap = false
+            )
+        },
+        modifier = modifier
+            .clipToBounds()
+            .graphicsLayer {
+                if (isOverflowing) {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+            }
+            .drawWithContent {
+                val offset = scrollOffset.value
+                val isRtl = layoutDirection == LayoutDirection.Rtl
+                val direction = if (isRtl) 1f else -1f
+                if (isOverflowing && offset > 0f && cyclePx > 0f) {
+                    withTransform({ translate(left = direction * offset) }) {
+                        this@drawWithContent.drawContent()
+                    }
+                    withTransform({ translate(left = direction * (offset - cyclePx)) }) {
+                        this@drawWithContent.drawContent()
+                    }
+                } else {
+                    drawContent()
+                }
+                if (isOverflowing) {
+                    val effectiveFadePx = edgeFadeWidthPx.coerceAtMost(size.width * 0.25f)
+                    val remaining = (cyclePx - offset).coerceAtLeast(0f)
+                    val leadingFadeAlpha = if (effectiveFadePx > 0f) {
+                        (minOf(offset, remaining) / effectiveFadePx).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    drawHorizontalEdgeFades(
+                        fadeWidthPx = effectiveFadePx,
+                        leadingAlpha = leadingFadeAlpha,
+                        trailingAlpha = 1f,
+                        isRtl = isRtl
+                    )
+                }
+            }
+    ) { measurables, constraints ->
+        val placeable = measurables.first().measure(
+            constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
+        )
+        val layoutWidth = constraints.constrainWidth(placeable.width)
+        if (textWidthPx != placeable.width) {
+            textWidthPx = placeable.width
+        }
+        if (viewportWidthPx != layoutWidth) {
+            viewportWidthPx = layoutWidth
+        }
+        layout(layoutWidth, placeable.height) {
+            placeable.placeRelative(0, 0)
+        }
+    }
+}
+
+private fun ContentDrawScope.drawHorizontalEdgeFades(
+    fadeWidthPx: Float,
+    leadingAlpha: Float,
+    trailingAlpha: Float,
+    isRtl: Boolean
+) {
+    if (fadeWidthPx <= 0f) return
+    val leftAlpha = if (isRtl) trailingAlpha else leadingAlpha
+    val rightAlpha = if (isRtl) leadingAlpha else trailingAlpha
+    if (leftAlpha > 0f) {
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Black.copy(alpha = leftAlpha), Color.Transparent),
+                startX = 0f,
+                endX = fadeWidthPx
+            ),
+            topLeft = Offset.Zero,
+            size = Size(fadeWidthPx, size.height),
+            blendMode = BlendMode.DstOut
+        )
+    }
+    if (rightAlpha > 0f) {
+        val startX = size.width - fadeWidthPx
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, Color.Black.copy(alpha = rightAlpha)),
+                startX = startX,
+                endX = size.width
+            ),
+            topLeft = Offset(startX, 0f),
+            size = Size(fadeWidthPx, size.height),
+            blendMode = BlendMode.DstOut
+        )
     }
 }
 

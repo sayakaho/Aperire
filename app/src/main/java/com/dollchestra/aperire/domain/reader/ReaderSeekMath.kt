@@ -2,7 +2,6 @@ package com.dollchestra.aperire.domain.reader
 
 import com.dollchestra.aperire.domain.book.Chapter
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -19,21 +18,12 @@ data class MagneticDetentResult(
     val detentIntensity: Float
 )
 
-data class DividerMetrics(
-    val heightMultiplier: Float,
-    val widthMultiplier: Float,
-    val cornerRadiusFactor: Float,
-    val alphaMultiplier: Float,
-    val isFocused: Boolean
-)
-
-/**
- * 滑块轨道上的章节断点刻度项，预计算左右两侧章节区间的动态影响半径，使绘制期形变计算达到 O(1) 零搜索开销。
- */
-data class SeekDivider(
-    val percent: Float,
-    val leftRadius: Float,
-    val rightRadius: Float
+data class DewdropDividerMetrics(
+    val pullDirection: Float,
+    val pullProgress: Float,
+    val absorbProgress: Float,
+    val visibility: Float,
+    val alpha: Float
 )
 
 data class LocalWindowScrubState(
@@ -87,9 +77,6 @@ object ReaderSeekMath {
     internal const val FAST_SCRUB_SPEED_THRESHOLD: Float = 12f
     internal const val MIN_DIVIDER_SPACING_PERCENT: Float = 0.04f
     internal const val DIVIDER_EDGE_PADDING_PERCENT: Float = 0.02f
-    internal const val DEFAULT_PROXIMITY_RADIUS: Float = 0.045f
-    internal const val DEFAULT_INTERVAL_FRACTION: Float = 1f / 3f
-    internal const val MIN_PROXIMITY_RADIUS: Float = 0.018f
     internal const val EPSILON: Float = 1e-5f
 
     private const val MIN_STANDARD_PAGE_CHARS: Int = 100
@@ -100,24 +87,20 @@ object ReaderSeekMath {
     private const val EDGE_DIVIDER_GUARD_PERCENT: Float = 0.005f
     private const val SNAP_SENSITIVITY_BASE: Float = 0.35f
     private const val MIN_SNAP_THRESHOLD: Float = 0.0015f
-    private const val MAX_SNAP_THRESHOLD: Float = 0.008f
+    private const val MAX_SNAP_THRESHOLD: Float = 0.015f
 
     private const val MAX_DETENT_SPAN_FRACTION: Float = 0.40f
     private const val MAX_MAGNETIC_PULL_STRENGTH: Float = 0.65f
     private const val MIN_CHAPTER_SPAN: Float = 1e-5f
     private const val MIN_EFFECTIVE_THRESHOLD: Float = 1e-6f
 
-    private const val DIVIDER_BASE_SCALE: Float = 1.0f
-    private const val DIVIDER_MAX_HEIGHT_GAIN: Float = 1.80f
-    private const val DIVIDER_MAX_WIDTH_GAIN: Float = 1.00f
-    private const val DIVIDER_MAX_CORNER_GAIN: Float = 1.00f
-    private const val DIVIDER_BASE_ALPHA: Float = 0.45f
-    private const val DIVIDER_MAX_ALPHA_GAIN: Float = 0.55f
-    private const val DIVIDER_FOCUS_THRESHOLD: Float = 0.40f
-    private const val HALF_PI: Float = (Math.PI / 2.0).toFloat()
+    private const val DEWDROP_BASE_ALPHA: Float = 0.46f
+    private const val DEWDROP_PEAK_ALPHA: Float = 0.94f
 
     private const val ACTIVE_DIVIDER_WINDOW_LEFT: Int = 2
     private const val ACTIVE_DIVIDER_WINDOW_RIGHT: Int = 3
+
+    private fun smoothstep(t: Float): Float = t * t * (3f - 2f * t)
 
     private fun Float.sanitizeIn(min: Float, max: Float, fallback: Float = min): Float =
         if (isFinite()) coerceIn(min, max) else fallback
@@ -399,89 +382,81 @@ object ReaderSeekMath {
         )
     }
 
-    fun calculateDividerMetrics(
-        dividerPercent: Float,
-        thumbPercent: Float,
-        proximityRadius: Float = DEFAULT_PROXIMITY_RADIUS
-    ): DividerMetrics {
-        val safeDivider = dividerPercent.sanitizeIn(0f, 1f)
-        val safeThumb = thumbPercent.sanitizeIn(0f, 1f)
-        val safeRadius = proximityRadius.sanitizeIn(0f, 1f, DEFAULT_PROXIMITY_RADIUS)
-        val distance = abs(safeDivider - safeThumb)
-        if (distance >= safeRadius || safeRadius <= MIN_CHAPTER_SPAN) {
-            return DividerMetrics(
-                heightMultiplier = DIVIDER_BASE_SCALE,
-                widthMultiplier = DIVIDER_BASE_SCALE,
-                cornerRadiusFactor = DIVIDER_BASE_SCALE,
-                alphaMultiplier = DIVIDER_BASE_ALPHA,
-                isFocused = false
+    fun calculateDewdropMetrics(
+        dividerX: Float,
+        thumbX: Float,
+        pullOuterPx: Float,
+        absorbPeakPx: Float,
+        vanishInnerPx: Float
+    ): DewdropDividerMetrics {
+        val hasValidRadii = pullOuterPx > absorbPeakPx && absorbPeakPx > vanishInnerPx
+        if (!dividerX.isFinite() || !thumbX.isFinite() || !hasValidRadii) {
+            return DewdropDividerMetrics(
+                pullDirection = 1f,
+                pullProgress = 0f,
+                absorbProgress = 0f,
+                visibility = 1f,
+                alpha = DEWDROP_BASE_ALPHA
+            )
+        }
+        val deltaX = thumbX - dividerX
+        val distance = abs(deltaX)
+        val direction = if (deltaX >= 0f) 1f else -1f
+
+        if (distance >= pullOuterPx) {
+            return DewdropDividerMetrics(
+                pullDirection = direction,
+                pullProgress = 0f,
+                absorbProgress = 0f,
+                visibility = 1f,
+                alpha = DEWDROP_BASE_ALPHA
+            )
+        }
+        if (distance > absorbPeakPx) {
+            val rawPull = ((pullOuterPx - distance) / (pullOuterPx - absorbPeakPx)).coerceIn(0f, 1f)
+            val pull = smoothstep(rawPull)
+            return DewdropDividerMetrics(
+                pullDirection = direction,
+                pullProgress = pull,
+                absorbProgress = 0f,
+                visibility = 1f,
+                alpha = DEWDROP_BASE_ALPHA + (DEWDROP_PEAK_ALPHA - DEWDROP_BASE_ALPHA) * pull
             )
         }
 
-        val normalizedDist = (distance / safeRadius).sanitizeIn(0f, 1f)
-        val falloff = cos(normalizedDist * HALF_PI)
-        val factor = falloff * falloff
-
-        return DividerMetrics(
-            heightMultiplier = DIVIDER_BASE_SCALE + DIVIDER_MAX_HEIGHT_GAIN * factor,
-            widthMultiplier = DIVIDER_BASE_SCALE + DIVIDER_MAX_WIDTH_GAIN * factor,
-            cornerRadiusFactor = DIVIDER_BASE_SCALE + DIVIDER_MAX_CORNER_GAIN * factor,
-            alphaMultiplier = DIVIDER_BASE_ALPHA + DIVIDER_MAX_ALPHA_GAIN * factor,
-            isFocused = factor > DIVIDER_FOCUS_THRESHOLD
+        val rawRemain = ((distance - vanishInnerPx) / (absorbPeakPx - vanishInnerPx)).coerceIn(0f, 1f)
+        val remain = smoothstep(rawRemain)
+        return DewdropDividerMetrics(
+            pullDirection = direction,
+            pullProgress = 1f,
+            absorbProgress = 1f - remain,
+            visibility = remain,
+            alpha = DEWDROP_PEAK_ALPHA * remain
         )
     }
 
-    fun calculateDividerMetrics(divider: SeekDivider, thumbPercent: Float): DividerMetrics {
+    fun calculateThumbAbsorption(
+        dividerPercents: List<Float>,
+        thumbPercent: Float,
+        trackWidthPx: Float,
+        absorbPeakPx: Float,
+        vanishInnerPx: Float
+    ): Float {
+        if (dividerPercents.isEmpty() || trackWidthPx <= 0f || absorbPeakPx <= vanishInnerPx) return 0f
         val safeThumb = thumbPercent.sanitizeIn(0f, 1f)
-        val radius = if (safeThumb <= divider.percent) divider.leftRadius else divider.rightRadius
-        return calculateDividerMetrics(divider.percent, safeThumb, radius)
-    }
-
-    fun resolveDividerRadii(
-        dividerPercent: Float,
-        breakpoints: FloatArray,
-        intervalFraction: Float = DEFAULT_INTERVAL_FRACTION,
-        minProximityRadius: Float = MIN_PROXIMITY_RADIUS
-    ): Pair<Float, Float> {
-        val safeMinRadius = minProximityRadius.sanitizeIn(0f, 1f, MIN_PROXIMITY_RADIUS)
-        val defaultRadius = DEFAULT_PROXIMITY_RADIUS.coerceAtLeast(safeMinRadius)
-        if (breakpoints.isEmpty()) return defaultRadius to defaultRadius
-
-        val safeDivider = dividerPercent.sanitizeIn(0f, 1f)
-        val safeFraction = intervalFraction.sanitizeIn(0f, 1f, DEFAULT_INTERVAL_FRACTION)
-
-        val bIndex = breakpoints.binarySearch(safeDivider)
-        val anchorIndex = if (bIndex >= 0) bIndex else (-bIndex - 1)
-
-        var leftIdx = (anchorIndex - 1).coerceAtLeast(0)
-        while (leftIdx > 0 && breakpoints[leftIdx] >= safeDivider - EPSILON) leftIdx--
-        val leftBp = if (leftIdx in breakpoints.indices && breakpoints[leftIdx] < safeDivider - EPSILON) {
-            breakpoints[leftIdx]
-        } else {
-            0f
+        val thumbX = safeThumb * trackWidthPx
+        var maxAbsorb = 0f
+        for (percent in dividerPercents) {
+            val distance = abs(thumbX - percent.sanitizeIn(0f, 1f) * trackWidthPx)
+            if (distance < absorbPeakPx) {
+                val rawRemain = ((distance - vanishInnerPx) / (absorbPeakPx - vanishInnerPx)).coerceIn(0f, 1f)
+                val absorb = 1f - smoothstep(rawRemain)
+                if (absorb > maxAbsorb) {
+                    maxAbsorb = absorb
+                }
+            }
         }
-        val leftSpan = (safeDivider - leftBp).coerceAtLeast(0f)
-        val leftRadius = if (leftSpan > MIN_CHAPTER_SPAN * 10f) {
-            (leftSpan * safeFraction).coerceAtLeast(safeMinRadius)
-        } else {
-            defaultRadius
-        }
-
-        var rightIdx = anchorIndex.coerceAtMost(breakpoints.size - 1)
-        while (rightIdx < breakpoints.size - 1 && breakpoints[rightIdx] <= safeDivider + EPSILON) rightIdx++
-        val rightBp = if (rightIdx in breakpoints.indices && breakpoints[rightIdx] > safeDivider + EPSILON) {
-            breakpoints[rightIdx]
-        } else {
-            1f
-        }
-        val rightSpan = (rightBp - safeDivider).coerceAtLeast(0f)
-        val rightRadius = if (rightSpan > MIN_CHAPTER_SPAN * 10f) {
-            (rightSpan * safeFraction).coerceAtLeast(safeMinRadius)
-        } else {
-            defaultRadius
-        }
-
-        return leftRadius to rightRadius
+        return maxAbsorb
     }
 
     fun resolveActiveDividers(
@@ -511,14 +486,6 @@ object ReaderSeekMath {
             }
         }
         return activeList
-    }
-
-    fun buildSeekDividers(dividerPercents: List<Float>, breakpoints: FloatArray): List<SeekDivider> {
-        if (dividerPercents.isEmpty()) return emptyList()
-        return dividerPercents.map { percent ->
-            val (leftRadius, rightRadius) = resolveDividerRadii(percent, breakpoints)
-            SeekDivider(percent = percent, leftRadius = leftRadius, rightRadius = rightRadius)
-        }
     }
 
     fun isDenseChapterBook(chapterCount: Int): Boolean =
@@ -628,10 +595,10 @@ object ReaderSeekMath {
         return nextState to speed
     }
 
-    fun buildLocalWindowSeekDividers(
+    fun buildLocalWindowDividers(
         windowStartChapter: Float,
         chapterCount: Int
-    ): List<SeekDivider> {
+    ): List<Float> {
         if (chapterCount <= 1 || !windowStartChapter.isFinite()) return emptyList()
         val span = LOCAL_WINDOW_CHAPTERS
         val minIndex = kotlin.math.ceil(windowStartChapter + DIVIDER_EDGE_PADDING_PERCENT * span)
@@ -642,12 +609,11 @@ object ReaderSeekMath {
             .coerceAtMost(chapterCount - 1)
         if (minIndex > maxIndex) return emptyList()
 
-        val radius = (1f / span) * 0.45f
-        val result = ArrayList<SeekDivider>(maxIndex - minIndex + 1)
+        val result = ArrayList<Float>(maxIndex - minIndex + 1)
         for (chapterIdx in minIndex..maxIndex) {
             val percent = ((chapterIdx - windowStartChapter) / span).sanitizeIn(0f, 1f)
             if (percent > DIVIDER_EDGE_PADDING_PERCENT && percent < 1f - DIVIDER_EDGE_PADDING_PERCENT) {
-                result.add(SeekDivider(percent = percent, leftRadius = radius, rightRadius = radius))
+                result.add(percent)
             }
         }
         return result

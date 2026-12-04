@@ -23,6 +23,7 @@ import com.dollchestra.aperire.domain.reader.FontClassification
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.theme.AperireColorSchemeOverride
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 import com.materialkolor.ktx.blend
 import com.materialkolor.ktx.toHct
@@ -155,7 +156,10 @@ fun ReadingThemeProvider(
         settings.resolveColors(isDark)
     }
     CompositionLocalProvider(LocalReadingColors provides readingColors) {
-        content()
+        AperireColorSchemeOverride(
+            isDark = readingColors.isDark,
+            content = content
+        )
     }
 }
 

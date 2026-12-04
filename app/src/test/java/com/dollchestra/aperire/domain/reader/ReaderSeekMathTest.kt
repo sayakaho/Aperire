@@ -212,7 +212,7 @@ class ReaderSeekMathTest {
     fun testSnapProgressDynamicThreshold() {
         assertEquals(0f, ReaderSeekMath.calculateSnapThreshold(0), 0.00001f)
         assertEquals(0f, ReaderSeekMath.calculateSnapThreshold(1), 0.00001f)
-        assertEquals(0.008f, ReaderSeekMath.calculateSnapThreshold(10), 0.00001f)
+        assertEquals(0.015f, ReaderSeekMath.calculateSnapThreshold(10), 0.00001f)
         assertEquals(0.0015f, ReaderSeekMath.calculateSnapThreshold(1000), 0.00001f)
         assertEquals(0.00175f, ReaderSeekMath.calculateSnapThreshold(200), 0.00001f)
     }
@@ -255,30 +255,68 @@ class ReaderSeekMathTest {
     }
 
     @Test
-    fun testCalculateDividerMetricsAndSeekDividers() {
-        val dividerPercent = 0.50f
+    fun testCalculateDewdropMetricsAndThumbAbsorption() {
+        val pullOuter = 100f
+        val absorbPeak = 40f
+        val vanishInner = 16f
 
-        val farMetrics = ReaderSeekMath.calculateDividerMetrics(dividerPercent, thumbPercent = 0.30f)
-        assertEquals(1.0f, farMetrics.heightMultiplier, 0.001f)
-        assertFalse(farMetrics.isFocused)
+        val far = ReaderSeekMath.calculateDewdropMetrics(
+            dividerX = 500f,
+            thumbX = 300f,
+            pullOuterPx = pullOuter,
+            absorbPeakPx = absorbPeak,
+            vanishInnerPx = vanishInner
+        )
+        assertEquals(0f, far.pullProgress, 0.001f)
+        assertEquals(0f, far.absorbProgress, 0.001f)
+        assertEquals(1f, far.visibility, 0.001f)
 
-        val exactMetrics = ReaderSeekMath.calculateDividerMetrics(dividerPercent, thumbPercent = 0.50f)
-        assertEquals(2.80f, exactMetrics.heightMultiplier, 0.001f)
-        assertEquals(2.00f, exactMetrics.widthMultiplier, 0.001f)
-        assertTrue(exactMetrics.isFocused)
+        val pullingLeft = ReaderSeekMath.calculateDewdropMetrics(
+            dividerX = 500f,
+            thumbX = 430f,
+            pullOuterPx = pullOuter,
+            absorbPeakPx = absorbPeak,
+            vanishInnerPx = vanishInner
+        )
+        assertEquals(-1f, pullingLeft.pullDirection, 0.001f)
+        assertTrue(pullingLeft.pullProgress in 0.1f..0.9f)
+        assertEquals(0f, pullingLeft.absorbProgress, 0.001f)
+        assertTrue(pullingLeft.alpha > far.alpha)
 
-        val breakpoints = floatArrayOf(0.0f, 0.30f, 0.70f, 1.0f)
-        val precomputed = ReaderSeekMath.buildSeekDividers(listOf(0.30f), breakpoints).single()
-        val calmMetrics = ReaderSeekMath.calculateDividerMetrics(precomputed, thumbPercent = 0.15f)
-        assertEquals(1.0f, calmMetrics.heightMultiplier, 0.001f)
-        assertFalse(calmMetrics.isFocused)
+        val absorbing = ReaderSeekMath.calculateDewdropMetrics(
+            dividerX = 500f,
+            thumbX = 528f,
+            pullOuterPx = pullOuter,
+            absorbPeakPx = absorbPeak,
+            vanishInnerPx = vanishInner
+        )
+        assertEquals(1f, absorbing.pullDirection, 0.001f)
+        assertEquals(1f, absorbing.pullProgress, 0.001f)
+        assertTrue(absorbing.absorbProgress in 0.1f..0.9f)
+        assertTrue(absorbing.visibility in 0.1f..0.9f)
 
-        val enteringMetrics = ReaderSeekMath.calculateDividerMetrics(precomputed, thumbPercent = 0.25f)
-        assertTrue(enteringMetrics.heightMultiplier > 1.0f)
+        val vanished = ReaderSeekMath.calculateDewdropMetrics(
+            dividerX = 500f,
+            thumbX = 505f,
+            pullOuterPx = pullOuter,
+            absorbPeakPx = absorbPeak,
+            vanishInnerPx = vanishInner
+        )
+        assertEquals(1f, vanished.absorbProgress, 0.001f)
+        assertEquals(0f, vanished.visibility, 0.001f)
+        assertEquals(0f, vanished.alpha, 0.001f)
 
-        val peakMetrics = ReaderSeekMath.calculateDividerMetrics(precomputed, thumbPercent = 0.30f)
-        assertEquals(2.80f, peakMetrics.heightMultiplier, 0.001f)
-        assertTrue(peakMetrics.isFocused)
+        val dividers = listOf(0.25f, 0.50f, 0.75f)
+        assertEquals(
+            0f,
+            ReaderSeekMath.calculateThumbAbsorption(dividers, 0.10f, 1000f, absorbPeak, vanishInner),
+            0.001f
+        )
+        assertEquals(
+            1f,
+            ReaderSeekMath.calculateThumbAbsorption(dividers, 0.50f, 1000f, absorbPeak, vanishInner),
+            0.001f
+        )
     }
 
     @Test
@@ -432,8 +470,8 @@ class ReaderSeekMathTest {
         val atEnd = ReaderSeekMath.initLocalWindowScrub(0.98f, 499, 500)
         assertEquals(0, ReaderSeekMath.computeEdgePushDirection(atEnd.thumbFraction, atEnd.chapterPos, 500))
 
-        val dividers = ReaderSeekMath.buildLocalWindowSeekDividers(advanced.windowStartChapter, 500)
+        val dividers = ReaderSeekMath.buildLocalWindowDividers(advanced.windowStartChapter, 500)
         assertTrue(dividers.isNotEmpty())
-        assertTrue(dividers.all { it.percent > 0.02f && it.percent < 0.98f })
+        assertTrue(dividers.all { it > 0.02f && it < 0.98f })
     }
 }
