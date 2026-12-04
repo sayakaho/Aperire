@@ -51,7 +51,7 @@ export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
         animation: 'slide',
         columnMode: 'auto',
         scrollStepFraction: DEFAULT_SCROLL_STEP_FRACTION,
-        scrollGuideLine: false,
+        scrollGuideLine: true,
     }),
     gestures: DEFAULT_TAP_CONFIG,
     metadata: Object.freeze({

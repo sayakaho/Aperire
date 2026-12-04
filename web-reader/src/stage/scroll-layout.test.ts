@@ -4,7 +4,6 @@ import {
     computeScrollPagination,
     mergeLineIntervals,
     alignOffsetWithLineIntervals,
-    alignGuideAnchorWithLineIntervals,
 } from './scroll-layout';
 import { StageManager } from './index';
 import { readerStore, setMetadata, DEFAULT_READER_STATE } from '../store';
@@ -494,106 +493,134 @@ describe('Line-Aligned Scroll Stepping & Overlap Guide Line', () => {
     it('ignores oversized non-text intervals so tall media cannot hijack scroll step', () => {
         const tallMedia = [{ start: 600, end: 1200 }];
         expect(alignOffsetWithLineIntervals(900, 'next', 0, 900, 1000, tallMedia)).toBe(900);
-        expect(alignGuideAnchorWithLineIntervals(1000, 'next', 1000, tallMedia)).toBe(1000);
     });
 
-    it('aligns guide anchor into inter-line gap so the guide never cuts through text', () => {
-        const lines = [
-            { start: 960, end: 982 },
-            { start: 990, end: 1012 },
-            { start: 1020, end: 1042 },
-        ];
-        // Next: previous bottom edge 1000 slices [990, 1012] -> anchor snaps above line at 986
-        expect(alignGuideAnchorWithLineIntervals(1000, 'next', 1000, lines)).toBe(986);
-        // Prev: previous top edge 1000 slices [990, 1012] -> anchor snaps below line at 1016
-        expect(alignGuideAnchorWithLineIntervals(1000, 'prev', 1000, lines)).toBe(1016);
-    });
+    it('aligns live DOM turnNextPage and persists/clears document-bound mr-read-zone when enabled', () => {
+        const registry = new Map<string, any>();
+        const origCSS = (globalThis as any).CSS;
+        const origHighlight = (globalThis as any).Highlight;
+        class MockHighlight {
+            priority = 0;
+            ranges: any[];
+            constructor(...ranges: any[]) {
+                this.ranges = ranges;
+            }
+        }
+        (globalThis as any).CSS = { highlights: registry };
+        (globalThis as any).Highlight = MockHighlight;
 
-    it('aligns live DOM turnNextPage by default and positions/clears #mr-scroll-guide when enabled', () => {
-        const elementsById = new Map<string, any>();
-        const doc = (globalThis as any).document;
-        doc.getElementById = (id: string) => elementsById.get(id) ?? null;
-        doc.body.appendChild = (el: any) => {
-            if (el.id) elementsById.set(el.id, el);
-            return el;
-        };
-        doc.createElement = (tag: string) => {
-            const attrs = new Map<string, string>();
-            return {
-                tagName: tag.toUpperCase(),
-                id: '',
-                style: {} as Record<string, string>,
-                setAttribute: (k: string, v: string) => attrs.set(k, v),
-                getAttribute: (k: string) => attrs.get(k) ?? null,
-                getAnimations: () => [],
+        try {
+            const doc = (globalThis as any).document;
+            const textNode: any = { nodeType: 3, nodeValue: 'AAAAAAAAAA' + 'BBBBBBBBBB' + 'CCCCCCCCCC' + 'DDDDDDDDDD', childNodes: [], parentNode: null };
+            const paragraph: any = {
+                nodeType: 1,
+                tagName: 'P',
+                childNodes: [textNode],
+                parentNode: null,
+                contains: () => false,
+                getBoundingClientRect: () => ({
+                    top: 850 - harness.scrollY,
+                    bottom: 1050 - harness.scrollY,
+                    left: 0,
+                    right: 800,
+                    width: 800,
+                    height: 200,
+                }),
             };
-        };
+            textNode.parentNode = paragraph;
+            const mockSection: any = {
+                nodeType: 1,
+                tagName: 'SECTION',
+                offsetHeight: 3000,
+                style: {},
+                childNodes: [paragraph],
+                querySelectorAll: () => [paragraph],
+                getAttribute: () => '0',
+            };
+            paragraph.parentNode = mockSection;
 
-        const textNode = { nodeType: 3, nodeValue: 'Sample paragraph text', childNodes: [] };
-        const paragraph = {
-            tagName: 'P',
-            childNodes: [textNode],
-            contains: () => false,
-            getBoundingClientRect: () => ({
-                top: 850 - harness.scrollY,
-                bottom: 1050 - harness.scrollY,
-                left: 0,
-                right: 800,
-                width: 800,
-                height: 200,
-            }),
-        };
-        const mockSection: any = {
-            offsetHeight: 3000,
-            style: {},
-            querySelectorAll: () => [paragraph],
-            getAttribute: () => '0',
-        };
-
-        doc.createRange = () => ({
-            selectNodeContents: () => {},
-            getClientRects: () => [
+            const lineRects = () => [
                 { top: 860 - harness.scrollY, bottom: 882 - harness.scrollY, left: 0, right: 800, width: 800, height: 22 },
                 { top: 890 - harness.scrollY, bottom: 912 - harness.scrollY, left: 0, right: 800, width: 800, height: 22 },
                 { top: 960 - harness.scrollY, bottom: 982 - harness.scrollY, left: 0, right: 800, width: 800, height: 22 },
                 { top: 990 - harness.scrollY, bottom: 1012 - harness.scrollY, left: 0, right: 800, width: 800, height: 22 },
-            ],
-        });
+            ];
 
-        scrollLayout.mount({ chapterIndex: 0, section: mockSection, newBodyClasses: [] });
-        scrollLayout.measureMetrics(mockSection);
+            doc.createRange = () => {
+                let s = 0;
+                let e = textNode.nodeValue.length;
+                return {
+                    startContainer: textNode,
+                    endContainer: textNode,
+                    get startOffset() { return s; },
+                    get endOffset() { return e; },
+                    selectNodeContents: (n: any) => {
+                        s = 0;
+                        e = n.nodeValue?.length ?? 0;
+                    },
+                    setStart: (_n: any, offset: number) => { s = offset; },
+                    setEnd: (_n: any, offset: number) => { e = offset; },
+                    getClientRects: () => {
+                        const rects = lineRects();
+                        const startLine = Math.min(3, Math.floor(s / 10));
+                        const endLine = Math.min(3, Math.floor(Math.max(s, e - 1) / 10));
+                        return rects.slice(startLine, endLine + 1);
+                    },
+                };
+            };
 
-        // With scrollGuideLine disabled: aligns to 886 by default, does not create guide element
-        scrollLayout.turnNextPage({
-            currentChapterIndex: 0,
-            totalChapters: 3,
-            scrollStepFraction: 0.9,
-            scrollGuideLine: false,
-            instant: true,
-        });
-        expect(harness.scrollY).toBe(886);
-        expect(elementsById.has('mr-scroll-guide')).toBe(false);
+            scrollLayout.mount({ chapterIndex: 0, section: mockSection, newBodyClasses: [] });
+            scrollLayout.measureMetrics(mockSection);
 
-        // Reset to top and turn with scrollGuideLine enabled
-        harness.scrollY = 0;
-        scrollLayout.turnNextPage({
-            currentChapterIndex: 0,
-            totalChapters: 3,
-            scrollStepFraction: 0.9,
-            scrollGuideLine: true,
-            instant: true,
-        });
-        expect(harness.scrollY).toBe(886);
-        const guideEl = elementsById.get('mr-scroll-guide');
-        expect(guideEl).toBeDefined();
-        expect(guideEl.getAttribute('data-orientation')).toBe('horizontal');
-        // Guide anchor 986 at offset 886 -> viewportY = 100 -> centered at 99px
-        expect(guideEl.style.transform).toBe('translate3d(0, 99px, 0)');
-        expect(guideEl.style.opacity).toBe('0.36');
+            // With scrollGuideLine disabled: aligns to 886, leaves mr-read-zone unset
+            scrollLayout.turnNextPage({
+                currentChapterIndex: 0,
+                totalChapters: 3,
+                scrollStepFraction: 0.9,
+                scrollGuideLine: false,
+                instant: true,
+            });
+            expect(harness.scrollY).toBe(886);
+            expect(registry.has('mr-read-zone')).toBe(false);
 
-        // Manual stopScroll clears guide immediately
-        scrollLayout.stopScroll();
-        expect(guideEl.style.opacity).toBe('0');
-        expect(guideEl.style.transform).toBe('translate3d(-9999px, -9999px, 0)');
+            // Reset to top and turn with scrollGuideLine enabled (instant): persists read-zone layer
+            harness.scrollY = 0;
+            scrollLayout.turnNextPage({
+                currentChapterIndex: 0,
+                totalChapters: 3,
+                scrollStepFraction: 0.9,
+                scrollGuideLine: true,
+                instant: true,
+            });
+            expect(harness.scrollY).toBe(886);
+            const readLayer = registry.get('mr-read-zone');
+            expect(readLayer).toBeDefined();
+            expect(readLayer.priority).toBe(-1);
+            expect(readLayer.ranges.length).toBe(1);
+            // Lines 0..2 (0..30) were fully visible; line 3 [990, 1012] was clipped and remains unread
+            expect(readLayer.ranges[0].startOffset).toBe(0);
+            expect(readLayer.ranges[0].endOffset).toBe(30);
+
+            // External manual scroll drift clears the read-zone layer automatically
+            harness.scrollY = 910;
+            scrollLayout.checkScrollState(0);
+            expect(registry.has('mr-read-zone')).toBe(false);
+
+            // Smooth turn applies and keeps mr-read-zone until stopScroll clears it
+            harness.scrollY = 0;
+            scrollLayout.turnNextPage({
+                currentChapterIndex: 0,
+                totalChapters: 3,
+                scrollStepFraction: 0.9,
+                scrollGuideLine: true,
+                instant: false,
+            });
+            expect(registry.has('mr-read-zone')).toBe(true);
+            scrollLayout.stopScroll();
+            expect(registry.has('mr-read-zone')).toBe(false);
+        } finally {
+            (globalThis as any).CSS = origCSS;
+            (globalThis as any).Highlight = origHighlight;
+        }
     });
 });

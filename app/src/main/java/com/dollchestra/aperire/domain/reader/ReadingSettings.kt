@@ -424,7 +424,7 @@ data class ReadingSettings(
     val pagedColumnMode: PagedColumnMode = PagedColumnMode.Auto,
     val screenOrientation: ScreenOrientation = ScreenOrientation.System,
     val scrollStepFraction: Float = DEFAULT_SCROLL_STEP_FRACTION,
-    val scrollGuideLine: Boolean = false,
+    val scrollGuideLine: Boolean = true,
     val edgeFadeMask: Boolean = false,
 
     val tapSidesToTurn: Boolean = true,

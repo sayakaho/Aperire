@@ -7,7 +7,8 @@ import type {
 } from './types';
 import type { SearchMatchAnchor } from '../search-highlight';
 import { JUMP_TO_END_SENTINEL, LAYOUT_MANAGED_CLASSES } from '../types';
-import { SpringPhysicsTokens, cancelActiveAnimations } from '../motion';
+import { SpringPhysicsTokens } from '../motion';
+import { ReadZoneDimmer } from './read-zone-dimmer';
 import {
     DEFAULT_SCROLL_STEP_FRACTION,
     MAX_SCROLL_STEP_FRACTION,
@@ -29,11 +30,7 @@ import {
 } from '../utils';
 import { unwrapMultiImagePages } from './multi-image';
 
-const SCROLL_GUIDE_ELEMENT_ID = 'mr-scroll-guide';
-const SCROLL_GUIDE_DURATION_MS = 1300;
-const SCROLL_GUIDE_REDUCED_DURATION_MS = 700;
-const SCROLL_GUIDE_PEAK_OPACITY = 0.36;
-const SCROLL_GUIDE_EDGE_MARGIN_PX = 4;
+const SCROLL_GUIDE_MANUAL_DRIFT_PX = 2;
 const LINE_BLOCK_SCAN_PADDING_PX = 36;
 const MAX_LINE_SNAP_PX = 120;
 const LINE_CUSHION_MAX_PX = 4;
@@ -111,36 +108,6 @@ export function alignOffsetWithLineIntervals(
         return candidate;
     }
     return rawTarget;
-}
-
-export function alignGuideAnchorWithLineIntervals(
-    rawAnchor: number,
-    direction: 'next' | 'prev',
-    viewportExtent: number,
-    intervals: readonly LineInterval[]
-): number {
-    if (intervals.length === 0) return rawAnchor;
-
-    const maxSnap = Math.min(MAX_LINE_SNAP_PX, Math.floor(viewportExtent * 0.25));
-    const hitIndex = intervals.findIndex((item) => item.start < rawAnchor && rawAnchor < item.end);
-    if (hitIndex < 0) return rawAnchor;
-
-    const hit = intervals[hitIndex];
-    if (hit.end - hit.start > maxSnap) return rawAnchor;
-
-    if (direction === 'next') {
-        const prevEnd = hitIndex > 0 ? intervals[hitIndex - 1].end : -Infinity;
-        const cushion = hitIndex > 0
-            ? Math.min(LINE_CUSHION_MAX_PX, Math.floor(Math.max(0, hit.start - prevEnd) / 2))
-            : 2;
-        return Math.max(0, Math.floor(hit.start) - cushion);
-    }
-
-    const nextStart = hitIndex + 1 < intervals.length ? intervals[hitIndex + 1].start : Infinity;
-    const cushion = hitIndex + 1 < intervals.length
-        ? Math.min(LINE_CUSHION_MAX_PX, Math.floor(Math.max(0, nextStart - hit.end) / 2))
-        : 2;
-    return Math.ceil(hit.end) + cushion;
 }
 
 function resolveLogicalSpanFromRect(
@@ -246,12 +213,6 @@ function collectLineIntervalsNearOffset(
     return mergeLineIntervals(rawIntervals);
 }
 
-function prefersReducedMotion(): boolean {
-    return typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
 function resolveScrollStepPx(viewportExtent: number, fraction: number): number {
     const safeFraction = Number.isFinite(fraction)
         ? Math.min(MAX_SCROLL_STEP_FRACTION, Math.max(MIN_SCROLL_STEP_FRACTION, fraction))
@@ -305,9 +266,7 @@ export class ScrollLayout implements LayoutEngine {
     private cachedSnippetSection: HTMLElement | null = null;
     private cachedSnippetBlockIndex = -1;
     private cachedSnippet = '';
-    private guideAnchorLogical: number | null = null;
-    private guideVertical = false;
-    private guideGeneration = 0;
+    private readonly readZoneDimmer = new ReadZoneDimmer();
 
     private isDirty = true;
     private metrics: LayoutMetrics = {
@@ -337,87 +296,11 @@ export class ScrollLayout implements LayoutEngine {
         } else {
             window.scrollTo(0, offset);
         }
-        this.positionScrollGuide(offset);
-    }
-
-    private getScrollGuideElement(createIfMissing: boolean): HTMLElement | null {
-        if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return null;
-        let el = document.getElementById(SCROLL_GUIDE_ELEMENT_ID);
-        if (!el && createIfMissing && typeof document.createElement === 'function' && document.body?.appendChild) {
-            el = document.createElement('div');
-            el.id = SCROLL_GUIDE_ELEMENT_ID;
-            document.body.appendChild(el);
-        }
-        return el;
-    }
-
-    private positionScrollGuide(currentOffset: number): void {
-        if (this.guideAnchorLogical === null) return;
-        const el = this.getScrollGuideElement(false);
-        if (!el || !el.style) return;
-        if (this.guideVertical) {
-            const vw = this.metrics.viewportWidth > 1 ? this.metrics.viewportWidth : getViewportWidth();
-            const x = Math.round(vw - (this.guideAnchorLogical - currentOffset)) - 1;
-            el.style.transform = `translate3d(${x}px, 0, 0)`;
-        } else {
-            const y = Math.round(this.guideAnchorLogical - currentOffset) - 1;
-            el.style.transform = `translate3d(0, ${y}px, 0)`;
-        }
-    }
-
-    private showScrollGuide(anchorLogical: number, currentOffset: number, vertical: boolean): void {
-        const el = this.getScrollGuideElement(true);
-        if (!el || !el.style) return;
-
-        const gen = ++this.guideGeneration;
-        this.guideAnchorLogical = anchorLogical;
-        this.guideVertical = vertical;
-
-        cancelActiveAnimations(el);
-        el.setAttribute?.('data-orientation', vertical ? 'vertical' : 'horizontal');
-        this.positionScrollGuide(currentOffset);
-
-        if (typeof el.animate !== 'function') {
-            el.style.opacity = String(SCROLL_GUIDE_PEAK_OPACITY);
-            return;
-        }
-
-        const duration = prefersReducedMotion() ? SCROLL_GUIDE_REDUCED_DURATION_MS : SCROLL_GUIDE_DURATION_MS;
-        const anim = el.animate(
-            [
-                { opacity: SCROLL_GUIDE_PEAK_OPACITY, offset: 0 },
-                { opacity: SCROLL_GUIDE_PEAK_OPACITY, offset: 0.58 },
-                { opacity: 0, offset: 1 }
-            ],
-            {
-                duration,
-                easing: 'cubic-bezier(0.2, 0.0, 0.0, 1.0)',
-                fill: 'none',
-            }
-        );
-
-        anim.finished
-            .then(() => {
-                if (this.guideGeneration !== gen) return;
-                this.guideAnchorLogical = null;
-                el.style.opacity = '0';
-                el.style.transform = 'translate3d(-9999px, -9999px, 0)';
-            })
-            .catch(() => {
-                // Aborted by clearScrollGuide or a subsequent turn
-            });
+        this.readZoneDimmer.syncOffset(offset);
     }
 
     clearScrollGuide(): void {
-        this.guideGeneration += 1;
-        this.guideAnchorLogical = null;
-        const el = this.getScrollGuideElement(false);
-        if (!el) return;
-        cancelActiveAnimations(el);
-        if (el.style) {
-            el.style.opacity = '0';
-            el.style.transform = 'translate3d(-9999px, -9999px, 0)';
-        }
+        this.readZoneDimmer.clear();
     }
 
     private resolveRectLogicalOffset(rect: DOMRect, currentOffset: number, viewportWidth: number): number {
@@ -779,6 +662,13 @@ export class ScrollLayout implements LayoutEngine {
 
     checkScrollState(currentChapterIndex: number): void {
         const currentOffset = this.readLogicalOffset();
+        if (
+            this.readZoneDimmer.isActive() &&
+            !this.isScrolling() &&
+            Math.abs(currentOffset - this.readZoneDimmer.getLastOffset()) > SCROLL_GUIDE_MANUAL_DRIFT_PX
+        ) {
+            this.clearScrollGuide();
+        }
         const { step, totalExtent } = this.getMetrics();
         const { percent, currentPage, totalPages } = computeScrollPagination(currentOffset, totalExtent, step);
         const snippet = this.resolveSnippet(this.currentSection, this.lastVisibleBlockIndex);
@@ -870,41 +760,29 @@ export class ScrollLayout implements LayoutEngine {
             );
         }
 
-        let guideAnchor: number | null = null;
         if (context.scrollGuideLine) {
-            const rawAnchor = direction === 'next' ? baseOffset + step : baseOffset;
-            const anchorIntervals = collectLineIntervalsNearOffset(
-                this.cachedBlocks,
-                this.currentSection,
-                rawAnchor,
+            this.readZoneDimmer.apply({
+                section: this.currentSection,
+                direction,
+                baseOffset,
+                nextTarget,
                 currentOffset,
                 viewportWidth,
-                vertical
-            );
-            const alignedAnchor = alignGuideAnchorWithLineIntervals(rawAnchor, direction, step, anchorIntervals);
-            const finalViewportPos = alignedAnchor - nextTarget;
-            if (finalViewportPos >= SCROLL_GUIDE_EDGE_MARGIN_PX && finalViewportPos <= step - SCROLL_GUIDE_EDGE_MARGIN_PX) {
-                guideAnchor = alignedAnchor;
-            }
+                viewportExtent: step,
+                vertical,
+            });
+        } else {
+            this.clearScrollGuide();
         }
 
         if (context.instant) {
             this.stopSmoothScroll();
             this.scrollToLogicalOffsetInstant(nextTarget);
-            if (guideAnchor !== null) {
-                this.showScrollGuide(guideAnchor, nextTarget, vertical);
-            } else {
-                this.clearScrollGuide();
-            }
+            this.readZoneDimmer.syncOffset(nextTarget);
             this.checkScrollState(context.currentChapterIndex);
             return;
         }
 
-        if (guideAnchor !== null) {
-            this.showScrollGuide(guideAnchor, currentOffset, vertical);
-        } else {
-            this.clearScrollGuide();
-        }
         this.triggerSmoothScroll(nextTarget);
     }
 

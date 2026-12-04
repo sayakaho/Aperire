@@ -247,7 +247,7 @@ sealed class ReaderInboundCommand {
         val animation: ReaderPageTurnAnimation,
         val columnMode: ReaderPagedColumnMode = ReaderPagedColumnMode.AUTO,
         val scrollStepFraction: Float = ReadingSettings.DEFAULT_SCROLL_STEP_FRACTION,
-        val scrollGuideLine: Boolean = false
+        val scrollGuideLine: Boolean = true
     ) : ReaderInboundCommand()
 
     @Serializable

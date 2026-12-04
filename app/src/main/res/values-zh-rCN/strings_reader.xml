@@ -262,8 +262,8 @@
     <string name="reader_settings_scroll_step_val">%1$d%%</string>
     <string name="reader_settings_scroll_step_min">50%</string>
     <string name="reader_settings_scroll_step_max">100%</string>
-    <string name="reader_settings_scroll_guide_line">滚屏衔接提示线</string>
-    <string name="reader_settings_scroll_guide_line_desc">翻屏后短暂标记上一屏的阅读边界</string>
+    <string name="reader_settings_scroll_guide_line">已读区域柔化</string>
+    <string name="reader_settings_scroll_guide_line_desc">点击翻屏后柔化保留的已读内容，滑动时自动取消</string>
     <string name="reader_settings_edge_fade_mask">边缘渐隐</string>
     <string name="reader_settings_edge_fade_mask_desc">滚动时淡化页面边缘</string>
     <string name="reader_settings_damped_pull_sensitivity">拉动切章灵敏度</string>
