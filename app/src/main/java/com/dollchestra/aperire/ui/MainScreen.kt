@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -147,6 +148,9 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireChipSurfaceStyle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInputChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSuggestionChip
+import com.dollchestra.aperire.ui.designsystem.icons.AnimatedBookshelfIcon
+import com.dollchestra.aperire.ui.designsystem.icons.AnimatedHistoryIcon
+import com.dollchestra.aperire.ui.designsystem.icons.AnimatedSettingsIcon
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
@@ -1144,13 +1148,35 @@ private fun DockTabsPill(
                 .padding(horizontal = DOCK_TABS_HORIZONTAL_PADDING),
         ) {
             MainNavTab.entries.forEach { tab ->
+                val tabTitle = stringResource(tab.titleRes)
+                val isTabSelected = tab == selectedTab
                 ExpressiveDockTabItem(
-                    icon = tab.icon,
-                    title = stringResource(tab.titleRes),
-                    isSelected = tab == selectedTab,
+                    title = tabTitle,
+                    isSelected = isTabSelected,
                     onPressDown = { if (!isSearchActive) onTabPrewarm(tab) },
                     onClick = { if (!isSearchActive) onTabSelected(tab) },
-                )
+                ) { tintProvider, reselectTick ->
+                    when (tab) {
+                        MainNavTab.Bookshelf -> AnimatedBookshelfIcon(
+                            isSelected = isTabSelected,
+                            tintProvider = tintProvider,
+                            contentDescription = tabTitle,
+                            pulseTick = reselectTick,
+                        )
+                        MainNavTab.History -> AnimatedHistoryIcon(
+                            isSelected = isTabSelected,
+                            tintProvider = tintProvider,
+                            contentDescription = tabTitle,
+                            pulseTick = reselectTick,
+                        )
+                        MainNavTab.Settings -> AnimatedSettingsIcon(
+                            isSelected = isTabSelected,
+                            tintProvider = tintProvider,
+                            contentDescription = tabTitle,
+                            pulseTick = reselectTick,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1174,6 +1200,12 @@ private fun DockSearchPill(
     val haptic = LocalHapticFeedback.current
     val focusRequester = remember { FocusRequester() }
     val leadingInteractionSource = remember { MutableInteractionSource() }
+    val isLeadingPressed by leadingInteractionSource.collectIsPressedAsState()
+    val leadingPressScaleState = animateFloatAsState(
+        targetValue = if (isLeadingPressed) 0.86f else 1f,
+        animationSpec = MotionTokens.SnappyNoBounceFloat,
+        label = "dock_search_leading_press",
+    )
     val query = searchBarState.query
     val searchLabel = stringResource(R.string.nav_search)
     val closeLabel = stringResource(R.string.search_close)
@@ -1268,7 +1300,8 @@ private fun DockSearchPill(
                                 .graphicsLayer {
                                     val fade = expansionProvider().progressIn(0f, DOCK_SEARCH_ICON_FADE_OUT_END)
                                     alpha = 1f - fade
-                                    val scale = lerp(1f, DOCK_SEARCH_BACK_INITIAL_SCALE, fade)
+                                    val scale = lerp(1f, DOCK_SEARCH_BACK_INITIAL_SCALE, fade) *
+                                        leadingPressScaleState.value
                                     scaleX = scale
                                     scaleY = scale
                                 },
@@ -1282,7 +1315,8 @@ private fun DockSearchPill(
                                 .graphicsLayer {
                                     val progress = expansionProvider().progressIn(DOCK_SEARCH_BACK_FADE_IN_START, 1f)
                                     alpha = progress
-                                    val scale = lerp(DOCK_SEARCH_BACK_INITIAL_SCALE, 1f, progress)
+                                    val scale = lerp(DOCK_SEARCH_BACK_INITIAL_SCALE, 1f, progress) *
+                                        leadingPressScaleState.value
                                     scaleX = scale
                                     scaleY = scale
                                     rotationZ = lerp(DOCK_SEARCH_BACK_INITIAL_ROTATION, 0f, progress)

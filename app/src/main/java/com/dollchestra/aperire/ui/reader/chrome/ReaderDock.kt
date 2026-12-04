@@ -2,11 +2,15 @@ package com.dollchestra.aperire.ui.reader.chrome
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,10 +22,13 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +53,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.ColorScheme
@@ -151,6 +159,45 @@ private object DockTokens {
     const val EDGE_DWELL_DURATION_NS = 360_000_000L
     const val EDGE_COOLDOWN_DURATION_NS = 300_000_000L
     const val EDGE_SCROLL_DURATION_MS = 280
+    const val ICON_PRESS_SCALE = 0.85f
+    const val ICON_ROTATE_SWAP_DEG = 76f
+    const val ICON_AXIS_FLIP_DEG = 24f
+    const val ICON_MORE_SPIN_DEG = 90f
+    const val ICON_SWAP_MIN_SCALE = 0.62f
+    const val ICON_POP_MIN_SCALE = 0.72f
+    const val ICON_ENTER_FADE_MS = 150
+    const val ICON_EXIT_MS = 115
+    const val ICON_BOUNCE_POP_SCALE_VELOCITY = 8.2f
+    const val ICON_BOUNCE_POP_TILT_VELOCITY = -340f
+    const val ICON_TAP_POP_SCALE_VELOCITY = 5.2f
+    const val ICON_TAP_POP_TILT_VELOCITY = -270f
+    const val ICON_REWIND_ROTATION_VELOCITY = -1120f
+    const val ICON_REWIND_SCALE_VELOCITY = 4.2f
+}
+
+private enum class ReaderIconMotion {
+    RotateSwap,
+    BouncePop,
+    AxisFlip,
+    RewindNudge,
+    TapPop,
+}
+
+private fun ReaderDockAction.iconMotion(): ReaderIconMotion = when (this) {
+    ReaderDockAction.ThemeMode,
+    ReaderDockAction.Brightness,
+    ReaderDockAction.AutoTurn -> ReaderIconMotion.RotateSwap
+    ReaderDockAction.Bookmark,
+    ReaderDockAction.KeepScreenOn,
+    ReaderDockAction.BookStyle,
+    ReaderDockAction.OneHandedMode -> ReaderIconMotion.BouncePop
+    ReaderDockAction.PageMode -> ReaderIconMotion.AxisFlip
+    ReaderDockAction.JumpBack -> ReaderIconMotion.RewindNudge
+    ReaderDockAction.Toc,
+    ReaderDockAction.Gallery,
+    ReaderDockAction.Settings,
+    ReaderDockAction.Search,
+    ReaderDockAction.ReadAloud -> ReaderIconMotion.TapPop
 }
 
 private class MutableRef<T>(var value: T)
@@ -860,6 +907,9 @@ private fun ActionPanelCard(
     modifier: Modifier = Modifier
 ) {
     val isActive = action.isItemActive() && action.enabled
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    var tapTick by remember { mutableIntStateOf(0) }
     val targetPalette = resolveActionTilePalette(
         colorScheme = MaterialTheme.colorScheme,
         isActive = isActive,
@@ -898,13 +948,26 @@ private fun ActionPanelCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxSize()
-                .clickable(enabled = action.enabled, role = Role.Button, onClick = onClick)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = LocalIndication.current,
+                    enabled = action.enabled,
+                    role = Role.Button,
+                    onClick = {
+                        tapTick++
+                        onClick()
+                    }
+                )
                 .padding(horizontal = DockTokens.CardHorizontalPadding)
         ) {
             AnimatedActionIcon(
                 icon = action.displayIcon(),
                 contentDescription = action.contentDescription,
                 tint = contentColor,
+                motion = action.action.iconMotion(),
+                isActive = isActive,
+                isPressed = isPressed,
+                tapTick = tapTick,
                 label = "action_panel_icon_anim_${action.action.name}"
             )
 
@@ -938,6 +1001,9 @@ private fun DockActionButton(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    var tapTick by remember { mutableIntStateOf(0) }
     val isHighlighted = action.isItemActive() && action.enabled
 
     val iconColor by animateColorAsState(
@@ -950,36 +1016,58 @@ private fun DockActionButton(
         label = "dock_action_icon_color"
     )
 
-    val supportsIconMorph = when (action) {
-        is DockActionItem.SheetLauncher -> false
-        is DockActionItem.ToggleShortcut -> action.activeIcon != action.inactiveIcon
-        is DockActionItem.PanelLauncher,
-        is DockActionItem.CycleShortcut -> true
-    }
-
     IconButton(
         enabled = action.enabled,
+        interactionSource = interactionSource,
         onClick = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            tapTick++
             action.invoke()
         },
         modifier = modifier.size(DockTokens.ActionSlotSize)
     ) {
-        if (supportsIconMorph) {
-            AnimatedActionIcon(
-                icon = action.displayIcon(),
-                contentDescription = action.contentDescription,
-                tint = iconColor,
-                label = "dock_action_anim_${action.action.name}"
-            )
-        } else {
-            Icon(
-                imageVector = action.displayIcon(),
-                contentDescription = action.contentDescription,
-                tint = iconColor,
-                modifier = Modifier.size(DockTokens.ActionIconSize)
-            )
-        }
+        AnimatedActionIcon(
+            icon = action.displayIcon(),
+            contentDescription = action.contentDescription,
+            tint = iconColor,
+            motion = action.action.iconMotion(),
+            isActive = isHighlighted,
+            isPressed = isPressed,
+            tapTick = tapTick,
+            label = "dock_action_anim_${action.action.name}"
+        )
+    }
+}
+
+private fun ReaderIconMotion.swapRotationAngle(): Float = when (this) {
+    ReaderIconMotion.RotateSwap -> DockTokens.ICON_ROTATE_SWAP_DEG
+    ReaderIconMotion.AxisFlip -> DockTokens.ICON_AXIS_FLIP_DEG
+    ReaderIconMotion.BouncePop,
+    ReaderIconMotion.RewindNudge,
+    ReaderIconMotion.TapPop -> 0f
+}
+
+private fun ReaderIconMotion.swapTransition(): ContentTransform {
+    val minScale = if (this == ReaderIconMotion.RotateSwap) {
+        DockTokens.ICON_SWAP_MIN_SCALE
+    } else {
+        DockTokens.ICON_POP_MIN_SCALE
+    }
+    val enterFade = fadeIn(tween(DockTokens.ICON_ENTER_FADE_MS, easing = MotionTokens.M3DecelerateEasing))
+    val enterScale = scaleIn(animationSpec = MotionTokens.iconPlayful(), initialScale = minScale)
+    val exitFade = fadeOut(tween(DockTokens.ICON_EXIT_MS, easing = MotionTokens.M3AccelerateEasing))
+    val exitScale = scaleOut(
+        animationSpec = tween(DockTokens.ICON_EXIT_MS, easing = MotionTokens.M3AccelerateEasing),
+        targetScale = minScale,
+    )
+    return if (this == ReaderIconMotion.AxisFlip) {
+        val enterSlide = slideInVertically(MotionTokens.iconPlayful()) { it / 3 }
+        val exitSlide = slideOutVertically(
+            tween(DockTokens.ICON_EXIT_MS, easing = MotionTokens.M3AccelerateEasing)
+        ) { -it / 3 }
+        (enterFade + enterScale + enterSlide).togetherWith(exitFade + exitScale + exitSlide)
+    } else {
+        (enterFade + enterScale).togetherWith(exitFade + exitScale)
     }
 }
 
@@ -988,21 +1076,128 @@ private fun AnimatedActionIcon(
     icon: ImageVector,
     contentDescription: String,
     tint: Color,
+    motion: ReaderIconMotion,
+    isActive: Boolean,
+    isPressed: Boolean,
+    tapTick: Int,
     label: String
 ) {
+    val pressScaleState = animateFloatAsState(
+        targetValue = if (isPressed) DockTokens.ICON_PRESS_SCALE else 1f,
+        animationSpec = MotionTokens.SnappyNoBounceFloat,
+        label = "${label}_press"
+    )
+    val scaleImpulse = remember { Animatable(1f) }
+    val rotationImpulse = remember { Animatable(0f) }
+    var hadPreviousActive by remember { mutableStateOf(false) }
+    var wasActive by remember { mutableStateOf(isActive) }
+
+    LaunchedEffect(isActive) {
+        if (hadPreviousActive && isActive && !wasActive) {
+            if (motion == ReaderIconMotion.BouncePop) {
+                launch {
+                    scaleImpulse.animateTo(
+                        targetValue = 1f,
+                        initialVelocity = DockTokens.ICON_BOUNCE_POP_SCALE_VELOCITY,
+                        animationSpec = MotionTokens.IconPlayfulFloat,
+                    )
+                }
+                launch {
+                    rotationImpulse.animateTo(
+                        targetValue = 0f,
+                        initialVelocity = DockTokens.ICON_BOUNCE_POP_TILT_VELOCITY,
+                        animationSpec = MotionTokens.IconWiggleFloat,
+                    )
+                }
+            } else if (motion == ReaderIconMotion.TapPop) {
+                launch {
+                    scaleImpulse.animateTo(
+                        targetValue = 1f,
+                        initialVelocity = DockTokens.ICON_TAP_POP_SCALE_VELOCITY,
+                        animationSpec = MotionTokens.IconPlayfulFloat,
+                    )
+                }
+            }
+        } else if (!isActive) {
+            launch { scaleImpulse.animateTo(1f, MotionTokens.SmoothPlacementFloat) }
+            launch { rotationImpulse.animateTo(0f, MotionTokens.SmoothPlacementFloat) }
+        }
+        hadPreviousActive = true
+        wasActive = isActive
+    }
+
+    LaunchedEffect(tapTick) {
+        if (tapTick <= 0) return@LaunchedEffect
+        val (scaleVel, rotVel) = when (motion) {
+            ReaderIconMotion.RewindNudge -> DockTokens.ICON_REWIND_SCALE_VELOCITY to DockTokens.ICON_REWIND_ROTATION_VELOCITY
+            ReaderIconMotion.TapPop -> DockTokens.ICON_TAP_POP_SCALE_VELOCITY to DockTokens.ICON_TAP_POP_TILT_VELOCITY
+            ReaderIconMotion.RotateSwap,
+            ReaderIconMotion.BouncePop,
+            ReaderIconMotion.AxisFlip -> return@LaunchedEffect
+        }
+        launch {
+            scaleImpulse.animateTo(1f, initialVelocity = scaleVel, animationSpec = MotionTokens.IconPlayfulFloat)
+        }
+        launch {
+            rotationImpulse.animateTo(0f, initialVelocity = rotVel, animationSpec = MotionTokens.IconWiggleFloat)
+        }
+    }
+
+    val impulseModifier = Modifier.graphicsLayer {
+        val scale = pressScaleState.value * scaleImpulse.value
+        scaleX = scale
+        scaleY = scale
+        rotationZ = rotationImpulse.value
+    }
+
+    if (motion == ReaderIconMotion.TapPop || motion == ReaderIconMotion.RewindNudge) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = impulseModifier.size(DockTokens.ActionIconSize)
+        )
+        return
+    }
+
     AnimatedContent(
         targetState = icon,
-        transitionSpec = {
-            (fadeIn(MotionTokens.smoothPlacement()) + scaleIn(MotionTokens.smoothPlacement(), initialScale = 0.82f))
-                .togetherWith(fadeOut(MotionTokens.smoothPlacement()) + scaleOut(MotionTokens.smoothPlacement(), targetScale = 0.82f))
-        },
+        transitionSpec = { motion.swapTransition() },
+        modifier = impulseModifier,
         label = label
     ) { iconVector ->
+        val swapRotationAngle = motion.swapRotationAngle()
+        val swapRotationState = if (swapRotationAngle != 0f) {
+            transition.animateFloat(
+                transitionSpec = {
+                    if (EnterExitState.Visible isTransitioningTo EnterExitState.PostExit) {
+                        tween(DockTokens.ICON_EXIT_MS, easing = MotionTokens.M3AccelerateEasing)
+                    } else {
+                        MotionTokens.IconPlayfulFloat
+                    }
+                },
+                label = "${label}_swap_rot"
+            ) { enterExit ->
+                when (enterExit) {
+                    EnterExitState.PreEnter -> -swapRotationAngle
+                    EnterExitState.Visible -> 0f
+                    EnterExitState.PostExit -> swapRotationAngle
+                }
+            }
+        } else {
+            null
+        }
         Icon(
             imageVector = iconVector,
             contentDescription = contentDescription,
             tint = tint,
-            modifier = Modifier.size(DockTokens.ActionIconSize)
+            modifier = Modifier
+                .size(DockTokens.ActionIconSize)
+                .graphicsLayer {
+                    if (swapRotationState != null) {
+                        rotationZ = swapRotationState.value
+                    }
+                }
         )
     }
 }
@@ -1014,6 +1209,13 @@ private fun MoreActionButton(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScaleState = animateFloatAsState(
+        targetValue = if (isPressed) DockTokens.ICON_PRESS_SCALE else 1f,
+        animationSpec = MotionTokens.SnappyNoBounceFloat,
+        label = "more_action_press_scale"
+    )
     val iconColor by animateColorAsState(
         targetValue = if (isOpen) {
             MaterialTheme.colorScheme.primary
@@ -1023,20 +1225,66 @@ private fun MoreActionButton(
         animationSpec = MotionTokens.smoothPlacement(),
         label = "more_action_icon_color"
     )
+    val contentDesc = stringResource(R.string.reader_dock_more_actions)
 
     IconButton(
+        interactionSource = interactionSource,
         onClick = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         },
         modifier = modifier.size(DockTokens.ActionSlotSize)
     ) {
-        Icon(
-            imageVector = Icons.Default.MoreHoriz,
-            contentDescription = stringResource(R.string.reader_dock_more_actions),
-            tint = iconColor,
-            modifier = Modifier.size(DockTokens.ActionIconSize)
-        )
+        AnimatedContent(
+            targetState = isOpen,
+            transitionSpec = {
+                (fadeIn(tween(DockTokens.ICON_ENTER_FADE_MS, easing = MotionTokens.M3DecelerateEasing)) +
+                    scaleIn(
+                        animationSpec = MotionTokens.iconPlayful(),
+                        initialScale = DockTokens.ICON_SWAP_MIN_SCALE,
+                    )).togetherWith(
+                    fadeOut(tween(DockTokens.ICON_EXIT_MS, easing = MotionTokens.M3AccelerateEasing)) +
+                        scaleOut(
+                            animationSpec = tween(DockTokens.ICON_EXIT_MS, easing = MotionTokens.M3AccelerateEasing),
+                            targetScale = DockTokens.ICON_SWAP_MIN_SCALE,
+                        )
+                )
+            },
+            label = "more_action_icon_spin",
+            modifier = Modifier.graphicsLayer {
+                val scale = pressScaleState.value
+                scaleX = scale
+                scaleY = scale
+            }
+        ) { expanded ->
+            val restOffsetDeg = if (expanded) -DockTokens.ICON_MORE_SPIN_DEG else DockTokens.ICON_MORE_SPIN_DEG
+            val rotationState = transition.animateFloat(
+                transitionSpec = {
+                    if (EnterExitState.Visible isTransitioningTo EnterExitState.PostExit) {
+                        tween(DockTokens.ICON_EXIT_MS, easing = MotionTokens.M3AccelerateEasing)
+                    } else {
+                        MotionTokens.IconPlayfulFloat
+                    }
+                },
+                label = "more_action_icon_rotation"
+            ) { enterExit ->
+                when (enterExit) {
+                    EnterExitState.PreEnter,
+                    EnterExitState.PostExit -> restOffsetDeg
+                    EnterExitState.Visible -> 0f
+                }
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Default.Close else Icons.Default.MoreHoriz,
+                contentDescription = contentDesc,
+                tint = iconColor,
+                modifier = Modifier
+                    .size(DockTokens.ActionIconSize)
+                    .graphicsLayer {
+                        rotationZ = rotationState.value
+                    }
+            )
+        }
     }
 }
 

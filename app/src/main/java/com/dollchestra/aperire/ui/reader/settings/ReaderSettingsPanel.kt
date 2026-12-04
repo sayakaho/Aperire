@@ -46,6 +46,9 @@ import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.AdaptiveSheetEdge
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
+import com.dollchestra.aperire.ui.designsystem.icons.AnimatedControlsIcon
+import com.dollchestra.aperire.ui.designsystem.icons.AnimatedPageThemeIcon
+import com.dollchestra.aperire.ui.designsystem.icons.AnimatedTypographyIcon
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveDockTabItem
@@ -281,12 +284,33 @@ internal fun ReaderSettingsDock(
         ) {
             ReaderSettingsCategory.entries.forEach { category ->
                 val isSelected = category == selectedCategory
+                val categoryTitle = stringResource(category.titleRes)
                 ExpressiveDockTabItem(
-                    icon = category.icon,
-                    title = stringResource(category.titleRes),
+                    title = categoryTitle,
                     isSelected = isSelected,
                     onClick = { onCategorySelected(category) }
-                )
+                ) { tintProvider, reselectTick ->
+                    when (category) {
+                        ReaderSettingsCategory.Typography -> AnimatedTypographyIcon(
+                            isSelected = isSelected,
+                            tintProvider = tintProvider,
+                            contentDescription = categoryTitle,
+                            pulseTick = reselectTick,
+                        )
+                        ReaderSettingsCategory.PageTheme -> AnimatedPageThemeIcon(
+                            isSelected = isSelected,
+                            tintProvider = tintProvider,
+                            contentDescription = categoryTitle,
+                            pulseTick = reselectTick,
+                        )
+                        ReaderSettingsCategory.Controls -> AnimatedControlsIcon(
+                            isSelected = isSelected,
+                            tintProvider = tintProvider,
+                            contentDescription = categoryTitle,
+                            pulseTick = reselectTick,
+                        )
+                    }
+                }
             }
         }
     }

@@ -78,6 +78,20 @@ object MotionTokens {
     )
     val SnappyToggleFloat = snappyToggle<Float>()
 
+    /** 图标切换与点亮弹性：刚度低于 SnappyToggle，让缩放过冲与旋转落位清晰可感知。 */
+    fun <T> iconPlayful(): FiniteAnimationSpec<T> = spring(
+        dampingRatio = 0.48f,
+        stiffness = 520f,
+    )
+
+    val IconPlayfulFloat = iconPlayful<Float>()
+
+    /** 图标轻摇回正：略低阻尼产生单次轻巧回弹，适合选态倾摆与回顶轻跳。 */
+    val IconWiggleFloat = spring<Float>(
+        dampingRatio = 0.42f,
+        stiffness = 480f,
+    )
+
     val M3EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val M3DecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
     val M3AccelerateEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)

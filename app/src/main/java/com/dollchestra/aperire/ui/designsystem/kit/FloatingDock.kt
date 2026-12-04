@@ -19,10 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -55,6 +51,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.icons.AnimatedBookshelfIcon
+import com.dollchestra.aperire.ui.designsystem.icons.AnimatedHistoryIcon
+import com.dollchestra.aperire.ui.designsystem.icons.AnimatedSettingsIcon
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.DockShape
@@ -150,8 +149,35 @@ fun ExpressiveDockTabItem(
     modifier: Modifier = Modifier,
     onPressDown: (() -> Unit)? = null,
 ) {
+    val painter = rememberVectorPainter(icon)
+    ExpressiveDockTabItem(
+        title = title,
+        isSelected = isSelected,
+        onClick = onClick,
+        modifier = modifier,
+        onPressDown = onPressDown,
+    ) { tintProvider, _ ->
+        Icon(
+            painter = painter,
+            contentDescription = title,
+            tint = { tintProvider() },
+            modifier = Modifier.size(DockTabIconSize),
+        )
+    }
+}
+
+@Composable
+fun ExpressiveDockTabItem(
+    title: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onPressDown: (() -> Unit)? = null,
+    iconContent: @Composable (tintProvider: () -> Color, reselectTick: Int) -> Unit,
+) {
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
+    var reselectTick by remember { mutableIntStateOf(0) }
 
     val selectionProgressState = animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
@@ -163,6 +189,9 @@ fun ExpressiveDockTabItem(
     val activeBg = colors.secondaryContainer
     val activeContent = colors.onSecondaryContainer
     val inactiveContent = colors.onSurfaceVariant
+    val tintProvider: () -> Color = remember(selectionProgressState, inactiveContent, activeContent) {
+        { lerp(inactiveContent, activeContent, selectionProgressState.value.coerceIn(0f, 1f)) }
+    }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -170,7 +199,7 @@ fun ExpressiveDockTabItem(
             .height(DockTabHeight)
             .clip(PillShape)
             .drawBehind {
-                val progress = selectionProgressState.value
+                val progress = selectionProgressState.value.coerceIn(0f, 1f)
                 if (progress > 0f) {
                     drawRect(color = activeBg, alpha = progress)
                 }
@@ -181,6 +210,9 @@ fun ExpressiveDockTabItem(
                 indication = ripple(color = activeContent),
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (isSelected) {
+                        reselectTick++
+                    }
                     onClick()
                 }
             )
@@ -190,19 +222,20 @@ fun ExpressiveDockTabItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Icon(
-                painter = rememberVectorPainter(icon),
-                contentDescription = title,
-                tint = { lerp(inactiveContent, activeContent, selectionProgressState.value) },
-                modifier = Modifier.size(DockTabIconSize)
-            )
+            iconContent(tintProvider, reselectTick)
 
             AnimatedVisibility(
                 visible = isSelected,
                 enter = fadeIn(MotionTokens.SmoothPlacementFloat) +
-                    expandHorizontally(MotionTokens.SmoothPlacementIntSize),
+                    expandHorizontally(
+                        animationSpec = MotionTokens.SmoothPlacementIntSize,
+                        expandFrom = Alignment.Start,
+                    ),
                 exit = fadeOut(MotionTokens.SmoothPlacementFloat) +
-                    shrinkHorizontally(MotionTokens.SmoothPlacementIntSize)
+                    shrinkHorizontally(
+                        animationSpec = MotionTokens.SmoothPlacementIntSize,
+                        shrinkTowards = Alignment.Start,
+                    )
             ) {
                 Text(
                     text = title,
@@ -556,23 +589,41 @@ private fun FloatingDockPreview() {
                     modifier = Modifier.padding(horizontal = 12.dp)
                 ) {
                     ExpressiveDockTabItem(
-                        icon = Icons.Default.Book,
                         title = "书架",
                         isSelected = selectedIndex == 0,
                         onClick = { selectedIndex = 0 }
-                    )
+                    ) { tintProvider, reselectTick ->
+                        AnimatedBookshelfIcon(
+                            isSelected = selectedIndex == 0,
+                            tintProvider = tintProvider,
+                            contentDescription = "书架",
+                            pulseTick = reselectTick,
+                        )
+                    }
                     ExpressiveDockTabItem(
-                        icon = Icons.Default.History,
                         title = "足迹",
                         isSelected = selectedIndex == 1,
                         onClick = { selectedIndex = 1 }
-                    )
+                    ) { tintProvider, reselectTick ->
+                        AnimatedHistoryIcon(
+                            isSelected = selectedIndex == 1,
+                            tintProvider = tintProvider,
+                            contentDescription = "足迹",
+                            pulseTick = reselectTick,
+                        )
+                    }
                     ExpressiveDockTabItem(
-                        icon = Icons.Default.Settings,
                         title = "设置",
                         isSelected = selectedIndex == 2,
                         onClick = { selectedIndex = 2 }
-                    )
+                    ) { tintProvider, reselectTick ->
+                        AnimatedSettingsIcon(
+                            isSelected = selectedIndex == 2,
+                            tintProvider = tintProvider,
+                            contentDescription = "设置",
+                            pulseTick = reselectTick,
+                        )
+                    }
                 }
             }
         }
@@ -592,17 +643,29 @@ private fun FloatingDockDarkPreview() {
                     modifier = Modifier.padding(horizontal = 12.dp)
                 ) {
                     ExpressiveDockTabItem(
-                        icon = Icons.Default.Book,
                         title = "书架",
                         isSelected = selectedIndex == 0,
                         onClick = { selectedIndex = 0 }
-                    )
+                    ) { tintProvider, reselectTick ->
+                        AnimatedBookshelfIcon(
+                            isSelected = selectedIndex == 0,
+                            tintProvider = tintProvider,
+                            contentDescription = "书架",
+                            pulseTick = reselectTick,
+                        )
+                    }
                     ExpressiveDockTabItem(
-                        icon = Icons.Default.History,
                         title = "足迹",
                         isSelected = selectedIndex == 1,
                         onClick = { selectedIndex = 1 }
-                    )
+                    ) { tintProvider, reselectTick ->
+                        AnimatedHistoryIcon(
+                            isSelected = selectedIndex == 1,
+                            tintProvider = tintProvider,
+                            contentDescription = "足迹",
+                            pulseTick = reselectTick,
+                        )
+                    }
                 }
             }
         }
