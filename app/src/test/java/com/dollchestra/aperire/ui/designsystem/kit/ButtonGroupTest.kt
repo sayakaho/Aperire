@@ -133,4 +133,51 @@ class ButtonGroupTest {
         assertEquals(SwitchSizeMode.Snappy, crossfade.sizeMode)
         assertTrue(crossfade.clip)
     }
+
+    @Test
+    fun testResolveScrollableButtonGroupTargetPxCentersAndClampsLtrAndRtl() {
+        val middle = resolveScrollableButtonGroupTargetPx(
+            physicalBounds = ButtonGroupItemBounds(left = 500, right = 620),
+            contentWidth = 1360,
+            viewportWidth = 360,
+            maxScroll = 1000,
+        )
+        assertEquals(380, middle)
+
+        val secondAfterShortFirst = resolveScrollableButtonGroupTargetPx(
+            physicalBounds = ButtonGroupItemBounds(left = 74, right = 214),
+            contentWidth = 1860,
+            viewportWidth = 360,
+            maxScroll = 1500,
+        )
+        assertEquals(0, secondAfterShortFirst)
+
+        val penultimateBeforeShortLast = resolveScrollableButtonGroupTargetPx(
+            physicalBounds = ButtonGroupItemBounds(left = 1500, right = 1660),
+            contentWidth = 1740,
+            viewportWidth = 360,
+            maxScroll = 1380,
+        )
+        assertEquals(1380, penultimateBeforeShortLast)
+        assertTrue(1500 - penultimateBeforeShortLast >= 0)
+        assertTrue(1660 - penultimateBeforeShortLast <= 360)
+
+        val widerThanViewport = resolveScrollableButtonGroupTargetPx(
+            physicalBounds = ButtonGroupItemBounds(left = 420, right = 860),
+            contentWidth = 1300,
+            viewportWidth = 300,
+            maxScroll = 1000,
+        )
+        assertEquals(420, widerThanViewport)
+
+        val rtlMiddle = resolveScrollableButtonGroupTargetPx(
+            physicalBounds = ButtonGroupItemBounds(left = 740, right = 860),
+            contentWidth = 1360,
+            viewportWidth = 360,
+            maxScroll = 1000,
+            isRtl = true,
+        )
+        // RTL 物理 [740, 860] -> 逻辑距右端 [500, 620]，中心 560 - 180 = 380
+        assertEquals(380, rtlMiddle)
+    }
 }

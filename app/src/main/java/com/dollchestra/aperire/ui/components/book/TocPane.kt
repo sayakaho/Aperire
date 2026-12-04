@@ -2,25 +2,19 @@ package com.dollchestra.aperire.ui.components.book
 
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,10 +43,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -64,18 +56,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.rememberIsolatedNestedScrollConnection
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -84,9 +78,9 @@ import kotlin.math.abs
 private object TocPaneDefaults {
     const val PRE_JUMP_WINDOW_ITEMS = 8
     const val READING_CONTEXT_LEADING_ITEMS = 2
-    const val RAIL_CENTER_DURATION_MS = 220
     const val INDENT_STEP_DP = 18
     const val GUIDE_LINE_OFFSET_DP = 14
+    val RAIL_ITEM_MAX_WIDTH: Dp = 200.dp
 }
 
 data class FlatTocItem(
@@ -103,7 +97,7 @@ data class FlatTocItem(
 class TocNavigationState internal constructor(
     val listState: LazyListState,
     val topRailScrollState: ScrollState,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
 ) {
     var topNodes: List<TocNode> by mutableStateOf(emptyList())
         internal set
@@ -111,15 +105,17 @@ class TocNavigationState internal constructor(
         internal set
     var activeTopNodeId: String? by mutableStateOf(null)
         internal set
+    internal var railRecenterSignal: Int by mutableIntStateOf(0)
+        private set
     internal var flatItems: List<FlatTocItem> = emptyList()
     internal var currentReadingPos: Int by mutableIntStateOf(-1)
 
-    private var activeScrollJob: Job? = null
+    private var activeListScrollJob: Job? = null
 
     fun scrollToTopNode(targetNode: TocNode) {
         val targetIndex = flatItems.indexOfFirst { it.node.id == targetNode.id }
         if (targetIndex < 0) return
-        launchExclusiveScroll {
+        launchExclusiveListScroll {
             listState.smoothJumpToItem(targetIndex)
         }
     }
@@ -128,13 +124,9 @@ class TocNavigationState internal constructor(
         val targetPos = currentReadingPos
         if (targetPos < 0) return
         val targetScrollIndex = (targetPos - TocPaneDefaults.READING_CONTEXT_LEADING_ITEMS).coerceAtLeast(0)
-        launchExclusiveScroll {
-            launch { listState.smoothJumpToItem(targetScrollIndex) }
-            val activeId = activeTopNodeId
-            if (showTopRail && activeId != null) {
-                val tabIndex = topNodes.indexOfFirst { it.id == activeId }
-                launch { topRailScrollState.animateCenterToTab(tabIndex, topNodes.size) }
-            }
+        railRecenterSignal++
+        launchExclusiveListScroll {
+            listState.smoothJumpToItem(targetScrollIndex)
         }
     }
 
@@ -145,16 +137,11 @@ class TocNavigationState internal constructor(
         if (listState.firstVisibleItemIndex != targetScrollIndex) {
             listState.scrollToItem(targetScrollIndex)
         }
-        val activeId = activeTopNodeId
-        if (showTopRail && activeId != null) {
-            val tabIndex = topNodes.indexOfFirst { it.id == activeId }
-            topRailScrollState.animateCenterToTab(tabIndex, topNodes.size, animate = false)
-        }
     }
 
-    private fun launchExclusiveScroll(block: suspend CoroutineScope.() -> Unit) {
-        activeScrollJob?.cancel()
-        activeScrollJob = scope.launch(block = block)
+    private fun launchExclusiveListScroll(block: suspend CoroutineScope.() -> Unit) {
+        activeListScrollJob?.cancel()
+        activeListScrollJob = scope.launch(block = block)
     }
 }
 
@@ -181,7 +168,7 @@ fun rememberTocNavigationState(
         TocNavigationState(
             listState = listState,
             topRailScrollState = topRailScrollState,
-            scope = coroutineScope
+            scope = coroutineScope,
         )
     }
 
@@ -314,55 +301,29 @@ fun TocPreviewList(
 }
 
 /**
- * 顶层大卷（分卷）横向胶囊导航栏。
+ * 顶层大卷（分卷）横向快速选择栏，复用设计系统 [ButtonGroupVariant.Scrollable]。
  */
 @Composable
 fun TopNodeRail(
     navigationState: TocNavigationState,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(navigationState.topRailScrollState)
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            navigationState.topNodes.forEach { node ->
-                val isCurrentReading = node.id == navigationState.activeTopNodeId
-
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(PillShape)
-                        .background(
-                            if (isCurrentReading) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceBright
-                            }
-                        )
-                        .clickable { navigationState.scrollToTopNode(node) }
-                        .padding(horizontal = 14.dp)
-                ) {
-                    Text(
-                        text = node.title,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isCurrentReading) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                    )
-                }
-            }
-        }
+    val topNodes = navigationState.topNodes
+    val activeTopNode = remember(topNodes, navigationState.activeTopNodeId) {
+        topNodes.firstOrNull { it.id == navigationState.activeTopNodeId }
     }
+
+    ButtonGroup(
+        items = topNodes,
+        selectedItem = activeTopNode,
+        onItemSelected = navigationState::scrollToTopNode,
+        variant = ButtonGroupVariant.Scrollable,
+        maxItemWidth = TocPaneDefaults.RAIL_ITEM_MAX_WIDTH,
+        scrollState = navigationState.topRailScrollState,
+        recenterSignal = navigationState.railRecenterSignal,
+        itemLabel = { it.title },
+        modifier = modifier.fillMaxWidth(),
+    )
 }
 
 // endregion
@@ -570,30 +531,6 @@ private suspend fun LazyListState.smoothJumpToItem(targetIndex: Int) {
         }
     } else {
         animateScrollToItem(targetIndex)
-    }
-}
-
-private suspend fun ScrollState.animateCenterToTab(
-    tabIndex: Int,
-    totalTabs: Int,
-    animate: Boolean = true
-) {
-    if (tabIndex < 0 || totalTabs <= 1) return
-    val resolvedMaxScroll = if (maxValue == Int.MAX_VALUE) {
-        snapshotFlow { maxValue }.first { it != Int.MAX_VALUE }
-    } else {
-        maxValue
-    }
-    if (resolvedMaxScroll <= 0) return
-
-    val targetScroll = (resolvedMaxScroll.toLong() * tabIndex / (totalTabs - 1)).toInt()
-    if (animate) {
-        animateScrollTo(
-            targetScroll,
-            animationSpec = tween(TocPaneDefaults.RAIL_CENTER_DURATION_MS, easing = FastOutSlowInEasing)
-        )
-    } else {
-        scrollTo(targetScroll)
     }
 }
 
