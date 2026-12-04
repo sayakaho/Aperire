@@ -4,7 +4,9 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -13,6 +15,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,12 +43,16 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -63,20 +70,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.LocalWindowScrubState
 import com.dollchestra.aperire.domain.reader.MagneticDetentResult
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 // region 1. 进度条面板入口与配置契约
 
 internal const val PROGRESS_CONVERGENCE_TOLERANCE = 0.025f
+internal const val HANDLE_GRAB_TOLERANCE = 0.065f
+private const val EDGE_PUSH_HAPTIC_MIN_INTERVAL_NS = 45_000_000L
+private const val NANOS_PER_SECOND = 1_000_000_000f
 internal val PENDING_SEEK_WATCHDOG = 1200.milliseconds
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -128,9 +141,71 @@ fun ReaderProgressPanel(
     }
 
     val seekState = seekController.state
-    val isDragging = seekState is SliderSeekState.Dragging
-    val activeDetent = (seekState as? SliderSeekState.Dragging)?.activeDetent
+    val draggingState = seekState as? SliderSeekState.Dragging
+    val isDragging = draggingState != null
+    val activeDetent = draggingState?.activeDetent
+    val localWindow = draggingState?.localWindow
+    val isLocalDragging = localWindow != null
+    val isFastScrubbing = draggingState?.isFastScrubbing == true
+    val isDenseBook = ReaderSeekMath.isDenseChapterBook(chapters.size)
     val displayProgress = seekState.displayProgress(currentProgressPercent)
+    val latestChapterBreakpoints by rememberUpdatedState(chapterBreakpoints)
+    val latestChapterCount by rememberUpdatedState(chapters.size)
+
+    LaunchedEffect(isLocalDragging) {
+        if (!isLocalDragging) return@LaunchedEffect
+        var lastFrameNs = 0L
+        var holdDurationSeconds = 0f
+        var lastDirection = 0
+        var lastHapticNs = 0L
+
+        while (isActive) {
+            withFrameNanos { frameNs ->
+                val currentLocal = (seekController.state as? SliderSeekState.Dragging)?.localWindow
+                if (currentLocal == null) {
+                    lastFrameNs = frameNs
+                    holdDurationSeconds = 0f
+                    lastDirection = 0
+                    return@withFrameNanos
+                }
+                val count = latestChapterCount
+                val direction = ReaderSeekMath.computeEdgePushDirection(
+                    thumbFraction = currentLocal.thumbFraction,
+                    chapterPos = currentLocal.chapterPos,
+                    chapterCount = count
+                )
+                if (direction == 0) {
+                    lastFrameNs = frameNs
+                    holdDurationSeconds = 0f
+                    lastDirection = 0
+                    return@withFrameNanos
+                }
+                val dt = if (lastFrameNs == 0L) {
+                    0f
+                } else {
+                    ((frameNs - lastFrameNs).coerceAtLeast(0L) / NANOS_PER_SECOND).coerceAtMost(0.1f)
+                }
+                lastFrameNs = frameNs
+                if (direction != lastDirection) {
+                    holdDurationSeconds = 0f
+                    lastDirection = direction
+                } else {
+                    holdDurationSeconds += dt
+                }
+                val shouldHaptic = seekController.onEdgePushStep(
+                    deltaSeconds = dt,
+                    holdDurationSeconds = holdDurationSeconds,
+                    breakpoints = latestChapterBreakpoints,
+                    chapterCount = count,
+                    isPanelVisible = latestIsVisible
+                )
+                if (shouldHaptic && frameNs - lastHapticNs >= EDGE_PUSH_HAPTIC_MIN_INTERVAL_NS) {
+                    lastHapticNs = frameNs
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            }
+        }
+    }
 
     val activeChapterIndex = remember(
         seekState,
@@ -138,11 +213,15 @@ fun ReaderProgressPanel(
         displayProgress,
         isDragging,
         activeDetent,
+        localWindow,
         chapters,
         chapterBreakpoints
     ) {
         if (seekState is SliderSeekState.Idle && currentChapterIndex in chapters.indices) {
             currentChapterIndex
+        } else if (localWindow != null && chapters.isNotEmpty()) {
+            (draggingState.lastSnappedIndex ?: localWindow.focusedChapterIndex)
+                .coerceIn(0, chapters.lastIndex)
         } else {
             val snappedIdx = if (isDragging && activeDetent?.isDetented == true) {
                 activeDetent.nearestChapterIndex
@@ -166,18 +245,31 @@ fun ReaderProgressPanel(
         chapters.getOrNull(activeChapterIndex + 1)
     }
 
-    val activeDividers = remember(displayProgress, visibleDividers, chapterBreakpoints, chapters.size, isDragging) {
-        ReaderSeekMath.resolveActiveDividers(
-            currentProgress = displayProgress,
-            staticDividers = visibleDividers,
-            breakpoints = chapterBreakpoints,
-            chapterCount = chapters.size,
-            isDragging = isDragging
-        )
-    }
-
-    val activeSeekDividers = remember(activeDividers, chapterBreakpoints) {
-        ReaderSeekMath.buildSeekDividers(activeDividers, chapterBreakpoints)
+    val activeSeekDividers = remember(
+        displayProgress,
+        visibleDividers,
+        chapterBreakpoints,
+        chapters.size,
+        isDragging,
+        localWindow
+    ) {
+        if (localWindow != null) {
+            ReaderSeekMath.buildLocalWindowSeekDividers(
+                windowStartChapter = localWindow.windowStartChapter,
+                chapterCount = chapters.size
+            )
+        } else if (ReaderSeekMath.isDenseChapterBook(chapters.size)) {
+            emptyList()
+        } else {
+            val activeDividers = ReaderSeekMath.resolveActiveDividers(
+                currentProgress = displayProgress,
+                staticDividers = visibleDividers,
+                breakpoints = chapterBreakpoints,
+                chapterCount = chapters.size,
+                isDragging = isDragging
+            )
+            ReaderSeekMath.buildSeekDividers(activeDividers, chapterBreakpoints)
+        }
     }
 
     Column(
@@ -188,6 +280,8 @@ fun ReaderProgressPanel(
     ) {
         ProgressInfoIsland(
             isDragging = isDragging,
+            isFastScrubbing = isFastScrubbing,
+            isDenseBook = isDenseBook,
             activeChapterIndex = activeChapterIndex,
             currentChapterTitle = currentChapterTitle,
             displayProgress = displayProgress,
@@ -223,16 +317,53 @@ fun ReaderProgressPanel(
                     .weight(1f)
                     .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Panel)
             ) {
-                val clampedProgress = displayProgress.coerceIn(0f, 1f)
+                val clampedDisplayProgress = displayProgress.coerceIn(0f, 1f)
+                val targetThumbPosition = seekState.thumbPosition(currentProgressPercent).coerceIn(0f, 1f)
                 val progressSliderState = rememberSliderState(
-                    value = clampedProgress,
+                    value = targetThumbPosition,
                     trackRange = 0f..1f
                 )
-                LaunchedEffect(clampedProgress) {
-                    if (progressSliderState.value != clampedProgress) {
-                        progressSliderState.value = clampedProgress
+                val settleAnimatable = remember { Animatable(targetThumbPosition) }
+                var isSettlingFromLocal by remember { mutableStateOf(false) }
+                var lastLocalThumbFraction by remember { mutableFloatStateOf(targetThumbPosition) }
+
+                if (isLocalDragging) {
+                    isSettlingFromLocal = true
+                    lastLocalThumbFraction = targetThumbPosition
+                }
+
+                LaunchedEffect(isDragging, clampedDisplayProgress, targetThumbPosition) {
+                    if (isDragging) {
+                        if (progressSliderState.value != targetThumbPosition) {
+                            progressSliderState.value = targetThumbPosition
+                        }
+                        settleAnimatable.snapTo(targetThumbPosition)
+                    } else if (isSettlingFromLocal) {
+                        val startFraction = if (settleAnimatable.isRunning) {
+                            settleAnimatable.value
+                        } else {
+                            lastLocalThumbFraction
+                        }.coerceIn(0f, 1f)
+                        settleAnimatable.snapTo(startFraction)
+                        if (abs(startFraction - clampedDisplayProgress) > ReaderSeekMath.EPSILON) {
+                            settleAnimatable.animateTo(
+                                targetValue = clampedDisplayProgress,
+                                animationSpec = MotionTokens.smoothPlacement()
+                            ) {
+                                progressSliderState.value = value
+                            }
+                        } else {
+                            progressSliderState.value = clampedDisplayProgress
+                        }
+                        isSettlingFromLocal = false
+                    } else {
+                        if (progressSliderState.value != clampedDisplayProgress) {
+                            progressSliderState.value = clampedDisplayProgress
+                        }
+                        settleAnimatable.snapTo(clampedDisplayProgress)
                     }
                 }
+
                 Slider(
                     state = progressSliderState,
                     onValueChange = { newVal ->
@@ -242,9 +373,14 @@ fun ReaderProgressPanel(
                             chapterCount = chapters.size,
                             isPanelVisible = latestIsVisible
                         )
-                        progressSliderState.value = seekController.state
-                            .displayProgress(currentProgressPercent)
+                        val updatedThumb = seekController.state
+                            .thumbPosition(currentProgressPercent)
                             .coerceIn(0f, 1f)
+                        progressSliderState.value = updatedThumb
+                        if ((seekController.state as? SliderSeekState.Dragging)?.localWindow != null) {
+                            isSettlingFromLocal = true
+                            lastLocalThumbFraction = updatedThumb
+                        }
                         if (shouldHaptic) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
@@ -319,6 +455,8 @@ fun ReaderProgressPanel(
 @Composable
 private fun ProgressInfoIsland(
     isDragging: Boolean,
+    isFastScrubbing: Boolean,
+    isDenseBook: Boolean,
     activeChapterIndex: Int,
     currentChapterTitle: String,
     displayProgress: Float,
@@ -327,43 +465,27 @@ private fun ProgressInfoIsland(
     hasNextChapter: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val infoIslandBgColor by animateColorAsState(
-        targetValue = if (isDragging) {
-            MaterialTheme.colorScheme.inverseSurface
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest
-        },
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "info_island_bg"
-    )
-    val infoIslandTextColor by animateColorAsState(
-        targetValue = if (isDragging) {
-            MaterialTheme.colorScheme.inverseOnSurface
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "info_island_text"
-    )
-    val infoIslandPercentColor by animateColorAsState(
-        targetValue = if (isDragging) {
-            MaterialTheme.colorScheme.inversePrimary
-        } else {
-            MaterialTheme.colorScheme.primary
-        },
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "info_island_percent"
-    )
+    val infoIslandBgColor = MaterialTheme.colorScheme.inverseSurface
+    val infoIslandTextColor = MaterialTheme.colorScheme.inverseOnSurface
+    val infoIslandPercentColor = MaterialTheme.colorScheme.inversePrimary
     val infoIslandScaleState = animateFloatAsState(
-        targetValue = if (isDragging) 1.05f else 1.0f,
+        targetValue = if (isDragging) 1.04f else 1.0f,
         animationSpec = MotionTokens.bouncyInteractive(),
         label = "info_island_scale"
     )
-    val infoIslandDragElevation by animateFloatAsState(
-        targetValue = if (isDragging) 1f else 0f,
+    val centerPillHighlightState = animateFloatAsState(
+        targetValue = if (isDragging) 0.16f else 0f,
         animationSpec = MotionTokens.smoothPlacement(),
-        label = "info_island_drag_elevation"
+        label = "info_island_center_pill_alpha"
     )
+    val formattedPercent = remember(displayProgress, isDenseBook) {
+        val percentValue = (displayProgress * 100f).coerceIn(0f, 100f)
+        if (isDenseBook) {
+            String.format(Locale.US, "%.1f%%", percentValue)
+        } else {
+            "${percentValue.roundToInt()}%"
+        }
+    }
 
     Box(modifier = modifier) {
         Surface(
@@ -377,25 +499,18 @@ private fun ProgressInfoIsland(
                 }
                 .aperireDropShadow(
                     shape = PillShape,
-                    level = AperireShadowLevel.Card,
-                    alpha = 1f - infoIslandDragElevation
-                )
-                .aperireDropShadow(
-                    shape = PillShape,
-                    level = AperireShadowLevel.Floating,
-                    alpha = infoIslandDragElevation
+                    level = AperireShadowLevel.Panel
                 )
         ) {
+            // 静止、拖动与退场保持恒定垂直/水平内边距，杜绝退场期间高度闪变与首帧重测抖动。
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(
-                    horizontal = if (isDragging) 8.dp else 14.dp,
-                    vertical = if (isDragging) 4.dp else 6.dp
-                )
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 AdjacentChapterPill(
                     visible = isDragging && hasPrevChapter,
+                    isFastScrubbing = isFastScrubbing,
                     targetChapterIndex = activeChapterIndex - 1,
                     chapters = chapters,
                     textColor = infoIslandTextColor,
@@ -404,47 +519,48 @@ private fun ProgressInfoIsland(
                     modifier = Modifier.weight(1f, fill = false)
                 )
 
-                Surface(
-                    shape = PillShape,
-                    color = if (isDragging) MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.16f) else Color.Transparent,
-                    modifier = Modifier.padding(horizontal = 2.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(
-                            horizontal = if (isDragging) 10.dp else 0.dp,
-                            vertical = if (isDragging) 4.dp else 0.dp
-                        )
-                    ) {
-                        AnimatedContent(
-                            targetState = activeChapterIndex,
-                            transitionSpec = { tapeTransitionSpec() },
-                            label = "center_chapter_title_anim",
-                            modifier = Modifier.weight(1f, fill = false)
-                        ) { curIdx ->
-                            val curCh = chapters.getOrNull(curIdx)
-                            val title = curCh?.title ?: currentChapterTitle
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (isDragging) FontWeight.Bold else FontWeight.Normal,
-                                color = infoIslandTextColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .padding(horizontal = 2.dp)
+                        .clip(PillShape)
+                        .drawBehind {
+                            val alpha = centerPillHighlightState.value
+                            if (alpha > 0f) {
+                                drawRect(color = infoIslandTextColor.copy(alpha = alpha))
+                            }
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    AnimatedContent(
+                        targetState = activeChapterIndex,
+                        transitionSpec = { chapterTitleTransitionSpec(isFastScrubbing) },
+                        label = "center_chapter_title_anim",
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) { curIdx ->
+                        val curCh = chapters.getOrNull(curIdx)
+                        val title = curCh?.title ?: currentChapterTitle
                         Text(
-                            text = "${(displayProgress * 100f).roundToInt().coerceIn(0, 100)}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = infoIslandPercentColor
+                            text = title,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = infoIslandTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = formattedPercent,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = infoIslandPercentColor
+                    )
                 }
 
                 AdjacentChapterPill(
                     visible = isDragging && hasNextChapter,
+                    isFastScrubbing = isFastScrubbing,
                     targetChapterIndex = activeChapterIndex + 1,
                     chapters = chapters,
                     textColor = infoIslandTextColor,
@@ -460,6 +576,7 @@ private fun ProgressInfoIsland(
 @Composable
 private fun AdjacentChapterPill(
     visible: Boolean,
+    isFastScrubbing: Boolean,
     targetChapterIndex: Int,
     chapters: List<Chapter>,
     textColor: Color,
@@ -467,37 +584,42 @@ private fun AdjacentChapterPill(
     label: String,
     modifier: Modifier = Modifier
 ) {
+    val edgeAlign = if (isLeading) Alignment.End else Alignment.Start
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(MotionTokens.smoothPlacement()) + expandHorizontally(),
-        exit = fadeOut(MotionTokens.smoothPlacement()) + shrinkHorizontally(),
+        enter = fadeIn(MotionTokens.smoothPlacement()) + expandHorizontally(
+            animationSpec = MotionTokens.smoothPlacement(),
+            expandFrom = edgeAlign
+        ),
+        exit = fadeOut(MotionTokens.smoothPlacement()) + shrinkHorizontally(
+            animationSpec = MotionTokens.smoothPlacement(),
+            shrinkTowards = edgeAlign
+        ),
         modifier = modifier
     ) {
         AnimatedContent(
             targetState = targetChapterIndex,
-            transitionSpec = { tapeTransitionSpec() },
+            transitionSpec = { chapterTitleTransitionSpec(isFastScrubbing) },
             label = label
         ) { chapterIdx ->
             val chapter = chapters.getOrNull(chapterIdx)
             if (chapter != null) {
-                Surface(
-                    shape = PillShape,
-                    color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.12f),
-                    modifier = Modifier.padding(
-                        start = if (isLeading) 0.dp else 4.dp,
-                        end = if (isLeading) 4.dp else 0.dp
-                    )
-                ) {
-                    Text(
-                        text = chapter.title,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = textColor.copy(alpha = 0.65f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = if (isLeading) TextAlign.End else TextAlign.Start,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
+                Text(
+                    text = chapter.title,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = textColor.copy(alpha = 0.65f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = if (isLeading) TextAlign.End else TextAlign.Start,
+                    modifier = Modifier
+                        .padding(
+                            start = if (isLeading) 0.dp else 4.dp,
+                            end = if (isLeading) 4.dp else 0.dp
+                        )
+                        .clip(PillShape)
+                        .background(textColor.copy(alpha = 0.12f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
             }
         }
     }
@@ -549,6 +671,15 @@ private fun ChapterStepButton(
     }
 }
 
+private fun AnimatedContentTransitionScope<Int>.chapterTitleTransitionSpec(
+    isFastScrubbing: Boolean
+): ContentTransform {
+    if (isFastScrubbing) {
+        return EnterTransition.None togetherWith ExitTransition.None
+    }
+    return tapeTransitionSpec()
+}
+
 private fun AnimatedContentTransitionScope<Int>.tapeTransitionSpec(): ContentTransform {
     val direction = if (targetState > initialState) 1 else -1
     return (slideInHorizontally(
@@ -589,17 +720,27 @@ internal sealed interface SliderSeekState {
     data class Dragging(
         val progress: Float,
         val activeDetent: MagneticDetentResult?,
-        val lastSnappedIndex: Int?
+        val lastSnappedIndex: Int?,
+        val thumbFraction: Float = progress,
+        val localWindow: LocalWindowScrubState? = null,
+        val isFastScrubbing: Boolean = false
     ) : SliderSeekState
 
     data class PendingSeek(
         val targetProgress: Float,
-        val generation: Long
+        val generation: Long,
+        val targetChapterIndex: Int? = null
     ) : SliderSeekState
 
     fun displayProgress(currentProgressPercent: Float): Float = when (this) {
         Idle -> currentProgressPercent
         is Dragging -> progress
+        is PendingSeek -> targetProgress
+    }
+
+    fun thumbPosition(currentProgressPercent: Float): Float = when (this) {
+        Idle -> currentProgressPercent
+        is Dragging -> thumbFraction
         is PendingSeek -> targetProgress
     }
 }
@@ -608,9 +749,64 @@ internal fun reduceSliderDrag(
     currentState: SliderSeekState,
     rawProgress: Float,
     breakpoints: FloatArray,
-    chapterCount: Int
+    chapterCount: Int,
+    baselineExternal: ExternalSeekSnapshot? = null
 ): SliderDragStepResult {
     val clamped = if (rawProgress.isFinite()) rawProgress.coerceIn(0f, 1f) else 0f
+    if (ReaderSeekMath.isDenseChapterBook(chapterCount)) {
+        val existingDragging = currentState as? SliderSeekState.Dragging
+        val existingWindow = existingDragging?.localWindow
+        val nextWindow = if (existingWindow != null) {
+            ReaderSeekMath.updateLocalWindowThumb(
+                current = existingWindow,
+                newThumbFraction = clamped,
+                chapterCount = chapterCount
+            )
+        } else {
+            val pendingState = currentState as? SliderSeekState.PendingSeek
+            val referenceProgress = (pendingState?.targetProgress ?: baselineExternal?.progressPercent)
+                ?.coerceIn(0f, 1f)
+                ?: clamped
+            val referenceChapter = pendingState?.targetChapterIndex ?: baselineExternal?.chapterIndex ?: -1
+            val isHandleGrab = referenceChapter in 0 until chapterCount &&
+                abs(clamped - referenceProgress) <= HANDLE_GRAB_TOLERANCE
+            val anchorChapter = if (isHandleGrab) {
+                referenceChapter
+            } else {
+                ReaderSeekMath.findChapterIndex(clamped, breakpoints, chapterCount)
+            }
+            ReaderSeekMath.initLocalWindowScrub(
+                anchorThumbFraction = clamped,
+                anchorChapterIndex = anchorChapter,
+                chapterCount = chapterCount
+            )
+        }
+        val (resolvedIdx, resolvedProgress) = ReaderSeekMath.resolveChapterStartProgress(
+            chapterIndex = nextWindow.focusedChapterIndex,
+            breakpoints = breakpoints,
+            chapterCount = chapterCount
+        )
+        val previousIndex = existingDragging?.lastSnappedIndex
+        val shouldHaptic = existingWindow != null && previousIndex != null && resolvedIdx != previousIndex
+        val keepFastScrub = existingDragging?.isFastScrubbing == true &&
+            ReaderSeekMath.computeEdgePushDirection(
+                thumbFraction = nextWindow.thumbFraction,
+                chapterPos = nextWindow.chapterPos,
+                chapterCount = chapterCount
+            ) != 0
+        return SliderDragStepResult(
+            nextState = SliderSeekState.Dragging(
+                progress = resolvedProgress,
+                activeDetent = null,
+                lastSnappedIndex = resolvedIdx,
+                thumbFraction = nextWindow.thumbFraction,
+                localWindow = nextWindow,
+                isFastScrubbing = keepFastScrub
+            ),
+            shouldTriggerSnapHaptic = shouldHaptic
+        )
+    }
+
     val detent = ReaderSeekMath.calculateMagneticDetent(
         rawProgress = clamped,
         breakpoints = breakpoints,
@@ -635,12 +831,64 @@ internal fun reduceSliderDrag(
     )
 }
 
+internal fun reduceLocalWindowEdgePush(
+    currentState: SliderSeekState,
+    deltaSeconds: Float,
+    holdDurationSeconds: Float,
+    breakpoints: FloatArray,
+    chapterCount: Int
+): SliderDragStepResult? {
+    val dragging = currentState as? SliderSeekState.Dragging ?: return null
+    val currentWindow = dragging.localWindow ?: return null
+    val (nextWindow, speed) = ReaderSeekMath.advanceLocalWindowEdgePush(
+        current = currentWindow,
+        deltaSeconds = deltaSeconds,
+        holdDurationSeconds = holdDurationSeconds,
+        chapterCount = chapterCount
+    )
+    if (nextWindow == currentWindow) return null
+    val (resolvedIdx, resolvedProgress) = ReaderSeekMath.resolveChapterStartProgress(
+        chapterIndex = nextWindow.focusedChapterIndex,
+        breakpoints = breakpoints,
+        chapterCount = chapterCount
+    )
+    val shouldHaptic = dragging.lastSnappedIndex != null && resolvedIdx != dragging.lastSnappedIndex
+    return SliderDragStepResult(
+        nextState = dragging.copy(
+            progress = resolvedProgress,
+            lastSnappedIndex = resolvedIdx,
+            thumbFraction = nextWindow.thumbFraction,
+            localWindow = nextWindow,
+            isFastScrubbing = speed >= ReaderSeekMath.FAST_SCRUB_SPEED_THRESHOLD
+        ),
+        shouldTriggerSnapHaptic = shouldHaptic
+    )
+}
+
 internal fun finishSliderDrag(
     currentState: SliderSeekState,
-    nextGeneration: Long
+    nextGeneration: Long,
+    baselineExternal: ExternalSeekSnapshot? = null
 ): SliderFinishResult {
     if (currentState !is SliderSeekState.Dragging) {
         return SliderFinishResult(nextState = currentState, committedProgress = null)
+    }
+    if (currentState.localWindow != null) {
+        val targetChapterIndex = currentState.lastSnappedIndex ?: currentState.localWindow.focusedChapterIndex
+        if (baselineExternal != null &&
+            baselineExternal.chapterIndex >= 0 &&
+            targetChapterIndex == baselineExternal.chapterIndex
+        ) {
+            return SliderFinishResult(nextState = SliderSeekState.Idle, committedProgress = null)
+        }
+        return SliderFinishResult(
+            nextState = SliderSeekState.PendingSeek(
+                targetProgress = currentState.progress,
+                generation = nextGeneration,
+                targetChapterIndex = targetChapterIndex
+            ),
+            committedProgress = currentState.progress
+        )
     }
     val finalProgress = currentState.activeDetent
         ?.takeIf { it.isDetented && it.nearestBreakpoint != null }
@@ -649,7 +897,8 @@ internal fun finishSliderDrag(
     return SliderFinishResult(
         nextState = SliderSeekState.PendingSeek(
             targetProgress = finalProgress,
-            generation = nextGeneration
+            generation = nextGeneration,
+            targetChapterIndex = currentState.activeDetent?.takeIf { it.isDetented }?.nearestChapterIndex
         ),
         committedProgress = finalProgress
     )
@@ -661,6 +910,19 @@ internal fun resolveSeekConvergence(
     currentExternal: ExternalSeekSnapshot
 ): SliderSeekState {
     if (state !is SliderSeekState.PendingSeek) return state
+
+    val hasTargetChapter = state.targetChapterIndex != null && currentExternal.chapterIndex >= 0
+    if (hasTargetChapter) {
+        val reachedTargetChapter = currentExternal.chapterIndex == state.targetChapterIndex
+        val externalChapterShifted = previousExternal.chapterIndex >= 0 &&
+            currentExternal.chapterIndex != previousExternal.chapterIndex
+        return if (reachedTargetChapter || externalChapterShifted) {
+            SliderSeekState.Idle
+        } else {
+            state
+        }
+    }
+
     val isConverged = abs(currentExternal.progressPercent - state.targetProgress) <= PROGRESS_CONVERGENCE_TOLERANCE
     if (isConverged) return SliderSeekState.Idle
 
@@ -712,8 +974,31 @@ internal class SliderSeekController(
             currentState = state,
             rawProgress = rawProgress,
             breakpoints = breakpoints,
-            chapterCount = chapterCount
+            chapterCount = chapterCount,
+            baselineExternal = baselineExternal
         )
+        state = step.nextState
+        return step.shouldTriggerSnapHaptic
+    }
+
+    fun onEdgePushStep(
+        deltaSeconds: Float,
+        holdDurationSeconds: Float,
+        breakpoints: FloatArray,
+        chapterCount: Int,
+        isPanelVisible: Boolean
+    ): Boolean {
+        if (!isPanelVisible) {
+            state = SliderSeekState.Idle
+            return false
+        }
+        val step = reduceLocalWindowEdgePush(
+            currentState = state,
+            deltaSeconds = deltaSeconds,
+            holdDurationSeconds = holdDurationSeconds,
+            breakpoints = breakpoints,
+            chapterCount = chapterCount
+        ) ?: return false
         state = step.nextState
         return step.shouldTriggerSnapHaptic
     }
@@ -725,12 +1010,13 @@ internal class SliderSeekController(
         }
         val result = finishSliderDrag(
             currentState = state,
-            nextGeneration = generation + 1L
+            nextGeneration = generation + 1L,
+            baselineExternal = baselineExternal
         )
         if (result.committedProgress != null) {
             generation += 1L
-            state = result.nextState
         }
+        state = result.nextState
         return result.committedProgress
     }
 

@@ -3,6 +3,7 @@ package com.dollchestra.aperire.domain.reader
 import com.dollchestra.aperire.domain.book.Chapter
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 data class SeekTarget(
@@ -33,6 +34,13 @@ data class SeekDivider(
     val percent: Float,
     val leftRadius: Float,
     val rightRadius: Float
+)
+
+data class LocalWindowScrubState(
+    val windowStartChapter: Float,
+    val thumbFraction: Float,
+    val chapterPos: Float,
+    val focusedChapterIndex: Int
 )
 
 /**
@@ -68,7 +76,15 @@ data class BookSeekRuler(
 object ReaderSeekMath {
 
     internal const val STATIC_DIVIDER_THRESHOLD_SMALL: Int = 20
-    internal const val STATIC_DIVIDER_THRESHOLD_MAX: Int = 100
+    internal const val DENSE_CHAPTER_SCRUB_THRESHOLD: Int = 60
+    internal const val STATIC_DIVIDER_THRESHOLD_MAX: Int = DENSE_CHAPTER_SCRUB_THRESHOLD - 1
+    internal const val LOCAL_WINDOW_CHAPTERS: Float = 12f
+    internal const val EDGE_PUSH_ZONE_FRACTION: Float = 0.12f
+    internal const val EDGE_PUSH_MIN_SPEED_CHAPTERS_PER_SEC: Float = 5f
+    internal const val EDGE_PUSH_MAX_SPEED_FLOOR: Float = 48f
+    internal const val EDGE_PUSH_MAX_SPEED_CEILING: Float = 140f
+    internal const val EDGE_PUSH_ACCEL_SECONDS: Float = 2.0f
+    internal const val FAST_SCRUB_SPEED_THRESHOLD: Float = 12f
     internal const val MIN_DIVIDER_SPACING_PERCENT: Float = 0.04f
     internal const val DIVIDER_EDGE_PADDING_PERCENT: Float = 0.02f
     internal const val DEFAULT_PROXIMITY_RADIUS: Float = 0.045f
@@ -503,6 +519,159 @@ object ReaderSeekMath {
             val (leftRadius, rightRadius) = resolveDividerRadii(percent, breakpoints)
             SeekDivider(percent = percent, leftRadius = leftRadius, rightRadius = rightRadius)
         }
+    }
+
+    fun isDenseChapterBook(chapterCount: Int): Boolean =
+        chapterCount >= DENSE_CHAPTER_SCRUB_THRESHOLD
+
+    fun initLocalWindowScrub(
+        anchorThumbFraction: Float,
+        anchorChapterIndex: Int,
+        chapterCount: Int
+    ): LocalWindowScrubState {
+        val safeThumb = anchorThumbFraction.sanitizeIn(0f, 1f)
+        val maxIdx = (chapterCount - 1).coerceAtLeast(0)
+        val clampedChapter = anchorChapterIndex.coerceIn(0, maxIdx)
+        val chapterPos = clampedChapter.toFloat()
+        val windowStart = chapterPos - safeThumb * LOCAL_WINDOW_CHAPTERS
+        return LocalWindowScrubState(
+            windowStartChapter = windowStart,
+            thumbFraction = safeThumb,
+            chapterPos = chapterPos,
+            focusedChapterIndex = clampedChapter
+        )
+    }
+
+    fun updateLocalWindowThumb(
+        current: LocalWindowScrubState,
+        newThumbFraction: Float,
+        chapterCount: Int
+    ): LocalWindowScrubState {
+        val safeThumb = newThumbFraction.sanitizeIn(0f, 1f)
+        val maxPos = (chapterCount - 1).coerceAtLeast(0).toFloat()
+        val rawPos = current.windowStartChapter + safeThumb * LOCAL_WINDOW_CHAPTERS
+        val clampedPos = rawPos.coerceIn(0f, maxPos)
+        // 抵近首尾章节时同步钳位窗口基准，确保回拉手柄瞬间零死区响应。
+        val adjustedWindowStart = if (rawPos != clampedPos) {
+            clampedPos - safeThumb * LOCAL_WINDOW_CHAPTERS
+        } else {
+            current.windowStartChapter
+        }
+        return LocalWindowScrubState(
+            windowStartChapter = adjustedWindowStart,
+            thumbFraction = safeThumb,
+            chapterPos = clampedPos,
+            focusedChapterIndex = clampedPos.roundToInt().coerceIn(0, maxPos.toInt())
+        )
+    }
+
+    fun computeEdgePushDirection(
+        thumbFraction: Float,
+        chapterPos: Float,
+        chapterCount: Int
+    ): Int {
+        if (chapterCount <= 1) return 0
+        val safeThumb = thumbFraction.sanitizeIn(0f, 1f)
+        val maxPos = (chapterCount - 1).toFloat()
+        return when {
+            safeThumb >= 1f - EDGE_PUSH_ZONE_FRACTION && chapterPos < maxPos - EPSILON -> 1
+            safeThumb <= EDGE_PUSH_ZONE_FRACTION && chapterPos > EPSILON -> -1
+            else -> 0
+        }
+    }
+
+    fun computeEdgePushSpeed(
+        thumbFraction: Float,
+        holdDurationSeconds: Float,
+        chapterCount: Int
+    ): Float {
+        val safeThumb = thumbFraction.sanitizeIn(0f, 1f)
+        val depth = when {
+            safeThumb >= 1f - EDGE_PUSH_ZONE_FRACTION ->
+                ((safeThumb - (1f - EDGE_PUSH_ZONE_FRACTION)) / EDGE_PUSH_ZONE_FRACTION).coerceIn(0f, 1f)
+            safeThumb <= EDGE_PUSH_ZONE_FRACTION ->
+                ((EDGE_PUSH_ZONE_FRACTION - safeThumb) / EDGE_PUSH_ZONE_FRACTION).coerceIn(0f, 1f)
+            else -> 0f
+        }
+        if (depth <= 0f) return 0f
+        val safeHold = holdDurationSeconds.sanitizeIn(0f, 60f)
+        val ramp = (safeHold / EDGE_PUSH_ACCEL_SECONDS).coerceIn(0f, 1f)
+        val easedRamp = ramp * ramp
+        val maxSpeed = (chapterCount * 0.12f).coerceIn(EDGE_PUSH_MAX_SPEED_FLOOR, EDGE_PUSH_MAX_SPEED_CEILING)
+        val depthScale = 0.35f + 0.65f * depth
+        return (EDGE_PUSH_MIN_SPEED_CHAPTERS_PER_SEC + (maxSpeed - EDGE_PUSH_MIN_SPEED_CHAPTERS_PER_SEC) * easedRamp) *
+            depthScale
+    }
+
+    fun advanceLocalWindowEdgePush(
+        current: LocalWindowScrubState,
+        deltaSeconds: Float,
+        holdDurationSeconds: Float,
+        chapterCount: Int
+    ): Pair<LocalWindowScrubState, Float> {
+        val direction = computeEdgePushDirection(current.thumbFraction, current.chapterPos, chapterCount)
+        if (direction == 0 || deltaSeconds <= 0f || !deltaSeconds.isFinite()) {
+            return current to 0f
+        }
+        val speed = computeEdgePushSpeed(current.thumbFraction, holdDurationSeconds, chapterCount)
+        if (speed <= 0f) return current to 0f
+        val maxPos = (chapterCount - 1).coerceAtLeast(0).toFloat()
+        val deltaChapters = direction * speed * deltaSeconds.coerceAtMost(0.1f)
+        val nextPos = (current.chapterPos + deltaChapters).coerceIn(0f, maxPos)
+        val nextWindowStart = nextPos - current.thumbFraction * LOCAL_WINDOW_CHAPTERS
+        val nextState = LocalWindowScrubState(
+            windowStartChapter = nextWindowStart,
+            thumbFraction = current.thumbFraction,
+            chapterPos = nextPos,
+            focusedChapterIndex = nextPos.roundToInt().coerceIn(0, maxPos.toInt())
+        )
+        return nextState to speed
+    }
+
+    fun buildLocalWindowSeekDividers(
+        windowStartChapter: Float,
+        chapterCount: Int
+    ): List<SeekDivider> {
+        if (chapterCount <= 1 || !windowStartChapter.isFinite()) return emptyList()
+        val span = LOCAL_WINDOW_CHAPTERS
+        val minIndex = kotlin.math.ceil(windowStartChapter + DIVIDER_EDGE_PADDING_PERCENT * span)
+            .toInt()
+            .coerceAtLeast(1)
+        val maxIndex = kotlin.math.floor(windowStartChapter + (1f - DIVIDER_EDGE_PADDING_PERCENT) * span)
+            .toInt()
+            .coerceAtMost(chapterCount - 1)
+        if (minIndex > maxIndex) return emptyList()
+
+        val radius = (1f / span) * 0.45f
+        val result = ArrayList<SeekDivider>(maxIndex - minIndex + 1)
+        for (chapterIdx in minIndex..maxIndex) {
+            val percent = ((chapterIdx - windowStartChapter) / span).sanitizeIn(0f, 1f)
+            if (percent > DIVIDER_EDGE_PADDING_PERCENT && percent < 1f - DIVIDER_EDGE_PADDING_PERCENT) {
+                result.add(SeekDivider(percent = percent, leftRadius = radius, rightRadius = radius))
+            }
+        }
+        return result
+    }
+
+    fun resolveChapterStartProgress(
+        chapterIndex: Int,
+        breakpoints: FloatArray,
+        chapterCount: Int
+    ): Pair<Int, Float> {
+        if (chapterCount <= 0) return 0 to 0f
+        val safeIdx = if (breakpoints.size > 1) {
+            resolveNonEmptyChapterIndex(chapterIndex.coerceIn(0, chapterCount - 1), chapterCount) { idx ->
+                idx + 1 < breakpoints.size && breakpoints[idx + 1] <= breakpoints[idx]
+            }
+        } else {
+            chapterIndex.coerceIn(0, chapterCount - 1)
+        }
+        val progress = when {
+            safeIdx in breakpoints.indices -> breakpoints[safeIdx].sanitizeIn(0f, 1f)
+            chapterCount > 1 -> (safeIdx.toFloat() / (chapterCount - 1).toFloat()).sanitizeIn(0f, 1f)
+            else -> 0f
+        }
+        return safeIdx to progress
     }
 
     private fun findUpperBoundChapterIndex(

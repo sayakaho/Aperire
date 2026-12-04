@@ -277,6 +277,152 @@ class ReaderDockStateTest {
     }
 
     @Test
+    fun testDenseBookHandleGrabLocalScrubAndReturnToSameChapterCancelsCommit() {
+        val chapterCount = 500
+        val breakpoints = FloatArray(chapterCount + 1) { it.toFloat() / chapterCount.toFloat() }
+        val initial = ExternalSeekSnapshot(
+            chapterTitle = "第121话",
+            progressPercent = breakpoints[120] + 0.001f,
+            chapterIndex = 120
+        )
+        val controller = SliderSeekController(initial)
+
+        // 按偏在手柄附近（在抓取容差内），锚定在当前第 120 话不跳章
+        val grabFraction = initial.progressPercent + 0.02f
+        val firstHaptic = controller.onDragValueChange(
+            rawProgress = grabFraction,
+            breakpoints = breakpoints,
+            chapterCount = chapterCount,
+            isPanelVisible = true
+        )
+        assertFalse(firstHaptic)
+        val firstDragging = controller.state as SliderSeekState.Dragging
+        assertNotNull(firstDragging.localWindow)
+        assertEquals(120, firstDragging.lastSnappedIndex)
+        assertEquals(grabFraction, firstDragging.thumbFraction, 0.0001f)
+
+        // 向右移动 2 格 = 精准前进 2 话并触发触觉反馈
+        val step = 1f / com.dollchestra.aperire.domain.reader.ReaderSeekMath.LOCAL_WINDOW_CHAPTERS
+        val movedHaptic = controller.onDragValueChange(
+            rawProgress = grabFraction + step * 2f,
+            breakpoints = breakpoints,
+            chapterCount = chapterCount,
+            isPanelVisible = true
+        )
+        assertTrue(movedHaptic)
+        val movedDragging = controller.state as SliderSeekState.Dragging
+        assertEquals(122, movedDragging.lastSnappedIndex)
+        assertEquals(breakpoints[122], movedDragging.progress, 0.0001f)
+
+        // 拉回原话松手：不发跳转，回到 Idle
+        controller.onDragValueChange(
+            rawProgress = grabFraction,
+            breakpoints = breakpoints,
+            chapterCount = chapterCount,
+            isPanelVisible = true
+        )
+        val cancelled = controller.onDragFinished(isPanelVisible = true)
+        assertNull(cancelled)
+        assertEquals(SliderSeekState.Idle, controller.state)
+    }
+
+    @Test
+    fun testDenseBookFarTapJumpsDirectlyToTargetChapterStart() {
+        val chapterCount = 500
+        val breakpoints = FloatArray(chapterCount + 1) { it.toFloat() / chapterCount.toFloat() }
+        val initial = ExternalSeekSnapshot(
+            chapterTitle = "第51话",
+            progressPercent = breakpoints[50],
+            chapterIndex = 50
+        )
+        val controller = SliderSeekController(initial)
+
+        controller.onDragValueChange(
+            rawProgress = 0.80f,
+            breakpoints = breakpoints,
+            chapterCount = chapterCount,
+            isPanelVisible = true
+        )
+        val committed = controller.onDragFinished(isPanelVisible = true)
+        assertNotNull(committed)
+        assertEquals(breakpoints[400], committed!!, 0.0001f)
+        val pending = controller.state as SliderSeekState.PendingSeek
+        assertEquals(400, pending.targetChapterIndex)
+    }
+
+    @Test
+    fun testDenseBookEdgePushAndChapterTargetConvergence() {
+        val chapterCount = 500
+        val breakpoints = FloatArray(chapterCount + 1) { it.toFloat() / chapterCount.toFloat() }
+        val initial = ExternalSeekSnapshot(
+            chapterTitle = "第101话",
+            progressPercent = breakpoints[100],
+            chapterIndex = 100
+        )
+        val controller = SliderSeekController(initial)
+
+        controller.onDragValueChange(
+            rawProgress = breakpoints[100],
+            breakpoints = breakpoints,
+            chapterCount = chapterCount,
+            isPanelVisible = true
+        )
+        // 拖至右推边区
+        controller.onDragValueChange(
+            rawProgress = 0.96f,
+            breakpoints = breakpoints,
+            chapterCount = chapterCount,
+            isPanelVisible = true
+        )
+        val beforePushChapter = (controller.state as SliderSeekState.Dragging).lastSnappedIndex!!
+
+        // 持续高速推边步进
+        var sawHaptic = false
+        repeat(6) {
+            if (controller.onEdgePushStep(
+                    deltaSeconds = 0.08f,
+                    holdDurationSeconds = 2.0f,
+                    breakpoints = breakpoints,
+                    chapterCount = chapterCount,
+                    isPanelVisible = true
+                )
+            ) {
+                sawHaptic = true
+            }
+        }
+        val afterPush = controller.state as SliderSeekState.Dragging
+        assertTrue(sawHaptic)
+        assertTrue(afterPush.isFastScrubbing)
+        val targetChapter = requireNotNull(afterPush.lastSnappedIndex)
+        assertTrue(targetChapter > beforePushChapter)
+
+        // 松手提交小跨度或中跨度章节跳转：即使全书进度差 < 0.025f，旧章节回传也不会误判收敛
+        val committed = controller.onDragFinished(isPanelVisible = true)
+        assertEquals(breakpoints[targetChapter], committed!!, 0.0001f)
+        assertTrue(controller.state is SliderSeekState.PendingSeek)
+
+        // 仍停在旧章节 100 时保持 PendingSeek
+        controller.syncExternal(
+            ExternalSeekSnapshot(
+                chapterTitle = "第101话",
+                progressPercent = breakpoints[100],
+                chapterIndex = 100
+            )
+        )
+        assertTrue(controller.state is SliderSeekState.PendingSeek)
+
+        // 目标章节真正到达后收敛回 Idle
+        controller.syncExternal(
+            ExternalSeekSnapshot(
+                chapterTitle = "第${targetChapter + 1}话",
+                progressPercent = breakpoints[targetChapter],
+                chapterIndex = targetChapter
+            )
+        )
+        assertEquals(SliderSeekState.Idle, controller.state)
+    }
+
+    @Test
     fun testDockReorderStateInitialPhaseIsIdle() {
         val actions = listOf(ReaderDockAction.Toc, ReaderDockAction.Settings, ReaderDockAction.ThemeMode)
         val state = DockReorderState(actions, testScope)

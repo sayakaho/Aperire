@@ -368,4 +368,72 @@ class ReaderSeekMathTest {
         val target = ReaderSeekMath.seekToGlobalProgress(0.0f, total, offsets, 2)
         assertEquals(SeekTarget(chapterIndex = 0, chapterProgress = 0.0f), target)
     }
+
+    @Test
+    fun testDenseBookThresholdAndLocalWindowScrubMapping() {
+        assertFalse(ReaderSeekMath.isDenseChapterBook(59))
+        assertTrue(ReaderSeekMath.isDenseChapterBook(60))
+
+        val denseBreakpoints = FloatArray(61) { it / 60f }
+        assertTrue(ReaderSeekMath.filterVisibleDividers(denseBreakpoints, 60).isEmpty())
+
+        val initial = ReaderSeekMath.initLocalWindowScrub(
+            anchorThumbFraction = 0.25f,
+            anchorChapterIndex = 120,
+            chapterCount = 500
+        )
+        assertEquals(120, initial.focusedChapterIndex)
+        assertEquals(120f, initial.chapterPos, 0.0001f)
+        assertEquals(0.25f, initial.thumbFraction, 0.0001f)
+
+        // 右移 1/12 轨道宽 = 精准前进 1 话
+        val stepFraction = 1f / ReaderSeekMath.LOCAL_WINDOW_CHAPTERS
+        val movedRight = ReaderSeekMath.updateLocalWindowThumb(initial, 0.25f + stepFraction, 500)
+        assertEquals(121, movedRight.focusedChapterIndex)
+        assertEquals(121f, movedRight.chapterPos, 0.001f)
+
+        // 左移 2/12 轨道宽 = 精准后退 2 话
+        val movedLeft = ReaderSeekMath.updateLocalWindowThumb(initial, 0.25f - stepFraction * 2f, 500)
+        assertEquals(118, movedLeft.focusedChapterIndex)
+        assertEquals(118f, movedLeft.chapterPos, 0.001f)
+
+        // 触底第 0 话后立即向右回拉无死区
+        val nearStart = ReaderSeekMath.initLocalWindowScrub(0.5f, 1, 500)
+        val clampedAtZero = ReaderSeekMath.updateLocalWindowThumb(nearStart, 0.0f, 500)
+        assertEquals(0, clampedAtZero.focusedChapterIndex)
+        val pullBackRight = ReaderSeekMath.updateLocalWindowThumb(clampedAtZero, stepFraction, 500)
+        assertEquals(1, pullBackRight.focusedChapterIndex)
+    }
+
+    @Test
+    fun testLocalWindowEdgePushAndDividers() {
+        val mid = ReaderSeekMath.initLocalWindowScrub(0.5f, 100, 500)
+        assertEquals(0, ReaderSeekMath.computeEdgePushDirection(mid.thumbFraction, mid.chapterPos, 500))
+
+        val atRightEdge = ReaderSeekMath.updateLocalWindowThumb(mid, 0.98f, 500)
+        assertEquals(1, ReaderSeekMath.computeEdgePushDirection(atRightEdge.thumbFraction, atRightEdge.chapterPos, 500))
+
+        val slowSpeed = ReaderSeekMath.computeEdgePushSpeed(0.98f, holdDurationSeconds = 0.0f, chapterCount = 500)
+        val fastSpeed = ReaderSeekMath.computeEdgePushSpeed(0.98f, holdDurationSeconds = 2.0f, chapterCount = 500)
+        assertTrue(slowSpeed > 0f)
+        assertTrue(fastSpeed > slowSpeed * 3f)
+
+        val (advanced, speed) = ReaderSeekMath.advanceLocalWindowEdgePush(
+            current = atRightEdge,
+            deltaSeconds = 0.1f,
+            holdDurationSeconds = 2.0f,
+            chapterCount = 500
+        )
+        assertTrue(speed >= ReaderSeekMath.FAST_SCRUB_SPEED_THRESHOLD)
+        assertTrue(advanced.chapterPos > atRightEdge.chapterPos)
+        assertEquals(atRightEdge.thumbFraction, advanced.thumbFraction, 0.0001f)
+
+        // 到达末章后右推自动止停
+        val atEnd = ReaderSeekMath.initLocalWindowScrub(0.98f, 499, 500)
+        assertEquals(0, ReaderSeekMath.computeEdgePushDirection(atEnd.thumbFraction, atEnd.chapterPos, 500))
+
+        val dividers = ReaderSeekMath.buildLocalWindowSeekDividers(advanced.windowStartChapter, 500)
+        assertTrue(dividers.isNotEmpty())
+        assertTrue(dividers.all { it.percent > 0.02f && it.percent < 0.98f })
+    }
 }
