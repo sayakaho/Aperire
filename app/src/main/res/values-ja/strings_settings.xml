@@ -332,6 +332,7 @@
 
     <!-- アプリについて・ライセンス (About & Legal) -->
     <string name="about_title">アプリについて</string>
+    <string name="about_app_summary">ローカルファースト電子書籍リーダー</string>
     <string name="about_version_format">バージョン %1$s (%2$d)</string>
     <string name="about_version_copied">バージョン情報をクリップボードにコピーしました</string>
     <string name="about_section_version">リリースと更新</string>
@@ -344,11 +345,31 @@
     <string name="about_check_update_latest">すでに最新バージョンです</string>
     <string name="about_check_update_failed">アップデートの確認に失敗しました</string>
     <string name="about_error_open_browser">ウェブブラウザを開けません</string>
-    <string name="about_update_available">新バージョン %1$s が利用可能（タップしてダウンロード）</string>
+    <string name="about_update_available">新バージョン %1$s が利用可能</string>
+    <string name="about_update_sheet_title">アップデートがあります</string>
+    <string name="about_update_download_install">ダウンロードしてインストール</string>
+    <string name="about_update_install_now">今すぐインストール</string>
+    <string name="about_update_downloading">アップデートをダウンロード中…</string>
+    <string name="about_update_downloading_progress">ダウンロード中 %1$s / %2$s</string>
+    <string name="about_update_ready_install">%1$s のインストール準備が完了しました</string>
+    <string name="about_update_cancel">キャンセル</string>
+    <string name="about_update_open_release">GitHub で開く</string>
+    <string name="about_update_download_failed">アップデートのダウンロードに失敗しました</string>
+    <string name="about_update_install_failed">インストーラーを起動できません</string>
+    <string name="about_update_install_permission_hint">Aperire からのインストールを許可して戻ると続行します</string>
+    <string name="about_update_no_notes">リリースノートはありません</string>
     <string name="about_changelog">変更履歴</string>
     <string name="about_changelog_desc">リリースノートとバージョン履歴を確認します</string>
+    <string name="about_changelog_loading">変更履歴を読み込み中…</string>
+    <string name="about_changelog_empty">公開済みのリリースはありません</string>
+    <string name="about_changelog_error">変更履歴を読み込めませんでした</string>
+    <string name="about_changelog_prerelease">プレリリース</string>
+    <string name="about_document_error">ドキュメントを読み込めませんでした</string>
+    <string name="about_action_retry">再試行</string>
+    <string name="about_action_close">閉じる</string>
     <string name="about_report_issue">問題を報告</string>
     <string name="about_report_issue_desc">バグ報告や機能リクエストを送信します</string>
+    <string name="about_section_developer">開発者</string>
     <string name="about_developer_options">開発者向けオプション</string>
     <string name="about_developer_options_desc">診断ログ、クラッシュレポート、エンジンツール</string>
     <string name="about_section_legal">ライセンスと規約</string>

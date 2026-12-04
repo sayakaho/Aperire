@@ -125,6 +125,20 @@ android {
     }
 }
 
+val syncLegalDocuments = tasks.register<Sync>("syncLegalDocuments") {
+    from(rootProject.file("LICENSE"))
+    from(rootProject.file("PRIVACY.md"))
+    into(layout.buildDirectory.dir("generated/legalAssets/legal"))
+}
+
+android.sourceSets.named("main") {
+    assets.directories.add(layout.buildDirectory.dir("generated/legalAssets").get().asFile.absolutePath)
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(syncLegalDocuments)
+}
+
 detekt {
     buildUponDefaultConfig.set(true)
     allRules.set(false)

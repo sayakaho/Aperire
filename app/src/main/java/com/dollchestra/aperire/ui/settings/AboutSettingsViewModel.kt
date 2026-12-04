@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Log
 import androidx.annotation.StringRes
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
@@ -12,9 +13,13 @@ import com.dollchestra.aperire.BuildConfig
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.repository.AppUpdateRepository
+import com.dollchestra.aperire.data.repository.RemoteRelease
 import com.dollchestra.aperire.domain.system.VersionMath
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -29,20 +34,73 @@ import kotlinx.coroutines.withContext
 sealed interface UpdateCheckState {
     data object Idle : UpdateCheckState
     data object Checking : UpdateCheckState
-    data class Available(val version: String, val releaseUrl: String) : UpdateCheckState
+    data class Available(val release: RemoteRelease) : UpdateCheckState
+    data class Downloading(
+        val release: RemoteRelease,
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+    ) : UpdateCheckState
+    data class ReadyToInstall(
+        val release: RemoteRelease,
+        val apkPath: String,
+    ) : UpdateCheckState
     data object UpToDate : UpdateCheckState
     data object Failed : UpdateCheckState
 }
 
+enum class LegalDocumentType(
+    @get:StringRes val titleRes: Int,
+    val assetPath: String,
+    val fallbackUrl: String,
+    val isMarkdown: Boolean,
+) {
+    ProjectLicense(
+        titleRes = R.string.about_project_license,
+        assetPath = "legal/LICENSE",
+        fallbackUrl = AppUpdateRepository.GITHUB_LICENSE,
+        isMarkdown = false,
+    ),
+    PrivacyPolicy(
+        titleRes = R.string.about_privacy_policy,
+        assetPath = "legal/PRIVACY.md",
+        fallbackUrl = AppUpdateRepository.GITHUB_PRIVACY_POLICY,
+        isMarkdown = true,
+    ),
+}
+
+sealed interface ChangelogUiState {
+    data object Loading : ChangelogUiState
+    data class Loaded(val releases: List<RemoteRelease>) : ChangelogUiState
+    data object Error : ChangelogUiState
+}
+
+sealed interface LegalDocumentUiState {
+    data object Loading : LegalDocumentUiState
+    data class Loaded(val content: String) : LegalDocumentUiState
+    data object Error : LegalDocumentUiState
+}
+
+sealed interface AboutSheetState {
+    data object None : AboutSheetState
+    data object Update : AboutSheetState
+    data class Changelog(val state: ChangelogUiState) : AboutSheetState
+    data class LegalDocument(
+        val document: LegalDocumentType,
+        val state: LegalDocumentUiState,
+    ) : AboutSheetState
+}
+
 sealed interface AboutUiEvent {
     data class OpenUrl(val url: String) : AboutUiEvent
+    data class InstallApk(val apkPath: String) : AboutUiEvent
     data class ShowToast(@param:StringRes val messageRes: Int) : AboutUiEvent
 }
 
 data class AboutUiState(
     val versionName: String = DEFAULT_VERSION_NAME,
     val versionCode: Long = DEFAULT_VERSION_CODE,
-    val updateState: UpdateCheckState = UpdateCheckState.Idle
+    val updateState: UpdateCheckState = UpdateCheckState.Idle,
+    val activeSheet: AboutSheetState = AboutSheetState.None,
 ) {
     companion object {
         const val DEFAULT_VERSION_NAME = BuildConfig.VERSION_NAME
@@ -52,12 +110,12 @@ data class AboutUiState(
 
 class AboutSettingsViewModel(
     application: Application,
-    private val updateRepository: AppUpdateRepository = AppDataRegistry.appUpdateRepository(application)
+    private val updateRepository: AppUpdateRepository = AppDataRegistry.appUpdateRepository(application),
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
         application = application,
-        updateRepository = AppDataRegistry.appUpdateRepository(application)
+        updateRepository = AppDataRegistry.appUpdateRepository(application),
     )
 
     private val _uiState = MutableStateFlow(
@@ -68,6 +126,12 @@ class AboutSettingsViewModel(
 
     private val _uiEvents = Channel<AboutUiEvent>(Channel.BUFFERED)
     val uiEvents: Flow<AboutUiEvent> = _uiEvents.receiveAsFlow()
+
+    private var downloadJob: Job? = null
+    private var changelogJob: Job? = null
+    private var legalDocJob: Job? = null
+    private var cachedReleases: List<RemoteRelease>? = null
+    private val cachedLegalDocuments = mutableMapOf<LegalDocumentType, String>()
 
     private val versionLoadDeferred: Deferred<Pair<String, Long>>? = if (cachedVersionInfo == null) {
         viewModelScope.async(Dispatchers.IO) {
@@ -80,12 +144,17 @@ class AboutSettingsViewModel(
     }
 
     fun checkForUpdates() {
-        val currentUpdateState = _uiState.value.updateState
-        if (currentUpdateState is UpdateCheckState.Available) {
-            viewModelScope.launch {
-                _uiEvents.send(AboutUiEvent.OpenUrl(currentUpdateState.releaseUrl))
+        when (_uiState.value.updateState) {
+            is UpdateCheckState.Available,
+            is UpdateCheckState.Downloading,
+            is UpdateCheckState.ReadyToInstall -> {
+                _uiState.update { it.copy(activeSheet = AboutSheetState.Update) }
+                return
             }
-            return
+            is UpdateCheckState.Checking -> return
+            UpdateCheckState.Idle,
+            UpdateCheckState.UpToDate,
+            UpdateCheckState.Failed -> Unit
         }
         if (!tryEnterCheckingState()) return
 
@@ -93,11 +162,14 @@ class AboutSettingsViewModel(
             val installedVersion = versionLoadDeferred?.await()?.first
                 ?: cachedVersionInfo?.first
                 ?: withContext(Dispatchers.IO) { loadVersionInfo(getApplication()).first }
-            val result = updateRepository.fetchLatestRelease()
+            val result = updateRepository.fetchLatestRelease(supportedAbis = Build.SUPPORTED_ABIS.toList())
             result.onSuccess { release ->
                 if (release != null && VersionMath.isNewerVersion(release.tagName, installedVersion)) {
                     _uiState.update {
-                        it.copy(updateState = UpdateCheckState.Available(release.tagName, release.htmlUrl))
+                        it.copy(
+                            updateState = UpdateCheckState.Available(release),
+                            activeSheet = AboutSheetState.Update,
+                        )
                     }
                 } else {
                     _uiState.update { it.copy(updateState = UpdateCheckState.UpToDate) }
@@ -106,6 +178,191 @@ class AboutSettingsViewModel(
             }.onFailure {
                 _uiState.update { it.copy(updateState = UpdateCheckState.Failed) }
                 _uiEvents.send(AboutUiEvent.ShowToast(R.string.about_check_update_failed))
+            }
+        }
+    }
+
+    fun startOrResumeUpdateInstall() {
+        when (val state = _uiState.value.updateState) {
+            is UpdateCheckState.ReadyToInstall -> {
+                if (File(state.apkPath).isFile) {
+                    viewModelScope.launch {
+                        _uiEvents.send(AboutUiEvent.InstallApk(state.apkPath))
+                    }
+                } else {
+                    beginApkDownload(state.release)
+                }
+            }
+            is UpdateCheckState.Available -> beginApkDownload(state.release)
+            else -> Unit
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        _uiState.update { current ->
+            val state = current.updateState
+            if (state is UpdateCheckState.Downloading) {
+                current.copy(updateState = UpdateCheckState.Available(state.release))
+            } else {
+                current
+            }
+        }
+    }
+
+    fun openChangelog(forceRefresh: Boolean = false) {
+        val cached = cachedReleases
+        if (!forceRefresh && cached != null) {
+            _uiState.update { it.copy(activeSheet = AboutSheetState.Changelog(ChangelogUiState.Loaded(cached))) }
+            return
+        }
+
+        changelogJob?.cancel()
+        _uiState.update { it.copy(activeSheet = AboutSheetState.Changelog(ChangelogUiState.Loading)) }
+        changelogJob = viewModelScope.launch {
+            val result = updateRepository.fetchReleases(supportedAbis = Build.SUPPORTED_ABIS.toList())
+            result.onSuccess { releases ->
+                cachedReleases = releases
+                _uiState.update { current ->
+                    if (current.activeSheet is AboutSheetState.Changelog) {
+                        current.copy(activeSheet = AboutSheetState.Changelog(ChangelogUiState.Loaded(releases)))
+                    } else {
+                        current
+                    }
+                }
+            }.onFailure {
+                _uiState.update { current ->
+                    if (current.activeSheet is AboutSheetState.Changelog) {
+                        current.copy(activeSheet = AboutSheetState.Changelog(ChangelogUiState.Error))
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+    }
+
+    fun openLegalDocument(document: LegalDocumentType) {
+        cachedLegalDocuments[document]?.let { content ->
+            _uiState.update {
+                it.copy(activeSheet = AboutSheetState.LegalDocument(document, LegalDocumentUiState.Loaded(content)))
+            }
+            return
+        }
+
+        legalDocJob?.cancel()
+        _uiState.update {
+            it.copy(activeSheet = AboutSheetState.LegalDocument(document, LegalDocumentUiState.Loading))
+        }
+        legalDocJob = viewModelScope.launch {
+            val text = withContext(Dispatchers.IO) {
+                try {
+                    getApplication<Application>().assets.open(document.assetPath)
+                        .bufferedReader()
+                        .use { it.readText().trim() }
+                        .takeIf { it.isNotEmpty() }
+                } catch (e: IOException) {
+                    Log.w(TAG, "Failed to read legal asset ${document.assetPath}", e)
+                    null
+                }
+            }
+            val nextState = if (text != null) {
+                cachedLegalDocuments[document] = text
+                LegalDocumentUiState.Loaded(text)
+            } else {
+                LegalDocumentUiState.Error
+            }
+            _uiState.update { current ->
+                val sheet = current.activeSheet
+                if (sheet is AboutSheetState.LegalDocument && sheet.document == document) {
+                    current.copy(activeSheet = AboutSheetState.LegalDocument(document, nextState))
+                } else {
+                    current
+                }
+            }
+        }
+    }
+
+    fun dismissSheet() {
+        if (_uiState.value.activeSheet is AboutSheetState.Update &&
+            _uiState.value.updateState is UpdateCheckState.Downloading
+        ) {
+            return
+        }
+        _uiState.update { it.copy(activeSheet = AboutSheetState.None) }
+    }
+
+    fun buildReportIssueUrl(): String {
+        val state = _uiState.value
+        val device = listOf(Build.MANUFACTURER, Build.MODEL)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" ")
+        return AppUpdateRepository.buildPrefilledIssueUrl(
+            versionName = state.versionName,
+            versionCode = state.versionCode,
+            androidRelease = Build.VERSION.RELEASE.orEmpty(),
+            sdkInt = Build.VERSION.SDK_INT,
+            deviceModel = device,
+        )
+    }
+
+    private fun beginApkDownload(release: RemoteRelease) {
+        val asset = release.apkAsset
+        if (asset == null) {
+            viewModelScope.launch {
+                _uiEvents.send(AboutUiEvent.OpenUrl(release.htmlUrl))
+            }
+            return
+        }
+        if (downloadJob?.isActive == true) return
+
+        val updatesDir = File(getApplication<Application>().cacheDir, APP_UPDATES_DIR_NAME)
+        _uiState.update {
+            it.copy(
+                updateState = UpdateCheckState.Downloading(
+                    release = release,
+                    downloadedBytes = 0L,
+                    totalBytes = asset.sizeBytes,
+                ),
+                activeSheet = AboutSheetState.Update,
+            )
+        }
+
+        downloadJob = viewModelScope.launch {
+            try {
+                val result = updateRepository.downloadApk(
+                    asset = asset,
+                    updatesDir = updatesDir,
+                    onProgress = { downloaded, total ->
+                        _uiState.update { current ->
+                            if (current.updateState is UpdateCheckState.Downloading) {
+                                current.copy(
+                                    updateState = UpdateCheckState.Downloading(
+                                        release = release,
+                                        downloadedBytes = downloaded,
+                                        totalBytes = total,
+                                    )
+                                )
+                            } else {
+                                current
+                            }
+                        }
+                    },
+                )
+                result.onSuccess { apkFile ->
+                    _uiState.update {
+                        it.copy(updateState = UpdateCheckState.ReadyToInstall(release, apkFile.absolutePath))
+                    }
+                    _uiEvents.send(AboutUiEvent.InstallApk(apkFile.absolutePath))
+                }.onFailure { e ->
+                    Log.w(TAG, "APK download failed", e)
+                    _uiState.update { it.copy(updateState = UpdateCheckState.Available(release)) }
+                    _uiEvents.send(AboutUiEvent.ShowToast(R.string.about_update_download_failed))
+                }
+            } finally {
+                downloadJob = null
             }
         }
     }
@@ -126,6 +383,9 @@ class AboutSettingsViewModel(
         const val GITHUB_ISSUES = AppUpdateRepository.GITHUB_ISSUES
         const val GITHUB_LICENSE = AppUpdateRepository.GITHUB_LICENSE
         const val GITHUB_PRIVACY_POLICY = AppUpdateRepository.GITHUB_PRIVACY_POLICY
+
+        private const val TAG = "AboutSettingsViewModel"
+        private const val APP_UPDATES_DIR_NAME = "app_updates"
 
         private val versionLock = Any()
 

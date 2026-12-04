@@ -332,6 +332,7 @@
 
     <!-- 关于与许可 (About & Legal) -->
     <string name="about_title">关于</string>
+    <string name="about_app_summary">本地优先电子书阅读器</string>
     <string name="about_version_format">版本 %1$s (%2$d)</string>
     <string name="about_version_copied">版本信息已复制到剪贴板</string>
     <string name="about_section_version">版本与更新</string>
@@ -344,11 +345,31 @@
     <string name="about_check_update_latest">当前已是最新版本</string>
     <string name="about_check_update_failed">检查更新失败</string>
     <string name="about_error_open_browser">无法打开网页浏览器</string>
-    <string name="about_update_available">发现新版本 %1$s（点击前往下载）</string>
+    <string name="about_update_available">发现新版本 %1$s</string>
+    <string name="about_update_sheet_title">发现新版本</string>
+    <string name="about_update_download_install">下载并安装</string>
+    <string name="about_update_install_now">立即安装</string>
+    <string name="about_update_downloading">正在下载更新…</string>
+    <string name="about_update_downloading_progress">正在下载 %1$s / %2$s</string>
+    <string name="about_update_ready_install">已下载 %1$s，点击安装</string>
+    <string name="about_update_cancel">取消</string>
+    <string name="about_update_open_release">在 GitHub 打开</string>
+    <string name="about_update_download_failed">下载更新失败</string>
+    <string name="about_update_install_failed">无法启动系统安装程序</string>
+    <string name="about_update_install_permission_hint">请允许 Aperire 安装应用更新，返回后将自动继续</string>
+    <string name="about_update_no_notes">此版本暂无更新说明</string>
     <string name="about_changelog">更新日志</string>
     <string name="about_changelog_desc">查看版本发布说明与变更历史</string>
+    <string name="about_changelog_loading">正在加载更新日志…</string>
+    <string name="about_changelog_empty">暂无已发布的版本记录</string>
+    <string name="about_changelog_error">无法加载更新日志</string>
+    <string name="about_changelog_prerelease">预发布</string>
+    <string name="about_document_error">无法加载文档内容</string>
+    <string name="about_action_retry">重试</string>
+    <string name="about_action_close">关闭</string>
     <string name="about_report_issue">问题反馈</string>
     <string name="about_report_issue_desc">提交 Bug 报告或功能建议</string>
+    <string name="about_section_developer">开发者</string>
     <string name="about_developer_options">开发者选项</string>
     <string name="about_developer_options_desc">调试日志、崩溃报告与阅读引擎诊断</string>
     <string name="about_section_legal">许可与协议</string>
