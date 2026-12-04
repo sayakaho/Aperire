@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.os.SystemClock
 import android.view.ActionMode
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.webkit.WebView
@@ -14,6 +15,7 @@ import android.widget.EdgeEffect
 import androidx.core.graphics.withTranslation
 import com.dollchestra.aperire.domain.reader.DampedOverscrollMath
 import com.dollchestra.aperire.domain.reader.DampedPullDirection
+import com.dollchestra.aperire.domain.reader.PageTurnMath
 import kotlin.math.abs
 
 private const val MIN_DRAG_SLOP_CSS_PX = 8f
@@ -30,10 +32,15 @@ open class ReaderWebView(context: Context) : WebView(context) {
     var isAtFirstPageInChapter: Boolean = true
     var isAtLastPageInChapter: Boolean = true
     var isSelectionActive: Boolean = false
+    var useNativePageTurn: Boolean = false
     var pullThresholdDp: Float = DampedOverscrollMath.THRESHOLD_DP
     var onOverscrollPullDelta: ((rawDeltaPx: Float, direction: DampedPullDirection, thresholdPx: Float) -> Float)? = null
     var onOverscrollRelease: (() -> Unit)? = null
     var onOverscrollReset: (() -> Unit)? = null
+    var onNativePageTurnDown: (() -> Unit)? = null
+    var onNativePageTurnDragStart: ((forward: Boolean, downX: Float, downY: Float, currentX: Float, currentY: Float) -> Boolean)? = null
+    var onNativePageTurnDragMove: ((x: Float, y: Float) -> Unit)? = null
+    var onNativePageTurnDragEnd: ((x: Float, y: Float, velocityXPxPerSec: Float, cancelled: Boolean) -> Unit)? = null
 
     internal val touchCoordinator = ReaderWebViewTouchCoordinator()
 
@@ -52,6 +59,7 @@ open class ReaderWebView(context: Context) : WebView(context) {
     private var lastDownTimeMs: Long = 0L
     private var currentTouchX: Float = 0f
     private var currentTouchY: Float = 0f
+    private var pageTurnVelocityTracker: VelocityTracker? = null
 
     private val topEdgeEffect = EdgeEffect(context)
     private val bottomEdgeEffect = EdgeEffect(context)
@@ -176,10 +184,18 @@ open class ReaderWebView(context: Context) : WebView(context) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 lastDownTimeMs = event.downTime
+                recyclePageTurnVelocityTracker()
+                if (!isScrollMode && useNativePageTurn) {
+                    pageTurnVelocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
+                    onNativePageTurnDown?.invoke()
+                }
                 when (touchCoordinator.onActionDown(event.x, event.y)) {
                     DownCleanupAction.RESET_AND_FINISH_EDGES -> {
                         onOverscrollReset?.invoke()
                         finishAllEdgeEffects()
+                    }
+                    DownCleanupAction.ABORT_NATIVE_PAGE_TURN -> {
+                        onNativePageTurnDragEnd?.invoke(event.x, event.y, 0f, true)
                     }
                     DownCleanupAction.FINISH_EDGES -> finishAllEdgeEffects()
                     DownCleanupAction.NONE -> Unit
@@ -193,6 +209,10 @@ open class ReaderWebView(context: Context) : WebView(context) {
                     MoveDecision.ConsumeAndAbortDamped -> {
                         onOverscrollReset?.invoke()
                         releaseAllEdgeEffects()
+                        true
+                    }
+                    MoveDecision.ConsumeAndAbortPageTurn -> {
+                        finishPageTurnDrag(event.x, event.y, cancelled = true)
                         true
                     }
                     MoveDecision.ConsumeOnly -> true
@@ -226,6 +246,7 @@ open class ReaderWebView(context: Context) : WebView(context) {
     }
 
     private fun handleTouchMove(event: MotionEvent): Boolean {
+        pageTurnVelocityTracker?.addMovement(event)
         val decision = touchCoordinator.onActionMove(
             x = event.x,
             y = event.y,
@@ -238,6 +259,7 @@ open class ReaderWebView(context: Context) : WebView(context) {
             isAtFirstPageInChapter = isAtFirstPageInChapter,
             isAtLastPageInChapter = isAtLastPageInChapter,
             isSelectionActive = isSelectionActive,
+            useNativePageTurn = useNativePageTurn,
             touchSlop = touchSlop.toFloat()
         )
         return when (decision) {
@@ -246,6 +268,30 @@ open class ReaderWebView(context: Context) : WebView(context) {
             MoveDecision.ConsumeAndAbortDamped -> {
                 onOverscrollReset?.invoke()
                 releaseAllEdgeEffects()
+                true
+            }
+            MoveDecision.ConsumeAndAbortPageTurn -> {
+                finishPageTurnDrag(event.x, event.y, cancelled = true)
+                true
+            }
+            is MoveDecision.StartNativePageTurn -> {
+                val accepted = onNativePageTurnDragStart?.invoke(
+                    decision.forward,
+                    decision.downX,
+                    decision.downY,
+                    event.x,
+                    event.y
+                ) == true
+                if (accepted) {
+                    cancelWebTouchPipeline(event)
+                    true
+                } else {
+                    touchCoordinator.revertPageTurnToTracking(decision.downX, decision.downY, event.x, event.y)
+                    forwardTouchToWebView(event)
+                }
+            }
+            MoveDecision.DragNativePageTurn -> {
+                onNativePageTurnDragMove?.invoke(event.x, event.y)
                 true
             }
             is MoveDecision.PullDamped -> {
@@ -271,18 +317,45 @@ open class ReaderWebView(context: Context) : WebView(context) {
 
     private fun handleTouchEnd(event: MotionEvent, decision: EndDecision): Boolean =
         when (decision) {
-            EndDecision.FORWARD_TO_WEB -> forwardTouchToWebView(event)
+            EndDecision.FORWARD_TO_WEB -> {
+                recyclePageTurnVelocityTracker()
+                forwardTouchToWebView(event)
+            }
             EndDecision.CONSUME_AND_RELEASE -> {
+                recyclePageTurnVelocityTracker()
                 onOverscrollRelease?.invoke()
                 releaseAllEdgeEffects()
                 true
             }
             EndDecision.CONSUME_AND_RESET -> {
+                recyclePageTurnVelocityTracker()
                 onOverscrollReset?.invoke()
                 releaseAllEdgeEffects()
                 true
             }
+            EndDecision.CONSUME_AND_FINISH_PAGE_TURN -> {
+                finishPageTurnDrag(event.x, event.y, cancelled = false)
+                true
+            }
+            EndDecision.CONSUME_AND_CANCEL_PAGE_TURN -> {
+                finishPageTurnDrag(event.x, event.y, cancelled = true)
+                true
+            }
         }
+
+    private fun finishPageTurnDrag(x: Float, y: Float, cancelled: Boolean) {
+        val velocityX = pageTurnVelocityTracker?.let { tracker ->
+            tracker.computeCurrentVelocity(1000)
+            tracker.xVelocity
+        } ?: 0f
+        recyclePageTurnVelocityTracker()
+        onNativePageTurnDragEnd?.invoke(x, y, velocityX, cancelled)
+    }
+
+    private fun recyclePageTurnVelocityTracker() {
+        pageTurnVelocityTracker?.recycle()
+        pageTurnVelocityTracker = null
+    }
 
     private fun dispatchSyntheticWebCancel(x: Float, y: Float) {
         val now = SystemClock.uptimeMillis()
@@ -345,6 +418,7 @@ open class ReaderWebView(context: Context) : WebView(context) {
 
     fun resetOverscrollState() {
         touchCoordinator.reset()
+        recyclePageTurnVelocityTracker()
         lastDownTimeMs = 0L
         currentTouchX = 0f
         currentTouchY = 0f
@@ -352,6 +426,10 @@ open class ReaderWebView(context: Context) : WebView(context) {
         onOverscrollPullDelta = null
         onOverscrollRelease = null
         onOverscrollReset = null
+        onNativePageTurnDown = null
+        onNativePageTurnDragStart = null
+        onNativePageTurnDragMove = null
+        onNativePageTurnDragEnd = null
         canPullPrev = false
         canPullNext = false
         isAtFirstPageInChapter = true
@@ -360,6 +438,7 @@ open class ReaderWebView(context: Context) : WebView(context) {
         isVerticalWriting = false
         isRtlProgression = false
         isSelectionActive = false
+        useNativePageTurn = false
     }
 }
 // endregion
@@ -372,6 +451,7 @@ internal class ReaderWebViewTouchCoordinator {
     fun onActionDown(x: Float, y: Float): DownCleanupAction {
         val cleanup = when (currentPhase) {
             is TouchPipelinePhase.DampedNative -> DownCleanupAction.RESET_AND_FINISH_EDGES
+            is TouchPipelinePhase.PageTurnNative -> DownCleanupAction.ABORT_NATIVE_PAGE_TURN
             is TouchPipelinePhase.NativePostCancelIdle -> DownCleanupAction.FINISH_EDGES
             is TouchPipelinePhase.Idle,
             is TouchPipelinePhase.Tracking -> DownCleanupAction.NONE
@@ -383,6 +463,18 @@ internal class ReaderWebViewTouchCoordinator {
             lastY = y
         )
         return cleanup
+    }
+
+    fun revertPageTurnToTracking(downX: Float, downY: Float, x: Float, y: Float) {
+        if (currentPhase is TouchPipelinePhase.PageTurnNative) {
+            currentPhase = TouchPipelinePhase.Tracking(
+                downX = downX,
+                downY = downY,
+                lastX = x,
+                lastY = y,
+                horizontalDecided = true
+            )
+        }
     }
 
     fun onActionPointerDown(x: Float, y: Float): MultiTouchDecision = handleMultiTouch(x, y)
@@ -450,6 +542,7 @@ internal class ReaderWebViewTouchCoordinator {
         isAtFirstPageInChapter: Boolean,
         isAtLastPageInChapter: Boolean,
         isSelectionActive: Boolean,
+        useNativePageTurn: Boolean = false,
         touchSlop: Float
     ): MoveDecision {
         if (pointerCount > 1) {
@@ -501,12 +594,34 @@ internal class ReaderWebViewTouchCoordinator {
                                     sendWebCancel = true
                                 )
                             }
+
+                            if (!isScrollMode && useNativePageTurn) {
+                                val forward = PageTurnMath.isForwardDrag(totalDx, isRtlProgression)
+                                val canTurnInChapter = if (forward) !isAtLastPageInChapter else !isAtFirstPageInChapter
+                                if (canTurnInChapter) {
+                                    currentPhase = TouchPipelinePhase.PageTurnNative(
+                                        forward = forward,
+                                        lastX = x,
+                                        lastY = y
+                                    )
+                                    return MoveDecision.StartNativePageTurn(
+                                        forward = forward,
+                                        downX = phase.downX,
+                                        downY = phase.downY
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
                 currentPhase = updated
                 MoveDecision.ForwardToWeb
+            }
+
+            is TouchPipelinePhase.PageTurnNative -> {
+                currentPhase = phase.copy(lastX = x, lastY = y)
+                MoveDecision.DragNativePageTurn
             }
 
             is TouchPipelinePhase.DampedNative -> {
@@ -570,6 +685,7 @@ internal class ReaderWebViewTouchCoordinator {
             true
         }
         is TouchPipelinePhase.NativePostCancelIdle -> true
+        is TouchPipelinePhase.PageTurnNative,
         is TouchPipelinePhase.Idle,
         is TouchPipelinePhase.Tracking -> false
     }
@@ -583,6 +699,10 @@ internal class ReaderWebViewTouchCoordinator {
         is TouchPipelinePhase.DampedNative -> {
             currentPhase = TouchPipelinePhase.Idle
             EndDecision.CONSUME_AND_RELEASE
+        }
+        is TouchPipelinePhase.PageTurnNative -> {
+            currentPhase = TouchPipelinePhase.Idle
+            EndDecision.CONSUME_AND_FINISH_PAGE_TURN
         }
         is TouchPipelinePhase.NativePostCancelIdle -> {
             currentPhase = TouchPipelinePhase.Idle
@@ -600,6 +720,10 @@ internal class ReaderWebViewTouchCoordinator {
         is TouchPipelinePhase.NativePostCancelIdle -> {
             currentPhase = TouchPipelinePhase.Idle
             EndDecision.CONSUME_AND_RESET
+        }
+        is TouchPipelinePhase.PageTurnNative -> {
+            currentPhase = TouchPipelinePhase.Idle
+            EndDecision.CONSUME_AND_CANCEL_PAGE_TURN
         }
     }
 
@@ -626,6 +750,15 @@ internal class ReaderWebViewTouchCoordinator {
                 multiTouchLocked = true
             )
             MoveDecision.ConsumeAndAbortDamped
+        }
+        is TouchPipelinePhase.PageTurnNative -> {
+            currentPhase = TouchPipelinePhase.NativePostCancelIdle(
+                lastDirection = null,
+                lastX = x,
+                lastY = y,
+                multiTouchLocked = true
+            )
+            MoveDecision.ConsumeAndAbortPageTurn
         }
         is TouchPipelinePhase.NativePostCancelIdle -> {
             currentPhase = phase.copy(
@@ -673,6 +806,14 @@ sealed interface TouchPipelinePhase {
         override val webCancelled: Boolean get() = true
     }
 
+    data class PageTurnNative(
+        val forward: Boolean,
+        val lastX: Float,
+        val lastY: Float
+    ) : TouchPipelinePhase {
+        override val webCancelled: Boolean get() = true
+    }
+
     data class NativePostCancelIdle(
         val lastDirection: DampedPullDirection?,
         val lastX: Float,
@@ -686,13 +827,21 @@ sealed interface TouchPipelinePhase {
 internal enum class DownCleanupAction {
     NONE,
     FINISH_EDGES,
-    RESET_AND_FINISH_EDGES
+    RESET_AND_FINISH_EDGES,
+    ABORT_NATIVE_PAGE_TURN
 }
 
 internal sealed interface MoveDecision {
     data object ForwardToWeb : MultiTouchDecision
     data object ConsumeOnly : MultiTouchDecision
     data object ConsumeAndAbortDamped : MultiTouchDecision
+    data object ConsumeAndAbortPageTurn : MultiTouchDecision
+    data class StartNativePageTurn(
+        val forward: Boolean,
+        val downX: Float,
+        val downY: Float
+    ) : MoveDecision
+    data object DragNativePageTurn : MoveDecision
     data class PullDamped(
         val direction: DampedPullDirection,
         val framePullPx: Float,
@@ -705,7 +854,9 @@ internal sealed interface MultiTouchDecision : MoveDecision
 internal enum class EndDecision {
     FORWARD_TO_WEB,
     CONSUME_AND_RELEASE,
-    CONSUME_AND_RESET
+    CONSUME_AND_RESET,
+    CONSUME_AND_FINISH_PAGE_TURN,
+    CONSUME_AND_CANCEL_PAGE_TURN
 }
 // endregion
 

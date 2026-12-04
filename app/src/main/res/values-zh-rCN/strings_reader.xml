@@ -275,6 +275,7 @@
 
     <!-- 翻页动画 (Page Turn Animation) -->
     <string name="reader_settings_animation">翻页动画</string>
+    <string name="reader_settings_anim_curl">仿真</string>
     <string name="reader_settings_anim_slide">滑动</string>
     <string name="reader_settings_anim_cover">覆盖</string>
     <string name="reader_settings_anim_fade">淡入</string>

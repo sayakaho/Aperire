@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -129,12 +130,16 @@ fun ReaderCanvas(
         }
     }
 
+    var isCoverOverlayMounted by remember(book.id) { mutableStateOf(isCover) }
+    val isCoverOverlayActive = isCover || isCoverOverlayMounted
+
     Box(modifier = modifier.fillMaxSize()) {
         pageWrapper {
             if (isWebMounted && hasChapters) {
                 ReaderWebCanvas(
                     state = state,
                     dampedPullController = dampedPullController,
+                    isCoverOverlayActive = isCoverOverlayActive,
                     onEngineReady = onWebEngineReady,
                     modifier = Modifier
                         .fillMaxSize()
@@ -148,6 +153,10 @@ fun ReaderCanvas(
             enter = fadeIn(tween(150)),
             exit = fadeOut(tween(durationMillis = 200, easing = FastOutSlowInEasing)),
         ) {
+            DisposableEffect(Unit) {
+                isCoverOverlayMounted = true
+                onDispose { isCoverOverlayMounted = false }
+            }
             ReaderCoverCanvas(
                 book = book,
                 settings = state.settings,

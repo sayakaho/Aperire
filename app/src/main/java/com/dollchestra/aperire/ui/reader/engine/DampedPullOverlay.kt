@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -36,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +101,9 @@ class DampedPullController(
 ) {
     var isVisible by mutableStateOf(false)
         private set
+
+    var isOverlayRendered by mutableStateOf(false)
+        internal set
 
     var progress by mutableFloatStateOf(0f)
         private set
@@ -195,6 +200,7 @@ fun BoxScope.DampedPullOverlay(
         visible = controller.isVisible,
         direction = dir,
         bookTarget = latchedBookTarget,
+        onRenderedChange = { controller.isOverlayRendered = it },
         modifier = modifier
             .align(alignment)
             .then(edgePaddingModifier)
@@ -207,8 +213,10 @@ fun DampedPullIndicator(
     visible: Boolean,
     direction: DampedPullDirection,
     modifier: Modifier = Modifier,
-    bookTarget: DampedPullBookTarget? = null
+    bookTarget: DampedPullBookTarget? = null,
+    onRenderedChange: ((Boolean) -> Unit)? = null
 ) {
+    val latestOnRenderedChange by rememberUpdatedState(onRenderedChange)
     val isThresholdReached by remember(progressProvider) {
         derivedStateOf { progressProvider() >= 1f }
     }
@@ -337,6 +345,12 @@ fun DampedPullIndicator(
             scaleY = scale
         }
     ) {
+        if (latestOnRenderedChange != null) {
+            DisposableEffect(Unit) {
+                latestOnRenderedChange?.invoke(true)
+                onDispose { latestOnRenderedChange?.invoke(false) }
+            }
+        }
         if (bookTarget != null) {
             DampedPullBookCapsule(
                 bookTarget = bookTarget,

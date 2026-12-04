@@ -24,6 +24,8 @@ interface WebHostBridge {
     val virtualOrigin: String get() = READER_VIRTUAL_ORIGIN
     fun resolveCustomCss(): String = ""
     fun onHaptic(type: String)
+    fun onPageTurnRequest(forward: Boolean, tapFractionX: Float, tapFractionY: Float) {}
+    fun onPageVisualSettled(chapterIndex: Int, currentPage: Int, totalPages: Int) {}
 }
 
 data class PendingChapterDispatch(
@@ -537,7 +539,8 @@ class WebEngineController : ReaderEngineHandle {
         performSeek(bookUuid, chapter, chapters, seekRequestId, initialProgress, initialCharOffset, targetImagePath)
     }
 
-    fun turnPage(forward: Boolean) = sendCommandOrQueue(ReaderInboundCommand.TurnPage(forward))
+    fun turnPage(forward: Boolean, instant: Boolean = false, silent: Boolean = false) =
+        sendCommandOrQueue(ReaderInboundCommand.TurnPage(forward, instant, silent))
 // endregion
 
 // region 4. Outbound Event Handling & Helpers
@@ -587,11 +590,17 @@ class WebEngineController : ReaderEngineHandle {
                     event.epoch,
                     event.snippet.orEmpty()
                 )
+                bridge?.onPageVisualSettled(event.chapterIndex, event.currentPage, event.totalPages)
             }
             is ReaderOutboundEvent.TapCenter -> bridge?.state?.onToggleControls?.invoke()
             is ReaderOutboundEvent.TapAction -> parseReaderTapActionToken(event.action)?.let {
                 bridge?.state?.onTapAction?.invoke(it)
             }
+            is ReaderOutboundEvent.PageTurnRequest -> bridge?.onPageTurnRequest(
+                forward = event.forward,
+                tapFractionX = event.tapFractionX,
+                tapFractionY = event.tapFractionY,
+            )
             is ReaderOutboundEvent.DoubleTap -> bridge?.state?.onDoubleTap?.invoke()
             is ReaderOutboundEvent.ImageLongPress -> bridge?.state?.onImageLongPress?.invoke(event)
             is ReaderOutboundEvent.PrevChapter -> bridge?.state?.onPrevChapter?.invoke()

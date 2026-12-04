@@ -4,7 +4,11 @@ export const JUMP_TO_END_SENTINEL = 2147483647;
 export type PageMode = 'paged' | 'scroll';
 export type WritingMode = 'horizontal-tb' | 'vertical-rl';
 export type ReadingProgression = 'ltr' | 'rtl';
-export type PageTurnAnimationType = 'slide' | 'cover' | 'fade' | 'none';
+export type PageTurnAnimationType = 'slide' | 'cover' | 'fade' | 'curl' | 'none';
+
+export function isNativePageTurnAnimation(anim: PageTurnAnimationType): boolean {
+    return anim === 'cover' || anim === 'fade' || anim === 'curl';
+}
 export type PagedColumnMode = 'auto' | 'single' | 'double';
 
 /** 布局引擎管理的 html/body 保留类名集合，章节切换与 DOM 清洗时受统一白名单保护 */

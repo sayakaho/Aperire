@@ -1,11 +1,12 @@
-import type {
-    ReaderState,
-    MetadataState,
-    LayoutState,
-    PageTurnAnimationType,
-    PagedColumnMode,
-    TapConfig,
-    TapAction
+import {
+    isNativePageTurnAnimation,
+    type ReaderState,
+    type MetadataState,
+    type LayoutState,
+    type PageTurnAnimationType,
+    type PagedColumnMode,
+    type TapConfig,
+    type TapAction
 } from './types';
 
 export const AUTO_DOUBLE_COLUMN_MIN_WIDTH_PX = 600;
@@ -170,6 +171,10 @@ export function isRtlProgression(): boolean {
 
 export function getPageTurnAnimation(): PageTurnAnimationType {
     return readerStore.getState().layout.animation;
+}
+
+export function usesNativePageTurnAnimation(): boolean {
+    return isPaged() && isNativePageTurnAnimation(getPageTurnAnimation());
 }
 
 export function getPagedColumnMode(): PagedColumnMode {

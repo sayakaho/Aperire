@@ -32,6 +32,7 @@ export interface TurnPageContext {
     fromX?: number;
     velocity?: number;
     instant?: boolean;
+    silent?: boolean;
 }
 
 export interface ScrollProgressInfo {

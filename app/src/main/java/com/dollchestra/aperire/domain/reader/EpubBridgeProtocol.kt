@@ -51,6 +51,8 @@ enum class ReaderPageTurnAnimation {
     COVER,
     @SerialName("fade")
     FADE,
+    @SerialName("curl")
+    CURL,
     @SerialName("none")
     NONE
 }
@@ -264,7 +266,9 @@ sealed class ReaderInboundCommand {
     @Serializable
     @SerialName("TURN_PAGE")
     data class TurnPage(
-        val forward: Boolean
+        val forward: Boolean,
+        val instant: Boolean = false,
+        val silent: Boolean = false
     ) : ReaderInboundCommand()
 
     @Serializable
@@ -378,6 +382,14 @@ sealed class ReaderOutboundEvent {
     @SerialName("TAP_ACTION")
     data class TapAction(
         val action: String
+    ) : ReaderOutboundEvent()
+
+    @Serializable
+    @SerialName("PAGE_TURN_REQUEST")
+    data class PageTurnRequest(
+        val forward: Boolean,
+        val tapFractionX: Float = 0.5f,
+        val tapFractionY: Float = 0.5f
     ) : ReaderOutboundEvent()
 
     @Serializable
@@ -539,6 +551,7 @@ object EpubSliceMapper {
         PageTurnAnimation.Slide -> ReaderPageTurnAnimation.SLIDE
         PageTurnAnimation.Cover -> ReaderPageTurnAnimation.COVER
         PageTurnAnimation.Fade -> ReaderPageTurnAnimation.FADE
+        PageTurnAnimation.Curl -> ReaderPageTurnAnimation.CURL
         PageTurnAnimation.None -> ReaderPageTurnAnimation.NONE
     }
 

@@ -1,6 +1,6 @@
 import type { TapAction, TapConfig } from './types';
 import { Bridge } from './bridge';
-import { readerStore, getMetadata, isPaged, isRtlProgression } from './store';
+import { readerStore, getMetadata, isPaged, isRtlProgression, usesNativePageTurnAnimation } from './store';
 import {
     getViewportWidth,
     getViewportHeight,
@@ -174,10 +174,17 @@ function handleTap(fractionX: number, fractionY: number): void {
         return;
     }
     const instant = Boolean(gestures.tapInstantTurn);
-    if (action === 'prev') {
-        stageManager.turnPrevPage(0, 0, instant);
-    } else if (action === 'next') {
-        stageManager.turnNextPage(0, 0, instant);
+    if (action === 'prev' || action === 'next') {
+        const forward = action === 'next';
+        if (!instant && usesNativePageTurnAnimation()) {
+            Bridge.onPageTurnRequest(forward, fractionX, fractionY);
+            return;
+        }
+        if (forward) {
+            stageManager.turnNextPage(0, 0, instant);
+        } else {
+            stageManager.turnPrevPage(0, 0, instant);
+        }
     } else {
         Bridge.onTapAction(action);
     }

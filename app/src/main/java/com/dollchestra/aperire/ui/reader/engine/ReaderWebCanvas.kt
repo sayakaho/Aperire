@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,6 +32,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,9 @@ import com.dollchestra.aperire.ui.reader.LocalReadingColors
 import com.dollchestra.aperire.ui.reader.ReaderAutoTurnEffect
 import com.dollchestra.aperire.ui.reader.ReaderNavigationPhase
 import com.dollchestra.aperire.ui.reader.ReaderVolumeKeyEffect
+import kotlinx.coroutines.delay
+
+private const val CHROME_EXIT_SNAPSHOT_SETTLE_MS = 380L
 
 private class AcquiredWebViewHolder(var value: AcquiredReaderWebView? = null)
 
@@ -54,6 +59,7 @@ fun ReaderWebCanvas(
     state: ReaderCanvasState,
     dampedPullController: DampedPullController,
     modifier: Modifier = Modifier,
+    isCoverOverlayActive: Boolean = state.uiState.isCurrentChapterCover,
     onEngineReady: () -> Unit = {},
 ) {
     val book = state.uiState.book ?: return
@@ -77,8 +83,10 @@ fun ReaderWebCanvas(
         chapter
     }
     val context = LocalContext.current
+    val density = LocalDensity.current.density
     val haptic = LocalHapticFeedback.current
     val readingColors = LocalReadingColors.current
+    val coroutineScope = rememberCoroutineScope()
 
     val bgHex = remember(readingColors.background) { readingColors.background.toRgbHex() }
     val fgHex = remember(readingColors.onBackground) { readingColors.onBackground.toRgbHex() }
@@ -87,6 +95,21 @@ fun ReaderWebCanvas(
     val latestStateRef = rememberUpdatedState(state)
     val latestContextRef = rememberUpdatedState(context)
     val latestHapticRef = rememberUpdatedState(haptic)
+    val latestDensityRef = rememberUpdatedState(density)
+
+    // 控制栏与 In-Window 设置/导航 Sheet 具备 200~320ms 退场动画，退场净空前禁止 GPU PixelCopy 截屏。
+    var isChromeExitSettled by remember { mutableStateOf(!showControls) }
+    LaunchedEffect(showControls) {
+        if (showControls) {
+            isChromeExitSettled = false
+        } else {
+            delay(CHROME_EXIT_SNAPSHOT_SETTLE_MS)
+            isChromeExitSettled = true
+        }
+    }
+    val isPullOverlayActive = dampedPullController.isVisible || dampedPullController.isOverlayRendered
+    val isWindowClearForSnapshot = isChromeExitSettled && !showControls && !isCoverOverlayActive && !isPullOverlayActive
+    val latestWindowClearRef = rememberUpdatedState(isWindowClearForSnapshot)
 
     var webViewRecreateEpoch by remember { mutableIntStateOf(0) }
     var renderProcessCrashed by remember(webViewRecreateEpoch) { mutableStateOf(false) }
@@ -95,6 +118,9 @@ fun ReaderWebCanvas(
         book.resolveWritingLayout(settings.writingMode)
     }
     val latestResolvedLayout by rememberUpdatedState(resolvedLayout)
+
+    val activeWebViewHolder = remember(book.id) { AcquiredWebViewHolder() }
+    lateinit var pageTurnController: NativePageTurnController
 
     val controller = remember(book.id) {
         WebEngineController().apply {
@@ -123,9 +149,63 @@ fun ReaderWebCanvas(
                             latestHapticRef.value.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
                     }
+
+                    override fun onPageTurnRequest(forward: Boolean, tapFractionX: Float, tapFractionY: Float) {
+                        pageTurnController.requestProgrammaticTurn(
+                            forward = forward,
+                            tapFractionY = tapFractionY,
+                        )
+                    }
+
+                    override fun onPageVisualSettled(chapterIndex: Int, currentPage: Int, totalPages: Int) {
+                        pageTurnController.onPageVisualSettled(chapterIndex, currentPage, totalPages)
+                    }
                 }
             )
         }
+    }
+
+    val latestEnginePhaseRef = rememberUpdatedState(controller.phase.collectAsState().value)
+    val latestSelectionActiveRef = rememberUpdatedState(controller.selectionActive.collectAsState().value)
+    val latestPaintedBookUuidRef = rememberUpdatedState(controller.paintedBookUuid.collectAsState().value)
+
+    pageTurnController = remember(book.id, controller) {
+        NativePageTurnController(
+            scope = coroutineScope,
+            host = object : NativePageTurnHost {
+                override val currentAnimation get() = latestStateRef.value.settings.pageTurnAnimation
+                override val isPagedMode get() = latestStateRef.value.settings.pageMode == PageMode.Paged
+                override val isRtlProgression get() = latestResolvedLayout.isRtl
+                override val isCaptureAllowed: Boolean
+                    get() {
+                        val s = latestStateRef.value
+                        return latestWindowClearRef.value &&
+                            !latestSelectionActiveRef.value &&
+                            latestEnginePhaseRef.value is WebEnginePhase.Ready &&
+                            latestPaintedBookUuidRef.value == s.uiState.book?.bookUuid
+                    }
+                override val isAtFirstPageInChapter: Boolean
+                    get() = activeWebViewHolder.value?.webView?.isAtFirstPageInChapter ?: true
+                override val isAtLastPageInChapter: Boolean
+                    get() = activeWebViewHolder.value?.webView?.isAtLastPageInChapter ?: true
+                override val density: Float get() = latestDensityRef.value
+                override val webView: ReaderWebView? get() = activeWebViewHolder.value?.webView
+
+                override fun turnWebPage(forward: Boolean, instant: Boolean, silent: Boolean) {
+                    controller.turnPage(forward = forward, instant = instant, silent = silent)
+                }
+
+                override fun performTurnHaptic() {
+                    if (latestStateRef.value.settings.hapticFeedback) {
+                        latestHapticRef.value.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+            }
+        )
+    }
+
+    DisposableEffect(pageTurnController) {
+        onDispose { pageTurnController.dispose() }
     }
 
     LaunchedEffect(controller) {
@@ -244,8 +324,75 @@ fun ReaderWebCanvas(
         }
     }
 
+    val visualStyleSignature = remember(
+        bgHex,
+        fgHex,
+        readingColors.isDark,
+        resolvedLayout,
+        settings.fontSizeSp,
+        settings.lineHeightMultiplier,
+        settings.paragraphSpacingDp,
+        settings.fontPreset,
+        settings.fallbackFontPresets,
+        settings.fontWeight,
+        settings.letterSpacingSp,
+        settings.wordSpacingSp,
+        settings.overrideBookFont,
+        settings.overrideBookLayout,
+        settings.pagedColumnMode,
+        settings.pagePaddingTopDp,
+        settings.pagePaddingBottomDp,
+        settings.pagePaddingLeftDp,
+        settings.pagePaddingRightDp,
+        settings.customCssTimestamp,
+        settings.chineseConversion,
+        state.searchState.query,
+        state.searchState.activeMatch,
+        state.ttsHighlight,
+    ) {
+        var hash = bgHex.hashCode()
+        hash = 31 * hash + fgHex.hashCode()
+        hash = 31 * hash + readingColors.isDark.hashCode()
+        hash = 31 * hash + resolvedLayout.hashCode()
+        hash = 31 * hash + settings.fontSizeSp.hashCode()
+        hash = 31 * hash + settings.lineHeightMultiplier.hashCode()
+        hash = 31 * hash + settings.paragraphSpacingDp.hashCode()
+        hash = 31 * hash + settings.fontPreset.hashCode()
+        hash = 31 * hash + settings.fallbackFontPresets.hashCode()
+        hash = 31 * hash + settings.fontWeight
+        hash = 31 * hash + settings.letterSpacingSp.hashCode()
+        hash = 31 * hash + settings.wordSpacingSp.hashCode()
+        hash = 31 * hash + settings.overrideBookFont.hashCode()
+        hash = 31 * hash + settings.overrideBookLayout.hashCode()
+        hash = 31 * hash + settings.pagedColumnMode.hashCode()
+        hash = 31 * hash + settings.pagePaddingTopDp.hashCode()
+        hash = 31 * hash + settings.pagePaddingBottomDp.hashCode()
+        hash = 31 * hash + settings.pagePaddingLeftDp.hashCode()
+        hash = 31 * hash + settings.pagePaddingRightDp.hashCode()
+        hash = 31 * hash + settings.customCssTimestamp.hashCode()
+        hash = 31 * hash + settings.chineseConversion.hashCode()
+        hash = 31 * hash + state.searchState.query.hashCode()
+        hash = 31 * hash + (state.searchState.activeMatch?.hashCode() ?: 0)
+        hash = 31 * hash + (state.ttsHighlight?.hashCode() ?: 0)
+        hash
+    }
+
+    LaunchedEffect(pageTurnController, visualStyleSignature) {
+        pageTurnController.updateStyleSignature(visualStyleSignature)
+    }
+
+    val isNativePagedActive = settings.pageMode == PageMode.Paged && settings.pageTurnAnimation.usesNativeSnapshot
+    val isCaptureObstructed = !isWindowClearForSnapshot || isSelectionActive
+    LaunchedEffect(pageTurnController, isNativePagedActive, isCaptureObstructed, isBookPainted) {
+        if (!isNativePagedActive || isCaptureObstructed) {
+            pageTurnController.cancelAndClear()
+        }
+        pageTurnController.onChromeOrCoverChanged(isNativePagedActive && !isCaptureObstructed && isBookPainted)
+    }
+
     LaunchedEffect(seekRequestId) {
         if (seekRequestId > 0L && seekRequestId != lastDispatchedSeekId) {
+            pageTurnController.cancelAndClear()
             lastDispatchedSeekId = seekRequestId
             val seekingPhase = navigationPhase as? ReaderNavigationPhase.Seeking
             if (seekingPhase?.isResync == true) {
@@ -280,14 +427,14 @@ fun ReaderWebCanvas(
     ReaderVolumeKeyEffect(
         enabled = settings.volumeKeyTurn && !showControls && !isCover,
         reverse = settings.reverseVolumeKeys,
-        onTurnPage = controller::turnPage,
+        onTurnPage = { forward -> pageTurnController.requestProgrammaticTurn(forward = forward) },
     )
 
     ReaderAutoTurnEffect(
         enabled = settings.autoTurnEnabled,
         intervalSeconds = settings.autoTurnIntervalSeconds,
         paused = showControls || isCover || state.isTtsPlaying || enginePhase !is WebEnginePhase.Ready || isSelectionActive,
-        onTurnPage = { controller.turnPage(forward = true) },
+        onTurnPage = { pageTurnController.requestProgrammaticTurn(forward = true) },
     )
 
     val acquiredWebViewHolder = remember(webViewRecreateEpoch, controller) { AcquiredWebViewHolder() }
@@ -309,8 +456,13 @@ fun ReaderWebCanvas(
                 factory = { ctx ->
                     val acquired = ReaderEngineWarmup.acquireWebView(ctx, controller.bridgeHandler)
                     acquiredWebViewHolder.value = acquired
+                    activeWebViewHolder.value = acquired
                     acquiredFromPool = acquired.acquiredFromPool
                     acquired.webView.apply {
+                        onNativePageTurnDown = pageTurnController::onTouchDown
+                        onNativePageTurnDragStart = pageTurnController::beginDrag
+                        onNativePageTurnDragMove = pageTurnController::updateDrag
+                        onNativePageTurnDragEnd = pageTurnController::endDrag
                         onOverscrollPullDelta = { rawDeltaPx, dir, thresholdPx ->
                             val currentState = latestStateRef.value
                             val isNext = dir.isNextChapter(latestResolvedLayout.isRtl)
@@ -425,11 +577,16 @@ fun ReaderWebCanvas(
                     webView.isScrollMode = isScrollMode
                     webView.isVerticalWriting = resolvedLayout.isVertical
                     webView.isRtlProgression = resolvedLayout.isRtl
+                    webView.useNativePageTurn = !isScrollMode && settings.pageTurnAnimation.usesNativeSnapshot
                     webView.pullThresholdDp = settings.dampedPullSensitivity.thresholdDp
                     webView.canPullPrev = warmupChapter.index > 0 || canPullPrevBook
                     webView.canPullNext = chapters.isEmpty() || warmupChapter.index < chapters.size - 1 || canPullNextBook
                 },
                 onRelease = { webView ->
+                    pageTurnController.cancelAndClear()
+                    if (activeWebViewHolder.value?.webView === webView) {
+                        activeWebViewHolder.value = null
+                    }
                     val shellReadyNow = controller.isReady
                     val appliedStyleSnapshot = controller.exportAppliedStyleSnapshot()
                     controller.bridgeHandler.deactivate()
@@ -448,6 +605,13 @@ fun ReaderWebCanvas(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+
+        NativePageTurnOverlay(
+            transition = pageTurnController.activeTransition,
+            paperColor = readingColors.background,
+            isDark = readingColors.isDark,
+            modifier = Modifier.fillMaxSize(),
+        )
 
         // 就绪即刻撤幕零延迟直出，不再叠放 120ms 淡出幕布遮挡已绘制正文。
         if (!isBookPainted && !isCover) {

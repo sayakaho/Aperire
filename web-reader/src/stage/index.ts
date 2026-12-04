@@ -864,7 +864,7 @@ export class StageManager implements StageEngine {
         this.getActiveLayoutEngine().reportProgress(current, max, blockIndex, section, targetChapter, immediate);
     }
 
-    private buildTurnPageContext(fromX: number, velocity: number, instant: boolean) {
+    private buildTurnPageContext(fromX: number, velocity: number, instant: boolean, silent: boolean) {
         const { totalChapters, minChapterIndex } = getMetadata();
         return {
             currentChapterIndex: this.currentChapterIndex,
@@ -875,17 +875,18 @@ export class StageManager implements StageEngine {
             fromX,
             velocity,
             instant,
+            silent,
         };
     }
 
-    turnNextPage(fromX: number = 0, velocity: number = 0, instant: boolean = false): void {
+    turnNextPage(fromX: number = 0, velocity: number = 0, instant: boolean = false, silent: boolean = false): void {
         this.notifyUserInteraction();
-        this.getActiveLayoutEngine().turnNextPage(this.buildTurnPageContext(fromX, velocity, instant));
+        this.getActiveLayoutEngine().turnNextPage(this.buildTurnPageContext(fromX, velocity, instant, silent));
     }
 
-    turnPrevPage(fromX: number = 0, velocity: number = 0, instant: boolean = false): void {
+    turnPrevPage(fromX: number = 0, velocity: number = 0, instant: boolean = false, silent: boolean = false): void {
         this.notifyUserInteraction();
-        this.getActiveLayoutEngine().turnPrevPage(this.buildTurnPageContext(fromX, velocity, instant));
+        this.getActiveLayoutEngine().turnPrevPage(this.buildTurnPageContext(fromX, velocity, instant, silent));
     }
 
     dragFollow(dx: number): void {

@@ -103,9 +103,20 @@ class ReadingSettingsTest {
         assertEquals(listOf(PageMode.Paged, PageMode.Scroll), PageMode.entries)
         assertEquals(listOf(WritingMode.Auto, WritingMode.Horizontal, WritingMode.VerticalRtl), WritingMode.entries)
         assertEquals(
-            listOf(PageTurnAnimation.Slide, PageTurnAnimation.Cover, PageTurnAnimation.Fade, PageTurnAnimation.None),
+            listOf(
+                PageTurnAnimation.Slide,
+                PageTurnAnimation.Cover,
+                PageTurnAnimation.Fade,
+                PageTurnAnimation.Curl,
+                PageTurnAnimation.None
+            ),
             PageTurnAnimation.entries
         )
+        assertFalse(PageTurnAnimation.Slide.usesNativeSnapshot)
+        assertTrue(PageTurnAnimation.Cover.usesNativeSnapshot)
+        assertTrue(PageTurnAnimation.Fade.usesNativeSnapshot)
+        assertTrue(PageTurnAnimation.Curl.usesNativeSnapshot)
+        assertFalse(PageTurnAnimation.None.usesNativeSnapshot)
         assertEquals(
             listOf(PagedColumnMode.Auto, PagedColumnMode.Single, PagedColumnMode.Double),
             PagedColumnMode.entries

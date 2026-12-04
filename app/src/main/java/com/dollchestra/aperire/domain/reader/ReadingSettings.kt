@@ -97,7 +97,11 @@ enum class PageTurnAnimation {
     Slide,
     Cover,
     Fade,
-    None
+    Curl,
+    None;
+
+    val usesNativeSnapshot: Boolean
+        get() = this == Cover || this == Fade || this == Curl
 }
 
 /**

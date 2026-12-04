@@ -278,6 +278,7 @@
 
     <!-- Page Turn Animation -->
     <string name="reader_settings_animation">Page animation</string>
+    <string name="reader_settings_anim_curl">Curl</string>
     <string name="reader_settings_anim_slide">Slide</string>
     <string name="reader_settings_anim_cover">Cover</string>
     <string name="reader_settings_anim_fade">Fade</string>

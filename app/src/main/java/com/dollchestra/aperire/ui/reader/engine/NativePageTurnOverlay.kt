@@ -1,0 +1,460 @@
+package com.dollchestra.aperire.ui.reader.engine
+
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.domain.reader.CurlGeometry
+import com.dollchestra.aperire.domain.reader.PageTurnAnimation
+import com.dollchestra.aperire.domain.reader.PageTurnMath
+import kotlin.math.roundToInt
+
+// region 1. Public Overlay Composable
+
+@Composable
+internal fun NativePageTurnOverlay(
+    transition: ActivePageTurnState?,
+    paperColor: Color,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (transition == null) return
+    val bitmap = transition.bitmap
+    if (bitmap.isRecycled) return
+
+    val curlRenderer = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            AgslCurlRenderer()
+        } else {
+            null
+        }
+    }
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        if (bitmap.isRecycled || size.width <= 1f || size.height <= 1f) return@Canvas
+
+        val visualReveal = PageTurnMath.toVisualRevealFraction(
+            progress = transition.progress,
+            layerMode = transition.layerMode,
+        )
+        val fromRightEdge = PageTurnMath.isRightEdgeMotion(
+            forward = transition.forward,
+            isRtl = transition.isRtl,
+            layerMode = transition.layerMode,
+        )
+
+        when (transition.animation) {
+            PageTurnAnimation.Cover -> drawCoverPageTurn(
+                bitmap = bitmap,
+                visualReveal = visualReveal,
+                fromRightEdge = fromRightEdge,
+                isDark = isDark,
+            )
+
+            PageTurnAnimation.Fade -> drawCrossFadePageTurn(
+                bitmap = bitmap,
+                visualReveal = visualReveal,
+            )
+
+            PageTurnAnimation.Curl -> {
+                val geometry = PageTurnMath.computeCurlGeometry(
+                    viewportWidth = size.width,
+                    viewportHeight = size.height,
+                    visualRevealFraction = visualReveal,
+                    fromRightEdge = fromRightEdge,
+                    anchorYFraction = transition.anchorYFraction,
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && curlRenderer != null) {
+                    curlRenderer.draw(
+                        drawScope = this,
+                        bitmap = bitmap,
+                        geometry = geometry,
+                        paperColor = paperColor,
+                        isDark = isDark,
+                    )
+                } else {
+                    drawFallbackCanvasCurl(
+                        bitmap = bitmap,
+                        visualReveal = visualReveal,
+                        fromRightEdge = fromRightEdge,
+                        paperColor = paperColor,
+                        isDark = isDark,
+                    )
+                }
+            }
+
+            else -> Unit
+        }
+    }
+}
+
+// endregion
+
+// region 2. Cover & Cross-Fade Renderers
+
+private fun DrawScope.drawCoverPageTurn(
+    bitmap: Bitmap,
+    visualReveal: Float,
+    fromRightEdge: Boolean,
+    isDark: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    val offsetX = PageTurnMath.computeCoverOffsetPx(
+        visualRevealFraction = visualReveal,
+        viewportWidth = w,
+        fromRightEdge = fromRightEdge,
+    )
+
+    // 底层静止页的柔和环境暗角：仅覆盖露出的底层区域，随揭开平滑消散。
+    val maxScrimAlpha = if (isDark) 0.28f else 0.14f
+    val scrimAlpha = (1f - visualReveal).coerceIn(0f, 1f) * maxScrimAlpha
+    if (scrimAlpha > 0.002f) {
+        val exposedLeft = if (fromRightEdge) (w + offsetX).coerceIn(0f, w) else 0f
+        val exposedRight = if (fromRightEdge) w else offsetX.coerceIn(0f, w)
+        if (exposedRight > exposedLeft) {
+            drawRect(
+                color = Color.Black.copy(alpha = scrimAlpha),
+                topLeft = Offset(exposedLeft, 0f),
+                size = Size(exposedRight - exposedLeft, h),
+            )
+        }
+    }
+
+    val dstSize = IntSize(w.roundToInt(), h.roundToInt())
+    drawImage(
+        image = bitmap.asImageBitmap(),
+        dstOffset = IntOffset(offsetX.roundToInt(), 0),
+        dstSize = dstSize,
+    )
+
+    // 边缘双层复合软阴影（近边锐利接触影 + 远边柔和散射影），在起止边界平滑淡出避免硬切。
+    val edgeIntensity = ((visualReveal / 0.05f).coerceIn(0f, 1f)) * (((1f - visualReveal) / 0.08f).coerceIn(0f, 1f))
+    if (edgeIntensity > 0.002f) {
+        val nearWidth = 4.dp.toPx()
+        val farWidth = 24.dp.toPx()
+        val nearAlpha = (if (isDark) 0.42f else 0.22f) * edgeIntensity
+        val farAlpha = (if (isDark) 0.24f else 0.11f) * edgeIntensity
+
+        if (fromRightEdge) {
+            val edgeX = w + offsetX
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Black.copy(alpha = farAlpha), Color.Transparent),
+                    startX = edgeX,
+                    endX = edgeX + farWidth,
+                ),
+                topLeft = Offset(edgeX, 0f),
+                size = Size(farWidth, h),
+            )
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Black.copy(alpha = nearAlpha), Color.Transparent),
+                    startX = edgeX,
+                    endX = edgeX + nearWidth,
+                ),
+                topLeft = Offset(edgeX, 0f),
+                size = Size(nearWidth, h),
+            )
+        } else {
+            val edgeX = offsetX
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = farAlpha)),
+                    startX = edgeX - farWidth,
+                    endX = edgeX,
+                ),
+                topLeft = Offset(edgeX - farWidth, 0f),
+                size = Size(farWidth, h),
+            )
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = nearAlpha)),
+                    startX = edgeX - nearWidth,
+                    endX = edgeX,
+                ),
+                topLeft = Offset(edgeX - nearWidth, 0f),
+                size = Size(nearWidth, h),
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawCrossFadePageTurn(
+    bitmap: Bitmap,
+    visualReveal: Float,
+) {
+    val alpha = (1f - visualReveal).coerceIn(0f, 1f)
+    if (alpha <= 0.002f) return
+    drawImage(
+        image = bitmap.asImageBitmap(),
+        dstOffset = IntOffset.Zero,
+        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+        alpha = alpha,
+    )
+}
+
+// endregion
+
+// region 3. AGSL Cylindrical Page Curl Renderer (API 33+)
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class AgslCurlRenderer {
+    private val runtimeShader = RuntimeShader(CURL_AGSL_SOURCE)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shaderMatrix = Matrix()
+    private var boundBitmap: Bitmap? = null
+    private var bitmapShader: BitmapShader? = null
+
+    fun draw(
+        drawScope: DrawScope,
+        bitmap: Bitmap,
+        geometry: CurlGeometry,
+        paperColor: Color,
+        isDark: Boolean,
+    ) {
+        val w = drawScope.size.width
+        val h = drawScope.size.height
+
+        if (boundBitmap !== bitmap || bitmapShader == null) {
+            boundBitmap = bitmap
+            bitmapShader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        }
+        val texShader = bitmapShader ?: return
+        val sx = w / bitmap.width.toFloat().coerceAtLeast(1f)
+        val sy = h / bitmap.height.toFloat().coerceAtLeast(1f)
+        shaderMatrix.setScale(sx, sy)
+        texShader.setLocalMatrix(shaderMatrix)
+
+        runtimeShader.setInputShader("uPageTex", texShader)
+        runtimeShader.setFloatUniform("uResolution", w, h)
+        runtimeShader.setFloatUniform("uFoldOrigin", geometry.foldOriginX, geometry.foldOriginY)
+        runtimeShader.setFloatUniform("uFoldNormal", geometry.foldNormalX, geometry.foldNormalY)
+        runtimeShader.setFloatUniform("uRadius", geometry.radius.coerceAtLeast(1f))
+
+        val argb = paperColor.toArgb()
+        val r = ((argb shr 16) and 0xFF) / 255f
+        val g = ((argb shr 8) and 0xFF) / 255f
+        val b = (argb and 0xFF) / 255f
+        runtimeShader.setFloatUniform("uPaperColor", r, g, b, 1f)
+        runtimeShader.setFloatUniform("uIsDark", if (isDark) 1f else 0f)
+        runtimeShader.setFloatUniform("uShadowStrength", geometry.shadowStrength)
+
+        paint.shader = runtimeShader
+        drawScope.drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawRect(0f, 0f, w, h, paint)
+        }
+    }
+
+    companion object {
+        // 解析圆柱翻页着色器：无网格锯齿，统一输出 Skia 预乘 Alpha，兼容任意斜角与亮/暗色主题。
+        private const val CURL_AGSL_SOURCE = """
+            uniform shader uPageTex;
+            uniform float2 uResolution;
+            uniform float2 uFoldOrigin;
+            uniform float2 uFoldNormal;
+            uniform float uRadius;
+            uniform float4 uPaperColor;
+            uniform float uIsDark;
+            uniform float uShadowStrength;
+
+            const float PI = 3.14159265359;
+
+            float outsideBoundsDist(float2 q) {
+                float2 overLow = max(float2(0.0) - q, float2(0.0));
+                float2 overHigh = max(q - uResolution, float2(0.0));
+                return length(overLow + overHigh);
+            }
+
+            half3 composeBackPaper(float2 sampleCoord, float shade, float spec) {
+                half4 tex = uPageTex.eval(clamp(sampleCoord, float2(0.0), uResolution - float2(1.0)));
+                // 暗色/OLED 主题下略微抬升纸背底色，保证卷曲纸脊轮廓在纯黑背景下依然立体可见。
+                float3 liftedPaper = mix(uPaperColor.rgb, min(uPaperColor.rgb + float3(0.045), float3(1.0)), uIsDark);
+                float bleed = mix(0.14, 0.11, uIsDark);
+                float3 base = mix(liftedPaper, float3(tex.rgb), bleed);
+                float3 lit = base * shade + float3(spec);
+                return half3(clamp(lit, 0.0, 1.0));
+            }
+
+            half4 main(float2 fragCoord) {
+                float d = dot(fragCoord - uFoldOrigin, uFoldNormal);
+                float r = uRadius;
+                float outerShadowWidth = r * 1.25;
+
+                // 情况 1：折轴外侧（d > r）—— 纸已翻走，露出底层新页，叠加柔和页下投影。
+                if (d > r) {
+                    float dist = d - r;
+                    if (dist < outerShadowWidth && uShadowStrength > 0.001) {
+                        float t = dist / outerShadowWidth;
+                        float maxAlpha = mix(0.28, 0.46, uIsDark);
+                        float shadowA = exp(-3.5 * t) * (1.0 - t) * maxAlpha * uShadowStrength;
+                        return half4(0.0, 0.0, 0.0, half(shadowA));
+                    }
+                    return half4(0.0);
+                }
+
+                // 情况 2：圆柱曲面上（0 <= d <= r）—— 优先渲染靠近眼睛的后半弧（纸背），越界时退回前半弧（正面）。
+                if (d >= 0.0) {
+                    float sinT = clamp(d / r, 0.0, 1.0);
+                    float theta = asin(sinT);
+                    float cosT = sqrt(max(0.0, 1.0 - sinT * sinT));
+
+                    float arcBack = (PI - theta) * r;
+                    float2 qBack = fragCoord + (arcBack - d) * uFoldNormal;
+                    if (outsideBoundsDist(qBack) <= 0.5) {
+                        float shade = mix(0.76, 1.0, pow(cosT, 0.42));
+                        float highlightBand = exp(-pow((sinT - 0.36) / 0.24, 2.0));
+                        float spec = highlightBand * mix(0.045, 0.085, uIsDark) * uShadowStrength;
+                        return half4(composeBackPaper(qBack, shade, spec), 1.0);
+                    }
+
+                    float arcFront = theta * r;
+                    float2 qFront = fragCoord + (arcFront - d) * uFoldNormal;
+                    if (outsideBoundsDist(qFront) <= 0.5) {
+                        half4 frontTex = uPageTex.eval(clamp(qFront, float2(0.0), uResolution - float2(1.0)));
+                        float frontShade = mix(0.86, 1.0, pow(cosT, 0.35));
+                        return half4(frontTex.rgb * half(frontShade), 1.0);
+                    }
+
+                    // 书页边角已卷离该圆柱切片：显示底层新页与柱面柔和底影。
+                    float shadowA = (1.0 - sinT * 0.55) * mix(0.24, 0.42, uIsDark) * uShadowStrength;
+                    return half4(0.0, 0.0, 0.0, half(shadowA));
+                }
+
+                // 情况 3：折轴内侧（d < 0）—— 检查翻平的背面纸张是否覆于正面之上，否则渲染正面 + 接触影。
+                float2 qFlat = fragCoord + (PI * r - 2.0 * d) * uFoldNormal;
+                float flatOut = outsideBoundsDist(qFlat);
+                if (flatOut <= 0.5) {
+                    // 在 d = 0 处与圆柱后半弧 (cosT = 1.0, shade = 1.0) C1 连续衔接。
+                    float foldProximity = exp(d / max(r * 0.85, 1.0));
+                    float shade = mix(0.955, 1.0, foldProximity);
+                    float spec = foldProximity * mix(0.018, 0.04, uIsDark) * uShadowStrength;
+                    return half4(composeBackPaper(qFlat, shade, spec), 1.0);
+                }
+
+                half4 baseTex = uPageTex.eval(clamp(fragCoord, float2(0.0), uResolution - float2(1.0)));
+                // 翻平纸背边缘压在正面纸张上的细腻接触阴影。
+                float contactWidth = max(r * 0.35, 14.0);
+                if (flatOut < contactWidth && uShadowStrength > 0.001) {
+                    float t = flatOut / contactWidth;
+                    float contactA = exp(-3.8 * t) * (1.0 - t) * mix(0.20, 0.35, uIsDark) * uShadowStrength;
+                    return half4(baseTex.rgb * half(1.0 - contactA), 1.0);
+                }
+                return half4(baseTex.rgb, 1.0);
+            }
+        """
+    }
+}
+
+// endregion
+
+// region 4. API 31-32 Canvas Fallback Curl Renderer
+
+private fun DrawScope.drawFallbackCanvasCurl(
+    bitmap: Bitmap,
+    visualReveal: Float,
+    fromRightEdge: Boolean,
+    paperColor: Color,
+    isDark: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    val reveal = visualReveal.coerceIn(0f, 1f)
+    val foldX = if (fromRightEdge) w * (1f - reveal) else w * reveal
+    val spineWidth = (w * 0.14f * kotlin.math.sin(reveal * Math.PI).toFloat()).coerceAtLeast(0f)
+
+    // 1. 裁剪绘制尚未翻走的正面区域。
+    val clipLeft = if (fromRightEdge) 0f else foldX
+    val clipRight = if (fromRightEdge) foldX else w
+    if (clipRight > clipLeft) {
+        clipRect(left = clipLeft, top = 0f, right = clipRight, bottom = h) {
+            drawImage(
+                image = bitmap.asImageBitmap(),
+                dstOffset = IntOffset.Zero,
+                dstSize = IntSize(w.roundToInt(), h.roundToInt()),
+            )
+        }
+    }
+
+    // 2. 绘制卷起纸背脊与立体渐变。
+    if (spineWidth > 1f) {
+        val backLeft = if (fromRightEdge) (foldX - spineWidth).coerceAtLeast(0f) else foldX
+        val backRight = if (fromRightEdge) foldX else (foldX + spineWidth).coerceAtMost(w)
+        val backSurface = if (isDark) {
+            Color(
+                red = (paperColor.red + 0.05f).coerceAtMost(1f),
+                green = (paperColor.green + 0.05f).coerceAtMost(1f),
+                blue = (paperColor.blue + 0.05f).coerceAtMost(1f),
+                alpha = 1f,
+            )
+        } else {
+            paperColor
+        }
+        val highlight = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
+        val edgeShade = Color.Black.copy(alpha = if (isDark) 0.42f else 0.18f)
+
+        val colors = if (fromRightEdge) {
+            listOf(edgeShade, backSurface, highlight, backSurface)
+        } else {
+            listOf(backSurface, highlight, backSurface, edgeShade)
+        }
+        drawRect(
+            brush = Brush.horizontalGradient(
+                colors = colors,
+                startX = backLeft,
+                endX = backRight,
+            ),
+            topLeft = Offset(backLeft, 0f),
+            size = Size(backRight - backLeft, h),
+        )
+
+        // 3. 露出底层新页一侧的柔和投影。
+        val shadowW = (spineWidth * 0.85f).coerceAtLeast(12.dp.toPx())
+        val shadowAlpha = if (isDark) 0.40f else 0.22f
+        if (fromRightEdge) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Black.copy(alpha = shadowAlpha), Color.Transparent),
+                    startX = foldX,
+                    endX = foldX + shadowW,
+                ),
+                topLeft = Offset(foldX, 0f),
+                size = Size(shadowW, h),
+            )
+        } else {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = shadowAlpha)),
+                    startX = foldX - shadowW,
+                    endX = foldX,
+                ),
+                topLeft = Offset(foldX - shadowW, 0f),
+                size = Size(shadowW, h),
+            )
+        }
+    }
+}
+
+// endregion

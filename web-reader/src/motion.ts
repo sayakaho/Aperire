@@ -135,7 +135,7 @@ export function applyDragFollow(
     animType: string,
     baseTranslateY: number = 0
 ): void {
-    if (animType === 'none') return;
+    if (animType === 'none' || animType === 'curl') return;
 
     bumpStageGeneration(stage);
     cancelActiveAnimations(stage);
@@ -326,7 +326,7 @@ export interface PageTurnOptions {
     fromOffsetX: number;
     toOffsetX: number;
     direction: 'next' | 'prev';
-    animType: 'slide' | 'cover' | 'fade' | 'none';
+    animType: 'slide' | 'cover' | 'fade' | 'curl' | 'none';
     step: number;
     axis?: 'x' | 'y';
     isRtl?: boolean;
@@ -371,7 +371,7 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
         fromTranslateX = -fromOffsetX + dragDx;
     }
 
-    if (animType === 'none') {
+    if (animType === 'none' || animType === 'curl') {
         resetAnimationLayers(stage, toTranslateX, toTranslateY);
         onCommitTarget?.(toOffsetX);
         return Promise.resolve();
@@ -429,7 +429,7 @@ export interface SpringBackOptions {
     baseTranslateX: number;
     baseTranslateY?: number;
     dragDx: number;
-    animType: 'slide' | 'cover' | 'fade' | 'none';
+    animType: 'slide' | 'cover' | 'fade' | 'curl' | 'none';
     onStartAnimation?: () => void;
     onEndAnimation?: () => void;
     isCurrentGeneration?: () => boolean;
@@ -449,7 +449,7 @@ export function executeSpringBackTransition(options: SpringBackOptions): Promise
 
     if (isCurrentGeneration && !isCurrentGeneration()) return Promise.resolve();
 
-    if (animType === 'none') {
+    if (animType === 'none' || animType === 'curl') {
         resetAnimationLayers(stage, baseTranslateX, baseTranslateY);
         return Promise.resolve();
     }

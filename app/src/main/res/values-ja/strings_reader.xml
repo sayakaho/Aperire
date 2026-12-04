@@ -275,6 +275,7 @@
 
     <!-- ページめくりアニメーション (Page Turn Animation) -->
     <string name="reader_settings_animation">ページめくりアニメーション</string>
+    <string name="reader_settings_anim_curl">カール</string>
     <string name="reader_settings_anim_slide">スライド</string>
     <string name="reader_settings_anim_cover">カバー</string>
     <string name="reader_settings_anim_fade">フェード</string>

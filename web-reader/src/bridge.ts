@@ -36,6 +36,7 @@ export interface ReaderOutboundEventMap {
     };
     TAP_CENTER: Record<string, never>;
     TAP_ACTION: { action: TapAction };
+    PAGE_TURN_REQUEST: { forward: boolean; tapFractionX: number; tapFractionY: number };
     DOUBLE_TAP: Record<string, never>;
     IMAGE_LONG_PRESS: {
         url: string;
@@ -163,6 +164,8 @@ export interface InboundNavigateCommand {
 export interface InboundTurnPageCommand {
     type: 'TURN_PAGE';
     forward: boolean;
+    instant?: boolean;
+    silent?: boolean;
 }
 
 export interface InboundClearSelectionCommand {
@@ -277,6 +280,14 @@ export const Bridge = {
 
     onTapAction(action: TapAction): void {
         this.sendEvent('TAP_ACTION', { action });
+    },
+
+    onPageTurnRequest(forward: boolean, tapFractionX: number, tapFractionY: number): void {
+        this.sendEvent('PAGE_TURN_REQUEST', {
+            forward,
+            tapFractionX,
+            tapFractionY,
+        });
     },
 
     onDoubleTap(): void {

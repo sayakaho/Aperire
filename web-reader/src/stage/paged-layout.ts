@@ -515,7 +515,9 @@ export class PagedLayout implements LayoutEngine {
             return;
         }
 
-        this.callbacks?.onHaptic?.('turn');
+        if (!context.silent) {
+            this.callbacks?.onHaptic?.('turn');
+        }
         const targetOffsetX = isNext
             ? Math.min(maxScroll, fromOffsetX + step)
             : Math.max(0, fromOffsetX - step);

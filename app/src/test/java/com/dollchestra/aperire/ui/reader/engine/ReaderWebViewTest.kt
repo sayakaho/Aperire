@@ -481,4 +481,66 @@ class ReaderWebViewTest {
         dispatchSingleTouch(downTime, downTime + 20, MotionEvent.ACTION_UP, 430f, 500f)
         assertEquals(TouchPipelinePhase.Idle, webView.touchPhase)
     }
+
+    @Test
+    fun nativePageTurn_capturesMidChapterDragAndNeverLeaksBackToWeb() {
+        webView.isScrollMode = false
+        webView.useNativePageTurn = true
+        webView.isRtlProgression = false
+        webView.isAtFirstPageInChapter = false
+        webView.isAtLastPageInChapter = false
+        webView.canPullPrev = true
+        webView.canPullNext = true
+
+        var startedForward: Boolean? = null
+        var moveCount = 0
+        var endCancelled: Boolean? = null
+
+        webView.onNativePageTurnDragStart = { forward, _, _, _, _ ->
+            startedForward = forward
+            true
+        }
+        webView.onNativePageTurnDragMove = { _, _ -> moveCount++ }
+        webView.onNativePageTurnDragEnd = { _, _, _, cancelled -> endCancelled = cancelled }
+
+        val downTime = SystemClock.uptimeMillis()
+        dispatchSingleTouch(downTime, downTime, MotionEvent.ACTION_DOWN, 700f, 600f)
+        dispatchSingleTouch(downTime, downTime + 12, MotionEvent.ACTION_MOVE, 700f - touchSlop - 25f, 600f)
+
+        val phase = webView.touchPhase as TouchPipelinePhase.PageTurnNative
+        assertTrue(phase.forward)
+        assertEquals(true, startedForward)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), webView.forwardedActions)
+
+        dispatchSingleTouch(downTime, downTime + 24, MotionEvent.ACTION_MOVE, 500f, 610f)
+        dispatchSingleTouch(downTime, downTime + 36, MotionEvent.ACTION_UP, 420f, 610f)
+
+        assertEquals(1, moveCount)
+        assertEquals(false, endCancelled)
+        assertEquals(TouchPipelinePhase.Idle, webView.touchPhase)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), webView.forwardedActions)
+    }
+
+    @Test
+    fun nativePageTurn_yieldsToDampedPullAtChapterBoundary() {
+        webView.isScrollMode = false
+        webView.useNativePageTurn = true
+        webView.isRtlProgression = false
+        webView.isAtFirstPageInChapter = false
+        webView.isAtLastPageInChapter = true
+        webView.canPullNext = true
+
+        var nativeTurnStarted = false
+        webView.onNativePageTurnDragStart = { _, _, _, _, _ ->
+            nativeTurnStarted = true
+            true
+        }
+
+        val downTime = SystemClock.uptimeMillis()
+        dispatchSingleTouch(downTime, downTime, MotionEvent.ACTION_DOWN, 700f, 600f)
+        dispatchSingleTouch(downTime, downTime + 12, MotionEvent.ACTION_MOVE, 700f - touchSlop - 30f, 600f)
+
+        assertFalse(nativeTurnStarted)
+        assertTrue(webView.touchPhase is TouchPipelinePhase.DampedNative)
+    }
 }

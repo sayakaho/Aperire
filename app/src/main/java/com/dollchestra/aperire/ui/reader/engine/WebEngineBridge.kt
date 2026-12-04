@@ -171,6 +171,7 @@ class WebBridgeHandler(
         const val EVENT_STAGE_READY = "STAGE_READY"
         const val EVENT_TAP_CENTER = "TAP_CENTER"
         const val EVENT_TAP_ACTION = "TAP_ACTION"
+        const val EVENT_PAGE_TURN_REQUEST = "PAGE_TURN_REQUEST"
         const val EVENT_DOUBLE_TAP = "DOUBLE_TAP"
         const val EVENT_IMAGE_LONG_PRESS = "IMAGE_LONG_PRESS"
         const val EVENT_PREV_CHAPTER = "PREV_CHAPTER"
@@ -213,6 +214,9 @@ class WebBridgeHandler(
                     val tapAction = ReaderJson.decodeFromString<ReaderOutboundEvent.TapAction>(safeJsonStr)
                     require(tapAction.action.isNotEmpty()) { "TAP_ACTION action cannot be empty" }
                     tapAction
+                }
+                EVENT_PAGE_TURN_REQUEST -> {
+                    ReaderJson.decodeFromString<ReaderOutboundEvent.PageTurnRequest>(safeJsonStr)
                 }
                 EVENT_DOUBLE_TAP -> ReaderOutboundEvent.DoubleTap
                 EVENT_IMAGE_LONG_PRESS -> {

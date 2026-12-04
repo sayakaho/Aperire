@@ -252,10 +252,28 @@ class EpubBridgeProtocolTest {
         assertEquals(ReaderPageTurnAnimation.SLIDE, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Slide))
         assertEquals(ReaderPageTurnAnimation.COVER, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Cover))
         assertEquals(ReaderPageTurnAnimation.FADE, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Fade))
+        assertEquals(ReaderPageTurnAnimation.CURL, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.Curl))
         assertEquals(ReaderPageTurnAnimation.NONE, EpubSliceMapper.mapPageTurnAnimation(PageTurnAnimation.None))
         assertEquals(ReaderPagedColumnMode.AUTO, EpubSliceMapper.mapPagedColumnMode(PagedColumnMode.Auto))
         assertEquals(ReaderPagedColumnMode.SINGLE, EpubSliceMapper.mapPagedColumnMode(PagedColumnMode.Single))
         assertEquals(ReaderPagedColumnMode.DOUBLE, EpubSliceMapper.mapPagedColumnMode(PagedColumnMode.Double))
+    }
+
+    @Test
+    fun testTurnPageInstantSilentAndPageTurnRequestSerialization() {
+        val cmd = ReaderInboundCommand.TurnPage(forward = true, instant = true, silent = true)
+        val encoded = ReaderJson.encodeToString(ReaderInboundCommand.serializer(), cmd)
+        assertTrue(encoded.contains("\"instant\":true"))
+        assertTrue(encoded.contains("\"silent\":true"))
+        val decoded = ReaderJson.decodeFromString(ReaderInboundCommand.serializer(), encoded)
+        assertEquals(cmd, decoded)
+
+        val request = ReaderJson.decodeFromString<ReaderOutboundEvent.PageTurnRequest>(
+            """{"forward":false,"tapFractionX":0.12,"tapFractionY":0.74}"""
+        )
+        assertFalse(request.forward)
+        assertEquals(0.12f, request.tapFractionX, 0.001f)
+        assertEquals(0.74f, request.tapFractionY, 0.001f)
     }
 
     @Test

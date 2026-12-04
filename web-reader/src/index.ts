@@ -158,13 +158,16 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 }
             });
             break;
-        case 'TURN_PAGE':
+        case 'TURN_PAGE': {
+            const instant = Boolean(cmd.instant);
+            const silent = Boolean(cmd.silent);
             if (cmd.forward) {
-                stageManager.turnNextPage();
+                stageManager.turnNextPage(0, 0, instant, silent);
             } else {
-                stageManager.turnPrevPage();
+                stageManager.turnPrevPage(0, 0, instant, silent);
             }
             break;
+        }
         case 'CLEAR_SELECTION':
             clearSelection();
             break;
