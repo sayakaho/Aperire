@@ -93,10 +93,15 @@ fun ReaderProgressPanel(
     onProgressChange: (Float) -> Unit,
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    currentChapterIndex: Int = -1
 ) {
     val haptic = LocalHapticFeedback.current
-    val currentExternalSnapshot = ExternalSeekSnapshot(currentChapterTitle, currentProgressPercent)
+    val currentExternalSnapshot = ExternalSeekSnapshot(
+        chapterTitle = currentChapterTitle,
+        progressPercent = currentProgressPercent,
+        chapterIndex = currentChapterIndex
+    )
     val seekController = remember { SliderSeekController(currentExternalSnapshot) }
     val latestIsVisible by rememberUpdatedState(isVisible)
 
@@ -127,18 +132,30 @@ fun ReaderProgressPanel(
     val activeDetent = (seekState as? SliderSeekState.Dragging)?.activeDetent
     val displayProgress = seekState.displayProgress(currentProgressPercent)
 
-    val activeChapterIndex = remember(displayProgress, isDragging, activeDetent, chapters, chapterBreakpoints) {
-        val snappedIdx = if (isDragging && activeDetent?.isDetented == true) {
-            activeDetent.nearestChapterIndex
+    val activeChapterIndex = remember(
+        seekState,
+        currentChapterIndex,
+        displayProgress,
+        isDragging,
+        activeDetent,
+        chapters,
+        chapterBreakpoints
+    ) {
+        if (seekState is SliderSeekState.Idle && currentChapterIndex in chapters.indices) {
+            currentChapterIndex
         } else {
-            null
-        }
-        if (snappedIdx != null && snappedIdx in chapters.indices) {
-            snappedIdx
-        } else if (chapters.isNotEmpty() && chapterBreakpoints.isNotEmpty()) {
-            ReaderSeekMath.findChapterIndex(displayProgress, chapterBreakpoints, chapters.size)
-        } else {
-            0
+            val snappedIdx = if (isDragging && activeDetent?.isDetented == true) {
+                activeDetent.nearestChapterIndex
+            } else {
+                null
+            }
+            if (snappedIdx != null && snappedIdx in chapters.indices) {
+                snappedIdx
+            } else if (chapters.isNotEmpty() && chapterBreakpoints.isNotEmpty()) {
+                ReaderSeekMath.findChapterIndex(displayProgress, chapterBreakpoints, chapters.size)
+            } else {
+                currentChapterIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0))
+            }
         }
     }
 
@@ -552,7 +569,8 @@ private fun AnimatedContentTransitionScope<Int>.tapeTransitionSpec(): ContentTra
 
 internal data class ExternalSeekSnapshot(
     val chapterTitle: String,
-    val progressPercent: Float
+    val progressPercent: Float,
+    val chapterIndex: Int = -1
 )
 
 internal data class SliderDragStepResult(
@@ -646,7 +664,12 @@ internal fun resolveSeekConvergence(
     val isConverged = abs(currentExternal.progressPercent - state.targetProgress) <= PROGRESS_CONVERGENCE_TOLERANCE
     if (isConverged) return SliderSeekState.Idle
 
-    val hasExternalChapterChanged = currentExternal.chapterTitle != previousExternal.chapterTitle
+    val hasExternalChapterChanged = currentExternal.chapterTitle != previousExternal.chapterTitle ||
+        (
+            currentExternal.chapterIndex >= 0 &&
+                previousExternal.chapterIndex >= 0 &&
+                currentExternal.chapterIndex != previousExternal.chapterIndex
+            )
     val hasExternalProgressChanged = abs(currentExternal.progressPercent - previousExternal.progressPercent) > PROGRESS_CONVERGENCE_TOLERANCE
     return if (hasExternalChapterChanged || hasExternalProgressChanged) {
         SliderSeekState.Idle

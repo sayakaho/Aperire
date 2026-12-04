@@ -4,6 +4,7 @@ import com.dollchestra.aperire.domain.library.ReadingSession
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -101,6 +102,25 @@ class ReaderStatusBarMathTest {
 
         assertNull(result.chapterMinutes)
         assertNull(result.bookMinutes)
+    }
+
+    @Test
+    fun estimateRemainingMinutes_omitsChapterMinutesForNonTextIllustrationChapter() {
+        val result = ReaderStatusBarMath.estimateRemainingMinutes(
+            bookWordCount = 156_109L,
+            totalBytes = 159_692L,
+            chapterByteOffsets = longArrayOf(0L, 780L, 2_632L, 159_692L),
+            currentChapterIndex = 1,
+            currentChapterCharCount = 0L,
+            currentChapterProgress = 0f,
+            currentProgressPercent = 780f / 159_692f,
+            currentPage = 1,
+            totalPages = 4,
+            wordsPerMinute = 450f
+        )
+
+        assertNull(result.chapterMinutes)
+        assertNotNull(result.bookMinutes)
     }
 
     @Test

@@ -185,6 +185,24 @@ class ReaderDockStateTest {
     }
 
     @Test
+    fun testSliderSeekControllerSyncExternalOnChapterIndexChangeWithSameTitle() {
+        val initial = ExternalSeekSnapshot(chapterTitle = "插图", progressPercent = 0.0f, chapterIndex = 0)
+        val controller = SliderSeekController(initial)
+
+        controller.onDragValueChange(
+            rawProgress = 0.50f,
+            breakpoints = floatArrayOf(0f, 0.01f, 1f),
+            chapterCount = 2,
+            isPanelVisible = true
+        )
+        controller.onDragFinished(isPanelVisible = true)
+        assertTrue(controller.state is SliderSeekState.PendingSeek)
+
+        controller.syncExternal(ExternalSeekSnapshot(chapterTitle = "插图", progressPercent = 0.01f, chapterIndex = 1))
+        assertEquals(SliderSeekState.Idle, controller.state)
+    }
+
+    @Test
     fun testSliderSeekControllerSyncExternalOnSubstantialProgressJump() {
         val initial = ExternalSeekSnapshot(chapterTitle = "Chapter 1", progressPercent = 0.20f)
         val controller = SliderSeekController(initial)

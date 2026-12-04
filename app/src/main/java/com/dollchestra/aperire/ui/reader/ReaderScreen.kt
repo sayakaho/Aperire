@@ -1137,6 +1137,7 @@ fun ReaderScreen(
                     visible = isControlsVisible,
                     currentChapterTitle = statusBarMetrics.chapterTitle,
                     currentProgressPercent = statusBarMetrics.progressPercent,
+                    currentChapterIndex = uiState.currentChapterIndex,
                     chapters = uiState.chapters,
                     chapterBreakpoints = uiState.chapterBreakpoints,
                     visibleDividers = uiState.visibleDividers,

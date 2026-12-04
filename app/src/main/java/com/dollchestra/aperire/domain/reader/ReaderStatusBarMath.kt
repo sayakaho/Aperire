@@ -133,6 +133,7 @@ object ReaderStatusBarMath {
         }
 
         val effectiveChapterWords = resolveEffectiveChapterWords(
+            bookWordCount = bookWordCount,
             currentChapterCharCount = currentChapterCharCount,
             chapterByteOffsets = chapterByteOffsets,
             currentChapterIndex = currentChapterIndex,
@@ -189,6 +190,7 @@ object ReaderStatusBarMath {
     }
 
     private fun resolveEffectiveChapterWords(
+        bookWordCount: Long,
         currentChapterCharCount: Long,
         chapterByteOffsets: LongArray,
         currentChapterIndex: Int,
@@ -196,6 +198,7 @@ object ReaderStatusBarMath {
         effectiveTotalWords: Long
     ): Double {
         if (currentChapterCharCount > 0L) return currentChapterCharCount.toDouble()
+        if (bookWordCount > 0L) return 0.0
         if (effectiveTotalWords > 0L && totalBytes > 0L && currentChapterIndex in 0 until chapterByteOffsets.size - 1) {
             val chapterWeight = (chapterByteOffsets[currentChapterIndex + 1] - chapterByteOffsets[currentChapterIndex])
                 .coerceAtLeast(0L)

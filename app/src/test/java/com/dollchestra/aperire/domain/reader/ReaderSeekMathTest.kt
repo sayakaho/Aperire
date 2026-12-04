@@ -46,15 +46,24 @@ class ReaderSeekMathTest {
         assertArrayEquals(longArrayOf(0L, 1000L, 3000L, 6000L), offsets)
         assertEquals(6000L, total)
 
-        // 具备精确字数时优先采用 charCount
+        // 具备精确字数时正文采用 charCount，纯封面/插图等有内容无字数章节按全书体量赋予受控等效权重
         val wordChapters = listOf(
             Chapter(bookId = 1L, index = 0, title = "封面", byteLength = 500L, charCount = 0L),
             Chapter(bookId = 1L, index = 1, title = "Ch 1", byteLength = 4000L, charCount = 1200L),
             Chapter(bookId = 1L, index = 2, title = "Ch 2", byteLength = 9000L, charCount = 2800L)
         )
         val (wordOffsets, wordTotal) = ReaderSeekMath.calculateOffsets(wordChapters)
-        assertArrayEquals(longArrayOf(0L, 0L, 1200L, 4000L), wordOffsets)
-        assertEquals(4000L, wordTotal)
+        assertArrayEquals(longArrayOf(0L, 80L, 1280L, 4080L), wordOffsets)
+        assertEquals(4080L, wordTotal)
+
+        // 真正零字节且非封面的占位章节权重仍为 0
+        val emptySlotChapters = listOf(
+            Chapter(bookId = 1L, index = 0, title = "空节点", byteLength = 0L, charCount = 0L),
+            Chapter(bookId = 1L, index = 1, title = "Ch 1", byteLength = 4000L, charCount = 1200L)
+        )
+        val (emptySlotOffsets, emptySlotTotal) = ReaderSeekMath.calculateOffsets(emptySlotChapters)
+        assertArrayEquals(longArrayOf(0L, 0L, 1200L), emptySlotOffsets)
+        assertEquals(1200L, emptySlotTotal)
     }
 
     @Test
@@ -304,5 +313,59 @@ class ReaderSeekMathTest {
 
         val offsetsTrailingZero = longArrayOf(0L, 1000L, 1000L)
         assertEquals(0, ReaderSeekMath.seekToGlobalProgress(1.0f, 1000L, offsetsTrailingZero, 2)!!.chapterIndex)
+    }
+
+    @Test
+    fun testCoverAndIllustrationChaptersAreSeekableAndReachable() {
+        val chapters = listOf(
+            Chapter(bookId = 5L, index = 0, title = "封面", byteLength = 662L, resourcePath = "OEBPS/Text/Cover.xhtml", charCount = 0L),
+            Chapter(bookId = 5L, index = 1, title = "彩插", byteLength = 1852L, resourcePath = "OEBPS/Text/illust.xhtml", charCount = 0L),
+            Chapter(bookId = 5L, index = 2, title = "前言", byteLength = 3701L, charCount = 356L),
+            Chapter(bookId = 5L, index = 3, title = "第五章", byteLength = 175139L, charCount = 35269L),
+            Chapter(bookId = 5L, index = 4, title = "第六章", byteLength = 200171L, charCount = 41437L),
+            Chapter(bookId = 5L, index = 5, title = "附录插画", byteLength = 951L, resourcePath = "OEBPS/Text/appendix.xhtml", charCount = 0L),
+            Chapter(bookId = 5L, index = 6, title = "特典", byteLength = 16769L, charCount = 3810L)
+        )
+        val ruler = ReaderSeekMath.buildSeekRuler(chapters)
+
+        // 封面、彩插、附录插画均具备严格正跨度
+        assertTrue(ruler.breakpoints[1] > ruler.breakpoints[0])
+        assertTrue(ruler.breakpoints[2] > ruler.breakpoints[1])
+        assertTrue(ruler.breakpoints[6] > ruler.breakpoints[5])
+
+        // 拖到 0% 精确命中封面（index = 0）
+        assertEquals(0, ReaderSeekMath.findChapterIndex(0.0f, ruler.breakpoints, chapters.size))
+        assertEquals(
+            SeekTarget(chapterIndex = 0, chapterProgress = 0.0f),
+            ReaderSeekMath.seekToGlobalProgress(0.0f, ruler.totalWeight, ruler.chapterOffsets, chapters.size)
+        )
+
+        // 拖到彩插（index = 1）与附录插画（index = 5）的起点与中点均可精确命中
+        for (targetIdx in listOf(1, 5)) {
+            val startBp = ruler.breakpoints[targetIdx]
+            val midBp = (ruler.breakpoints[targetIdx] + ruler.breakpoints[targetIdx + 1]) / 2f
+
+            assertEquals(targetIdx, ReaderSeekMath.findChapterIndex(startBp, ruler.breakpoints, chapters.size))
+            assertEquals(targetIdx, ReaderSeekMath.findChapterIndex(midBp, ruler.breakpoints, chapters.size))
+
+            val startTarget = ReaderSeekMath.seekToGlobalProgress(startBp, ruler.totalWeight, ruler.chapterOffsets, chapters.size)
+            assertEquals(targetIdx, startTarget!!.chapterIndex)
+            assertEquals(0.0f, startTarget.chapterProgress, 0.01f)
+
+            val midTarget = ReaderSeekMath.seekToGlobalProgress(midBp, ruler.totalWeight, ruler.chapterOffsets, chapters.size)
+            assertEquals(targetIdx, midTarget!!.chapterIndex)
+            assertEquals(0.5f, midTarget.chapterProgress, 0.05f)
+        }
+    }
+
+    @Test
+    fun testUltraNarrowLeadingChapterNotSkippedAtZero() {
+        val offsets = longArrayOf(0L, 1L, 500_000L)
+        val total = 500_000L
+        val breakpoints = ReaderSeekMath.calculateBreakpoints(offsets, total)
+
+        assertEquals(0, ReaderSeekMath.findChapterIndex(0.0f, breakpoints, 2))
+        val target = ReaderSeekMath.seekToGlobalProgress(0.0f, total, offsets, 2)
+        assertEquals(SeekTarget(chapterIndex = 0, chapterProgress = 0.0f), target)
     }
 }

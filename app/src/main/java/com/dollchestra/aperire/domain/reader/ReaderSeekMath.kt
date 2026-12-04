@@ -77,6 +77,10 @@ object ReaderSeekMath {
     internal const val EPSILON: Float = 1e-5f
 
     private const val MIN_STANDARD_PAGE_CHARS: Int = 100
+    private const val NON_TEXT_MIN_BOOK_DIVISOR: Long = 200L
+    private const val NON_TEXT_MAX_BOOK_DIVISOR: Long = 50L
+    private const val MAX_NON_TEXT_FLOOR_WEIGHT: Long = 1_200L
+    private const val MAX_NON_TEXT_CHAPTER_WEIGHT: Long = 3_000L
     private const val EDGE_DIVIDER_GUARD_PERCENT: Float = 0.005f
     private const val SNAP_SENSITIVITY_BASE: Float = 0.35f
     private const val MIN_SNAP_THRESHOLD: Float = 0.0015f
@@ -121,26 +125,39 @@ object ReaderSeekMath {
 
     /**
      * 单遍构建全书章节权重前缀和数组（长度为 `chapters.size + 1`）与全书总权重。
-     * 优先使用导入期已精确统计的 [Chapter.charCount]，全书无字数时回退 [Chapter.byteLength]。
+     * 优先使用导入期统计的 [Chapter.charCount]；全书存在字数时，对有实际内容的无字数章节
+     * （封面、纯插图页）按其 [Chapter.byteLength] 与全书体量赋予受控等效权重，防止断点坍缩为零跨度；
+     * 全书无字数时回退 [Chapter.byteLength]。
      */
     fun calculateOffsets(chapters: List<Chapter>): Pair<LongArray, Long> {
         if (chapters.isEmpty()) return Pair(LongArray(0), 1L)
         val offsets = LongArray(chapters.size + 1)
-        var hasAnyCharCount = false
+        var totalChars = 0L
         for (ch in chapters) {
             if (ch.charCount > 0L) {
-                hasAnyCharCount = true
-                break
+                totalChars = if (Long.MAX_VALUE - totalChars < ch.charCount) Long.MAX_VALUE else totalChars + ch.charCount
             }
+        }
+        val hasAnyCharCount = totalChars > 0L
+        val nonTextFloor = if (hasAnyCharCount) {
+            (totalChars / NON_TEXT_MIN_BOOK_DIVISOR).coerceIn(1L, MAX_NON_TEXT_FLOOR_WEIGHT)
+        } else {
+            0L
+        }
+        val nonTextCap = if (hasAnyCharCount) {
+            (totalChars / NON_TEXT_MAX_BOOK_DIVISOR).coerceIn(nonTextFloor, MAX_NON_TEXT_CHAPTER_WEIGHT)
+        } else {
+            0L
         }
 
         var accumulated = 0L
         for (i in chapters.indices) {
             val ch = chapters[i]
-            val weight = if (hasAnyCharCount) {
-                ch.charCount.coerceAtLeast(0L)
-            } else {
-                ch.byteLength.coerceAtLeast(0L)
+            val weight = when {
+                hasAnyCharCount && ch.charCount > 0L -> ch.charCount
+                hasAnyCharCount && (ch.byteLength > 0L || ch.isCover) -> ch.byteLength.coerceIn(nonTextFloor, nonTextCap)
+                hasAnyCharCount -> 0L
+                else -> ch.byteLength.coerceAtLeast(0L)
             }
             accumulated = if (Long.MAX_VALUE - accumulated < weight) Long.MAX_VALUE else accumulated + weight
             offsets[i + 1] = accumulated
@@ -194,9 +211,11 @@ object ReaderSeekMath {
         val targetByte = exactTargetByte.roundToLong().coerceIn(0L, safeTotalBytes)
 
         var targetChapterIndex = findUpperBoundChapterIndex(chapterByteOffsets, targetByte, effectiveChaptersCount)
-        if (targetChapterIndex + 1 < effectiveChaptersCount && safeTotalBytes > 0L) {
+        if (clampedPercent > EPSILON && targetChapterIndex + 1 < effectiveChaptersCount && safeTotalBytes > 0L) {
+            val currBp = (chapterByteOffsets[targetChapterIndex].toDouble() / safeTotalBytes.toDouble()).toFloat()
             val nextBp = (chapterByteOffsets[targetChapterIndex + 1].toDouble() / safeTotalBytes.toDouble()).toFloat()
-            if (abs(clampedPercent - nextBp) <= EPSILON) {
+            val distToNext = abs(clampedPercent - nextBp)
+            if (nextBp > currBp && distToNext <= EPSILON && distToNext < abs(clampedPercent - currBp)) {
                 targetChapterIndex += 1
             }
         }
@@ -284,15 +303,24 @@ object ReaderSeekMath {
         val clampedProgress = progress.sanitizeIn(0f, 1f)
 
         var low = 0
-        var high = minOf(chapterCount - 1, breakpoints.size - 1)
+        val maxIndex = minOf(chapterCount - 1, breakpoints.size - 1)
+        var high = maxIndex
         var index = 0
         while (low <= high) {
             val mid = (low + high) ushr 1
-            if (breakpoints[mid] <= clampedProgress + EPSILON) {
+            if (breakpoints[mid] <= clampedProgress) {
                 index = mid
                 low = mid + 1
             } else {
                 high = mid - 1
+            }
+        }
+        if (clampedProgress > EPSILON && index < maxIndex) {
+            val currBp = breakpoints[index]
+            val nextBp = breakpoints[index + 1]
+            val distToNext = abs(clampedProgress - nextBp)
+            if (nextBp > currBp && distToNext <= EPSILON && distToNext < abs(clampedProgress - currBp)) {
+                index += 1
             }
         }
 
