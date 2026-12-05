@@ -8,11 +8,8 @@
       "Bash(adb exec-out screencap *)",
       "Bash(android input *)",
       "Bash(android screen *)",
-      "Bash(android run*)",
-      "Bash(android install*)",
       "Bash(android build*)",
       "Bash(android profiler systemtrace*)",
-      "Bash(./gradlew runDebug*)",
       "Bash(./gradlew installDebug*)",
       "Bash(./gradlew assemble*)",
       "Bash(./gradlew clean*)",
@@ -43,6 +40,9 @@
       "Bash(git show*)"
     ],
     "ask": [
+      "Bash(./gradlew runDebug*)",
+      "Bash(android run*)",
+      "Bash(android install*)",
       "Bash(git push*)",
       "Bash(git reset*)",
       "Bash(git checkout -- *)"
