@@ -37,18 +37,47 @@ jobs:
           fi
           CORE="${VERSION_NAME%%-*}"
           IFS='.' read -r MAJOR MINOR PATCH <<< "$CORE"
-          VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
-          if (( VERSION_CODE < 1 )); then
-            VERSION_CODE=1
-          fi
+          BASE_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
           IS_PRERELEASE="false"
+          OFFSET=99
           if [[ "$VERSION_NAME" == *-* ]]; then
             IS_PRERELEASE="true"
+            PRERELEASE_PART="${VERSION_NAME#*-}"
+            if [[ "$PRERELEASE_PART" =~ ([0-9]+)$ ]]; then
+              NUM=$((10#${BASH_REMATCH[1]}))
+              OFFSET=$(( NUM > 98 ? 98 : NUM ))
+            else
+              OFFSET=0
+            fi
+          fi
+          VERSION_CODE=$((BASE_CODE * 100 + OFFSET))
+          if (( VERSION_CODE < 1 )); then
+            VERSION_CODE=1
           fi
           echo "tag=$RAW_TAG" >> "$GITHUB_OUTPUT"
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Verify release signing secrets & decode keystore
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          for VAR_NAME in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!VAR_NAME}" ]; then
+              echo "Missing required release signing secret for $VAR_NAME." >&2
+              echo "Configure SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS, and SIGNING_KEY_PASSWORD in repository Secrets before publishing a release." >&2
+              exit 1
+            fi
+          done
+          KEYSTORE_FILE="${RUNNER_TEMP}/release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -70,33 +99,17 @@ jobs:
             --format=iife \
             --minify
 
-      - name: Decode release keystore
-        id: signing
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            KEYSTORE_FILE="${RUNNER_TEMP}/release.jks"
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-            echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "SIGNING_KEYSTORE_BASE64 is not configured; building unsigned release artifacts."
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Release APK & AAB
+      - name: Build Signed Release APK
         env:
           SIGNING_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          ./gradlew assembleRelease bundleRelease \
+          ./gradlew assembleRelease \
             -PaperireVersionName="${{ steps.version.outputs.name }}" \
             -PaperireVersionCode="${{ steps.version.outputs.code }}" \
             --stacktrace
@@ -106,11 +119,14 @@ jobs:
         run: |
           mkdir -p release-dist
           VERSION="${{ steps.version.outputs.name }}"
-          APK_SRC=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)
-          AAB_SRC=$(find app/build/outputs/bundle/release -maxdepth 1 -name '*.aab' | head -n 1)
+          APK_SRC=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)
+          if [ -z "$APK_SRC" ]; then
+            echo "Expected a signed release APK in app/build/outputs/apk/release, found none." >&2
+            ls -la app/build/outputs/apk/release || true
+            exit 1
+          fi
           cp "$APK_SRC" "release-dist/Aperire-${VERSION}.apk"
-          cp "$AAB_SRC" "release-dist/Aperire-${VERSION}.aab"
-          (cd release-dist && sha256sum "Aperire-${VERSION}.apk" "Aperire-${VERSION}.aab" > SHA256SUMS.txt)
+          (cd release-dist && sha256sum "Aperire-${VERSION}.apk" > SHA256SUMS.txt)
 
       - name: Archive R8 mapping file
         uses: actions/upload-artifact@v4
@@ -129,5 +145,4 @@ jobs:
           generate_release_notes: true
           files: |
             release-dist/Aperire-${{ steps.version.outputs.name }}.apk
-            release-dist/Aperire-${{ steps.version.outputs.name }}.aab
             release-dist/SHA256SUMS.txt

@@ -1,0 +1,29 @@
+name: Feature Request
+description: Suggest a new capability or UX improvement for Aperire.
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use Case / Problem
+      description: Describe the reading workflow or limitation this request addresses.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this feature working in Aperire.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context
+      description: Add mockups, references, or edge cases if helpful.
+    validations:
+      required: false

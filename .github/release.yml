@@ -1,0 +1,30 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot
+  categories:
+    - title: Features
+      labels:
+        - enhancement
+        - feature
+    - title: Bug Fixes
+      labels:
+        - bug
+        - fix
+    - title: Performance & Refactoring
+      labels:
+        - performance
+        - refactor
+    - title: Documentation
+      labels:
+        - documentation
+    - title: Dependencies & Maintenance
+      labels:
+        - dependencies
+        - chore
+        - ci
+    - title: Other Changes
+      labels:
+        - "*"

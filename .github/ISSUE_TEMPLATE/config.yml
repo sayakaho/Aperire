@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Report
+    url: https://github.com/sayakaho/Aperire/security/advisories/new
+    about: Privately report a security vulnerability instead of opening a public issue.
+  - name: Privacy Policy
+    url: https://github.com/sayakaho/Aperire/blob/main/PRIVACY.md
+    about: Read how Aperire handles local storage, WebDAV, and Google Drive permissions.
