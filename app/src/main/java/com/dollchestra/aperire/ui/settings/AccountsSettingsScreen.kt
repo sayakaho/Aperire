@@ -956,7 +956,7 @@ private fun CloudServiceConfigurationCard(
 // region 3. 核心表单与服务内容
 
 @Composable
-private fun WebDavConfigurationContent(
+internal fun WebDavConfigurationContent(
     draftConfig: WebDavConfig,
     selectedProtocol: WebDavProtocol,
     savedConfig: WebDavConfig,
@@ -1150,7 +1150,7 @@ private fun WebDavConfigurationContent(
 }
 
 @Composable
-private fun S3ConfigurationContent(
+internal fun S3ConfigurationContent(
     draftConfig: S3Config,
     selectedProtocol: WebDavProtocol,
     savedConfig: S3Config,
@@ -1465,7 +1465,7 @@ private fun WebDavProtocolPrefixSelector(
 }
 
 @Composable
-private fun GoogleDriveConfigurationContent(
+internal fun GoogleDriveConfigurationContent(
     googleProfile: GoogleAccountProfile,
     errorMessage: String?,
     isTaskIdle: Boolean,
@@ -1570,7 +1570,7 @@ private fun GoogleDriveConfigurationContent(
 }
 
 @Composable
-private fun OneDriveConfigurationContent(
+internal fun OneDriveConfigurationContent(
     oneDriveProfile: OneDriveAccountProfile,
     errorMessage: String?,
     isTaskIdle: Boolean,

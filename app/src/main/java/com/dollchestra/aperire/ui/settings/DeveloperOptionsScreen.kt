@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ContentCopy
@@ -70,6 +71,7 @@ sealed interface DeveloperOptionsAction {
     data class SetDisableWebViewPrewarm(val disabled: Boolean) : DeveloperOptionsAction
     data object ResetReaderEngine : DeveloperOptionsAction
     data object ResetAppPreferences : DeveloperOptionsAction
+    data object OpenOnboarding : DeveloperOptionsAction
     data class SetExpandedChapterPreload(val enabled: Boolean) : DeveloperOptionsAction
     data object CopyEngineSummary : DeveloperOptionsAction
     data object TriggerTestCrash : DeveloperOptionsAction
@@ -80,6 +82,7 @@ fun DeveloperOptionsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onNavigateToDiagnosticLogs: () -> Unit = {},
+    onNavigateToOnboarding: () -> Unit = {},
     viewModel: DeveloperOptionsViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -141,6 +144,7 @@ fun DeveloperOptionsScreen(
 
                 DeveloperOptionsAction.ResetReaderEngine -> viewModel.resetReaderEngine()
                 DeveloperOptionsAction.ResetAppPreferences -> viewModel.resetAppPreferences()
+                DeveloperOptionsAction.OpenOnboarding -> onNavigateToOnboarding()
                 is DeveloperOptionsAction.SetExpandedChapterPreload -> {
                     viewModel.setExpandedChapterPreload(action.enabled)
                 }
@@ -304,6 +308,14 @@ fun DeveloperOptionsContent(
                         icon = Icons.Default.RestartAlt,
                         enabled = !uiState.isBusy,
                         onClick = { showResetPrefsDialog = true },
+                    )
+                }
+                item(key = "open_onboarding") {
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.developer_open_onboarding),
+                        subtitle = stringResource(R.string.developer_open_onboarding_desc),
+                        icon = Icons.Default.AutoAwesome,
+                        onClick = { onAction(DeveloperOptionsAction.OpenOnboarding) },
                     )
                 }
             }

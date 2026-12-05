@@ -462,6 +462,8 @@
     <string name="developer_reset_preferences_confirm_title">重置应用偏好</string>
     <string name="developer_reset_preferences_confirm_message">确定将外观、书架与阅读偏好全部恢复默认吗？书籍文件、阅读进度、书签和账号不会受影响。</string>
     <string name="developer_action_reset">重置</string>
+    <string name="developer_open_onboarding">打开初次引导</string>
+    <string name="developer_open_onboarding_desc">手动进入首次启动引导流程</string>
     <string name="developer_section_experimental">实验性功能</string>
     <string name="developer_expanded_chapter_preload">扩大章节预加载窗口</string>
     <string name="developer_expanded_chapter_preload_desc">在内存中预载更多相邻章节，以更高内存换取更快连续翻章</string>

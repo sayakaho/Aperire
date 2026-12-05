@@ -46,6 +46,9 @@ sealed interface AperireRoute : NavKey
 sealed interface RegularRoute : AperireRoute
 
 @Serializable
+data object OnboardingRoute : RegularRoute
+
+@Serializable
 data object BookshelfRoute : RegularRoute
 
 @Serializable

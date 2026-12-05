@@ -471,6 +471,8 @@
     <string name="developer_reset_preferences_confirm_title">Reset app preferences</string>
     <string name="developer_reset_preferences_confirm_message">Restore all appearance, bookshelf, and reader preferences to defaults? Your books, progress, bookmarks, and accounts will be kept.</string>
     <string name="developer_action_reset">Reset</string>
+    <string name="developer_open_onboarding">Launch onboarding</string>
+    <string name="developer_open_onboarding_desc">Open the first-launch setup flow manually</string>
     <string name="developer_section_experimental">Experimental</string>
     <string name="developer_expanded_chapter_preload">Expanded chapter preload</string>
     <string name="developer_expanded_chapter_preload_desc">Cache more nearby chapters in memory for faster consecutive chapter turns</string>

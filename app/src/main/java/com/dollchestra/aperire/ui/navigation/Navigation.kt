@@ -56,6 +56,7 @@ import androidx.navigationevent.NavigationEvent
 import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
+import com.dollchestra.aperire.data.preferences.OnboardingSettingsStore
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -71,6 +72,7 @@ import com.dollchestra.aperire.ui.library.BookImportViewModel
 import com.dollchestra.aperire.ui.library.BookshelfUiState
 import com.dollchestra.aperire.ui.library.BookshelfViewModel
 import com.dollchestra.aperire.ui.library.CloudTransfersScreen
+import com.dollchestra.aperire.ui.onboarding.OnboardingScreen
 import com.dollchestra.aperire.ui.history.HistoryViewModel
 import com.dollchestra.aperire.ui.history.ReadingStatsScreen
 import com.dollchestra.aperire.ui.reader.ReaderScreen
@@ -98,6 +100,9 @@ import com.dollchestra.aperire.ui.settings.PalettePreviewScreen
 import com.dollchestra.aperire.ui.settings.ReaderFontSettingsScreen
 import com.dollchestra.aperire.ui.settings.ReaderSettingsScreen
 import com.dollchestra.aperire.ui.settings.StorageSettingsScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -133,9 +138,18 @@ fun AperireNavigation(
         mutableStateOf(ReaderTrackMeta())
     }
 
-    val regularBackStack = rememberNavBackStack(BookshelfRoute)
+    val onboardingStore = remember(application) { AppDataRegistry.onboardingSettingsStore(application) }
+    val shouldStartWithOnboarding = remember {
+        !OnboardingSettingsStore.isCompletedSync(application) &&
+            openCloudTransfersTrigger == 0 &&
+            pendingExternalBookRequest == null
+    }
+
+    val regularBackStack = rememberNavBackStack(
+        if (shouldStartWithOnboarding) OnboardingRoute else BookshelfRoute
+    )
     val initialReaderKeys = remember {
-        val resumeBookId = if (openCloudTransfersTrigger == 0 && pendingExternalBookRequest == null) {
+        val resumeBookId = if (!shouldStartWithOnboarding && openCloudTransfersTrigger == 0 && pendingExternalBookRequest == null) {
             BookshelfSettingsStore.getStartupResumeReaderBookIdSync(application)
         } else {
             null
@@ -273,14 +287,42 @@ fun AperireNavigation(
         }
     }
 
+    val completeOnboarding: (RegularRoute?) -> Unit = remember(onboardingStore, navigator) {
+        { targetRoute ->
+            onboardingStore.markCompleted()
+            navigator.replaceRootWithBookshelf(targetRoute)
+        }
+    }
+
+    LaunchedEffect(shouldStartWithOnboarding) {
+        if (!shouldStartWithOnboarding) return@LaunchedEffect
+        val hasExistingUserData = withContext(Dispatchers.IO) {
+            AppDataRegistry.bookRepository(application).getAllBooksIncludingArchivedSnapshot().isNotEmpty() ||
+                AppDataRegistry.googleAccountStore(application).profileFlow.first().isConfigured ||
+                AppDataRegistry.oneDriveAccountStore(application).profileFlow.first().isConfigured ||
+                AppDataRegistry.webDavConfigStore(application).configFlow.first().isValid ||
+                AppDataRegistry.s3ConfigStore(application).configFlow.first().isValid
+        }
+        if (hasExistingUserData && regularBackStack.firstOrNull() == OnboardingRoute) {
+            completeOnboarding(null)
+        }
+    }
+
     LaunchedEffect(openCloudTransfersTrigger) {
         if (openCloudTransfersTrigger > 0 && regularBackStack.lastOrNull() != CloudTransfersRoute) {
-            navigateTo(CloudTransfersRoute)
+            if (regularBackStack.firstOrNull() == OnboardingRoute) {
+                completeOnboarding(CloudTransfersRoute)
+            } else {
+                navigateTo(CloudTransfersRoute)
+            }
         }
     }
 
     LaunchedEffect(pendingExternalBookRequest?.id) {
         val request = pendingExternalBookRequest ?: return@LaunchedEffect
+        if (regularBackStack.firstOrNull() == OnboardingRoute) {
+            completeOnboarding(null)
+        }
         val outcome = try {
             importExternalBooks(
                 context = application,
@@ -329,11 +371,27 @@ fun AperireNavigation(
         onMainAction,
         navigateTo,
         popBackStack,
+        completeOnboarding,
         onSearchBookshelfByEntity,
         isMainScreenTopActiveProvider,
         settingsTopBarTransferAction,
     ) {
         entryProvider<NavKey> {
+            entry<OnboardingRoute> {
+                OnboardingScreen(
+                    onComplete = { openImport ->
+                        val isRootOnboarding = regularBackStack.firstOrNull() == OnboardingRoute
+                        if (isRootOnboarding) {
+                            completeOnboarding(if (openImport) BookshelfImportRoute else null)
+                        } else if (openImport) {
+                            navigateTo(BookshelfImportRoute)
+                        } else {
+                            popBackStack()
+                        }
+                    },
+                    onOpenLocalRestore = { navigateTo(StorageSettingsRoute) },
+                )
+            }
             libraryEntries(
                 application = application,
                 bookshelfViewModel = bookshelfViewModel,
@@ -424,7 +482,9 @@ fun AperireNavigation(
                         stageController = stageController,
                         regularBackStack = regularBackStack,
                         entry = decoratedByRoute[route],
-                        showScrim = route != BookshelfRoute && stageController.isActive && routeKey == stageController.topKey,
+                        showScrim = route != regularBackStack.firstOrNull() &&
+                            stageController.isActive &&
+                            routeKey == stageController.topKey,
                         modifier = Modifier.zIndex(Z_REGULAR_BASE),
                     )
                 }
@@ -787,7 +847,7 @@ internal class NavigationState(
         }
 
     val isMainScreenTopActive: Boolean
-        get() = regularBackStack.size == 1 && (
+        get() = regularBackStack.size == 1 && regularBackStack.firstOrNull() == BookshelfRoute && (
             readerStageState is ReaderStageState.Closed ||
                 (readerStageState as? ReaderStageState.Cover)?.phase == CoverFlightPhase.Closing
             )
@@ -1060,6 +1120,16 @@ internal class NavigationState(
                     onFinished = { regularBackStack.remove(closingTop) },
                 )
             }
+        }
+    }
+
+    fun replaceRootWithBookshelf(targetRoute: RegularRoute? = null) {
+        stageController.completePendingCloseNow()
+        stageController.reset()
+        regularBackStack.clear()
+        regularBackStack.add(BookshelfRoute)
+        if (targetRoute != null && targetRoute != BookshelfRoute) {
+            regularBackStack.add(targetRoute)
         }
     }
 
@@ -1403,6 +1473,7 @@ private fun EntryProviderScope<NavKey>.settingsEntries(
         DeveloperOptionsScreen(
             onBack = popBackStack,
             onNavigateToDiagnosticLogs = { navigateTo(DiagnosticLogsRoute) },
+            onNavigateToOnboarding = { navigateTo(OnboardingRoute) },
         )
     }
     settingsEntry<DiagnosticLogsRoute>(topBarTransferAction) {

@@ -575,7 +575,7 @@ private data class SeedColorPresetItem(
 )
 
 @Composable
-private fun SeedColorFourZoneRow(
+internal fun SeedColorFourZoneRow(
     selectedHex: String,
     paletteStyle: PaletteStylePreference,
     specVersion: ColorSpecVersion,

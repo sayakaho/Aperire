@@ -462,6 +462,8 @@
     <string name="developer_reset_preferences_confirm_title">アプリ設定をリセット</string>
     <string name="developer_reset_preferences_confirm_message">外観・本棚・リーダー設定を初期状態に戻しますか？書籍、読書進捗、しおり、アカウントは保持されます。</string>
     <string name="developer_action_reset">リセット</string>
+    <string name="developer_open_onboarding">初回セットアップを開く</string>
+    <string name="developer_open_onboarding_desc">初回起動時のセットアップ画面を手動で表示します</string>
     <string name="developer_section_experimental">実験的機能</string>
     <string name="developer_expanded_chapter_preload">章の先読みウィンドウを拡大</string>
     <string name="developer_expanded_chapter_preload_desc">より多くの近傍章をメモリに先読みし、連続した章移動を高速化します</string>

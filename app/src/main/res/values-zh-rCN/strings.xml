@@ -72,4 +72,48 @@
     <string name="notification_permission_allow">允许</string>
     <string name="notification_permission_open_settings">前往设置</string>
     <string name="notification_permission_not_now">暂不</string>
+
+    <!-- 初次启动引导 (Onboarding) -->
+    <string name="onboarding_welcome_title">欢迎使用 Aperire</string>
+    <string name="onboarding_welcome_subtitle">本地优先、纯净专注的电子书阅读器</string>
+    <string name="onboarding_welcome_restore_desc">恢复既有书架、阅读记录与偏好配置</string>
+    <string name="onboarding_step_label_welcome">序章</string>
+    <string name="onboarding_step_label_appearance">光色</string>
+    <string name="onboarding_step_label_cloud">云驿</string>
+    <string name="onboarding_step_label_storage">入阁</string>
+    <string name="onboarding_action_get_started">开始使用</string>
+    <string name="onboarding_action_restore_local_backup">从本地备份恢复</string>
+    <string name="onboarding_action_skip">跳过</string>
+    <string name="onboarding_action_previous">上一步</string>
+    <string name="onboarding_action_next">下一步</string>
+    <string name="onboarding_action_later">稍后连接</string>
+    <string name="onboarding_action_enter_bookshelf">进入书架</string>
+    <string name="onboarding_action_start_import">导入书籍</string>
+    <string name="onboarding_action_grant">授权</string>
+    <string name="onboarding_appearance_title">外观</string>
+    <string name="onboarding_appearance_subtitle">选择顺眼的明暗主题与色彩基调</string>
+    <string name="onboarding_appearance_color_section">主题色彩</string>
+    <string name="onboarding_appearance_preview_tag">实时预览</string>
+    <string name="onboarding_appearance_preview_book_title">植物志手札</string>
+    <string name="onboarding_appearance_preview_book_author">Aperire 典藏</string>
+    <string name="onboarding_appearance_preview_excerpt">日光斜过书窗，静候翻开下一页</string>
+    <string name="onboarding_cloud_title">云同步</string>
+    <string name="onboarding_cloud_subtitle">可选 — 不登录也能完整使用，连接云盘后可同步进度并扫描云端书库</string>
+    <string name="onboarding_cloud_offline_badge">支持完全离线</string>
+    <plurals name="onboarding_cloud_connected_count">
+        <item quantity="other">已连接 %1$d 项</item>
+    </plurals>
+    <string name="onboarding_cloud_other_services">其他云盘</string>
+    <string name="onboarding_cloud_google_hint">使用 Google 账号快捷登录</string>
+    <string name="onboarding_cloud_onedrive_hint">使用 Microsoft 账号快捷登录</string>
+    <string name="onboarding_cloud_webdav_hint">连接 Nextcloud、NAS 或任意 WebDAV 服务</string>
+    <string name="onboarding_cloud_s3_hint">连接 S3 兼容对象存储</string>
+    <string name="onboarding_status_connected">已连接</string>
+    <string name="onboarding_storage_title">书库与权限</string>
+    <string name="onboarding_storage_subtitle">指定存放电子书的文件夹并按需授予系统权限</string>
+    <string name="onboarding_storage_permissions_section">备份与权限</string>
+    <string name="onboarding_storage_backup_folder_desc">选择用于本地自动备份的文件夹</string>
+    <string name="onboarding_permission_notifications_title">通知权限</string>
+    <string name="onboarding_permission_notifications_desc">展示云端传输进度与语音朗读控制</string>
+    <string name="onboarding_status_granted">已允许</string>
 </resources>

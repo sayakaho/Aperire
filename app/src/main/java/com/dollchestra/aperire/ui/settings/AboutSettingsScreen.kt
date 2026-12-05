@@ -1147,7 +1147,7 @@ private fun AboutMetaChip(
 }
 
 @Composable
-private fun AperireBrandFlowerEmblem(
+internal fun AperireBrandFlowerEmblem(
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {

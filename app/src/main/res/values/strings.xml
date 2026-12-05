@@ -75,4 +75,49 @@
     <string name="notification_permission_allow">Allow</string>
     <string name="notification_permission_open_settings">Open settings</string>
     <string name="notification_permission_not_now">Not now</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome_title">Welcome to Aperire</string>
+    <string name="onboarding_welcome_subtitle">A local-first e-book reader built for calm, focused reading</string>
+    <string name="onboarding_welcome_restore_desc">Bring back your shelf, reading history, and preferences</string>
+    <string name="onboarding_step_label_welcome">Prologue</string>
+    <string name="onboarding_step_label_appearance">Atmosphere</string>
+    <string name="onboarding_step_label_cloud">Cloud Relay</string>
+    <string name="onboarding_step_label_storage">Library</string>
+    <string name="onboarding_action_get_started">Get started</string>
+    <string name="onboarding_action_restore_local_backup">Restore from local backup</string>
+    <string name="onboarding_action_skip">Skip</string>
+    <string name="onboarding_action_previous">Previous</string>
+    <string name="onboarding_action_next">Next</string>
+    <string name="onboarding_action_later">Set up later</string>
+    <string name="onboarding_action_enter_bookshelf">Go to bookshelf</string>
+    <string name="onboarding_action_start_import">Import books</string>
+    <string name="onboarding_action_grant">Allow</string>
+    <string name="onboarding_appearance_title">Appearance</string>
+    <string name="onboarding_appearance_subtitle">Pick a visual theme that feels right for your eyes</string>
+    <string name="onboarding_appearance_color_section">Theme color</string>
+    <string name="onboarding_appearance_preview_tag">Live preview</string>
+    <string name="onboarding_appearance_preview_book_title">Botanical Almanac</string>
+    <string name="onboarding_appearance_preview_book_author">Aperire Folio</string>
+    <string name="onboarding_appearance_preview_excerpt">Light falls softly across quiet pages</string>
+    <string name="onboarding_cloud_title">Cloud sync</string>
+    <string name="onboarding_cloud_subtitle">Optional — use completely offline, or connect a drive to sync progress and scan cloud books</string>
+    <string name="onboarding_cloud_offline_badge">Offline-ready</string>
+    <plurals name="onboarding_cloud_connected_count">
+        <item quantity="one">%1$d connected</item>
+        <item quantity="other">%1$d connected</item>
+    </plurals>
+    <string name="onboarding_cloud_other_services">Other services</string>
+    <string name="onboarding_cloud_google_hint">Sign in with your Google account</string>
+    <string name="onboarding_cloud_onedrive_hint">Sign in with your Microsoft account</string>
+    <string name="onboarding_cloud_webdav_hint">Connect Nextcloud, NAS, or any WebDAV server</string>
+    <string name="onboarding_cloud_s3_hint">Connect S3-compatible object storage</string>
+    <string name="onboarding_status_connected">Connected</string>
+    <string name="onboarding_storage_title">Library &amp; permissions</string>
+    <string name="onboarding_storage_subtitle">Choose where your books live and grant optional permissions</string>
+    <string name="onboarding_storage_permissions_section">Backup &amp; permissions</string>
+    <string name="onboarding_storage_backup_folder_desc">Choose a folder for automatic local backups</string>
+    <string name="onboarding_permission_notifications_title">Notifications</string>
+    <string name="onboarding_permission_notifications_desc">Show cloud transfer progress and read-aloud controls</string>
+    <string name="onboarding_status_granted">Allowed</string>
 </resources>
