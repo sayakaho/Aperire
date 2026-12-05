@@ -4,7 +4,9 @@ import {
     type MetadataState,
     type LayoutState,
     type PageTurnAnimationType,
+    type ChapterTurnMode,
     type PagedColumnMode,
+    type PagedColumnTurnStep,
     type TapConfig,
     type TapAction
 } from './types';
@@ -49,7 +51,9 @@ export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
         writingMode: 'horizontal-tb',
         progression: 'ltr',
         animation: 'slide',
+        chapterTurnMode: 'damped_pull',
         columnMode: 'auto',
+        columnTurnStep: 'spread',
         scrollStepFraction: DEFAULT_SCROLL_STEP_FRACTION,
         scrollGuideLine: true,
     }),
@@ -177,8 +181,16 @@ export function usesNativePageTurnAnimation(): boolean {
     return isPaged() && isNativePageTurnAnimation(getPageTurnAnimation());
 }
 
+export function getChapterTurnMode(): ChapterTurnMode {
+    return readerStore.getState().layout.chapterTurnMode;
+}
+
 export function getPagedColumnMode(): PagedColumnMode {
     return readerStore.getState().layout.columnMode;
+}
+
+export function getPagedColumnTurnStep(): PagedColumnTurnStep {
+    return readerStore.getState().layout.columnTurnStep;
 }
 
 export function resolvePagedColumnCount(

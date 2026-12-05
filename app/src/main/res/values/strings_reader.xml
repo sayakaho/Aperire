@@ -279,12 +279,21 @@
     <string name="reader_settings_pull_to_switch_book_desc">Pull at book start or end to jump to adjacent books in the same series or group</string>
 
     <!-- Page Turn Animation -->
-    <string name="reader_settings_animation">Page animation</string>
     <string name="reader_settings_anim_curl">Curl</string>
     <string name="reader_settings_anim_slide">Slide</string>
     <string name="reader_settings_anim_cover">Cover</string>
     <string name="reader_settings_anim_fade">Fade</string>
     <string name="reader_settings_anim_none">None</string>
+    <string name="reader_settings_chapter_turn_mode">Chapter transition</string>
+    <string name="reader_settings_chapter_turn_damped_pull">Damped pull</string>
+    <string name="reader_settings_chapter_turn_seamless">Seamless</string>
+    <string name="reader_settings_chapter_turn_damped_pull_desc">Pull past chapter edges to confirm switching</string>
+    <string name="reader_settings_chapter_turn_seamless_desc">Swipe directly across chapter boundaries</string>
+    <string name="reader_settings_column_turn_step">Two-page turn step</string>
+    <string name="reader_settings_column_turn_step_spread">Full spread</string>
+    <string name="reader_settings_column_turn_step_column">Single column</string>
+    <string name="reader_settings_column_turn_step_disabled_single">Available in two-page layout only</string>
+    <string name="reader_settings_column_turn_step_disabled_vertical">Single page only in vertical direction</string>
 
     <!-- Tap Zones & Interactive Grid -->
     <string name="reader_settings_section_page_turn">Tap to turn</string>
@@ -300,6 +309,7 @@
     <string name="reader_settings_tap_instant_turn">Instant tap turn</string>
     <string name="reader_settings_tap_instant_turn_desc">Skip animation on tap; keep animation on swipe</string>
     <string name="reader_settings_tap_instant_turn_desc_no_anim">Page animation is already off</string>
+    <string name="reader_settings_tap_instant_turn_desc_tap_off">Enable tap to turn first</string>
     <string name="reader_settings_tap_zone_left_right">Left / right</string>
     <string name="reader_settings_tap_zone_up_down">Top / bottom</string>
     <string name="reader_settings_tap_zone_edge">Edges only</string>

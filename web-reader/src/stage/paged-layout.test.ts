@@ -733,4 +733,46 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
 
         expect(snippets).toEqual(['少年站在山崖边缘，凝望着远方的大地。']);
     });
+
+    it('advances by one column stride in double-column mode when columnTurnStep is column and avoids trailing blank columns', () => {
+        (globalThis as any).window.innerWidth = 800;
+        // 800px viewport with 32px gap -> columnWidth = 384, columnStride = 416.
+        // 3 columns total width = 3 * 384 + 2 * 32 = 1216.
+        const threeColMock = createWaapiSection(1, 1216);
+        pagedLayout.mount({ chapterIndex: 1, section: threeColMock.section, newBodyClasses: [] });
+
+        readerStore.update('layout', {
+            columnMode: 'double',
+            columnTurnStep: 'column',
+            writingMode: 'horizontal-tb'
+        });
+        const metrics3 = pagedLayout.measureMetrics(threeColMock.section);
+        expect(metrics3.step).toBe(416);
+        expect(metrics3.totalPages).toBe(2);
+        expect(metrics3.maxScroll).toBe(416);
+
+        // Turn next advances by 416 (one column) instead of 832 (full spread)
+        pagedLayout.turnNextPage({
+            currentChapterIndex: 1,
+            minChapterIndex: 0,
+            totalChapters: 3,
+            scrollStepFraction: 0.9,
+            instant: true
+        });
+        expect(pagedLayout.getCurrentOffsetX()).toBe(416);
+
+        // 2 columns fit in one viewport (scrollWidth = 800) -> single stop, no blank trailing column
+        const twoColMock = createWaapiSection(1, 800);
+        pagedLayout.mount({ chapterIndex: 1, section: twoColMock.section, newBodyClasses: [] });
+        const metrics2 = pagedLayout.measureMetrics(twoColMock.section);
+        expect(metrics2.step).toBe(416);
+        expect(metrics2.totalPages).toBe(1);
+        expect(metrics2.maxScroll).toBe(0);
+
+        // Switching back to spread restores full-spread step (832)
+        readerStore.update('layout', { columnTurnStep: 'spread' });
+        const spreadMetrics = pagedLayout.measureMetrics(threeColMock.section);
+        expect(spreadMetrics.step).toBe(832);
+        expect(spreadMetrics.totalPages).toBe(2);
+    });
 });

@@ -10,6 +10,7 @@ import { JUMP_TO_END_SENTINEL, LAYOUT_MANAGED_CLASSES } from '../types';
 import {
     getPageTurnAnimation,
     getPagedColumnMode,
+    getPagedColumnTurnStep,
     isVerticalWriting,
     isRtlProgression,
     resolvePagedColumnCount
@@ -68,11 +69,17 @@ export type AnimationPhase =
     | { readonly kind: 'idle'; readonly generation: number }
     | { readonly kind: 'animating'; readonly generation: number };
 
-function resolveColumnLayout(vw: number, vertical: boolean): { gap: number; columnWidth: number } {
+function resolveColumnLayout(vw: number, vertical: boolean): {
+    columnCount: 1 | 2;
+    gap: number;
+    columnWidth: number;
+    columnStride: number;
+} {
     const columnCount = resolvePagedColumnCount(getPagedColumnMode(), vw, vertical);
     const gap = columnCount === 2 ? PAGED_DOUBLE_COLUMN_GAP : PAGED_COLUMN_GAP;
     const columnWidth = columnCount === 2 ? Math.max(1, (vw - gap) / 2) : vw;
-    return { gap, columnWidth };
+    const columnStride = columnWidth + gap;
+    return { columnCount, gap, columnWidth, columnStride };
 }
 
 /**
@@ -222,7 +229,7 @@ export class PagedLayout implements LayoutEngine {
         const vw = Math.max(1, getViewportWidth());
         const vh = Math.max(1, getViewportHeight());
         const vertical = isVerticalWriting();
-        const { gap, columnWidth } = resolveColumnLayout(vw, vertical);
+        const { columnCount, gap, columnWidth, columnStride } = resolveColumnLayout(vw, vertical);
         if (sec) {
             this.currentSection = sec;
             this.ensureSectionPrepared(sec, columnWidth, vh);
@@ -232,8 +239,11 @@ export class PagedLayout implements LayoutEngine {
             ? (sec?.scrollHeight || document.documentElement?.scrollHeight || document.body?.scrollHeight || vh)
             : (sec?.scrollWidth || document.documentElement?.scrollWidth || document.body?.scrollWidth || vw);
         const totalExtentRaw = Math.max(primaryViewport, rawExtent);
-        const step = primaryViewport + gap;
-        const totalPages = Math.max(1, Math.ceil((totalExtentRaw + gap - 2) / step));
+        const isSingleColumnStep = !vertical && columnCount === 2 && getPagedColumnTurnStep() === 'column';
+        const step = isSingleColumnStep ? columnStride : primaryViewport + gap;
+        const totalPages = isSingleColumnStep
+            ? Math.max(1, Math.ceil((totalExtentRaw + gap - 2) / columnStride) - 1)
+            : Math.max(1, Math.ceil((totalExtentRaw + gap - 2) / step));
         const maxScroll = Math.max(0, (totalPages - 1) * step);
 
         this.metrics = {
@@ -564,7 +574,9 @@ export class PagedLayout implements LayoutEngine {
         if (wasAnimating) {
             resetAnimationLayers(stage, tx, ty);
         }
-        applyDragFollow(stage, tx, dx, getPageTurnAnimation(), ty);
+        const animType = getPageTurnAnimation();
+        const effectiveAnim = animType === 'curl' ? 'slide' : animType;
+        applyDragFollow(stage, tx, dx, effectiveAnim, ty);
     }
 
     cancelDrag(): void {
@@ -585,12 +597,13 @@ export class PagedLayout implements LayoutEngine {
         if (wasAnimating) {
             resetAnimationLayers(stage, tx, ty);
         }
+        const animType = getPageTurnAnimation();
         executeSpringBackTransition({
             stage,
             baseTranslateX: tx,
             baseTranslateY: ty,
             dragDx: fromX,
-            animType: getPageTurnAnimation(),
+            animType: animType === 'curl' ? 'slide' : animType,
             isCurrentGeneration: () => this.isCurrentGeneration(generation),
             onStartAnimation: () => this.beginAnimating(generation),
             onEndAnimation: () => this.endAnimating(generation)

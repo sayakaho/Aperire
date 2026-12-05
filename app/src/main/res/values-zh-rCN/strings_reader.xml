@@ -276,12 +276,21 @@
     <string name="reader_settings_pull_to_switch_book_desc">在全书首尾继续拉动，切换至同系列或同分组的相邻书籍</string>
 
     <!-- 翻页动画 (Page Turn Animation) -->
-    <string name="reader_settings_animation">翻页动画</string>
     <string name="reader_settings_anim_curl">仿真</string>
     <string name="reader_settings_anim_slide">滑动</string>
     <string name="reader_settings_anim_cover">覆盖</string>
     <string name="reader_settings_anim_fade">淡入</string>
     <string name="reader_settings_anim_none">无</string>
+    <string name="reader_settings_chapter_turn_mode">跨章翻页</string>
+    <string name="reader_settings_chapter_turn_damped_pull">阻尼拉动</string>
+    <string name="reader_settings_chapter_turn_seamless">无缝连翻</string>
+    <string name="reader_settings_chapter_turn_damped_pull_desc">在章首或章末继续拉动确认切换章节</string>
+    <string name="reader_settings_chapter_turn_seamless_desc">滑动至章首或章末时直接连翻进入相邻章节</string>
+    <string name="reader_settings_column_turn_step">双栏步进</string>
+    <string name="reader_settings_column_turn_step_spread">双页整翻</string>
+    <string name="reader_settings_column_turn_step_column">单栏推进</string>
+    <string name="reader_settings_column_turn_step_disabled_single">仅在双栏排版时生效</string>
+    <string name="reader_settings_column_turn_step_disabled_vertical">竖排时固定为单页</string>
 
     <!-- 点击区域与九宫格配置 (Tap Zones & Interactive Grid) -->
     <string name="reader_settings_section_page_turn">点击翻页</string>
@@ -297,6 +306,7 @@
     <string name="reader_settings_tap_instant_turn">点击翻页瞬切</string>
     <string name="reader_settings_tap_instant_turn_desc">点击翻页跳过过渡动画，滑动翻页保留动画</string>
     <string name="reader_settings_tap_instant_turn_desc_no_anim">当前翻页动画已关闭</string>
+    <string name="reader_settings_tap_instant_turn_desc_tap_off">需先开启点击翻页</string>
     <string name="reader_settings_tap_zone_left_right">左右分栏</string>
     <string name="reader_settings_tap_zone_up_down">上下分栏</string>
     <string name="reader_settings_tap_zone_edge">边缘翻页</string>

@@ -1036,7 +1036,8 @@ readerStore.subscribeKey('layout', (curr, prev) => {
         (curr.mode === 'paged') !== (prev.mode === 'paged') ||
         curr.writingMode !== prev.writingMode ||
         curr.progression !== prev.progression ||
-        (curr.mode === 'paged' && curr.columnMode !== prev.columnMode)
+        (curr.mode === 'paged' && curr.columnMode !== prev.columnMode) ||
+        (curr.mode === 'paged' && curr.columnTurnStep !== prev.columnTurnStep)
     ) {
         stageManager.onPageModeChanged(prev.mode === 'paged');
     } else if (curr.scrollStepFraction !== prev.scrollStepFraction) {

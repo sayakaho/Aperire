@@ -68,6 +68,22 @@ enum class ReaderPagedColumnMode {
 }
 
 @Serializable
+enum class ReaderChapterTurnMode {
+    @SerialName("damped_pull")
+    DAMPED_PULL,
+    @SerialName("seamless")
+    SEAMLESS
+}
+
+@Serializable
+enum class ReaderPagedColumnTurnStep {
+    @SerialName("spread")
+    SPREAD,
+    @SerialName("column")
+    COLUMN
+}
+
+@Serializable
 enum class NavigationDirection {
     @SerialName("next")
     NEXT,
@@ -245,7 +261,9 @@ sealed class ReaderInboundCommand {
         val writingMode: ReaderWritingMode = ReaderWritingMode.HORIZONTAL_TB,
         val progression: ReaderProgression = ReaderProgression.LTR,
         val animation: ReaderPageTurnAnimation,
+        val chapterTurnMode: ReaderChapterTurnMode = ReaderChapterTurnMode.DAMPED_PULL,
         val columnMode: ReaderPagedColumnMode = ReaderPagedColumnMode.AUTO,
+        val columnTurnStep: ReaderPagedColumnTurnStep = ReaderPagedColumnTurnStep.SPREAD,
         val scrollStepFraction: Float = ReadingSettings.DEFAULT_SCROLL_STEP_FRACTION,
         val scrollGuideLine: Boolean = true
     ) : ReaderInboundCommand()
@@ -561,6 +579,16 @@ object EpubSliceMapper {
         PagedColumnMode.Double -> ReaderPagedColumnMode.DOUBLE
     }
 
+    fun mapChapterTurnMode(mode: ChapterTurnMode): ReaderChapterTurnMode = when (mode) {
+        ChapterTurnMode.DampedPull -> ReaderChapterTurnMode.DAMPED_PULL
+        ChapterTurnMode.Seamless -> ReaderChapterTurnMode.SEAMLESS
+    }
+
+    fun mapPagedColumnTurnStep(step: PagedColumnTurnStep): ReaderPagedColumnTurnStep = when (step) {
+        PagedColumnTurnStep.Spread -> ReaderPagedColumnTurnStep.SPREAD
+        PagedColumnTurnStep.Column -> ReaderPagedColumnTurnStep.COLUMN
+    }
+
     fun mapImageBrightness(isDark: Boolean): Float =
         if (isDark) DARK_MODE_IMAGE_BRIGHTNESS else LIGHT_MODE_IMAGE_BRIGHTNESS
 
@@ -631,7 +659,9 @@ object EpubSliceMapper {
         writingMode = mapWritingMode(resolvedLayout.writingDirection),
         progression = mapProgression(resolvedLayout.progression),
         animation = mapPageTurnAnimation(settings.pageTurnAnimation),
+        chapterTurnMode = mapChapterTurnMode(settings.chapterTurnMode),
         columnMode = mapPagedColumnMode(settings.pagedColumnMode),
+        columnTurnStep = mapPagedColumnTurnStep(settings.pagedColumnTurnStep),
         scrollStepFraction = settings.scrollStepFraction.coerceIn(
             ReadingSettings.MIN_SCROLL_STEP_FRACTION,
             ReadingSettings.MAX_SCROLL_STEP_FRACTION

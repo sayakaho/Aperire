@@ -13,12 +13,14 @@ import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.reader.BatteryVariant
 import com.dollchestra.aperire.domain.reader.ChapterPagesVariant
+import com.dollchestra.aperire.domain.reader.ChapterTurnMode
 import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PagedColumnMode
+import com.dollchestra.aperire.domain.reader.PagedColumnTurnStep
 import com.dollchestra.aperire.domain.reader.PunctuationTrimMode
 import com.dollchestra.aperire.domain.reader.ScreenOrientation
 import com.dollchestra.aperire.domain.reader.WritingMode
@@ -87,6 +89,8 @@ sealed interface ControlsAction {
     data class SelectPageMode(val mode: PageMode) : ControlsAction
     data class SelectDampedPullSensitivity(val sensitivity: DampedPullSensitivity) : ControlsAction
     data class SelectPageTurnAnimation(val animation: PageTurnAnimation) : ControlsAction
+    data class SelectChapterTurnMode(val mode: ChapterTurnMode) : ControlsAction
+    data class SelectPagedColumnTurnStep(val step: PagedColumnTurnStep) : ControlsAction
     data class SetScrollStepFraction(val fraction: Float) : ControlsAction
     data class ToggleScrollGuideLine(val enabled: Boolean) : ControlsAction
     data class ToggleEdgeFadeMask(val enabled: Boolean) : ControlsAction
@@ -510,6 +514,14 @@ class ReaderSettingsViewModel internal constructor(
             is ControlsAction.SelectPageTurnAnimation -> updateAndPersist(
                 transform = { copy(pageTurnAnimation = action.animation) },
                 persist = { updatePageTurnAnimation(action.animation) }
+            )
+            is ControlsAction.SelectChapterTurnMode -> updateAndPersist(
+                transform = { copy(chapterTurnMode = action.mode) },
+                persist = { updateChapterTurnMode(action.mode) }
+            )
+            is ControlsAction.SelectPagedColumnTurnStep -> updateAndPersist(
+                transform = { copy(pagedColumnTurnStep = action.step) },
+                persist = { updatePagedColumnTurnStep(action.step) }
             )
             is ControlsAction.SetScrollStepFraction -> updateSlider(SliderCommitGroup.Controls) { copy(scrollStepFraction = action.fraction) }
             is ControlsAction.ToggleScrollGuideLine -> updateAndPersist(

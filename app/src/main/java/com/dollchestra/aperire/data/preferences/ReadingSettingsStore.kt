@@ -27,10 +27,12 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.SerializationException
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
+import com.dollchestra.aperire.domain.reader.ChapterTurnMode
 import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PagedColumnMode
+import com.dollchestra.aperire.domain.reader.PagedColumnTurnStep
 import com.dollchestra.aperire.domain.reader.PunctuationTrimMode
 import com.dollchestra.aperire.domain.reader.ScreenOrientation
 import com.dollchestra.aperire.domain.reader.TextAlignMode
@@ -94,7 +96,9 @@ class ReadingSettingsStore(context: Context) {
 
         // 分页模式专属
         val PAGE_TURN_ANIMATION = stringPreferencesKey("page_turn_animation")
+        val CHAPTER_TURN_MODE = stringPreferencesKey("chapter_turn_mode")
         val PAGED_COLUMN_MODE = stringPreferencesKey("paged_column_mode")
+        val PAGED_COLUMN_TURN_STEP = stringPreferencesKey("paged_column_turn_step")
         val SCREEN_ORIENTATION = stringPreferencesKey("screen_orientation")
 
         // 连续滚动模式专属
@@ -348,7 +352,9 @@ class ReadingSettingsStore(context: Context) {
                 dampedPullSensitivity = preferences[Keys.DAMPED_PULL_SENSITIVITY].toEnumOrDefault(default.dampedPullSensitivity),
                 pullToSwitchBook = preferences[Keys.PULL_TO_SWITCH_BOOK] ?: default.pullToSwitchBook,
                 pageTurnAnimation = preferences[Keys.PAGE_TURN_ANIMATION].toEnumOrDefault(default.pageTurnAnimation),
+                chapterTurnMode = preferences[Keys.CHAPTER_TURN_MODE].toEnumOrDefault(default.chapterTurnMode),
                 pagedColumnMode = preferences[Keys.PAGED_COLUMN_MODE].toEnumOrDefault(default.pagedColumnMode),
+                pagedColumnTurnStep = preferences[Keys.PAGED_COLUMN_TURN_STEP].toEnumOrDefault(default.pagedColumnTurnStep),
                 screenOrientation = preferences[Keys.SCREEN_ORIENTATION].toEnumOrDefault(default.screenOrientation),
                 scrollStepFraction = (preferences[Keys.SCROLL_STEP_FRACTION] ?: default.scrollStepFraction)
                     .coerceIn(ReadingSettings.MIN_SCROLL_STEP_FRACTION, ReadingSettings.MAX_SCROLL_STEP_FRACTION),
@@ -516,7 +522,9 @@ class ReadingSettingsStore(context: Context) {
         this[Keys.DAMPED_PULL_SENSITIVITY] = settings.dampedPullSensitivity.name
         this[Keys.PULL_TO_SWITCH_BOOK] = settings.pullToSwitchBook
         this[Keys.PAGE_TURN_ANIMATION] = settings.pageTurnAnimation.name
+        this[Keys.CHAPTER_TURN_MODE] = settings.chapterTurnMode.name
         this[Keys.PAGED_COLUMN_MODE] = settings.pagedColumnMode.name
+        this[Keys.PAGED_COLUMN_TURN_STEP] = settings.pagedColumnTurnStep.name
         this[Keys.SCREEN_ORIENTATION] = settings.screenOrientation.name
         this[Keys.SCROLL_STEP_FRACTION] = settings.scrollStepFraction.coerceIn(
             ReadingSettings.MIN_SCROLL_STEP_FRACTION,
@@ -620,8 +628,14 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updatePageTurnAnimation(animation: PageTurnAnimation) =
         updateKey(Keys.PAGE_TURN_ANIMATION, animation.name)
 
+    suspend fun updateChapterTurnMode(mode: ChapterTurnMode) =
+        updateKey(Keys.CHAPTER_TURN_MODE, mode.name)
+
     suspend fun updatePagedColumnMode(columnMode: PagedColumnMode) =
         updateKey(Keys.PAGED_COLUMN_MODE, columnMode.name)
+
+    suspend fun updatePagedColumnTurnStep(step: PagedColumnTurnStep) =
+        updateKey(Keys.PAGED_COLUMN_TURN_STEP, step.name)
 
     suspend fun updateScreenOrientation(orientation: ScreenOrientation) =
         updateKey(Keys.SCREEN_ORIENTATION, orientation.name)

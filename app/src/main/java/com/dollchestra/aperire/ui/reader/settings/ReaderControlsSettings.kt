@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -102,21 +103,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.reader.ChapterTurnMode
 import com.dollchestra.aperire.domain.reader.DEFAULT_CUSTOM_TAP_GRID_ACTIONS
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
+import com.dollchestra.aperire.domain.reader.PagedColumnMode
+import com.dollchestra.aperire.domain.reader.PagedColumnTurnStep
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
 import com.dollchestra.aperire.domain.reader.WritingMode
+import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.DirectionalSwitchContent
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.SwitchTransition
+import com.dollchestra.aperire.ui.designsystem.kit.fadeDuringSliderPeek
 import com.dollchestra.aperire.ui.designsystem.kit.settingsSections
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
@@ -222,74 +232,173 @@ internal fun ControlsSettingsContent(
                 keyPrefix = "page_mode",
                 titleRes = R.string.reader_settings_page_mode
             ) {
-                modeSegmentedGroup(
-                    key = "motion",
-                    modes = PageMode.entries,
-                    selectedMode = pageMode,
-                    onSelectMode = { onAction(ControlsAction.SelectPageMode(it)) },
-                    modeLabel = { mode ->
-                        when (mode) {
-                            PageMode.Paged -> stringResource(R.string.reader_settings_page_mode_paged)
-                            PageMode.Scroll -> stringResource(R.string.reader_settings_page_mode_scroll)
-                        }
-                    },
-                    modeIcon = { mode ->
-                        when (mode) {
-                            PageMode.Paged -> Icons.Default.Swipe
-                            PageMode.Scroll -> Icons.Default.SwipeVertical
-                        }
-                    },
+                block(key = "motion_selector", contentType = "mode_selector") {
+                    ButtonGroup(
+                        items = PageMode.entries,
+                        selectedItem = pageMode,
+                        onItemSelected = { onAction(ControlsAction.SelectPageMode(it)) },
+                        itemLabel = { mode ->
+                            when (mode) {
+                                PageMode.Paged -> stringResource(R.string.reader_settings_page_mode_paged)
+                                PageMode.Scroll -> stringResource(R.string.reader_settings_page_mode_scroll)
+                            }
+                        },
+                        itemIcon = { mode ->
+                            when (mode) {
+                                PageMode.Paged -> Icons.Default.Swipe
+                                PageMode.Scroll -> Icons.Default.SwipeVertical
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                block(
+                    key = "motion_content",
+                    contentType = "mode_segmented_group",
+                    fadeDuringSliderPeek = false,
                 ) {
-                    modeItems { mode ->
+                    DirectionalSwitchContent(
+                        targetState = pageMode,
+                        orderedItems = PageMode.entries,
+                        transition = SwitchTransition.SharedAxis(clip = false),
+                        label = "page_mode_content",
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { mode ->
                         when (mode) {
                             PageMode.Paged -> {
-                                item(key = "pageTurnAnimation") {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(AperireListSpacing.BlockGap),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
                                     val pageTurnAnimation = rememberSetting(settingsProvider) { it.pageTurnAnimation }
+                                    val writingMode = rememberSetting(settingsProvider) { it.writingMode }
+                                    val isRtl = isRtlReading ?: (writingMode == WritingMode.VerticalRtl)
                                     PageTurnAnimationSelectorItem(
                                         selectedAnimation = pageTurnAnimation,
+                                        isRtl = isRtl,
                                         onSelectAnimation = { onAction(ControlsAction.SelectPageTurnAnimation(it)) }
                                     )
+
+                                    SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                                        item(key = "tapInstantTurn") {
+                                            val tapInstantTurn = rememberSetting(settingsProvider) { it.tapInstantTurn }
+                                            val isAnimAlreadyOff = pageTurnAnimation == PageTurnAnimation.None
+                                            val isEnabled = tapSidesToTurn && !isAnimAlreadyOff
+                                            SegmentedSwitchItem(
+                                                title = stringResource(R.string.reader_settings_tap_instant_turn),
+                                                subtitle = stringResource(
+                                                    when {
+                                                        !tapSidesToTurn -> R.string.reader_settings_tap_instant_turn_desc_tap_off
+                                                        isAnimAlreadyOff -> R.string.reader_settings_tap_instant_turn_desc_no_anim
+                                                        else -> R.string.reader_settings_tap_instant_turn_desc
+                                                    }
+                                                ),
+                                                checked = tapInstantTurn,
+                                                enabled = isEnabled,
+                                                onCheckedChange = { onAction(ControlsAction.ToggleTapInstantTurn(it)) }
+                                            )
+                                        }
+
+                                        item(key = "chapterTurnMode") {
+                                            val chapterTurnMode = rememberSetting(settingsProvider) { it.chapterTurnMode }
+                                            SegmentedDropdownItem(
+                                                title = stringResource(R.string.reader_settings_chapter_turn_mode),
+                                                subtitle = stringResource(
+                                                    when (chapterTurnMode) {
+                                                        ChapterTurnMode.DampedPull ->
+                                                            R.string.reader_settings_chapter_turn_damped_pull_desc
+                                                        ChapterTurnMode.Seamless ->
+                                                            R.string.reader_settings_chapter_turn_seamless_desc
+                                                    }
+                                                ),
+                                                selectedValue = chapterTurnMode,
+                                                options = ChapterTurnMode.entries,
+                                                onOptionSelected = { onAction(ControlsAction.SelectChapterTurnMode(it)) },
+                                                labelProvider = { chapterMode ->
+                                                    when (chapterMode) {
+                                                        ChapterTurnMode.DampedPull ->
+                                                            stringResource(R.string.reader_settings_chapter_turn_damped_pull)
+                                                        ChapterTurnMode.Seamless ->
+                                                            stringResource(R.string.reader_settings_chapter_turn_seamless)
+                                                    }
+                                                }
+                                            )
+                                        }
+
+                                        item(key = "pagedColumnTurnStep") {
+                                            val pagedColumnMode = rememberSetting(settingsProvider) { it.pagedColumnMode }
+                                            val columnTurnStep = rememberSetting(settingsProvider) { it.pagedColumnTurnStep }
+                                            val isColumnStepEnabled = writingMode != WritingMode.VerticalRtl &&
+                                                pagedColumnMode != PagedColumnMode.Single
+                                            val disabledSubtitle = when {
+                                                writingMode == WritingMode.VerticalRtl ->
+                                                    stringResource(R.string.reader_settings_column_turn_step_disabled_vertical)
+                                                pagedColumnMode == PagedColumnMode.Single ->
+                                                    stringResource(R.string.reader_settings_column_turn_step_disabled_single)
+                                                else -> null
+                                            }
+                                            SegmentedDropdownItem(
+                                                title = stringResource(R.string.reader_settings_column_turn_step),
+                                                subtitle = disabledSubtitle,
+                                                selectedValue = columnTurnStep,
+                                                options = PagedColumnTurnStep.entries,
+                                                enabled = isColumnStepEnabled,
+                                                onOptionSelected = { onAction(ControlsAction.SelectPagedColumnTurnStep(it)) },
+                                                labelProvider = { stepMode ->
+                                                    when (stepMode) {
+                                                        PagedColumnTurnStep.Spread ->
+                                                            stringResource(R.string.reader_settings_column_turn_step_spread)
+                                                        PagedColumnTurnStep.Column ->
+                                                            stringResource(R.string.reader_settings_column_turn_step_column)
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
                             PageMode.Scroll -> {
-                                item(key = "scrollStepFraction") {
-                                    val scrollStepFraction = rememberSetting(settingsProvider) { it.scrollStepFraction }
-                                    SegmentedSliderItem(
-                                        title = stringResource(R.string.reader_settings_scroll_step),
-                                        valueBadgeText = stringResource(
-                                            R.string.reader_settings_scroll_step_val,
-                                            (scrollStepFraction * 100f).roundToInt()
-                                        ),
-                                        value = scrollStepFraction,
-                                        onValueChange = { onAction(ControlsAction.SetScrollStepFraction(it)) },
-                                        onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
-                                        valueRange = ControlsDefaults.ScrollStepFractionRange,
-                                        step = ControlsDefaults.ScrollStepFractionStep,
-                                        defaultValue = ReadingSettings.DEFAULT.scrollStepFraction,
-                                        minLabel = stringResource(R.string.reader_settings_scroll_step_min),
-                                        maxLabel = stringResource(R.string.reader_settings_scroll_step_max)
-                                    )
-                                }
+                                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                                    item(key = "scrollStepFraction") {
+                                        val scrollStepFraction = rememberSetting(settingsProvider) { it.scrollStepFraction }
+                                        SegmentedSliderItem(
+                                            title = stringResource(R.string.reader_settings_scroll_step),
+                                            valueBadgeText = stringResource(
+                                                R.string.reader_settings_scroll_step_val,
+                                                (scrollStepFraction * 100f).roundToInt()
+                                            ),
+                                            value = scrollStepFraction,
+                                            onValueChange = { onAction(ControlsAction.SetScrollStepFraction(it)) },
+                                            onValueChangeFinished = { onAction(ControlsAction.CommitControlsChanges) },
+                                            valueRange = ControlsDefaults.ScrollStepFractionRange,
+                                            step = ControlsDefaults.ScrollStepFractionStep,
+                                            defaultValue = ReadingSettings.DEFAULT.scrollStepFraction,
+                                            minLabel = stringResource(R.string.reader_settings_scroll_step_min),
+                                            maxLabel = stringResource(R.string.reader_settings_scroll_step_max)
+                                        )
+                                    }
 
-                                item(key = "scrollGuideLine") {
-                                    val scrollGuideLine = rememberSetting(settingsProvider) { it.scrollGuideLine }
-                                    SegmentedSwitchItem(
-                                        title = stringResource(R.string.reader_settings_scroll_guide_line),
-                                        subtitle = stringResource(R.string.reader_settings_scroll_guide_line_desc),
-                                        checked = scrollGuideLine,
-                                        onCheckedChange = { onAction(ControlsAction.ToggleScrollGuideLine(it)) }
-                                    )
-                                }
+                                    item(key = "scrollGuideLine") {
+                                        val scrollGuideLine = rememberSetting(settingsProvider) { it.scrollGuideLine }
+                                        SegmentedSwitchItem(
+                                            title = stringResource(R.string.reader_settings_scroll_guide_line),
+                                            subtitle = stringResource(R.string.reader_settings_scroll_guide_line_desc),
+                                            checked = scrollGuideLine,
+                                            onCheckedChange = { onAction(ControlsAction.ToggleScrollGuideLine(it)) }
+                                        )
+                                    }
 
-                                item(key = "edgeFadeMask") {
-                                    val edgeFadeMask = rememberSetting(settingsProvider) { it.edgeFadeMask }
-                                    SegmentedSwitchItem(
-                                        title = stringResource(R.string.reader_settings_edge_fade_mask),
-                                        subtitle = stringResource(R.string.reader_settings_edge_fade_mask_desc),
-                                        checked = edgeFadeMask,
-                                        onCheckedChange = { onAction(ControlsAction.ToggleEdgeFadeMask(it)) }
-                                    )
+                                    item(key = "edgeFadeMask") {
+                                        val edgeFadeMask = rememberSetting(settingsProvider) { it.edgeFadeMask }
+                                        SegmentedSwitchItem(
+                                            title = stringResource(R.string.reader_settings_edge_fade_mask),
+                                            subtitle = stringResource(R.string.reader_settings_edge_fade_mask_desc),
+                                            checked = edgeFadeMask,
+                                            onCheckedChange = { onAction(ControlsAction.ToggleEdgeFadeMask(it)) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -358,26 +467,6 @@ internal fun ControlsSettingsContent(
                                 subtitle = stringResource(R.string.reader_settings_one_handed_mode_desc),
                                 checked = oneHandedMode,
                                 onCheckedChange = { onAction(ControlsAction.ToggleOneHandedMode(it)) }
-                            )
-                        }
-
-                        item(key = "tapInstantTurn") {
-                            val pageTurnAnimation = rememberSetting(settingsProvider) { it.pageTurnAnimation }
-                            val tapInstantTurn = rememberSetting(settingsProvider) { it.tapInstantTurn }
-                            val isAnimAlreadyOff = pageMode == PageMode.Paged &&
-                                pageTurnAnimation == PageTurnAnimation.None
-                            SegmentedSwitchItem(
-                                title = stringResource(R.string.reader_settings_tap_instant_turn),
-                                subtitle = stringResource(
-                                    if (isAnimAlreadyOff) {
-                                        R.string.reader_settings_tap_instant_turn_desc_no_anim
-                                    } else {
-                                        R.string.reader_settings_tap_instant_turn_desc
-                                    }
-                                ),
-                                checked = tapInstantTurn,
-                                enabled = !isAnimAlreadyOff,
-                                onCheckedChange = { onAction(ControlsAction.ToggleTapInstantTurn(it)) }
                             )
                         }
                     }
@@ -565,33 +654,24 @@ private fun PageTurnAnimation.displayLabel(): String = when (this) {
 @Composable
 private fun PageTurnAnimationSelectorItem(
     selectedAnimation: PageTurnAnimation,
+    isRtl: Boolean,
     onSelectAnimation: (PageTurnAnimation) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    Row(
         modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .fadeDuringSliderPeek()
+            .fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = stringResource(R.string.reader_settings_animation),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            PageTurnAnimationOptions.forEach { anim ->
-                PageTurnAnimationCard(
-                    animation = anim,
-                    isSelected = anim == selectedAnimation,
-                    onClick = { onSelectAnimation(anim) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
+        PageTurnAnimationOptions.forEach { anim ->
+            PageTurnAnimationCard(
+                animation = anim,
+                isSelected = anim == selectedAnimation,
+                isRtl = isRtl,
+                onClick = { onSelectAnimation(anim) },
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -600,9 +680,11 @@ private fun PageTurnAnimationSelectorItem(
 private fun PageTurnAnimationCard(
     animation: PageTurnAnimation,
     isSelected: Boolean,
+    isRtl: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tileShape = RoundedCornerShape(12.dp)
     val borderColor = if (isSelected) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -637,11 +719,11 @@ private fun PageTurnAnimationCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = tileShape,
         color = cardContainerColor,
         border = BorderStroke(if (isSelected) 1.8.dp else 1.dp, borderColor),
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(tileShape)
             .semantics {
                 role = Role.RadioButton
                 selected = isSelected
@@ -659,6 +741,7 @@ private fun PageTurnAnimationCard(
                 animation = animation,
                 progress = progress,
                 isSelected = isSelected,
+                isRtl = isRtl,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -683,6 +766,7 @@ private fun PageTurnPreviewCanvas(
     animation: PageTurnAnimation,
     progress: Float,
     isSelected: Boolean,
+    isRtl: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val pageBg = MaterialTheme.colorScheme.surface
@@ -701,122 +785,128 @@ private fun PageTurnPreviewCanvas(
         val h = size.height
         val t = progress.coerceIn(0f, 1f)
 
-        drawRect(color = nextPageBg)
+        withTransform({
+            if (isRtl) {
+                scale(scaleX = -1f, scaleY = 1f, pivot = center)
+            }
+        }) {
+            drawRect(color = nextPageBg)
 
-        when (animation) {
-            PageTurnAnimation.Curl -> {
-                drawMiniPageLines(offsetX = 0f, width = w, height = h, lineColor = nextLineColor, alpha = 1f, variant = 1)
-                val curlX = w * (1f - t * 0.92f)
-                val curlWidth = (w * 0.26f * kotlin.math.sin(t * Math.PI).toFloat()).coerceAtLeast(0f)
+            when (animation) {
+                PageTurnAnimation.Curl -> {
+                    drawMiniPageLines(offsetX = 0f, width = w, height = h, lineColor = nextLineColor, alpha = 1f, variant = 1)
+                    val curlX = w * (1f - t * 0.92f)
+                    val curlWidth = (w * 0.26f * kotlin.math.sin(t * Math.PI).toFloat()).coerceAtLeast(0f)
 
-                clipRect(left = 0f, top = 0f, right = curlX, bottom = h) {
-                    drawRect(color = pageBg)
-                    drawMiniPageLines(offsetX = 0f, width = w, height = h, lineColor = lineColor, alpha = 1f, variant = 0)
-                }
-
-                if (curlWidth > 1f) {
-                    val foldTopX = (curlX + curlWidth * 0.28f).coerceAtMost(w)
-                    val foldBottomX = (curlX - curlWidth * 0.22f).coerceAtLeast(0f)
-                    val backOuterX = (foldBottomX - curlWidth).coerceAtLeast(0f)
-
-                    val shadowPath = Path().apply {
-                        moveTo(foldTopX, 0f)
-                        lineTo((foldTopX + curlWidth * 0.65f).coerceAtMost(w), 0f)
-                        lineTo((foldBottomX + curlWidth * 0.75f).coerceAtMost(w), h)
-                        lineTo(foldBottomX, h)
-                        close()
+                    clipRect(left = 0f, top = 0f, right = curlX, bottom = h) {
+                        drawRect(color = pageBg)
+                        drawMiniPageLines(offsetX = 0f, width = w, height = h, lineColor = lineColor, alpha = 1f, variant = 0)
                     }
-                    drawPath(
-                        path = shadowPath,
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.16f), Color.Transparent),
-                            startX = foldBottomX,
-                            endX = (foldTopX + curlWidth * 0.75f).coerceAtMost(w),
-                        ),
-                    )
 
-                    val backPath = Path().apply {
-                        moveTo(foldTopX, 0f)
-                        lineTo(foldBottomX, h)
-                        lineTo(backOuterX, h)
-                        lineTo((foldTopX - curlWidth * 0.65f).coerceAtLeast(0f), 0f)
-                        close()
+                    if (curlWidth > 1f) {
+                        val foldTopX = (curlX + curlWidth * 0.28f).coerceAtMost(w)
+                        val foldBottomX = (curlX - curlWidth * 0.22f).coerceAtLeast(0f)
+                        val backOuterX = (foldBottomX - curlWidth).coerceAtLeast(0f)
+
+                        val shadowPath = Path().apply {
+                            moveTo(foldTopX, 0f)
+                            lineTo((foldTopX + curlWidth * 0.65f).coerceAtMost(w), 0f)
+                            lineTo((foldBottomX + curlWidth * 0.75f).coerceAtMost(w), h)
+                            lineTo(foldBottomX, h)
+                            close()
+                        }
+                        drawPath(
+                            path = shadowPath,
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.16f), Color.Transparent),
+                                startX = foldBottomX,
+                                endX = (foldTopX + curlWidth * 0.75f).coerceAtMost(w),
+                            ),
+                        )
+
+                        val backPath = Path().apply {
+                            moveTo(foldTopX, 0f)
+                            lineTo(foldBottomX, h)
+                            lineTo(backOuterX, h)
+                            lineTo((foldTopX - curlWidth * 0.65f).coerceAtLeast(0f), 0f)
+                            close()
+                        }
+                        drawPath(
+                            path = backPath,
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(backPaperColor.copy(alpha = 0.85f), pageBg, backPaperColor),
+                                startX = backOuterX,
+                                endX = foldTopX,
+                            ),
+                        )
                     }
-                    drawPath(
-                        path = backPath,
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(backPaperColor.copy(alpha = 0.85f), pageBg, backPaperColor),
-                            startX = backOuterX,
-                            endX = foldTopX,
-                        ),
-                    )
                 }
-            }
 
-            PageTurnAnimation.Cover -> {
-                drawMiniPageLines(offsetX = 0f, width = w, height = h, lineColor = nextLineColor, alpha = 1f, variant = 1)
-                val shiftX = -w * t
-                val rightEdge = w + shiftX
-                if (rightEdge > 0f) {
-                    drawRect(
-                        color = Color.Black.copy(alpha = 0.08f * (1f - t)),
-                        topLeft = Offset(rightEdge, 0f),
-                        size = Size(w - rightEdge, h),
-                    )
-                    clipRect(left = 0f, top = 0f, right = rightEdge, bottom = h) {
-                        drawRect(color = pageBg, topLeft = Offset(shiftX, 0f), size = Size(w, h))
-                        drawMiniPageLines(offsetX = shiftX, width = w, height = h, lineColor = lineColor, alpha = 1f, variant = 0)
+                PageTurnAnimation.Cover -> {
+                    drawMiniPageLines(offsetX = 0f, width = w, height = h, lineColor = nextLineColor, alpha = 1f, variant = 1)
+                    val shiftX = -w * t
+                    val rightEdge = w + shiftX
+                    if (rightEdge > 0f) {
+                        drawRect(
+                            color = Color.Black.copy(alpha = 0.08f * (1f - t)),
+                            topLeft = Offset(rightEdge, 0f),
+                            size = Size(w - rightEdge, h),
+                        )
+                        clipRect(left = 0f, top = 0f, right = rightEdge, bottom = h) {
+                            drawRect(color = pageBg, topLeft = Offset(shiftX, 0f), size = Size(w, h))
+                            drawMiniPageLines(offsetX = shiftX, width = w, height = h, lineColor = lineColor, alpha = 1f, variant = 0)
+                        }
+                        val shadowW = 8.dp.toPx()
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Black.copy(alpha = 0.18f * (1f - t * 0.7f)), Color.Transparent),
+                                startX = rightEdge,
+                                endX = rightEdge + shadowW,
+                            ),
+                            topLeft = Offset(rightEdge, 0f),
+                            size = Size(shadowW, h),
+                        )
                     }
-                    val shadowW = 8.dp.toPx()
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Black.copy(alpha = 0.18f * (1f - t * 0.7f)), Color.Transparent),
-                            startX = rightEdge,
-                            endX = rightEdge + shadowW,
-                        ),
-                        topLeft = Offset(rightEdge, 0f),
-                        size = Size(shadowW, h),
+                }
+
+                PageTurnAnimation.Slide -> {
+                    val shiftX = -w * t
+                    drawRect(color = pageBg, topLeft = Offset(shiftX, 0f), size = Size(w, h))
+                    drawMiniPageLines(offsetX = shiftX, width = w, height = h, lineColor = lineColor, alpha = 1f, variant = 0)
+                    drawRect(color = nextPageBg, topLeft = Offset(shiftX + w, 0f), size = Size(w, h))
+                    drawMiniPageLines(offsetX = shiftX + w, width = w, height = h, lineColor = nextLineColor, alpha = 1f, variant = 1)
+                    val seamX = shiftX + w
+                    if (seamX in 0f..w) {
+                        drawLine(
+                            color = frameStroke,
+                            start = Offset(seamX, 0f),
+                            end = Offset(seamX, h),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    }
+                }
+
+                PageTurnAnimation.Fade -> {
+                    drawMiniPageLines(offsetX = 0f, width = w, height = h, lineColor = nextLineColor, alpha = 1f, variant = 1)
+                    val topAlpha = (1f - t).coerceIn(0f, 1f)
+                    if (topAlpha > 0.01f) {
+                        drawRect(color = pageBg.copy(alpha = topAlpha))
+                        drawMiniPageLines(offsetX = 0f, width = w, height = h, lineColor = lineColor, alpha = topAlpha, variant = 0)
+                    }
+                }
+
+                PageTurnAnimation.None -> {
+                    val showNext = t >= 0.5f
+                    drawRect(color = if (showNext) nextPageBg else pageBg)
+                    drawMiniPageLines(
+                        offsetX = 0f,
+                        width = w,
+                        height = h,
+                        lineColor = if (showNext) nextLineColor else lineColor,
+                        alpha = 1f,
+                        variant = if (showNext) 1 else 0,
                     )
                 }
-            }
-
-            PageTurnAnimation.Slide -> {
-                val shiftX = -w * t
-                drawRect(color = pageBg, topLeft = Offset(shiftX, 0f), size = Size(w, h))
-                drawMiniPageLines(offsetX = shiftX, width = w, height = h, lineColor = lineColor, alpha = 1f, variant = 0)
-                drawRect(color = nextPageBg, topLeft = Offset(shiftX + w, 0f), size = Size(w, h))
-                drawMiniPageLines(offsetX = shiftX + w, width = w, height = h, lineColor = nextLineColor, alpha = 1f, variant = 1)
-                val seamX = shiftX + w
-                if (seamX in 0f..w) {
-                    drawLine(
-                        color = frameStroke,
-                        start = Offset(seamX, 0f),
-                        end = Offset(seamX, h),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                }
-            }
-
-            PageTurnAnimation.Fade -> {
-                drawMiniPageLines(offsetX = 0f, width = w, height = h, lineColor = nextLineColor, alpha = 1f, variant = 1)
-                val topAlpha = (1f - t).coerceIn(0f, 1f)
-                if (topAlpha > 0.01f) {
-                    drawRect(color = pageBg.copy(alpha = topAlpha))
-                    drawMiniPageLines(offsetX = 0f, width = w, height = h, lineColor = lineColor, alpha = topAlpha, variant = 0)
-                }
-            }
-
-            PageTurnAnimation.None -> {
-                val showNext = t >= 0.5f
-                drawRect(color = if (showNext) nextPageBg else pageBg)
-                drawMiniPageLines(
-                    offsetX = 0f,
-                    width = w,
-                    height = h,
-                    lineColor = if (showNext) nextLineColor else lineColor,
-                    alpha = 1f,
-                    variant = if (showNext) 1 else 0,
-                )
             }
         }
 

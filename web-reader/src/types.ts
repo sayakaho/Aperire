@@ -10,6 +10,8 @@ export function isNativePageTurnAnimation(anim: PageTurnAnimationType): boolean 
     return anim === 'cover' || anim === 'fade' || anim === 'curl';
 }
 export type PagedColumnMode = 'auto' | 'single' | 'double';
+export type ChapterTurnMode = 'damped_pull' | 'seamless';
+export type PagedColumnTurnStep = 'spread' | 'column';
 
 /** 布局引擎管理的 html/body 保留类名集合，章节切换与 DOM 清洗时受统一白名单保护 */
 export const LAYOUT_MANAGED_CLASSES: ReadonlySet<string> = new Set([
@@ -90,7 +92,9 @@ export interface LayoutState {
     writingMode: WritingMode;
     progression: ReadingProgression;
     animation: PageTurnAnimationType;
+    chapterTurnMode: ChapterTurnMode;
     columnMode: PagedColumnMode;
+    columnTurnStep: PagedColumnTurnStep;
     scrollStepFraction: number;
     scrollGuideLine: boolean;
 }

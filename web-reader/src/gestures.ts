@@ -1,6 +1,13 @@
 import type { TapAction, TapConfig } from './types';
 import { Bridge } from './bridge';
-import { readerStore, getMetadata, isPaged, isRtlProgression, usesNativePageTurnAnimation } from './store';
+import {
+    readerStore,
+    getMetadata,
+    getChapterTurnMode,
+    isPaged,
+    isRtlProgression,
+    usesNativePageTurnAnimation
+} from './store';
 import {
     getViewportWidth,
     getViewportHeight,
@@ -237,8 +244,11 @@ function resolveBoundaryState(state: TouchState): BoundaryState {
 
     const isAtFirstPage = state.startScrollX <= BOUNDARY_SCROLL_TOLERANCE_PX;
     const isAtLastPage = state.startScrollX >= maxScroll - BOUNDARY_SCROLL_TOLERANCE_PX;
-    const canPullPrev = currentChapterIdx > 0 || Boolean(canPullPrevBook);
-    const canPullNext = totalChapters === 0 || currentChapterIdx < totalChapters - 1 || Boolean(canPullNextBook);
+    const dampedChapterPull = getChapterTurnMode() === 'damped_pull';
+    const hasPrevChapter = currentChapterIdx > 0;
+    const hasNextChapter = totalChapters === 0 || currentChapterIdx < totalChapters - 1;
+    const canPullPrev = (dampedChapterPull && hasPrevChapter) || (!hasPrevChapter && Boolean(canPullPrevBook));
+    const canPullNext = (dampedChapterPull && hasNextChapter) || (!hasNextChapter && Boolean(canPullNextBook));
     const isRtl = isRtlProgression();
 
     return {

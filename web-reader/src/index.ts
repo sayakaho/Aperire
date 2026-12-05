@@ -114,14 +114,21 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
             const nextWritingMode = cmd.writingMode === 'vertical-rl' ? 'vertical-rl' : 'horizontal-tb';
             const nextProgression = cmd.progression === 'rtl' ? 'rtl' : 'ltr';
             const prevLayout = readerStore.getState().layout;
+            const nextChapterTurnMode = cmd.chapterTurnMode === 'seamless' || cmd.chapterTurnMode === 'damped_pull'
+                ? cmd.chapterTurnMode
+                : prevLayout.chapterTurnMode;
             const nextColumnMode = cmd.columnMode === 'auto' || cmd.columnMode === 'single' || cmd.columnMode === 'double'
                 ? cmd.columnMode
                 : prevLayout.columnMode;
+            const nextColumnTurnStep = cmd.columnTurnStep === 'column' || cmd.columnTurnStep === 'spread'
+                ? cmd.columnTurnStep
+                : prevLayout.columnTurnStep;
             if (
                 prevLayout.mode !== nextMode ||
                 prevLayout.writingMode !== nextWritingMode ||
                 prevLayout.progression !== nextProgression ||
-                prevLayout.columnMode !== nextColumnMode
+                prevLayout.columnMode !== nextColumnMode ||
+                prevLayout.columnTurnStep !== nextColumnTurnStep
             ) {
                 stageManager.cancelPendingReanchor();
             }
@@ -129,7 +136,9 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 mode: nextMode,
                 writingMode: nextWritingMode,
                 progression: nextProgression,
+                chapterTurnMode: nextChapterTurnMode,
                 columnMode: nextColumnMode,
+                columnTurnStep: nextColumnTurnStep,
                 ...(cmd.animation ? { animation: cmd.animation } : {}),
                 ...(typeof cmd.scrollStepFraction === 'number' && Number.isFinite(cmd.scrollStepFraction)
                     ? { scrollStepFraction: cmd.scrollStepFraction }

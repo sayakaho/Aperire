@@ -893,4 +893,57 @@ describe('WebReader Gestures Idempotency & Teardown Lifecycle Tests', () => {
         harness.dispatchTouch('touchend', [], [{ identifier: 33, clientX: 40, clientY: 560 }]);
         expect(actionSpy).toHaveBeenCalledWith('toggle_tts');
     });
+
+    it('routes inter-chapter edge drags through normal drag in seamless mode while keeping book-edge damped boundary', () => {
+        const dragFollowSpy = stageManager.dragFollow as unknown as ReturnType<typeof spyOn>;
+        const handleDragEndSpy = stageManager.handleDragEnd as unknown as ReturnType<typeof spyOn>;
+        const cancelDragSpy = stageManager.cancelDrag as unknown as ReturnType<typeof spyOn>;
+
+        readerStore.update('layout', {
+            mode: 'paged',
+            progression: 'ltr',
+            chapterTurnMode: 'seamless'
+        });
+        readerStore.update('metadata', {
+            totalChapters: 3,
+            canPullPrevBook: true,
+            canPullNextBook: true
+        });
+
+        // Chapter 1 (middle chapter) at last page: dragging left in seamless mode drags instead of boundary cancel
+        (stageManager.getCurrentChapterIndex as unknown as ReturnType<typeof spyOn>).mockReturnValue(1);
+        (stageManager.pagedLayout.getCurrentOffsetX as unknown as ReturnType<typeof spyOn>).mockReturnValue(752);
+        (stageManager.pagedLayout.getMetrics as unknown as ReturnType<typeof spyOn>).mockReturnValue({
+            viewportWidth: 360,
+            viewportHeight: 640,
+            totalExtent: 1128,
+            maxScroll: 752,
+            totalPages: 3,
+            step: 376
+        });
+
+        initGestures();
+
+        harness.dispatchTouch('touchstart', [{ identifier: 41, clientX: 300, clientY: 300 }]);
+        harness.dispatchTouch('touchmove', [{ identifier: 41, clientX: 200, clientY: 300 }]);
+        harness.dispatchTouch('touchend', [], [{ identifier: 41, clientX: 200, clientY: 300 }]);
+
+        expect(dragFollowSpy).toHaveBeenCalledWith(-100);
+        expect(handleDragEndSpy).toHaveBeenCalledTimes(1);
+        expect(cancelDragSpy).not.toHaveBeenCalled();
+
+        dragFollowSpy.mockClear();
+        handleDragEndSpy.mockClear();
+        cancelDragSpy.mockClear();
+
+        // Chapter 2 (last chapter) at last page with canPullNextBook=true: still enters damped boundary for book switch
+        (stageManager.getCurrentChapterIndex as unknown as ReturnType<typeof spyOn>).mockReturnValue(2);
+        harness.dispatchTouch('touchstart', [{ identifier: 42, clientX: 300, clientY: 300 }]);
+        harness.dispatchTouch('touchmove', [{ identifier: 42, clientX: 200, clientY: 300 }]);
+        harness.dispatchTouch('touchend', [], [{ identifier: 42, clientX: 200, clientY: 300 }]);
+
+        expect(cancelDragSpy).toHaveBeenCalledTimes(1);
+        expect(dragFollowSpy).not.toHaveBeenCalled();
+        expect(handleDragEndSpy).not.toHaveBeenCalled();
+    });
 });

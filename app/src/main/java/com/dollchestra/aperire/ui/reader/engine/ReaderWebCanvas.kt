@@ -42,6 +42,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.dollchestra.aperire.LocalStartupSplashCleared
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
+import com.dollchestra.aperire.domain.reader.ChapterTurnMode
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.READER_VIRTUAL_ORIGIN
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
@@ -358,6 +359,7 @@ fun ReaderWebCanvas(
         settings.overrideBookFont,
         settings.overrideBookLayout,
         settings.pagedColumnMode,
+        settings.pagedColumnTurnStep,
         settings.pagePaddingTopDp,
         settings.pagePaddingBottomDp,
         settings.pagePaddingLeftDp,
@@ -387,6 +389,7 @@ fun ReaderWebCanvas(
         hash = 31 * hash + settings.overrideBookFont.hashCode()
         hash = 31 * hash + settings.overrideBookLayout.hashCode()
         hash = 31 * hash + settings.pagedColumnMode.hashCode()
+        hash = 31 * hash + settings.pagedColumnTurnStep.hashCode()
         hash = 31 * hash + settings.pagePaddingTopDp.hashCode()
         hash = 31 * hash + settings.pagePaddingBottomDp.hashCode()
         hash = 31 * hash + settings.pagePaddingLeftDp.hashCode()
@@ -605,8 +608,11 @@ fun ReaderWebCanvas(
                     webView.isRtlProgression = resolvedLayout.isRtl
                     webView.useNativePageTurn = !isScrollMode && settings.pageTurnAnimation.usesNativeSnapshot
                     webView.pullThresholdDp = settings.dampedPullSensitivity.thresholdDp
-                    webView.canPullPrev = warmupChapter.index > 0 || canPullPrevBook
-                    webView.canPullNext = chapters.isEmpty() || warmupChapter.index < chapters.size - 1 || canPullNextBook
+                    val isDampedChapterPull = isScrollMode || settings.chapterTurnMode == ChapterTurnMode.DampedPull
+                    val hasPrevChapter = warmupChapter.index > 0
+                    val hasNextChapter = chapters.isEmpty() || warmupChapter.index < chapters.size - 1
+                    webView.canPullPrev = (isDampedChapterPull && hasPrevChapter) || (!hasPrevChapter && canPullPrevBook)
+                    webView.canPullNext = (isDampedChapterPull && hasNextChapter) || (!hasNextChapter && canPullNextBook)
                 },
                 onRelease = { webView ->
                     pageTurnController.cancelAndClear()

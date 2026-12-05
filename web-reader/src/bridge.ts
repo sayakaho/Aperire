@@ -5,7 +5,9 @@ import type {
     WritingMode,
     ReadingProgression,
     PageTurnAnimationType,
+    ChapterTurnMode,
     PagedColumnMode,
+    PagedColumnTurnStep,
     CustomFontDto
 } from './types';
 import { scheduleFrame, cancelFrame, type FrameHandle } from './utils';
@@ -144,7 +146,9 @@ export interface InboundSetPageModeCommand {
     writingMode?: WritingMode;
     progression?: ReadingProgression;
     animation: PageTurnAnimationType;
+    chapterTurnMode?: ChapterTurnMode;
     columnMode?: PagedColumnMode;
+    columnTurnStep?: PagedColumnTurnStep;
     scrollStepFraction?: number;
     scrollGuideLine?: boolean;
 }

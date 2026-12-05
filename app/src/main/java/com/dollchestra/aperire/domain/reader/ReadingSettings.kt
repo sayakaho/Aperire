@@ -115,6 +115,24 @@ enum class PagedColumnMode {
 }
 
 /**
+ * 分页模式下滑动跨章的切换方式（全书首尾跨书始终保留阻尼防误触）。
+ */
+@Serializable
+enum class ChapterTurnMode {
+    DampedPull,
+    Seamless
+}
+
+/**
+ * 双栏分页模式下的每次翻页步进单位。
+ */
+@Serializable
+enum class PagedColumnTurnStep {
+    Spread,
+    Column
+}
+
+/**
  * 阅读界面屏幕方向锁定策略。
  */
 @Serializable
@@ -433,7 +451,9 @@ data class ReadingSettings(
     val dampedPullSensitivity: DampedPullSensitivity = DampedPullSensitivity.Medium,
     val pullToSwitchBook: Boolean = true,
     val pageTurnAnimation: PageTurnAnimation = PageTurnAnimation.Slide,
+    val chapterTurnMode: ChapterTurnMode = ChapterTurnMode.DampedPull,
     val pagedColumnMode: PagedColumnMode = PagedColumnMode.Auto,
+    val pagedColumnTurnStep: PagedColumnTurnStep = PagedColumnTurnStep.Spread,
     val screenOrientation: ScreenOrientation = ScreenOrientation.System,
     val scrollStepFraction: Float = DEFAULT_SCROLL_STEP_FRACTION,
     val scrollGuideLine: Boolean = true,
@@ -702,6 +722,7 @@ data class ReadingSettings(
         result = 31 * result + pageMode.hashCode()
         result = 31 * result + writingMode.hashCode()
         result = 31 * result + pagedColumnMode.hashCode()
+        result = 31 * result + pagedColumnTurnStep.hashCode()
         result = 31 * result + scrollStepFraction.hashCode()
         result = 31 * result + pagePaddingTopDp.hashCode()
         result = 31 * result + pagePaddingBottomDp.hashCode()

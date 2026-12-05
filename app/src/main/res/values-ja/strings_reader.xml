@@ -276,12 +276,21 @@
     <string name="reader_settings_pull_to_switch_book_desc">本の最初や最後で引っ張って、同じシリーズやグループの前後へ移動します</string>
 
     <!-- ページめくりアニメーション (Page Turn Animation) -->
-    <string name="reader_settings_animation">ページめくりアニメーション</string>
     <string name="reader_settings_anim_curl">カール</string>
     <string name="reader_settings_anim_slide">スライド</string>
     <string name="reader_settings_anim_cover">カバー</string>
     <string name="reader_settings_anim_fade">フェード</string>
     <string name="reader_settings_anim_none">なし</string>
+    <string name="reader_settings_chapter_turn_mode">章の切り替え</string>
+    <string name="reader_settings_chapter_turn_damped_pull">引っ張り確認</string>
+    <string name="reader_settings_chapter_turn_seamless">シームレス</string>
+    <string name="reader_settings_chapter_turn_damped_pull_desc">章の端で引っ張って章の切り替えを確認します</string>
+    <string name="reader_settings_chapter_turn_seamless_desc">章の端をスワイプして前後の章へそのまま移動します</string>
+    <string name="reader_settings_column_turn_step">見開き送り単位</string>
+    <string name="reader_settings_column_turn_step_spread">見開き単位</string>
+    <string name="reader_settings_column_turn_step_column">1ページ単位</string>
+    <string name="reader_settings_column_turn_step_disabled_single">見開きレイアウト時のみ有効です</string>
+    <string name="reader_settings_column_turn_step_disabled_vertical">縦書き時は単ページ固定です</string>
 
     <!-- タップエリアと九分割グリッド (Tap Zones & Interactive Grid) -->
     <string name="reader_settings_section_page_turn">タップでページめくり</string>
@@ -297,6 +306,7 @@
     <string name="reader_settings_tap_instant_turn">タップで即座にめくる</string>
     <string name="reader_settings_tap_instant_turn_desc">タップ時はアニメーションを省略し、スワイプ時は維持します</string>
     <string name="reader_settings_tap_instant_turn_desc_no_anim">ページめくりアニメーションはオフです</string>
+    <string name="reader_settings_tap_instant_turn_desc_tap_off">先にタップでページめくりを有効にしてください</string>
     <string name="reader_settings_tap_zone_left_right">左右分割</string>
     <string name="reader_settings_tap_zone_up_down">上下分割</string>
     <string name="reader_settings_tap_zone_edge">端のみ</string>
