@@ -91,11 +91,50 @@ class ReadingSettingsTest {
         // Page & Theme defaults
         assertEquals(24f, settings.pagePaddingTopDp)
         assertEquals(24f, settings.pagePaddingBottomDp)
-        assertEquals(18f, settings.pagePaddingLeftDp)
-        assertEquals(18f, settings.pagePaddingRightDp)
+        assertEquals(24f, settings.pagePaddingLeftDp)
+        assertEquals(24f, settings.pagePaddingRightDp)
+        assertEquals(56f, settings.verticalPagePaddingTopDp)
+        assertEquals(56f, settings.verticalPagePaddingBottomDp)
+        assertEquals(16f, settings.verticalPagePaddingLeftDp)
+        assertEquals(16f, settings.verticalPagePaddingRightDp)
         assertEquals("wheat", settings.selectedThemeId)
         assertTrue(settings.customThemes.isEmpty())
         assertEquals(com.dollchestra.aperire.domain.system.DarkModePreference.System, settings.themeMode)
+    }
+
+    @Test
+    fun resolveEffectivePageMargins_separatesHorizontalAndVerticalAndCapsLandscapeVertical() {
+        val settings = ReadingSettings.DEFAULT
+        val portraitVertical = settings.resolveEffectivePageMargins(
+            isVertical = true,
+            viewportWidthDp = 411f,
+            viewportHeightDp = 915f
+        )
+        assertEquals(PageMargins(56f, 56f, 16f, 16f), portraitVertical)
+
+        val landscapeVertical = settings.resolveEffectivePageMargins(
+            isVertical = true,
+            viewportWidthDp = 1280f,
+            viewportHeightDp = 800f
+        )
+        assertEquals(PageMargins(40f, 40f, 16f, 16f), landscapeVertical)
+
+        val compactVertical = settings.copy(
+            verticalPagePaddingTopDp = 12f,
+            verticalPagePaddingBottomDp = 12f
+        ).resolveEffectivePageMargins(
+            isVertical = true,
+            viewportWidthDp = 1280f,
+            viewportHeightDp = 800f
+        )
+        assertEquals(PageMargins(12f, 12f, 16f, 16f), compactVertical)
+
+        val horizontal = settings.resolveEffectivePageMargins(
+            isVertical = false,
+            viewportWidthDp = 1280f,
+            viewportHeightDp = 800f
+        )
+        assertEquals(PageMargins(24f, 24f, 24f, 24f), horizontal)
     }
 
     @Test

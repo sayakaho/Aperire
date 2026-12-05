@@ -787,7 +787,8 @@ body.scroll-mode.writing-horizontal {
 /* --- Continuous Scroll Mode: Vertical-RL Writing (Horizontal RTL X-Axis Scroll) --- */
 html.scroll-mode.writing-vertical-rl {
     width: auto;
-    height: 100%;
+    height: var(--reader-viewport-height, 100vh);
+    min-height: var(--reader-viewport-height, 100vh);
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain !important;

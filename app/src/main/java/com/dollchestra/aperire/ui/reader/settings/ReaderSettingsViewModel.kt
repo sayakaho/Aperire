@@ -130,13 +130,13 @@ sealed interface PageThemeAction {
     data class SelectWritingMode(val writingMode: WritingMode) : PageThemeAction
     data class SelectPagedColumnMode(val columnMode: PagedColumnMode) : PageThemeAction
     data class SelectScreenOrientation(val orientation: ScreenOrientation) : PageThemeAction
-    data class SetMarginTopDp(val margin: Float) : PageThemeAction
-    data class SetMarginBottomDp(val margin: Float) : PageThemeAction
-    data class SetMarginLeftDp(val margin: Float) : PageThemeAction
-    data class SetMarginRightDp(val margin: Float) : PageThemeAction
-    data class SetVerticalMarginsDp(val margin: Float) : PageThemeAction
-    data class SetHorizontalMarginsDp(val margin: Float) : PageThemeAction
-    data class SyncSymmetricMargins(val vertical: Float, val horizontal: Float) : PageThemeAction
+    data class SetMarginTopDp(val margin: Float, val isVertical: Boolean = false) : PageThemeAction
+    data class SetMarginBottomDp(val margin: Float, val isVertical: Boolean = false) : PageThemeAction
+    data class SetMarginLeftDp(val margin: Float, val isVertical: Boolean = false) : PageThemeAction
+    data class SetMarginRightDp(val margin: Float, val isVertical: Boolean = false) : PageThemeAction
+    data class SetVerticalMarginsDp(val margin: Float, val isVertical: Boolean = false) : PageThemeAction
+    data class SetHorizontalMarginsDp(val margin: Float, val isVertical: Boolean = false) : PageThemeAction
+    data class SyncSymmetricMargins(val vertical: Float, val horizontal: Float, val isVertical: Boolean = false) : PageThemeAction
     data object CommitPageMarginsChanges : PageThemeAction
     data class ToggleStatusBarSlotComponent(val slot: StatusBarSlot, val component: StatusBarComponent) : PageThemeAction
     data class ClearStatusBarSlot(val slot: StatusBarSlot) : PageThemeAction
@@ -348,7 +348,11 @@ class ReaderSettingsViewModel internal constructor(
                         pagePaddingTopDp = current.pagePaddingTopDp,
                         pagePaddingBottomDp = current.pagePaddingBottomDp,
                         pagePaddingLeftDp = current.pagePaddingLeftDp,
-                        pagePaddingRightDp = current.pagePaddingRightDp
+                        pagePaddingRightDp = current.pagePaddingRightDp,
+                        verticalPagePaddingTopDp = current.verticalPagePaddingTopDp,
+                        verticalPagePaddingBottomDp = current.verticalPagePaddingBottomDp,
+                        verticalPagePaddingLeftDp = current.verticalPagePaddingLeftDp,
+                        verticalPagePaddingRightDp = current.verticalPagePaddingRightDp
                     )
                 }
 
@@ -388,11 +392,15 @@ class ReaderSettingsViewModel internal constructor(
                 scrollStepFraction = current.scrollStepFraction,
                 autoTurnInterval = current.autoTurnIntervalSeconds
             )
-            SliderCommitGroup.Margins -> settingsStore.updatePageMargins(
+            SliderCommitGroup.Margins -> settingsStore.updateAllPageMargins(
                 top = current.pagePaddingTopDp,
                 bottom = current.pagePaddingBottomDp,
                 left = current.pagePaddingLeftDp,
-                right = current.pagePaddingRightDp
+                right = current.pagePaddingRightDp,
+                verticalTop = current.verticalPagePaddingTopDp,
+                verticalBottom = current.verticalPagePaddingBottomDp,
+                verticalLeft = current.verticalPagePaddingLeftDp,
+                verticalRight = current.verticalPagePaddingRightDp
             )
             SliderCommitGroup.StatusBar -> settingsStore.updateStatusBarSliderSettings(
                 fontSizeSp = current.statusBarFontSizeSp,
@@ -670,33 +678,59 @@ class ReaderSettingsViewModel internal constructor(
                 transform = { copy(screenOrientation = action.orientation) },
                 persist = { updateScreenOrientation(action.orientation) }
             )
-            is PageThemeAction.SetMarginTopDp -> updateSlider(SliderCommitGroup.Margins) { copy(pagePaddingTopDp = action.margin) }
-            is PageThemeAction.SetMarginBottomDp -> updateSlider(SliderCommitGroup.Margins) { copy(pagePaddingBottomDp = action.margin) }
-            is PageThemeAction.SetMarginLeftDp -> updateSlider(SliderCommitGroup.Margins) { copy(pagePaddingLeftDp = action.margin) }
-            is PageThemeAction.SetMarginRightDp -> updateSlider(SliderCommitGroup.Margins) { copy(pagePaddingRightDp = action.margin) }
+            is PageThemeAction.SetMarginTopDp -> updateSlider(SliderCommitGroup.Margins) {
+                if (action.isVertical) copy(verticalPagePaddingTopDp = action.margin) else copy(pagePaddingTopDp = action.margin)
+            }
+            is PageThemeAction.SetMarginBottomDp -> updateSlider(SliderCommitGroup.Margins) {
+                if (action.isVertical) copy(verticalPagePaddingBottomDp = action.margin) else copy(pagePaddingBottomDp = action.margin)
+            }
+            is PageThemeAction.SetMarginLeftDp -> updateSlider(SliderCommitGroup.Margins) {
+                if (action.isVertical) copy(verticalPagePaddingLeftDp = action.margin) else copy(pagePaddingLeftDp = action.margin)
+            }
+            is PageThemeAction.SetMarginRightDp -> updateSlider(SliderCommitGroup.Margins) {
+                if (action.isVertical) copy(verticalPagePaddingRightDp = action.margin) else copy(pagePaddingRightDp = action.margin)
+            }
             is PageThemeAction.SetVerticalMarginsDp -> updateSlider(SliderCommitGroup.Margins) {
-                copy(pagePaddingTopDp = action.margin, pagePaddingBottomDp = action.margin)
+                if (action.isVertical) {
+                    copy(verticalPagePaddingTopDp = action.margin, verticalPagePaddingBottomDp = action.margin)
+                } else {
+                    copy(pagePaddingTopDp = action.margin, pagePaddingBottomDp = action.margin)
+                }
             }
             is PageThemeAction.SetHorizontalMarginsDp -> updateSlider(SliderCommitGroup.Margins) {
-                copy(pagePaddingLeftDp = action.margin, pagePaddingRightDp = action.margin)
+                if (action.isVertical) {
+                    copy(verticalPagePaddingLeftDp = action.margin, verticalPagePaddingRightDp = action.margin)
+                } else {
+                    copy(pagePaddingLeftDp = action.margin, pagePaddingRightDp = action.margin)
+                }
             }
             is PageThemeAction.SyncSymmetricMargins -> {
                 sliderCoordinator.discard(SliderCommitGroup.Margins)
                 updateAndPersist(
                     transform = {
-                        copy(
-                            pagePaddingTopDp = action.vertical,
-                            pagePaddingBottomDp = action.vertical,
-                            pagePaddingLeftDp = action.horizontal,
-                            pagePaddingRightDp = action.horizontal
-                        )
+                        if (action.isVertical) {
+                            copy(
+                                verticalPagePaddingTopDp = action.vertical,
+                                verticalPagePaddingBottomDp = action.vertical,
+                                verticalPagePaddingLeftDp = action.horizontal,
+                                verticalPagePaddingRightDp = action.horizontal
+                            )
+                        } else {
+                            copy(
+                                pagePaddingTopDp = action.vertical,
+                                pagePaddingBottomDp = action.vertical,
+                                pagePaddingLeftDp = action.horizontal,
+                                pagePaddingRightDp = action.horizontal
+                            )
+                        }
                     },
                     persist = {
                         updatePageMargins(
                             top = action.vertical,
                             bottom = action.vertical,
                             left = action.horizontal,
-                            right = action.horizontal
+                            right = action.horizontal,
+                            isVertical = action.isVertical
                         )
                     }
                 )

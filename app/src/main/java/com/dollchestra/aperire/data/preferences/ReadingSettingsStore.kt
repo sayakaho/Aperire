@@ -78,6 +78,10 @@ class ReadingSettingsStore(context: Context) {
         val PADDING_BOTTOM = floatPreferencesKey("padding_bottom_dp")
         val PADDING_LEFT = floatPreferencesKey("padding_left_dp")
         val PADDING_RIGHT = floatPreferencesKey("padding_right_dp")
+        val VERTICAL_PADDING_TOP = floatPreferencesKey("vertical_padding_top_dp")
+        val VERTICAL_PADDING_BOTTOM = floatPreferencesKey("vertical_padding_bottom_dp")
+        val VERTICAL_PADDING_LEFT = floatPreferencesKey("vertical_padding_left_dp")
+        val VERTICAL_PADDING_RIGHT = floatPreferencesKey("vertical_padding_right_dp")
         val SELECTED_THEME_ID = stringPreferencesKey("selected_theme_id")
         val CUSTOM_THEMES_SERIALIZED = stringPreferencesKey("custom_themes_serialized")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -332,6 +336,10 @@ class ReadingSettingsStore(context: Context) {
                 pagePaddingBottomDp = preferences[Keys.PADDING_BOTTOM] ?: default.pagePaddingBottomDp,
                 pagePaddingLeftDp = preferences[Keys.PADDING_LEFT] ?: default.pagePaddingLeftDp,
                 pagePaddingRightDp = preferences[Keys.PADDING_RIGHT] ?: default.pagePaddingRightDp,
+                verticalPagePaddingTopDp = preferences[Keys.VERTICAL_PADDING_TOP] ?: default.verticalPagePaddingTopDp,
+                verticalPagePaddingBottomDp = preferences[Keys.VERTICAL_PADDING_BOTTOM] ?: default.verticalPagePaddingBottomDp,
+                verticalPagePaddingLeftDp = preferences[Keys.VERTICAL_PADDING_LEFT] ?: default.verticalPagePaddingLeftDp,
+                verticalPagePaddingRightDp = preferences[Keys.VERTICAL_PADDING_RIGHT] ?: default.verticalPagePaddingRightDp,
                 selectedThemeId = preferences[Keys.SELECTED_THEME_ID]?.takeIf { it.isNotBlank() } ?: default.selectedThemeId,
                 customThemes = customThemes,
                 themeMode = preferences[Keys.THEME_MODE].toEnumOrDefault(default.themeMode),
@@ -496,6 +504,10 @@ class ReadingSettingsStore(context: Context) {
         this[Keys.PADDING_BOTTOM] = settings.pagePaddingBottomDp
         this[Keys.PADDING_LEFT] = settings.pagePaddingLeftDp
         this[Keys.PADDING_RIGHT] = settings.pagePaddingRightDp
+        this[Keys.VERTICAL_PADDING_TOP] = settings.verticalPagePaddingTopDp
+        this[Keys.VERTICAL_PADDING_BOTTOM] = settings.verticalPagePaddingBottomDp
+        this[Keys.VERTICAL_PADDING_LEFT] = settings.verticalPagePaddingLeftDp
+        this[Keys.VERTICAL_PADDING_RIGHT] = settings.verticalPagePaddingRightDp
         this[Keys.SELECTED_THEME_ID] = settings.selectedThemeId
         this[Keys.CUSTOM_THEMES_SERIALIZED] = customThemesSerialized
         this[Keys.THEME_MODE] = settings.themeMode.name
@@ -1115,17 +1127,48 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updateThemeMode(mode: DarkModePreference) = updateKey(Keys.THEME_MODE, mode.name)
 
-    suspend fun updatePageMargins(top: Float, bottom: Float, left: Float, right: Float) {
+    suspend fun updatePageMargins(
+        top: Float,
+        bottom: Float,
+        left: Float,
+        right: Float,
+        isVertical: Boolean = false
+    ) {
+        val entries = listOf(
+            Pair(if (isVertical) Keys.VERTICAL_PADDING_TOP else Keys.PADDING_TOP, top),
+            Pair(if (isVertical) Keys.VERTICAL_PADDING_BOTTOM else Keys.PADDING_BOTTOM, bottom),
+            Pair(if (isVertical) Keys.VERTICAL_PADDING_LEFT else Keys.PADDING_LEFT, left),
+            Pair(if (isVertical) Keys.VERTICAL_PADDING_RIGHT else Keys.PADDING_RIGHT, right)
+        )
         context.readingDataStore.edit { preferences ->
-            if (preferences[Keys.PADDING_TOP] == top &&
-                preferences[Keys.PADDING_BOTTOM] == bottom &&
-                preferences[Keys.PADDING_LEFT] == left &&
-                preferences[Keys.PADDING_RIGHT] == right
-            ) return@edit
-            preferences[Keys.PADDING_TOP] = top
-            preferences[Keys.PADDING_BOTTOM] = bottom
-            preferences[Keys.PADDING_LEFT] = left
-            preferences[Keys.PADDING_RIGHT] = right
+            if (entries.all { (key, value) -> preferences[key] == value }) return@edit
+            entries.forEach { (key, value) -> preferences[key] = value }
+        }
+    }
+
+    suspend fun updateAllPageMargins(
+        top: Float,
+        bottom: Float,
+        left: Float,
+        right: Float,
+        verticalTop: Float,
+        verticalBottom: Float,
+        verticalLeft: Float,
+        verticalRight: Float
+    ) {
+        val entries = listOf(
+            Pair(Keys.PADDING_TOP, top),
+            Pair(Keys.PADDING_BOTTOM, bottom),
+            Pair(Keys.PADDING_LEFT, left),
+            Pair(Keys.PADDING_RIGHT, right),
+            Pair(Keys.VERTICAL_PADDING_TOP, verticalTop),
+            Pair(Keys.VERTICAL_PADDING_BOTTOM, verticalBottom),
+            Pair(Keys.VERTICAL_PADDING_LEFT, verticalLeft),
+            Pair(Keys.VERTICAL_PADDING_RIGHT, verticalRight)
+        )
+        context.readingDataStore.edit { preferences ->
+            if (entries.all { (key, value) -> preferences[key] == value }) return@edit
+            entries.forEach { (key, value) -> preferences[key] = value }
         }
     }
 

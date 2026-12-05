@@ -112,12 +112,14 @@ fun rememberReaderSettingsSheetState(
     }
 }
 
+@Suppress("ViewModelForwarding", "ModifierMissing")
 @Composable
 fun ReaderSettingsSheet(
     visible: Boolean,
     onDismiss: () -> Unit,
     state: ReaderSettingsSheetState = rememberReaderSettingsSheetState(),
     isRtlReading: Boolean? = null,
+    isVerticalWriting: Boolean? = null,
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
     viewModel: ReaderSettingsViewModel = viewModel()
@@ -150,6 +152,7 @@ fun ReaderSettingsSheet(
             onCategorySelected = { state.selectedCategory = it },
             viewModel = viewModel,
             isRtlReading = isRtlReading,
+            isVerticalWriting = isVerticalWriting,
             onNavigateToCustomCss = {
                 viewModel.flushPendingChangesNow()
                 onNavigateToCustomCss()
@@ -165,6 +168,7 @@ fun ReaderSettingsSheet(
     }
 }
 
+@Suppress("ViewModelForwarding")
 @Composable
 fun ReaderSettingsPanel(
     selectedCategory: ReaderSettingsCategory,
@@ -172,6 +176,7 @@ fun ReaderSettingsPanel(
     modifier: Modifier = Modifier,
     viewModel: ReaderSettingsViewModel = viewModel(),
     isRtlReading: Boolean? = null,
+    isVerticalWriting: Boolean? = null,
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
     showBottomDock: Boolean = true,
@@ -232,6 +237,7 @@ fun ReaderSettingsPanel(
                 ReaderSettingsCategory.PageTheme -> {
                     ReaderPageThemeSettings(
                         viewModel = viewModel,
+                        isVerticalWriting = isVerticalWriting,
                         contentPadding = contentPadding,
                         listState = listStateForCategory?.invoke(category) ?: rememberLazyListState(),
                         scrollToTopController = pageThemeScrollController,

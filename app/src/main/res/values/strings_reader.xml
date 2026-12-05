@@ -143,6 +143,7 @@
 
     <!-- Page Margins -->
     <string name="reader_settings_section_page_margins">Page margins</string>
+    <string name="reader_settings_section_page_margins_vertical">Page margins · Vertical</string>
     <string name="reader_settings_margin_symmetric">Symmetric margins</string>
     <string name="reader_settings_margin_symmetric_desc">Adjust top/bottom and left/right together</string>
     <string name="reader_settings_margin_vertical">Vertical margins</string>
@@ -152,8 +153,9 @@
     <string name="reader_settings_margin_left">Left margin</string>
     <string name="reader_settings_margin_right">Right margin</string>
     <string name="reader_settings_margin_val">%1$d dp</string>
-    <string name="reader_settings_margin_vertical_min">12 dp</string>
+    <string name="reader_settings_margin_vertical_min">0 dp</string>
     <string name="reader_settings_margin_vertical_max">64 dp</string>
+    <string name="reader_settings_margin_vertical_max_vertical_writing">120 dp</string>
     <string name="reader_settings_margin_horizontal_min">8 dp</string>
     <string name="reader_settings_margin_horizontal_max">48 dp</string>
 

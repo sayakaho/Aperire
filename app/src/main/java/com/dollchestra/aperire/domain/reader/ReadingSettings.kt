@@ -400,6 +400,14 @@ data class ReaderThemeItem(
     val darkTextHex: String
 )
 
+@Serializable
+data class PageMargins(
+    val topDp: Float,
+    val bottomDp: Float,
+    val leftDp: Float,
+    val rightDp: Float
+)
+
 /**
  * 阅读器全局排版、主题、手势与状态栏综合配置模型。
  */
@@ -410,8 +418,12 @@ data class ReadingSettings(
     val paragraphSpacingDp: Float = 12f,
     val pagePaddingTopDp: Float = 24f,
     val pagePaddingBottomDp: Float = 24f,
-    val pagePaddingLeftDp: Float = 18f,
-    val pagePaddingRightDp: Float = 18f,
+    val pagePaddingLeftDp: Float = 24f,
+    val pagePaddingRightDp: Float = 24f,
+    val verticalPagePaddingTopDp: Float = 56f,
+    val verticalPagePaddingBottomDp: Float = 56f,
+    val verticalPagePaddingLeftDp: Float = 16f,
+    val verticalPagePaddingRightDp: Float = 16f,
     val selectedThemeId: String = DEFAULT_THEME_ID,
     val customThemes: List<ReaderThemeItem> = emptyList(),
     val themeMode: DarkModePreference = DarkModePreference.System,
@@ -624,6 +636,44 @@ data class ReadingSettings(
         )
     }
 
+    fun pageMarginsFor(isVertical: Boolean): PageMargins = if (isVertical) {
+        PageMargins(
+            topDp = verticalPagePaddingTopDp,
+            bottomDp = verticalPagePaddingBottomDp,
+            leftDp = verticalPagePaddingLeftDp,
+            rightDp = verticalPagePaddingRightDp
+        )
+    } else {
+        PageMargins(
+            topDp = pagePaddingTopDp,
+            bottomDp = pagePaddingBottomDp,
+            leftDp = pagePaddingLeftDp,
+            rightDp = pagePaddingRightDp
+        )
+    }
+
+    /**
+     * 解析当前视口下的有效页边距：宽矮横屏下对竖排天地留白按视口高度收束，避免版心过扁。
+     */
+    fun resolveEffectivePageMargins(
+        isVertical: Boolean,
+        viewportWidthDp: Float,
+        viewportHeightDp: Float
+    ): PageMargins {
+        val base = pageMarginsFor(isVertical)
+        if (!isVertical || viewportWidthDp <= viewportHeightDp || viewportHeightDp <= 0f) {
+            return base
+        }
+        val landscapeVerticalCap = maxOf(
+            LANDSCAPE_VERTICAL_MARGIN_MIN_CAP_DP,
+            viewportHeightDp * LANDSCAPE_VERTICAL_MARGIN_MAX_RATIO
+        )
+        return base.copy(
+            topDp = minOf(base.topDp, landscapeVerticalCap),
+            bottomDp = minOf(base.bottomDp, landscapeVerticalCap)
+        )
+    }
+
     /**
      * 计算影响章节物理分页度量的统一排版布局签名。
      */
@@ -657,6 +707,10 @@ data class ReadingSettings(
         result = 31 * result + pagePaddingBottomDp.hashCode()
         result = 31 * result + pagePaddingLeftDp.hashCode()
         result = 31 * result + pagePaddingRightDp.hashCode()
+        result = 31 * result + verticalPagePaddingTopDp.hashCode()
+        result = 31 * result + verticalPagePaddingBottomDp.hashCode()
+        result = 31 * result + verticalPagePaddingLeftDp.hashCode()
+        result = 31 * result + verticalPagePaddingRightDp.hashCode()
         return result
     }
 
@@ -690,10 +744,13 @@ data class ReadingSettings(
         const val MAX_WORD_SPACING_SP = 8f
         const val MIN_INDENT_CHARS = 0f
         const val MAX_INDENT_CHARS = 4f
-        const val MIN_PAGE_PADDING_VERTICAL_DP = 12f
+        const val MIN_PAGE_PADDING_VERTICAL_DP = 0f
         const val MAX_PAGE_PADDING_VERTICAL_DP = 64f
+        const val MAX_VERTICAL_WRITING_PADDING_VERTICAL_DP = 120f
         const val MIN_PAGE_PADDING_HORIZONTAL_DP = 8f
         const val MAX_PAGE_PADDING_HORIZONTAL_DP = 48f
+        const val LANDSCAPE_VERTICAL_MARGIN_MAX_RATIO = 0.05f
+        const val LANDSCAPE_VERTICAL_MARGIN_MIN_CAP_DP = 24f
         const val MIN_SCROLL_STEP_FRACTION = 0.5f
         const val MAX_SCROLL_STEP_FRACTION = 1.0f
         const val DEFAULT_SCROLL_STEP_FRACTION = 0.9f

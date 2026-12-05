@@ -189,8 +189,10 @@ class ReaderStatusBarTest {
     }
 
     @Test
-    fun shouldShowDotSeparator_skipsDotAdjacentToBattery() {
-        assertTrue(shouldShowDotSeparator(StatusBarComponent.ChapterTitle, StatusBarComponent.ChapterPages))
+    fun shouldShowDotSeparator_skipsDotAdjacentToBatteryAndBetweenTitleAndPages() {
+        assertFalse(shouldShowDotSeparator(StatusBarComponent.ChapterTitle, StatusBarComponent.ChapterPages))
+        assertFalse(shouldShowDotSeparator(StatusBarComponent.BookTitle, StatusBarComponent.ChapterPages))
+        assertFalse(shouldShowDotSeparator(StatusBarComponent.ChapterTitle, StatusBarComponent.ReadingProgress))
         assertTrue(shouldShowDotSeparator(StatusBarComponent.BookTitle, StatusBarComponent.ChapterTitle))
         assertFalse(shouldShowDotSeparator(StatusBarComponent.Time, StatusBarComponent.Battery))
         assertFalse(shouldShowDotSeparator(StatusBarComponent.Battery, StatusBarComponent.ReadingProgress))

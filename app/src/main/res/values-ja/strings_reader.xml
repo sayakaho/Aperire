@@ -142,6 +142,7 @@
 
     <!-- ページ余白 (Page Margins) -->
     <string name="reader_settings_section_page_margins">ページ余白</string>
+    <string name="reader_settings_section_page_margins_vertical">ページ余白 · 縦書き</string>
     <string name="reader_settings_margin_symmetric">対称余白</string>
     <string name="reader_settings_margin_symmetric_desc">上下と左右の余白を連動して調整します</string>
     <string name="reader_settings_margin_vertical">上下余白</string>
@@ -151,8 +152,9 @@
     <string name="reader_settings_margin_left">左余白</string>
     <string name="reader_settings_margin_right">右余白</string>
     <string name="reader_settings_margin_val">%1$d dp</string>
-    <string name="reader_settings_margin_vertical_min">12 dp</string>
+    <string name="reader_settings_margin_vertical_min">0 dp</string>
     <string name="reader_settings_margin_vertical_max">64 dp</string>
+    <string name="reader_settings_margin_vertical_max_vertical_writing">120 dp</string>
     <string name="reader_settings_margin_horizontal_min">8 dp</string>
     <string name="reader_settings_margin_horizontal_max">48 dp</string>
 

@@ -142,6 +142,7 @@
 
     <!-- 页面边距 (Page Margins) -->
     <string name="reader_settings_section_page_margins">页边距</string>
+    <string name="reader_settings_section_page_margins_vertical">页边距 · 竖排</string>
     <string name="reader_settings_margin_symmetric">对称边距</string>
     <string name="reader_settings_margin_symmetric_desc">同步调节上下与左右边距</string>
     <string name="reader_settings_margin_vertical">上下边距</string>
@@ -151,8 +152,9 @@
     <string name="reader_settings_margin_left">左边距</string>
     <string name="reader_settings_margin_right">右边距</string>
     <string name="reader_settings_margin_val">%1$d dp</string>
-    <string name="reader_settings_margin_vertical_min">12 dp</string>
+    <string name="reader_settings_margin_vertical_min">0 dp</string>
     <string name="reader_settings_margin_vertical_max">64 dp</string>
+    <string name="reader_settings_margin_vertical_max_vertical_writing">120 dp</string>
     <string name="reader_settings_margin_horizontal_min">8 dp</string>
     <string name="reader_settings_margin_horizontal_max">48 dp</string>
 

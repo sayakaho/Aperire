@@ -11,7 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -53,9 +53,11 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -88,9 +90,10 @@ import kotlin.math.roundToInt
 
 private val STATUS_BAR_CORNER_SAFETY_PADDING = 10.dp
 private val STATUS_BAR_SLOT_GAP = 10.dp
-private val STATUS_BAR_ITEM_GAP = 5.dp
+private val STATUS_BAR_ITEM_GAP = 8.dp
 private val STATUS_BAR_FLEX_TITLE_MIN_WIDTH = 24.dp
-private const val STATUS_BAR_MIN_VERTICAL_BREATHING_DP = 8f
+private const val STATUS_BAR_LINE_HEIGHT_MULTIPLIER = 1.25f
+private const val STATUS_BAR_MIN_VERTICAL_BREATHING_DP = 4f
 private const val LOW_BATTERY_THRESHOLD = 15
 private const val TABULAR_NUMBERS_FEATURE = "tnum"
 private const val MINUTE_MS = 60_000L
@@ -194,6 +197,7 @@ fun ReaderStatusBarOverlay(
     metrics: ReaderStatusBarMetrics,
     settings: ReadingSettings,
     modifier: Modifier = Modifier,
+    isVerticalWriting: Boolean = false,
     readingTimerSnapshot: ReadingTimerSnapshot = ReadingTimerSnapshot(),
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -229,6 +233,7 @@ fun ReaderStatusBarOverlay(
         contentColor = contentColor,
         lowBatteryColor = lowBatteryColor,
         fontFamily = fontFamily,
+        isVerticalWriting = isVerticalWriting,
         modifier = modifier,
         content = content
     )
@@ -423,20 +428,11 @@ internal fun ReaderStatusBarContent(
     todayElapsedMinutes: Int = 0,
     lowBatteryColor: Color = MaterialTheme.colorScheme.error.copy(alpha = contentColor.alpha),
     fontFamily: FontFamily = FontFamily.Default,
+    isVerticalWriting: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val fontSize = settings.statusBarFontSizeSp.sp
-    val minActiveBarHeight = (settings.statusBarFontSizeSp + STATUS_BAR_MIN_VERTICAL_BREATHING_DP).dp
-    val headerHeight = if (settings.hasHeaderContent) {
-        maxOf(settings.pagePaddingTopDp.dp, minActiveBarHeight)
-    } else {
-        settings.pagePaddingTopDp.dp
-    }
-    val footerHeight = if (settings.hasFooterContent) {
-        maxOf(settings.pagePaddingBottomDp.dp, minActiveBarHeight)
-    } else {
-        settings.pagePaddingBottomDp.dp
-    }
+    val compactBarHeight = (settings.statusBarFontSizeSp * STATUS_BAR_LINE_HEIGHT_MULTIPLIER + STATUS_BAR_MIN_VERTICAL_BREATHING_DP).dp
 
     val statusBarAlphaState = animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
@@ -451,64 +447,87 @@ internal fun ReaderStatusBarContent(
         todayElapsedMinutes = todayElapsedMinutes
     )
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .displayCutoutPadding()
     ) {
-        StatusBarThreeSlotRow(
-            leftComponents = settings.headerLeftComponents,
-            centerComponents = settings.headerCenterComponents,
-            rightComponents = settings.headerRightComponents,
-            metrics = metrics,
-            systemState = systemState,
-            settings = settings,
-            contentColor = contentColor,
-            lowBatteryColor = lowBatteryColor,
-            fontSize = fontSize,
-            fontFamily = fontFamily,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(headerHeight)
-                .padding(
-                    start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
-                    end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
-                )
-                .graphicsLayer { alpha = statusBarAlphaState.value }
+        val margins = settings.resolveEffectivePageMargins(
+            isVertical = isVerticalWriting,
+            viewportWidthDp = maxWidth.value,
+            viewportHeightDp = maxHeight.value
         )
+        val effectiveTop = if (settings.hasHeaderContent) {
+            maxOf(margins.topDp.dp, compactBarHeight)
+        } else {
+            margins.topDp.dp
+        }
+        val effectiveBottom = if (settings.hasFooterContent) {
+            maxOf(margins.bottomDp.dp, compactBarHeight)
+        } else {
+            margins.bottomDp.dp
+        }
 
         Box(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(
-                    start = settings.pagePaddingLeftDp.dp,
-                    end = settings.pagePaddingRightDp.dp
+                    start = margins.leftDp.dp,
+                    end = margins.rightDp.dp,
+                    top = effectiveTop,
+                    bottom = effectiveBottom
                 )
         ) {
             content()
         }
 
-        StatusBarThreeSlotRow(
-            leftComponents = settings.footerLeftComponents,
-            centerComponents = settings.footerCenterComponents,
-            rightComponents = settings.footerRightComponents,
-            metrics = metrics,
-            systemState = systemState,
-            settings = settings,
-            contentColor = contentColor,
-            lowBatteryColor = lowBatteryColor,
-            fontSize = fontSize,
-            fontFamily = fontFamily,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(footerHeight)
-                .padding(
-                    start = settings.pagePaddingLeftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
-                    end = settings.pagePaddingRightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
-                )
-                .graphicsLayer { alpha = statusBarAlphaState.value }
-        )
+        if (settings.hasHeaderContent) {
+            StatusBarThreeSlotRow(
+                leftComponents = settings.headerLeftComponents,
+                centerComponents = settings.headerCenterComponents,
+                rightComponents = settings.headerRightComponents,
+                metrics = metrics,
+                systemState = systemState,
+                settings = settings,
+                contentColor = contentColor,
+                lowBatteryColor = lowBatteryColor,
+                fontSize = fontSize,
+                fontFamily = fontFamily,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(compactBarHeight)
+                    .padding(
+                        start = margins.leftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
+                        end = margins.rightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
+                    )
+                    .graphicsLayer { alpha = statusBarAlphaState.value }
+            )
+        }
+
+        if (settings.hasFooterContent) {
+            StatusBarThreeSlotRow(
+                leftComponents = settings.footerLeftComponents,
+                centerComponents = settings.footerCenterComponents,
+                rightComponents = settings.footerRightComponents,
+                metrics = metrics,
+                systemState = systemState,
+                settings = settings,
+                contentColor = contentColor,
+                lowBatteryColor = lowBatteryColor,
+                fontSize = fontSize,
+                fontFamily = fontFamily,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(compactBarHeight)
+                    .padding(
+                        start = margins.leftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
+                        end = margins.rightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
+                    )
+                    .graphicsLayer { alpha = statusBarAlphaState.value }
+            )
+        }
     }
 }
 
@@ -712,6 +731,10 @@ private fun StatusBarSlotGroup(
         StatusBarSlotGroupMeasurePolicy(slotAlignment, flexibleItemMask)
     }
 
+    val dotStyle = remember(fontFamily, fontSize) {
+        statusBarTextStyle(fontFamily = fontFamily, fontSize = fontSize, tabular = false)
+    }
+
     Layout(
         modifier = modifier,
         measurePolicy = measurePolicy,
@@ -721,8 +744,7 @@ private fun StatusBarSlotGroup(
                     Text(
                         text = "·",
                         color = contentColor.copy(alpha = contentColor.alpha * 0.7f),
-                        fontSize = fontSize,
-                        fontFamily = fontFamily,
+                        style = dotStyle,
                         maxLines = 1
                     )
                 }
@@ -861,7 +883,33 @@ private class StatusBarSlotGroupMeasurePolicy(
 internal fun shouldShowDotSeparator(
     previous: StatusBarComponent,
     next: StatusBarComponent
-): Boolean = previous != StatusBarComponent.Battery && next != StatusBarComponent.Battery
+): Boolean {
+    if (previous == StatusBarComponent.Battery || next == StatusBarComponent.Battery) return false
+    val isTitleAndPagePair =
+        (previous.isFlexibleTitle && next.isPageOrProgressMetric) ||
+            (next.isFlexibleTitle && previous.isPageOrProgressMetric)
+    return !isTitleAndPagePair
+}
+
+private val StatusBarComponent.isPageOrProgressMetric: Boolean
+    get() = this == StatusBarComponent.ChapterPages || this == StatusBarComponent.ReadingProgress
+
+private fun statusBarTextStyle(
+    fontFamily: FontFamily,
+    fontSize: TextUnit,
+    tabular: Boolean
+): TextStyle = TextStyle(
+    fontFamily = fontFamily,
+    fontSize = fontSize,
+    lineHeight = fontSize * STATUS_BAR_LINE_HEIGHT_MULTIPLIER,
+    fontWeight = FontWeight.Normal,
+    fontFeatureSettings = if (tabular) TABULAR_NUMBERS_FEATURE else null,
+    platformStyle = PlatformTextStyle(includeFontPadding = false),
+    lineHeightStyle = LineHeightStyle(
+        alignment = LineHeightStyle.Alignment.Center,
+        trim = LineHeightStyle.Trim.Both
+    )
+)
 
 // endregion
 
@@ -879,13 +927,11 @@ private fun RenderSlotComponent(
     fontFamily: FontFamily,
     textAlign: TextAlign
 ) {
+    val baseStyle = remember(fontFamily, fontSize) {
+        statusBarTextStyle(fontFamily = fontFamily, fontSize = fontSize, tabular = false)
+    }
     val tabularStyle = remember(fontFamily, fontSize) {
-        TextStyle(
-            fontFamily = fontFamily,
-            fontSize = fontSize,
-            fontWeight = FontWeight.Normal,
-            fontFeatureSettings = TABULAR_NUMBERS_FEATURE
-        )
+        statusBarTextStyle(fontFamily = fontFamily, fontSize = fontSize, tabular = true)
     }
 
     when (component) {
@@ -893,9 +939,7 @@ private fun RenderSlotComponent(
             Text(
                 text = metrics.bookTitle,
                 color = contentColor,
-                fontSize = fontSize,
-                fontFamily = fontFamily,
-                fontWeight = FontWeight.Normal,
+                style = baseStyle,
                 textAlign = textAlign,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -905,9 +949,7 @@ private fun RenderSlotComponent(
             Text(
                 text = metrics.chapterTitle,
                 color = contentColor,
-                fontSize = fontSize,
-                fontFamily = fontFamily,
-                fontWeight = FontWeight.Normal,
+                style = baseStyle,
                 textAlign = textAlign,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

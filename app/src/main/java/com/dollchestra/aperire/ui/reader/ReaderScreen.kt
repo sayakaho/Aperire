@@ -1017,18 +1017,19 @@ fun ReaderScreen(
                         isCoverFlightActive = isCoverFlightActive,
                         onWebEngineReady = latestOnInitialContentReady,
                     ) { pageContent ->
+                        val isVerticalWriting = uiState.book
+                            ?.resolveWritingLayout(settings.writingMode)
+                            ?.isVertical == true
                         ReaderStatusBarOverlay(
                             visible = !isControlsVisible && isContentReady && !isCoverChapter,
                             metrics = statusBarMetrics,
                             settings = settings,
+                            isVerticalWriting = isVerticalWriting,
                             readingTimerSnapshot = readingTimerSnapshot
                         ) {
                             pageContent()
 
                             if (settings.pageMode == PageMode.Scroll && settings.edgeFadeMask && !isCoverChapter) {
-                                val isVerticalWriting = uiState.book
-                                    ?.resolveWritingLayout(settings.writingMode)
-                                    ?.isVertical == true
                                 if (isVerticalWriting) {
                                     Box(
                                         modifier = Modifier
@@ -1345,18 +1346,19 @@ fun ReaderScreen(
 
             val settingsSheetState = rememberReaderSettingsSheetState()
             if (isContentReady) {
-                val isRtlReading = remember(
+                val resolvedWritingLayout = remember(
                     uiState.book?.primaryWritingMode,
                     uiState.book?.pageProgressionDirection,
                     settings.writingMode
                 ) {
-                    uiState.book?.resolveWritingLayout(settings.writingMode)?.isRtl
+                    uiState.book?.resolveWritingLayout(settings.writingMode)
                 }
                 ReaderSettingsSheet(
                     visible = chromeMode is ReaderChromeMode.Modal.Settings,
                     onDismiss = { chromeMode = chromeMode.reduce(ChromeEvent.DismissModal) },
                     state = settingsSheetState,
-                    isRtlReading = isRtlReading,
+                    isRtlReading = resolvedWritingLayout?.isRtl,
+                    isVerticalWriting = resolvedWritingLayout?.isVertical,
                     onNavigateToCustomCss = {
                         chromeMode = chromeMode.reduce(ChromeEvent.DismissModal)
                         onNavigateToCustomCss()

@@ -344,6 +344,10 @@ fun ReaderWebCanvas(
         settings.pagePaddingBottomDp,
         settings.pagePaddingLeftDp,
         settings.pagePaddingRightDp,
+        settings.verticalPagePaddingTopDp,
+        settings.verticalPagePaddingBottomDp,
+        settings.verticalPagePaddingLeftDp,
+        settings.verticalPagePaddingRightDp,
         settings.customCssTimestamp,
         settings.chineseConversion,
         state.searchState.query,
@@ -369,6 +373,10 @@ fun ReaderWebCanvas(
         hash = 31 * hash + settings.pagePaddingBottomDp.hashCode()
         hash = 31 * hash + settings.pagePaddingLeftDp.hashCode()
         hash = 31 * hash + settings.pagePaddingRightDp.hashCode()
+        hash = 31 * hash + settings.verticalPagePaddingTopDp.hashCode()
+        hash = 31 * hash + settings.verticalPagePaddingBottomDp.hashCode()
+        hash = 31 * hash + settings.verticalPagePaddingLeftDp.hashCode()
+        hash = 31 * hash + settings.verticalPagePaddingRightDp.hashCode()
         hash = 31 * hash + settings.customCssTimestamp.hashCode()
         hash = 31 * hash + settings.chineseConversion.hashCode()
         hash = 31 * hash + state.searchState.query.hashCode()

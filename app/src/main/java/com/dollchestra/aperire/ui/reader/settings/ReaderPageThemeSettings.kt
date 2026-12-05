@@ -131,6 +131,8 @@ import kotlin.math.roundToInt
 
 private object PageThemeSliderDefaults {
     val VerticalMarginRange = ReadingSettings.MIN_PAGE_PADDING_VERTICAL_DP..ReadingSettings.MAX_PAGE_PADDING_VERTICAL_DP
+    val VerticalWritingVerticalMarginRange =
+        ReadingSettings.MIN_PAGE_PADDING_VERTICAL_DP..ReadingSettings.MAX_VERTICAL_WRITING_PADDING_VERTICAL_DP
     val HorizontalMarginRange = ReadingSettings.MIN_PAGE_PADDING_HORIZONTAL_DP..ReadingSettings.MAX_PAGE_PADDING_HORIZONTAL_DP
     const val MarginStep = 2f
 
@@ -159,6 +161,7 @@ private val FooterSlots = listOf(
 fun ReaderPageThemeSettings(
     modifier: Modifier = Modifier,
     viewModel: ReaderSettingsViewModel = viewModel(),
+    isVerticalWriting: Boolean? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     listState: LazyListState = rememberLazyListState(),
     scrollToTopController: DockScrollToTopController? = null,
@@ -169,6 +172,7 @@ fun ReaderPageThemeSettings(
     PageThemeSettingsContent(
         settingsProvider = { settingsState.value },
         onAction = viewModel::onPageThemeAction,
+        isVerticalWriting = isVerticalWriting,
         contentPadding = contentPadding,
         modifier = modifier,
         listState = listState,
@@ -183,6 +187,7 @@ internal fun PageThemeSettingsContent(
     settingsProvider: () -> ReadingSettings,
     onAction: (PageThemeAction) -> Unit,
     modifier: Modifier = Modifier,
+    isVerticalWriting: Boolean? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     listState: LazyListState = rememberLazyListState(),
     scrollToTopController: DockScrollToTopController? = null,
@@ -202,12 +207,15 @@ internal fun PageThemeSettingsContent(
             ?: builtInThemes.first()
     }
 
+    val effectiveIsVertical = isVerticalWriting ?: rememberSetting(settingsProvider) {
+        it.writingMode == WritingMode.VerticalRtl
+    }
     var activeSlotForPicker by remember { mutableStateOf<StatusBarSlot?>(null) }
-    var linkSymmetricMargins by rememberSaveable {
-        val initial = settingsProvider()
+    var linkSymmetricMargins by rememberSaveable(effectiveIsVertical) {
+        val initial = settingsProvider().pageMarginsFor(effectiveIsVertical)
         mutableStateOf(
-            initial.pagePaddingTopDp == initial.pagePaddingBottomDp &&
-                initial.pagePaddingLeftDp == initial.pagePaddingRightDp
+            initial.topDp == initial.bottomDp &&
+                initial.leftDp == initial.rightDp
         )
     }
     val modes = remember { DarkModePreference.entries }
@@ -650,9 +658,25 @@ internal fun PageThemeSettingsContent(
             }
 
             // --- 3. 页面边距 ---
+            val verticalMarginRange = if (effectiveIsVertical) {
+                PageThemeSliderDefaults.VerticalWritingVerticalMarginRange
+            } else {
+                PageThemeSliderDefaults.VerticalMarginRange
+            }
+            val verticalMarginMaxLabelRes = if (effectiveIsVertical) {
+                R.string.reader_settings_margin_vertical_max_vertical_writing
+            } else {
+                R.string.reader_settings_margin_vertical_max
+            }
+            val defaultMargins = ReadingSettings.DEFAULT.pageMarginsFor(effectiveIsVertical)
+
             section(
                 keyPrefix = "page_margins",
-                titleRes = R.string.reader_settings_section_page_margins
+                titleRes = if (effectiveIsVertical) {
+                    R.string.reader_settings_section_page_margins_vertical
+                } else {
+                    R.string.reader_settings_section_page_margins
+                }
             ) {
                 block(key = "sliders", fadeDuringSliderPeek = false) {
                     SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
@@ -664,14 +688,15 @@ internal fun PageThemeSettingsContent(
                                 onCheckedChange = { enabled ->
                                     linkSymmetricMargins = enabled
                                     if (enabled) {
-                                        val current = settingsProvider()
-                                        if (current.pagePaddingTopDp != current.pagePaddingBottomDp ||
-                                            current.pagePaddingLeftDp != current.pagePaddingRightDp
+                                        val current = settingsProvider().pageMarginsFor(effectiveIsVertical)
+                                        if (current.topDp != current.bottomDp ||
+                                            current.leftDp != current.rightDp
                                         ) {
                                             onAction(
                                                 PageThemeAction.SyncSymmetricMargins(
-                                                    vertical = current.pagePaddingTopDp,
-                                                    horizontal = current.pagePaddingLeftDp
+                                                    vertical = current.topDp,
+                                                    horizontal = current.leftDp,
+                                                    isVertical = effectiveIsVertical
                                                 )
                                             )
                                         }
@@ -686,96 +711,108 @@ internal fun PageThemeSettingsContent(
                         ) { symmetric ->
                             if (symmetric) {
                                 item(key = "marginVertical") {
-                                    val marginVertical = rememberSetting(settingsProvider) { it.pagePaddingTopDp }
+                                    val marginVertical = rememberSetting(settingsProvider) {
+                                        it.pageMarginsFor(effectiveIsVertical).topDp
+                                    }
                                     SegmentedSliderItem(
                                         title = stringResource(R.string.reader_settings_margin_vertical),
                                         valueBadgeText = stringResource(R.string.reader_settings_margin_val, marginVertical.toInt()),
                                         value = marginVertical,
-                                        onValueChange = { onAction(PageThemeAction.SetVerticalMarginsDp(it)) },
+                                        onValueChange = { onAction(PageThemeAction.SetVerticalMarginsDp(it, effectiveIsVertical)) },
                                         onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
-                                        valueRange = PageThemeSliderDefaults.VerticalMarginRange,
+                                        valueRange = verticalMarginRange,
                                         step = PageThemeSliderDefaults.MarginStep,
-                                        defaultValue = ReadingSettings.DEFAULT.pagePaddingTopDp,
+                                        defaultValue = defaultMargins.topDp,
                                         minLabel = stringResource(R.string.reader_settings_margin_vertical_min),
-                                        maxLabel = stringResource(R.string.reader_settings_margin_vertical_max)
+                                        maxLabel = stringResource(verticalMarginMaxLabelRes)
                                     )
                                 }
 
                                 item(key = "marginHorizontal") {
-                                    val marginHorizontal = rememberSetting(settingsProvider) { it.pagePaddingLeftDp }
+                                    val marginHorizontal = rememberSetting(settingsProvider) {
+                                        it.pageMarginsFor(effectiveIsVertical).leftDp
+                                    }
                                     SegmentedSliderItem(
                                         title = stringResource(R.string.reader_settings_margin_horizontal),
                                         valueBadgeText = stringResource(R.string.reader_settings_margin_val, marginHorizontal.toInt()),
                                         value = marginHorizontal,
-                                        onValueChange = { onAction(PageThemeAction.SetHorizontalMarginsDp(it)) },
+                                        onValueChange = { onAction(PageThemeAction.SetHorizontalMarginsDp(it, effectiveIsVertical)) },
                                         onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
                                         valueRange = PageThemeSliderDefaults.HorizontalMarginRange,
                                         step = PageThemeSliderDefaults.MarginStep,
-                                        defaultValue = ReadingSettings.DEFAULT.pagePaddingLeftDp,
+                                        defaultValue = defaultMargins.leftDp,
                                         minLabel = stringResource(R.string.reader_settings_margin_horizontal_min),
                                         maxLabel = stringResource(R.string.reader_settings_margin_horizontal_max)
                                     )
                                 }
                             } else {
                                 item(key = "marginTop") {
-                                    val marginTop = rememberSetting(settingsProvider) { it.pagePaddingTopDp }
+                                    val marginTop = rememberSetting(settingsProvider) {
+                                        it.pageMarginsFor(effectiveIsVertical).topDp
+                                    }
                                     SegmentedSliderItem(
                                         title = stringResource(R.string.reader_settings_margin_top),
                                         valueBadgeText = stringResource(R.string.reader_settings_margin_val, marginTop.toInt()),
                                         value = marginTop,
-                                        onValueChange = { onAction(PageThemeAction.SetMarginTopDp(it)) },
+                                        onValueChange = { onAction(PageThemeAction.SetMarginTopDp(it, effectiveIsVertical)) },
                                         onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
-                                        valueRange = PageThemeSliderDefaults.VerticalMarginRange,
+                                        valueRange = verticalMarginRange,
                                         step = PageThemeSliderDefaults.MarginStep,
-                                        defaultValue = ReadingSettings.DEFAULT.pagePaddingTopDp,
+                                        defaultValue = defaultMargins.topDp,
                                         minLabel = stringResource(R.string.reader_settings_margin_vertical_min),
-                                        maxLabel = stringResource(R.string.reader_settings_margin_vertical_max)
+                                        maxLabel = stringResource(verticalMarginMaxLabelRes)
                                     )
                                 }
 
                                 item(key = "marginBottom") {
-                                    val marginBottom = rememberSetting(settingsProvider) { it.pagePaddingBottomDp }
+                                    val marginBottom = rememberSetting(settingsProvider) {
+                                        it.pageMarginsFor(effectiveIsVertical).bottomDp
+                                    }
                                     SegmentedSliderItem(
                                         title = stringResource(R.string.reader_settings_margin_bottom),
                                         valueBadgeText = stringResource(R.string.reader_settings_margin_val, marginBottom.toInt()),
                                         value = marginBottom,
-                                        onValueChange = { onAction(PageThemeAction.SetMarginBottomDp(it)) },
+                                        onValueChange = { onAction(PageThemeAction.SetMarginBottomDp(it, effectiveIsVertical)) },
                                         onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
-                                        valueRange = PageThemeSliderDefaults.VerticalMarginRange,
+                                        valueRange = verticalMarginRange,
                                         step = PageThemeSliderDefaults.MarginStep,
-                                        defaultValue = ReadingSettings.DEFAULT.pagePaddingBottomDp,
+                                        defaultValue = defaultMargins.bottomDp,
                                         minLabel = stringResource(R.string.reader_settings_margin_vertical_min),
-                                        maxLabel = stringResource(R.string.reader_settings_margin_vertical_max)
+                                        maxLabel = stringResource(verticalMarginMaxLabelRes)
                                     )
                                 }
 
                                 item(key = "marginLeft") {
-                                    val marginLeft = rememberSetting(settingsProvider) { it.pagePaddingLeftDp }
+                                    val marginLeft = rememberSetting(settingsProvider) {
+                                        it.pageMarginsFor(effectiveIsVertical).leftDp
+                                    }
                                     SegmentedSliderItem(
                                         title = stringResource(R.string.reader_settings_margin_left),
                                         valueBadgeText = stringResource(R.string.reader_settings_margin_val, marginLeft.toInt()),
                                         value = marginLeft,
-                                        onValueChange = { onAction(PageThemeAction.SetMarginLeftDp(it)) },
+                                        onValueChange = { onAction(PageThemeAction.SetMarginLeftDp(it, effectiveIsVertical)) },
                                         onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
                                         valueRange = PageThemeSliderDefaults.HorizontalMarginRange,
                                         step = PageThemeSliderDefaults.MarginStep,
-                                        defaultValue = ReadingSettings.DEFAULT.pagePaddingLeftDp,
+                                        defaultValue = defaultMargins.leftDp,
                                         minLabel = stringResource(R.string.reader_settings_margin_horizontal_min),
                                         maxLabel = stringResource(R.string.reader_settings_margin_horizontal_max)
                                     )
                                 }
 
                                 item(key = "marginRight") {
-                                    val marginRight = rememberSetting(settingsProvider) { it.pagePaddingRightDp }
+                                    val marginRight = rememberSetting(settingsProvider) {
+                                        it.pageMarginsFor(effectiveIsVertical).rightDp
+                                    }
                                     SegmentedSliderItem(
                                         title = stringResource(R.string.reader_settings_margin_right),
                                         valueBadgeText = stringResource(R.string.reader_settings_margin_val, marginRight.toInt()),
                                         value = marginRight,
-                                        onValueChange = { onAction(PageThemeAction.SetMarginRightDp(it)) },
+                                        onValueChange = { onAction(PageThemeAction.SetMarginRightDp(it, effectiveIsVertical)) },
                                         onValueChangeFinished = { onAction(PageThemeAction.CommitPageMarginsChanges) },
                                         valueRange = PageThemeSliderDefaults.HorizontalMarginRange,
                                         step = PageThemeSliderDefaults.MarginStep,
-                                        defaultValue = ReadingSettings.DEFAULT.pagePaddingRightDp,
+                                        defaultValue = defaultMargins.rightDp,
                                         minLabel = stringResource(R.string.reader_settings_margin_horizontal_min),
                                         maxLabel = stringResource(R.string.reader_settings_margin_horizontal_max)
                                     )
