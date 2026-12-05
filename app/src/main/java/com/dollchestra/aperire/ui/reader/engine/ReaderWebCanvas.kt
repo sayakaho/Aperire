@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.dollchestra.aperire.LocalStartupSplashCleared
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.reader.PageMode
@@ -107,8 +109,24 @@ fun ReaderWebCanvas(
             isChromeExitSettled = true
         }
     }
+    val isStartupSplashCleared = LocalStartupSplashCleared.current
+    var isSplashSurfaceSettled by remember { mutableStateOf(isStartupSplashCleared) }
+    LaunchedEffect(isStartupSplashCleared) {
+        if (!isStartupSplashCleared) {
+            isSplashSurfaceSettled = false
+        } else if (!isSplashSurfaceSettled) {
+            // splashScreenViewProvider.remove() 在当帧主线程执行，需等待 2 帧 VSync 确保 Window Surface 提交无开屏层画面。
+            withFrameNanos { }
+            withFrameNanos { }
+            isSplashSurfaceSettled = true
+        }
+    }
     val isPullOverlayActive = dampedPullController.isVisible || dampedPullController.isOverlayRendered
-    val isWindowClearForSnapshot = isChromeExitSettled && !showControls && !isCoverOverlayActive && !isPullOverlayActive
+    val isWindowClearForSnapshot = isSplashSurfaceSettled &&
+        isChromeExitSettled &&
+        !showControls &&
+        !isCoverOverlayActive &&
+        !isPullOverlayActive
     val latestWindowClearRef = rememberUpdatedState(isWindowClearForSnapshot)
 
     var webViewRecreateEpoch by remember { mutableIntStateOf(0) }

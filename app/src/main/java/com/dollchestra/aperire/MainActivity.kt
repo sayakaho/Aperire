@@ -142,6 +142,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
                 cancelSplashWatchdog()
+                isSplashCleared = false
                 splashScreenViewProvider.view.animate()
                     .alpha(0f)
                     .setDuration(SPLASH_EXIT_FADE_MS)
