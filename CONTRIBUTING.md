@@ -124,17 +124,15 @@ Aperire follows the [Conventional Commits](https://www.conventionalcommits.org/)
 
 ## 7. Release & Packaging Commands
 
-For maintainers producing release artifacts:
+For maintainers producing local release artifacts:
 
 ```bash
 # 1. Ensure latest minified Web Reader bundle
 bun run --cwd web-reader build
 
-# 2. Build Release APK (requires keystore.properties or uses debug fallback)
+# 2. Build signed Release APK (requires keystore.properties or SIGNING_* env vars)
 ./gradlew assembleRelease
 # Output: app/build/outputs/apk/release/app-release.apk
-
-# 3. Build Google Play Bundle (AAB)
-./gradlew bundleRelease
-# Output: app/build/outputs/bundle/release/app-release.aab
 ```
+
+Official releases are published automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml) on `v*` tags using GitHub Repository Secrets.

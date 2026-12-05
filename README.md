@@ -6,13 +6,14 @@
 
 **A local-first EPUB, MOBI, AZW3 & TXT reader for Android built with Jetpack Compose, Navigation 3, and Material 3 Expressive, powered by a unified TypeScript reading stage.**
 
+[![Release](https://img.shields.io/github/v/release/sayakaho/Aperire?sort=semver&label=Release)](https://github.com/sayakaho/Aperire/releases/latest)
+[![CI](https://github.com/sayakaho/Aperire/actions/workflows/ci.yml/badge.svg)](https://github.com/sayakaho/Aperire/actions/workflows/ci.yml)
 [![Android](https://img.shields.io/badge/Android-12%2B%20(API%2031--36)-3DDC84.svg)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.20-7F52FF.svg)](https://kotlinlang.org/)
 [![Material 3](https://img.shields.io/badge/Material%203-Expressive-6750A4.svg)](https://m3.material.io/)
-[![Gradle](https://img.shields.io/badge/Gradle-9.6.0-02303A.svg)](https://gradle.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-[Overview](#overview) · [Features](#features) · [Requirements](#requirements) · [Build & Run](#build--run) · [Architecture](#architecture) · [Privacy](#privacy) · [License](#license)
+[Overview](#overview) · [Download](#download) · [Features](#features) · [Requirements](#requirements) · [Build & Run](#build--run) · [Architecture](#architecture) · [Privacy](#privacy) · [License](#license)
 
 </div>
 
@@ -20,16 +21,23 @@
 
 **Aperire** is an offline-first Android e-book reader designed around clean typography, tactile motion, and deterministic rendering. `EPUB`, `MOBI`, `AZW3`, and `TXT` books can be imported via folder scanning, cloud storage, or directly from other apps via Android's **Open with** / **Share** sheet. Files are parsed in the data layer into pre-structured chapter HTML with extracted covers and hierarchical TOCs, then rendered inside a persistent virtual-domain WebView running a TypeScript reading stage—while native Jetpack Compose orchestrates chrome, cover transitions, library management, TTS, and persistence.
 
+## Download
+
+Download the latest signed APK directly from [GitHub Releases](https://github.com/sayakaho/Aperire/releases/latest) (each release includes `SHA256SUMS.txt` for verification).
+
+- **Requirements**: Android 12 (`API 31`) or newer.
+- **Updates**: Check manually via **Settings → About → Check for updates**, or track GitHub Releases automatically with [Obtainium](https://github.com/ImranR98/Obtainium).
+
 ## Features
 
 - **Unified Web Reading Stage (`EPUB` / `MOBI` / `AZW3` / `TXT`)**: Smooth chapter rendering backed by a dedicated TypeScript engine (`web-reader`) with zero client-side DOM reshuffling.
   - **Paged, Vertical Scroll & Vertical-RTL Modes**: Switch between horizontal multi-column pagination, continuous vertical scrolling, and vertical right-to-left typography with damped pull-to-switch chapter transitions and two-tier chapter caching.
-  - **Reading & Study Tools**: Hierarchical TOC tree, illustration gallery, full-text search, bookmarks, text selection highlights/annotations, system Text-to-Speech (TTS) playback, auto page-turn, and Simplified/Traditional Chinese script conversion.
+  - **Reading & Study Tools**: Hierarchical TOC tree, illustration gallery, full-text search, bookmarks, text selection actions (copy, search, share, read aloud, and system text actions), system Text-to-Speech (TTS) playback, auto page-turn, and Simplified/Traditional Chinese script conversion.
 - **Material 3 Expressive UI & Custom Styling**: Built with Compose BOM `2026.08.00`, Material 3 `1.5.0` Expressive tokens, and Jetpack Navigation 3 (`1.2.0`) with predictive back and cover-to-reader transitions.
   - **Adaptive Surfaces & Motion**: Edge-to-edge layout, floating navigation dock, segmented settings lists, dynamic color extraction (`material-kolor`), tonal palette preview, and spring-driven transitions.
   - **Curated Palettes & Typography**: Built-in paired light/dark reading themes, custom theme creation, custom font import (`TTF`/`OTF`), and an integrated Sora-powered custom CSS editor.
 - **Library, External Import, History & Statistics**: Open or share books directly from file managers and messaging apps (`ACTION_VIEW` / `ACTION_SEND`), organize with custom categories & auto-rules, smart TXT charset detection and regex chapter splitting, reading history timeline, and reading statistics.
-- **Storage Management, Local Backup & Cloud Sync**: Inspect per-book storage breakdown, schedule automatic local backups, and optionally sync reading data or transfer books via **Google Drive** or **WebDAV** (supporting both `HTTPS` and local-network/NAS `HTTP` + user-installed CA certificates).
+- **Storage Management, Local Backup & Cloud Sync**: Inspect per-book storage breakdown, schedule automatic local backups, and optionally sync reading data or transfer books via **Google Drive**, **OneDrive**, **WebDAV** (supporting both `HTTPS` and local-network/NAS `HTTP` + user-installed CA certificates), or **S3-compatible storage**.
 - **Multilingual Interface**: Available in English, Simplified Chinese (`zh-rCN`), and Japanese (`ja`).
 
 ## Requirements
@@ -81,7 +89,7 @@ All build, check, and test tasks run directly via `./gradlew` and `bun`:
 
 ### Releases & Versioning
 
-Releases follow Semantic Versioning (`vMAJOR.MINOR.PATCH`, starting from `v0.1.0`) and are automated via [`.github/workflows/release.yml`](.github/workflows/release.yml) when pushing a `v*` tag (rebuilding `web-reader`, signing `APK` & `AAB` via repository secrets, and publishing checksums to GitHub Releases).
+Releases follow Semantic Versioning (`vMAJOR.MINOR.PATCH`, starting from `v0.1.0`) and are automated via [`.github/workflows/release.yml`](.github/workflows/release.yml) when pushing a `v*` tag (rebuilding `web-reader`, building a signed release `APK` via repository secrets, and publishing `Aperire-<version>.apk` with `SHA256SUMS.txt` to GitHub Releases). See [`CHANGELOG.md`](CHANGELOG.md) for release notes.
 
 ## Architecture
 
@@ -96,7 +104,7 @@ app/ (Single-Module Layered Architecture)
    │       └── ReaderWebCanvas, WebEngineController, BookAssetProvider & TTS/search chrome
    │
    ├──► domain/ — 100% Pure Kotlin Domain Core
-   │       ├── Book, BookFormat, Chapter, Bookmark, Annotation & storage exceptions
+   │       ├── Book, BookFormat, Chapter, Bookmark & storage exceptions
    │       ├── ReadingSettings, SeekMath, GestureMath & BridgeProtocol
    │       └── Bookshelf categories, ReadingStatistics, CloudSync & VersionMath
    │
@@ -104,7 +112,7 @@ app/ (Single-Module Layered Architecture)
            ├── Room 2.6.1 (KSP) + DataStore Preferences + Keystore AES-GCM encryption
            ├── App-private sandbox storage, local auto-backup & system TTS
            ├── TXT (TxtParser), EPUB (EpubParser) & MOBI/AZW3 (MobiParser) pipelines
-           └── Google Drive & WebDAV remote sync / cloud directory transfer gateways
+           └── Google Drive, OneDrive, WebDAV & S3-compatible remote sync / transfer gateways
 
 web-reader/ — TypeScript Reading Stage (Bundled via Bun)
    └──► app/src/main/assets/reader/reader-bridge.js
@@ -152,7 +160,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution guidelines and [`AGENT
 
 ## Privacy
 
-Aperire is local-first and collects no analytics or telemetry. See [`PRIVACY.md`](PRIVACY.md) for full details on local storage, WebDAV connections, and Google Drive API permissions.
+Aperire is local-first and collects no analytics or telemetry. See [`PRIVACY.md`](PRIVACY.md) for full details on local storage, optional cloud sync providers (Google Drive, OneDrive, WebDAV, and S3-compatible storage), online cover search, and update checks.
 
 ## License
 
