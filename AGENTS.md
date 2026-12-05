@@ -70,29 +70,28 @@ flowchart TD
 
 ## Build, Verification & Device Workflow
 
-Tasks are managed via [`Justfile`](Justfile). Run recipes from the active worktree root:
+All build, static analysis, and test tasks run natively through `./gradlew` and `bun` from the active worktree root:
 
-| Purpose | Just Recipe | Scope & Notes |
+| Purpose | Command | Scope & Notes |
 | :--- | :--- | :--- |
-| **Fast Kotlin Check** (~1s) | `just check` | Incremental Kotlin compilation (`compileDebugKotlin`) |
-| **Detekt + Compose Rules** | `just detekt` / `detekt-diff` / `detekt-path <path>` | Project-wide, git-changed, or targeted `app/src/**/*.kt` via `-PdetektTarget` |
-| **IDE File Inspections** | `just analyze-file <path>` / `analyze-diff` | Per-file `.kt`/`.java`/`.xml` via running Studio (`android studio analyze-file`); prints `INFO`/`WARNING`, exits `0` on warnings |
-| **Full Android Lint** | `just lint` | Project-wide `./gradlew lintDebug` + prints `lint-results-debug.txt` (`NewApi`, i18n, resources) |
-| **Full Static Diagnostics** | `just static-check` | `compileDebugKotlin detekt lintDebug --continue` + prints `lint-results-debug.txt` |
-| **Web Reader** | `just check-web` / `build-web` / `test-web` | TS typecheck, bundle `reader-bridge.js`, and Bun unit tests |
-| **Kotlin Unit & UI Tests** | `just test-class <Name>` / `just test` | Targeted class/method test or full JVM unit/Robolectric suite |
-| **Build & Device Run** | `just build` / `just run` | Bundle Web Reader + build APK / install & launch `MainActivity` |
-| **Worktree Management** | `just wt` / `wt-ls` / `wt-sync` / `wt-rm` | Manage sibling worktrees and local ignored symlinks |
+| **Fast Kotlin Check** (~1s) | `./gradlew compileDebugKotlin` | Incremental Kotlin compilation |
+| **Detekt + Compose Rules** | `./gradlew detekt` / `detektDiff` / `detekt -PdetektTarget=<path>` | Project-wide, git-changed, or targeted `app/src/**/*.kt` (comma-separated) |
+| **IDE File Inspections** *(optional)* | `android studio analyze-file --project=. <path>` | Per-file `.kt`/`.java`/`.xml` when Android Studio is already running; prints `INFO`/`WARNING`, exits `0` on warnings |
+| **Full Android Lint** | `./gradlew lintDebug` | Project-wide Android Lint (`NewApi`, i18n, resources) printing text report directly to stdout |
+| **Full Static Diagnostics** | `./gradlew staticCheck --continue` | `compileDebugKotlin` + `detekt` + `lintDebug` |
+| **Web Reader** | `./gradlew checkWebReader` / `buildWebReader` / `testWebReader` | Or directly `bun run --cwd web-reader typecheck` / `build` and `bun test --cwd web-reader` |
+| **Kotlin Unit & UI Tests** | `./gradlew testDebugUnitTest --tests "*<Name>*"` / `./gradlew testDebugUnitTest` | Targeted class/method test or full JVM unit/Robolectric suite |
+| **Build & Device Run** | `./gradlew buildWebReader assembleDebug` / `./gradlew runDebug` | Bundle Web Reader + build APK / delta-install & launch via `android run` (or `android run` directly for Kotlin-only edits) |
 
 ### Tiered Verification Strategy
 
 Choose the lightest check that provides sufficient confidence for the change:
 
-- **Routine Kotlin edits**: `just check` + relevant `just test-class <Name>`.
-- **Targeted static diagnostics**: Prefer `just detekt-diff` / `just detekt-path <path>` for fast Kotlin/Compose rule checks, or `just analyze-file <path>` / `just analyze-diff` (requires running Studio) for per-file IDE inspections.
-- **Full-project static checks**: Run `just detekt` / `just lint` / `just static-check` after multi-file refactors, `res/values*/strings*.xml` edits, Android API changes, or before wrapping up larger tasks.
-- **Web Reader edits (`web-reader/src/**`)**: Run `just check-web` and `just test-web`; run `just build-web` whenever the bundled JS asset needs updating.
-- **UI Preview & Device Verification**: Use `android studio render-compose-preview` (`--output-image-file`, `--print-semantics`) to inspect `@Preview` layouts without APK builds; use `just run`, `android` CLI (`layout`, `screen`, `run`), or `adb` when runtime behavior, WebView rendering, gestures, or device verification calls for it. Avoid unnecessary `./gradlew clean` or blind full builds/tests on minor localized edits.
+- **Routine Kotlin edits**: `./gradlew compileDebugKotlin` + relevant `./gradlew testDebugUnitTest --tests "*<Name>*"`.
+- **Targeted static diagnostics**: Prefer `./gradlew detektDiff` / `./gradlew detekt -PdetektTarget=<path>` for fast Kotlin/Compose rule checks; use `android studio analyze-file --project=. <path>` only if Android Studio is already running.
+- **Full-project static checks**: Run `./gradlew detekt` / `./gradlew lintDebug` / `./gradlew staticCheck --continue` after multi-file refactors, `res/values*/strings*.xml` edits, Android API changes, or before wrapping up larger tasks.
+- **Web Reader edits (`web-reader/src/**`)**: Run `bun run --cwd web-reader typecheck` and `bun test --cwd web-reader`; run `bun run --cwd web-reader build` (or `./gradlew buildWebReader`) whenever the bundled JS asset needs updating.
+- **UI Preview & Device Verification**: Use standalone `android preview render` (no IDE or device required) to inspect `@Preview` layouts without APK builds; use `./gradlew runDebug` (or `android run` for Kotlin-only changes) for delta-install deployment, `android` CLI (`screen`, `layout`, `input`, `device hub`) for UI inspection, and `adb` only for low-level operations (`logcat`, `forward`, `run-as`, `shell`). Avoid unnecessary `./gradlew clean` or blind full builds/tests on minor localized edits.
 
 ---
 
@@ -107,7 +106,7 @@ Before modifying code in a specialized domain, inspect the corresponding skill o
 | **Navigation & Predictive Back** | `ui/navigation/` | [.agents/skills/navigation-3/SKILL.md](.agents/skills/navigation-3/SKILL.md) · [.agents/skills/navigation-event/SKILL.md](.agents/skills/navigation-event/SKILL.md) |
 | **Internationalization (i18n)** | `res/values*/strings*.xml` | [.agents/skills/i18n-advisor/SKILL.md](.agents/skills/i18n-advisor/SKILL.md) |
 | **Storage, DB, Sync & Engine** | `data/`, `domain/`, `web-reader/` | [`docs/architecture/data-persistence.md`](docs/architecture/data-persistence.md) · [`docs/architecture/cloud-sync.md`](docs/architecture/cloud-sync.md) · [`docs/architecture/web-reader-engine.md`](docs/architecture/web-reader-engine.md) |
-| **Preview, Device & Version Lookup** | `@Preview`, AVD / Device, `libs.versions.toml` | `android` CLI (`android-cli` skill: `studio render-compose-preview`, `studio version-lookup`, `layout`, `screen`) |
+| **Preview, Device & Analysis** | `@Preview`, AVD / Device, APK | `android` CLI (`android-cli` skill: `preview`, `run`, `install`, `layout`, `screen`, `input`, `device hub`, `analyze`) |
 | **Bug RCA & Runtime Diagnostics** | ADB / CDP / Perfetto | [.agents/skills/runtime-debugger/SKILL.md](.agents/skills/runtime-debugger/SKILL.md) · [.agents/skills/android-profiler/SKILL.md](.agents/skills/android-profiler/SKILL.md) |
 | **Code Refactoring & Optimization** | All Packages | [.agents/skills/code-optimizer/SKILL.md](.agents/skills/code-optimizer/SKILL.md) |
 | **Testing & R8 Optimization** | `app/src/test/`, `proguard-rules.pro` | [.agents/skills/testing-setup/SKILL.md](.agents/skills/testing-setup/SKILL.md) · [.agents/skills/r8-analyzer/SKILL.md](.agents/skills/r8-analyzer/SKILL.md) |
@@ -140,6 +139,6 @@ Organize every source file from **highest abstraction at the top to lowest-level
 - **Robolectric Tests (`*Test.kt` & `*UiTest.kt`)**:
   - **Global SDK Config**: Default Robolectric SDK is centrally pinned in [`app/src/test/resources/robolectric.properties`](app/src/test/resources/robolectric.properties) (preventing `targetSdk` drift and split SDK caches). Do **not** hardcode `sdk` in `@Config` unless a test explicitly targets a specific API-level branch; use `@Config(...)` only for per-class overrides such as `qualifiers`, `shadows`, or `manifest`.
   - **Headless Compose UI Harness (`*UiTest.kt`)**: Annotate with `@RunWith(RobolectricTestRunner::class)` and `@Config(qualifiers = "w411dp-h915dp-xxhdpi")`, and use `androidx.compose.ui.test.junit4.v2.createComposeRule()`.
-  - **Scope**: Target shared `ui/designsystem/kit/` primitives and stateless Compose `*Content` panels (`ui/reader/settings/`, `ui/reader/chrome/`, `ui/components/`, `ui/settings/`, `ui/library/`). Do **not** use Robolectric UI tests for `ui/reader/engine/` (`WebView`), `ReaderHardwareEffects`, `SoraEditor` internals, or full `ReaderScreen` hosting—cover those via `just test-web`, controller unit tests, Compose Previews, or device verification.
+  - **Scope**: Target shared `ui/designsystem/kit/` primitives and stateless Compose `*Content` panels (`ui/reader/settings/`, `ui/reader/chrome/`, `ui/components/`, `ui/settings/`, `ui/library/`). Do **not** use Robolectric UI tests for `ui/reader/engine/` (`WebView`), `ReaderHardwareEffects`, `SoraEditor` internals, or full `ReaderScreen` hosting—cover those via `bun test --cwd web-reader`, controller unit tests, Compose Previews, or device verification.
   - **Input Reliability**: Under Robolectric + Compose BOM, use `performTouchInput` for isolated single-component gesture tests, and prefer `performSemanticsAction(SemanticsActions.OnClick / SetProgress)` inside multi-`PointerInput` lists/sheets (`LazyColumn`, modal scrims) to avoid touch-routing drift.
-- **Worktree Isolation**: Keep edits, `just check`, and `just build-web` strictly scoped to the current worktree; never touch files in sibling worktrees or mutate shared external configs unexpectedly.
+- **Worktree Isolation**: Keep edits, `./gradlew` tasks, and Web Reader builds strictly scoped to the current worktree; never touch files in sibling worktrees or mutate shared external configs unexpectedly.

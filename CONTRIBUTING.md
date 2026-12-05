@@ -13,7 +13,6 @@ Ensure the following tools are installed on your workstation:
 | **JDK** | Java 21 (Gradle toolchain compatible) | Kotlin / Android compilation |
 | **Android SDK** | `compileSdk 37`, `targetSdk 36`, `minSdk 31` | Android framework runtime |
 | **Bun** | `>= 1.0` | TypeScript compilation & Web Reader testing |
-| **just** | Any recent release | Centralized project task runner |
 | **Android Studio** | Meerkat / Narwhal or newer recommended | Recommended IDE |
 
 Configure your local Android SDK location in `local.properties`:
@@ -24,7 +23,7 @@ sdk.dir=/path/to/your/Android/sdk
 
 ---
 
-## 2. Git Branching & Worktree Workflow
+## 2. Git Branching Workflow
 
 ### Branch Naming Conventions
 
@@ -33,40 +32,25 @@ sdk.dir=/path/to/your/Android/sdk
 - `refactor/<name>` — Code cleanup and architectural alignment without functional change.
 - `docs/<name>` — Documentation updates and additions.
 
-### Parallel Worktree Management via `Justfile`
-
-To avoid branch switching overhead and maintain clean build caches, use the built-in worktree recipes:
-
-```bash
-# Create an isolated worktree with synchronized local configurations
-just wt my-feature
-
-# List all active worktrees
-just wt-ls
-
-# Re-synchronize ignored configs (local.properties, docs symlink, assets)
-just wt-sync ../Aperire-wt-my-feature
-
-# Remove a worktree safely once merged
-just wt-rm my-feature
-```
-
 ---
 
-## 3. Developer Task Recipes (`Justfile`)
+## 3. Developer Commands
 
-All build, test, and typecheck commands are standardized in [`Justfile`](Justfile):
+All build, test, and static analysis tasks run directly via `./gradlew` and `bun`:
 
 | Task | Command | Description |
 | :--- | :--- | :--- |
-| **Fast Kotlin Check** | `just check` | Incremental compilation check (`./gradlew compileDebugKotlin`) (~1s) |
-| **Web Reader Typecheck** | `just check-web` | Typechecks Web Reader TypeScript code (`bun run typecheck`) (~0.3s) |
-| **Bundle Web Reader JS** | `just build-web` | Bundles `web-reader/src/index.ts` to `app/src/main/assets/reader/reader-bridge.js` (~30ms) |
-| **Web Reader Unit Tests** | `just test-web` | Runs TypeScript test suite with `bun test` (~50ms) |
-| **All Kotlin Tests** | `just test` | Runs all JUnit / Robolectric unit tests (`./gradlew testDebugUnitTest`) |
-| **Targeted Kotlin Test** | `just test-class <Name>` | Runs specific test class, e.g. `just test-class TxtParserTest` |
-| **Build Debug APK** | `just build` | Rebuilds Web assets and packages Debug APK (`./gradlew assembleDebug`) |
-| **Install & Relaunch** | `just run` | Builds assets, installs debug APK to connected device, and launches `MainActivity` |
+| **Fast Kotlin Check** | `./gradlew compileDebugKotlin` | Incremental Kotlin compilation check (~1s) |
+| **Detekt (All / Diff)** | `./gradlew detekt` / `./gradlew detektDiff` | Project-wide or git-changed Kotlin static analysis |
+| **Android Lint** | `./gradlew lintDebug` | Full Android Lint with stdout text report |
+| **Full Static Check** | `./gradlew staticCheck --continue` | Runs Kotlin compilation, Detekt, and Android Lint |
+| **Web Reader Typecheck** | `bun run --cwd web-reader typecheck` | Typechecks Web Reader TypeScript code (~0.3s) |
+| **Bundle Web Reader JS** | `bun run --cwd web-reader build` | Bundles `web-reader/src/index.ts` to `app/src/main/assets/reader/reader-bridge.js` |
+| **Web Reader Unit Tests** | `bun test --cwd web-reader` | Runs TypeScript test suite with `bun test` (~50ms) |
+| **All Kotlin Tests** | `./gradlew testDebugUnitTest` | Runs all JUnit / Robolectric unit tests |
+| **Targeted Kotlin Test** | `./gradlew testDebugUnitTest --tests "*<Name>*"` | Runs specific test class, e.g. `--tests "*TxtParserTest*"` |
+| **Build Debug APK** | `./gradlew buildWebReader assembleDebug` | Rebuilds Web assets and packages Debug APK |
+| **Install & Relaunch** | `./gradlew runDebug` | Builds assets, installs debug APK to connected device, and launches `MainActivity` |
 
 ---
 
@@ -130,9 +114,9 @@ Aperire follows the [Conventional Commits](https://www.conventionalcommits.org/)
 
 1. **Create a Topic Branch**: Branch off `main` with an appropriate prefix (`feature/`, `bugfix/`).
 2. **Implement & Validate**:
-   - Run `just check` to verify static compilation.
-   - Run `just test-web` and `just check-web` if modifying `web-reader/`.
-   - Run relevant unit tests (`just test-class <Name>` or `just test`).
+   - Run `./gradlew compileDebugKotlin` to verify static compilation.
+   - Run `bun run --cwd web-reader typecheck` and `bun test --cwd web-reader` if modifying `web-reader/`.
+   - Run relevant unit tests (`./gradlew testDebugUnitTest --tests "*<Name>*"` or `./gradlew testDebugUnitTest`).
 3. **Ensure Clean History**: Rebase against the latest `main`. Squash noisy checkpoint commits into logical, well-described commits.
 4. **Submit PR**: Provide a clear summary of changes, rationale, and manual test steps completed.
 
@@ -144,7 +128,7 @@ For maintainers producing release artifacts:
 
 ```bash
 # 1. Ensure latest minified Web Reader bundle
-just build-web
+bun run --cwd web-reader build
 
 # 2. Build Release APK (requires keystore.properties or uses debug fallback)
 ./gradlew assembleRelease

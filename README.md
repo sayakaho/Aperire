@@ -40,7 +40,6 @@
 | **JDK** | Java 17+ (`compileOptions` targets Java 17; JDK 21 recommended for Gradle 9.6 / AGP 9.4) | Build |
 | **Android Studio** | Narwhal / Otter or newer recommended | IDE |
 | **Bun** | `>= 1.x` | Rebuilding `web-reader` |
-| **just** *(optional)* | Any recent version | Task runner (`Justfile`) |
 
 ## Build & Run
 
@@ -55,7 +54,7 @@ cd Aperire
 2. *(Optional)* If you modify `web-reader/src/`, install dependencies and bundle the WebView bridge asset:
    ```bash
    cd web-reader && bun install && cd ..
-   just build-web
+   bun run --cwd web-reader build
    ```
 3. Build and install the debug APK onto a connected device or emulator:
    ```bash
@@ -64,21 +63,21 @@ cd Aperire
 
 ### Development Commands
 
-Project tasks are managed via [`Justfile`](Justfile) (all Gradle commands work directly via `./gradlew` as well):
+All build, check, and test tasks run directly via `./gradlew` and `bun`:
 
-| Purpose | `just` Recipe | Underlying Command |
-| :--- | :--- | :--- |
-| **Fast Kotlin typecheck** | `just check` | `./gradlew compileDebugKotlin` |
-| **Detekt + Compose rules** | `just detekt` / `just detekt-diff` | `./gradlew detekt` |
-| **Android Lint** | `just lint` | `./gradlew lintDebug` |
-| **Full static diagnostics** | `just static-check` | `./gradlew compileDebugKotlin detekt lintDebug --continue` |
-| **Web Reader typecheck** | `just check-web` | `bun run --cwd web-reader typecheck` |
-| **Bundle Web Reader JS** | `just build-web` | `bun run --cwd web-reader typecheck && bun build ...` |
-| **Run Web Reader tests** | `just test-web` | `bun test --cwd web-reader` |
-| **Run all Kotlin unit tests** | `just test` | `./gradlew testDebugUnitTest` |
-| **Run targeted test** | `just test-class <Name>` | `./gradlew testDebugUnitTest --tests "*<Name>*"` |
-| **Build Debug APK** | `just build` | `just build-web && ./gradlew assembleDebug` |
-| **Install & run on device** | `just run` | `just build-web && ./gradlew installDebug && adb shell am start ...` |
+| Purpose | Command |
+| :--- | :--- |
+| **Fast Kotlin typecheck** | `./gradlew compileDebugKotlin` |
+| **Detekt + Compose rules** | `./gradlew detekt` / `./gradlew detektDiff` |
+| **Android Lint** | `./gradlew lintDebug` |
+| **Full static diagnostics** | `./gradlew staticCheck --continue` |
+| **Web Reader typecheck** | `bun run --cwd web-reader typecheck` *(or `./gradlew checkWebReader`)* |
+| **Bundle Web Reader JS** | `bun run --cwd web-reader build` *(or `./gradlew buildWebReader`)* |
+| **Run Web Reader tests** | `bun test --cwd web-reader` *(or `./gradlew testWebReader`)* |
+| **Run all Kotlin unit tests** | `./gradlew testDebugUnitTest` |
+| **Run targeted test** | `./gradlew testDebugUnitTest --tests "*<Name>*"` |
+| **Build Debug APK** | `./gradlew buildWebReader assembleDebug` |
+| **Install & run on device** | `./gradlew runDebug` |
 
 ### Releases & Versioning
 
@@ -136,7 +135,6 @@ Aperire/
 │   ├── src/                        # Stage orchestrator, layouts, cache, gestures, selection, bridge & tests
 │   └── package.json
 ├── gradle/libs.versions.toml       # Centralized dependency catalog (Compose BOM, M3E, Nav3, Room, etc.)
-├── Justfile                        # Developer task recipes
 ├── PRIVACY.md                      # Privacy policy & Google API Limited Use disclosure
 ├── AGENTS.md                       # AI coding agent architectural rules & verification policy
 └── LICENSE

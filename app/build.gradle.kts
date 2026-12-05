@@ -159,6 +159,115 @@ if (!detektTarget.isNullOrBlank()) {
     }
 }
 
+tasks.register<dev.detekt.gradle.Detekt>("detektDiff") {
+    group = "verification"
+    description = "Run Detekt only on git-modified or untracked Kotlin files under app/src."
+    buildUponDefaultConfig.set(true)
+    allRules.set(false)
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    baseline.set(rootProject.file("config/detekt/detekt-baseline.xml"))
+    parallel.set(true)
+
+    val repoRoot = rootProject.projectDir
+    val modifiedKtFiles = providers.exec {
+        workingDir = repoRoot
+        isIgnoreExitValue = true
+        commandLine(
+            "git",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--",
+            "app/src"
+        )
+    }.standardOutput.asText.map { raw ->
+        val tokens = raw.split('\u0000')
+        val paths = linkedSetOf<String>()
+        var i = 0
+        while (i < tokens.size) {
+            val entry = tokens[i]
+            i++
+            if (entry.length < 4) continue
+            val status = entry.substring(0, 2)
+            val path = entry.substring(3)
+            // Renamed/copied entries emit the original path as the next NUL-separated token
+            if (status[0] == 'R' || status[0] == 'C') {
+                i++
+            }
+            if (status[0] == 'D' || status[1] == 'D') continue
+            if (path.endsWith(".kt")) {
+                paths.add(path)
+            }
+        }
+        paths.map { repoRoot.resolve(it) }.filter { it.isFile }
+    }
+    setSource(files(modifiedKtFiles))
+}
+
+val printLintDebugReport = tasks.register("printLintDebugReport") {
+    val reportFile = layout.buildDirectory.file("reports/lint-results-debug.txt")
+    doLast {
+        val file = reportFile.get().asFile
+        if (file.isFile) {
+            logger.lifecycle(file.readText())
+        }
+    }
+}
+
+tasks.matching { it.name == "lintDebug" }.configureEach {
+    finalizedBy(printLintDebugReport)
+}
+
+val webReaderDir = rootProject.file("web-reader")
+val webReaderBundle = layout.projectDirectory.file("src/main/assets/reader/reader-bridge.js")
+
+tasks.register<Exec>("checkWebReader") {
+    group = "verification"
+    description = "Run TypeScript static typecheck for web-reader."
+    workingDir = webReaderDir
+    commandLine("bun", "run", "typecheck")
+}
+
+tasks.register<Exec>("testWebReader") {
+    group = "verification"
+    description = "Run Bun unit tests for web-reader."
+    workingDir = webReaderDir
+    commandLine("bun", "test")
+}
+
+val buildWebReader = tasks.register<Exec>("buildWebReader") {
+    group = "build"
+    description = "Typecheck and bundle web-reader into app/src/main/assets/reader/reader-bridge.js."
+    workingDir = webReaderDir
+    inputs.dir(webReaderDir.resolve("src"))
+    inputs.file(webReaderDir.resolve("package.json"))
+    inputs.file(webReaderDir.resolve("tsconfig.json"))
+    outputs.file(webReaderBundle)
+    commandLine("bun", "run", "build")
+}
+
+// Ensure reader-bridge.js is updated before assets merge whenever buildWebReader is in the task graph
+tasks.matching { it.name == "mergeDebugAssets" }.configureEach {
+    mustRunAfter(buildWebReader)
+}
+
+tasks.register("staticCheck") {
+    group = "verification"
+    description = "Run Kotlin compilation, Detekt, and Android Lint."
+    dependsOn("compileDebugKotlin", "detekt", "lintDebug")
+}
+
+tasks.register<Exec>("runDebug") {
+    group = "install"
+    description = "Build web-reader and debug APK, then delta-install and launch via Android CLI."
+    dependsOn(buildWebReader, "assembleDebug")
+    val debugApk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
+    doFirst {
+        commandLine("android", "run", debugApk.get().asFile.absolutePath)
+    }
+}
+
 composeCompiler {
     stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_compiler_config.conf"))
 }

@@ -129,4 +129,4 @@ Before finalizing any changes involving UI text or string resources, verify:
 - [ ] **Clean punctuation**: Do all button labels and single-line headers omit trailing periods?
 - [ ] **Positional arguments**: Do all format strings use `%1$s` / `%1$d` syntax?
 - [ ] **Complete parity**: Are all new keys present across all 4 modular files in `values/`, `values-zh-rCN/`, and `values-ja/` in identical relative order?
-- [ ] **Compile check**: Did `just check` pass without resource-missing errors?
+- [ ] **Compile check**: Did `./gradlew compileDebugKotlin` pass without resource-missing errors?
