@@ -93,7 +93,7 @@ jobs:
                 web-reader/*)
                   WEB_READER="true"
                   ;;
-                app/*|gradle/*|config/detekt/*|build.gradle.kts|settings.gradle.kts|gradle.properties|gradlew|PRIVACY.md|LICENSE)
+                app/*|gradle/*|config/detekt/*|scripts/*|build.gradle.kts|settings.gradle.kts|gradle.properties|gradlew|PRIVACY.md|LICENSE)
                   ANDROID="true"
                   ;;
               esac
@@ -147,6 +147,12 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Verify AperireIcons manifest
+        run: bun run scripts/icons.ts check
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
