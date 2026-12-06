@@ -194,7 +194,10 @@ jobs:
           INPUT_GENERATE_NOTES: ${{ inputs.generate_notes }}
         run: |
           FOOTER_MARKER="<!-- aperire-release-footer -->"
-          EXISTING_BODY="$(gh api "repos/${REPO}/releases/tags/${RELEASE_TAG}" --jq '.body // ""' 2>/dev/null || true)"
+          EXISTING_BODY=""
+          if RAW_BODY="$(gh api "repos/${REPO}/releases/tags/${RELEASE_TAG}" --jq '.body // ""' 2>/dev/null)"; then
+            EXISTING_BODY="$RAW_BODY"
+          fi
           # Strip any previous generated footer so re-runs refresh metadata idempotently
           BASE_BODY="$(python3 -c 'import sys; m=sys.argv[1]; t=sys.stdin.read(); i=t.find(m); print((t[:i] if i!=-1 else t).strip())' "$FOOTER_MARKER" <<< "$EXISTING_BODY")"
 
