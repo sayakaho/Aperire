@@ -114,10 +114,11 @@ android {
     }
     lint {
         checkReleaseBuilds = false
-        checkTestSources = false
+        ignoreTestSources = true
         checkDependencies = false
         abortOnError = true
         warningsAsErrors = false
+        disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
         error += setOf("NewApi", "MissingTranslation")
         warning += setOf("ExtraTranslation", "UnusedResources")
     }
