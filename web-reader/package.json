@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && bun build src/index.ts --outfile=../app/src/main/assets/reader/reader-bridge.js --target=browser --format=iife --minify"
+    "build": "tsc --noEmit && bun build src/index.ts --outfile=../app/build/generated/webReaderAssets/reader/reader-bridge.js --target=browser --format=iife --minify"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

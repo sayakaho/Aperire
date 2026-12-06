@@ -31,7 +31,8 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = providers.gradleProperty("aperireVersionCode").orNull?.toIntOrNull() ?: 1
-        versionName = providers.gradleProperty("aperireVersionName").orNull?.takeIf { it.isNotBlank() } ?: "0.1.0"
+        versionName = providers.gradleProperty("aperireVersionName").orNull?.takeIf { it.isNotBlank() }
+            ?: "0.1.0" // x-release-please-version
         manifestPlaceholders["appName"] = "@string/app_name"
         manifestPlaceholders["oneDriveAuthScheme"] = "aperire"
         buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"${oneDriveClientId.replace("\"", "\\\"")}\"")
@@ -125,9 +126,25 @@ android {
     }
 }
 
+val privacyLastUpdated = providers.exec {
+    workingDir = rootProject.projectDir
+    isIgnoreExitValue = true
+    commandLine("git", "log", "-1", "--format=%cs", "--", "PRIVACY.md")
+}.standardOutput.asText.map { it.trim() }
+
 val syncLegalDocuments = tasks.register<Sync>("syncLegalDocuments") {
+    val updatedDate = privacyLastUpdated.get()
+    inputs.property("privacyLastUpdated", updatedDate)
     from(rootProject.file("LICENSE"))
-    from(rootProject.file("PRIVACY.md"))
+    from(rootProject.file("PRIVACY.md")) {
+        filter { line ->
+            if (line == "<!-- LAST_UPDATED -->") {
+                if (updatedDate.isNotEmpty()) "*Last updated: $updatedDate*" else ""
+            } else {
+                line
+            }
+        }
+    }
     into(layout.buildDirectory.dir("generated/legalAssets/legal"))
 }
 
@@ -220,7 +237,8 @@ tasks.matching { it.name == "lintDebug" }.configureEach {
 }
 
 val webReaderDir = rootProject.file("web-reader")
-val webReaderBundle = layout.projectDirectory.file("src/main/assets/reader/reader-bridge.js")
+val generatedWebReaderAssetsDir = layout.buildDirectory.dir("generated/webReaderAssets")
+val webReaderBundle = generatedWebReaderAssetsDir.map { it.file("reader/reader-bridge.js") }
 
 tasks.register<Exec>("checkWebReader") {
     group = "verification"
@@ -238,18 +256,34 @@ tasks.register<Exec>("testWebReader") {
 
 val buildWebReader = tasks.register<Exec>("buildWebReader") {
     group = "build"
-    description = "Typecheck and bundle web-reader into app/src/main/assets/reader/reader-bridge.js."
+    description = "Bundle web-reader into generated APK assets (reader/reader-bridge.js)."
     workingDir = webReaderDir
     inputs.dir(webReaderDir.resolve("src"))
     inputs.file(webReaderDir.resolve("package.json"))
     inputs.file(webReaderDir.resolve("tsconfig.json"))
     outputs.file(webReaderBundle)
-    commandLine("bun", "run", "build")
+    val outputFile = webReaderBundle.get().asFile
+    commandLine(
+        "bun",
+        "build",
+        "src/index.ts",
+        "--outfile=${outputFile.absolutePath}",
+        "--target=browser",
+        "--format=iife",
+        "--minify",
+    )
 }
 
-// Ensure reader-bridge.js is updated before assets merge whenever buildWebReader is in the task graph
-tasks.matching { it.name == "mergeDebugAssets" }.configureEach {
-    mustRunAfter(buildWebReader)
+android.sourceSets.named("main") {
+    assets.directories.add(generatedWebReaderAssetsDir.get().asFile.absolutePath)
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(buildWebReader)
+}
+
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+    dependsOn(buildWebReader)
 }
 
 tasks.register("staticCheck") {

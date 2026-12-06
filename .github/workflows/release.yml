@@ -10,9 +10,22 @@ on:
         description: "Release tag (e.g. v0.1.0)"
         required: true
         type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag created by release-please"
+        required: true
+        type: string
+      generate_notes:
+        description: "Whether to auto-generate GitHub release notes (false when release-please already authored notes)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   build-and-release:
@@ -24,6 +37,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
 
       - name: Resolve release version metadata
         id: version
@@ -88,16 +102,11 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
 
-      - name: Build & test web-reader asset
+      - name: Typecheck & test web-reader
         run: |
           bun install --cwd web-reader --frozen-lockfile
           bun run --cwd web-reader typecheck
           bun test --cwd web-reader
-          bun build web-reader/src/index.ts \
-            --outfile=app/src/main/assets/reader/reader-bridge.js \
-            --target=browser \
-            --format=iife \
-            --minify
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -128,6 +137,11 @@ jobs:
           cp "$APK_SRC" "release-dist/Aperire-${VERSION}.apk"
           (cd release-dist && sha256sum "Aperire-${VERSION}.apk" > SHA256SUMS.txt)
 
+      - name: Attest APK build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release-dist/Aperire-${{ steps.version.outputs.name }}.apk
+
       - name: Archive R8 mapping file
         uses: actions/upload-artifact@v4
         with:
@@ -142,7 +156,7 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           name: Aperire ${{ steps.version.outputs.tag }}
           prerelease: ${{ steps.version.outputs.prerelease }}
-          generate_release_notes: true
+          generate_release_notes: ${{ github.event_name != 'workflow_call' || inputs.generate_notes }}
           files: |
             release-dist/Aperire-${{ steps.version.outputs.name }}.apk
             release-dist/SHA256SUMS.txt

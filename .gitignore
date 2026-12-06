@@ -40,9 +40,6 @@ Thumbs.db
 # Skill reference sources cache
 .agents/skills/md3e-advisor/references/
 
-# Built assets from web-reader
-app/src/main/assets/reader/reader-bridge.js
-
 # Temporary scratch & compiler caches
 test_split.kt
 .kotlin/

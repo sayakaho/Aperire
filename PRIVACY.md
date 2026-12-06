@@ -1,6 +1,6 @@
 # Privacy Policy for Aperire
 
-*Last updated: December 5, 2026*
+<!-- LAST_UPDATED -->
 
 **Aperire** is an open-source, local-first Android e-book reader. We respect your privacy and design the app so that your books, reading habits, and notes remain under your control.
 
@@ -79,6 +79,7 @@ When you manually tap **Check for updates** or open **Changelog** in **Settings 
 - **Storage / SAF (`ACTION_OPEN_DOCUMENT`, `ACTION_VIEW`, `ACTION_SEND`)**: Used only to read book files, custom fonts, or backup folders you explicitly select or share into Aperire.
 - **Network (`INTERNET`, `ACCESS_NETWORK_STATE`)**: Used only for user-initiated cloud sync, cloud folder transfers, online cover search, and manual update/changelog checks.
 - **Notifications & Foreground Services (`POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`)**: Used only to display active Text-to-Speech (TTS) playback controls and cloud book transfer progress.
+- **App Updates (`REQUEST_INSTALL_PACKAGES`)**: Used only when you explicitly download a new Aperire release in **Settings → About** and tap to launch Android's package installer for that APK.
 
 ## 5. Children's Privacy
 

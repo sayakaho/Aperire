@@ -3,6 +3,9 @@ contact_links:
   - name: Security Vulnerability Report
     url: https://github.com/sayakaho/Aperire/security/advisories/new
     about: Privately report a security vulnerability instead of opening a public issue.
+  - name: Questions & Ideas (Discussions)
+    url: https://github.com/sayakaho/Aperire/discussions
+    about: Ask questions, share reading setups, or discuss ideas before opening an issue.
   - name: Privacy Policy
     url: https://github.com/sayakaho/Aperire/blob/main/PRIVACY.md
-    about: Read how Aperire handles local storage, WebDAV, and Google Drive permissions.
+    about: Read how Aperire handles local storage, cloud sync (Google Drive, OneDrive, WebDAV, S3), and permissions.

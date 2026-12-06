@@ -15,7 +15,7 @@ Local-first Android e-book reader (`EPUB`, `MOBI`, `AZW3` & `TXT`) built with **
 | :--- | :--- | :--- |
 | **UI & Design** | Jetpack Compose + MD3E, `MaterialKolor`, `Coil`, `Sora Editor` | Dynamic theme/motion (`ui/designsystem/`), covers & custom CSS editor |
 | **Navigation** | Jetpack Navigation 3 (`NavBackStack`, `kotlinx.serialization`) | Type-safe routes, predictive back & cover transitions (`ui/navigation/`) |
-| **Web Reader** | TypeScript (`web-reader/src/`) + `WebView` | Bundled via `bun build` into `app/src/main/assets/reader/reader-bridge.js` |
+| **Web Reader** | TypeScript (`web-reader/src/`) + `WebView` | Bundled automatically by Gradle (`buildWebReader`) into generated APK assets (`reader/reader-bridge.js`) |
 | **Persistence & Sync** | Room (`KSP`), DataStore Preferences, `WorkManager`, `OkHttp` | Local SSOT (`data/db/`, `data/preferences/`), WebDAV & Google Drive sync |
 | **Parsing & TTS** | `TxtParser`, `EpubParser` (`Jsoup`), `MobiParser`, `commons-compress`, `AndroidSVG`, `TextToSpeech` | `EPUB` / `MOBI` / `AZW3` / `TXT` ingestion (`data/parser/`) & playback (`data/tts/`) |
 
@@ -81,7 +81,7 @@ All build, static analysis, and test tasks run natively through `./gradlew` and 
 | **Full Static Diagnostics** | `./gradlew staticCheck --continue` | `compileDebugKotlin` + `detekt` + `lintDebug` |
 | **Web Reader** | `./gradlew checkWebReader` / `buildWebReader` / `testWebReader` | Or directly `bun run --cwd web-reader typecheck` / `build` and `bun test --cwd web-reader` |
 | **Kotlin Unit & UI Tests** | `./gradlew testDebugUnitTest --tests "*<Name>*"` / `./gradlew testDebugUnitTest` | Targeted class/method test or full JVM unit/Robolectric suite |
-| **Build & Device Run** | `./gradlew buildWebReader assembleDebug` / `./gradlew runDebug` | Bundle Web Reader + build APK / delta-install & launch via `android run` (or `android run` directly for Kotlin-only edits) |
+| **Build & Device Run** | `./gradlew assembleDebug` / `./gradlew runDebug` | Auto-bundles Web Reader + builds APK / delta-installs & launches via `android run` (or `android run` directly for Kotlin-only edits) |
 
 ### Tiered Verification Strategy
 

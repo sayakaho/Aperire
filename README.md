@@ -8,8 +8,8 @@
 
 [![Release](https://img.shields.io/github/v/release/sayakaho/Aperire?sort=semver&label=Release)](https://github.com/sayakaho/Aperire/releases/latest)
 [![CI](https://github.com/sayakaho/Aperire/actions/workflows/ci.yml/badge.svg)](https://github.com/sayakaho/Aperire/actions/workflows/ci.yml)
-[![Android](https://img.shields.io/badge/Android-12%2B%20(API%2031--36)-3DDC84.svg)](https://developer.android.com/)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.3.20-7F52FF.svg)](https://kotlinlang.org/)
+[![Android](https://img.shields.io/badge/Android-12%2B-3DDC84.svg)](https://developer.android.com/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF.svg)](https://kotlinlang.org/)
 [![Material 3](https://img.shields.io/badge/Material%203-Expressive-6750A4.svg)](https://m3.material.io/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
@@ -47,7 +47,7 @@ Download the latest signed APK directly from [GitHub Releases](https://github.co
 | **Android Device / Emulator** | Android 12+ (`minSdk 31`, `targetSdk 36`, `compileSdk 37`) | Runtime |
 | **JDK** | Java 17+ (`compileOptions` targets Java 17; JDK 21 recommended for Gradle 9.6 / AGP 9.4) | Build |
 | **Android Studio** | Narwhal / Otter or newer recommended | IDE |
-| **Bun** | `>= 1.x` | Rebuilding `web-reader` |
+| **Bun** | `>= 1.x` | Bundling `web-reader` (invoked automatically by Gradle) |
 
 ## Build & Run
 
@@ -58,15 +58,16 @@ git clone https://github.com/sayakaho/Aperire.git
 cd Aperire
 ```
 
-1. Ensure `local.properties` points to your Android SDK (`sdk.dir=...`).
-2. *(Optional)* If you modify `web-reader/src/`, install dependencies and bundle the WebView bridge asset:
-   ```bash
-   cd web-reader && bun install && cd ..
-   bun run --cwd web-reader build
-   ```
-3. Build and install the debug APK onto a connected device or emulator:
+1. Ensure `local.properties` points to your Android SDK (`sdk.dir=...`) and `bun` is available in `PATH`.
+2. Build and install the debug APK onto a connected device or emulator (`buildWebReader` runs automatically during Gradle builds):
    ```bash
    ./gradlew installDebug
+   ```
+3. *(Optional)* If you want to run TypeScript typechecking or unit tests on `web-reader/src/`, install its dev dependencies once:
+   ```bash
+   bun install --cwd web-reader
+   bun run --cwd web-reader typecheck
+   bun test --cwd web-reader
    ```
 
 ### Development Commands
@@ -80,16 +81,16 @@ All build, check, and test tasks run directly via `./gradlew` and `bun`:
 | **Android Lint** | `./gradlew lintDebug` |
 | **Full static diagnostics** | `./gradlew staticCheck --continue` |
 | **Web Reader typecheck** | `bun run --cwd web-reader typecheck` *(or `./gradlew checkWebReader`)* |
-| **Bundle Web Reader JS** | `bun run --cwd web-reader build` *(or `./gradlew buildWebReader`)* |
+| **Bundle Web Reader JS** | `./gradlew buildWebReader` *(runs automatically during APK builds)* |
 | **Run Web Reader tests** | `bun test --cwd web-reader` *(or `./gradlew testWebReader`)* |
 | **Run all Kotlin unit tests** | `./gradlew testDebugUnitTest` |
 | **Run targeted test** | `./gradlew testDebugUnitTest --tests "*<Name>*"` |
-| **Build Debug APK** | `./gradlew buildWebReader assembleDebug` |
+| **Build Debug APK** | `./gradlew assembleDebug` |
 | **Install & run on device** | `./gradlew runDebug` |
 
 ### Releases & Versioning
 
-Releases follow Semantic Versioning (`vMAJOR.MINOR.PATCH`, starting from `v0.1.0`) and are automated via [`.github/workflows/release.yml`](.github/workflows/release.yml) when pushing a `v*` tag (rebuilding `web-reader`, building a signed release `APK` via repository secrets, and publishing `Aperire-<version>.apk` with `SHA256SUMS.txt` to GitHub Releases). See [`CHANGELOG.md`](CHANGELOG.md) for release notes.
+Releases follow Semantic Versioning (`vMAJOR.MINOR.PATCH`) and are fully automated via [`.github/workflows/release-please.yml`](.github/workflows/release-please.yml) and [`.github/workflows/release.yml`](.github/workflows/release.yml): merging a Release PR automatically updates [`CHANGELOG.md`](CHANGELOG.md), tags the release, signs `Aperire-<version>.apk`, generates `SHA256SUMS.txt` with SLSA build provenance attestation, and publishes it to GitHub Releases.
 
 ## Architecture
 
@@ -114,8 +115,8 @@ app/ (Single-Module Layered Architecture)
            ├── TXT (TxtParser), EPUB (EpubParser) & MOBI/AZW3 (MobiParser) pipelines
            └── Google Drive, OneDrive, WebDAV & S3-compatible remote sync / transfer gateways
 
-web-reader/ — TypeScript Reading Stage (Bundled via Bun)
-   └──► app/src/main/assets/reader/reader-bridge.js
+web-reader/ — TypeScript Reading Stage (Bundled automatically via Gradle + Bun)
+   └──► app/build/generated/webReaderAssets/reader/reader-bridge.js
            ├── Persistent App Shell, two-tier ChapterCache & stage lifecycle
            ├── Paged multi-column, continuous vertical scroll & vertical-RTL layouts
            └── Touch gestures, damped overscroll, search/TTS highlights & selection bridge
@@ -134,7 +135,7 @@ Aperire/
 │   │   ├── ui/                     # Compose screens, designsystem (kit/theme/icons), navigation, reader
 │   │   ├── AperireApplication.kt
 │   │   └── MainActivity.kt
-│   ├── src/main/assets/reader/     # Bundled Web Reader script output (reader-bridge.js)
+│   ├── src/main/assets/reader/     # Static Web Reader assets (reader-theme.css)
 │   ├── src/main/res/               # Multilingual strings (en / zh-rCN / ja), xml configs & drawables
 │   ├── src/main/baseline-prof.txt  # ART AOT Baseline Profile rules
 │   ├── src/test/                   # JUnit / Robolectric unit & headless Compose UI tests

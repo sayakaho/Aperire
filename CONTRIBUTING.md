@@ -21,6 +21,8 @@ Configure your local Android SDK location in `local.properties`:
 sdk.dir=/path/to/your/Android/sdk
 ```
 
+> **No private credentials required**: Building debug APKs and running all Kotlin and `web-reader` unit tests work out of the box without configuring any signing keystore, Google OAuth credentials, or OneDrive client IDs.
+
 ---
 
 ## 2. Git Branching Workflow
@@ -45,11 +47,11 @@ All build, test, and static analysis tasks run directly via `./gradlew` and `bun
 | **Android Lint** | `./gradlew lintDebug` | Full Android Lint with stdout text report |
 | **Full Static Check** | `./gradlew staticCheck --continue` | Runs Kotlin compilation, Detekt, and Android Lint |
 | **Web Reader Typecheck** | `bun run --cwd web-reader typecheck` | Typechecks Web Reader TypeScript code (~0.3s) |
-| **Bundle Web Reader JS** | `bun run --cwd web-reader build` | Bundles `web-reader/src/index.ts` to `app/src/main/assets/reader/reader-bridge.js` |
+| **Bundle Web Reader JS** | `./gradlew buildWebReader` | Automatically invoked by APK builds into `app/build/generated/webReaderAssets/reader/reader-bridge.js` |
 | **Web Reader Unit Tests** | `bun test --cwd web-reader` | Runs TypeScript test suite with `bun test` (~50ms) |
 | **All Kotlin Tests** | `./gradlew testDebugUnitTest` | Runs all JUnit / Robolectric unit tests |
 | **Targeted Kotlin Test** | `./gradlew testDebugUnitTest --tests "*<Name>*"` | Runs specific test class, e.g. `--tests "*TxtParserTest*"` |
-| **Build Debug APK** | `./gradlew buildWebReader assembleDebug` | Rebuilds Web assets and packages Debug APK |
+| **Build Debug APK** | `./gradlew assembleDebug` | Automatically bundles Web Reader assets and packages Debug APK |
 | **Install & Relaunch** | `./gradlew runDebug` | Builds assets, installs debug APK to connected device, and launches `MainActivity` |
 
 ---
@@ -127,12 +129,9 @@ Aperire follows the [Conventional Commits](https://www.conventionalcommits.org/)
 For maintainers producing local release artifacts:
 
 ```bash
-# 1. Ensure latest minified Web Reader bundle
-bun run --cwd web-reader build
-
-# 2. Build signed Release APK (requires keystore.properties or SIGNING_* env vars)
+# Build signed Release APK (automatically runs buildWebReader; requires keystore.properties or SIGNING_* env vars)
 ./gradlew assembleRelease
 # Output: app/build/outputs/apk/release/app-release.apk
 ```
 
-Official releases are published automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml) on `v*` tags using GitHub Repository Secrets.
+Official releases are automated via [`.github/workflows/release-please.yml`](.github/workflows/release-please.yml) and [`.github/workflows/release.yml`](.github/workflows/release.yml): merging a Release PR (or pushing a `v*` tag) updates `CHANGELOG.md`, tags the release, signs the APK with GitHub Repository Secrets, and publishes the release with `SHA256SUMS.txt` and build provenance attestation.
