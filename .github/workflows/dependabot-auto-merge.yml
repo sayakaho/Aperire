@@ -1,0 +1,55 @@
+name: Dependabot Auto-Merge
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    name: Enable Auto-Merge for Safe Dependabot PRs
+    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enable auto-merge when eligible
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+          DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
+        run: |
+          if [ "$UPDATE_TYPE" != "version-update:semver-patch" ] && [ "$UPDATE_TYPE" != "version-update:semver-minor" ]; then
+            echo "::notice::Skipping auto-merge for update type '${UPDATE_TYPE}' (${DEPENDENCY_NAMES})."
+            exit 0
+          fi
+
+          # Keep core Android toolchain upgrades under manual review.
+          case "$DEPENDENCY_NAMES" in
+            *com.android.tools.build*|*com.android.application*|*org.jetbrains.kotlin*|*com.google.devtools.ksp*|*androidx.compose:compose-bom*|*gradle-wrapper*)
+              echo "::notice::Skipping auto-merge for core toolchain dependency (${DEPENDENCY_NAMES})."
+              exit 0
+              ;;
+          esac
+
+          ALLOW_AUTO_MERGE="$(gh api "repos/${REPO}" --jq '.allow_auto_merge // false')"
+          if [ "$ALLOW_AUTO_MERGE" != "true" ]; then
+            echo "::notice::Repository auto-merge is disabled; enable 'Allow auto-merge' and main branch protection to merge automatically."
+            exit 0
+          fi
+
+          if ! MERGE_ERR="$(gh pr merge --auto --squash "$PR_URL" 2>&1)"; then
+            echo "::warning::Could not enable auto-merge (ensure main branch protection with required checks is configured): ${MERGE_ERR}"
+            exit 0
+          fi
+          echo "Enabled auto-merge (--squash) for ${PR_URL} (${UPDATE_TYPE}: ${DEPENDENCY_NAMES})."

@@ -347,3 +347,11 @@ jobs:
 
       - name: Build unsigned Release APK (R8)
         run: ./gradlew assembleRelease --stacktrace
+
+      - name: Report APK size breakdown
+        shell: bash
+        run: |
+          APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ -n "$APK_PATH" ]; then
+            python3 scripts/apk-size-report.py "$APK_PATH" --title "Release Dry-Run APK Size Breakdown" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

@@ -163,6 +163,7 @@ jobs:
           echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
           echo "apk_size=$APK_SIZE" >> "$GITHUB_OUTPUT"
           echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
+          python3 scripts/apk-size-report.py "release-dist/${APK_NAME}" --title "Release ${VERSION} APK Size Breakdown" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Attest APK build provenance
         if: github.event.repository.visibility == 'public'

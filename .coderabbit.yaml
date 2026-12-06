@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "en-US"
+early_access: false
+
+reviews:
+  profile: "chill"
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  changed_files_summary: false
+  sequence_diagrams: false
+  assess_linked_issues: true
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
+  auto_apply_labels: false
+  suggested_reviewers: false
+  auto_assign_reviewers: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - main
+    ignore_title_keywords:
+      - "WIP"
+      - "DO NOT MERGE"
+      - "chore(main): release"
+    ignore_usernames:
+      - "dependabot[bot]"
+      - "release-please[bot]"
+      - "github-actions[bot]"
+  path_filters:
+    - "!**/bun.lock"
+    - "!**/*.lock"
+    - "!config/detekt/detekt-baseline.xml"
+    - "!scripts/icons-manifest.json"
+    - "!app/src/main/java/com/dollchestra/aperire/ui/designsystem/icons/symbols/**"
+    - "!docs/**"
+    - "!*.md"
+  path_instructions:
+    - path: "app/src/main/java/com/dollchestra/aperire/domain/**"
+      instructions: "Enforce 100% pure Kotlin: flag any android.* or data/ imports."
+    - path: "app/src/main/java/com/dollchestra/aperire/ui/**"
+      instructions: "Flag direct Room DAO access, raw SAF file I/O, hardcoded Color(0xFF...) hex tokens, or delay/sleep/setTimeout timing speculation."
+    - path: "web-reader/src/**"
+      instructions: "Ensure Web Reader never persists independent reading progress (split-brain state) and avoids setTimeout/requestAnimationFrame layout readiness guessing."
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
