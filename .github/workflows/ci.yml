@@ -47,6 +47,8 @@ jobs:
     outputs:
       web_reader: ${{ steps.filter.outputs.web_reader }}
       android: ${{ steps.filter.outputs.android }}
+      detekt_full: ${{ steps.filter.outputs.detekt_full }}
+      android_lint: ${{ steps.filter.outputs.android_lint }}
       release: ${{ steps.filter.outputs.release }}
     steps:
       - name: Checkout repository
@@ -78,10 +80,16 @@ jobs:
 
           WEB_READER="false"
           ANDROID="false"
+          DETEKT_FULL="false"
+          PR_LINT="false"
+          PR_RELEASE="false"
 
           if [ "$RUN_ALL" = "true" ]; then
             WEB_READER="true"
             ANDROID="true"
+            DETEKT_FULL="true"
+            PR_LINT="true"
+            PR_RELEASE="true"
           else
             while IFS= read -r file; do
               [ -z "$file" ] && continue
@@ -89,26 +97,57 @@ jobs:
                 .github/workflows/ci.yml)
                   WEB_READER="true"
                   ANDROID="true"
+                  DETEKT_FULL="true"
+                  PR_LINT="true"
+                  PR_RELEASE="true"
                   ;;
                 web-reader/*)
                   WEB_READER="true"
                   ;;
-                app/*|gradle/*|config/detekt/*|scripts/*|build.gradle.kts|settings.gradle.kts|gradle.properties|gradlew|PRIVACY.md|LICENSE)
+                config/detekt/*)
+                  ANDROID="true"
+                  DETEKT_FULL="true"
+                  ;;
+                app/proguard-rules.pro)
+                  ANDROID="true"
+                  PR_RELEASE="true"
+                  ;;
+                app/src/main/res/*)
+                  ANDROID="true"
+                  PR_LINT="true"
+                  ;;
+                app/src/main/AndroidManifest.xml|app/build.gradle.kts|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/*)
+                  ANDROID="true"
+                  DETEKT_FULL="true"
+                  PR_LINT="true"
+                  PR_RELEASE="true"
+                  ;;
+                app/*|scripts/*|gradlew|PRIVACY.md|LICENSE)
                   ANDROID="true"
                   ;;
               esac
             done <<< "$CHANGED_FILES"
           fi
 
-          RELEASE="false"
-          if [ "$ANDROID" = "true" ] || [ "$WEB_READER" = "true" ]; then
-            RELEASE="true"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            ANDROID_LINT="$PR_LINT"
+            RELEASE="$PR_RELEASE"
+          else
+            DETEKT_FULL="$ANDROID"
+            ANDROID_LINT="$ANDROID"
+            if [ "$ANDROID" = "true" ] || [ "$WEB_READER" = "true" ]; then
+              RELEASE="true"
+            else
+              RELEASE="false"
+            fi
           fi
 
           echo "web_reader=$WEB_READER" >> "$GITHUB_OUTPUT"
           echo "android=$ANDROID" >> "$GITHUB_OUTPUT"
+          echo "detekt_full=$DETEKT_FULL" >> "$GITHUB_OUTPUT"
+          echo "android_lint=$ANDROID_LINT" >> "$GITHUB_OUTPUT"
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
-          echo "Detected scope: web_reader=$WEB_READER android=$ANDROID release=$RELEASE"
+          echo "Detected scope (event=$EVENT_NAME): web_reader=$WEB_READER android=$ANDROID detekt_full=$DETEKT_FULL android_lint=$ANDROID_LINT release=$RELEASE"
 
   web-reader:
     name: Web Reader (Typecheck & Tests)
@@ -141,12 +180,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v5
         with:
-          distribution: temurin
-          java-version: "21"
+          fetch-depth: 0
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -154,11 +189,62 @@ jobs:
       - name: Verify AperireIcons manifest
         run: bun run scripts/icons.ts check
 
+      - name: Determine Detekt scope
+        id: detekt-scope
+        shell: bash
+        env:
+          DETEKT_FULL: ${{ needs.changes.outputs.detekt_full }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ "$DETEKT_FULL" = "true" ] || [ -z "$BASE_SHA" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            echo "run_gradle=true" >> "$GITHUB_OUTPUT"
+            echo "Detekt mode: full"
+            exit 0
+          fi
+
+          mapfile -t CHANGED_KT < <(git diff --name-only --diff-filter=ACMR "${BASE_SHA}...${HEAD_SHA}" -- 'app/src' | grep '\.kt$' || true)
+          COUNT="${#CHANGED_KT[@]}"
+
+          if [ "$COUNT" -eq 0 ]; then
+            echo "mode=skip" >> "$GITHUB_OUTPUT"
+            echo "run_gradle=false" >> "$GITHUB_OUTPUT"
+            echo "Detekt mode: skip (no changed Kotlin files under app/src)"
+          elif [ "$COUNT" -gt 50 ]; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            echo "run_gradle=true" >> "$GITHUB_OUTPUT"
+            echo "Detekt mode: full ($COUNT changed Kotlin files > 50)"
+          else
+            TARGETS="$(IFS=,; echo "${CHANGED_KT[*]}")"
+            echo "mode=diff" >> "$GITHUB_OUTPUT"
+            echo "run_gradle=true" >> "$GITHUB_OUTPUT"
+            echo "targets=$TARGETS" >> "$GITHUB_OUTPUT"
+            echo "Detekt mode: diff ($COUNT changed Kotlin file(s))"
+          fi
+
+      - name: Set up JDK 21
+        if: steps.detekt-scope.outputs.run_gradle == 'true'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
       - name: Set up Gradle
+        if: steps.detekt-scope.outputs.run_gradle == 'true'
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run Detekt
-        run: ./gradlew detekt --stacktrace
+        if: steps.detekt-scope.outputs.run_gradle == 'true'
+        env:
+          DETEKT_MODE: ${{ steps.detekt-scope.outputs.mode }}
+          DETEKT_TARGETS: ${{ steps.detekt-scope.outputs.targets }}
+        run: |
+          if [ "$DETEKT_MODE" = "diff" ]; then
+            ./gradlew detekt "-PdetektTarget=$DETEKT_TARGETS" --stacktrace
+          else
+            ./gradlew detekt --stacktrace
+          fi
 
   android-unit-tests:
     name: Android (Unit Tests)
@@ -203,7 +289,7 @@ jobs:
   android-lint:
     name: Android (Lint)
     needs: changes
-    if: needs.changes.outputs.android == 'true'
+    if: needs.changes.outputs.android_lint == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
