@@ -85,8 +85,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Run Detekt, Android Lint & Unit Tests
-        run: ./gradlew detekt lintDebug testDebugUnitTest --stacktrace
+      - name: Run Detekt
+        run: ./gradlew detekt --stacktrace
+
+      - name: Run Unit Tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Run Android Lint
+        run: ./gradlew lintDebug --stacktrace
 
       - name: Publish unit test report
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -128,5 +134,5 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build unsigned Release APK (R8 & LintVital)
+      - name: Build unsigned Release APK (R8)
         run: ./gradlew assembleRelease --stacktrace

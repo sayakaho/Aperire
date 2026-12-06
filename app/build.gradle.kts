@@ -113,6 +113,7 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
     lint {
+        checkReleaseBuilds = false
         checkDependencies = false
         abortOnError = true
         warningsAsErrors = false
