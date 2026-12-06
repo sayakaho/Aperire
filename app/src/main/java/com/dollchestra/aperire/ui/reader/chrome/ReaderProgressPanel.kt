@@ -29,9 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -78,6 +75,7 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.LocalWindowScrubState
 import com.dollchestra.aperire.domain.reader.MagneticDetentResult
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -332,7 +330,7 @@ fun ReaderProgressPanel(
                 .padding(bottom = 10.dp)
         ) {
             ChapterStepButton(
-                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                icon = AperireIcons.ArrowBack,
                 contentDescription = stringResource(R.string.reader_prev_chapter),
                 enabled = canPrevChapter,
                 onClick = {
@@ -550,7 +548,7 @@ fun ReaderProgressPanel(
             }
 
             ChapterStepButton(
-                icon = Icons.AutoMirrored.Filled.ArrowForward,
+                icon = AperireIcons.ArrowForward,
                 contentDescription = stringResource(R.string.reader_next_chapter),
                 enabled = canNextChapter,
                 onClick = {

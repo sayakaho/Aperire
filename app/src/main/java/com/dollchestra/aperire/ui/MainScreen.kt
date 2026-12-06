@@ -36,18 +36,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.BrightnessAuto
-import androidx.compose.material.icons.filled.Brush
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
@@ -141,6 +129,7 @@ import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.ui.components.cloud.CloudTransferTopBarAction
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.placeholderRes
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.kit.AperireChipSurfaceStyle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInputChip
@@ -257,9 +246,9 @@ enum class MainNavTab(
     @get:StringRes val titleRes: Int,
     val icon: ImageVector,
 ) {
-    Bookshelf(R.string.nav_bookshelf, Icons.AutoMirrored.Filled.MenuBook),
-    History(R.string.nav_history, Icons.Default.History),
-    Settings(R.string.nav_settings, Icons.Default.Settings),
+    Bookshelf(R.string.nav_bookshelf, AperireIcons.MenuBook),
+    History(R.string.nav_history, AperireIcons.History),
+    Settings(R.string.nav_settings, AperireIcons.Settings),
 }
 
 enum class MainBackAction {
@@ -833,9 +822,9 @@ private fun ThemeModeIconButton(
 ) {
     var buttonCenterInRoot by remember { mutableStateOf(Offset.Unspecified) }
     val icon = when (darkMode) {
-        DarkModePreference.System -> Icons.Default.BrightnessAuto
-        DarkModePreference.Light -> Icons.Default.LightMode
-        DarkModePreference.Dark -> Icons.Default.DarkMode
+        DarkModePreference.System -> AperireIcons.BrightnessAuto
+        DarkModePreference.Light -> AperireIcons.LightMode
+        DarkModePreference.Dark -> AperireIcons.DarkMode
     }
     val tooltipText = stringResource(
         R.string.appearance_theme_mode_toggle,
@@ -1236,8 +1225,8 @@ private fun DockSearchPill(
         }
     }
 
-    val searchIconPainter = rememberVectorPainter(Icons.Default.Search)
-    val backIconPainter = rememberVectorPainter(Icons.AutoMirrored.Filled.ArrowBack)
+    val searchIconPainter = rememberVectorPainter(AperireIcons.Search)
+    val backIconPainter = rememberVectorPainter(AperireIcons.ArrowBack)
 
     FloatingDockSurface(
         modifier = Modifier.drawWithContent {
@@ -1570,7 +1559,7 @@ private fun DockSearchAccessoryStrip(
                 searchBarState.recentQueries.forEach { historyQuery ->
                     AperireInputChip(
                         label = historyQuery,
-                        leadingIcon = Icons.Default.History,
+                        leadingIcon = AperireIcons.History,
                         surfaceStyle = AperireChipSurfaceStyle.Floating,
                         maxLabelWidth = DOCK_SEARCH_HISTORY_CHIP_MAX_WIDTH,
                         onClick = { searchActions.onSelectHistory(historyQuery) },
@@ -1637,10 +1626,10 @@ private fun <T> mergeActiveOption(
 ): List<T> = if (active == null || active in options) options else options + active
 
 private fun BookshelfSearchSuggestionKind.chipIcon(): ImageVector = when (this) {
-    BookshelfSearchSuggestionKind.Author -> Icons.Default.Person
-    BookshelfSearchSuggestionKind.Illustrator -> Icons.Default.Brush
-    BookshelfSearchSuggestionKind.Series -> Icons.AutoMirrored.Filled.MenuBook
-    BookshelfSearchSuggestionKind.Subject -> Icons.Default.Tag
+    BookshelfSearchSuggestionKind.Author -> AperireIcons.Person
+    BookshelfSearchSuggestionKind.Illustrator -> AperireIcons.Brush
+    BookshelfSearchSuggestionKind.Series -> AperireIcons.MenuBook
+    BookshelfSearchSuggestionKind.Subject -> AperireIcons.Tag
 }
 
 /** 将进度映射到 `[start, end]` 子区间并做 Hermite smoothstep 插值，用于多层元素的错峰交接。 */

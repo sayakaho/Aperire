@@ -23,19 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.BrightnessAuto
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -75,6 +62,7 @@ import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryListSection
 import com.dollchestra.aperire.ui.components.cloud.DirectoryListSection
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ColorPickerDialog
@@ -355,7 +343,7 @@ internal fun OnboardingWelcomeStep(
                         .background(colorScheme.primary.copy(alpha = 0.75f)),
                 )
                 Icon(
-                    imageVector = Icons.Default.Restore,
+                    imageVector = AperireIcons.Restore,
                     contentDescription = null,
                     tint = colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(19.dp),
@@ -379,7 +367,7 @@ internal fun OnboardingWelcomeStep(
                     )
                 }
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    imageVector = AperireIcons.KeyboardArrowRight,
                     contentDescription = null,
                     tint = colorScheme.outline,
                 )
@@ -437,9 +425,9 @@ internal fun OnboardingAppearanceStep(
                 onItemSelected = { onAction(OnboardingAction.SelectDarkMode(it)) },
                 itemIcon = { mode ->
                     when (mode) {
-                        DarkModePreference.System -> Icons.Default.BrightnessAuto
-                        DarkModePreference.Light -> Icons.Default.LightMode
-                        DarkModePreference.Dark -> Icons.Default.DarkMode
+                        DarkModePreference.System -> AperireIcons.BrightnessAuto
+                        DarkModePreference.Light -> AperireIcons.LightMode
+                        DarkModePreference.Dark -> AperireIcons.DarkMode
                     }
                 },
                 itemLabel = { stringResource(it.labelRes) },
@@ -635,7 +623,7 @@ internal fun OnboardingCloudSyncStep(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(
-                        imageVector = if (isConnected) Icons.Default.CheckCircle else Icons.Default.CloudOff,
+                        imageVector = if (isConnected) AperireIcons.CheckCircle else AperireIcons.CloudOff,
                         contentDescription = null,
                         tint = if (isConnected) greenAccent.onContainer else colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(13.dp),
@@ -761,14 +749,14 @@ private fun CloudServiceMorphListItem(
 
                 if (isConnected) {
                     Icon(
-                        imageVector = Icons.Default.CheckCircle,
+                        imageVector = AperireIcons.CheckCircle,
                         contentDescription = stringResource(R.string.onboarding_status_connected),
                         tint = greenAccent.onContainer,
                         modifier = Modifier.size(20.dp),
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        imageVector = AperireIcons.KeyboardArrowRight,
                         contentDescription = null,
                         tint = colorScheme.outline,
                     )
@@ -828,7 +816,7 @@ private fun ExpandedCloudServiceCard(
                 ) {
                     IconButton(onClick = { onAction(OnboardingAction.CollapseCloudService) }) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = AperireIcons.ArrowBack,
                             contentDescription = stringResource(R.string.onboarding_cloud_other_services),
                         )
                     }
@@ -956,7 +944,7 @@ private fun CloudServiceBadge(
                 )
             } else {
                 Icon(
-                    imageVector = Icons.Rounded.Cloud,
+                    imageVector = AperireIcons.Cloud,
                     contentDescription = null,
                     modifier = Modifier.size(OnboardingStepDefaults.LeadingIconSize),
                 )
@@ -981,7 +969,7 @@ private fun CloudServiceWatermark(
         )
     } else {
         Icon(
-            imageVector = Icons.Rounded.Cloud,
+            imageVector = AperireIcons.Cloud,
             contentDescription = null,
             tint = tint,
             modifier = modifier,
@@ -1061,7 +1049,7 @@ internal fun OnboardingStoragePermissionsStep(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.book_management_auto_sync_title),
                         subtitle = stringResource(R.string.book_management_auto_sync_desc),
-                        icon = Icons.Default.Sync,
+                        icon = AperireIcons.Sync,
                         checked = uiState.bookManagementSettings.autoSyncOnLaunch,
                         onCheckedChange = { onAction(OnboardingAction.ToggleAutoSyncOnLaunch(it)) },
                     )
@@ -1079,7 +1067,7 @@ internal fun OnboardingStoragePermissionsStep(
                         subtitle = folderName.ifBlank {
                             stringResource(R.string.onboarding_storage_backup_folder_desc)
                         },
-                        icon = Icons.Default.Folder,
+                        icon = AperireIcons.Folder,
                         onClick = { onAction(OnboardingAction.RequestLocalBackupDirectory) },
                     )
                 }
@@ -1094,7 +1082,7 @@ internal fun OnboardingStoragePermissionsStep(
                             },
                             leadingContent = {
                                 Icon(
-                                    imageVector = Icons.Default.Notifications,
+                                    imageVector = AperireIcons.Notifications,
                                     contentDescription = null,
                                     tint = if (uiState.isNotificationGranted) {
                                         greenAccent.onContainer
@@ -1129,7 +1117,7 @@ internal fun OnboardingStoragePermissionsStep(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.CheckCircle,
+                                                imageVector = AperireIcons.CheckCircle,
                                                 contentDescription = null,
                                                 modifier = Modifier.size(14.dp),
                                             )

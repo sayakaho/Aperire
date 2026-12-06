@@ -70,24 +70,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.CheckCircleOutline
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.SaveAlt
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -225,6 +207,7 @@ import com.dollchestra.aperire.ui.components.book.bookIllustrationAnchorKey
 import com.dollchestra.aperire.ui.components.book.decodeBookThumbnailBitmap
 import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
 import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.AdaptiveSheetEdge
@@ -858,7 +841,7 @@ fun BookDetailContent(
                     )
                     IconButton(onClick = { onAction(BookDetailAction.Back) }) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = AperireIcons.ArrowBack,
                             contentDescription = stringResource(R.string.reader_back),
                             tint = MaterialTheme.colorScheme.onSurface
                         )
@@ -2371,7 +2354,7 @@ private fun BookDetailMorphingReadCta(
                 Layout(
                     content = {
                         Icon(
-                            imageVector = Icons.Default.PlayArrow,
+                            imageVector = AperireIcons.PlayArrow,
                             contentDescription = null,
                             tint = contentColor,
                             modifier = Modifier
@@ -2607,7 +2590,7 @@ private fun BookDetailTopActionBar(
             onClick = onBack
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                imageVector = AperireIcons.ArrowBack,
                 contentDescription = stringResource(R.string.reader_back),
                 tint = MaterialTheme.colorScheme.onSurface
             )
@@ -2691,7 +2674,7 @@ private fun BookDetailTopActionBar(
                             text = cloudRemotePath,
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Default.ContentCopy,
+                                    imageVector = AperireIcons.ContentCopy,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -2716,7 +2699,7 @@ private fun BookDetailTopActionBar(
                 onClick = { showMoreMenu = true }
             ) {
                 Icon(
-                    imageVector = Icons.Default.MoreVert,
+                    imageVector = AperireIcons.MoreVert,
                     contentDescription = stringResource(R.string.book_detail_more_actions),
                     tint = MaterialTheme.colorScheme.onSurface
                 )
@@ -3091,7 +3074,7 @@ private fun BookDetailSheet(
                                                     shape = PillShape
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Default.DeleteOutline,
+                                                        imageVector = AperireIcons.Delete,
                                                         contentDescription = null,
                                                         modifier = Modifier.size(16.dp)
                                                     )
@@ -3147,7 +3130,7 @@ private fun BookDetailSheet(
                                         },
                                         trailingContent = {
                                             Icon(
-                                                imageVector = Icons.Default.Edit,
+                                                imageVector = AperireIcons.Edit,
                                                 contentDescription = stringResource(R.string.book_detail_categories_edit),
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(18.dp)
@@ -3210,9 +3193,9 @@ private fun BookDetailSheet(
                                                         )
                                                         Icon(
                                                             imageVector = if (paneDescExpanded) {
-                                                                Icons.Default.ExpandLess
+                                                                AperireIcons.ExpandLess
                                                             } else {
-                                                                Icons.Default.ExpandMore
+                                                                AperireIcons.ExpandMore
                                                             },
                                                             contentDescription = null,
                                                             tint = MaterialTheme.colorScheme.primary,
@@ -3317,7 +3300,7 @@ private fun BookDetailSheet(
                                                         )
                                                         Spacer(modifier = Modifier.width(4.dp))
                                                         Icon(
-                                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                            imageVector = AperireIcons.KeyboardArrowRight,
                                                             contentDescription = null,
                                                             tint = MaterialTheme.colorScheme.primary,
                                                             modifier = Modifier.size(18.dp)
@@ -3371,7 +3354,7 @@ private fun BookDetailSheet(
                                             selected = false,
                                             leadingContent = {
                                                 Icon(
-                                                    imageVector = Icons.Default.Bookmark,
+                                                    imageVector = AperireIcons.Bookmark,
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.outline,
                                                     modifier = Modifier.size(20.dp)
@@ -3400,7 +3383,7 @@ private fun BookDetailSheet(
                                             },
                                             leadingContent = {
                                                 Icon(
-                                                    imageVector = Icons.Default.Bookmark,
+                                                    imageVector = AperireIcons.Bookmark,
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(20.dp)
@@ -3445,7 +3428,7 @@ private fun BookDetailSheet(
                                                     modifier = Modifier.size(32.dp)
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.Default.DeleteOutline,
+                                                        imageVector = AperireIcons.Delete,
                                                         contentDescription = stringResource(R.string.action_delete),
                                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         modifier = Modifier.size(18.dp)
@@ -3483,9 +3466,9 @@ private fun BookDetailSheet(
                                                         Spacer(modifier = Modifier.width(4.dp))
                                                         Icon(
                                                             imageVector = if (paneBookmarksExpanded) {
-                                                                Icons.Default.ExpandLess
+                                                                AperireIcons.ExpandLess
                                                             } else {
-                                                                Icons.Default.ExpandMore
+                                                                AperireIcons.ExpandMore
                                                             },
                                                             contentDescription = null,
                                                             tint = MaterialTheme.colorScheme.primary,
@@ -4411,7 +4394,7 @@ private fun BookDetailMoreDropdownMenu(
                         variant = AperireMenuItemVariant.Destructive,
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Default.DeleteOutline,
+                                imageVector = AperireIcons.Delete,
                                 contentDescription = null
                             )
                         },
@@ -4427,7 +4410,7 @@ private fun BookDetailMoreDropdownMenu(
                         variant = AperireMenuItemVariant.Destructive,
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Default.DeleteOutline,
+                                imageVector = AperireIcons.Delete,
                                 contentDescription = null
                             )
                         },
@@ -4443,7 +4426,7 @@ private fun BookDetailMoreDropdownMenu(
                         variant = AperireMenuItemVariant.Destructive,
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Default.DeleteOutline,
+                                imageVector = AperireIcons.Delete,
                                 contentDescription = null
                             )
                         },
@@ -4463,7 +4446,7 @@ private fun BookDetailMoreDropdownMenu(
                 text = stringResource(R.string.book_detail_upload_to_cloud),
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Rounded.CloudUpload,
+                        imageVector = AperireIcons.CloudUpload,
                         contentDescription = null
                     )
                 },
@@ -4477,7 +4460,7 @@ private fun BookDetailMoreDropdownMenu(
             text = stringResource(R.string.book_detail_copy_title),
             leadingIcon = {
                 Icon(
-                    imageVector = Icons.Default.ContentCopy,
+                    imageVector = AperireIcons.ContentCopy,
                     contentDescription = null
                 )
             },
@@ -4491,7 +4474,7 @@ private fun BookDetailMoreDropdownMenu(
                 text = stringResource(R.string.book_detail_export_file),
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Default.SaveAlt,
+                        imageVector = AperireIcons.SaveAlt,
                         contentDescription = null
                     )
                 },
@@ -4506,7 +4489,7 @@ private fun BookDetailMoreDropdownMenu(
                 text = stringResource(R.string.book_detail_share_file),
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Default.Share,
+                        imageVector = AperireIcons.Share,
                         contentDescription = null
                     )
                 },
@@ -4522,7 +4505,7 @@ private fun BookDetailMoreDropdownMenu(
                 enabled = !isReparsing,
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Default.Refresh,
+                        imageVector = AperireIcons.Refresh,
                         contentDescription = null
                     )
                 },
@@ -4544,7 +4527,7 @@ private fun BookDetailMoreDropdownMenu(
                 enabled = !isFinished,
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Default.CheckCircleOutline,
+                        imageVector = AperireIcons.CheckCircleOutline,
                         contentDescription = null
                     )
                 },
@@ -4559,7 +4542,7 @@ private fun BookDetailMoreDropdownMenu(
                 text = stringResource(R.string.book_detail_reset_progress),
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Default.Restore,
+                        imageVector = AperireIcons.Restore,
                         contentDescription = null
                     )
                 },
@@ -4611,7 +4594,7 @@ private fun BookDetailRemoveDialog(
 
     AperireDialog(
         title = stringResource(R.string.book_detail_remove_confirm_title),
-        icon = Icons.Default.DeleteOutline,
+        icon = AperireIcons.Delete,
         isDestructive = true,
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -4693,7 +4676,7 @@ private fun BookDetailRemoveDialog(
                     .padding(horizontal = 4.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.History,
+                    imageVector = AperireIcons.History,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier

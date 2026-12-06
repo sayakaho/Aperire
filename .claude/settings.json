@@ -1,22 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "respectGitignore": true,
   "permissions": {
-    "deny": [
-      "Bash(adb shell monkey *)",
-      "Bash(adb shell input *)",
-      "Bash(adb *screencap*)",
-      "Bash(adb exec-out screencap *)",
-      "Bash(android input *)",
-      "Bash(android screen *)",
-      "Bash(android build*)",
-      "Bash(android profiler systemtrace*)",
-      "Bash(./gradlew installDebug*)",
-      "Bash(./gradlew assemble*)",
-      "Bash(./gradlew clean*)",
-      "Read(**/*.jks)",
-      "Read(**/*.keystore)",
-      "Read(**/google-services.json)"
-    ],
     "allow": [
       "Bash(./gradlew compileDebugKotlin*)",
       "Bash(./gradlew detekt*)",
@@ -39,6 +24,22 @@
       "Bash(git rev-parse*)",
       "Bash(git show*)"
     ],
+    "deny": [
+      "Bash(adb shell monkey *)",
+      "Bash(adb shell input *)",
+      "Bash(adb *screencap*)",
+      "Bash(adb exec-out screencap *)",
+      "Bash(android input *)",
+      "Bash(android screen *)",
+      "Bash(android build*)",
+      "Bash(android profiler systemtrace*)",
+      "Bash(./gradlew installDebug*)",
+      "Bash(./gradlew assemble*)",
+      "Bash(./gradlew clean*)",
+      "Read(**/*.jks)",
+      "Read(**/*.keystore)",
+      "Read(**/google-services.json)"
+    ],
     "ask": [
       "Bash(./gradlew runDebug*)",
       "Bash(android run*)",
@@ -48,5 +49,7 @@
       "Bash(git checkout -- *)"
     ]
   },
-  "respectGitignore": true
+  "enabledPlugins": {
+    "android-cli@android-cli-plugin": true
+  }
 }

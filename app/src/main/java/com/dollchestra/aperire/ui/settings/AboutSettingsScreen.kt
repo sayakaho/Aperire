@@ -45,19 +45,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Copyright
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.DeveloperMode
-import androidx.compose.material.icons.filled.InstallMobile
-import androidx.compose.material.icons.filled.NewReleases
-import androidx.compose.material.icons.filled.Policy
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
@@ -105,6 +92,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.repository.RemoteRelease
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import java.io.File
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
@@ -401,9 +389,9 @@ fun AboutSettingsContent(
                     AboutAccentedListItem(
                         title = stringResource(R.string.about_changelog),
                         subtitle = stringResource(R.string.about_changelog_desc),
-                        icon = Icons.Default.NewReleases,
+                        icon = AperireIcons.NewReleases,
                         accent = accents[ExpressiveAccent.Amber],
-                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        trailingIcon = AperireIcons.KeyboardArrowRight,
                         onClick = { onAction(AboutAction.OpenChangelog) }
                     )
                 }
@@ -411,9 +399,9 @@ fun AboutSettingsContent(
                     AboutAccentedListItem(
                         title = stringResource(R.string.about_report_issue),
                         subtitle = stringResource(R.string.about_report_issue_desc),
-                        icon = Icons.Default.BugReport,
+                        icon = AperireIcons.BugReport,
                         accent = accents[ExpressiveAccent.Coral],
-                        trailingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                        trailingIcon = AperireIcons.OpenInNew,
                         onClick = { onAction(AboutAction.ReportIssue) }
                     )
                 }
@@ -430,9 +418,9 @@ fun AboutSettingsContent(
                     AboutAccentedListItem(
                         title = stringResource(R.string.about_project_license),
                         subtitle = stringResource(R.string.about_project_license_desc),
-                        icon = Icons.Default.Copyright,
+                        icon = AperireIcons.Copyright,
                         accent = accents[ExpressiveAccent.Teal],
-                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        trailingIcon = AperireIcons.KeyboardArrowRight,
                         onClick = { onAction(AboutAction.OpenLegalDocument(LegalDocumentType.ProjectLicense)) }
                     )
                 }
@@ -440,9 +428,9 @@ fun AboutSettingsContent(
                     AboutAccentedListItem(
                         title = stringResource(R.string.about_privacy_policy),
                         subtitle = stringResource(R.string.about_privacy_policy_desc),
-                        icon = Icons.Default.Policy,
+                        icon = AperireIcons.Policy,
                         accent = accents[ExpressiveAccent.Green],
-                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        trailingIcon = AperireIcons.KeyboardArrowRight,
                         onClick = { onAction(AboutAction.OpenLegalDocument(LegalDocumentType.PrivacyPolicy)) }
                     )
                 }
@@ -450,9 +438,9 @@ fun AboutSettingsContent(
                     AboutAccentedListItem(
                         title = stringResource(R.string.about_licenses),
                         subtitle = stringResource(R.string.about_licenses_desc),
-                        icon = Icons.Default.Description,
+                        icon = AperireIcons.Description,
                         accent = accents[ExpressiveAccent.Purple],
-                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        trailingIcon = AperireIcons.KeyboardArrowRight,
                         onClick = { onAction(AboutAction.OpenLicenses) }
                     )
                 }
@@ -468,9 +456,9 @@ fun AboutSettingsContent(
                     AboutAccentedListItem(
                         title = stringResource(R.string.about_developer_options),
                         subtitle = stringResource(R.string.about_developer_options_desc),
-                        icon = Icons.Default.DeveloperMode,
+                        icon = AperireIcons.DeveloperMode,
                         accent = accents[ExpressiveAccent.Slate],
-                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        trailingIcon = AperireIcons.KeyboardArrowRight,
                         onClick = { onAction(AboutAction.OpenDeveloperOptions) }
                     )
                 }
@@ -759,7 +747,7 @@ private fun AboutVersionCopyPill(
                 overflow = TextOverflow.Ellipsis
             )
             Icon(
-                imageVector = Icons.Default.ContentCopy,
+                imageVector = AperireIcons.ContentCopy,
                 contentDescription = null,
                 modifier = Modifier.size(13.dp)
             )
@@ -878,7 +866,7 @@ private fun AboutUpdateActionStrip(
 
             if (!isChecking) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    imageVector = AperireIcons.KeyboardArrowRight,
                     contentDescription = null,
                     tint = contentColor.copy(alpha = 0.72f),
                     modifier = Modifier.size(AboutSettingsDefaults.TrailingSmallIconSize)
@@ -929,21 +917,21 @@ private fun AboutUpdateLeadingIcon(updateState: UpdateCheckState) {
             }
             is UpdateCheckState.Available -> {
                 Icon(
-                    imageVector = Icons.Default.NewReleases,
+                    imageVector = AperireIcons.NewReleases,
                     contentDescription = null,
                     modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize)
                 )
             }
             is UpdateCheckState.ReadyToInstall -> {
                 Icon(
-                    imageVector = Icons.Default.InstallMobile,
+                    imageVector = AperireIcons.InstallMobile,
                     contentDescription = null,
                     modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize)
                 )
             }
             is UpdateCheckState.UpToDate -> {
                 Icon(
-                    imageVector = Icons.Default.CheckCircle,
+                    imageVector = AperireIcons.CheckCircle,
                     contentDescription = null,
                     modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize)
                 )
@@ -951,7 +939,7 @@ private fun AboutUpdateLeadingIcon(updateState: UpdateCheckState) {
             UpdateCheckState.Idle,
             UpdateCheckState.Failed -> {
                 Icon(
-                    imageVector = Icons.Default.SystemUpdate,
+                    imageVector = AperireIcons.SystemUpdate,
                     contentDescription = null,
                     tint = colorScheme.primary,
                     modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize)
@@ -1033,7 +1021,7 @@ private fun AboutGitHubListItem(
                     )
                 }
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    imageVector = AperireIcons.OpenInNew,
                     contentDescription = null,
                     tint = colorScheme.outline
                 )

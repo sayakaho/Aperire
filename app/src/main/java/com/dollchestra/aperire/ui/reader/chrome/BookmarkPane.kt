@@ -26,12 +26,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberOverscrollEffect
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Navigation
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -62,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItemVariant
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
@@ -121,7 +116,7 @@ fun BookmarkPane(
         ExpressiveEmptyState(
             title = stringResource(R.string.reader_bookmark_empty_title),
             description = stringResource(R.string.reader_bookmark_empty_desc),
-            icon = Icons.Default.BookmarkBorder,
+            icon = AperireIcons.BookmarkBorder,
             decoration = EmptyStateDecoration.Reading,
             modifier = modifier.fillMaxSize()
         )
@@ -213,7 +208,7 @@ private fun SwipeToDismissBookmarkItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = Icons.Default.DeleteOutline,
+                imageVector = AperireIcons.Delete,
                 contentDescription = stringResource(R.string.reader_bookmark_delete),
                 tint = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.size(24.dp)
@@ -397,7 +392,7 @@ private fun BookmarkItemCard(
                 Spacer(modifier = Modifier.weight(1f))
 
                 Icon(
-                    imageVector = Icons.Outlined.BookmarkBorder,
+                    imageVector = AperireIcons.BookmarkBorder,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                     modifier = Modifier.size(14.dp)
@@ -412,7 +407,7 @@ private fun BookmarkItemCard(
             ) {
                 AperireMenuItem(
                     text = stringResource(R.string.reader_bookmark_jump),
-                    leadingIcon = { Icon(Icons.Default.Navigation, contentDescription = null) },
+                    leadingIcon = { Icon(AperireIcons.Navigation, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         onClick()
@@ -420,7 +415,7 @@ private fun BookmarkItemCard(
                 )
                 AperireMenuItem(
                     text = stringResource(R.string.reader_bookmark_copy_snippet),
-                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                    leadingIcon = { Icon(AperireIcons.ContentCopy, contentDescription = null) },
                     onClick = {
                         menuExpanded = false
                         val clipboard = context.getSystemService(ClipboardManager::class.java)
@@ -434,7 +429,7 @@ private fun BookmarkItemCard(
                 )
                 AperireMenuItem(
                     text = stringResource(R.string.reader_bookmark_delete),
-                    leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null) },
+                    leadingIcon = { Icon(AperireIcons.Delete, contentDescription = null) },
                     variant = AperireMenuItemVariant.Destructive,
                     onClick = {
                         menuExpanded = false

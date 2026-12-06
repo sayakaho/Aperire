@@ -8,9 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
 @Composable
@@ -156,7 +154,7 @@ internal fun ChromeStepperSliderRow(
             modifier = Modifier.size(buttonSize)
         ) {
             Icon(
-                imageVector = Icons.Default.Remove,
+                imageVector = AperireIcons.Remove,
                 contentDescription = decreaseContentDescription,
                 modifier = Modifier.size(18.dp)
             )
@@ -177,7 +175,7 @@ internal fun ChromeStepperSliderRow(
             modifier = Modifier.size(buttonSize)
         ) {
             Icon(
-                imageVector = Icons.Default.Add,
+                imageVector = AperireIcons.Add,
                 contentDescription = increaseContentDescription,
                 modifier = Modifier.size(18.dp)
             )

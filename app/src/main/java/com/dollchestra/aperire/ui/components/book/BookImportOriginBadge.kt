@@ -10,10 +10,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -36,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 
 private const val ORIGIN_SWAP_DURATION_MS = 180
@@ -72,7 +69,7 @@ fun BookImportOriginIcon(
         }
         BookImportOrigin.WebDAV -> {
             Icon(
-                imageVector = Icons.Rounded.Cloud,
+                imageVector = AperireIcons.Cloud,
                 contentDescription = contentDescription,
                 tint = tint,
                 modifier = modifier
@@ -88,7 +85,7 @@ fun BookImportOriginIcon(
         }
         BookImportOrigin.Local -> {
             Icon(
-                imageVector = Icons.Rounded.Smartphone,
+                imageVector = AperireIcons.Smartphone,
                 contentDescription = contentDescription,
                 tint = tint,
                 modifier = modifier
@@ -96,7 +93,7 @@ fun BookImportOriginIcon(
         }
         BookImportOrigin.OnlinePlugin -> {
             Icon(
-                imageVector = Icons.Rounded.Public,
+                imageVector = AperireIcons.Public,
                 contentDescription = contentDescription,
                 tint = tint,
                 modifier = modifier

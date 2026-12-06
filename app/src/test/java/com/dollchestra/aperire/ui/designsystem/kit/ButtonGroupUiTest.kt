@@ -4,8 +4,6 @@ import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -16,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.settings.AccountsAction
 import com.dollchestra.aperire.ui.settings.AccountsSettingsContent
@@ -44,7 +43,7 @@ class ButtonGroupUiTest {
                         selectedItem = "WebDAV",
                         onItemSelected = {},
                         variant = ButtonGroupVariant.Standard,
-                        itemIcon = { Icons.Rounded.Cloud },
+                        itemIcon = { AperireIcons.Cloud },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

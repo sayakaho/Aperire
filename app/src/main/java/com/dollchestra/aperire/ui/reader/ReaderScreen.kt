@@ -8,6 +8,7 @@ import com.dollchestra.aperire.domain.reader.ScreenOrientation
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import androidx.compose.animation.AnimatedVisibility
@@ -33,31 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Toc
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Brightness6
-import androidx.compose.material.icons.filled.BrightnessAuto
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Style
-import androidx.compose.material.icons.filled.Swipe
-import androidx.compose.material.icons.filled.SwipeVertical
-import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.Style
-import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -317,9 +293,9 @@ fun ReaderScreen(
             )
             val isPublisherStyleActive = !settings.overrideBookFont && !settings.overrideBookLayout
             val themeModeIcon = when (settings.themeMode) {
-                DarkModePreference.System -> Icons.Default.BrightnessAuto
-                DarkModePreference.Light -> Icons.Default.LightMode
-                DarkModePreference.Dark -> Icons.Default.DarkMode
+                DarkModePreference.System -> AperireIcons.BrightnessAuto
+                DarkModePreference.Light -> AperireIcons.LightMode
+                DarkModePreference.Dark -> AperireIcons.DarkMode
             }
             val themeModeLabel = resources.getString(settings.themeMode.labelRes)
             val themeModeDesc = resources.getString(
@@ -330,7 +306,7 @@ fun ReaderScreen(
             val builders: Map<ReaderDockAction, DockActionItem> = mapOf(
                 ReaderDockAction.Toc to DockActionItem.SheetLauncher(
                     action = ReaderDockAction.Toc,
-                    icon = Icons.AutoMirrored.Filled.Toc,
+                    icon = AperireIcons.Toc,
                     contentDescription = tocDesc,
                     isSheetOpen = isNavigationModalOpen,
                     onClick = {
@@ -339,7 +315,7 @@ fun ReaderScreen(
                 ),
                 ReaderDockAction.Gallery to DockActionItem.SheetLauncher(
                     action = ReaderDockAction.Gallery,
-                    icon = Icons.Default.PhotoLibrary,
+                    icon = AperireIcons.PhotoLibrary,
                     contentDescription = galleryDesc,
                     isSheetOpen = isGalleryModalOpen,
                     onClick = {
@@ -375,7 +351,7 @@ fun ReaderScreen(
                 ),
                 ReaderDockAction.AutoTurn to DockActionItem.PanelLauncher(
                     action = ReaderDockAction.AutoTurn,
-                    icon = if (settings.autoTurnEnabled) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    icon = if (settings.autoTurnEnabled) AperireIcons.Pause else AperireIcons.PlayArrow,
                     contentDescription = autoTurnDesc,
                     label = autoTurnDesc,
                     isPanelOpen = isAutoTurnPanelOpen,
@@ -391,7 +367,7 @@ fun ReaderScreen(
                 ),
                 ReaderDockAction.ReadAloud to DockActionItem.PanelLauncher(
                     action = ReaderDockAction.ReadAloud,
-                    icon = Icons.Default.Headphones,
+                    icon = AperireIcons.Headphones,
                     contentDescription = readAloudDesc,
                     label = readAloudDesc,
                     isPanelOpen = isReadAloudPanelOpen,
@@ -407,15 +383,15 @@ fun ReaderScreen(
                 ),
                 ReaderDockAction.Bookmark to DockActionItem.ToggleShortcut(
                     action = ReaderDockAction.Bookmark,
-                    inactiveIcon = Icons.Outlined.BookmarkBorder,
-                    activeIcon = Icons.Default.Bookmark,
+                    inactiveIcon = AperireIcons.BookmarkBorder,
+                    activeIcon = AperireIcons.Bookmark,
                     contentDescription = bookmarkDesc,
                     isActive = isCurrentBookmarked,
                     onToggle = { viewModel.toggleBookmarkAtCurrentOffset() }
                 ),
                 ReaderDockAction.Settings to DockActionItem.SheetLauncher(
                     action = ReaderDockAction.Settings,
-                    icon = Icons.Default.Tune,
+                    icon = AperireIcons.Tune,
                     contentDescription = settingsDesc,
                     isSheetOpen = isSettingsModalOpen,
                     onClick = {
@@ -431,7 +407,7 @@ fun ReaderScreen(
                 ),
                 ReaderDockAction.Brightness to DockActionItem.PanelLauncher(
                     action = ReaderDockAction.Brightness,
-                    icon = if (previewFollowSystemBrightness) Icons.Default.BrightnessAuto else Icons.Default.Brightness6,
+                    icon = if (previewFollowSystemBrightness) AperireIcons.BrightnessAuto else AperireIcons.Brightness6,
                     contentDescription = brightnessDesc,
                     label = brightnessDesc,
                     isPanelOpen = isBrightnessPanelOpen,
@@ -449,14 +425,14 @@ fun ReaderScreen(
                 ),
                 ReaderDockAction.PageMode to DockActionItem.CycleShortcut(
                     action = ReaderDockAction.PageMode,
-                    icon = if (isScrollPageMode) Icons.Default.SwipeVertical else Icons.Default.Swipe,
+                    icon = if (isScrollPageMode) AperireIcons.SwipeVertical else AperireIcons.Swipe,
                     contentDescription = pageModeLabel,
                     label = pageModeLabel,
                     onCycle = { viewModel.togglePageMode() }
                 ),
                 ReaderDockAction.Search to DockActionItem.PanelLauncher(
                     action = ReaderDockAction.Search,
-                    icon = Icons.Default.Search,
+                    icon = AperireIcons.Search,
                     contentDescription = searchDesc,
                     label = searchDesc,
                     isPanelOpen = isSearchPanelOpen,
@@ -471,7 +447,7 @@ fun ReaderScreen(
                 ),
                 ReaderDockAction.JumpBack to DockActionItem.SheetLauncher(
                     action = ReaderDockAction.JumpBack,
-                    icon = Icons.AutoMirrored.Filled.Undo,
+                    icon = AperireIcons.Undo,
                     contentDescription = jumpBackDesc,
                     enabled = uiState.canJumpBack,
                     dismissOnInvoke = false,
@@ -491,8 +467,8 @@ fun ReaderScreen(
                 ),
                 ReaderDockAction.BookStyle to DockActionItem.ToggleShortcut(
                     action = ReaderDockAction.BookStyle,
-                    inactiveIcon = Icons.Outlined.Style,
-                    activeIcon = Icons.Default.Style,
+                    inactiveIcon = AperireIcons.Style,
+                    activeIcon = AperireIcons.Style,
                     contentDescription = bookStyleDesc,
                     label = bookStyleDesc,
                     isActive = isPublisherStyleActive,
@@ -500,8 +476,8 @@ fun ReaderScreen(
                 ),
                 ReaderDockAction.KeepScreenOn to DockActionItem.ToggleShortcut(
                     action = ReaderDockAction.KeepScreenOn,
-                    inactiveIcon = Icons.Outlined.Lightbulb,
-                    activeIcon = Icons.Default.Lightbulb,
+                    inactiveIcon = AperireIcons.Lightbulb,
+                    activeIcon = AperireIcons.Lightbulb,
                     contentDescription = keepScreenOnDesc,
                     label = keepScreenOnDesc,
                     isActive = settings.keepScreenOn,
@@ -509,8 +485,8 @@ fun ReaderScreen(
                 ),
                 ReaderDockAction.OneHandedMode to DockActionItem.ToggleShortcut(
                     action = ReaderDockAction.OneHandedMode,
-                    inactiveIcon = Icons.Outlined.TouchApp,
-                    activeIcon = Icons.Default.TouchApp,
+                    inactiveIcon = AperireIcons.TouchApp,
+                    activeIcon = AperireIcons.TouchApp,
                     contentDescription = oneHandedModeDesc,
                     label = oneHandedModeDesc,
                     isActive = settings.oneHandedMode,
@@ -1706,7 +1682,7 @@ private fun ReaderContentFallbackView(
     modifier: Modifier = Modifier
 ) {
     val isEmpty = contentState is BookContentState.Empty
-    val icon = if (isEmpty) Icons.Outlined.Info else Icons.Outlined.ErrorOutline
+    val icon = if (isEmpty) AperireIcons.Info else AperireIcons.ErrorOutline
     val titleRes = when (contentState) {
         is BookContentState.Empty -> R.string.reader_empty_book
         is BookContentState.Error -> when (contentState.reason) {

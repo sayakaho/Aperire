@@ -14,9 +14,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +31,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -145,13 +143,13 @@ private fun ExpressiveToggleIconButtonPreview() {
     AperireTheme {
         Row(modifier = Modifier.padding(16.dp)) {
             ExpressiveToggleIconButton(
-                icon = Icons.Default.LightMode,
+                icon = AperireIcons.LightMode,
                 contentDescription = "Light Mode",
                 onClick = {},
                 tooltip = "切换模式"
             )
             ExpressiveToggleIconButton(
-                icon = Icons.Default.DarkMode,
+                icon = AperireIcons.DarkMode,
                 contentDescription = "Dark Mode",
                 onClick = {},
                 tooltip = "切换模式"

@@ -27,14 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BrokenImage
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Restore
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -71,6 +63,7 @@ import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.CoverSearchQueryBuilder
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSuggestionChip
 import com.dollchestra.aperire.domain.book.CoverSearchSource
@@ -211,7 +204,7 @@ internal fun BookCoverCustomizerSheet(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Restore,
+                            imageVector = AperireIcons.Restore,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -231,7 +224,7 @@ internal fun BookCoverCustomizerSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.FolderOpen,
+                    imageVector = AperireIcons.FolderOpen,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -257,7 +250,7 @@ internal fun BookCoverCustomizerSheet(
                 },
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Outlined.Search,
+                        imageVector = AperireIcons.Search,
                         contentDescription = null
                     )
                 },
@@ -269,7 +262,7 @@ internal fun BookCoverCustomizerSheet(
                                 enabled = !isApplyingCover
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Close,
+                                    imageVector = AperireIcons.Close,
                                     contentDescription = stringResource(R.string.reader_search_clear)
                                 )
                             }
@@ -282,7 +275,7 @@ internal fun BookCoverCustomizerSheet(
                             enabled = !isApplyingCover && searchQuery.isNotBlank()
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Refresh,
+                                imageVector = AperireIcons.Refresh,
                                 contentDescription = stringResource(R.string.reader_cover_search_action)
                             )
                         }
@@ -367,7 +360,7 @@ internal fun BookCoverCustomizerSheet(
                             modifier = Modifier.padding(horizontal = 24.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.BrokenImage,
+                                imageVector = AperireIcons.BrokenImage,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(36.dp)
@@ -395,7 +388,7 @@ internal fun BookCoverCustomizerSheet(
                                 modifier = Modifier.padding(horizontal = 24.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.SearchOff,
+                                    imageVector = AperireIcons.SearchOff,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(36.dp)
@@ -507,7 +500,7 @@ private fun RemoteCoverCandidateCard(
 
                 is PreviewLoadState.Failed -> {
                     Icon(
-                        imageVector = Icons.Outlined.BrokenImage,
+                        imageVector = AperireIcons.BrokenImage,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp)

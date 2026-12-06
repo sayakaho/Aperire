@@ -18,14 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountTree
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -75,6 +67,7 @@ import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.OneDriveAccountProfile
 import com.dollchestra.aperire.domain.system.S3Config
 import com.dollchestra.aperire.domain.system.WebDavConfig
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
@@ -311,7 +304,7 @@ fun CloudUploadDestinationSheet(
                             .padding(20.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CloudOff,
+                            imageVector = AperireIcons.CloudOff,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(30.dp)
@@ -361,7 +354,7 @@ fun CloudUploadDestinationSheet(
                     customIcon = { service ->
                         when (service) {
                             CloudServiceType.WebDAV -> Icon(
-                                imageVector = Icons.Rounded.Cloud,
+                                imageVector = AperireIcons.Cloud,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -434,7 +427,7 @@ fun CloudUploadDestinationSheet(
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Folder,
+                                            imageVector = AperireIcons.Folder,
                                             contentDescription = null,
                                             tint = if (isSelected) {
                                                 MaterialTheme.colorScheme.onPrimaryContainer
@@ -467,7 +460,7 @@ fun CloudUploadDestinationSheet(
                             trailingContent = {
                                 if (isSelected) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = AperireIcons.Check,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary
                                     )
@@ -491,7 +484,7 @@ fun CloudUploadDestinationSheet(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Rounded.CreateNewFolder,
+                                        imageVector = AperireIcons.CreateNewFolder,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.size(20.dp)
@@ -555,7 +548,7 @@ fun CloudUploadDestinationSheet(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Rounded.AccountTree,
+                                        imageVector = AperireIcons.AccountTree,
                                         contentDescription = null,
                                         tint = if (preserveLocalStructure) {
                                             MaterialTheme.colorScheme.onPrimaryContainer
@@ -659,7 +652,7 @@ fun CloudUploadDestinationSheet(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.CloudUpload,
+                            imageVector = AperireIcons.CloudUpload,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )

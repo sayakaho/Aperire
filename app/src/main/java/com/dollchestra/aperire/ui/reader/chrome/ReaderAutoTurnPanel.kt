@@ -8,9 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -27,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireCompactFilterChip
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -68,7 +66,7 @@ fun ReaderAutoTurnPanel(
     ) {
         ChromePanelHeader(
             title = stringResource(R.string.reader_action_auto_turn),
-            icon = if (enabled) Icons.Default.Pause else Icons.Default.PlayArrow,
+            icon = if (enabled) AperireIcons.Pause else AperireIcons.PlayArrow,
             badges = {
                 ChromePanelBadge(
                     text = stringResource(R.string.reader_settings_auto_turn_interval_val, previewInterval)
@@ -167,7 +165,7 @@ private fun AutoTurnToggleButton(
             modifier = Modifier.padding(horizontal = 12.dp)
         ) {
             Icon(
-                imageVector = if (enabled) Icons.Default.Pause else Icons.Default.PlayArrow,
+                imageVector = if (enabled) AperireIcons.Pause else AperireIcons.PlayArrow,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp)
             )

@@ -23,8 +23,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -62,6 +60,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.rememberIsolatedNestedScrollConnection
@@ -259,7 +258,7 @@ fun TocPane(
                     elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.MyLocation,
+                        imageVector = AperireIcons.MyLocation,
                         contentDescription = stringResource(R.string.reader_toc_current_reading),
                         modifier = Modifier.size(20.dp)
                     )

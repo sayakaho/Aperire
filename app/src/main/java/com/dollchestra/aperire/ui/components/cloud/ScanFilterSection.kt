@@ -12,14 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOff
-import androidx.compose.material.icons.rounded.AddToDrive
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,6 +34,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
@@ -99,7 +92,7 @@ fun DirectoryListSection(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = if (isExcluded || isRevoked) Icons.Default.FolderOff else Icons.Default.Folder,
+                                        imageVector = if (isExcluded || isRevoked) AperireIcons.FolderOff else AperireIcons.Folder,
                                         contentDescription = null,
                                         tint = if (isExcluded || isRevoked) {
                                             MaterialTheme.colorScheme.onErrorContainer
@@ -132,7 +125,7 @@ fun DirectoryListSection(
                         trailingContent = {
                             IconButton(onClick = { onRemoveClick(path) }) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
+                                    imageVector = AperireIcons.Close,
                                     contentDescription = stringResource(R.string.book_management_remove_dir),
                                     tint = MaterialTheme.colorScheme.outline
                                 )
@@ -150,7 +143,7 @@ fun DirectoryListSection(
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(
-                imageVector = Icons.Default.Add,
+                imageVector = AperireIcons.Add,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp)
             )
@@ -275,7 +268,7 @@ private fun CloudDirectoryRow(
                             modifier = Modifier.size(20.dp)
                         )
                         CloudServiceType.WebDAV -> Icon(
-                            imageVector = Icons.Rounded.Cloud,
+                            imageVector = AperireIcons.Cloud,
                             contentDescription = null,
                             tint = if (isConfigured) {
                                 MaterialTheme.colorScheme.onTertiaryContainer
@@ -315,7 +308,7 @@ private fun CloudDirectoryRow(
         trailingContent = {
             IconButton(onClick = onRemoveClick) {
                 Icon(
-                    imageVector = Icons.Default.Close,
+                    imageVector = AperireIcons.Close,
                     contentDescription = stringResource(R.string.book_management_remove_dir),
                     tint = MaterialTheme.colorScheme.outline
                 )
@@ -350,7 +343,7 @@ private fun CloudDirectoryAddActions(
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(
-                imageVector = Icons.Rounded.Cloud,
+                imageVector = AperireIcons.Cloud,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp)
             )
@@ -370,7 +363,7 @@ private fun CloudDirectoryAddActions(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Add,
+                            imageVector = AperireIcons.Add,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )

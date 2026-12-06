@@ -22,12 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.filled.LocalFlorist
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
@@ -270,7 +265,7 @@ fun BotanicalCalendarJumpPill(
             modifier = Modifier.padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         ) {
             Icon(
-                imageVector = Icons.Default.MyLocation,
+                imageVector = AperireIcons.MyLocation,
                 contentDescription = null,
                 tint = accentPair.onContainer,
                 modifier = Modifier.size(13.dp),
@@ -393,7 +388,7 @@ private fun ZineCalendarMasthead(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                imageVector = AperireIcons.KeyboardArrowDown,
                                 contentDescription = null,
                                 tint = colorScheme.onSurfaceVariant,
                                 modifier = Modifier
@@ -422,7 +417,7 @@ private fun ZineCalendarMasthead(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.LocalFlorist,
+                                    imageVector = AperireIcons.LocalFlorist,
                                     contentDescription = null,
                                     tint = accentPair.onContainer.copy(alpha = 0.85f),
                                     modifier = Modifier.size(11.dp),
@@ -520,7 +515,7 @@ private fun ZineCalendarMasthead(
                     modifier = Modifier.size(BotanicalCalendarDefaults.StepperButtonSize),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        imageVector = AperireIcons.KeyboardArrowLeft,
                         contentDescription = stringResource(R.string.history_calendar_prev_month),
                         tint = colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
@@ -532,7 +527,7 @@ private fun ZineCalendarMasthead(
                     modifier = Modifier.size(BotanicalCalendarDefaults.StepperButtonSize),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        imageVector = AperireIcons.KeyboardArrowRight,
                         contentDescription = stringResource(R.string.history_calendar_next_month),
                         tint = colorScheme.onSurfaceVariant.copy(alpha = if (canStepNext) 1f else 0.28f),
                         modifier = Modifier.size(20.dp),

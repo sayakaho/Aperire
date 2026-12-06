@@ -69,26 +69,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Deselect
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Merge
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -204,6 +184,7 @@ import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.library.buildSubGroupDisplayItems
 import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
 import com.dollchestra.aperire.domain.library.toAliasScope
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
@@ -1859,7 +1840,7 @@ fun BookshelfContent(
             AperireConfirmDialog(
                 title = stringResource(R.string.bookshelf_delete_title),
                 message = confirmMessage,
-                icon = Icons.Default.Delete,
+                icon = AperireIcons.Delete,
                 isDestructive = true,
                 confirmText = stringResource(R.string.action_delete),
                 onConfirm = {
@@ -2006,7 +1987,7 @@ private fun BookshelfTopBarNavigationIcon(
                     }
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        imageVector = AperireIcons.Close,
                         contentDescription = stringResource(R.string.bookshelf_action_close_selection)
                     )
                 }
@@ -2023,7 +2004,7 @@ private fun BookshelfTopBarNavigationIcon(
                     }
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        imageVector = AperireIcons.ArrowBack,
                         contentDescription = stringResource(R.string.action_back)
                     )
                 }
@@ -2184,7 +2165,7 @@ private fun BookshelfTopBarActions(
                 ) {
                     IconButton(onClick = { onSelectAllToggle(targetSelectableBooks) }) {
                         Icon(
-                            imageVector = if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
+                            imageVector = if (allSelected) AperireIcons.Deselect else AperireIcons.SelectAll,
                             contentDescription = if (allSelected) stringResource(R.string.bookshelf_action_deselect_all)
                             else stringResource(R.string.bookshelf_action_select_all)
                         )
@@ -2202,7 +2183,7 @@ private fun BookshelfTopBarActions(
                 ) {
                     IconButton(onClick = onOpenViewOptions) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Sort,
+                            imageVector = AperireIcons.Sort,
                             contentDescription = stringResource(R.string.bookshelf_action_sort)
                         )
                     }
@@ -2219,7 +2200,7 @@ private fun BookshelfTopBarActions(
                 ) {
                     IconButton(onClick = onNavigateToImport) {
                         Icon(
-                            imageVector = Icons.Default.Add,
+                            imageVector = AperireIcons.Add,
                             contentDescription = stringResource(R.string.bookshelf_import_cd)
                         )
                     }
@@ -2339,7 +2320,7 @@ internal fun BookshelfSelectionDock(
                             .padding(horizontal = 8.dp),
                     ) {
                         SelectionDockActionButton(
-                            icon = Icons.Default.Category,
+                            icon = AperireIcons.Category,
                             label = stringResource(R.string.bookshelf_book_action_set_category),
                             tint = colors.primary,
                             onClick = onOpenCategoryAssignment,
@@ -2347,7 +2328,7 @@ internal fun BookshelfSelectionDock(
 
                         SelectionDockConditionalSlot(visible = canUploadToCloud) {
                             SelectionDockActionButton(
-                                icon = Icons.Rounded.CloudUpload,
+                                icon = AperireIcons.CloudUpload,
                                 label = stringResource(R.string.bookshelf_book_action_upload_to_cloud),
                                 tint = colors.primary,
                                 onClick = onOpenUploadToCloud,
@@ -2356,7 +2337,7 @@ internal fun BookshelfSelectionDock(
 
                         SelectionDockConditionalSlot(visible = canMergeGroups) {
                             SelectionDockActionButton(
-                                icon = Icons.Default.Merge,
+                                icon = AperireIcons.Merge,
                                 label = stringResource(R.string.bookshelf_action_merge_groups),
                                 tint = colors.onSecondaryContainer,
                                 containerColor = colors.secondaryContainer,
@@ -2366,7 +2347,7 @@ internal fun BookshelfSelectionDock(
 
                         SelectionDockConditionalSlot(visible = singleSelectedBookId != null) {
                             SelectionDockActionButton(
-                                icon = Icons.Outlined.Info,
+                                icon = AperireIcons.Info,
                                 label = stringResource(R.string.bookshelf_action_detail),
                                 tint = colors.onSurfaceVariant,
                                 onClick = {
@@ -2411,7 +2392,7 @@ internal fun BookshelfSelectionDock(
                                 },
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Delete,
+                                imageVector = AperireIcons.Delete,
                                 contentDescription = deleteLabel,
                                 tint = colors.onErrorContainer,
                                 modifier = Modifier.size(24.dp),
@@ -3210,7 +3191,7 @@ private fun BookshelfCategoryEmptyState(
                 stringResource(R.string.search_filter_not_found)
             }
             ExpressiveEmptyState(
-                icon = Icons.Default.Search,
+                icon = AperireIcons.Search,
                 title = emptyTitle,
                 decoration = EmptyStateDecoration.Radar,
                 action = when {
@@ -3233,7 +3214,7 @@ private fun BookshelfCategoryEmptyState(
             )
         } else {
             ExpressiveEmptyState(
-                icon = Icons.Default.Explore,
+                icon = AperireIcons.Explore,
                 title = stringResource(R.string.bookshelf_empty_title),
                 description = stringResource(R.string.bookshelf_empty_desc)
             )
@@ -3842,10 +3823,10 @@ private fun BookshelfSectionHeader(
         sectionGroup.books.isNotEmpty() &&
         sectionGroup.books.all { it.id in selectedBookIds }
     val sectionIcon = when (header.subGroupType) {
-        BookshelfGroupBy.Author -> Icons.Default.Person
-        BookshelfGroupBy.Series -> Icons.AutoMirrored.Filled.LibraryBooks
-        BookshelfGroupBy.Directory -> Icons.Default.Folder
-        BookshelfGroupBy.Origin -> Icons.Default.Cloud
+        BookshelfGroupBy.Author -> AperireIcons.Person
+        BookshelfGroupBy.Series -> AperireIcons.LibraryBooks
+        BookshelfGroupBy.Directory -> AperireIcons.Folder
+        BookshelfGroupBy.Origin -> AperireIcons.Cloud
         BookshelfGroupBy.None -> null
     }
     val canToggleSelection = isInSelectionMode && sectionGroup != null && onToggleGroupSelection != null
@@ -3899,7 +3880,7 @@ private fun BookshelfSectionHeader(
         )
         if (canToggleSelection) {
             Icon(
-                imageVector = if (isAllSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                imageVector = if (isAllSelected) AperireIcons.CheckCircle else AperireIcons.RadioButtonUnchecked,
                 contentDescription = null,
                 tint = if (isAllSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)

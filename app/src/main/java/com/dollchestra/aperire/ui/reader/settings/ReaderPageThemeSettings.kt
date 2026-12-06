@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.reader.settings
 
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.reader.rememberBuiltInReaderThemes
 import com.dollchestra.aperire.ui.reader.resolveColors
 import com.dollchestra.aperire.ui.reader.chrome.StatusBarSlotPreview
@@ -42,23 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BatteryFull
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.BrightnessAuto
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FormatListNumbered
-import androidx.compose.material.icons.filled.HourglassBottom
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.QueryStats
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -322,7 +306,7 @@ internal fun PageThemeSettingsContent(
                                         )
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Add,
+                                        imageVector = AperireIcons.Add,
                                         contentDescription = stringResource(R.string.reader_settings_theme_add_preset),
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(24.dp)
@@ -447,7 +431,7 @@ internal fun PageThemeSettingsContent(
                                     enabled = !isBuiltIn
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Delete,
+                                        imageVector = AperireIcons.Delete,
                                         contentDescription = stringResource(R.string.reader_settings_theme_delete_preset),
                                         tint = if (!isBuiltIn) {
                                             MaterialTheme.colorScheme.error
@@ -577,9 +561,9 @@ internal fun PageThemeSettingsContent(
                         onItemSelected = { onAction(PageThemeAction.SelectThemeMode(it)) },
                         itemIcon = { mode ->
                             when (mode) {
-                                DarkModePreference.System -> Icons.Default.BrightnessAuto
-                                DarkModePreference.Light -> Icons.Default.LightMode
-                                DarkModePreference.Dark -> Icons.Default.DarkMode
+                                DarkModePreference.System -> AperireIcons.BrightnessAuto
+                                DarkModePreference.Light -> AperireIcons.LightMode
+                                DarkModePreference.Dark -> AperireIcons.DarkMode
                             }
                         },
                         itemLabel = { stringResource(it.labelRes) },
@@ -855,7 +839,7 @@ internal fun PageThemeSettingsContent(
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Refresh,
+                                imageVector = AperireIcons.Refresh,
                                 contentDescription = stringResource(R.string.status_bar_editor_reset),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
@@ -1543,7 +1527,7 @@ private fun SlotPickerMenu(
                     text = stringResource(R.string.status_bar_editor_clear_slot),
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = AperireIcons.Close,
                             contentDescription = null
                         )
                     },
@@ -1571,7 +1555,7 @@ private fun SlotPickerMenu(
                 trailingContent = if (isSelected) {
                     {
                         Icon(
-                            imageVector = Icons.Default.Check,
+                            imageVector = AperireIcons.Check,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1620,14 +1604,14 @@ private fun StatusBarComponent.displayName(): String = when (this) {
 }
 
 private fun StatusBarComponent.icon(): ImageVector = when (this) {
-    StatusBarComponent.BookTitle -> Icons.Default.Book
-    StatusBarComponent.ChapterTitle -> Icons.AutoMirrored.Filled.MenuBook
-    StatusBarComponent.ChapterPages -> Icons.Default.FormatListNumbered
-    StatusBarComponent.ReadingProgress -> Icons.Default.QueryStats
-    StatusBarComponent.TimeRemaining -> Icons.Default.HourglassBottom
-    StatusBarComponent.ReadingTimer -> Icons.Default.Timer
-    StatusBarComponent.Time -> Icons.Default.Schedule
-    StatusBarComponent.Battery -> Icons.Default.BatteryFull
+    StatusBarComponent.BookTitle -> AperireIcons.Book
+    StatusBarComponent.ChapterTitle -> AperireIcons.MenuBook
+    StatusBarComponent.ChapterPages -> AperireIcons.FormatListNumbered
+    StatusBarComponent.ReadingProgress -> AperireIcons.QueryStats
+    StatusBarComponent.TimeRemaining -> AperireIcons.HourglassBottom
+    StatusBarComponent.ReadingTimer -> AperireIcons.Timer
+    StatusBarComponent.Time -> AperireIcons.Schedule
+    StatusBarComponent.Battery -> AperireIcons.BatteryFull
 }
 
 @Composable

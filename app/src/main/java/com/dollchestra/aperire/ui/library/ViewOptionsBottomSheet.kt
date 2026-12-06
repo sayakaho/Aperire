@@ -10,20 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderCopy
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
@@ -88,8 +79,8 @@ fun ViewOptionsBottomSheet(
                 itemLabel = { stringResource(it.labelRes) },
                 itemIcon = { mode ->
                     when (mode) {
-                        BookshelfViewMode.Grid -> Icons.Default.GridView
-                        BookshelfViewMode.List -> Icons.AutoMirrored.Filled.ViewList
+                        BookshelfViewMode.Grid -> AperireIcons.GridView
+                        BookshelfViewMode.List -> AperireIcons.ViewList
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -173,7 +164,7 @@ fun ViewOptionsBottomSheet(
                         } else {
                             stringResource(R.string.bookshelf_view_options_remember_per_category_desc)
                         },
-                        icon = Icons.Default.Bookmarks,
+                        icon = AperireIcons.Bookmarks,
                         checked = rememberCategoryView,
                         onCheckedChange = onRememberCategoryViewChange
                     )
@@ -210,14 +201,14 @@ fun ViewOptionsBottomSheet(
 }
 
 private fun groupByIcon(groupBy: BookshelfGroupBy): ImageVector = when (groupBy) {
-    BookshelfGroupBy.None -> Icons.Default.GridView
-    BookshelfGroupBy.Author -> Icons.Default.Person
-    BookshelfGroupBy.Series -> Icons.AutoMirrored.Filled.LibraryBooks
-    BookshelfGroupBy.Directory -> Icons.Default.Folder
-    BookshelfGroupBy.Origin -> Icons.Default.Cloud
+    BookshelfGroupBy.None -> AperireIcons.GridView
+    BookshelfGroupBy.Author -> AperireIcons.Person
+    BookshelfGroupBy.Series -> AperireIcons.LibraryBooks
+    BookshelfGroupBy.Directory -> AperireIcons.Folder
+    BookshelfGroupBy.Origin -> AperireIcons.Cloud
 }
 
 private fun subGroupStyleIcon(style: BookshelfSubGroupStyle): ImageVector = when (style) {
-    BookshelfSubGroupStyle.Section -> Icons.Default.ViewAgenda
-    BookshelfSubGroupStyle.Folder -> Icons.Default.FolderCopy
+    BookshelfSubGroupStyle.Section -> AperireIcons.ViewAgenda
+    BookshelfSubGroupStyle.Folder -> AperireIcons.FolderCopy
 }

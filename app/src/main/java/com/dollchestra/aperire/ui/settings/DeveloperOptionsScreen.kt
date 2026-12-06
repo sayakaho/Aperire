@@ -7,20 +7,6 @@ import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Article
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeveloperMode
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.filled.Web
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -46,6 +32,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.diagnostics.AppLog
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
@@ -226,7 +213,7 @@ fun DeveloperOptionsContent(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.developer_verbose_logging),
                         subtitle = stringResource(R.string.developer_verbose_logging_desc),
-                        icon = Icons.Default.BugReport,
+                        icon = AperireIcons.BugReport,
                         checked = uiState.settings.verboseLoggingEnabled,
                         onCheckedChange = { onAction(DeveloperOptionsAction.SetVerboseLogging(it)) },
                     )
@@ -235,7 +222,7 @@ fun DeveloperOptionsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.developer_logs_title),
                         subtitle = logStorageSubtitle,
-                        icon = Icons.AutoMirrored.Filled.Article,
+                        icon = AperireIcons.Article,
                         onClick = { onAction(DeveloperOptionsAction.OpenDiagnosticLogs) },
                     )
                 }
@@ -243,7 +230,7 @@ fun DeveloperOptionsContent(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.developer_reader_debug_hud),
                         subtitle = stringResource(R.string.developer_reader_debug_hud_desc),
-                        icon = Icons.Default.Layers,
+                        icon = AperireIcons.Layers,
                         checked = uiState.settings.readerDebugHudEnabled,
                         onCheckedChange = { onAction(DeveloperOptionsAction.SetReaderDebugHud(it)) },
                     )
@@ -252,7 +239,7 @@ fun DeveloperOptionsContent(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.developer_book_parse_diagnostics),
                         subtitle = stringResource(R.string.developer_book_parse_diagnostics_desc),
-                        icon = Icons.Default.Info,
+                        icon = AperireIcons.Info,
                         checked = uiState.settings.showBookParseDiagnostics,
                         onCheckedChange = { onAction(DeveloperOptionsAction.SetShowBookParseDiagnostics(it)) },
                     )
@@ -270,8 +257,8 @@ fun DeveloperOptionsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.developer_webview_info),
                         subtitle = webViewInfoSubtitle,
-                        icon = Icons.Default.Web,
-                        trailingIcon = Icons.Default.ContentCopy,
+                        icon = AperireIcons.Web,
+                        trailingIcon = AperireIcons.ContentCopy,
                         onClick = { onAction(DeveloperOptionsAction.CopyEngineSummary) },
                     )
                 }
@@ -279,7 +266,7 @@ fun DeveloperOptionsContent(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.developer_webview_debugging),
                         subtitle = stringResource(R.string.developer_webview_debugging_desc),
-                        icon = Icons.Default.DeveloperMode,
+                        icon = AperireIcons.DeveloperMode,
                         checked = uiState.settings.webViewDebuggingEnabled,
                         onCheckedChange = { onAction(DeveloperOptionsAction.SetWebViewDebugging(it)) },
                     )
@@ -288,7 +275,7 @@ fun DeveloperOptionsContent(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.developer_disable_webview_prewarm),
                         subtitle = stringResource(R.string.developer_disable_webview_prewarm_desc),
-                        icon = Icons.Default.Memory,
+                        icon = AperireIcons.Memory,
                         checked = uiState.settings.disableWebViewPrewarm,
                         onCheckedChange = { onAction(DeveloperOptionsAction.SetDisableWebViewPrewarm(it)) },
                     )
@@ -297,7 +284,7 @@ fun DeveloperOptionsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.developer_reset_engine),
                         subtitle = stringResource(R.string.developer_reset_engine_desc),
-                        icon = Icons.Default.Refresh,
+                        icon = AperireIcons.Refresh,
                         onClick = { showResetEngineDialog = true },
                     )
                 }
@@ -305,7 +292,7 @@ fun DeveloperOptionsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.developer_reset_preferences),
                         subtitle = stringResource(R.string.developer_reset_preferences_desc),
-                        icon = Icons.Default.RestartAlt,
+                        icon = AperireIcons.RestartAlt,
                         enabled = !uiState.isBusy,
                         onClick = { showResetPrefsDialog = true },
                     )
@@ -314,7 +301,7 @@ fun DeveloperOptionsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.developer_open_onboarding),
                         subtitle = stringResource(R.string.developer_open_onboarding_desc),
-                        icon = Icons.Default.AutoAwesome,
+                        icon = AperireIcons.AutoAwesome,
                         onClick = { onAction(DeveloperOptionsAction.OpenOnboarding) },
                     )
                 }
@@ -335,7 +322,7 @@ fun DeveloperOptionsContent(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.developer_expanded_chapter_preload),
                         subtitle = stringResource(R.string.developer_expanded_chapter_preload_desc),
-                        icon = Icons.Default.Bolt,
+                        icon = AperireIcons.Bolt,
                         checked = uiState.settings.expandedChapterPreload,
                         onCheckedChange = { onAction(DeveloperOptionsAction.SetExpandedChapterPreload(it)) },
                     )
@@ -354,7 +341,7 @@ fun DeveloperOptionsContent(
                         SegmentedNavigationItem(
                             title = stringResource(R.string.developer_test_crash),
                             subtitle = stringResource(R.string.developer_test_crash_desc),
-                            icon = Icons.Default.Warning,
+                            icon = AperireIcons.Warning,
                             onClick = { showTestCrashDialog = true },
                         )
                     }
@@ -367,7 +354,7 @@ fun DeveloperOptionsContent(
         AperireConfirmDialog(
             title = stringResource(R.string.developer_reset_engine_confirm_title),
             message = stringResource(R.string.developer_reset_engine_confirm_message),
-            icon = Icons.Default.Refresh,
+            icon = AperireIcons.Refresh,
             confirmText = stringResource(R.string.developer_action_reset),
             onConfirm = {
                 showResetEngineDialog = false
@@ -381,7 +368,7 @@ fun DeveloperOptionsContent(
         AperireConfirmDialog(
             title = stringResource(R.string.developer_reset_preferences_confirm_title),
             message = stringResource(R.string.developer_reset_preferences_confirm_message),
-            icon = Icons.Default.RestartAlt,
+            icon = AperireIcons.RestartAlt,
             isDestructive = true,
             confirmText = stringResource(R.string.developer_action_reset),
             onConfirm = {
@@ -396,7 +383,7 @@ fun DeveloperOptionsContent(
         AperireConfirmDialog(
             title = stringResource(R.string.developer_test_crash_confirm_title),
             message = stringResource(R.string.developer_test_crash_confirm_message),
-            icon = Icons.Default.Warning,
+            icon = AperireIcons.Warning,
             isDestructive = true,
             confirmText = stringResource(R.string.developer_action_trigger_crash),
             onConfirm = {

@@ -27,10 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -64,6 +60,7 @@ import com.dollchestra.aperire.domain.library.countBooksMatchingAliasRule
 import com.dollchestra.aperire.domain.library.extractGroupAliasSuggestions
 import com.dollchestra.aperire.domain.library.findConflictingGroupAliasRule
 import com.dollchestra.aperire.domain.library.normalizeBookshelfGroupKey
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInputChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
@@ -232,7 +229,7 @@ fun GroupAliasEditorSheet(
                         {
                             IconButton(onClick = { canonicalInput = "" }) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
+                                    imageVector = AperireIcons.Close,
                                     contentDescription = stringResource(R.string.bookshelf_category_clear_input)
                                 )
                             }
@@ -304,7 +301,7 @@ fun GroupAliasEditorSheet(
                         enabled = cleanPendingAlias.isNotEmpty()
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Add,
+                            imageVector = AperireIcons.Add,
                             contentDescription = stringResource(R.string.bookshelf_alias_add_chip)
                         )
                     }
@@ -456,7 +453,7 @@ fun MergeGroupsSheet(
                         {
                             IconButton(onClick = { canonicalInput = "" }) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
+                                    imageVector = AperireIcons.Close,
                                     contentDescription = stringResource(R.string.bookshelf_category_clear_input)
                                 )
                             }

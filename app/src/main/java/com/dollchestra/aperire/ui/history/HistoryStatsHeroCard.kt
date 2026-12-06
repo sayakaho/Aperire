@@ -21,9 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.LocalFlorist
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -62,6 +59,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.WeeklyActivityBar
 import com.dollchestra.aperire.ui.components.formatReadingDuration
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
@@ -273,7 +271,7 @@ fun HistoryStatsHeroCard(
                             maxLines = 1
                         )
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            imageVector = AperireIcons.ArrowForward,
                             contentDescription = null,
                             tint = colorScheme.primary,
                             modifier = Modifier.size(15.dp)
@@ -347,7 +345,7 @@ private fun StreakEditorialLabel(
         modifier = modifier
     ) {
         Icon(
-            imageVector = Icons.Default.LocalFlorist,
+            imageVector = AperireIcons.LocalFlorist,
             contentDescription = null,
             tint = iconColor,
             modifier = Modifier.size(12.dp)

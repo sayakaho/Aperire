@@ -28,21 +28,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.RecordVoiceOver
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,6 +54,7 @@ import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TtsErrorReason
 import com.dollchestra.aperire.domain.reader.TtsPlaybackState
 import com.dollchestra.aperire.domain.reader.TtsPlaybackStatus
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireCompactFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
@@ -175,7 +161,7 @@ fun ReaderTtsPanel(
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Stop,
+                            imageVector = AperireIcons.Stop,
                             contentDescription = stringResource(R.string.reader_tts_stop),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -227,7 +213,7 @@ fun ReaderTtsPanel(
                             .padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.MyLocation,
+                            imageVector = AperireIcons.MyLocation,
                             contentDescription = stringResource(R.string.reader_tts_auto_follow),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(15.dp)
@@ -271,7 +257,7 @@ fun ReaderTtsPanel(
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(
-                imageVector = Icons.Default.Timer,
+                imageVector = AperireIcons.Timer,
                 contentDescription = stringResource(R.string.reader_tts_sleep_timer),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp)
@@ -306,7 +292,7 @@ fun ReaderTtsPanel(
                 modifier = Modifier.size(38.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.SkipPrevious,
+                    imageVector = AperireIcons.SkipPrevious,
                     contentDescription = stringResource(R.string.reader_tts_prev_sentence),
                     modifier = Modifier.size(22.dp)
                 )
@@ -330,7 +316,7 @@ fun ReaderTtsPanel(
                 modifier = Modifier.size(38.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.SkipNext,
+                    imageVector = AperireIcons.SkipNext,
                     contentDescription = stringResource(R.string.reader_tts_next_sentence),
                     modifier = Modifier.size(22.dp)
                 )
@@ -356,7 +342,7 @@ fun ReaderTtsPanel(
             modifier = Modifier.fillMaxWidth()
         ) {
             TtsPickerTrigger(
-                icon = Icons.Default.Tune,
+                icon = AperireIcons.Tune,
                 label = stringResource(R.string.reader_tts_engine),
                 value = currentEngineLabel,
                 expanded = expandedPicker == TtsExpandedPicker.Engine,
@@ -364,7 +350,7 @@ fun ReaderTtsPanel(
                 modifier = Modifier.weight(1f)
             )
             TtsPickerTrigger(
-                icon = Icons.Default.RecordVoiceOver,
+                icon = AperireIcons.RecordVoiceOver,
                 label = stringResource(R.string.reader_tts_voice),
                 value = currentVoiceLabel,
                 expanded = expandedPicker == TtsExpandedPicker.Voice,
@@ -488,7 +474,7 @@ fun ReaderTtsMiniBar(
                         .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Headphones,
+                        imageVector = AperireIcons.Headphones,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
@@ -517,7 +503,7 @@ fun ReaderTtsMiniBar(
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
-                            imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            imageVector = if (state.isPlaying) AperireIcons.Pause else AperireIcons.PlayArrow,
                             contentDescription = stringResource(
                                 if (state.isPlaying) R.string.reader_tts_pause else R.string.reader_tts_play
                             ),
@@ -534,7 +520,7 @@ fun ReaderTtsMiniBar(
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = AperireIcons.Close,
                             contentDescription = stringResource(R.string.reader_tts_stop),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -632,7 +618,7 @@ private fun TtsPrimaryPlayButton(
                 label = "tts_play_icon"
             ) { playing ->
                 Icon(
-                    imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    imageVector = if (playing) AperireIcons.Pause else AperireIcons.PlayArrow,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -701,7 +687,7 @@ private fun TtsPickerTrigger(
                 )
             }
             Icon(
-                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                imageVector = if (expanded) AperireIcons.ExpandLess else AperireIcons.ExpandMore,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp)
@@ -756,7 +742,7 @@ private fun TtsPickerOptionRow(
             }
             if (selected) {
                 Icon(
-                    imageVector = Icons.Default.Check,
+                    imageVector = AperireIcons.Check,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)

@@ -18,13 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -60,6 +53,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.diagnostics.AppLog
 import com.dollchestra.aperire.data.diagnostics.DiagnosticPreviewContent
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -232,7 +226,7 @@ fun DiagnosticLogsContent(
                 enabled = !uiState.isBusy,
             ) {
                 Icon(
-                    imageVector = Icons.Default.Share,
+                    imageVector = AperireIcons.Share,
                     contentDescription = stringResource(R.string.developer_logs_action_share),
                 )
             }
@@ -241,14 +235,14 @@ fun DiagnosticLogsContent(
                 enabled = !uiState.isBusy,
             ) {
                 Icon(
-                    imageVector = Icons.Default.Save,
+                    imageVector = AperireIcons.Save,
                     contentDescription = stringResource(R.string.developer_logs_action_export),
                 )
             }
             Box {
                 IconButton(onClick = { showOverflowMenu = true }) {
                     Icon(
-                        imageVector = Icons.Default.MoreVert,
+                        imageVector = AperireIcons.MoreVert,
                         contentDescription = stringResource(R.string.developer_logs_action_more),
                     )
                 }
@@ -259,7 +253,7 @@ fun DiagnosticLogsContent(
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.developer_action_copy)) },
                         leadingIcon = {
-                            Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null)
+                            Icon(imageVector = AperireIcons.ContentCopy, contentDescription = null)
                         },
                         enabled = rawTabText.isNotBlank(),
                         onClick = {
@@ -270,7 +264,7 @@ fun DiagnosticLogsContent(
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.developer_logs_action_refresh)) },
                         leadingIcon = {
-                            Icon(imageVector = Icons.Default.Refresh, contentDescription = null)
+                            Icon(imageVector = AperireIcons.Refresh, contentDescription = null)
                         },
                         onClick = {
                             showOverflowMenu = false
@@ -280,7 +274,7 @@ fun DiagnosticLogsContent(
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.developer_clear_logs)) },
                         leadingIcon = {
-                            Icon(imageVector = Icons.Default.DeleteOutline, contentDescription = null)
+                            Icon(imageVector = AperireIcons.Delete, contentDescription = null)
                         },
                         enabled = uiState.hasLogsToClear,
                         onClick = {
@@ -364,7 +358,7 @@ fun DiagnosticLogsContent(
         AperireConfirmDialog(
             title = stringResource(R.string.developer_clear_logs_confirm_title),
             message = stringResource(R.string.developer_clear_logs_confirm_message),
-            icon = Icons.Default.DeleteOutline,
+            icon = AperireIcons.Delete,
             isDestructive = true,
             confirmText = stringResource(R.string.developer_action_clear),
             onConfirm = {

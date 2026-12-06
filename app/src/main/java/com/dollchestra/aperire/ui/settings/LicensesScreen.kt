@@ -3,13 +3,12 @@ package com.dollchestra.aperire.ui.settings
 import android.app.Application
 import android.content.res.Resources
 import android.util.Log
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import java.io.IOException
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -132,7 +131,7 @@ fun LicensesContent(
             LicensesUiState.Error -> {
                 ExpressiveEmptyState(
                     title = stringResource(R.string.about_licenses_error),
-                    icon = Icons.Default.Description,
+                    icon = AperireIcons.Description,
                     action = {
                         Button(onClick = onRetry) {
                             Text(text = stringResource(R.string.about_licenses_retry))

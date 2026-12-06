@@ -30,9 +30,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -65,6 +62,7 @@ import com.dollchestra.aperire.ui.components.book.TocPane
 import com.dollchestra.aperire.ui.components.book.TopNodeRail
 import com.dollchestra.aperire.ui.components.book.flattenAllNodes
 import com.dollchestra.aperire.ui.components.book.rememberTocNavigationState
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.kit.AdaptiveSheetEdge
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
@@ -410,7 +408,7 @@ private fun OrbitSecondaryTabNode(
         )
         Spacer(modifier = Modifier.width(3.dp))
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+            imageVector = AperireIcons.ArrowForward,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
             modifier = Modifier.size(12.dp)
@@ -543,7 +541,7 @@ private fun RelatedBookRow(
             }
         } else if (isFinished) {
             Icon(
-                imageVector = Icons.Default.CheckCircle,
+                imageVector = AperireIcons.CheckCircle,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
                 modifier = Modifier.size(18.dp)

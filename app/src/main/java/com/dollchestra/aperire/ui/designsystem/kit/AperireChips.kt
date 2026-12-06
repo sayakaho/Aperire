@@ -15,10 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ChipColors
 import androidx.compose.material3.ChipElevation
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -69,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 
@@ -143,7 +140,7 @@ fun AperireFilterChip(
         selected && showSelectedCheck -> {
             {
                 Icon(
-                    imageVector = Icons.Default.Check,
+                    imageVector = AperireIcons.Check,
                     contentDescription = null,
                     modifier = Modifier.size(AperireChipDefaults.IconSize),
                 )
@@ -270,7 +267,7 @@ fun <T> AperireMenuFilterChip(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Default.ArrowDropDown,
+                        imageVector = AperireIcons.ArrowDropDown,
                         contentDescription = null,
                         modifier = Modifier
                             .size(AperireChipDefaults.IconSize)
@@ -518,7 +515,7 @@ private class MenuDismissGuard {
 
 private val MenuSelectedCheckIcon: @Composable () -> Unit = {
     Icon(
-        imageVector = Icons.Default.Check,
+        imageVector = AperireIcons.Check,
         contentDescription = null,
         modifier = Modifier.size(AperireChipDefaults.IconSize),
     )
@@ -537,7 +534,7 @@ private fun ChipRemoveActionIcon(
             .clickable(onClickLabel = contentDescription, onClick = onClick),
     ) {
         Icon(
-            imageVector = Icons.Default.Close,
+            imageVector = AperireIcons.Close,
             contentDescription = contentDescription,
             modifier = Modifier.size(AperireChipDefaults.CompactIconSize),
         )

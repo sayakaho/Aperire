@@ -19,9 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
@@ -76,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
@@ -794,7 +792,7 @@ private fun AperireTopAppBar(
             {
                 IconButton(onClick = onBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        imageVector = AperireIcons.ArrowBack,
                         contentDescription = stringResource(R.string.action_back)
                     )
                 }
@@ -918,7 +916,7 @@ private fun AperireScaffoldPreview() {
             onBack = {},
             actions = {
                 IconButton(onClick = {}) {
-                    Icon(Icons.Default.MoreVert, contentDescription = null)
+                    Icon(AperireIcons.MoreVert, contentDescription = null)
                 }
             }
         ) { paddingValues ->

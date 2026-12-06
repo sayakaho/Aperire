@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +50,7 @@ import com.dollchestra.aperire.domain.reader.DampedPullDirection
 import com.dollchestra.aperire.domain.reader.DampedPullStep
 import com.dollchestra.aperire.domain.reader.DampedPullTracker
 import com.dollchestra.aperire.ui.components.book.BookCoverArtwork
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -427,7 +426,7 @@ private fun DampedPullBookCapsule(
                     modifier = Modifier.size(DampedPullDefaults.BookProgressSize)
                 )
                 Icon(
-                    imageVector = Icons.Default.KeyboardArrowUp,
+                    imageVector = AperireIcons.KeyboardArrowUp,
                     contentDescription = null,
                     tint = contentColor,
                     modifier = Modifier
@@ -510,7 +509,7 @@ private fun DampedPullChapterBadge(
                 modifier = Modifier.size(DampedPullDefaults.ProgressSize)
             )
             Icon(
-                imageVector = Icons.Default.KeyboardArrowUp,
+                imageVector = AperireIcons.KeyboardArrowUp,
                 contentDescription = null,
                 tint = contentColor,
                 modifier = Modifier

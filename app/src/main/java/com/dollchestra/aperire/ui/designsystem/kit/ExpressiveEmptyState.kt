@@ -20,10 +20,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoStories
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -65,6 +61,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -1095,7 +1092,7 @@ private fun ExpressiveEmptyStateSparklesPreview() {
         ExpressiveEmptyState(
             title = "书架空空如也",
             description = "轻触下方按钮开始导入您的第一本书籍",
-            icon = Icons.Default.AutoStories,
+            icon = AperireIcons.AutoStories,
             decoration = EmptyStateDecoration.Sparkles,
             action = {
                 Button(
@@ -1116,7 +1113,7 @@ private fun ExpressiveEmptyStateReadingPreview() {
         ExpressiveEmptyState(
             title = "暂无阅读记录",
             description = "打开任意书籍开始阅读，历史将自动保存在这里",
-            icon = Icons.Default.BookmarkBorder,
+            icon = AperireIcons.BookmarkBorder,
             decoration = EmptyStateDecoration.Reading
         )
     }
@@ -1129,7 +1126,7 @@ private fun ExpressiveEmptyStateRadarDarkPreview() {
         ExpressiveEmptyState(
             title = "未找到匹配书籍",
             description = "请检查搜索关键词或尝试其他书名",
-            icon = Icons.Default.Search,
+            icon = AperireIcons.Search,
             decoration = EmptyStateDecoration.Radar
         )
     }

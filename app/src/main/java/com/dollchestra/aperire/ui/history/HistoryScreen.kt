@@ -11,9 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.LocalFlorist
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +42,7 @@ import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.ui.components.book.preloadBookCovers
 import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
@@ -209,7 +207,7 @@ fun HistoryContent(
                 },
             ) {
                 Icon(
-                    imageVector = Icons.Default.CalendarMonth,
+                    imageVector = AperireIcons.CalendarMonth,
                     contentDescription = stringResource(R.string.history_calendar_open),
                 )
             }
@@ -261,7 +259,7 @@ fun HistoryContent(
                                 .padding(top = 48.dp, bottom = 32.dp)
                         ) {
                             ExpressiveEmptyState(
-                                icon = Icons.Default.LocalFlorist,
+                                icon = AperireIcons.LocalFlorist,
                                 title = stringResource(R.string.history_empty_title),
                                 description = stringResource(R.string.history_empty_desc),
                                 decoration = EmptyStateDecoration.Stacked

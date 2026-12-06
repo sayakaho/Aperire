@@ -11,16 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -46,6 +36,7 @@ import com.dollchestra.aperire.domain.system.AutoBackupInterval
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
 import com.dollchestra.aperire.domain.system.LocalBackupSettings
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
@@ -226,7 +217,7 @@ fun StorageSettingsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.data_backup_export_title),
                         subtitle = stringResource(R.string.data_backup_export_desc),
-                        icon = Icons.Default.CloudUpload,
+                        icon = AperireIcons.CloudUpload,
                         enabled = isOperationIdle,
                         onClick = {
                             activeModal = openStorageSettingsModal(
@@ -242,7 +233,7 @@ fun StorageSettingsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.data_backup_restore_title),
                         subtitle = stringResource(R.string.data_backup_restore_desc),
-                        icon = Icons.Default.FileOpen,
+                        icon = AperireIcons.FileOpen,
                         enabled = isOperationIdle,
                         onClick = {
                             if (isOperationIdle && effectiveModal == StorageSettingsModal.None) {
@@ -267,7 +258,7 @@ fun StorageSettingsContent(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.data_backup_auto_switch),
                         subtitle = stringResource(R.string.data_backup_auto_switch_desc),
-                        icon = Icons.Default.Save,
+                        icon = AperireIcons.Save,
                         checked = localBackupSettings.autoBackupEnabled,
                         enabled = isOperationIdle,
                         onCheckedChange = { onAction(StorageSettingsAction.SetAutoBackupEnabled(it)) }
@@ -279,7 +270,7 @@ fun StorageSettingsContent(
                         subtitle = localBackupSettings.directoryDisplayName.ifBlank {
                             stringResource(R.string.data_backup_auto_folder_unset)
                         },
-                        icon = Icons.Default.Folder,
+                        icon = AperireIcons.Folder,
                         enabled = isOperationIdle,
                         onClick = {
                             if (isOperationIdle && effectiveModal == StorageSettingsModal.None) {
@@ -292,7 +283,7 @@ fun StorageSettingsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.data_backup_auto_scope),
                         subtitle = formatDataScopeSummary(localBackupSettings.scope),
-                        icon = Icons.Default.Tune,
+                        icon = AperireIcons.Tune,
                         enabled = isOperationIdle,
                         onClick = {
                             activeModal = openStorageSettingsModal(
@@ -309,7 +300,7 @@ fun StorageSettingsContent(
                         selectedValue = localBackupSettings.interval,
                         options = AutoBackupInterval.entries,
                         onOptionSelected = { onAction(StorageSettingsAction.SetAutoBackupInterval(it)) },
-                        icon = Icons.Default.Schedule,
+                        icon = AperireIcons.Schedule,
                         enabled = isOperationIdle,
                         labelProvider = { it.label() }
                     )
@@ -320,7 +311,7 @@ fun StorageSettingsContent(
                         selectedValue = localBackupSettings.maxRetainedBackups,
                         options = LocalBackupSettings.RETAINED_COUNT_OPTIONS,
                         onOptionSelected = { onAction(StorageSettingsAction.SetAutoBackupRetention(it)) },
-                        icon = Icons.Default.History,
+                        icon = AperireIcons.History,
                         enabled = isOperationIdle,
                         labelProvider = { count ->
                             pluralStringResource(R.plurals.data_backup_auto_retention_value, count, count)
@@ -381,7 +372,7 @@ fun StorageSettingsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.data_backup_clear_cache_title),
                         subtitle = stringResource(R.string.data_backup_clear_cache_desc, cacheMb),
-                        icon = Icons.Default.DeleteOutline,
+                        icon = AperireIcons.Delete,
                         enabled = isOperationIdle,
                         onClick = {
                             activeModal = openStorageSettingsModal(
@@ -397,7 +388,7 @@ fun StorageSettingsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.data_backup_clean_orphan_covers_title),
                         subtitle = stringResource(R.string.data_backup_clean_orphan_covers_desc),
-                        icon = Icons.Default.Image,
+                        icon = AperireIcons.Image,
                         enabled = isOperationIdle,
                         onClick = {
                             activeModal = openStorageSettingsModal(

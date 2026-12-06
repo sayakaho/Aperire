@@ -19,13 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +58,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
@@ -476,7 +470,7 @@ private fun LazyListScope.fallbackStackSection(
                             modifier = Modifier.size(ReaderFontSettingsDefaults.FallbackActionButtonSize)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.KeyboardArrowUp,
+                                imageVector = AperireIcons.KeyboardArrowUp,
                                 contentDescription = stringResource(R.string.reader_font_settings_fallback_move_up),
                                 tint = if (!isFirst) {
                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -494,7 +488,7 @@ private fun LazyListScope.fallbackStackSection(
                             modifier = Modifier.size(ReaderFontSettingsDefaults.FallbackActionButtonSize)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
+                                imageVector = AperireIcons.KeyboardArrowDown,
                                 contentDescription = stringResource(R.string.reader_font_settings_fallback_move_down),
                                 tint = if (!isLast) {
                                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -511,7 +505,7 @@ private fun LazyListScope.fallbackStackSection(
                             modifier = Modifier.size(ReaderFontSettingsDefaults.FallbackActionButtonSize)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Close,
+                                imageVector = AperireIcons.Close,
                                 contentDescription = stringResource(R.string.reader_font_settings_fallback_remove),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
                                     alpha = ReaderFontSettingsDefaults.MUTED_ICON_ALPHA
@@ -536,7 +530,7 @@ private fun LazyListScope.fallbackStackSection(
                     },
                     leadingContent = {
                         Icon(
-                            imageVector = Icons.Default.Add,
+                            imageVector = AperireIcons.Add,
                             contentDescription = null,
                             tint = if (isFocused) {
                                 MaterialTheme.colorScheme.onSecondaryContainer
@@ -691,7 +685,7 @@ private fun LazyListScope.customFontsSection(
                         ) {
                             IconButton(onClick = { onRequestDelete(fontItem) }) {
                                 Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
+                                    imageVector = AperireIcons.Delete,
                                     contentDescription = stringResource(R.string.reader_font_settings_delete_title),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
                                         alpha = ReaderFontSettingsDefaults.DELETE_ICON_ALPHA
@@ -721,7 +715,7 @@ private fun LazyListScope.customFontsSection(
                 .height(ReaderFontSettingsDefaults.ImportButtonHeight)
         ) {
             Icon(
-                imageVector = Icons.Default.Add,
+                imageVector = AperireIcons.Add,
                 contentDescription = null,
                 modifier = Modifier.size(ReaderFontSettingsDefaults.StandardIconSize)
             )
@@ -919,7 +913,7 @@ private fun FontSpecimenCard(
                         .size(ReaderFontSettingsDefaults.SpecimenResetButtonSize)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.RestartAlt,
+                        imageVector = AperireIcons.RestartAlt,
                         contentDescription = stringResource(R.string.reader_font_settings_specimen_reset),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(
                             alpha = ReaderFontSettingsDefaults.MUTED_ICON_ALPHA

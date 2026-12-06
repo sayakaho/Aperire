@@ -35,17 +35,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Colorize
-import androidx.compose.material.icons.filled.Contrast
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -85,6 +74,7 @@ import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.resolveSpecVersion
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
@@ -317,7 +307,7 @@ fun PalettePreviewScreen(
                         }
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Tune,
+                            imageVector = AperireIcons.Tune,
                             contentDescription = stringResource(R.string.appearance_color_system_title),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -344,7 +334,7 @@ fun PalettePreviewScreen(
                 onClick = { previewDark = !previewDark }
             ) {
                 Icon(
-                    imageVector = if (previewDark) Icons.Default.DarkMode else Icons.Default.LightMode,
+                    imageVector = if (previewDark) AperireIcons.DarkMode else AperireIcons.LightMode,
                     contentDescription = stringResource(
                         if (previewDark) R.string.appearance_theme_mode_dark else R.string.appearance_theme_mode_light
                     ),
@@ -604,7 +594,7 @@ private fun SeedColorHeader(
                         )
                         if (!hasCustomTertiary) {
                             Icon(
-                                imageVector = Icons.Default.Colorize,
+                                imageVector = AperireIcons.Colorize,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(15.dp)
@@ -618,7 +608,7 @@ private fun SeedColorHeader(
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = AperireIcons.Close,
                             contentDescription = stringResource(R.string.appearance_cmf_tertiary_seed_reset),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)
@@ -675,7 +665,7 @@ private fun PalettePreviewControlsPopoverMenu(
                             valueLabel = stringResource(selectedSpec.labelRes),
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
+                                    imageVector = AperireIcons.AutoAwesome,
                                     contentDescription = null,
                                 )
                             },
@@ -700,7 +690,7 @@ private fun PalettePreviewControlsPopoverMenu(
                             valueLabel = stringResource(selectedContrast.labelRes),
                             leadingIcon = {
                                 Icon(
-                                    imageVector = Icons.Default.Contrast,
+                                    imageVector = AperireIcons.Contrast,
                                     contentDescription = null,
                                 )
                             },
@@ -790,7 +780,7 @@ private fun PopoverMenuHeader(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    imageVector = AperireIcons.ArrowBack,
                     contentDescription = stringResource(R.string.action_back),
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(18.dp),
@@ -838,7 +828,7 @@ private fun PreviewMenuCategoryItem(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    imageVector = AperireIcons.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
@@ -867,7 +857,7 @@ private fun <T> PreviewMenuOptionList(
                 trailingContent = if (isSelected) {
                     {
                         Icon(
-                            imageVector = Icons.Default.Check,
+                            imageVector = AperireIcons.Check,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )

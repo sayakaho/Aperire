@@ -23,27 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -96,6 +75,7 @@ import com.dollchestra.aperire.domain.system.UserProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.WebDavProtocol
 import com.dollchestra.aperire.domain.system.toDataScopeOptions
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
@@ -363,7 +343,7 @@ fun AccountsSettingsContent(
                             when (service) {
                                 CloudServiceType.WebDAV -> {
                                     Icon(
-                                        imageVector = Icons.Rounded.Cloud,
+                                        imageVector = AperireIcons.Cloud,
                                         contentDescription = null,
                                         modifier = Modifier.size(AccountsDefaults.ServiceIconSize)
                                     )
@@ -464,7 +444,7 @@ fun AccountsSettingsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.accounts_action_upload_title),
                         subtitle = stringResource(R.string.accounts_action_upload_desc),
-                        icon = Icons.Default.CloudUpload,
+                        icon = AperireIcons.CloudUpload,
                         enabled = isTaskIdle,
                         onClick = { activeModal = AccountsModal.UploadScope }
                     )
@@ -473,7 +453,7 @@ fun AccountsSettingsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.accounts_action_sync_title),
                         subtitle = stringResource(R.string.accounts_action_sync_desc),
-                        icon = Icons.Default.CloudDownload,
+                        icon = AperireIcons.CloudDownload,
                         enabled = isTaskIdle,
                         onClick = { activeModal = AccountsModal.RestoreScope }
                     )
@@ -494,7 +474,7 @@ fun AccountsSettingsContent(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.accounts_auto_sync_switch),
                         subtitle = stringResource(R.string.accounts_auto_sync_switch_desc),
-                        icon = Icons.Default.Sync,
+                        icon = AperireIcons.Sync,
                         checked = uiState.syncSettings.autoSyncEnabled,
                         onCheckedChange = { onAction(AccountsAction.ToggleAutoSyncEnabled(it)) }
                     )
@@ -503,7 +483,7 @@ fun AccountsSettingsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.accounts_auto_sync_scope),
                         subtitle = formatDataScopeSummary(uiState.syncSettings.autoSyncScope),
-                        icon = Icons.Default.Tune,
+                        icon = AperireIcons.Tune,
                         onClick = { activeModal = AccountsModal.AutoSyncScope }
                     )
                 }
@@ -511,7 +491,7 @@ fun AccountsSettingsContent(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.accounts_auto_sync_on_start),
                         subtitle = stringResource(R.string.accounts_auto_sync_on_start_desc),
-                        icon = Icons.Default.CloudDownload,
+                        icon = AperireIcons.CloudDownload,
                         checked = uiState.syncSettings.autoSyncOnAppStart,
                         onCheckedChange = { onAction(AccountsAction.ToggleAutoSyncOnAppStart(it)) }
                     )
@@ -520,7 +500,7 @@ fun AccountsSettingsContent(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.accounts_auto_sync_on_exit_reader),
                         subtitle = stringResource(R.string.accounts_auto_sync_on_exit_reader_desc),
-                        icon = Icons.Default.CloudUpload,
+                        icon = AperireIcons.CloudUpload,
                         checked = uiState.syncSettings.autoSyncOnExitReader,
                         onCheckedChange = { onAction(AccountsAction.ToggleAutoSyncOnExitReader(it)) }
                     )
@@ -529,7 +509,7 @@ fun AccountsSettingsContent(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.accounts_auto_sync_wifi_only),
                         subtitle = stringResource(R.string.accounts_auto_sync_wifi_only_desc),
-                        icon = Icons.Default.Wifi,
+                        icon = AperireIcons.Wifi,
                         checked = uiState.syncSettings.autoSyncWifiOnly,
                         onCheckedChange = { onAction(AccountsAction.ToggleAutoSyncWifiOnly(it)) }
                     )
@@ -540,7 +520,7 @@ fun AccountsSettingsContent(
                         selectedValue = uiState.syncSettings.autoSyncInterval,
                         options = AutoSyncInterval.entries,
                         onOptionSelected = { onAction(AccountsAction.UpdateAutoSyncInterval(it)) },
-                        icon = Icons.Default.Schedule,
+                        icon = AperireIcons.Schedule,
                         labelProvider = { it.label() }
                     )
                 }
@@ -629,20 +609,20 @@ private fun AccountProfileHero(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             text = stringResource(R.string.accounts_uploading),
-            icon = Icons.Default.CloudUpload
+            icon = AperireIcons.CloudUpload
         )
         taskState == AccountTaskState.Syncing -> AccountStatusBadge(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             text = stringResource(R.string.accounts_syncing),
-            icon = Icons.Default.CloudDownload
+            icon = AperireIcons.CloudDownload
         )
         taskState == AccountTaskState.TestingConnection &&
             (selectedService == CloudServiceType.WebDAV || selectedService == CloudServiceType.S3) -> AccountStatusBadge(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             text = stringResource(R.string.accounts_status_connecting),
-            icon = Icons.Rounded.Cloud
+            icon = AperireIcons.Cloud
         )
         taskState == AccountTaskState.GoogleSigningIn && selectedService == CloudServiceType.GoogleDrive -> AccountStatusBadge(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
@@ -659,7 +639,7 @@ private fun AccountProfileHero(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 text = currentServiceState.message,
-                icon = if (selectedService == CloudServiceType.WebDAV) Icons.Rounded.Cloud else null
+                icon = if (selectedService == CloudServiceType.WebDAV) AperireIcons.Cloud else null
             )
             !isCurrentServiceConfigured -> AccountStatusBadge(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -797,7 +777,7 @@ private fun AvatarActionsBottomSheet(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.accounts_avatar_choose_photo),
                         subtitle = stringResource(R.string.accounts_avatar_choose_photo_desc),
-                        icon = Icons.Default.PhotoLibrary,
+                        icon = AperireIcons.PhotoLibrary,
                         onClick = onChoosePhoto
                     )
                 }
@@ -817,7 +797,7 @@ private fun AvatarActionsBottomSheet(
                                 else -> R.string.accounts_avatar_reset_default_desc
                             }
                         ),
-                        icon = if (hasCloudAccountAvatar) Icons.Default.RestartAlt else Icons.Default.DeleteOutline,
+                        icon = if (hasCloudAccountAvatar) AperireIcons.RestartAlt else AperireIcons.Delete,
                         onClick = onResetAvatar
                     )
                 }
@@ -1057,7 +1037,7 @@ internal fun WebDavConfigurationContent(
             onValueChange = onUsernameChange,
             label = { Text(stringResource(R.string.accounts_username)) },
             placeholder = { Text(stringResource(R.string.accounts_username_hint)) },
-            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+            leadingIcon = { Icon(AperireIcons.Person, contentDescription = null) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -1067,11 +1047,11 @@ internal fun WebDavConfigurationContent(
             onValueChange = onPasswordChange,
             label = { Text(stringResource(R.string.accounts_password)) },
             placeholder = { Text(stringResource(R.string.accounts_password_hint)) },
-            leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
+            leadingIcon = { Icon(AperireIcons.Key, contentDescription = null) },
             trailingIcon = {
                 IconButton(onClick = { passwordVisible = !passwordVisible }) {
                     Icon(
-                        imageVector = if (passwordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        imageVector = if (passwordVisible) AperireIcons.Visibility else AperireIcons.VisibilityOff,
                         contentDescription = stringResource(
                             if (passwordVisible) R.string.accounts_password_hide else R.string.accounts_password_show
                         )
@@ -1088,7 +1068,7 @@ internal fun WebDavConfigurationContent(
             value = draftConfig.rootDirectory,
             onValueChange = onRootDirChange,
             label = { Text(stringResource(R.string.accounts_root_dir)) },
-            leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
+            leadingIcon = { Icon(AperireIcons.Folder, contentDescription = null) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -1254,7 +1234,7 @@ internal fun S3ConfigurationContent(
             onValueChange = onBucketChange,
             label = { Text(stringResource(R.string.accounts_s3_bucket)) },
             placeholder = { Text(stringResource(R.string.accounts_s3_bucket_hint)) },
-            leadingIcon = { Icon(Icons.Default.Dns, contentDescription = null) },
+            leadingIcon = { Icon(AperireIcons.Dns, contentDescription = null) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -1264,7 +1244,7 @@ internal fun S3ConfigurationContent(
             onValueChange = onRegionChange,
             label = { Text(stringResource(R.string.accounts_s3_region)) },
             placeholder = { Text(stringResource(R.string.accounts_s3_region_hint)) },
-            leadingIcon = { Icon(Icons.Default.Public, contentDescription = null) },
+            leadingIcon = { Icon(AperireIcons.Public, contentDescription = null) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -1274,7 +1254,7 @@ internal fun S3ConfigurationContent(
             onValueChange = onAccessKeyChange,
             label = { Text(stringResource(R.string.accounts_s3_access_key)) },
             placeholder = { Text(stringResource(R.string.accounts_s3_access_key_hint)) },
-            leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+            leadingIcon = { Icon(AperireIcons.Person, contentDescription = null) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -1284,11 +1264,11 @@ internal fun S3ConfigurationContent(
             onValueChange = onSecretKeyChange,
             label = { Text(stringResource(R.string.accounts_s3_secret_key)) },
             placeholder = { Text(stringResource(R.string.accounts_s3_secret_key_hint)) },
-            leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
+            leadingIcon = { Icon(AperireIcons.Key, contentDescription = null) },
             trailingIcon = {
                 IconButton(onClick = { secretVisible = !secretVisible }) {
                     Icon(
-                        imageVector = if (secretVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                        imageVector = if (secretVisible) AperireIcons.Visibility else AperireIcons.VisibilityOff,
                         contentDescription = stringResource(
                             if (secretVisible) R.string.accounts_password_hide else R.string.accounts_password_show
                         )
@@ -1305,7 +1285,7 @@ internal fun S3ConfigurationContent(
             value = draftConfig.rootDirectory,
             onValueChange = onRootDirChange,
             label = { Text(stringResource(R.string.accounts_root_dir)) },
-            leadingIcon = { Icon(Icons.Default.Folder, contentDescription = null) },
+            leadingIcon = { Icon(AperireIcons.Folder, contentDescription = null) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -1423,7 +1403,7 @@ private fun WebDavProtocolPrefixSelector(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Icon(
-                    imageVector = Icons.Default.ArrowDropDown,
+                    imageVector = AperireIcons.ArrowDropDown,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
@@ -1443,8 +1423,8 @@ private fun WebDavProtocolPrefixSelector(
                         leadingIcon = {
                             Icon(
                                 imageVector = when (protocol) {
-                                    WebDavProtocol.HTTPS -> Icons.Default.Lock
-                                    WebDavProtocol.HTTP -> Icons.Default.LockOpen
+                                    WebDavProtocol.HTTPS -> AperireIcons.Lock
+                                    WebDavProtocol.HTTP -> AperireIcons.LockOpen
                                 },
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),

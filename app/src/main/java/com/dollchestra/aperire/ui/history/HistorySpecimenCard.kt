@@ -19,11 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -70,6 +65,7 @@ import com.dollchestra.aperire.ui.components.book.resolveCoverFile
 import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
 import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItemVariant
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
@@ -844,7 +840,7 @@ private fun MilestoneSealPill(
             .padding(horizontal = 9.dp, vertical = 3.dp),
     ) {
         Icon(
-            imageVector = Icons.Default.AutoAwesome,
+            imageVector = AperireIcons.AutoAwesome,
             contentDescription = null,
             tint = accentPair.onContainer,
             modifier = Modifier.size(12.dp),
@@ -872,7 +868,7 @@ private fun BloomStageGlyphPill(
             .padding(horizontal = 8.dp, vertical = 2.5.dp),
     ) {
         Icon(
-            imageVector = Icons.Default.Schedule,
+            imageVector = AperireIcons.Schedule,
             contentDescription = null,
             tint = accentPair.onContainer,
             modifier = Modifier.size(11.dp),
@@ -957,7 +953,7 @@ private fun ZineDetailContextMenu(
             text = stringResource(R.string.bookshelf_action_detail),
             leadingIcon = {
                 Icon(
-                    imageVector = Icons.Default.Info,
+                    imageVector = AperireIcons.Info,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                 )
@@ -973,7 +969,7 @@ private fun ZineDetailContextMenu(
                 variant = AperireMenuItemVariant.Destructive,
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Default.DeleteOutline,
+                        imageVector = AperireIcons.Delete,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                     )

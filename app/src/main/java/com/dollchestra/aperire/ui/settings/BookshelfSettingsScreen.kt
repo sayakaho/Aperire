@@ -3,11 +3,6 @@ package com.dollchestra.aperire.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Merge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -23,6 +18,7 @@ import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
@@ -112,8 +108,8 @@ fun BookshelfSettingsContent(
                         modeLabel = { stringResource(it.labelRes) },
                         modeIcon = { mode ->
                             when (mode) {
-                                BookshelfViewMode.Grid -> Icons.Default.GridView
-                                BookshelfViewMode.List -> Icons.AutoMirrored.Filled.ViewList
+                                BookshelfViewMode.Grid -> AperireIcons.GridView
+                                BookshelfViewMode.List -> AperireIcons.ViewList
                             }
                         },
                     ) {
@@ -204,7 +200,7 @@ fun BookshelfSettingsContent(
                             SegmentedNavigationItem(
                                 title = stringResource(R.string.bookshelf_settings_manage_categories),
                                 subtitle = stringResource(R.string.bookshelf_settings_manage_categories_desc),
-                                icon = Icons.Default.Category,
+                                icon = AperireIcons.Category,
                                 onClick = { onAction(BookshelfSettingsAction.NavigateToCategoryManagement) }
                             )
                         }
@@ -228,7 +224,7 @@ fun BookshelfSettingsContent(
                                         settings.groupAliasRules.size
                                     )
                                 },
-                                icon = Icons.Default.Merge,
+                                icon = AperireIcons.Merge,
                                 onClick = { onAction(BookshelfSettingsAction.NavigateToGroupAliasManagement) }
                             )
                         }

@@ -30,12 +30,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -81,6 +75,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -158,7 +153,7 @@ fun SegmentedNavigationItem(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    trailingIcon: ImageVector? = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+    trailingIcon: ImageVector? = AperireIcons.KeyboardArrowRight,
     selected: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
@@ -373,7 +368,7 @@ fun <T> SegmentedDropdownItem(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Icon(
-                                        imageVector = Icons.Default.ArrowDropDown,
+                                        imageVector = AperireIcons.ArrowDropDown,
                                         contentDescription = null,
                                         modifier = Modifier
                                             .size(18.dp)
@@ -1618,7 +1613,7 @@ private fun SegmentedGroupPreview() {
                     SegmentedNavigationItem(
                         title = "主题调色板",
                         subtitle = "探索 Material You 动态配色与调色风格",
-                        icon = Icons.Default.Palette,
+                        icon = AperireIcons.Palette,
                         onClick = {}
                     )
                 }
@@ -1628,7 +1623,7 @@ private fun SegmentedGroupPreview() {
                         subtitle = "按键与手势微触觉提示",
                         checked = switchChecked,
                         onCheckedChange = { switchChecked = it },
-                        icon = Icons.AutoMirrored.Filled.VolumeUp
+                        icon = AperireIcons.VolumeUp
                     )
                 }
                 item {
@@ -1647,7 +1642,7 @@ private fun SegmentedGroupPreview() {
                     SegmentedRadioItem(
                         title = "跟随系统语言",
                         selected = selectedRadio == "系统",
-                        icon = Icons.Default.Translate,
+                        icon = AperireIcons.Translate,
                         onClick = { selectedRadio = "系统" }
                     )
                 }

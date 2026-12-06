@@ -49,26 +49,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Deselect
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.FolderOff
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.rounded.AddToDrive
-import androidx.compose.material.icons.rounded.AllInbox
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -132,6 +112,7 @@ import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.library.ImportSourceFilter
 import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import kotlin.math.roundToInt
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.CloudServiceType
@@ -560,10 +541,10 @@ fun BookImportContent(
                     ImportEmptyStageContainer(
                         contentPadding = contentPadding,
                         title = stringResource(R.string.book_management_scan_dirs_empty),
-                        icon = Icons.Default.FolderOff,
+                        icon = AperireIcons.FolderOff,
                         decoration = EmptyStateDecoration.Stacked,
                         primaryLabel = stringResource(R.string.book_management_add_scan_dir),
-                        primaryIcon = Icons.Default.Add,
+                        primaryIcon = AperireIcons.Add,
                         onPrimaryClick = {
                             activeModal = openBookImportModal(
                                 current = activeModal,
@@ -720,7 +701,7 @@ private fun ImportTopBarActions(
         enabled = canSelect
     ) {
         Icon(
-            imageVector = if (isAllSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
+            imageVector = if (isAllSelected) AperireIcons.Deselect else AperireIcons.SelectAll,
             contentDescription = stringResource(
                 if (isAllSelected) R.string.book_import_select_none else R.string.book_import_select_all
             ),
@@ -737,7 +718,7 @@ private fun ImportTopBarActions(
         enabled = !isBusy
     ) {
         Icon(
-            imageVector = Icons.Default.Refresh,
+            imageVector = AperireIcons.Refresh,
             contentDescription = stringResource(R.string.book_import_rescan),
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -748,7 +729,7 @@ private fun ImportTopBarActions(
         enabled = !isImporting
     ) {
         Icon(
-            imageVector = Icons.Default.Tune,
+            imageVector = AperireIcons.Tune,
             contentDescription = stringResource(R.string.bookshelf_import_settings_title),
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -839,7 +820,7 @@ private fun ImportSourceMenuButton(
             )
             Spacer(modifier = Modifier.width(2.dp))
             Icon(
-                imageVector = Icons.Default.KeyboardArrowDown,
+                imageVector = AperireIcons.KeyboardArrowDown,
                 contentDescription = stringResource(R.string.cloud_import_source_menu_title),
                 modifier = Modifier
                     .size(18.dp)
@@ -889,17 +870,17 @@ private fun ImportSourceFilterIcon(
 ) {
     when (filter) {
         ImportSourceFilter.All -> Icon(
-            imageVector = Icons.Rounded.AllInbox,
+            imageVector = AperireIcons.AllInbox,
             contentDescription = null,
             modifier = modifier
         )
         ImportSourceFilter.Local -> Icon(
-            imageVector = Icons.Rounded.Smartphone,
+            imageVector = AperireIcons.Smartphone,
             contentDescription = null,
             modifier = modifier
         )
         ImportSourceFilter.WebDAV -> Icon(
-            imageVector = Icons.Rounded.Cloud,
+            imageVector = AperireIcons.Cloud,
             contentDescription = null,
             modifier = modifier
         )
@@ -932,7 +913,7 @@ private fun CloudServiceTypeIcon(
 ) {
     when (serviceType) {
         CloudServiceType.WebDAV -> Icon(
-            imageVector = Icons.Rounded.Cloud,
+            imageVector = AperireIcons.Cloud,
             contentDescription = contentDescription,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = modifier
@@ -1002,9 +983,9 @@ private fun resolveEmptyStageSpec(state: BookImportUiState): EmptyStageSpec {
     if (isDriveAuthNeeded) {
         return EmptyStageSpec(
             titleRes = R.string.cloud_import_drive_auth_title,
-            icon = Icons.Rounded.LockOpen,
+            icon = AperireIcons.LockOpen,
             primaryLabelRes = R.string.cloud_import_drive_auth_action,
-            primaryIcon = Icons.Rounded.LockOpen,
+            primaryIcon = AperireIcons.LockOpen,
             action = EmptyStageAction.LaunchDriveAuth
         )
     }
@@ -1012,24 +993,24 @@ private fun resolveEmptyStageSpec(state: BookImportUiState): EmptyStageSpec {
     return when {
         cloudService != null && !state.isServiceConfigured(cloudService) -> EmptyStageSpec(
             titleRes = R.string.bookshelf_import_scan_none,
-            icon = Icons.Default.Search,
+            icon = AperireIcons.Search,
             primaryLabelRes = R.string.cloud_import_configure_accounts,
-            primaryIcon = Icons.Default.Add,
+            primaryIcon = AperireIcons.Add,
             action = EmptyStageAction.NavigateToAccounts
         )
         cloudService != null && state.mgmtSettings.cloudScanDirectories.none { it.serviceType == cloudService } ->
             EmptyStageSpec(
                 titleRes = R.string.bookshelf_import_scan_none,
-                icon = Icons.Default.Search,
+                icon = AperireIcons.Search,
                 primaryLabelRes = cloudService.addDirLabelRes(),
-                primaryIcon = Icons.Default.Add,
+                primaryIcon = AperireIcons.Add,
                 action = EmptyStageAction.OpenModal(BookImportModal.PickCloudDirectory(cloudService))
             )
         else -> EmptyStageSpec(
             titleRes = R.string.bookshelf_import_scan_none,
-            icon = Icons.Default.Search,
+            icon = AperireIcons.Search,
             primaryLabelRes = R.string.bookshelf_import_settings_title,
-            primaryIcon = Icons.Default.Tune,
+            primaryIcon = AperireIcons.Tune,
             action = EmptyStageAction.OpenModal(BookImportModal.Settings(BookImportSettingsTab.Filter))
         )
     }
@@ -1089,7 +1070,7 @@ private fun ImportEmptyStageContainer(
                         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.FileOpen,
+                            imageVector = AperireIcons.FileOpen,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1324,7 +1305,7 @@ private fun ImportCandidateTopHeader(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.LockOpen,
+                        imageVector = AperireIcons.LockOpen,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(20.dp)
@@ -1357,7 +1338,7 @@ private fun ImportCandidateTopHeader(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.CloudOff,
+                        imageVector = AperireIcons.CloudOff,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.size(18.dp)
@@ -1392,7 +1373,7 @@ private fun FilePickerButton(
         enabled = enabled
     ) {
         Icon(
-            imageVector = Icons.Default.FileOpen,
+            imageVector = AperireIcons.FileOpen,
             contentDescription = null,
             modifier = Modifier.size(20.dp)
         )
@@ -1633,7 +1614,7 @@ private fun ImportFolderHeaderItem(
             )
 
             Icon(
-                imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                imageVector = if (isExpanded) AperireIcons.KeyboardArrowUp else AperireIcons.KeyboardArrowDown,
                 contentDescription = null,
                 tint = colors.outline,
                 modifier = Modifier.size(20.dp)
@@ -1790,7 +1771,7 @@ private fun BookCandidateListItem(
 
         if (isInActiveTransfer) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                imageVector = AperireIcons.KeyboardArrowRight,
                 contentDescription = stringResource(R.string.cloud_transfers_title),
                 tint = colors.outline,
                 modifier = Modifier.size(18.dp)
@@ -2012,7 +1993,7 @@ private fun CandidateTransferLeadingIndicator(
                     modifier = Modifier.size(CANDIDATE_PROGRESS_RING_SIZE)
                 )
                 Icon(
-                    imageVector = Icons.Rounded.Pause,
+                    imageVector = AperireIcons.Pause,
                     contentDescription = stringResource(R.string.cloud_transfers_status_paused),
                     tint = MaterialTheme.colorScheme.secondary,
                     modifier = Modifier.size(11.dp)
@@ -2021,7 +2002,7 @@ private fun CandidateTransferLeadingIndicator(
         }
         else -> {
             Icon(
-                imageVector = Icons.Rounded.Schedule,
+                imageVector = AperireIcons.Schedule,
                 contentDescription = stringResource(R.string.cloud_transfers_status_queued_download),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
@@ -2165,7 +2146,7 @@ private fun ImportSplitButton(
                     horizontalArrangement = Arrangement.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.KeyboardArrowDown,
+                        imageVector = AperireIcons.KeyboardArrowDown,
                         contentDescription = stringResource(R.string.book_import_category_section),
                         modifier = Modifier
                             .size(18.dp)
@@ -2271,7 +2252,7 @@ private fun CategorySelectionPopover(
                 text = stringResource(R.string.bookshelf_category_add),
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Default.Add,
+                        imageVector = AperireIcons.Add,
                         contentDescription = null
                     )
                 },

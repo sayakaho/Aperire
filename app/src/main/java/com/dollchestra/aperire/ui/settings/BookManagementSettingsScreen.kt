@@ -13,12 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.FilterAlt
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +42,7 @@ import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryListSection
 import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryPickerSheet
 import com.dollchestra.aperire.ui.components.cloud.DirectoryListSection
 import com.dollchestra.aperire.ui.components.cloud.formatFileSizeLabel
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
@@ -286,7 +281,7 @@ fun BookManagementSettingsContent(
                             SegmentedDropdownItem(
                                 title = stringResource(R.string.book_management_min_size_title),
                                 subtitle = stringResource(R.string.book_management_min_size_desc),
-                                icon = Icons.Default.FilterAlt,
+                                icon = AperireIcons.FilterAlt,
                                 selectedValue = settings.minFileSizeKb,
                                 options = FILE_SIZE_OPTIONS,
                                 onOptionSelected = { onAction(BookManagementAction.SetMinFileSizeKb(it)) },
@@ -305,7 +300,7 @@ fun BookManagementSettingsContent(
                             SegmentedSwitchItem(
                                 title = stringResource(R.string.book_management_auto_sync_title),
                                 subtitle = stringResource(R.string.book_management_auto_sync_desc),
-                                icon = Icons.Default.Sync,
+                                icon = AperireIcons.Sync,
                                 checked = settings.autoSyncOnLaunch,
                                 onCheckedChange = { onAction(BookManagementAction.ToggleAutoSyncOnLaunch(it)) }
                             )
@@ -314,7 +309,7 @@ fun BookManagementSettingsContent(
                             SegmentedSwitchItem(
                                 title = stringResource(R.string.book_management_sync_cloud_title),
                                 subtitle = stringResource(R.string.book_management_sync_cloud_desc),
-                                icon = Icons.Default.CloudSync,
+                                icon = AperireIcons.CloudSync,
                                 checked = settings.syncCloudOnRefresh,
                                 onCheckedChange = { onAction(BookManagementAction.ToggleSyncCloudOnRefresh(it)) }
                             )
@@ -323,7 +318,7 @@ fun BookManagementSettingsContent(
                             SegmentedSwitchItem(
                                 title = stringResource(R.string.book_management_single_file_direct_import_title),
                                 subtitle = stringResource(R.string.book_management_single_file_direct_import_desc),
-                                icon = Icons.AutoMirrored.Filled.MenuBook,
+                                icon = AperireIcons.MenuBook,
                                 checked = settings.singleFileDirectImport,
                                 onCheckedChange = { onAction(BookManagementAction.ToggleSingleFileDirectImport(it)) }
                             )
@@ -341,7 +336,7 @@ fun BookManagementSettingsContent(
                                 .height(BookManagementDefaults.ImportButtonHeight)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.FileOpen,
+                                imageVector = AperireIcons.FileOpen,
                                 contentDescription = null,
                                 modifier = Modifier.size(BookManagementDefaults.ImportButtonIconSize)
                             )

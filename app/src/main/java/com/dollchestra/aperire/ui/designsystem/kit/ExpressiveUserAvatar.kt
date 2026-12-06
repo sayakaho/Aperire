@@ -17,9 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -56,6 +53,7 @@ import coil3.request.crossfade
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.UserAvatar
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import kotlinx.coroutines.isActive
 import java.io.File
@@ -176,7 +174,7 @@ fun ExpressiveUserAvatar(
                 )
             } else {
                 Icon(
-                    imageVector = Icons.Default.AccountCircle,
+                    imageVector = AperireIcons.AccountCircle,
                     contentDescription = innerContentDescription,
                     tint = if (isConfigured) {
                         MaterialTheme.colorScheme.onPrimaryContainer
@@ -200,7 +198,7 @@ fun ExpressiveUserAvatar(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Default.Edit,
+                        imageVector = AperireIcons.Edit,
                         contentDescription = null,
                         modifier = Modifier.size(EDIT_BADGE_ICON_SIZE)
                     )

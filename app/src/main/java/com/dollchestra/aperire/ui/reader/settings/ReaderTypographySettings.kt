@@ -16,10 +16,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.FormatAlignJustify
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -48,6 +44,7 @@ import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TextAlignMode
 import com.dollchestra.aperire.ui.components.descRes
 import com.dollchestra.aperire.ui.components.titleRes
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
@@ -378,9 +375,9 @@ private fun SettingsSectionsScope.layoutSection(
                     itemLeadingContent = { align ->
                         Icon(
                             imageVector = when (align) {
-                                TextAlignMode.Auto -> Icons.AutoMirrored.Filled.MenuBook
-                                TextAlignMode.Left -> Icons.AutoMirrored.Filled.FormatAlignLeft
-                                TextAlignMode.Justify -> Icons.Default.FormatAlignJustify
+                                TextAlignMode.Auto -> AperireIcons.MenuBook
+                                TextAlignMode.Left -> AperireIcons.FormatAlignLeft
+                                TextAlignMode.Justify -> AperireIcons.FormatAlignJustify
                             },
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)

@@ -25,22 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.AutoStories
-import androidx.compose.material.icons.filled.BrightnessAuto
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Colorize
-import androidx.compose.material.icons.filled.Contrast
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,6 +62,7 @@ import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
@@ -301,9 +286,9 @@ fun AppearanceSettingsContent(
                     onItemSelected = { onAction(AppearanceAction.SelectDarkMode(it)) },
                     itemIcon = { mode ->
                         when (mode) {
-                            DarkModePreference.System -> Icons.Default.BrightnessAuto
-                            DarkModePreference.Light -> Icons.Default.LightMode
-                            DarkModePreference.Dark -> Icons.Default.DarkMode
+                            DarkModePreference.System -> AperireIcons.BrightnessAuto
+                            DarkModePreference.Light -> AperireIcons.LightMode
+                            DarkModePreference.Dark -> AperireIcons.DarkMode
                         }
                     },
                     itemLabel = { stringResource(it.labelRes) },
@@ -338,7 +323,7 @@ fun AppearanceSettingsContent(
                         selectedValue = currentLanguage,
                         options = AppLanguage.entries,
                         onOptionSelected = { onAction(AppearanceAction.SelectLanguage(it)) },
-                        icon = Icons.Default.Language,
+                        icon = AperireIcons.Language,
                         labelProvider = { stringResource(it.labelRes) }
                     )
                 }
@@ -381,7 +366,7 @@ fun AppearanceSettingsContent(
                     SegmentedNavigationItem(
                         title = stringResource(R.string.appearance_palette_preview_entry),
                         subtitle = stringResource(R.string.appearance_palette_preview_entry_desc),
-                        icon = Icons.Default.Palette,
+                        icon = AperireIcons.Palette,
                         onClick = { onAction(AppearanceAction.NavigateToPalettePreview) }
                     )
                 }
@@ -440,7 +425,7 @@ internal fun LazyListScope.colorStyleSegmentedGroup(
                 selectedValue = selectedSpec,
                 options = ColorSpecVersion.entries,
                 onOptionSelected = onSpecSelected,
-                icon = Icons.Default.AutoAwesome,
+                icon = AperireIcons.AutoAwesome,
                 labelProvider = { spec -> stringResource(spec.labelRes) }
             )
         }
@@ -452,7 +437,7 @@ internal fun LazyListScope.colorStyleSegmentedGroup(
                 selectedValue = selectedStyle,
                 options = supportedStyles,
                 onOptionSelected = onStyleSelected,
-                icon = Icons.Default.Palette,
+                icon = AperireIcons.Palette,
                 labelProvider = { stringResource(it.labelRes) },
                 pillLeadingContent = {
                     StyleFourZoneSwatch(
@@ -488,7 +473,7 @@ internal fun LazyListScope.colorStyleSegmentedGroup(
                 selectedValue = selectedContrast,
                 options = ContrastLevelPreference.entries,
                 onOptionSelected = onContrastSelected,
-                icon = Icons.Default.Contrast,
+                icon = AperireIcons.Contrast,
                 labelProvider = { level -> stringResource(level.labelRes) }
             )
         }
@@ -507,7 +492,7 @@ private fun CmfTertiarySeedItem(
         onClick = onPickColor,
         leadingContent = {
             Icon(
-                imageVector = Icons.Default.Colorize,
+                imageVector = AperireIcons.Colorize,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(24.dp),
@@ -540,7 +525,7 @@ private fun CmfTertiarySeedItem(
                 if (hasCustomTertiary) {
                     IconButton(onClick = onClearColor) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = AperireIcons.Close,
                             contentDescription = stringResource(R.string.appearance_cmf_tertiary_seed_reset),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
@@ -654,7 +639,7 @@ internal fun SeedColorFourZoneRow(
                 contentDescription = stringResource(R.string.appearance_seed_color_custom)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Colorize,
+                    imageVector = AperireIcons.Colorize,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(26.dp)
@@ -763,7 +748,7 @@ internal fun FourZoneSquareSwatch(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.Check,
+                    imageVector = AperireIcons.Check,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.size(coreSize * 0.7f)
@@ -821,7 +806,7 @@ private fun AperirePhoneMockupHero() {
                             .background(MaterialTheme.colorScheme.primaryContainer)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Search,
+                            imageVector = AperireIcons.Search,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(15.dp)
@@ -846,7 +831,7 @@ private fun AperirePhoneMockupHero() {
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                            imageVector = AperireIcons.MenuBook,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
@@ -928,7 +913,7 @@ private fun AperirePhoneMockupHero() {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 MockupDockCircle(
-                    icon = Icons.Default.Search,
+                    icon = AperireIcons.Search,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
                         alpha = AppearanceDefaults.MOCKUP_DOCK_SURFACE_ALPHA
                     ),
@@ -946,19 +931,19 @@ private fun AperirePhoneMockupHero() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                        imageVector = AperireIcons.MenuBook,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(14.dp)
                     )
                     Icon(
-                        imageVector = Icons.Default.History,
+                        imageVector = AperireIcons.History,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(14.dp)
                     )
                     Icon(
-                        imageVector = Icons.Default.Settings,
+                        imageVector = AperireIcons.Settings,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(14.dp)
@@ -966,7 +951,7 @@ private fun AperirePhoneMockupHero() {
                 }
 
                 MockupDockCircle(
-                    icon = Icons.Default.AutoStories,
+                    icon = AperireIcons.AutoStories,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )

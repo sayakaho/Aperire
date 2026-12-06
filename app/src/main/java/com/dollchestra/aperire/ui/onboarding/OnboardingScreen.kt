@@ -44,10 +44,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -104,6 +100,7 @@ import com.dollchestra.aperire.domain.system.LocalBackupSettings
 import com.dollchestra.aperire.domain.system.WebDavProtocol
 import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryPickerSheet
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
@@ -668,7 +665,7 @@ private fun OnboardingRunningHeader(
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        imageVector = AperireIcons.ArrowBack,
                         contentDescription = stringResource(R.string.action_back),
                     )
                 }
@@ -726,7 +723,7 @@ private fun OnboardingRunningHeader(
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Language,
+                                imageVector = AperireIcons.Language,
                                 contentDescription = null,
                                 tint = colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(15.dp),
@@ -967,7 +964,7 @@ private fun OnboardingPrimaryActionButton(
             )
             if (showTrailingArrow) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    imageVector = AperireIcons.ArrowForward,
                     contentDescription = null,
                     modifier = Modifier.size(17.dp),
                 )

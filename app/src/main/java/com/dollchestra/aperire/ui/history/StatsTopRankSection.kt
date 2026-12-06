@@ -21,9 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +55,7 @@ import com.dollchestra.aperire.ui.components.book.BookCover
 import com.dollchestra.aperire.ui.components.book.BookCoverCollage
 import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
@@ -494,7 +492,7 @@ private fun GroupRankHeaderRow(
                 }
 
                 Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
+                    imageVector = AperireIcons.KeyboardArrowDown,
                     contentDescription = null,
                     tint = colorScheme.outline,
                     modifier = Modifier
@@ -593,7 +591,7 @@ private fun RemovedBookTrailingActions(
             modifier = Modifier.size(32.dp),
         ) {
             Icon(
-                imageVector = Icons.Default.DeleteOutline,
+                imageVector = AperireIcons.Delete,
                 contentDescription = stringResource(R.string.book_purge_record_action),
                 tint = colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),

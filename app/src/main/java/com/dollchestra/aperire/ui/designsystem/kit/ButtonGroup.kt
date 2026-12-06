@@ -21,10 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -72,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ButtonGroup as M3ButtonGroup
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -861,9 +858,9 @@ private fun ConnectedButtonGroupPreview() {
                 variant = ButtonGroupVariant.Connected,
                 itemIcon = {
                     when (it) {
-                        DarkModePreference.System -> Icons.Default.SettingsBrightness
-                        DarkModePreference.Light -> Icons.Default.LightMode
-                        DarkModePreference.Dark -> Icons.Default.DarkMode
+                        DarkModePreference.System -> AperireIcons.SettingsBrightness
+                        DarkModePreference.Light -> AperireIcons.LightMode
+                        DarkModePreference.Dark -> AperireIcons.DarkMode
                     }
                 },
                 itemLabel = {

@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.navigationevent.NavigationEvent
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.navigation.NavigationBackGestureHandler
 import androidx.collection.LruCache
 import androidx.compose.animation.core.Animatable
@@ -54,13 +55,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.outlined.CollectionsBookmark
-import androidx.compose.material.icons.outlined.ImageNotSupported
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -815,7 +809,7 @@ fun BookImageViewer(
                 )
             ) {
                 Icon(
-                    imageVector = Icons.Default.Close,
+                    imageVector = AperireIcons.Close,
                     contentDescription = stringResource(R.string.reader_image_viewer_close)
                 )
             }
@@ -854,7 +848,7 @@ fun BookImageViewer(
                     )
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.AddPhotoAlternate,
+                        imageVector = AperireIcons.AddPhotoAlternate,
                         contentDescription = stringResource(R.string.reader_cover_customize)
                     )
                 }
@@ -893,7 +887,7 @@ fun BookImageViewer(
                     )
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.CollectionsBookmark,
+                        imageVector = AperireIcons.CollectionsBookmark,
                         contentDescription = stringResource(R.string.reader_cover_set_as_cover)
                     )
                 }
@@ -921,7 +915,7 @@ fun BookImageViewer(
                     )
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.MyLocation,
+                        imageVector = AperireIcons.MyLocation,
                         contentDescription = stringResource(R.string.reader_image_jump_to_location)
                     )
                 }
@@ -961,7 +955,7 @@ fun BookImageViewer(
                 )
             ) {
                 Icon(
-                    imageVector = Icons.Default.FileDownload,
+                    imageVector = AperireIcons.FileDownload,
                     contentDescription = stringResource(R.string.reader_image_save)
                 )
             }
@@ -1564,7 +1558,7 @@ private fun GalleryZoomablePage(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.ImageNotSupported,
+                    imageVector = AperireIcons.ImageNotSupported,
                     contentDescription = null,
                     tint = ViewerContentColor.copy(alpha = 0.65f),
                     modifier = Modifier.size(44.dp)

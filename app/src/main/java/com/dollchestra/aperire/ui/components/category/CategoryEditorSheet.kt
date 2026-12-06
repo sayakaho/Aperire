@@ -30,13 +30,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -76,6 +69,7 @@ import com.dollchestra.aperire.domain.library.CategoryRuleMatchMode
 import com.dollchestra.aperire.domain.library.CategoryRuleOperator
 import com.dollchestra.aperire.domain.library.CategoryRuleSuggestions
 import com.dollchestra.aperire.domain.library.resolveReadingStatus
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSuggestionChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
@@ -219,7 +213,7 @@ fun CategoryEditorSheet(
                         {
                             IconButton(onClick = { nameInput = "" }) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
+                                    imageVector = AperireIcons.Close,
                                     contentDescription = stringResource(R.string.bookshelf_category_clear_input)
                                 )
                             }
@@ -261,7 +255,7 @@ fun CategoryEditorSheet(
                         SegmentedSwitchItem(
                             title = stringResource(R.string.bookshelf_category_rule_title),
                             subtitle = stringResource(R.string.bookshelf_category_rule_desc),
-                            icon = Icons.Default.AutoAwesome,
+                            icon = AperireIcons.AutoAwesome,
                             checked = ruleEnabled,
                             onCheckedChange = { enabled ->
                                 ruleEnabled = enabled
@@ -308,7 +302,7 @@ fun CategoryEditorSheet(
                             },
                             leadingContent = {
                                 Icon(
-                                    imageVector = Icons.Default.Add,
+                                    imageVector = AperireIcons.Add,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary
                                 )
@@ -491,7 +485,7 @@ private fun ConditionEditorSegmentedRow(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.DeleteOutline,
+                        imageVector = AperireIcons.Delete,
                         contentDescription = stringResource(R.string.bookshelf_category_rule_remove_condition),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp)
@@ -573,7 +567,7 @@ private fun ConditionEditorSegmentedRow(
                     {
                         IconButton(onClick = { onConditionChange(condition.copy(value = "")) }) {
                             Icon(
-                                imageVector = Icons.Default.Close,
+                                imageVector = AperireIcons.Close,
                                 contentDescription = stringResource(R.string.bookshelf_category_clear_input),
                                 modifier = Modifier.size(18.dp)
                             )
@@ -660,7 +654,7 @@ private fun <T> RuleOptionPillDropdown(
                 )
                 Spacer(modifier = Modifier.width(2.dp))
                 Icon(
-                    imageVector = Icons.Default.ArrowDropDown,
+                    imageVector = AperireIcons.ArrowDropDown,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -742,7 +736,7 @@ private fun RuleMatchPreviewSection(
                     .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.LibraryBooks,
+                    imageVector = AperireIcons.LibraryBooks,
                     contentDescription = null,
                     tint = if (matchedBookCount > 0) {
                         MaterialTheme.colorScheme.primary

@@ -12,13 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.QueryStats
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,6 +26,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.DataScopeOptions
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
@@ -51,7 +45,7 @@ private enum class DataScopeField(
         key = "scope_progress",
         titleRes = R.string.accounts_sync_progress,
         subtitleRes = R.string.accounts_sync_progress_desc,
-        icon = Icons.Default.QueryStats,
+        icon = AperireIcons.QueryStats,
         isSelected = { it.readingProgress },
         toggle = { scope, checked -> scope.copy(readingProgress = checked) },
     ),
@@ -59,7 +53,7 @@ private enum class DataScopeField(
         key = "scope_annotations",
         titleRes = R.string.accounts_sync_annotations,
         subtitleRes = R.string.accounts_sync_annotations_desc,
-        icon = Icons.Default.Bookmark,
+        icon = AperireIcons.Bookmark,
         isSelected = { it.annotations },
         toggle = { scope, checked -> scope.copy(annotations = checked) },
     ),
@@ -67,7 +61,7 @@ private enum class DataScopeField(
         key = "scope_categories",
         titleRes = R.string.accounts_sync_categories,
         subtitleRes = R.string.accounts_sync_categories_desc,
-        icon = Icons.Default.Category,
+        icon = AperireIcons.Category,
         isSelected = { it.categories },
         toggle = { scope, checked -> scope.copy(categories = checked) },
     ),
@@ -75,7 +69,7 @@ private enum class DataScopeField(
         key = "scope_history",
         titleRes = R.string.accounts_sync_history,
         subtitleRes = R.string.accounts_sync_history_desc,
-        icon = Icons.Default.History,
+        icon = AperireIcons.History,
         isSelected = { it.readingHistory },
         toggle = { scope, checked -> scope.copy(readingHistory = checked) },
     ),
@@ -83,7 +77,7 @@ private enum class DataScopeField(
         key = "scope_covers",
         titleRes = R.string.accounts_sync_covers,
         subtitleRes = R.string.accounts_sync_covers_desc,
-        icon = Icons.Default.Image,
+        icon = AperireIcons.Image,
         isSelected = { it.includeCovers },
         toggle = { scope, checked -> scope.copy(includeCovers = checked) },
     ),
@@ -91,7 +85,7 @@ private enum class DataScopeField(
         key = "scope_settings",
         titleRes = R.string.accounts_sync_settings,
         subtitleRes = R.string.accounts_sync_settings_desc,
-        icon = Icons.Default.Tune,
+        icon = AperireIcons.Tune,
         isSelected = { it.settings },
         toggle = { scope, checked -> scope.copy(settings = checked) },
     ),

@@ -14,12 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -60,6 +54,7 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
@@ -187,7 +182,7 @@ fun CategoryManagementContent(
                 onClick = { activeDialog = CategoryManagementDialog.Add },
                 icon = {
                     Icon(
-                        imageVector = Icons.Default.Add,
+                        imageVector = AperireIcons.Add,
                         contentDescription = stringResource(R.string.bookshelf_category_add)
                     )
                 },
@@ -205,7 +200,7 @@ fun CategoryManagementContent(
                     .padding(contentPadding)
             ) {
                 ExpressiveEmptyState(
-                    icon = Icons.Default.Category,
+                    icon = AperireIcons.Category,
                     title = stringResource(R.string.bookshelf_settings_category_empty)
                 )
             }
@@ -415,7 +410,7 @@ private fun CategoryManagementDialogHost(
             AperireConfirmDialog(
                 title = stringResource(R.string.bookshelf_settings_category_delete_title),
                 message = stringResource(R.string.bookshelf_settings_category_delete_confirm, activeDialog.category.name),
-                icon = Icons.Default.Delete,
+                icon = AperireIcons.Delete,
                 isDestructive = true,
                 confirmText = stringResource(R.string.action_delete),
                 onConfirm = {
@@ -453,7 +448,7 @@ private fun CategoryItemRow(
                     .then(dragHandleModifier)
             ) {
                 Icon(
-                    imageVector = Icons.Default.DragHandle,
+                    imageVector = AperireIcons.DragHandle,
                     contentDescription = stringResource(R.string.bookshelf_settings_category_drag_handle),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -488,7 +483,7 @@ private fun CategoryItemRow(
                     modifier = Modifier.size(CategoryManagementDefaults.RowControlTouchSize)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Edit,
+                        imageVector = AperireIcons.Edit,
                         contentDescription = stringResource(R.string.bookshelf_category_edit_action),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(CategoryManagementDefaults.RowActionIconSize)
@@ -499,7 +494,7 @@ private fun CategoryItemRow(
                     modifier = Modifier.size(CategoryManagementDefaults.RowControlTouchSize)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Delete,
+                        imageVector = AperireIcons.Delete,
                         contentDescription = stringResource(R.string.action_delete),
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(CategoryManagementDefaults.RowActionIconSize)

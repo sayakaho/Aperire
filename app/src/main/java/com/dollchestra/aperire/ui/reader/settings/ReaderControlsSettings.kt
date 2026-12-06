@@ -40,20 +40,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Contrast
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.RecordVoiceOver
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Swipe
-import androidx.compose.material.icons.filled.SwipeVertical
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -117,6 +103,7 @@ import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
 import com.dollchestra.aperire.domain.reader.WritingMode
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
@@ -257,8 +244,8 @@ internal fun ControlsSettingsContent(
                         },
                         itemIcon = { mode ->
                             when (mode) {
-                                PageMode.Paged -> Icons.Default.Swipe
-                                PageMode.Scroll -> Icons.Default.SwipeVertical
+                                PageMode.Paged -> AperireIcons.Swipe
+                                PageMode.Scroll -> AperireIcons.SwipeVertical
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -452,7 +439,7 @@ internal fun ControlsSettingsContent(
                                 SegmentedNavigationItem(
                                     title = stringResource(R.string.reader_settings_tap_zone_edit_grid),
                                     subtitle = stringResource(R.string.reader_settings_tap_zone_edit_hint),
-                                    icon = Icons.Default.Edit,
+                                    icon = AperireIcons.Edit,
                                     onClick = { showCustomGridEditor = true }
                                 )
                             }
@@ -2005,7 +1992,7 @@ private fun GridEditorHeaderRow(
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
         ) {
             Icon(
-                imageVector = Icons.Default.Refresh,
+                imageVector = AperireIcons.Refresh,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
             )
@@ -2140,7 +2127,7 @@ private fun GridOverrideHintBanner() {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                imageVector = Icons.Default.Info,
+                imageVector = AperireIcons.Info,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(15.dp),
@@ -2555,14 +2542,14 @@ private fun ReaderTapAction.displayLabel(): String = when (this) {
 }
 
 private fun ReaderTapAction.displayIcon(): ImageVector = when (this) {
-    ReaderTapAction.None -> Icons.Default.Block
-    ReaderTapAction.NextPage -> Icons.AutoMirrored.Filled.ArrowForward
-    ReaderTapAction.PrevPage -> Icons.AutoMirrored.Filled.ArrowBack
-    ReaderTapAction.ToggleControls -> Icons.Default.Menu
-    ReaderTapAction.ToggleBookmark -> Icons.Default.Bookmark
-    ReaderTapAction.ToggleTheme -> Icons.Default.Contrast
-    ReaderTapAction.ToggleTts -> Icons.Default.RecordVoiceOver
-    ReaderTapAction.ToggleAutoTurn -> Icons.Default.PlayArrow
+    ReaderTapAction.None -> AperireIcons.Block
+    ReaderTapAction.NextPage -> AperireIcons.ArrowForward
+    ReaderTapAction.PrevPage -> AperireIcons.ArrowBack
+    ReaderTapAction.ToggleControls -> AperireIcons.Menu
+    ReaderTapAction.ToggleBookmark -> AperireIcons.Bookmark
+    ReaderTapAction.ToggleTheme -> AperireIcons.Contrast
+    ReaderTapAction.ToggleTts -> AperireIcons.RecordVoiceOver
+    ReaderTapAction.ToggleAutoTurn -> AperireIcons.PlayArrow
 }
 
 @Preview(name = "Controls Settings Content Preview", showBackground = true, heightDp = 960)

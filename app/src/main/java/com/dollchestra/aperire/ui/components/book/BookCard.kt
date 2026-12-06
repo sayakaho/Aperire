@@ -39,10 +39,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -92,6 +88,7 @@ import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.resolveDisplayName
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.CARD_LONG_PRESS_HOLD_MS
 import com.dollchestra.aperire.ui.designsystem.kit.selectableCardGesture
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
@@ -743,7 +740,7 @@ private fun ListBookGroupCard(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            imageVector = AperireIcons.KeyboardArrowRight,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(14.dp)
@@ -1251,9 +1248,9 @@ private fun SelectionBadge(
         ) {
             Icon(
                 imageVector = if (state == BookCardSelectionState.Partial) {
-                    Icons.Default.Remove
+                    AperireIcons.Remove
                 } else {
-                    Icons.Default.Check
+                    AperireIcons.Check
                 },
                 contentDescription = null,
                 tint = if (state == BookCardSelectionState.Partial) {

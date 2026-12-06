@@ -52,10 +52,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -107,6 +103,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.ReaderDockAction
 import com.dollchestra.aperire.domain.reader.ReaderDockMath
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
@@ -1273,7 +1270,7 @@ private fun MoreActionButton(
                 }
             }
             Icon(
-                imageVector = if (expanded) Icons.Default.Close else Icons.Default.MoreHoriz,
+                imageVector = if (expanded) AperireIcons.Close else AperireIcons.MoreHoriz,
                 contentDescription = contentDesc,
                 tint = iconColor,
                 modifier = Modifier
@@ -1795,7 +1792,7 @@ private fun ReaderDockPreview() {
             actions = listOf(
                 DockActionItem.SheetLauncher(
                     action = ReaderDockAction.Toc,
-                    icon = Icons.Default.Menu,
+                    icon = AperireIcons.Menu,
                     contentDescription = stringResource(R.string.reader_drawer_tab_toc),
                     onClick = {}
                 )

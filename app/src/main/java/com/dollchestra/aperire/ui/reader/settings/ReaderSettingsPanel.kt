@@ -17,10 +17,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoStories
-import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.AdaptiveSheetEdge
@@ -61,9 +58,9 @@ enum class ReaderSettingsCategory(
     @get:StringRes val titleRes: Int,
     val icon: ImageVector
 ) {
-    Typography(R.string.reader_settings_cat_typography, Icons.Default.FormatSize),
-    PageTheme(R.string.reader_settings_cat_page_theme, Icons.Default.AutoStories),
-    Controls(R.string.reader_settings_cat_controls, Icons.Default.TouchApp)
+    Typography(R.string.reader_settings_cat_typography, AperireIcons.FormatSize),
+    PageTheme(R.string.reader_settings_cat_page_theme, AperireIcons.AutoStories),
+    Controls(R.string.reader_settings_cat_controls, AperireIcons.TouchApp)
 }
 
 @Stable

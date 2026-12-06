@@ -25,11 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ColorScheme
@@ -78,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.StorageBreakdown
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
@@ -147,7 +143,7 @@ internal fun StorageBreakdown.toThemedStorageCategories(
         bytes = bookBytes,
         color = colorScheme.primary,
         onColor = colorScheme.onPrimary,
-        icon = Icons.AutoMirrored.Filled.MenuBook
+        icon = AperireIcons.MenuBook
     ),
     StorageCategoryItem(
         id = "covers",
@@ -155,7 +151,7 @@ internal fun StorageBreakdown.toThemedStorageCategories(
         bytes = coverBytes,
         color = colorScheme.tertiary,
         onColor = colorScheme.onTertiary,
-        icon = Icons.Default.Image
+        icon = AperireIcons.Image
     ),
     StorageCategoryItem(
         id = "records",
@@ -163,7 +159,7 @@ internal fun StorageBreakdown.toThemedStorageCategories(
         bytes = databaseBytes,
         color = colorScheme.secondary,
         onColor = colorScheme.onSecondary,
-        icon = Icons.Default.Bookmark
+        icon = AperireIcons.Bookmark
     ),
     StorageCategoryItem(
         id = "app_data",
@@ -171,7 +167,7 @@ internal fun StorageBreakdown.toThemedStorageCategories(
         bytes = cacheBytes,
         color = colorScheme.outline,
         onColor = colorScheme.surface,
-        icon = Icons.Default.Settings
+        icon = AperireIcons.Settings
     )
 )
 

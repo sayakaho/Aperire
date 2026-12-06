@@ -18,22 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -68,6 +52,7 @@ import com.dollchestra.aperire.domain.library.CloudTransferSnapshot
 import com.dollchestra.aperire.domain.library.CloudTransferStatus
 import com.dollchestra.aperire.domain.library.CloudTransferTask
 import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
@@ -186,7 +171,7 @@ fun CloudTransfersContent(
             if (snapshot.isAnyRunning) {
                 IconButton(onClick = onPauseAll) {
                     Icon(
-                        imageVector = Icons.Rounded.Pause,
+                        imageVector = AperireIcons.Pause,
                         contentDescription = stringResource(R.string.cloud_transfers_action_pause_all),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -194,7 +179,7 @@ fun CloudTransfersContent(
             } else if (snapshot.isAnyPaused) {
                 IconButton(onClick = onResumeAll) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
+                        imageVector = AperireIcons.PlayArrow,
                         contentDescription = stringResource(R.string.cloud_transfers_action_resume_all),
                         tint = MaterialTheme.colorScheme.primary
                     )
@@ -203,7 +188,7 @@ fun CloudTransfersContent(
             if (anyFinishedGlobal) {
                 IconButton(onClick = onClearCompleted) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteSweep,
+                        imageVector = AperireIcons.DeleteSweep,
                         contentDescription = stringResource(R.string.cloud_transfers_action_clear_finished),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -222,7 +207,7 @@ fun CloudTransfersContent(
                 ExpressiveEmptyState(
                     title = stringResource(R.string.cloud_transfers_empty_title),
                     description = stringResource(R.string.cloud_transfers_empty_subtitle),
-                    icon = Icons.Rounded.CloudDone,
+                    icon = AperireIcons.CloudDone,
                     decoration = EmptyStateDecoration.Sparkles,
                 )
             }
@@ -258,9 +243,9 @@ fun CloudTransfersContent(
                         customIcon = { filter ->
                             Icon(
                                 imageVector = when (filter) {
-                                    CloudTransferFilter.All -> Icons.Rounded.SwapVert
-                                    CloudTransferFilter.Downloads -> Icons.Rounded.Download
-                                    CloudTransferFilter.Uploads -> Icons.Rounded.Upload
+                                    CloudTransferFilter.All -> AperireIcons.SwapVert
+                                    CloudTransferFilter.Downloads -> AperireIcons.Download
+                                    CloudTransferFilter.Uploads -> AperireIcons.Upload
                                 },
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
@@ -296,9 +281,9 @@ fun CloudTransfersContent(
                             },
                             description = stringResource(R.string.cloud_transfers_empty_subtitle),
                             icon = when (selectedFilter) {
-                                CloudTransferFilter.Downloads -> Icons.Rounded.CloudDownload
-                                CloudTransferFilter.Uploads -> Icons.Rounded.CloudUpload
-                                CloudTransferFilter.All -> Icons.Rounded.CloudDone
+                                CloudTransferFilter.Downloads -> AperireIcons.CloudDownload
+                                CloudTransferFilter.Uploads -> AperireIcons.CloudUpload
+                                CloudTransferFilter.All -> AperireIcons.CloudDone
                             },
                             decoration = EmptyStateDecoration.Sparkles,
                         )
@@ -563,7 +548,7 @@ private fun TransferSummaryCard(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Pause,
+                            imageVector = AperireIcons.Pause,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -577,7 +562,7 @@ private fun TransferSummaryCard(
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
+                            imageVector = AperireIcons.PlayArrow,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -592,7 +577,7 @@ private fun TransferSummaryCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = AperireIcons.Close,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -695,14 +680,14 @@ private fun CloudTransferTaskRow(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val leadingIcon = when (task.status) {
-        CloudTransferStatus.Completed -> Icons.Rounded.Check
-        CloudTransferStatus.Failed -> Icons.Rounded.ErrorOutline
-        CloudTransferStatus.Paused -> Icons.Rounded.Pause
-        CloudTransferStatus.Queued -> Icons.Rounded.Schedule
-        CloudTransferStatus.Importing -> Icons.AutoMirrored.Filled.MenuBook
-        CloudTransferStatus.Downloading -> Icons.Rounded.CloudDownload
-        CloudTransferStatus.Uploading -> Icons.Rounded.CloudUpload
-        CloudTransferStatus.Cancelled -> if (isUpload) Icons.Rounded.CloudUpload else Icons.Rounded.CloudDownload
+        CloudTransferStatus.Completed -> AperireIcons.Check
+        CloudTransferStatus.Failed -> AperireIcons.ErrorOutline
+        CloudTransferStatus.Paused -> AperireIcons.Pause
+        CloudTransferStatus.Queued -> AperireIcons.Schedule
+        CloudTransferStatus.Importing -> AperireIcons.MenuBook
+        CloudTransferStatus.Downloading -> AperireIcons.CloudDownload
+        CloudTransferStatus.Uploading -> AperireIcons.CloudUpload
+        CloudTransferStatus.Cancelled -> if (isUpload) AperireIcons.CloudUpload else AperireIcons.CloudDownload
     }
 
     ExpressiveSegmentedListItem(
@@ -809,14 +794,14 @@ private fun CloudTransferTaskRow(
                     CloudTransferStatus.Uploading -> {
                         IconButton(onClick = onPause) {
                             Icon(
-                                imageVector = Icons.Rounded.Pause,
+                                imageVector = AperireIcons.Pause,
                                 contentDescription = stringResource(R.string.cloud_transfers_action_pause),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton(onClick = onCancel) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = AperireIcons.Close,
                                 contentDescription = stringResource(R.string.cloud_transfers_action_cancel),
                                 tint = MaterialTheme.colorScheme.outline
                             )
@@ -826,14 +811,14 @@ private fun CloudTransferTaskRow(
                     CloudTransferStatus.Paused -> {
                         IconButton(onClick = onResume) {
                             Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
+                                imageVector = AperireIcons.PlayArrow,
                                 contentDescription = stringResource(R.string.cloud_transfers_action_resume),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
                         IconButton(onClick = onCancel) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = AperireIcons.Close,
                                 contentDescription = stringResource(R.string.cloud_transfers_action_cancel),
                                 tint = MaterialTheme.colorScheme.outline
                             )
@@ -843,14 +828,14 @@ private fun CloudTransferTaskRow(
                     CloudTransferStatus.Cancelled -> {
                         IconButton(onClick = onRetry) {
                             Icon(
-                                imageVector = Icons.Rounded.Refresh,
+                                imageVector = AperireIcons.Refresh,
                                 contentDescription = stringResource(R.string.cloud_transfers_action_retry),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
                         IconButton(onClick = onRemove) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = AperireIcons.Close,
                                 contentDescription = stringResource(R.string.cloud_transfers_action_remove),
                                 tint = MaterialTheme.colorScheme.outline
                             )
@@ -860,7 +845,7 @@ private fun CloudTransferTaskRow(
                         task.bookId?.let { bookId ->
                             IconButton(onClick = { onOpenBook(bookId) }) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.MenuBook,
+                                    imageVector = AperireIcons.MenuBook,
                                     contentDescription = stringResource(R.string.cloud_transfers_action_open_book),
                                     tint = MaterialTheme.colorScheme.primary
                                 )
@@ -868,7 +853,7 @@ private fun CloudTransferTaskRow(
                         }
                         IconButton(onClick = onRemove) {
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = AperireIcons.Close,
                                 contentDescription = stringResource(R.string.cloud_transfers_action_remove),
                                 tint = MaterialTheme.colorScheme.outline
                             )

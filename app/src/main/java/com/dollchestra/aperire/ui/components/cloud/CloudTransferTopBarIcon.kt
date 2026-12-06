@@ -20,13 +20,6 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PriorityHigh
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -60,6 +53,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.library.CloudTopBarIndicatorState
 import com.dollchestra.aperire.domain.library.CloudTransferSnapshot
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import kotlinx.coroutines.delay
 
@@ -337,7 +331,7 @@ fun CloudTransferTopBarIcon(
                                     label = "download_arrow_y"
                                 )
                                 Icon(
-                                    imageVector = Icons.Rounded.Download,
+                                    imageVector = AperireIcons.Download,
                                     contentDescription = contentDescription,
                                     tint = ringColor,
                                     modifier = Modifier
@@ -362,7 +356,7 @@ fun CloudTransferTopBarIcon(
                                     label = "upload_arrow_y"
                                 )
                                 Icon(
-                                    imageVector = Icons.Rounded.Upload,
+                                    imageVector = AperireIcons.Upload,
                                     contentDescription = contentDescription,
                                     tint = ringColor,
                                     modifier = Modifier
@@ -374,7 +368,7 @@ fun CloudTransferTopBarIcon(
                             }
                             CloudTopBarIndicatorState.Bidirectional -> {
                                 Icon(
-                                    imageVector = Icons.Rounded.SwapVert,
+                                    imageVector = AperireIcons.SwapVert,
                                     contentDescription = contentDescription,
                                     tint = ringColor,
                                     modifier = Modifier.size(CENTER_ICON_SIZE)
@@ -382,7 +376,7 @@ fun CloudTransferTopBarIcon(
                             }
                             CloudTopBarIndicatorState.Paused -> {
                                 Icon(
-                                    imageVector = Icons.Rounded.Pause,
+                                    imageVector = AperireIcons.Pause,
                                     contentDescription = contentDescription,
                                     tint = ringColor,
                                     modifier = Modifier.size(CENTER_ICON_SIZE)
@@ -390,7 +384,7 @@ fun CloudTransferTopBarIcon(
                             }
                             CloudTopBarIndicatorState.Completed -> {
                                 Icon(
-                                    imageVector = Icons.Rounded.Check,
+                                    imageVector = AperireIcons.Check,
                                     contentDescription = contentDescription,
                                     tint = ringColor,
                                     modifier = Modifier.size(CENTER_ICON_SIZE)
@@ -398,7 +392,7 @@ fun CloudTransferTopBarIcon(
                             }
                             CloudTopBarIndicatorState.CompletedWithErrors -> {
                                 Icon(
-                                    imageVector = Icons.Rounded.PriorityHigh,
+                                    imageVector = AperireIcons.PriorityHigh,
                                     contentDescription = contentDescription,
                                     tint = ringColor,
                                     modifier = Modifier.size(CENTER_ICON_SIZE)
@@ -406,7 +400,7 @@ fun CloudTransferTopBarIcon(
                             }
                             CloudTopBarIndicatorState.Hidden -> {
                                 Icon(
-                                    imageVector = Icons.Rounded.SwapVert,
+                                    imageVector = AperireIcons.SwapVert,
                                     contentDescription = contentDescription,
                                     tint = LocalContentColor.current,
                                     modifier = Modifier.size(IDLE_ICON_SIZE)

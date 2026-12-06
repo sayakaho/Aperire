@@ -8,10 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BrightnessAuto
-import androidx.compose.material.icons.filled.BrightnessHigh
-import androidx.compose.material.icons.filled.BrightnessLow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -21,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireChipTone
 import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
 import kotlin.math.roundToInt
@@ -49,7 +46,7 @@ fun ReaderBrightnessPanel(
     ) {
         ChromePanelHeader(
             title = stringResource(R.string.reader_action_brightness),
-            icon = if (followSystem) Icons.Default.BrightnessAuto else Icons.Default.BrightnessHigh,
+            icon = if (followSystem) AperireIcons.BrightnessAuto else AperireIcons.BrightnessHigh,
             badges = {
                 ChromePanelBadge(text = percentText)
             },
@@ -73,7 +70,7 @@ fun ReaderBrightnessPanel(
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(
-                imageVector = Icons.Default.BrightnessLow,
+                imageVector = AperireIcons.BrightnessLow,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
@@ -88,7 +85,7 @@ fun ReaderBrightnessPanel(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Icon(
-                imageVector = Icons.Default.BrightnessHigh,
+                imageVector = AperireIcons.BrightnessHigh,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)

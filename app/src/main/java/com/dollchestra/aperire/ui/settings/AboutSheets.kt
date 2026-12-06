@@ -20,13 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.InstallMobile
-import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -58,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.repository.RemoteRelease
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
@@ -281,7 +275,7 @@ private fun AboutUpdateSheetActions(
                     modifier = Modifier.weight(1.25f),
                 ) {
                     Icon(
-                        imageVector = Icons.Default.InstallMobile,
+                        imageVector = AperireIcons.InstallMobile,
                         contentDescription = null,
                         modifier = Modifier.size(AboutSheetDefaults.ButtonIconSize),
                     )
@@ -318,7 +312,7 @@ private fun AboutUpdateSheetActions(
                         modifier = Modifier.weight(1.25f),
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Download,
+                            imageVector = AperireIcons.Download,
                             contentDescription = null,
                             modifier = Modifier.size(AboutSheetDefaults.ButtonIconSize),
                         )
@@ -337,7 +331,7 @@ private fun AboutUpdateSheetActions(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        imageVector = AperireIcons.OpenInNew,
                         contentDescription = null,
                         modifier = Modifier.size(AboutSheetDefaults.ButtonIconSize),
                     )
@@ -399,7 +393,7 @@ internal fun AboutChangelogSheet(
                 }
                 ChangelogUiState.Error -> {
                     ExpressiveEmptyState(
-                        icon = Icons.Default.NewReleases,
+                        icon = AperireIcons.NewReleases,
                         title = stringResource(R.string.about_changelog_error),
                         action = {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -425,7 +419,7 @@ internal fun AboutChangelogSheet(
                 is ChangelogUiState.Loaded -> {
                     if (state.releases.isEmpty()) {
                         ExpressiveEmptyState(
-                            icon = Icons.Default.NewReleases,
+                            icon = AperireIcons.NewReleases,
                             title = stringResource(R.string.about_changelog_empty),
                             action = {
                                 OutlinedButton(
@@ -535,7 +529,7 @@ private fun AboutChangelogReleaseCard(
                     modifier = Modifier.size(32.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        imageVector = AperireIcons.OpenInNew,
                         contentDescription = stringResource(R.string.about_update_open_release),
                         tint = colorScheme.outline,
                         modifier = Modifier.size(18.dp),
@@ -609,7 +603,7 @@ internal fun AboutLegalDocumentSheet(
                 }
                 LegalDocumentUiState.Error -> {
                     ExpressiveEmptyState(
-                        icon = Icons.Default.Description,
+                        icon = AperireIcons.Description,
                         title = stringResource(R.string.about_document_error),
                         action = {
                             Button(
@@ -685,7 +679,7 @@ private fun AboutSheetHeader(
         )
         IconButton(onClick = { onOpenUrl(externalUrl) }) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                imageVector = AperireIcons.OpenInNew,
                 contentDescription = stringResource(R.string.about_update_open_release),
                 tint = colorScheme.onSurfaceVariant,
             )
@@ -693,7 +687,7 @@ private fun AboutSheetHeader(
         if (showClose) {
             IconButton(onClick = onDismiss) {
                 Icon(
-                    imageVector = Icons.Default.Close,
+                    imageVector = AperireIcons.Close,
                     contentDescription = stringResource(R.string.about_action_close),
                     tint = colorScheme.onSurfaceVariant,
                 )

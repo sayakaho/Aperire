@@ -19,14 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -61,6 +53,7 @@ import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
@@ -177,7 +170,7 @@ fun CloudDirectoryPickerSheet(
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                imageVector = AperireIcons.ArrowBack,
                                 contentDescription = stringResource(R.string.cloud_import_picker_parent_cd),
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
@@ -208,7 +201,7 @@ fun CloudDirectoryPickerSheet(
                 }
                 IconButton(onClick = { reloadNonce += 1 }) {
                     Icon(
-                        imageVector = Icons.Rounded.Refresh,
+                        imageVector = AperireIcons.Refresh,
                         contentDescription = stringResource(R.string.book_import_rescan),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -249,7 +242,7 @@ fun CloudDirectoryPickerSheet(
                                     .padding(20.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.LockOpen,
+                                    imageVector = AperireIcons.LockOpen,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(32.dp)
@@ -293,7 +286,7 @@ fun CloudDirectoryPickerSheet(
                                     .padding(20.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.CloudOff,
+                                    imageVector = AperireIcons.CloudOff,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(30.dp)
@@ -374,7 +367,7 @@ fun CloudDirectoryPickerSheet(
                                             ) {
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Icon(
-                                                        imageVector = Icons.Rounded.Folder,
+                                                        imageVector = AperireIcons.Folder,
                                                         contentDescription = null,
                                                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                                         modifier = Modifier.size(20.dp)
@@ -393,7 +386,7 @@ fun CloudDirectoryPickerSheet(
                                         },
                                         trailingContent = {
                                             Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                imageVector = AperireIcons.KeyboardArrowRight,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.outline
                                             )
@@ -438,7 +431,7 @@ fun CloudDirectoryPickerSheet(
                     modifier = Modifier.weight(1.4f)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Check,
+                        imageVector = AperireIcons.Check,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )

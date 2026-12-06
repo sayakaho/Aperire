@@ -16,15 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.AutoStories
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Storage
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -56,6 +47,7 @@ import com.dollchestra.aperire.domain.system.S3Config
 import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.resolveUserProfile
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.theme.PreviewAperireFormFactors
 import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
@@ -104,32 +96,32 @@ enum class SettingsCategory(
     Appearance(
         titleRes = R.string.settings_category_appearance,
         descRes = R.string.settings_category_appearance_desc,
-        icon = Icons.Default.Palette
+        icon = AperireIcons.Palette
     ),
     BookManagement(
         titleRes = R.string.settings_category_book_management,
         descRes = R.string.settings_category_book_management_desc,
-        icon = Icons.AutoMirrored.Filled.LibraryBooks
+        icon = AperireIcons.LibraryBooks
     ),
     Bookshelf(
         titleRes = R.string.settings_category_bookshelf,
         descRes = R.string.settings_category_bookshelf_desc,
-        icon = Icons.AutoMirrored.Filled.MenuBook
+        icon = AperireIcons.MenuBook
     ),
     Reader(
         titleRes = R.string.settings_category_reader,
         descRes = R.string.settings_category_reader_desc,
-        icon = Icons.Default.AutoStories
+        icon = AperireIcons.AutoStories
     ),
     DataAndBackup(
         titleRes = R.string.settings_category_data,
         descRes = R.string.settings_category_data_desc,
-        icon = Icons.Default.Storage
+        icon = AperireIcons.Storage
     ),
     About(
         titleRes = R.string.settings_category_about,
         descRes = R.string.settings_category_about_desc,
-        icon = Icons.Default.Info
+        icon = AperireIcons.Info
     )
 }
 
@@ -386,7 +378,7 @@ fun SettingsContent(
                         subtitle = stringResource(category.descRes),
                         icon = category.icon,
                         selected = isSelected,
-                        trailingIcon = if (isTwoPaneMaster) null else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        trailingIcon = if (isTwoPaneMaster) null else AperireIcons.KeyboardArrowRight,
                         onClick = { onAction(SettingsAction.NavigateToCategory(category)) }
                     )
                 }
@@ -471,7 +463,7 @@ private fun SettingsAccountCard(
         trailingContent = if (showTrailingChevron) {
             {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    imageVector = AperireIcons.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.outline
                 )
@@ -529,7 +521,7 @@ private fun ConnectedCloudServiceBadges(
                 contentColor = contentColor,
                 icon = {
                     Icon(
-                        imageVector = Icons.Rounded.Cloud,
+                        imageVector = AperireIcons.Cloud,
                         contentDescription = null,
                         tint = contentColor,
                         modifier = Modifier.size(SettingsDefaults.BadgeIconSize)

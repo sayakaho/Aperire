@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,6 +27,7 @@ import com.dollchestra.aperire.domain.library.FileSizeOption
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.system.CloudServiceType
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupSwitcher
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
@@ -264,7 +263,7 @@ private fun ImportFilterSettingsTabContent(
             SegmentedDropdownItem(
                 title = stringResource(R.string.book_management_min_size_title),
                 subtitle = stringResource(R.string.book_management_min_size_desc),
-                icon = Icons.Default.FilterAlt,
+                icon = AperireIcons.FilterAlt,
                 selectedValue = minFileSizeKb,
                 options = FileSizeOption.PRESETS.map { it.sizeKb },
                 onOptionSelected = onMinFileSizeKbChange,

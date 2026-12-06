@@ -19,14 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.SelectionAnchorMath
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
@@ -151,13 +144,13 @@ fun ReaderSelectionToolbar(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     SelectionToolbarIconButton(
-                        icon = Icons.Default.ContentCopy,
+                        icon = AperireIcons.ContentCopy,
                         contentDescription = stringResource(R.string.reader_selection_copy),
                         onClick = onCopy
                     )
 
                     SelectionToolbarIconButton(
-                        icon = Icons.Default.Headphones,
+                        icon = AperireIcons.Headphones,
                         contentDescription = stringResource(R.string.reader_selection_read_aloud),
                         onClick = onReadAloud
                     )
@@ -177,7 +170,7 @@ fun ReaderSelectionToolbar(
                     }
 
                     SelectionToolbarIconButton(
-                        icon = Icons.Default.Search,
+                        icon = AperireIcons.Search,
                         contentDescription = stringResource(R.string.reader_selection_search),
                         onClick = onSearch
                     )
@@ -191,7 +184,7 @@ fun ReaderSelectionToolbar(
 
                     Box {
                         SelectionToolbarIconButton(
-                            icon = Icons.Default.MoreVert,
+                            icon = AperireIcons.MoreVert,
                             contentDescription = stringResource(R.string.reader_selection_more),
                             onClick = { showMoreMenu = true }
                         )
@@ -231,7 +224,7 @@ fun ReaderSelectionToolbar(
                                 text = stringResource(R.string.reader_selection_web_search),
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Default.Language,
+                                        imageVector = AperireIcons.Language,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -246,7 +239,7 @@ fun ReaderSelectionToolbar(
                                 text = stringResource(R.string.reader_selection_share),
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Default.Share,
+                                        imageVector = AperireIcons.Share,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -300,7 +293,7 @@ private fun ProcessTextActionIcon(
         )
     } else {
         Icon(
-            imageVector = Icons.Default.Translate,
+            imageVector = AperireIcons.Translate,
             contentDescription = contentDescription,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(fallbackIconSize)

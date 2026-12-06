@@ -1,0 +1,485 @@
+{
+  "style": "materialsymbolsrounded",
+  "weight": 400,
+  "opticalSize": 24,
+  "icons": {
+    "AccountCircle": {
+      "symbol": "account_circle"
+    },
+    "AccountTree": {
+      "symbol": "account_tree"
+    },
+    "Add": {
+      "symbol": "add"
+    },
+    "AddPhotoAlternate": {
+      "symbol": "add_photo_alternate"
+    },
+    "AllInbox": {
+      "symbol": "all_inbox"
+    },
+    "ArrowBack": {
+      "symbol": "arrow_back",
+      "autoMirror": true
+    },
+    "ArrowDownward": {
+      "symbol": "arrow_downward"
+    },
+    "ArrowDropDown": {
+      "symbol": "arrow_drop_down"
+    },
+    "ArrowForward": {
+      "symbol": "arrow_forward",
+      "autoMirror": true
+    },
+    "Article": {
+      "symbol": "article",
+      "autoMirror": true
+    },
+    "AutoAwesome": {
+      "symbol": "auto_awesome"
+    },
+    "AutoStories": {
+      "symbol": "auto_stories"
+    },
+    "BatteryFull": {
+      "symbol": "battery_full"
+    },
+    "Block": {
+      "symbol": "block"
+    },
+    "Bolt": {
+      "symbol": "bolt"
+    },
+    "Book": {
+      "symbol": "book"
+    },
+    "Bookmark": {
+      "symbol": "bookmark",
+      "fill": true
+    },
+    "BookmarkBorder": {
+      "symbol": "bookmark"
+    },
+    "Bookmarks": {
+      "symbol": "bookmarks"
+    },
+    "Brightness6": {
+      "symbol": "brightness_6"
+    },
+    "BrightnessAuto": {
+      "symbol": "brightness_auto"
+    },
+    "BrightnessHigh": {
+      "symbol": "brightness_high"
+    },
+    "BrightnessLow": {
+      "symbol": "brightness_low"
+    },
+    "BrokenImage": {
+      "symbol": "broken_image"
+    },
+    "Brush": {
+      "symbol": "brush"
+    },
+    "BugReport": {
+      "symbol": "bug_report"
+    },
+    "CalendarMonth": {
+      "symbol": "calendar_month"
+    },
+    "Category": {
+      "symbol": "category"
+    },
+    "Check": {
+      "symbol": "check"
+    },
+    "CheckCircle": {
+      "symbol": "check_circle",
+      "fill": true
+    },
+    "CheckCircleOutline": {
+      "symbol": "check_circle"
+    },
+    "Close": {
+      "symbol": "close"
+    },
+    "Cloud": {
+      "symbol": "cloud"
+    },
+    "CloudDone": {
+      "symbol": "cloud_done"
+    },
+    "CloudDownload": {
+      "symbol": "cloud_download"
+    },
+    "CloudOff": {
+      "symbol": "cloud_off"
+    },
+    "CloudSync": {
+      "symbol": "cloud_sync"
+    },
+    "CloudUpload": {
+      "symbol": "cloud_upload"
+    },
+    "CollectionsBookmark": {
+      "symbol": "collections_bookmark"
+    },
+    "Colorize": {
+      "symbol": "colorize"
+    },
+    "ContentCopy": {
+      "symbol": "content_copy"
+    },
+    "Contrast": {
+      "symbol": "contrast"
+    },
+    "Copyright": {
+      "symbol": "copyright"
+    },
+    "CreateNewFolder": {
+      "symbol": "create_new_folder"
+    },
+    "DarkMode": {
+      "symbol": "dark_mode"
+    },
+    "Delete": {
+      "symbol": "delete"
+    },
+    "DeleteSweep": {
+      "symbol": "delete_sweep"
+    },
+    "Description": {
+      "symbol": "description"
+    },
+    "Deselect": {
+      "symbol": "deselect"
+    },
+    "DeveloperMode": {
+      "symbol": "developer_mode"
+    },
+    "Dns": {
+      "symbol": "dns"
+    },
+    "Download": {
+      "symbol": "download"
+    },
+    "DragHandle": {
+      "symbol": "drag_handle"
+    },
+    "Edit": {
+      "symbol": "edit"
+    },
+    "ErrorOutline": {
+      "symbol": "error"
+    },
+    "ExpandLess": {
+      "symbol": "expand_less"
+    },
+    "ExpandMore": {
+      "symbol": "expand_more"
+    },
+    "Explore": {
+      "symbol": "explore"
+    },
+    "FileDownload": {
+      "symbol": "file_download"
+    },
+    "FileOpen": {
+      "symbol": "file_open"
+    },
+    "FilterAlt": {
+      "symbol": "filter_alt"
+    },
+    "Folder": {
+      "symbol": "folder"
+    },
+    "FolderCopy": {
+      "symbol": "folder_copy"
+    },
+    "FolderOff": {
+      "symbol": "folder_off"
+    },
+    "FolderOpen": {
+      "symbol": "folder_open"
+    },
+    "FormatAlignJustify": {
+      "symbol": "format_align_justify"
+    },
+    "FormatAlignLeft": {
+      "symbol": "format_align_left",
+      "autoMirror": true
+    },
+    "FormatListNumbered": {
+      "symbol": "format_list_numbered"
+    },
+    "FormatSize": {
+      "symbol": "format_size"
+    },
+    "GridView": {
+      "symbol": "grid_view"
+    },
+    "Headphones": {
+      "symbol": "headphones"
+    },
+    "History": {
+      "symbol": "history"
+    },
+    "HourglassBottom": {
+      "symbol": "hourglass_bottom"
+    },
+    "Image": {
+      "symbol": "image"
+    },
+    "ImageNotSupported": {
+      "symbol": "image_not_supported"
+    },
+    "Info": {
+      "symbol": "info"
+    },
+    "InstallMobile": {
+      "symbol": "install_mobile"
+    },
+    "Key": {
+      "symbol": "key"
+    },
+    "KeyboardArrowDown": {
+      "symbol": "keyboard_arrow_down"
+    },
+    "KeyboardArrowLeft": {
+      "symbol": "keyboard_arrow_left",
+      "autoMirror": true
+    },
+    "KeyboardArrowRight": {
+      "symbol": "keyboard_arrow_right",
+      "autoMirror": true
+    },
+    "KeyboardArrowUp": {
+      "symbol": "keyboard_arrow_up"
+    },
+    "Language": {
+      "symbol": "language"
+    },
+    "Layers": {
+      "symbol": "layers"
+    },
+    "LibraryBooks": {
+      "symbol": "library_books",
+      "autoMirror": true
+    },
+    "LightMode": {
+      "symbol": "light_mode"
+    },
+    "Lightbulb": {
+      "symbol": "lightbulb"
+    },
+    "LocalFlorist": {
+      "symbol": "local_florist"
+    },
+    "Lock": {
+      "symbol": "lock"
+    },
+    "LockOpen": {
+      "symbol": "lock_open"
+    },
+    "Memory": {
+      "symbol": "memory"
+    },
+    "Menu": {
+      "symbol": "menu"
+    },
+    "MenuBook": {
+      "symbol": "menu_book",
+      "autoMirror": true
+    },
+    "Merge": {
+      "symbol": "merge"
+    },
+    "MoreHoriz": {
+      "symbol": "more_horiz"
+    },
+    "MoreVert": {
+      "symbol": "more_vert"
+    },
+    "MyLocation": {
+      "symbol": "my_location"
+    },
+    "Navigation": {
+      "symbol": "navigation"
+    },
+    "NewReleases": {
+      "symbol": "new_releases"
+    },
+    "Notifications": {
+      "symbol": "notifications"
+    },
+    "OpenInNew": {
+      "symbol": "open_in_new",
+      "autoMirror": true
+    },
+    "Palette": {
+      "symbol": "palette"
+    },
+    "Pause": {
+      "symbol": "pause"
+    },
+    "Person": {
+      "symbol": "person"
+    },
+    "PhotoLibrary": {
+      "symbol": "photo_library"
+    },
+    "PlayArrow": {
+      "symbol": "play_arrow"
+    },
+    "Policy": {
+      "symbol": "policy"
+    },
+    "PriorityHigh": {
+      "symbol": "priority_high"
+    },
+    "Public": {
+      "symbol": "public"
+    },
+    "QueryStats": {
+      "symbol": "query_stats"
+    },
+    "RadioButtonUnchecked": {
+      "symbol": "radio_button_unchecked"
+    },
+    "RecordVoiceOver": {
+      "symbol": "record_voice_over"
+    },
+    "Refresh": {
+      "symbol": "refresh"
+    },
+    "Remove": {
+      "symbol": "remove"
+    },
+    "RestartAlt": {
+      "symbol": "restart_alt"
+    },
+    "Restore": {
+      "symbol": "restore"
+    },
+    "Save": {
+      "symbol": "save"
+    },
+    "SaveAlt": {
+      "symbol": "save_alt"
+    },
+    "Schedule": {
+      "symbol": "schedule"
+    },
+    "Search": {
+      "symbol": "search"
+    },
+    "SearchOff": {
+      "symbol": "search_off"
+    },
+    "SelectAll": {
+      "symbol": "select_all"
+    },
+    "Settings": {
+      "symbol": "settings"
+    },
+    "SettingsBrightness": {
+      "symbol": "settings_brightness"
+    },
+    "Share": {
+      "symbol": "share"
+    },
+    "SkipNext": {
+      "symbol": "skip_next"
+    },
+    "SkipPrevious": {
+      "symbol": "skip_previous"
+    },
+    "Smartphone": {
+      "symbol": "smartphone"
+    },
+    "Sort": {
+      "symbol": "sort",
+      "autoMirror": true
+    },
+    "Stop": {
+      "symbol": "stop"
+    },
+    "Storage": {
+      "symbol": "storage"
+    },
+    "Style": {
+      "symbol": "style"
+    },
+    "SwapVert": {
+      "symbol": "swap_vert"
+    },
+    "Swipe": {
+      "symbol": "swipe"
+    },
+    "SwipeVertical": {
+      "symbol": "swipe_vertical"
+    },
+    "Sync": {
+      "symbol": "sync"
+    },
+    "SystemUpdate": {
+      "symbol": "system_update"
+    },
+    "Tag": {
+      "symbol": "tag"
+    },
+    "Timer": {
+      "symbol": "timer"
+    },
+    "Toc": {
+      "symbol": "toc",
+      "autoMirror": true
+    },
+    "TouchApp": {
+      "symbol": "touch_app"
+    },
+    "Translate": {
+      "symbol": "translate"
+    },
+    "Tune": {
+      "symbol": "tune"
+    },
+    "Undo": {
+      "symbol": "undo",
+      "autoMirror": true
+    },
+    "UnfoldMore": {
+      "symbol": "unfold_more"
+    },
+    "Upload": {
+      "symbol": "upload"
+    },
+    "ViewAgenda": {
+      "symbol": "view_agenda"
+    },
+    "ViewList": {
+      "symbol": "view_list",
+      "autoMirror": true
+    },
+    "Visibility": {
+      "symbol": "visibility"
+    },
+    "VisibilityOff": {
+      "symbol": "visibility_off"
+    },
+    "VolumeUp": {
+      "symbol": "volume_up",
+      "autoMirror": true
+    },
+    "Warning": {
+      "symbol": "warning"
+    },
+    "Web": {
+      "symbol": "web"
+    },
+    "Wifi": {
+      "symbol": "wifi"
+    }
+  }
+}

@@ -21,14 +21,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Category
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
@@ -397,7 +394,7 @@ private fun CategoryDockOverflowButton(
                 )
         ) {
             Icon(
-                imageVector = Icons.Default.MoreVert,
+                imageVector = AperireIcons.MoreVert,
                 contentDescription = stringResource(R.string.book_detail_more_actions),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
@@ -414,7 +411,7 @@ private fun CategoryDockOverflowButton(
                 text = stringResource(R.string.bookshelf_add_category_title),
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Default.Add,
+                        imageVector = AperireIcons.Add,
                         contentDescription = null
                     )
                 },
@@ -427,7 +424,7 @@ private fun CategoryDockOverflowButton(
                 text = stringResource(R.string.bookshelf_settings_category_title),
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Default.Category,
+                        imageVector = AperireIcons.Category,
                         contentDescription = null
                     )
                 },

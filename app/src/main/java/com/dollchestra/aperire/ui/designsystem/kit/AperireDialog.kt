@@ -9,9 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -240,7 +238,7 @@ private fun AperireConfirmDialogPreview() {
         AperireConfirmDialog(
             title = "清除缓存",
             message = "是否确认清除临时解压文件？清除后不影响书籍元数据。",
-            icon = Icons.Default.Info,
+            icon = AperireIcons.Info,
             onConfirm = {},
             onDismiss = {}
         )
@@ -254,7 +252,7 @@ private fun AperireConfirmDialogDestructivePreview() {
         AperireConfirmDialog(
             title = "删除书籍",
             message = "删除后本地文件将无法恢复，确定要继续吗？",
-            icon = Icons.Default.DeleteOutline,
+            icon = AperireIcons.Delete,
             isDestructive = true,
             confirmText = "删除",
             onConfirm = {},
@@ -270,7 +268,7 @@ private fun AperireConfirmDialogDarkPreview() {
         AperireConfirmDialog(
             title = "重置设置",
             message = "所有自定义排版与外观偏好将恢复为初始值。",
-            icon = Icons.Default.Info,
+            icon = AperireIcons.Info,
             onConfirm = {},
             onDismiss = {}
         )

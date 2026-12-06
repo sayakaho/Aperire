@@ -12,8 +12,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.annotation.StringRes
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +33,7 @@ import com.dollchestra.aperire.data.remote.transfer.CloudTransferForegroundServi
 import com.dollchestra.aperire.data.remote.transfer.CloudTransferManager
 import com.dollchestra.aperire.data.tts.TtsPlaybackController
 import com.dollchestra.aperire.data.tts.TtsPlaybackService
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -296,7 +295,7 @@ internal fun NotificationPermissionDialog(
     AperireConfirmDialog(
         title = stringResource(R.string.notification_permission_title),
         message = stringResource(messageRes),
-        icon = Icons.Default.Notifications,
+        icon = AperireIcons.Notifications,
         confirmText = stringResource(confirmRes),
         dismissText = stringResource(R.string.notification_permission_not_now),
         onConfirm = onConfirm,

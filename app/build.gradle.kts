@@ -289,10 +289,17 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.con
     dependsOn(buildWebReader)
 }
 
+tasks.register<Exec>("checkIcons") {
+    group = "verification"
+    description = "Verify scripts/icons-manifest.json, generated AperireIcons, and call-site references stay in sync."
+    workingDir = rootProject.projectDir
+    commandLine("bun", "run", "scripts/icons.ts", "check")
+}
+
 tasks.register("staticCheck") {
     group = "verification"
-    description = "Run Kotlin compilation, Detekt, and Android Lint."
-    dependsOn("compileDebugKotlin", "detekt", "lintDebug")
+    description = "Run Kotlin compilation, icon check, Detekt, and Android Lint."
+    dependsOn("compileDebugKotlin", "checkIcons", "detekt", "lintDebug")
 }
 
 tasks.register<Exec>("runDebug") {
@@ -318,7 +325,6 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)

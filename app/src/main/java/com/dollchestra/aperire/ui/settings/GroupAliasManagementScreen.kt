@@ -8,13 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Merge
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -44,6 +37,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.GroupAliasRule
 import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.ui.components.category.GroupAliasEditorSheet
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
@@ -122,8 +116,8 @@ fun GroupAliasManagementContent(
                 variant = ButtonGroupVariant.Connected,
                 itemIcon = { scope ->
                     when (scope) {
-                        GroupAliasScope.Author -> Icons.Default.Person
-                        GroupAliasScope.Series -> Icons.AutoMirrored.Filled.LibraryBooks
+                        GroupAliasScope.Author -> AperireIcons.Person
+                        GroupAliasScope.Series -> AperireIcons.LibraryBooks
                     }
                 },
                 itemLabel = { scope ->
@@ -147,7 +141,7 @@ fun GroupAliasManagementContent(
                 onClick = { activeDialog = GroupAliasDialog.Add },
                 icon = {
                     Icon(
-                        imageVector = Icons.Default.Add,
+                        imageVector = AperireIcons.Add,
                         contentDescription = stringResource(R.string.bookshelf_alias_add_action)
                     )
                 },
@@ -175,7 +169,7 @@ fun GroupAliasManagementContent(
                         .padding(horizontal = GroupAliasDefaults.EmptyHorizontalPadding)
                 ) {
                     ExpressiveEmptyState(
-                        icon = Icons.Default.Merge,
+                        icon = AperireIcons.Merge,
                         title = stringResource(R.string.bookshelf_alias_empty_title),
                         description = stringResource(R.string.bookshelf_alias_empty_desc)
                     )
@@ -233,13 +227,13 @@ fun GroupAliasManagementContent(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(onClick = { activeDialog = GroupAliasDialog.Edit(rule) }) {
                                         Icon(
-                                            imageVector = Icons.Default.Edit,
+                                            imageVector = AperireIcons.Edit,
                                             contentDescription = stringResource(R.string.bookshelf_alias_edit_title)
                                         )
                                     }
                                     IconButton(onClick = { activeDialog = GroupAliasDialog.Delete(rule) }) {
                                         Icon(
-                                            imageVector = Icons.Default.Delete,
+                                            imageVector = AperireIcons.Delete,
                                             contentDescription = stringResource(R.string.action_delete),
                                             tint = MaterialTheme.colorScheme.error
                                         )
@@ -288,7 +282,7 @@ fun GroupAliasManagementContent(
             AperireConfirmDialog(
                 title = stringResource(R.string.bookshelf_alias_delete_title),
                 message = stringResource(R.string.bookshelf_alias_delete_confirm, dialog.rule.canonicalName),
-                icon = Icons.Default.Delete,
+                icon = AperireIcons.Delete,
                 isDestructive = true,
                 confirmText = stringResource(R.string.action_delete),
                 onConfirm = {

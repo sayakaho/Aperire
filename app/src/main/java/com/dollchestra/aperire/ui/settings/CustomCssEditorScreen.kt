@@ -13,9 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +41,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -199,7 +197,7 @@ fun CustomCssEditorScreen(
                 enabled = !isLoading
             ) {
                 Icon(
-                    imageVector = Icons.Default.RestartAlt,
+                    imageVector = AperireIcons.RestartAlt,
                     contentDescription = stringResource(R.string.css_editor_reset)
                 )
             }
@@ -213,7 +211,7 @@ fun CustomCssEditorScreen(
                 modifier = Modifier.padding(end = CustomCssEditorDefaults.SaveButtonEndPadding)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Check,
+                    imageVector = AperireIcons.Check,
                     contentDescription = null,
                     modifier = Modifier.size(CustomCssEditorDefaults.SaveIconSize)
                 )
