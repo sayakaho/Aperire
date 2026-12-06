@@ -2910,13 +2910,13 @@ private fun BookDetailSheet(
     onCopyText: (label: String, text: String) -> Unit,
     onSearchByEntity: (BookshelfSearchEntityFilter) -> Unit,
     onRequestPurge: () -> Unit,
-    onRequestAttachLocalSource: (() -> Unit)? = null,
     onLoadImageBytes: (suspend (path: String) -> ByteArray?)?,
     anchorRegistry: BookImageAnchorRegistry,
     onOpenIllustration: (BookIllustration) -> Unit,
     bottomPadding: Dp,
     listState: LazyListState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRequestAttachLocalSource: (() -> Unit)? = null
 ) {
     val horizontalPadding = AperireScaffoldDefaults.ContentHorizontalPadding
     val sheetContext = LocalContext.current

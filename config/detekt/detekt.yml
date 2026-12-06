@@ -33,6 +33,8 @@ style:
     maxLineLength: 140
   ReturnCount:
     active: false
+  StringShouldBeRawString:
+    active: false
   UnusedPrivateFunction:
     active: true
     ignoreAnnotated: ['Preview']
