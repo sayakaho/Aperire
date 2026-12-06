@@ -164,7 +164,8 @@ internal fun AboutUpdateSheet(
                         .verticalScroll(rememberScrollState())
                         .padding(16.dp)
                 ) {
-                    if (release.body.isBlank()) {
+                    val displayNotes = remember(release.body) { formatReleaseNotesForApp(release.body) }
+                    if (displayNotes.isBlank()) {
                         Text(
                             text = stringResource(R.string.about_update_no_notes),
                             style = MaterialTheme.typography.bodyMedium,
@@ -172,7 +173,7 @@ internal fun AboutUpdateSheet(
                         )
                     } else {
                         AboutMarkdownContent(
-                            markdown = release.body,
+                            markdown = displayNotes,
                             onOpenUrl = onOpenUrl,
                         )
                     }
@@ -551,7 +552,8 @@ private fun AboutChangelogReleaseCard(
                 )
             }
 
-            if (release.body.isBlank()) {
+            val displayNotes = remember(release.body) { formatReleaseNotesForApp(release.body) }
+            if (displayNotes.isBlank()) {
                 Text(
                     text = stringResource(R.string.about_update_no_notes),
                     style = MaterialTheme.typography.bodySmall,
@@ -559,7 +561,7 @@ private fun AboutChangelogReleaseCard(
                 )
             } else {
                 AboutMarkdownContent(
-                    markdown = release.body,
+                    markdown = displayNotes,
                     onOpenUrl = onOpenUrl,
                 )
             }
@@ -782,9 +784,22 @@ private fun AboutMarkdownContent(
     }
 }
 
+// Must stay in sync with FOOTER_MARKER in .github/workflows/release.yml
+private const val RELEASE_FOOTER_MARKER = "<!-- aperire-release-footer -->"
+private val HTML_COMMENT_LINE_REGEX = Regex("^<!--.*-->$")
 private val HEADING_REGEX = Regex("^(#{1,3})\\s+(.+)$")
 private val BULLET_REGEX = Regex("^(\\s*)[-*+]\\s+(.+)$")
 private val INLINE_TOKEN_REGEX = Regex("""\[([^\]]+)]\((https?://[^)\s]+)\)|\*\*([^*]+)\*\*|`([^`]+)`|\*([^*]+)\*""")
+
+internal fun formatReleaseNotesForApp(markdown: String): String {
+    val footerIndex = markdown.indexOf(RELEASE_FOOTER_MARKER)
+    val trimmed = if (footerIndex >= 0) markdown.substring(0, footerIndex) else markdown
+    return trimmed
+        .lineSequence()
+        .filterNot { HTML_COMMENT_LINE_REGEX.matches(it.trim()) }
+        .joinToString("\n")
+        .trim()
+}
 
 private fun parseSimpleMarkdownBlocks(markdown: String): List<MarkdownBlock> {
     val blocks = mutableListOf<MarkdownBlock>()
@@ -803,6 +818,7 @@ private fun parseSimpleMarkdownBlocks(markdown: String): List<MarkdownBlock> {
         val bulletMatch = BULLET_REGEX.matchEntire(rawLine)
         when {
             trimmed.isEmpty() -> flushParagraph()
+            HTML_COMMENT_LINE_REGEX.matches(trimmed) -> flushParagraph()
             trimmed == "---" || trimmed == "***" -> {
                 flushParagraph()
                 blocks.add(MarkdownBlock.Divider)
