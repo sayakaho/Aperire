@@ -39,6 +39,7 @@ internal sealed interface ImportDisplayRow {
         val totalBookCount: Int,
         val selectableUris: Set<String>,
         val serviceType: CloudServiceType?,
+        val isAllImported: Boolean,
         val isExpanded: Boolean,
         val addBottomGap: Boolean,
     ) : ImportDisplayRow {
@@ -62,9 +63,19 @@ internal sealed interface ImportDisplayRow {
     }
 }
 
+private data class DirectorySectionSpec(
+    val sectionKey: String,
+    val folderName: String,
+    val books: List<ImportCandidateBook>,
+    val selectableUris: Set<String>,
+    val serviceType: CloudServiceType?,
+    val statusTier: Int,
+    val isAllImported: Boolean,
+)
+
 internal fun buildImportDisplayRows(
     layout: ImportListLayout,
-    collapsedGroupKeys: Set<String>,
+    groupExpandOverrides: Map<String, Boolean> = emptyMap(),
     manualGroupLabel: String,
     driveRootLabel: String = "",
 ): List<ImportDisplayRow> {
@@ -77,9 +88,11 @@ internal fun buildImportDisplayRows(
         selectableUris: Set<String>,
         isFilePath: Boolean,
         serviceType: CloudServiceType?,
+        isAllImported: Boolean,
+        defaultExpanded: Boolean,
         addSectionBottomGap: Boolean,
     ) {
-        val isExpanded = sectionKey !in collapsedGroupKeys
+        val isExpanded = groupExpandOverrides[sectionKey] ?: defaultExpanded
         val headerDisplay = resolveImportFolderHeaderDisplay(
             rawPath = folderName,
             isFilePath = isFilePath,
@@ -93,6 +106,7 @@ internal fun buildImportDisplayRows(
                 totalBookCount = books.size,
                 selectableUris = selectableUris,
                 serviceType = serviceType,
+                isAllImported = isAllImported,
                 isExpanded = isExpanded,
                 addBottomGap = !isExpanded && addSectionBottomGap,
             )
@@ -128,49 +142,70 @@ internal fun buildImportDisplayRows(
                     selectableUris = layout.manualSelectableUris,
                     isFilePath = false,
                     serviceType = null,
+                    isAllImported = isImportGroupAllImported(layout.manualBooks),
+                    defaultExpanded = true,
                     addSectionBottomGap = hasStandaloneSection || hasFolderGroups,
                 )
             }
 
-            if (hasStandaloneSection) {
-                if (hasFolderGroups) {
-                    appendFolderSection(
-                        sectionKey = ROOT_SECTION_KEY,
-                        folderName = ROOT_SECTION_KEY,
-                        books = layout.standaloneBooks,
-                        selectableUris = layout.standaloneSelectableUris,
-                        isFilePath = true,
-                        serviceType = null,
-                        addSectionBottomGap = true,
-                    )
-                } else {
-                    layout.standaloneBooks.forEachIndexed { index, book ->
-                        rows.add(
-                            ImportDisplayRow.BookItem(
-                                sectionKey = null,
-                                sectionTitle = null,
-                                book = book,
-                                shapeIndex = index,
-                                shapeCount = layout.standaloneBooks.size,
-                                addBottomGap = false,
-                            )
+            if (hasStandaloneSection && !hasFolderGroups) {
+                layout.standaloneBooks.forEachIndexed { index, book ->
+                    rows.add(
+                        ImportDisplayRow.BookItem(
+                            sectionKey = null,
+                            sectionTitle = null,
+                            book = book,
+                            shapeIndex = index,
+                            shapeCount = layout.standaloneBooks.size,
+                            addBottomGap = false,
                         )
-                    }
+                    )
                 }
-            }
-
-            layout.groups.forEachIndexed { groupIdx, group ->
-                val isLastGroup = groupIdx == layout.groups.lastIndex
-                val sectionKey = group.serviceType?.let { "${it.name}:${group.directoryName}" } ?: group.directoryName
-                appendFolderSection(
-                    sectionKey = sectionKey,
-                    folderName = group.directoryName,
-                    books = group.books,
-                    selectableUris = group.selectableUris,
-                    isFilePath = true,
-                    serviceType = group.serviceType,
-                    addSectionBottomGap = !isLastGroup,
+            } else if (hasFolderGroups) {
+                val directorySections = ArrayList<DirectorySectionSpec>(
+                    layout.groups.size + if (hasStandaloneSection) 1 else 0
                 )
+                if (hasStandaloneSection) {
+                    directorySections.add(
+                        DirectorySectionSpec(
+                            sectionKey = ROOT_SECTION_KEY,
+                            folderName = ROOT_SECTION_KEY,
+                            books = layout.standaloneBooks,
+                            selectableUris = layout.standaloneSelectableUris,
+                            serviceType = null,
+                            statusTier = importGroupStatusTier(layout.standaloneBooks),
+                            isAllImported = isImportGroupAllImported(layout.standaloneBooks),
+                        )
+                    )
+                }
+                for (group in layout.groups) {
+                    val sectionKey = group.serviceType?.let { "${it.name}:${group.directoryName}" } ?: group.directoryName
+                    directorySections.add(
+                        DirectorySectionSpec(
+                            sectionKey = sectionKey,
+                            folderName = group.directoryName,
+                            books = group.books,
+                            selectableUris = group.selectableUris,
+                            serviceType = group.serviceType,
+                            statusTier = importGroupStatusTier(group.books),
+                            isAllImported = isImportGroupAllImported(group.books),
+                        )
+                    )
+                }
+                directorySections.sortBy { it.statusTier }
+                directorySections.forEachIndexed { idx, section ->
+                    appendFolderSection(
+                        sectionKey = section.sectionKey,
+                        folderName = section.folderName,
+                        books = section.books,
+                        selectableUris = section.selectableUris,
+                        isFilePath = true,
+                        serviceType = section.serviceType,
+                        isAllImported = section.isAllImported,
+                        defaultExpanded = !section.isAllImported,
+                        addSectionBottomGap = idx != directorySections.lastIndex,
+                    )
+                }
             }
         }
         is ImportListLayout.Flat -> {

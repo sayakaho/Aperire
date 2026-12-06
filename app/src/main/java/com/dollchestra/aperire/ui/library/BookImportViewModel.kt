@@ -256,6 +256,86 @@ internal fun buildImportCandidateComparator(
         .then(directed)
 }
 
+internal fun importGroupStatusTier(books: List<ImportCandidateBook>): Int = when {
+    books.any { it.isSelectable } -> 0
+    books.any { it.isInActiveTransfer } -> 1
+    else -> 2
+}
+
+internal fun isImportGroupAllImported(books: List<ImportCandidateBook>): Boolean =
+    books.isNotEmpty() && books.all { it.isAlreadyInBookshelf }
+
+private fun groupRelevantBooks(group: ImportCandidateGroup): List<ImportCandidateBook> {
+    val unimported = group.books.filter { !it.isAlreadyInBookshelf }
+    return unimported.ifEmpty { group.books }
+}
+
+private fun groupSortDate(group: ImportCandidateGroup, descending: Boolean): Long {
+    var best = 0L
+    for (book in groupRelevantBooks(group)) {
+        val ts = book.lastModified
+        if (ts <= 0L) continue
+        best = when {
+            best == 0L -> ts
+            descending -> maxOf(best, ts)
+            else -> minOf(best, ts)
+        }
+    }
+    return best
+}
+
+private fun groupSortSize(group: ImportCandidateGroup): Long {
+    var total = 0L
+    for (book in groupRelevantBooks(group)) total += book.size
+    return total
+}
+
+private fun compareDirectedOptionalDate(aDate: Long, bDate: Long, descending: Boolean): Int = when {
+    aDate <= 0L && bDate <= 0L -> 0
+    aDate <= 0L -> 1
+    bDate <= 0L -> -1
+    else -> {
+        val cmp = aDate.compareTo(bDate)
+        if (descending) -cmp else cmp
+    }
+}
+
+internal fun buildImportGroupComparator(
+    sortBy: ImportSortBy,
+    sortOrder: ImportSortOrder,
+    indexLocale: BookshelfIndexLocale = resolveBookshelfIndexLocale(),
+    bucketResolver: BookshelfTextBucketResolver = androidBookshelfTextBucketResolver(indexLocale),
+): Comparator<ImportCandidateGroup> {
+    val textComparator = bookshelfTextComparator(indexLocale, bucketResolver)
+    val descending = sortOrder == ImportSortOrder.Descending
+
+    return Comparator { a, b ->
+        val tierCmp = importGroupStatusTier(a.books).compareTo(importGroupStatusTier(b.books))
+        if (tierCmp != 0) return@Comparator tierCmp
+
+        val primary = when (sortBy) {
+            ImportSortBy.Name -> {
+                val cmp = textComparator.compare(a.directoryName, b.directoryName)
+                if (descending) -cmp else cmp
+            }
+            ImportSortBy.Date -> compareDirectedOptionalDate(
+                aDate = groupSortDate(a, descending),
+                bDate = groupSortDate(b, descending),
+                descending = descending,
+            )
+            ImportSortBy.Size -> {
+                val cmp = groupSortSize(a).compareTo(groupSortSize(b))
+                if (descending) -cmp else cmp
+            }
+        }
+        if (primary != 0) return@Comparator primary
+
+        val dirTie = textComparator.compare(a.directoryName, b.directoryName)
+        if (dirTie != 0) return@Comparator dirTie
+        (a.serviceType?.ordinal ?: -1).compareTo(b.serviceType?.ordinal ?: -1)
+    }
+}
+
 private data class CloudStatusMeta(
     val isCloudScanning: Boolean,
     val cloudScanErrors: Map<CloudServiceType, String>,
@@ -835,10 +915,18 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                 sourceFilter = options.sourceFilter,
             )
             else -> {
+                val bucketResolver = androidBookshelfTextBucketResolver(options.indexLocale)
                 val bookComparator = buildImportCandidateComparator(
                     sortBy = options.sortBy,
                     sortOrder = options.sortOrder,
                     indexLocale = options.indexLocale,
+                    bucketResolver = bucketResolver,
+                )
+                val groupComparator = buildImportGroupComparator(
+                    sortBy = options.sortBy,
+                    sortOrder = options.sortOrder,
+                    indexLocale = options.indexLocale,
+                    bucketResolver = bucketResolver,
                 )
 
                 fun filterAndSort(books: List<ImportCandidateBook>): List<ImportCandidateBook> {
@@ -863,7 +951,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                     } else {
                         null
                     }
-                }.orEmpty()
+                }?.sortedWith(groupComparator).orEmpty()
 
                 val layout = if (options.groupByDirectory) {
                     ImportListLayout.Grouped(

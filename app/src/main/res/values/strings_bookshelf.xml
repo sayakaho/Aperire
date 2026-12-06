@@ -372,6 +372,7 @@
     </plurals>
     <string name="book_import_badge_selected">%1$d / %2$d</string>
     <string name="book_import_badge_all">All (%1$d)</string>
+    <string name="book_import_badge_imported">Imported (%1$d)</string>
     <string name="book_import_tab_sort">Sort</string>
     <string name="book_import_tab_filter">Filter</string>
     <string name="book_import_tab_directories">Folders</string>

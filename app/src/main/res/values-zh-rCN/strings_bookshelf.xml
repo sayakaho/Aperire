@@ -350,6 +350,7 @@
     </plurals>
     <string name="book_import_badge_selected">%1$d / %2$d 本</string>
     <string name="book_import_badge_all">全选 (%1$d)</string>
+    <string name="book_import_badge_imported">已导入 (%1$d)</string>
     <string name="book_import_tab_sort">排序</string>
     <string name="book_import_tab_filter">过滤</string>
     <string name="book_import_tab_directories">目录</string>

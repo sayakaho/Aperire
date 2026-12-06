@@ -443,7 +443,7 @@ fun BookImportContent(
     val allCategories = state.allCategories
     val mgmtSettings = state.mgmtSettings
     val haptic = LocalHapticFeedback.current
-    var collapsedGroupKeys by remember { mutableStateOf(emptySet<String>()) }
+    var groupExpandOverrides by remember { mutableStateOf(emptyMap<String, Boolean>()) }
     var activeModal by remember { mutableStateOf<BookImportModal>(BookImportModal.None) }
     val isImporting = state.stage is ImportWorkspaceStage.Importing
     LaunchedEffect(isImporting) {
@@ -613,7 +613,7 @@ fun BookImportContent(
                                 sortOrder = mgmtSettings.importSortOrder,
                             ),
                             selectedUris = state.selectedUris,
-                            collapsedGroupKeys = collapsedGroupKeys,
+                            groupExpandOverrides = groupExpandOverrides,
                             filePickerEnabled = !state.isBusy,
                             fastScrollerEnabled = !isImporting,
                             isCloudScanning = state.isCloudScanning,
@@ -622,12 +622,8 @@ fun BookImportContent(
                             contentPadding = contentPadding,
                             onOpenFilePicker = onOpenFilePicker,
                             onLaunchDriveAuth = onLaunchDriveAuth,
-                            onToggleExpandGroup = { key ->
-                                collapsedGroupKeys = if (key in collapsedGroupKeys) {
-                                    collapsedGroupKeys - key
-                                } else {
-                                    collapsedGroupKeys + key
-                                }
+                            onToggleExpandGroup = { key, currentlyExpanded ->
+                                groupExpandOverrides = groupExpandOverrides + (key to !currentlyExpanded)
                             },
                             onToggleBook = onToggleBook,
                             onToggleGroup = onToggleGroup,
@@ -1125,7 +1121,7 @@ private fun ImportCandidateList(
     sortBy: ImportSortBy,
     scrollResetKey: ImportListScrollResetKey,
     selectedUris: Set<String>,
-    collapsedGroupKeys: Set<String>,
+    groupExpandOverrides: Map<String, Boolean>,
     filePickerEnabled: Boolean,
     fastScrollerEnabled: Boolean,
     isCloudScanning: Boolean,
@@ -1134,7 +1130,7 @@ private fun ImportCandidateList(
     contentPadding: PaddingValues,
     onOpenFilePicker: () -> Unit,
     onLaunchDriveAuth: () -> Unit,
-    onToggleExpandGroup: (String) -> Unit,
+    onToggleExpandGroup: (String, Boolean) -> Unit,
     onToggleBook: (String, Boolean) -> Unit,
     onToggleGroup: (Set<String>, Boolean) -> Unit,
     onOpenCloudTransfers: () -> Unit = {}
@@ -1157,10 +1153,10 @@ private fun ImportCandidateList(
         }
     }
 
-    val displayRows = remember(layout, collapsedGroupKeys, manualGroupLabel, driveRootLabel) {
+    val displayRows = remember(layout, groupExpandOverrides, manualGroupLabel, driveRootLabel) {
         buildImportDisplayRows(
             layout = layout,
-            collapsedGroupKeys = collapsedGroupKeys,
+            groupExpandOverrides = groupExpandOverrides,
             manualGroupLabel = manualGroupLabel,
             driveRootLabel = driveRootLabel,
         )
@@ -1219,9 +1215,10 @@ private fun ImportCandidateList(
                             selectedCount = selectedCount,
                             serviceType = row.serviceType,
                             serviceLabel = serviceLabel,
+                            isAllImported = row.isAllImported,
                             isExpanded = row.isExpanded,
                             containerColor = containerColor,
-                            onToggleExpand = { onToggleExpandGroup(row.sectionKey) },
+                            onToggleExpand = { onToggleExpandGroup(row.sectionKey, row.isExpanded) },
                             onToggleAll = { selectAll -> onToggleGroup(row.selectableUris, selectAll) },
                             modifier = if (row.addBottomGap) {
                                 Modifier.padding(bottom = SECTION_GROUP_GAP)
@@ -1531,6 +1528,7 @@ private fun ImportFolderHeaderItem(
     selectedCount: Int,
     serviceType: CloudServiceType?,
     serviceLabel: String?,
+    isAllImported: Boolean,
     isExpanded: Boolean,
     containerColor: Color,
     onToggleExpand: () -> Unit,
@@ -1599,7 +1597,7 @@ private fun ImportFolderHeaderItem(
                         text = headerDisplay.title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface,
+                        color = if (isAllImported) colors.onSurface.copy(alpha = 0.55f) else colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -1630,6 +1628,7 @@ private fun ImportFolderHeaderItem(
         ) {
             ImportFolderCountBadge(
                 toggleState = toggleState,
+                isAllImported = isAllImported,
                 selectedCount = selectedCount,
                 totalBookCount = totalBookCount
             )
@@ -1677,25 +1676,33 @@ private fun ImportFolderSubtitle(
 @Composable
 private fun ImportFolderCountBadge(
     toggleState: ToggleableState,
+    isAllImported: Boolean,
     selectedCount: Int,
     totalBookCount: Int
 ) {
     val colors = MaterialTheme.colorScheme
-    val containerColor = when (toggleState) {
-        ToggleableState.On -> colors.primaryContainer
-        ToggleableState.Indeterminate -> colors.tertiaryContainer
-        ToggleableState.Off -> colors.surfaceContainerHighest
+    val containerColor = when {
+        isAllImported -> colors.surfaceContainerHighest
+        toggleState == ToggleableState.On -> colors.primaryContainer
+        toggleState == ToggleableState.Indeterminate -> colors.tertiaryContainer
+        else -> colors.surfaceContainerHighest
     }
-    val contentColor = when (toggleState) {
-        ToggleableState.On -> colors.onPrimaryContainer
-        ToggleableState.Indeterminate -> colors.onTertiaryContainer
-        ToggleableState.Off -> colors.onSurfaceVariant
+    val contentColor = when {
+        isAllImported -> colors.onSurfaceVariant.copy(alpha = 0.7f)
+        toggleState == ToggleableState.On -> colors.onPrimaryContainer
+        toggleState == ToggleableState.Indeterminate -> colors.onTertiaryContainer
+        else -> colors.onSurfaceVariant
     }
     Text(
-        text = when (toggleState) {
-            ToggleableState.On -> stringResource(R.string.book_import_badge_all, totalBookCount)
-            ToggleableState.Indeterminate -> stringResource(R.string.book_import_badge_selected, selectedCount, totalBookCount)
-            ToggleableState.Off -> pluralStringResource(R.plurals.book_import_badge_count, totalBookCount, totalBookCount)
+        text = when {
+            isAllImported -> stringResource(R.string.book_import_badge_imported, totalBookCount)
+            toggleState == ToggleableState.On -> stringResource(R.string.book_import_badge_all, totalBookCount)
+            toggleState == ToggleableState.Indeterminate -> stringResource(
+                R.string.book_import_badge_selected,
+                selectedCount,
+                totalBookCount
+            )
+            else -> pluralStringResource(R.plurals.book_import_badge_count, totalBookCount, totalBookCount)
         },
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,

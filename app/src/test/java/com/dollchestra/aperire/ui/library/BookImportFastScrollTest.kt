@@ -108,7 +108,7 @@ class BookImportFastScrollTest {
 
         val expandedRows = buildImportDisplayRows(
             layout = layout,
-            collapsedGroupKeys = emptySet(),
+            groupExpandOverrides = emptyMap(),
             manualGroupLabel = "手动选择",
             driveRootLabel = "My Drive",
         )
@@ -127,7 +127,7 @@ class BookImportFastScrollTest {
 
         val collapsedRows = buildImportDisplayRows(
             layout = layout,
-            collapsedGroupKeys = setOf("Books/2026/轻小说"),
+            groupExpandOverrides = mapOf("Books/2026/轻小说" to false),
             manualGroupLabel = "手动选择",
             driveRootLabel = "My Drive",
         )
@@ -158,7 +158,7 @@ class BookImportFastScrollTest {
         )
         val rows = buildImportDisplayRows(
             layout = ImportListLayout.Grouped(groups = listOf(group)),
-            collapsedGroupKeys = emptySet(),
+            groupExpandOverrides = emptyMap(),
             manualGroupLabel = "手动选择",
         )
 
@@ -184,7 +184,7 @@ class BookImportFastScrollTest {
                     book("2", "《三体》.epub", imported = true),
                 )
             ),
-            collapsedGroupKeys = emptySet(),
+            groupExpandOverrides = emptyMap(),
             manualGroupLabel = "手动选择",
         )
 
@@ -218,7 +218,7 @@ class BookImportFastScrollTest {
                     book("4", "D.epub", lastModified = oct, imported = true),
                 )
             ),
-            collapsedGroupKeys = emptySet(),
+            groupExpandOverrides = emptyMap(),
             manualGroupLabel = "手动选择",
         )
         assertEquals(
@@ -241,7 +241,7 @@ class BookImportFastScrollTest {
                     book("2", "B.epub", lastModified = nov1),
                 )
             ),
-            collapsedGroupKeys = emptySet(),
+            groupExpandOverrides = emptyMap(),
             manualGroupLabel = "手动选择",
         )
         assertEquals(
@@ -264,7 +264,7 @@ class BookImportFastScrollTest {
                     book("2", "B.epub", lastModified = nov1Later),
                 )
             ),
-            collapsedGroupKeys = emptySet(),
+            groupExpandOverrides = emptyMap(),
             manualGroupLabel = "手动选择",
         )
         assertEquals(
@@ -288,7 +288,7 @@ class BookImportFastScrollTest {
                     book("3", "huge.epub", size = 150L * 1024L * 1024L),
                 )
             ),
-            collapsedGroupKeys = emptySet(),
+            groupExpandOverrides = emptyMap(),
             manualGroupLabel = "手动选择",
         )
         assertEquals(
@@ -311,7 +311,7 @@ class BookImportFastScrollTest {
                     book("2", "b.epub", size = 4L * 1024L * 1024L),
                 )
             ),
-            collapsedGroupKeys = emptySet(),
+            groupExpandOverrides = emptyMap(),
             manualGroupLabel = "手动选择",
         )
         assertEquals(
@@ -324,6 +324,125 @@ class BookImportFastScrollTest {
                 monthDayFormatter = mdFormatter,
                 zoneId = ZoneOffset.UTC,
             ),
+        )
+    }
+
+    @Test
+    fun groupComparator_sinksAllImportedAndTransferGroupsWhileKeepingPartialActive() {
+        val tOld = Instant.parse("2026-08-01T00:00:00Z").toEpochMilli()
+        val tMid = Instant.parse("2026-10-01T00:00:00Z").toEpochMilli()
+        val tNew = Instant.parse("2026-12-01T00:00:00Z").toEpochMilli()
+
+        val allImportedA = ImportCandidateGroup(
+            directoryName = "A_已全导",
+            books = listOf(book("a1", "a1.epub", size = 50L * 1024L, lastModified = tNew, imported = true)),
+        )
+        val transferringB = ImportCandidateGroup(
+            directoryName = "B_下载中",
+            books = listOf(
+                book("b1", "b1.epub", lastModified = tMid, transferStatus = CloudTransferStatus.Downloading),
+                book("b2", "b2.epub", lastModified = tNew, imported = true),
+            ),
+        )
+        val partialC = ImportCandidateGroup(
+            directoryName = "C_部分导入",
+            books = listOf(
+                book("c1", "c1.epub", size = 10L * 1024L, lastModified = tNew, imported = false),
+                book("c2", "c2.epub", size = 90L * 1024L, lastModified = tOld, imported = true),
+            ),
+        )
+        val freshD = ImportCandidateGroup(
+            directoryName = "D_全新目录",
+            books = listOf(
+                book("d1", "d1.epub", size = 20L * 1024L, lastModified = tOld, imported = false),
+            ),
+        )
+        val allImportedZ = ImportCandidateGroup(
+            directoryName = "Z_已全导",
+            books = listOf(book("z1", "z1.epub", size = 5L * 1024L, lastModified = tOld, imported = true)),
+        )
+
+        val groups = listOf(allImportedZ, transferringB, freshD, allImportedA, partialC)
+
+        val byNameAsc = groups.sortedWith(
+            buildImportGroupComparator(ImportSortBy.Name, ImportSortOrder.Ascending)
+        )
+        assertEquals(
+            listOf("C_部分导入", "D_全新目录", "B_下载中", "A_已全导", "Z_已全导"),
+            byNameAsc.map { it.directoryName },
+        )
+
+        val byDateDesc = groups.sortedWith(
+            buildImportGroupComparator(ImportSortBy.Date, ImportSortOrder.Descending)
+        )
+        assertEquals(
+            listOf("C_部分导入", "D_全新目录", "B_下载中", "A_已全导", "Z_已全导"),
+            byDateDesc.map { it.directoryName },
+        )
+
+        // Size uses unimported books for active groups (partialC=10KB < freshD=20KB)
+        val bySizeDesc = groups.sortedWith(
+            buildImportGroupComparator(ImportSortBy.Size, ImportSortOrder.Descending)
+        )
+        assertEquals(
+            listOf("D_全新目录", "C_部分导入", "B_下载中", "A_已全导", "Z_已全导"),
+            bySizeDesc.map { it.directoryName },
+        )
+    }
+
+    @Test
+    fun displayRows_sinksAllImportedRootAndFoldersWithDefaultCollapseAndSupportsOverride() {
+        val layout = ImportListLayout.Grouped(
+            manualBooks = listOf(book("m1", "手动已导.epub", imported = true)),
+            standaloneBooks = listOf(book("r1", "根目录已导.epub", imported = true)),
+            groups = listOf(
+                ImportCandidateGroup(
+                    directoryName = "Books/已全导",
+                    books = listOf(book("i1", "旧书.epub", imported = true)),
+                ),
+                ImportCandidateGroup(
+                    directoryName = "Books/部分导入",
+                    books = listOf(
+                        book("p1", "新书.epub", imported = false),
+                        book("p2", "老书.epub", imported = true),
+                    ),
+                ),
+            ),
+        )
+
+        val defaultRows = buildImportDisplayRows(
+            layout = layout,
+            manualGroupLabel = "手动选择",
+        )
+        val headers = defaultRows.filterIsInstance<ImportDisplayRow.FolderHeader>()
+        assertEquals(
+            listOf("_manual", "Books/部分导入", "/", "Books/已全导"),
+            headers.map { it.sectionKey },
+        )
+        assertEquals(
+            listOf(true, false, true, true),
+            headers.map { it.isAllImported },
+        )
+        assertEquals(
+            listOf(true, true, false, false),
+            headers.map { it.isExpanded },
+        )
+        assertEquals(
+            listOf("file:///m1", "file:///p1", "file:///p2"),
+            defaultRows.filterIsInstance<ImportDisplayRow.BookItem>().map { it.book.uriString },
+        )
+
+        val overriddenRows = buildImportDisplayRows(
+            layout = layout,
+            groupExpandOverrides = mapOf(
+                "Books/部分导入" to false,
+                "Books/已全导" to true,
+            ),
+            manualGroupLabel = "手动选择",
+        )
+        assertEquals(
+            listOf("file:///m1", "file:///i1"),
+            overriddenRows.filterIsInstance<ImportDisplayRow.BookItem>().map { it.book.uriString },
         )
     }
 }

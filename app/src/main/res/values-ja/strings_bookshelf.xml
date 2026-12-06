@@ -350,6 +350,7 @@
     </plurals>
     <string name="book_import_badge_selected">%1$d / %2$d 冊</string>
     <string name="book_import_badge_all">全選択 (%1$d)</string>
+    <string name="book_import_badge_imported">インポート済み (%1$d)</string>
     <string name="book_import_tab_sort">並び替え</string>
     <string name="book_import_tab_filter">フィルター</string>
     <string name="book_import_tab_directories">フォルダ</string>
