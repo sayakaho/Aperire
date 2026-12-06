@@ -40,7 +40,7 @@ updates:
           - "dev.detekt*"
           - "io.nlopez.*"
 
-  - package-ecosystem: "npm"
+  - package-ecosystem: "bun"
     directory: "/web-reader"
     schedule:
       interval: "weekly"

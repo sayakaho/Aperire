@@ -16,7 +16,7 @@ flowchart TD
     ByteReader["ByteLineReader<br/>(智能编码嗅探 BOM / UTF-8 / GB18030)"]
     Splitter["TxtParser.extractChaptersWithCount<br/>(正则匹配章节标题 · 记录 ByteOffset)"]
     RoomDB["Room 数据库 (ChapterEntity)<br/>(startByteOffset / byteLength / resourcePath)"]
-    AssetProvider["BookAssetProvider<br/>(虚拟网络请求拦截 https://book-{uuid}.epub.local/)"]
+    AssetProvider["BookAssetProvider<br/>(虚拟网络请求拦截 https://reader.aperire.local/)"]
     HtmlPipeline["TxtParser.loadChapterHtml<br/>(FileChannel 零拷贝局部读取 · parseContentToHtml)"]
     WebEngine["Web Reader 渲染微内核<br/>(单章原子舞台 · CSS 分栏与垂直滚动)"]
 
@@ -78,7 +78,7 @@ flowchart TB
 ### 3.2 虚拟资源路径与 $O(1)$ 局部切片
 1. **确定性虚拟路径**：
    - 分章时为每个章节赋唯一资源路径：`resourcePath = "chapter_${chIndex}.html"`；
-   - 映射至 Web Reader 虚拟请求 URL：`https://book-${uuid}.epub.local/chapter_${index}.html`。
+   - 映射至 Web Reader 虚拟请求 URL：`https://reader.aperire.local/books/${uuid}/chapter_${index}.html`。
 2. **多线程并发无锁读取**：
    - 宿主 `BookAssetProvider` 持有单一 `FileChannel` 句柄；
    - 利用 `FileChannel.read(ByteBuffer dst, long position)` 系统调用本身的线程安全特性，Chromium 并发的预取 IO 请求无需加互斥锁，零竞态无开销。

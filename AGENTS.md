@@ -8,7 +8,7 @@
 Local-first Android e-book reader (`EPUB`, `MOBI`, `AZW3` & `TXT`) built with **Jetpack Compose**, **Kotlin**, and **Material 3 Expressive (MD3E)**.
 
 - **SDK**: `Compile SDK 37` | `Target SDK 36` | `Min SDK 31` (Android 12+)
-- **Toolchain**: `Java 17` | `Kotlin 2.3.20` | `AGP 9.4.1` | `Gradle 9.6.0` | `KSP 2.3.6`
+- **Toolchain**: `Java 17` target (`Gradle Daemon JDK 21`) | `Kotlin 2.3.20` | `AGP 9.4.1` | `Gradle 9.6.0` | `KSP 2.3.6`
 - **Library Versions (SSOT)**: See [`gradle/libs.versions.toml`](gradle/libs.versions.toml) and [`app/build.gradle.kts`](app/build.gradle.kts).
 
 | Area | Tech Stack | Role / Scope |
@@ -16,7 +16,7 @@ Local-first Android e-book reader (`EPUB`, `MOBI`, `AZW3` & `TXT`) built with **
 | **UI & Design** | Jetpack Compose + MD3E, `MaterialKolor`, `Coil`, `Sora Editor` | Dynamic theme/motion (`ui/designsystem/`), covers & custom CSS editor |
 | **Navigation** | Jetpack Navigation 3 (`NavBackStack`, `kotlinx.serialization`) | Type-safe routes, predictive back & cover transitions (`ui/navigation/`) |
 | **Web Reader** | TypeScript (`web-reader/src/`) + `WebView` | Bundled automatically by Gradle (`buildWebReader`) into generated APK assets (`reader/reader-bridge.js`) |
-| **Persistence & Sync** | Room (`KSP`), DataStore Preferences, `WorkManager`, `OkHttp` | Local SSOT (`data/db/`, `data/preferences/`), WebDAV & Google Drive sync |
+| **Persistence & Sync** | Room (`KSP`), DataStore Preferences, `WorkManager`, `OkHttp` | Local SSOT (`data/db/`, `data/preferences/`), Google Drive, OneDrive, WebDAV & S3-compatible sync |
 | **Parsing & TTS** | `TxtParser`, `EpubParser` (`Jsoup`), `MobiParser`, `commons-compress`, `AndroidSVG`, `TextToSpeech` | `EPUB` / `MOBI` / `AZW3` / `TXT` ingestion (`data/parser/`) & playback (`data/tts/`) |
 
 ---
@@ -43,7 +43,7 @@ flowchart TD
    - Bounded contexts: `domain/book/`, `domain/library/`, `domain/reader/`, `domain/stats/`, and `domain/system/`.
    - **Invariant**: **100% pure Kotlin** with zero Android Framework (`android.*`) or `data/` dependencies.
 3. **Data Layer (`data/**`)**:
-   - Single Source of Truth (SSOT) wired via `AppDataRegistry` for persistence (`db/`, `preferences/`), file sandboxing and backup (`storage/`), format ingestion (`parser/`: `TxtParser`, `EpubParser`, `MobiParser`, unified `BookArchive`, `ChineseScriptConverter`, `OpenTypeParser`), orchestration (`repository/`), system TTS (`tts/`), and cloud sync (`remote/google/`, `remote/webdav/`, `remote/sync/`).
+   - Single Source of Truth (SSOT) wired via `AppDataRegistry` for persistence (`db/`, `preferences/`), file sandboxing and backup (`storage/`), format ingestion (`parser/`: `TxtParser`, `EpubParser`, `MobiParser`, unified `BookArchive`, `ChineseScriptConverter`, `OpenTypeParser`), orchestration (`repository/`), system TTS (`tts/`), diagnostics (`diagnostics/`), and cloud sync/transfer (`remote/google/`, `remote/onedrive/`, `remote/webdav/`, `remote/s3/`, `remote/sync/`, `remote/transfer/`).
    - **SAF Sandboxing Invariant**: Copy external SAF streams into app-private sandbox storage (`context.filesDir/books/{uuid}.*`) upon import before invoking `TxtParser`, `EpubParser`, or `MobiParser`.
    - **Terminal Structured Output Invariant**: Format pipelines (`EpubChapterPipeline` for `EPUB`/`MOBI`/`AZW3` and `TxtParser` for `TXT`) must deliver pre-structured, render-ready `<section class="mr-chapter">` HTML (merged parts, rebased asset URLs) directly from the data layer—never semi-finished HTML requiring client-side DOM reshuffling.
 

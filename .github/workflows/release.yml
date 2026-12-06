@@ -10,6 +10,11 @@ on:
         description: "Release tag (e.g. v0.1.0)"
         required: true
         type: string
+      sync_cdn:
+        description: "Sync release APK to dl.aperire.dollchestra.com (disable when re-running an older tag)"
+        required: false
+        type: boolean
+        default: true
   workflow_call:
     inputs:
       tag:
@@ -45,24 +50,38 @@ jobs:
         run: |
           RAW_TAG="${{ inputs.tag || github.ref_name }}"
           VERSION_NAME="${RAW_TAG#v}"
-          if [[ ! "$VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          if [[ ! "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "Invalid SemVer tag: $RAW_TAG (expected vMAJOR.MINOR.PATCH[-prerelease])" >&2
             exit 1
           fi
           CORE="${VERSION_NAME%%-*}"
           IFS='.' read -r MAJOR MINOR PATCH <<< "$CORE"
-          BASE_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          BASE_CODE=$((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH))
           IS_PRERELEASE="false"
           OFFSET=99
           if [[ "$VERSION_NAME" == *-* ]]; then
             IS_PRERELEASE="true"
             PRERELEASE_PART="${VERSION_NAME#*-}"
-            if [[ "$PRERELEASE_PART" =~ ([0-9]+)$ ]]; then
+            PRERELEASE_LOWER="$(printf '%s' "$PRERELEASE_PART" | tr '[:upper:]' '[:lower:]')"
+            NUM=0
+            if [[ "$PRERELEASE_LOWER" =~ ([0-9]+)$ ]]; then
               NUM=$((10#${BASH_REMATCH[1]}))
-              OFFSET=$(( NUM > 98 ? 98 : NUM ))
-            else
-              OFFSET=0
             fi
+            case "$PRERELEASE_LOWER" in
+              alpha*)
+                (( NUM < 1 )) && NUM=1
+                OFFSET=$(( NUM > 29 ? 29 : NUM ))
+                ;;
+              beta*)
+                OFFSET=$(( 30 + (NUM > 29 ? 29 : NUM) ))
+                ;;
+              rc*)
+                OFFSET=$(( 60 + (NUM > 38 ? 38 : NUM) ))
+                ;;
+              *)
+                OFFSET=0
+                ;;
+            esac
           fi
           VERSION_CODE=$((BASE_CODE * 100 + OFFSET))
           if (( VERSION_CODE < 1 )); then
@@ -124,6 +143,7 @@ jobs:
             --stacktrace
 
       - name: Prepare release artifacts & checksums
+        id: artifacts
         shell: bash
         run: |
           mkdir -p release-dist
@@ -134,10 +154,18 @@ jobs:
             ls -la app/build/outputs/apk/release || true
             exit 1
           fi
-          cp "$APK_SRC" "release-dist/Aperire-${VERSION}.apk"
-          (cd release-dist && sha256sum "Aperire-${VERSION}.apk" > SHA256SUMS.txt)
+          APK_NAME="Aperire-${VERSION}.apk"
+          cp "$APK_SRC" "release-dist/${APK_NAME}"
+          (cd release-dist && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
+          APK_SHA256="$(awk '{print $1}' release-dist/SHA256SUMS.txt)"
+          APK_BYTES="$(wc -c < "release-dist/${APK_NAME}" | tr -d '[:space:]')"
+          APK_SIZE="$(awk -v b="$APK_BYTES" 'BEGIN { printf "%.1f MB", b / 1048576 }')"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_size=$APK_SIZE" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Attest APK build provenance
+        if: github.event.repository.visibility == 'public'
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: release-dist/Aperire-${{ steps.version.outputs.name }}.apk
@@ -150,13 +178,139 @@ jobs:
           retention-days: 90
           if-no-files-found: ignore
 
+      - name: Prepare release notes
+        id: notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.name }}
+          IS_PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          APK_NAME: ${{ steps.artifacts.outputs.apk_name }}
+          APK_SIZE: ${{ steps.artifacts.outputs.apk_size }}
+          APK_SHA256: ${{ steps.artifacts.outputs.apk_sha256 }}
+          REPO: ${{ github.repository }}
+          INPUT_GENERATE_NOTES: ${{ inputs.generate_notes }}
+        run: |
+          FOOTER_MARKER="<!-- aperire-release-footer -->"
+          EXISTING_BODY="$(gh api "repos/${REPO}/releases/tags/${RELEASE_TAG}" --jq '.body // ""' 2>/dev/null || true)"
+          # Strip any previous generated footer so re-runs refresh metadata idempotently
+          BASE_BODY="$(python3 -c 'import sys; m=sys.argv[1]; t=sys.stdin.read(); i=t.find(m); print((t[:i] if i!=-1 else t).strip())' "$FOOTER_MARKER" <<< "$EXISTING_BODY")"
+
+          if [ -z "$(printf '%s' "$BASE_BODY" | tr -d '[:space:]')" ] && [ -f CHANGELOG.md ]; then
+            BASE_BODY="$(python3 - "$VERSION" CHANGELOG.md <<'PY'
+          import re, sys
+          version, path = sys.argv[1], sys.argv[2]
+          with open(path, encoding="utf-8") as f:
+              lines = f.read().splitlines()
+          candidates = [version]
+          if "-" in version:
+              candidates.append(version.split("-", 1)[0])
+          start = None
+          for candidate in candidates:
+              header_re = re.compile(r"^##\s+\[?v?" + re.escape(candidate) + r"\]?(?:\s|$|\()")
+              for i, line in enumerate(lines):
+                  if header_re.match(line):
+                      start = i + 1
+                      break
+              if start is not None:
+                  break
+          if start is None:
+              sys.exit(0)
+          out = []
+          for line in lines[start:]:
+              if line.startswith("## "):
+                  break
+              out.append(line)
+          print("\n".join(out).strip())
+          PY
+          )"
+          fi
+
+          if [ -n "$(printf '%s' "$BASE_BODY" | tr -d '[:space:]')" ]; then
+            NOTES_FILE="release-dist/RELEASE_NOTES.md"
+            APK_URL="https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${APK_NAME}"
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              TIP_LINE="This is a pre-release build and is not synced to the stable CDN at [aperire.dollchestra.com](https://aperire.dollchestra.com)."
+            else
+              TIP_LINE="You can also download directly from [aperire.dollchestra.com](https://aperire.dollchestra.com) or update in-app via **Settings → About → Check for updates**."
+            fi
+            cat > "$NOTES_FILE" <<EOF
+          ${BASE_BODY}
+
+          ${FOOTER_MARKER}
+          ---
+
+          ### Download & Verification
+
+          | File | Size | Min Android | Signed |
+          | :--- | :--- | :--- | :--- |
+          | [\`${APK_NAME}\`](${APK_URL}) | \`${APK_SIZE}\` | Android 12 (\`API 31\`)+ | Release Key + SLSA Provenance |
+
+          > [!TIP]
+          > ${TIP_LINE}
+
+          <details>
+          <summary>Verify APK integrity (SHA-256 &amp; SLSA Provenance)</summary>
+
+          **SHA-256**
+          \`\`\`text
+          ${APK_SHA256}  ${APK_NAME}
+          \`\`\`
+
+          **Verify checksum**
+          \`\`\`bash
+          sha256sum -c SHA256SUMS.txt
+          \`\`\`
+
+          **Verify GitHub SLSA build provenance**
+          \`\`\`bash
+          gh attestation verify ${APK_NAME} -R ${REPO}
+          \`\`\`
+
+          </details>
+          EOF
+            echo "body_path=$NOTES_FILE" >> "$GITHUB_OUTPUT"
+            echo "generate_notes=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "body_path=" >> "$GITHUB_OUTPUT"
+            if [ "$EVENT_NAME" = "workflow_call" ] && [ "$INPUT_GENERATE_NOTES" != "true" ]; then
+              echo "generate_notes=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "generate_notes=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: Aperire ${{ steps.version.outputs.tag }}
           prerelease: ${{ steps.version.outputs.prerelease }}
-          generate_release_notes: ${{ github.event_name != 'workflow_call' || inputs.generate_notes }}
+          body_path: ${{ steps.notes.outputs.body_path }}
+          generate_release_notes: ${{ steps.notes.outputs.generate_notes }}
           files: |
             release-dist/Aperire-${{ steps.version.outputs.name }}.apk
             release-dist/SHA256SUMS.txt
+
+      - name: Sync release CDN
+        if: steps.version.outputs.prerelease == 'false' && (github.event_name != 'workflow_dispatch' || inputs.sync_cdn)
+        shell: bash
+        env:
+          SYNC_SECRET: ${{ secrets.RELEASE_CDN_SYNC_SECRET }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if [ -z "$SYNC_SECRET" ]; then
+            echo "::warning::RELEASE_CDN_SYNC_SECRET is not configured; skipping dl.aperire.dollchestra.com sync."
+            exit 0
+          fi
+          BODY="{\"tag\":\"${RELEASE_TAG}\"}"
+          TIMESTAMP="$(date +%s)"
+          SIGNATURE="$(printf '%s.%s' "$TIMESTAMP" "$BODY" | openssl dgst -sha256 -hmac "$SYNC_SECRET" -hex | awk '{print $NF}')"
+          curl -fsS --retry 4 --retry-delay 5 --retry-all-errors \
+            -X POST "https://dl.aperire.dollchestra.com/_sync" \
+            -H "X-Sync-Timestamp: ${TIMESTAMP}" \
+            -H "X-Sync-Signature: sha256=${SIGNATURE}" \
+            -H "Content-Type: application/json" \
+            -d "$BODY"

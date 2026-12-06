@@ -13,7 +13,7 @@ Ensure the following tools are installed on your workstation:
 | **JDK** | Java 21 (Gradle toolchain compatible) | Kotlin / Android compilation |
 | **Android SDK** | `compileSdk 37`, `targetSdk 36`, `minSdk 31` | Android framework runtime |
 | **Bun** | `>= 1.0` | TypeScript compilation & Web Reader testing |
-| **Android Studio** | Meerkat / Narwhal or newer recommended | Recommended IDE |
+| **Android Studio** | Narwhal / Otter or newer recommended | Recommended IDE |
 
 Configure your local Android SDK location in `local.properties`:
 

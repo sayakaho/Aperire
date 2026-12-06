@@ -2,7 +2,7 @@
 
 [← 返回架构总览](overview.md)
 
-本文档遵循信息金字塔编排规范，详细阐述 Aperire 的 **Web 富文本与纯文本统一阅读引擎与跨端渲染架构**。该系统将 **Android 原生宿主中枢**（`ReaderCanvas`, `ReaderWebCanvas`, `ReaderCoverCanvas`, `BookAssetProvider`, `WebEngineController`, `WebEngineBridge`）与 **Web 渲染微内核**（`web-reader/src/` 编译产物 `reader-bridge.js`）熔铸为一个完整的闭环系统，实现全格式文本（EPUB 与 TXT）的高性能光栅化渲染、无刷新实时热重排与无缝手势交互。
+本文档遵循信息金字塔编排规范，详细阐述 Aperire 的 **Web 富文本与纯文本统一阅读引擎与跨端渲染架构**。该系统将 **Android 原生宿主中枢**（`ReaderCanvas`, `ReaderWebCanvas`, `ReaderCoverCanvas`, `BookAssetProvider`, `WebEngineController`, `WebEngineBridge`）与 **Web 渲染微内核**（`web-reader/src/` 编译产物 `reader-bridge.js`）熔铸为一个完整的闭环系统，实现全格式文本（EPUB / MOBI / AZW3 / TXT）的高性能光栅化渲染、分页/滚动/竖排 RTL 无刷新实时热重排与无缝手势交互。
 
 ---
 
@@ -12,7 +12,7 @@
 
 ### 1.1 核心设计准则
 
-1. **数据层终结清洗**：所有格式（TXT、EPUB）的解析管道在 Data 层完成编码嗅探、分章、正文清洗、绝对路径变基与排版结构包装，向下游直接供给开箱即用、无须二次重组的合法 HTML5 文档流。
+1. **数据层终结清洗**：所有格式（EPUB、MOBI、AZW3、TXT）的解析管道在 Data 层完成编码嗅探、分章、正文清洗、绝对路径变基与排版结构包装，向下游直接供给开箱即用、无须二次重组的合法 HTML5 文档流。
 2. **排版样式绝对收敛**：正文节点不携带内联展示样式（如禁止硬编码全角空格缩进 `　　` 或裸像素间距），所有字号、行距、段距、首行缩进由 Web Reader CSS 全局变量系统统一调度。
 
 ### 1.2 标准章节节点规范 (`<section class="mr-chapter">`)
@@ -137,7 +137,7 @@ flowchart TB
     M4 <-->|"代际锁 / 寻址 Ack"| M5
     M6 -->|"CSS 变量切片下发"| M5
     M5 <-->|"强类型 Inbound / Outbound"| M3
-    M7 -->|"虚拟网络 app://mr-epub/ 流式拦截"| M3
+    M7 -->|"虚拟网络 https://reader.aperire.local/ 流式拦截"| M3
 ```
 
 ---
@@ -148,11 +148,11 @@ flowchart TB
 | :--- | :--- | :--- | :--- |
 | **M1 手势与交互控制**<br/>*(基准模块)* | [`ReaderCanvas.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/ReaderCanvas.kt)<br/>[`ReaderGestureMath.kt`](../../app/src/main/java/com/dollchestra/aperire/domain/reader/ReaderGestureMath.kt)<br/>[`DampedPullOverlay.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/DampedPullOverlay.kt)<br/>[`ReaderWebView.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/ReaderWebView.kt)<br/>[`ReaderHardwareEffects.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/ReaderHardwareEffects.kt) | [`web-reader/src/gestures.ts`](../../web-reader/src/gestures.ts) `[L5]` | **SSOT 纯数学模型 + 跨端对齐**<br/>Native 掌管物理常量（`72dp`）与垂直 120Hz 越界截断；Web 掌管水平拖拽、动画防抖与 0ms 本地热区判定；双端单元测试黄金矩阵防漂移。 |
 | **M2 外壳控制与沉浸视口** | [`ReaderScreen.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/ReaderScreen.kt)<br/>[`ReaderDock.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/chrome/ReaderDock.kt)<br/>[`ReaderStatusBar.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/chrome/ReaderStatusBar.kt)<br/>[`ReaderDockMath.kt`](../../app/src/main/java/com/dollchestra/aperire/domain/reader/ReaderDockMath.kt)<br/>[`ReaderUiState.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/ReaderUiState.kt)<br/>[`ReaderNavigationSheet.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/chrome/ReaderNavigationSheet.kt)<br/>[`ReaderSettingsPanel.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/settings/ReaderSettingsPanel.kt) | *(无)* | **100% 原生 Compose 纯外壳**<br/>全屏 Insets 避让、屏幕常亮、带有退场动画生命周期的防穿透遮罩、悬浮 Dock、原生状态栏（电量/时钟广播监听与标准页换算）。 |
-| **M3 统一画布与排版渲染** | [`ReaderCanvas.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/ReaderCanvas.kt)<br/>[`ReaderWebCanvas.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/ReaderWebCanvas.kt) | [`stage/paged-layout.ts`](../../web-reader/src/stage/paged-layout.ts) `[L4]`<br/>[`stage/scroll-layout.ts`](../../web-reader/src/stage/scroll-layout.ts) `[L4]`<br/>[`stage/cache.ts`](../../web-reader/src/stage/cache.ts) `[L4]`<br/>[`stage/types.ts`](../../web-reader/src/stage/types.ts) `[L4]`<br/>[`utils.ts`](../../web-reader/src/utils.ts) / [`motion.ts`](../../web-reader/src/motion.ts) `[L1]` | **正文排版光栅化**<br/>全格式（TXT / EPUB）统一多栏分页与单章独占垂直滚动装载（纯净单章原子替换 + 阻尼过冲切章）；单章独占活跃舞台与双级内存缓存（`ChapterCache`）。 |
+| **M3 统一画布与排版渲染** | [`ReaderCanvas.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/ReaderCanvas.kt)<br/>[`ReaderWebCanvas.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/ReaderWebCanvas.kt) | [`stage/paged-layout.ts`](../../web-reader/src/stage/paged-layout.ts) `[L4]`<br/>[`stage/scroll-layout.ts`](../../web-reader/src/stage/scroll-layout.ts) `[L4]`<br/>[`stage/cache.ts`](../../web-reader/src/stage/cache.ts) `[L4]`<br/>[`stage/types.ts`](../../web-reader/src/stage/types.ts) `[L4]`<br/>[`utils.ts`](../../web-reader/src/utils.ts) / [`motion.ts`](../../web-reader/src/motion.ts) `[L1]` | **正文排版光栅化**<br/>全格式（EPUB / MOBI / AZW3 / TXT）统一多栏分页、垂直滚动与竖排 RTL 装载（纯净单章原子替换 + 阻尼过冲切章）；单章独占活跃舞台与双级内存缓存（`ChapterCache`）。 |
 | **M4 寻址导航与防倒流** | [`ReaderViewModel.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/ReaderViewModel.kt)<br/>[`ReaderUiState.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/ReaderUiState.kt)<br/>[`ReaderSeekMath.kt`](../../app/src/main/java/com/dollchestra/aperire/domain/reader/ReaderSeekMath.kt)<br/>[`ReaderPathMath.kt`](../../app/src/main/java/com/dollchestra/aperire/domain/reader/ReaderPathMath.kt)<br/>[`WebEngineController.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/WebEngineController.kt) | [`stage/index.ts`](../../web-reader/src/stage/index.ts) `[L4]` (`StageManager`)<br/>[`index.ts`](../../web-reader/src/index.ts) `[L6]` (`Mediator` 路由) | **代际状态锁与幂等寻址**<br/>自增 `seekRequestId` 状态锁防倒流，5.0s 看门狗超时兜底，进度 60ms 节流合并上报，SPA 异步跨章滑动平移。 |
 | **M5 跨端通信与切片调度** | [`EpubBridgeProtocol.kt`](../../app/src/main/java/com/dollchestra/aperire/domain/reader/EpubBridgeProtocol.kt)<br/>[`WebEngineBridge.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/WebEngineBridge.kt) | [`web-reader/src/bridge.ts`](../../web-reader/src/bridge.ts) `[L3]`<br/>[`web-reader/src/types.ts`](../../web-reader/src/types.ts) `[L0]` | **强类型 IPC 通信与防重排调度**<br/>Palette / Typography / Mode / Gestures 4 类快照 Hash 差量过滤，未就绪指令队列缓冲（`isClientReady`），JNI 边界异常熔断。 |
 | **M6 样式主题与动态排版** | [`ReaderTheme.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/ReaderTheme.kt) | [`web-reader/src/theme.ts`](../../web-reader/src/theme.ts) `[L3]`<br/>[`web-reader/src/store.ts`](../../web-reader/src/store.ts) `[L2]` | **0 刷新即时 CSS 变量重排**<br/>响应式监听 `:root` 变量，暗色图片压暗系数映射，章节内联 CSS 垃圾回收机制。 |
-| **M7 资产供给与沙盒管道** | [`EpubArchive.kt`](../../app/src/main/java/com/dollchestra/aperire/data/parser/epub/EpubArchive.kt)<br/>[`EpubChapterPipeline.kt`](../../app/src/main/java/com/dollchestra/aperire/data/parser/epub/EpubChapterPipeline.kt)<br/>[`EpubTocParser.kt`](../../app/src/main/java/com/dollchestra/aperire/data/parser/epub/EpubTocParser.kt)<br/>[`EpubMetadataParser.kt`](../../app/src/main/java/com/dollchestra/aperire/data/parser/epub/EpubMetadataParser.kt)<br/>[`BookAssetProvider.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/BookAssetProvider.kt)<br/>[`BookWebViewClient.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/BookWebViewClient.kt)<br/>[`ReaderEngineWarmup.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/ReaderEngineWarmup.kt) | *(无)* | **零落盘内存流式供给**<br/>TOC Range Slicing 权威目录分卷聚合、绝对路径变基、TXT 并发零锁切片、`https://book-{uuid}.epub.local/` 虚拟网络拦截供给、50MB 内存过载预检保护、预热池复用。 |
+| **M7 资产供给与沙盒管道** | [`EpubArchive.kt`](../../app/src/main/java/com/dollchestra/aperire/data/parser/epub/EpubArchive.kt)<br/>[`EpubChapterPipeline.kt`](../../app/src/main/java/com/dollchestra/aperire/data/parser/epub/EpubChapterPipeline.kt)<br/>[`EpubTocParser.kt`](../../app/src/main/java/com/dollchestra/aperire/data/parser/epub/EpubTocParser.kt)<br/>[`EpubMetadataParser.kt`](../../app/src/main/java/com/dollchestra/aperire/data/parser/epub/EpubMetadataParser.kt)<br/>[`BookAssetProvider.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/BookAssetProvider.kt)<br/>[`BookWebViewClient.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/BookWebViewClient.kt)<br/>[`ReaderEngineWarmup.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/ReaderEngineWarmup.kt) | *(无)* | **零落盘内存流式供给**<br/>TOC Range Slicing 权威目录分卷聚合、绝对路径变基、TXT 并发零锁切片、`https://reader.aperire.local/` 虚拟网络拦截供给、50MB 内存过载预检保护、预热池复用。 |
 | **M8 零白屏启动与共享转场** | [`ReaderCoverCanvas.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/ReaderCoverCanvas.kt)<br/>[`EpubCoverSniffer.kt`](../../app/src/main/java/com/dollchestra/aperire/data/parser/epub/EpubCoverSniffer.kt)<br/>[`ReaderCanvas.kt`](../../app/src/main/java/com/dollchestra/aperire/ui/reader/engine/ReaderCanvas.kt) | *(无)* | **首屏极致视觉连续性**<br/>书架卡片共享元素展开，Chapter 0 原生位图 120fps 瞬时呈现，后台静默预热正文，150ms 渐隐消融无缝交接。 |
 
 ---
@@ -228,14 +228,12 @@ flowchart TB
     end
 
     subgraph Pipelines ["舞台流水线与隔离机制"]
-        Cache["<b>cache.ts (ChapterCache)</b><br/>L1 内存原始清洗 HTML 字符串 (常驻)<br/>L2 活跃与邻章 StageEntry (滑动窗口)"]
-        Parser["<b>parser.ts</b><br/>HTML 结构轻量解析 · 样式作用域提取"]
+        Cache["<b>cache.ts (ChapterCache)</b><br/>L1 内存原始清洗 HTML 字符串 (常驻)<br/>L2 活跃与邻章 StageEntry (滑动窗口 · 样式作用域提取)"]
     end
 
     StageManager --> Paged
     StageManager --> Scroll
     StageManager --> Cache
-    Cache --> Parser
 ```
 
 ### 两级内存缓存机制 (`ChapterCache`)：
@@ -449,7 +447,7 @@ sequenceDiagram
 4. **[M4 寻址导航] 单页应用 SPA 章节切换与单调递增 Epoch 状态锁**：
    - 跨章跳转统一由 `WebEngineController` 调度发送 `NavigateTo` 指令，驱动 Web 端内部执行 SPA 异步 Fetch 与单章舞台原子置换（Atomic Stage Swapping）。
    - 每次主动跳转携带单调递增的代际标识 `seekRequestId`。在 Web 端完成 DOM 挂载、图片 GPU 提前解码并回传 `NavigationAck` 之前，Native 锁定进度持久化，防止切章瞬间的瞬态旧滚动位置覆盖新章节进度。配合 5.0s 看门狗超时兜底机制，防止网络或脚本异常导致死锁。
-5. **[M7 资产供给] 数据层终态结构化输出与本地虚拟域（`https://book-{uuid}.epub.local/`）供给**：
+5. **[M7 资产供给] 数据层终态结构化输出与本地虚拟域（`https://reader.aperire.local/`）供给**：
    - **TOC Range Slicing 规范分桶**：在 `EpubTocParser.kt` 中以 EPUB 2 NCX / EPUB 3 Nav 目录为唯一权威边界，彻底摒弃脆弱的启发式文件名连续性推导，将两个目录项之间的全部物理分卷无损聚合归入当前逻辑章节。
    - **绝对路径变基 (`rebaseRelativeUrls`)**：数据层预先将多分卷内的 `img[src]`、SVG `image[href]`、CSS `link[href]` 转换为以 `/` 开头的绝对沙盒根路径，彻底杜绝跨目录引用导致的 404；同时为 `<style>` 注入 `data-chapter-index` 作用域标记。
    - **零解压、首屏直出与内存保护**：底层 Data 管道在 XHTML `<head>` 预埋初始参数，Web 端在 `DOMContentLoaded` 前同步消费，实现首屏零闪烁瞬时呈现；所有的静态资产请求均被 `BookAssetProvider` 拦截并直接从 EPUB 压缩归档或 TXT `FileChannel` 中以流形式读取，单文件条目内置 50MB 预检防护，归档句柄生命周期由业务中枢收敛管理。

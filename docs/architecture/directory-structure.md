@@ -21,26 +21,29 @@ app/src/main/java/com/dollchestra/aperire/
 │
 ├── data/                    # 单一真相源 (SSOT)、本地持久化、归档解析与网络同步
 │   ├── db/                  # Room 数据库配置、DAO 与 Entity
-│   ├── datastore/           # DataStore Preferences 响应式偏好设置存储源
-│   ├── parser/              # TXT / EPUB 物理文件底层解码与章节清洗管道
+│   ├── diagnostics/         # 诊断日志采集与导出
+│   ├── parser/              # EPUB / MOBI / AZW3 / TXT 物理文件底层解码与章节清洗管道
+│   ├── preferences/         # DataStore Preferences 响应式偏好设置与硬件加密存储
+│   ├── remote/              # Google Drive / OneDrive / WebDAV / S3 云端同步、传输与封面搜索
 │   ├── repository/          # 面向 UI 供给的业务仓储（聚合 Room/DataStore 暴露只读 Flow）
-│   ├── scanner/             # 本地存储多维防重快速扫描器
-│   ├── security/            # 凭证硬件加密与安全密钥存储 (CryptoEngine)
-│   └── remote/              # WebDAV 与 Google Drive 云端同步实现
+│   ├── storage/             # 沙箱文件存储、内容寻址封面库、定时备份与空间统计
+│   └── tts/                 # 系统 Text-to-Speech 前台播放服务与调度
 │
 ├── ui/                      # 100% 原生 Jetpack Compose 界面与交互外壳
 │   ├── components/          # MD3E 表现层通用组件库（书籍卡片、按钮组等）
-│   ├── library/             # 书架、书籍详情与阅读历史界面及 ViewModel
+│   ├── history/             # 阅读历史时间轴与统计页面
+│   ├── library/             # 书架、书籍详情与导入扫描界面及 ViewModel
+│   ├── onboarding/          # 首次启动引导流程
 │   ├── reader/              # 单轨阅读器顶层容器、沉浸外壳（chrome）与排版画板（engine）
-│   ├── settings/            # 外观主题、书籍管理与同步账户配置页面
+│   ├── settings/            # 外观主题、存储备份、云同步账户与关于页面
 │   ├── navigation/          # 强类型安全路由拓扑（基于 kotlinx.serialization）与转场
 │   └── designsystem/        # Material 3 Expressive 动态颜色引擎、形状与物理动效
 │
-web-reader/                  # EPUB / TXT WebView 渲染微内核（TypeScript 实现，独立编译）
+web-reader/                  # EPUB / MOBI / AZW3 / TXT WebView 渲染微内核（TypeScript 实现，自动打包）
 ├── src/
 │   ├── bridge.ts            # Chromium JavaBridge 跨端事件收发调度
 │   ├── gestures.ts          # 水平多指触摸拦截与阻尼手势平滑处理
-│   ├── stage/               # 单章原子化排版舞台、两级内存缓存与分页/滚动布局
+│   ├── stage/               # 单章原子化排版舞台、两级内存缓存与分页/滚动/竖排 RTL 布局
 │   ├── store.ts             # 响应式全局状态机
 │   └── theme.ts             # CSS 变量动态注入与图片暗色自适应压暗
 └── package.json
@@ -110,10 +113,10 @@ flowchart TD
 
     PlatformRouter -- "是 (持久化 / 解析 / 供给)" --> DataRouter{"数据流向与职责？"}
     DataRouter -- "Room 数据库表与 DAO" --> D_Db["<b>data/db/</b><br/>Entity, Dao, AppDatabase"]
-    DataRouter -- "DataStore 响应式偏好" --> D_Store["<b>data/datastore/</b><br/>*SettingsStore"]
-    DataRouter -- "文件解码与 DOM 清洗管道" --> D_Parser["<b>data/parser/</b><br/>TxtParser, EpubParser, EpubChapterPipeline"]
+    DataRouter -- "DataStore 响应式偏好" --> D_Store["<b>data/preferences/</b><br/>*SettingsStore, CryptoEngine"]
+    DataRouter -- "文件解码与 DOM 清洗管道" --> D_Parser["<b>data/parser/</b><br/>TxtParser, EpubParser, MobiParser, EpubChapterPipeline"]
     DataRouter -- "业务聚合与 StateFlow 供给" --> D_Repo["<b>data/repository/</b><br/>BookRepository, BookLibraryService"]
-    DataRouter -- "WebDAV / Google Drive 同步" --> D_Remote["<b>data/remote/</b><br/>SyncCoordinator, RemoteDrivers"]
+    DataRouter -- "云端同步与传输" --> D_Remote["<b>data/remote/</b><br/>Google Drive / OneDrive / WebDAV / S3"]
 
     PlatformRouter -- "否 (界面呈现 / 交互动效)" --> UiRouter{"视图呈现形态与层级？"}
     UiRouter -- "全屏业务界面与 ViewModel" --> U_Screen["<b>ui/library/ · ui/reader/ · ui/settings/</b><br/>Screens, ViewModels"]

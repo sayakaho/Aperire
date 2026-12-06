@@ -13,7 +13,7 @@
 [![Material 3](https://img.shields.io/badge/Material%203-Expressive-6750A4.svg)](https://m3.material.io/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-[Overview](#overview) · [Download](#download) · [Features](#features) · [Requirements](#requirements) · [Build & Run](#build--run) · [Architecture](#architecture) · [Privacy](#privacy) · [License](#license)
+[Website](https://aperire.dollchestra.com) · [Overview](#overview) · [Download](#download) · [Features](#features) · [Requirements](#requirements) · [Build & Run](#build--run) · [Architecture](#architecture) · [Privacy](#privacy) · [License](#license)
 
 </div>
 
@@ -23,10 +23,10 @@
 
 ## Download
 
-Download the latest signed APK directly from [GitHub Releases](https://github.com/sayakaho/Aperire/releases/latest) (each release includes `SHA256SUMS.txt` for verification).
+Download the latest signed APK from the [Aperire Website](https://aperire.dollchestra.com) ([direct APK](https://dl.aperire.dollchestra.com/latest) · [SHA-256](https://dl.aperire.dollchestra.com/latest/sha256)) or [GitHub Releases](https://github.com/sayakaho/Aperire/releases/latest) (each release includes `SHA256SUMS.txt` and SLSA build provenance attestation).
 
 - **Requirements**: Android 12 (`API 31`) or newer.
-- **Updates**: Check manually via **Settings → About → Check for updates**, or track GitHub Releases automatically with [Obtainium](https://github.com/ImranR98/Obtainium).
+- **Updates**: Check for and install updates in-app via **Settings → About → Check for updates**.
 
 ## Features
 
@@ -45,7 +45,7 @@ Download the latest signed APK directly from [GitHub Releases](https://github.co
 | Dependency | Version / Requirement | Scope |
 | :--- | :--- | :--- |
 | **Android Device / Emulator** | Android 12+ (`minSdk 31`, `targetSdk 36`, `compileSdk 37`) | Runtime |
-| **JDK** | Java 17+ (`compileOptions` targets Java 17; JDK 21 recommended for Gradle 9.6 / AGP 9.4) | Build |
+| **JDK** | JDK 21 (required by Gradle Daemon; `compileOptions` targets Java 17) | Build |
 | **Android Studio** | Narwhal / Otter or newer recommended | IDE |
 | **Bun** | `>= 1.x` | Bundling `web-reader` (invoked automatically by Gradle) |
 
@@ -90,7 +90,7 @@ All build, check, and test tasks run directly via `./gradlew` and `bun`:
 
 ### Releases & Versioning
 
-Releases follow Semantic Versioning (`vMAJOR.MINOR.PATCH`) and are fully automated via [`.github/workflows/release-please.yml`](.github/workflows/release-please.yml) and [`.github/workflows/release.yml`](.github/workflows/release.yml): merging a Release PR automatically updates [`CHANGELOG.md`](CHANGELOG.md), tags the release, signs `Aperire-<version>.apk`, generates `SHA256SUMS.txt` with SLSA build provenance attestation, and publishes it to GitHub Releases.
+Releases follow Semantic Versioning (`vMAJOR.MINOR.PATCH`) and are automated via [`.github/workflows/release-please.yml`](.github/workflows/release-please.yml) and [`.github/workflows/release.yml`](.github/workflows/release.yml): merging a Release PR (or pushing a `v*` tag) updates [`CHANGELOG.md`](CHANGELOG.md), signs `Aperire-<version>.apk`, generates `SHA256SUMS.txt` with SLSA build provenance attestation, publishes to GitHub Releases, and syncs the release to [`dl.aperire.dollchestra.com`](https://dl.aperire.dollchestra.com/latest).
 
 ## Architecture
 

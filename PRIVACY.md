@@ -87,4 +87,4 @@ Aperire does not knowingly collect personal information from anyone, including c
 
 ## 6. Changes & Contact
 
-Updates to this Privacy Policy will be published in this document in the [Aperire GitHub repository](https://github.com/sayakaho/Aperire). For questions or privacy inquiries, please open an issue on [GitHub Issues](https://github.com/sayakaho/Aperire/issues).
+Updates to this Privacy Policy will be published in this document in the [Aperire GitHub repository](https://github.com/sayakaho/Aperire) and at [aperire.dollchestra.com/privacy](https://aperire.dollchestra.com/privacy). For questions or privacy inquiries, please email [contact@dollchestra.com](mailto:contact@dollchestra.com) or open an issue on [GitHub Issues](https://github.com/sayakaho/Aperire/issues).

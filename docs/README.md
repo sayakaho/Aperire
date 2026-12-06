@@ -14,8 +14,8 @@ Core subsystem designs, lifecycle contracts, and structural invariants across th
 - [**Directory Structure**](architecture/directory-structure.md) — Codebase package topology, package responsibilities, and placement decision tree.
 - [**Web Reader Engine**](architecture/web-reader-engine.md) — Unified TypeScript reading canvas, virtualized WebView lifecycle, two-tier `ChapterCache`, and monotonic generation epochs.
 - [**TXT Pipeline**](architecture/txt-pipeline.md) — Charset sniffing, regex chapter chunking, O(1) byte offset seeking, and terminal structured HTML generation.
-- [**Data Persistence & Database Architecture**](architecture/data-persistence.md) — 9-table Room ER diagram, schema specifications, companion table partitioning (`book_manifests`), and dual-track progress.
-- [**Cloud Synchronization & Convergence**](architecture/cloud-sync.md) — Multi-device convergence protocol, clock-drift guarded LWW, idempotent annotation merging, and Google Drive / WebDAV gateways.
+- [**Data Persistence & Database Architecture**](architecture/data-persistence.md) — 12-table Room ER diagram, schema specifications, companion table partitioning (`book_manifests`), and dual-track progress.
+- [**Cloud Synchronization & Convergence**](architecture/cloud-sync.md) — Multi-device convergence protocol, clock-drift guarded LWW, idempotent annotation merging, and Google Drive / OneDrive / WebDAV / S3-compatible gateways.
 
 ---
 

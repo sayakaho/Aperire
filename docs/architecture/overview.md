@@ -14,7 +14,7 @@
 | **01** | **TXT 数据流与 HTML 管道** | [txt-pipeline.md](txt-pipeline.md) | TXT 字符集嗅探、流式分章、O(1) 字节寻址与终端 HTML5 包装 | `data/parser/txt/`<br/>`domain/book/` |
 | **02** | **统一 Web 阅读引擎** | [web-reader-engine.md](web-reader-engine.md) | 跨端 WebView 渲染微内核、单章原子舞台、双层缓存、终端结构契约与全双工手势阻尼 | `web-reader/src/`<br/>`ui/reader/` |
 | **03** | **数据持久化与存储** | [data-persistence.md](data-persistence.md) | SAF 沙箱隔离存储、Room 响应式数据库 (伴生表/双轨进度/全量 ER)、DataStore 与硬件加密 | `data/repository/`<br/>`data/db/`, `data/parser/` |
-| **04** | **多设备云同步网络** | [cloud-sync.md](cloud-sync.md) | 弱网多端最终一致性、时钟漂移保护 LWW、双轨进度收敛与 Google Drive / WebDAV 协同 | `data/remote/`<br/>`domain/system/` |
+| **04** | **多设备云同步网络** | [cloud-sync.md](cloud-sync.md) | 弱网多端最终一致性、时钟漂移保护 LWW、双轨进度收敛与 Google Drive / OneDrive / WebDAV / S3 协同 | `data/remote/`<br/>`domain/system/` |
 
 ---
 
@@ -103,7 +103,7 @@ flowchart TD
         Repo["BookRepository (SSOT)"]
         DB["Room Database"]
         Store["DataStore Preferences"]
-        Parser["Parser Pipeline<br/>(Txt / Epub)"]
+        Parser["Parser Pipeline<br/>(Txt / Epub / Mobi)"]
 
         Repo --> DB
         Repo --> Store
@@ -161,7 +161,7 @@ sequenceDiagram
 | **Navigation** | `ui/navigation/` | 安全类型路由定义，转场动画 | 输入: Navigation Events<br/>输出: Route / Screen | 严格使用 `kotlinx.serialization` 定义 Route，维护 SharedTransitionLayout 拓扑。 |
 | **Domain** | `app/src/main/.../domain/` | 纯业务领域模型 (`book/`, `library/`, `system/`)、数学与手势算子 (`reader/math/`)、领域服务 (`reader/service/`)、跨端通信契约 (`reader/protocol/`) | 输入: Data Layer Entities<br/>输出: Pure Kotlin Models / Math Results | **100% 纯 Kotlin**，零 Android SDK 平台依赖（无 Context、无 View、无 Bitmap）。 |
 | **Data** | `app/src/main/.../data/` | SSOT 真相源，Room / DataStore 持久化，文件解析与清洗管道 | 输入: Domain Intent<br/>输出: StateFlow / Terminal Structures | 严禁输出半成品结构。解析管道 (EpubChapterPipeline, TxtParser) 必须产出开箱即用的终端结构 (`<section class="mr-chapter">`)。外部 SAF 文件导入时强制复制到沙盒私有存储。 |
-| **Web Reader** | `web-reader/src/` | 全格式 (TXT / EPUB) 排版栅格化与虚拟画布 | 输入: TS Protocol Message<br/>输出: DOM Rendering / Scroll Events | 不维护持久化状态源。纯受控组件，完全听从 Native 调度，零运行期 DOM 节点洗牌。 |
+| **Web Reader** | `web-reader/src/` | 全格式 (EPUB / MOBI / AZW3 / TXT) 排版栅格化与虚拟画布 | 输入: TS Protocol Message<br/>输出: DOM Rendering / Scroll Events | 不维护持久化状态源。纯受控组件，完全听从 Native 调度，零运行期 DOM 节点洗牌。 |
 
 ### 1.5 宿主环境与边到边全屏避让
 
@@ -173,11 +173,9 @@ sequenceDiagram
 2. **硬件按键分发器 (VolumeKeyDispatcher)**:
    - 定义了 `VolumeKeyDispatcher` 接口并通过 `CompositionLocalProvider` (即 `LocalVolumeKeyDispatcher`) 将其提供给 Compose 树。
    - `MainActivity` 拦截 `onKeyDown` 与 `onKeyUp` 的音量键事件，分发给当前处于前台的阅读引擎（例如用于音量键翻页），避免违背 Compose 纯声明式设计范式的单例滥用。
-3. **空闲期资源预热 (IdleHandler WebViewPool)**:
-   - 彻底摒弃在主线程直接初始化 WebView 造成的卡顿。在 `onCreate` 尾部，向 `android.os.Looper.myQueue()` 注册 `IdleHandler`。
-   - 仅在主线程空闲时，静默调用 `EpubWebViewPool.warmup(applicationContext)`，预启动 Chromium 内核并实例化第一个无头 WebView 注入缓存池，确保用户首次点击打开图书时“立等可取”。
-4. **协程 JIT 与 VerifyClass 预加载**:
-   - 针对 Compose 与排版引擎首次类加载与 JIT 编译引起的卡顿，使用 `lifecycleScope.launch(Dispatchers.Default)` 在后台异步执行。
-   - 通过 `Class.forName` 提前将 `ReaderScreenKt`, `ReaderWebViewCanvasKt` 等核心类加载进内存，消除首次开书时的 VerifyClass 锁竞争。
-5. **生命周期兜底回收**:
-   - 在 `onDestroy()` 阶段同步调用 `EpubWebViewPool.destroyAll()`，确保所有独立进程或内核资源安全销毁，无内存泄漏。
+3. **空闲期资源预热 (`AppWarmupCoordinator` / `ReaderEngineWarmup`)**:
+   - 彻底摒弃在主线程直接初始化 WebView 造成的卡顿。由 [`AppWarmupCoordinator.kt`](../../app/src/main/java/com/dollchestra/aperire/AppWarmupCoordinator.kt) 统筹冷启动预热，在主线程空闲期调用 `ReaderEngineWarmup.warmupOnIdle(appContext)` 预启动 Chromium 内核并缓存持久化 App Shell (`shell.html`)，确保首次打开图书时“立等可取”。
+4. **静态资源与首书异步预载**:
+   - 在后台 IO 协程中异步预热静态资产与最近阅读书籍的数据分片（`ReaderEngineWarmup.warmupStaticAssets` / `prewarmBookData`），消除首开阅读器时的阻塞抖动。
+5. **内存压力响应与回收**:
+   - 在 `MainActivity.onTrimMemory(level)` 中调用 `ReaderEngineWarmup.trimMemory(level)`，在系统内存紧张时按级别回收预热池中的空闲 WebView 实例。

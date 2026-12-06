@@ -10,7 +10,7 @@
 
 1. **书目即一等公民（Work-First SSOT）**：`books` 表仅表达书目档案本身（稳定 `bookUuid`、书架意图 `shelfState`、出版元数据、封面资产与阅读快照），彻底脱离本地物理文件生命周期。
 2. **阅读行为永不随源文件蒸发**：`reading_progress`、`reading_history`、`bookmarks`、`book_category_cross_ref` 均归属书目档案 `books(id)`，且历史与书签在落库时固化章节标题快照。释放本地缓存、移出书架（归档）、换版本或无源文件恢复 `.aperire` 备份时，全部记录与封面 100% 完整保留。
-3. **阅读源即插拔附件（`book_sources`）**：本地沙箱文件、SAF 原位引用、WebDAV、Google Drive 及未来的外部网站插件统一抽象在 `book_sources`（1:0..1 伴生表）中；`chapters` 与 `book_manifests` 属于当前已挂载源的可重建解析缓存。
+3. **阅读源即插拔附件（`book_sources`）**：本地沙箱文件、SAF 原位引用、Google Drive、OneDrive、WebDAV、S3 兼容存储及未来的外部网站插件统一抽象在 `book_sources`（1:0..1 伴生表）中；`chapters` 与 `book_manifests` 属于当前已挂载源的可重建解析缓存。
 4. **意图与可用性正交**：
    - 书架意图：`ShelfState`（`ON_SHELF` / `ARCHIVED`）
    - 源可用性：`SourceAvailability`（`READY_LOCAL` / `REMOTE_AVAILABLE` / `MISSING_LOCAL` / `UNATTACHED`）

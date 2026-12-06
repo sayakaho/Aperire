@@ -2,7 +2,7 @@
 
 [← 返回架构总览](overview.md)
 
-本文档详述 **Aperire** 的统一快照与多端收敛体系：本地手动/定时备份（`.aperire` 自包含冷备归档）与多设备云同步（WebDAV / Google Drive 高频热同步）共用同一套 `SnapshotPayload` 契约与 `SyncCoordinator` 收敛内核，按存储介质分流传输封装。
+本文档详述 **Aperire** 的统一快照与多端收敛体系：本地手动/定时备份（`.aperire` 自包含冷备归档）与多设备云同步（Google Drive / OneDrive / WebDAV / S3 兼容存储高频热同步）共用同一套 `SnapshotPayload` 契约与 `SyncCoordinator` 收敛内核，按存储介质分流传输封装。
 
 ---
 
@@ -20,7 +20,7 @@ flowchart TD
 
     subgraph Cloud ["多端热同步 (CloudSyncRepository)"]
         SnapJson["sync_snapshot.json (纯 JSON 毫秒级双向收敛)"]
-        CoverDelta["按 coverHash 增量同步封面 (WebDAV covers/ · GDrive cover_*.webp)"]
+        CoverDelta["按 coverHash 增量同步封面 (WebDAV / S3 covers/ · GDrive / OneDrive 封面同步)"]
     end
 
     subgraph LocalSSOT ["本地单一真相源 (Room + 沙盒封面库)"]
@@ -52,8 +52,8 @@ Aperire_Backup_yyyyMMdd_HHmmss.aperire
 ```
 
 ### 安全与脱敏边界
-- **严禁写入快照**：本地沙箱绝对路径 `localFileUri`、设备专属 SAF `content://` URI、扫描目录配置、WebDAV 密码与 Google OAuth Token。
-- **保留便携远端源**：`WEBDAV` / `GOOGLE_DRIVE` / `ONLINE_PLUGIN` 的规范化 `originUri` 与 `originDisplayPath` 随 `SnapshotPortableSource` 写入快照，换机恢复后云端书籍即可一键拉取正文。
+- **严禁写入快照**：本地沙箱绝对路径 `localFileUri`、设备专属 SAF `content://` URI、扫描目录配置、WebDAV 密码、S3 Secret Access Key 与 Google / OneDrive OAuth Token。
+- **保留便携远端源**：`WEBDAV` / `GOOGLE_DRIVE` / `ONEDRIVE` / `S3` / `ONLINE_PLUGIN` 的规范化 `originUri` 与 `originDisplayPath` 随 `SnapshotPortableSource` 写入快照，换机恢复后云端书籍即可一键拉取正文。
 
 ---
 
