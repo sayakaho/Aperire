@@ -87,6 +87,14 @@ class OneDriveAuthManager(
                 Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
             )
         }
+
+        internal fun constantTimeEquals(a: String?, b: String?): Boolean {
+            if (a == null || b == null) return false
+            return MessageDigest.isEqual(
+                a.toByteArray(Charsets.UTF_8),
+                b.toByteArray(Charsets.UTF_8)
+            )
+        }
     }
 
     private class PendingSignIn(
@@ -148,13 +156,21 @@ class OneDriveAuthManager(
      */
     fun handleRedirectUri(uri: Uri?) {
         val pending = pendingSignIn.get() ?: return
-        if (!pending.callbackReceived.compareAndSet(false, true)) return
-        pendingSignIn.compareAndSet(pending, null)
-
         if (uri == null) {
-            pending.deferred.complete(Result.failure(OneDriveAuthCancelledException()))
+            if (pending.callbackReceived.compareAndSet(false, true)) {
+                pendingSignIn.compareAndSet(pending, null)
+                pending.deferred.complete(Result.failure(OneDriveAuthCancelledException()))
+            }
             return
         }
+
+        val returnedState = uri.getQueryParameter("state")
+        if (!constantTimeEquals(returnedState, pending.state)) {
+            return
+        }
+
+        if (!pending.callbackReceived.compareAndSet(false, true)) return
+        pendingSignIn.compareAndSet(pending, null)
 
         val error = uri.getQueryParameter("error")
         if (!error.isNullOrBlank()) {
@@ -168,9 +184,8 @@ class OneDriveAuthManager(
             return
         }
 
-        val returnedState = uri.getQueryParameter("state")
         val code = uri.getQueryParameter("code")
-        if (returnedState != pending.state || code.isNullOrBlank()) {
+        if (code.isNullOrBlank()) {
             pending.deferred.complete(
                 Result.failure(RemoteBodyException("Invalid OneDrive authorization callback"))
             )

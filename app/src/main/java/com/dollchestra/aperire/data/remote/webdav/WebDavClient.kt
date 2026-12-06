@@ -82,7 +82,7 @@ class WebDavClient(
             .readTimeout(IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .writeTimeout(IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .followRedirects(true)
-            .followSslRedirects(true)
+            .followSslRedirects(false)
             .build()
     }
 
