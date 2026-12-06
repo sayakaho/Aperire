@@ -35,6 +35,44 @@ class ProceduralCoverSpecTest {
     }
 
     @Test
+    fun `parseEditorialTitle extracts volume tags and splits long light-novel subtitles cleanly`() {
+        val angel = parseEditorialTitle("关于我在无意间被隔壁的天使变成废柴这件事（第10卷）", isCjk = true)
+        assertEquals("关于我在无意间被隔壁的天使变成废柴这件事", angel.primaryTitle)
+        assertNull(angel.subtitle)
+        assertEquals("第10卷", angel.volumeTag)
+
+        val mushoku = parseEditorialTitle("无职转生～到了异世界就拿出真本事～ 第18卷", isCjk = true)
+        assertEquals("无职转生", mushoku.primaryTitle)
+        assertEquals("到了异世界就拿出真本事", mushoku.subtitle)
+        assertEquals("第18卷", mushoku.volumeTag)
+
+        val danmachi = parseEditorialTitle("在地下城寻求邂逅是否搞错了什么 外传 剑姬神圣谭 12", isCjk = true)
+        assertEquals("在地下城寻求邂逅是否搞错了什么", danmachi.primaryTitle)
+        assertEquals("外传 剑姬神圣谭", danmachi.subtitle)
+        assertEquals("VOL.12", danmachi.volumeTag)
+
+        val reZero = parseEditorialTitle("Re：从零开始的异世界生活（第36卷）", isCjk = true)
+        assertEquals("Re：从零开始的异世界生活", reZero.primaryTitle)
+        assertNull(reZero.subtitle)
+        assertEquals("第36卷", reZero.volumeTag)
+
+        val colonSubtitle = parseEditorialTitle("人类群星闪耀时：十四个历史瞬间", isCjk = true)
+        assertEquals("人类群星闪耀时", colonSubtitle.primaryTitle)
+        assertEquals("十四个历史瞬间", colonSubtitle.subtitle)
+        assertNull(colonSubtitle.volumeTag)
+
+        val latinVol = parseEditorialTitle("That Time I Got Reincarnated as a Slime: Tempest Vol. 14", isCjk = false)
+        assertEquals("That Time I Got Reincarnated as a Slime", latinVol.primaryTitle)
+        assertEquals("Tempest", latinVol.subtitle)
+        assertEquals("VOL.14", latinVol.volumeTag)
+
+        val numericTitle = parseEditorialTitle("1984", isCjk = false)
+        assertEquals("1984", numericTitle.primaryTitle)
+        assertNull(numericTitle.subtitle)
+        assertNull(numericTitle.volumeTag)
+    }
+
+    @Test
     fun `buildProceduralMotifScene builds non-empty valid vector commands for every motif and composition`() {
         val basePalette = resolveProceduralCoverSpec("浮生六记", isDarkSurface = false).palette
         for (motif in CoverMotifKind.entries) {

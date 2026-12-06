@@ -54,8 +54,26 @@ internal class HandInkScene(
     val apertureOutline: HandInkCommand.StrokeCmd? = null,
     val apertureWash: HandInkCommand.Fill? = null,
 ) {
-    fun draw(scope: DrawScope, scaleX: Float, scaleY: Float) {
-        scope.withTransform({ scale(scaleX, scaleY, pivot = Offset.Zero) }) {
+    fun draw(
+        scope: DrawScope,
+        scaleX: Float,
+        scaleY: Float,
+        motifScale: Float = 1f,
+        offsetYCanvas: Float = 0f,
+    ) {
+        scope.withTransform({
+            scale(scaleX, scaleY, pivot = Offset.Zero)
+            if (offsetYCanvas != 0f) {
+                translate(0f, offsetYCanvas)
+            }
+            if (motifScale != 1f) {
+                scale(
+                    scaleX = motifScale,
+                    scaleY = motifScale,
+                    pivot = Offset(COVER_CANVAS_W * 0.5f, COVER_CANVAS_H - 36f),
+                )
+            }
+        }) {
             apertureWash?.let { drawCommand(it) }
             if (clipAperture != null) {
                 clipPath(clipAperture) {

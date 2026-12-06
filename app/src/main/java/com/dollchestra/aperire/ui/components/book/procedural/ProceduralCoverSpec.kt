@@ -63,6 +63,12 @@ internal data class ProceduralCoverSpec(
     val motif: CoverMotifKind,
 )
 
+internal data class EditorialTitleParts(
+    val primaryTitle: String,
+    val subtitle: String? = null,
+    val volumeTag: String? = null,
+)
+
 internal class CoverRng(seed: Long) {
     private var state: Long = seed
 
@@ -252,4 +258,113 @@ private fun selectComposition(motif: CoverMotifKind, rng: CoverRng): CoverCompos
         roll < 0.84f -> CoverComposition.SPLIT_BAND
         else -> CoverComposition.EDGE_BLEED
     }
+}
+
+private val BRACKET_VOLUME_REGEX = Regex(
+    """\s*[（(\[【]\s*(第[一二三四五六七八九十百千\d]+[卷册冊部集回话話]|""" +
+        """上|中|下|全|外传|外傳|番外|前篇|后篇|後篇|完结篇|完|[Vv]ol\.?\s*\d{1,3}|\d{1,3})\s*[）)\]】]\s*$"""
+)
+private val CJK_TRAILING_VOLUME_REGEX = Regex(
+    """(?:\s+|(?<=[\u4E00-\u9FFF\u3040-\u30FF]))(第[一二三四五六七八九十百千\d]+[卷册冊部集]|[上中下]卷)\s*$"""
+)
+private val LATIN_VOLUME_REGEX = Regex(
+    """\s+(?:[Vv]ol\.?|[Bb]ook|#)\s*(\d{1,3})\s*$"""
+)
+private val SPACED_NUMBER_VOLUME_REGEX = Regex("""\s+(\d{1,2})\s*$""")
+private val WAVE_SUBTITLE_REGEX = Regex("""^(.+?)\s*[～~]\s*(.+?)\s*[～~]\s*$""")
+private val DELIMITED_SUBTITLE_REGEX = Regex("""^(.+?)\s*(?:——|--|：|:)\s*(.+)$""")
+
+internal fun parseEditorialTitle(cleanTitle: String, isCjk: Boolean): EditorialTitleParts {
+    val trimmed = cleanTitle.trim()
+    if (trimmed.isEmpty()) return EditorialTitleParts(primaryTitle = trimmed)
+
+    val (withoutVol, volumeTag) = extractTrailingVolumeTag(trimmed)
+    val minSplitLen = if (isCjk) 13 else 24
+    if (withoutVol.length < minSplitLen) {
+        return EditorialTitleParts(primaryTitle = withoutVol, volumeTag = volumeTag)
+    }
+
+    val (primary, subtitle) = splitPrimaryAndSubtitle(withoutVol, isCjk)
+    return EditorialTitleParts(
+        primaryTitle = primary,
+        subtitle = subtitle,
+        volumeTag = volumeTag,
+    )
+}
+
+private fun extractTrailingVolumeTag(title: String): Pair<String, String?> {
+    val bracketMatch = BRACKET_VOLUME_REGEX.find(title)
+    if (bracketMatch != null) {
+        val rest = title.substring(0, bracketMatch.range.first).trim()
+        if (rest.length >= 2) {
+            return rest to normalizeVolumeTag(bracketMatch.groupValues[1])
+        }
+    }
+
+    val cjkVolMatch = CJK_TRAILING_VOLUME_REGEX.find(title)
+    if (cjkVolMatch != null) {
+        val rest = title.substring(0, cjkVolMatch.range.first).trim()
+        if (rest.length >= 2) {
+            return rest to normalizeVolumeTag(cjkVolMatch.groupValues[1])
+        }
+    }
+
+    val latinVolMatch = LATIN_VOLUME_REGEX.find(title)
+    if (latinVolMatch != null) {
+        val rest = title.substring(0, latinVolMatch.range.first).trim()
+        if (rest.length >= 2) {
+            return rest to "VOL.${latinVolMatch.groupValues[1]}"
+        }
+    }
+
+    val spacedNumMatch = SPACED_NUMBER_VOLUME_REGEX.find(title)
+    if (spacedNumMatch != null) {
+        val rest = title.substring(0, spacedNumMatch.range.first).trim()
+        if (rest.length >= 4) {
+            return rest to "VOL.${spacedNumMatch.groupValues[1]}"
+        }
+    }
+
+    return title to null
+}
+
+private fun normalizeVolumeTag(raw: String): String {
+    val cleaned = raw.trim()
+    val volPrefix = Regex("""^[Vv]ol\.?\s*(\d{1,3})$""").matchEntire(cleaned)
+    return when {
+        volPrefix != null -> "VOL.${volPrefix.groupValues[1]}"
+        cleaned.all { it.isDigit() } -> "VOL.$cleaned"
+        else -> cleaned
+    }
+}
+
+private fun splitPrimaryAndSubtitle(title: String, isCjk: Boolean): Pair<String, String?> {
+    WAVE_SUBTITLE_REGEX.matchEntire(title)?.let { match ->
+        val main = match.groupValues[1].trim()
+        val sub = match.groupValues[2].trim()
+        if (main.length >= 2 && sub.length >= 4) {
+            return main to sub
+        }
+    }
+
+    DELIMITED_SUBTITLE_REGEX.matchEntire(title)?.let { match ->
+        val main = match.groupValues[1].trim()
+        val sub = match.groupValues[2].trim()
+        if (main.length >= 3 && sub.length >= 4) {
+            return main to sub
+        }
+    }
+
+    if (isCjk && title.length >= 16) {
+        val spaceIdx = title.indexOf(' ')
+        if (spaceIdx >= 4 && title.length - spaceIdx - 1 >= 4) {
+            val main = title.substring(0, spaceIdx).trim()
+            val sub = title.substring(spaceIdx + 1).trim()
+            if (main.length >= 4 && sub.length >= 4) {
+                return main to sub
+            }
+        }
+    }
+
+    return title to null
 }
