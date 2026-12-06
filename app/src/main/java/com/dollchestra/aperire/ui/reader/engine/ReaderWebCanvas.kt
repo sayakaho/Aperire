@@ -29,12 +29,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,6 +44,7 @@ import com.dollchestra.aperire.domain.reader.ChapterTurnMode
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.READER_VIRTUAL_ORIGIN
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.reader.LocalReadingColors
 import com.dollchestra.aperire.ui.reader.ReaderAutoTurnEffect
 import com.dollchestra.aperire.ui.reader.ReaderNavigationPhase
@@ -87,7 +86,7 @@ fun ReaderWebCanvas(
     }
     val context = LocalContext.current
     val density = LocalDensity.current.density
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val readingColors = LocalReadingColors.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -97,7 +96,7 @@ fun ReaderWebCanvas(
 
     val latestStateRef = rememberUpdatedState(state)
     val latestContextRef = rememberUpdatedState(context)
-    val latestHapticRef = rememberUpdatedState(haptic)
+    val latestHapticsRef = rememberUpdatedState(haptics)
     val latestDensityRef = rememberUpdatedState(density)
 
     // 控制栏与 In-Window 设置/导航 Sheet 具备 200~320ms 退场动画，退场净空前禁止 GPU PixelCopy 截屏。
@@ -162,10 +161,10 @@ fun ReaderWebCanvas(
                         val currentSettings = latestStateRef.value.settings
                         if (type == "turn") {
                             if (currentSettings.hapticFeedback) {
-                                latestHapticRef.value.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestHapticsRef.value.tick()
                             }
                         } else if (currentSettings.boundaryHapticFeedback) {
-                            latestHapticRef.value.performHapticFeedback(HapticFeedbackType.LongPress)
+                            latestHapticsRef.value.longPress()
                         }
                     }
 
@@ -216,7 +215,7 @@ fun ReaderWebCanvas(
 
                 override fun performTurnHaptic() {
                     if (latestStateRef.value.settings.hapticFeedback) {
-                        latestHapticRef.value.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        latestHapticsRef.value.tick()
                     }
                 }
             }
@@ -529,7 +528,7 @@ fun ReaderWebCanvas(
                                 thresholdPx = effectiveThresholdPx,
                                 onBoundaryHaptic = {
                                     if (currentState.settings.boundaryHapticFeedback) {
-                                        latestHapticRef.value.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        latestHapticsRef.value.threshold()
                                     }
                                 },
                                 bookTarget = bookTarget,
@@ -542,7 +541,7 @@ fun ReaderWebCanvas(
                                 isRtl = latestResolvedLayout.isRtl,
                                 onTurnHaptic = {
                                     if (latestStateRef.value.settings.hapticFeedback) {
-                                        latestHapticRef.value.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        latestHapticsRef.value.tick()
                                     }
                                 },
                                 onPrevChapter = latestStateRef.value.onPrevChapter,

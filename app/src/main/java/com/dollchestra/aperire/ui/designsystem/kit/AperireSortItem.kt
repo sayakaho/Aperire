@@ -41,8 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -50,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import kotlin.math.PI
 import kotlin.math.sin
@@ -119,7 +118,7 @@ private fun SegmentedSortOrderItem(
     enabled: Boolean = true,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
 
     val progressState = animateFloatAsState(
@@ -148,9 +147,7 @@ private fun SegmentedSortOrderItem(
     CompositionLocalProvider(LocalRippleConfiguration provides null) {
         SegmentedListItem(
             onClick = {
-                haptic.performHapticFeedback(
-                    if (isAscending) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
-                )
+                haptics.toggle(!isAscending)
                 onClick()
             },
             interactionSource = interactionSource,

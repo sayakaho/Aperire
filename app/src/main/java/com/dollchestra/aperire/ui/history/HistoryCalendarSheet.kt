@@ -21,8 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,6 +30,7 @@ import com.dollchestra.aperire.domain.library.BloomStage
 import com.dollchestra.aperire.domain.library.ReadingDayCluster
 import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
 import com.dollchestra.aperire.ui.components.formatReadingDuration
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentColors
 import com.dollchestra.aperire.ui.designsystem.theme.accentColors
 import com.dollchestra.aperire.ui.components.rememberDateFormatter
@@ -60,7 +59,7 @@ fun HistoryCalendarSheet(
     onDismissRequest: () -> Unit,
 ) {
     val accents = MaterialTheme.accentColors
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val today = remember { LocalDate.now() }
     val todayMonth = remember(today) { YearMonth.from(today) }
     val daySummaryFormatter = rememberDateFormatter("MMMd")
@@ -99,7 +98,7 @@ fun HistoryCalendarSheet(
             selectedDate = selectedDate,
             allowSelectEmptyDays = false,
             onSelectDate = { picked ->
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                haptics.click()
                 onJumpToDay(picked.toEpochDay())
             },
         )
@@ -118,7 +117,7 @@ fun HistoryCalendarSheet(
                 showJumpLatest = showJumpLatest,
                 daySummaryFormatter = daySummaryFormatter,
                 onJumpLatest = { targetEpochDay ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.click()
                     onJumpToDay(targetEpochDay)
                 },
             )

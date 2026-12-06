@@ -48,10 +48,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -68,6 +66,7 @@ import com.dollchestra.aperire.domain.stats.HeatmapDayCell
 import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.currentJavaLocale
 import com.dollchestra.aperire.ui.components.rememberDateFormatter
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import java.time.DayOfWeek
@@ -117,7 +116,7 @@ internal fun StatsTrendingYearSection(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
 
@@ -329,7 +328,7 @@ internal fun StatsTrendingYearSection(
                     ) ?: return
 
                     if (slot != selectedIndexState.intValue) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.subtleTick()
                         selectedIndexState.intValue = slot
                     }
                     if (ensureVisible && isScrollable) {
@@ -399,7 +398,7 @@ internal fun StatsTrendingYearSection(
                                         autoScrollState.viewportX = (offset.x - scrollState.value).coerceIn(0f, viewportWidthPx)
                                         autoScrollState.localY = offset.y
                                         autoScrollState.isScrubbing = true
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        haptics.longPress()
                                         selectCellAt(
                                             localX = offset.x,
                                             localY = offset.y,

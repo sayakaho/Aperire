@@ -58,10 +58,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +76,7 @@ import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.StatsPeriod
 import com.dollchestra.aperire.domain.stats.canStepStatsForward
 import com.dollchestra.aperire.ui.components.personaRes
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -336,7 +335,7 @@ private fun StatsDateNavigator(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val canStepForward = remember(anchorDate, period, today) {
         canStepStatsForward(anchorDate, period, today)
     }
@@ -364,7 +363,7 @@ private fun StatsDateNavigator(
                         contentDescription = prevDesc
                     }
                     .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.click()
                         onStepPrev()
                     },
             ) {
@@ -388,7 +387,7 @@ private fun StatsDateNavigator(
                         onClick = onOpenPicker,
                         onLongClick = if (canStepForward) {
                             {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                haptics.longPress()
                                 onResetToToday()
                             }
                         } else {
@@ -419,7 +418,7 @@ private fun StatsDateNavigator(
                         contentDescription = nextDesc
                     }
                     .clickable(enabled = canStepForward) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.click()
                         onStepNext()
                     },
             ) {

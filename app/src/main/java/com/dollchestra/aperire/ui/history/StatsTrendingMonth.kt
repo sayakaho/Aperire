@@ -51,10 +51,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp as lerpColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -74,6 +72,7 @@ import com.dollchestra.aperire.ui.history.flora.CachedMonthLeaf
 import com.dollchestra.aperire.ui.history.flora.CachedMonthOrgan
 import com.dollchestra.aperire.ui.history.flora.FloraCatalog
 import com.dollchestra.aperire.ui.components.rememberDateFormatter
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import java.time.LocalDate
@@ -135,7 +134,7 @@ internal fun StatsTrendingMonthSection(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
 
@@ -365,7 +364,7 @@ internal fun StatsTrendingMonthSection(
                 fun selectSlot(localX: Float, ensureVisible: Boolean) {
                     val slot = resolveSlot(localX)
                     if (slot != selectedIndexState.intValue) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.subtleTick()
                         selectedIndexState.intValue = slot
                     }
                     if (ensureVisible && isScrollable) {
@@ -421,7 +420,7 @@ internal fun StatsTrendingMonthSection(
                                     onDragStart = { offset ->
                                         autoScrollState.viewportX = (offset.x - scrollState.value).coerceIn(0f, viewportWidthPx)
                                         autoScrollState.isScrubbing = true
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        haptics.longPress()
                                         selectedIndexState.intValue = resolveSlot(offset.x)
                                     },
                                     onDragEnd = { autoScrollState.isScrubbing = false },

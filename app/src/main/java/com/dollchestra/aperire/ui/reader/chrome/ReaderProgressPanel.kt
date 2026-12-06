@@ -65,9 +65,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +78,7 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.LocalWindowScrubState
 import com.dollchestra.aperire.domain.reader.MagneticDetentResult
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -144,7 +143,7 @@ fun ReaderProgressPanel(
     modifier: Modifier = Modifier,
     currentChapterIndex: Int = -1
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val currentExternalSnapshot = ExternalSeekSnapshot(
         chapterTitle = currentChapterTitle,
         progressPercent = currentProgressPercent,
@@ -236,7 +235,7 @@ fun ReaderProgressPanel(
                 )
                 if (shouldHaptic && frameNs - lastHapticNs >= EDGE_PUSH_HAPTIC_MIN_INTERVAL_NS) {
                     lastHapticNs = frameNs
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.subtleTick()
                 }
             }
         }
@@ -337,7 +336,7 @@ fun ReaderProgressPanel(
                 contentDescription = stringResource(R.string.reader_prev_chapter),
                 enabled = canPrevChapter,
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.click()
                     seekController.onChapterStep()
                     onPrevChapter()
                 }
@@ -434,7 +433,7 @@ fun ReaderProgressPanel(
                             lastLocalThumbFraction = updatedThumb
                         }
                         if (shouldHaptic) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.tick()
                         }
                     },
                     onValueChangeFinished = {
@@ -555,7 +554,7 @@ fun ReaderProgressPanel(
                 contentDescription = stringResource(R.string.reader_next_chapter),
                 enabled = canNextChapter,
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.click()
                     seekController.onChapterStep()
                     onNextChapter()
                 }

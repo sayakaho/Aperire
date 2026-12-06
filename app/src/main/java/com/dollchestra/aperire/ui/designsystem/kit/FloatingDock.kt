@@ -43,8 +43,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -54,6 +52,7 @@ import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.designsystem.icons.AnimatedBookshelfIcon
 import com.dollchestra.aperire.ui.designsystem.icons.AnimatedHistoryIcon
 import com.dollchestra.aperire.ui.designsystem.icons.AnimatedSettingsIcon
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.DockShape
@@ -175,7 +174,7 @@ fun ExpressiveDockTabItem(
     onPressDown: (() -> Unit)? = null,
     iconContent: @Composable (tintProvider: () -> Color, reselectTick: Int) -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     var reselectTick by remember { mutableIntStateOf(0) }
 
@@ -209,7 +208,7 @@ fun ExpressiveDockTabItem(
                 interactionSource = interactionSource,
                 indication = ripple(color = activeContent),
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.click()
                     if (isSelected) {
                         reselectTick++
                     }

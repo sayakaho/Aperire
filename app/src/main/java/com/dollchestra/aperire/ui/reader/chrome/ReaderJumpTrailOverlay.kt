@@ -42,9 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingAnchor
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
@@ -90,7 +89,7 @@ fun ReaderJumpTrailOverlay(
     onSelectAnchor: (index: Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val railAlignment = BiasAlignment(horizontalBias = 1f, verticalBias = RAIL_VERTICAL_BIAS)
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -125,7 +124,7 @@ fun ReaderJumpTrailOverlay(
             JumpTrailMenuCard(
                 anchors = anchors,
                 onSelectAnchor = { index ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.click()
                     onSelectAnchor(index)
                 }
             )
@@ -151,7 +150,7 @@ fun ReaderJumpTrailOverlay(
                 indicatorColor = indicatorColor,
                 menuExpanded = menuExpanded,
                 onToggleMenu = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.toggle(!menuExpanded)
                     onToggleMenu()
                 }
             )

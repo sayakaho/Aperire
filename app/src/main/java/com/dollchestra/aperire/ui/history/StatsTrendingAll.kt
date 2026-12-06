@@ -51,12 +51,10 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp as lerpColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -74,6 +72,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.TrendBarPoint
 import com.dollchestra.aperire.ui.components.formatReadingDuration
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import java.time.LocalTime
@@ -125,7 +124,7 @@ internal fun StatsTrendingAllSection(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val coroutineScope = rememberCoroutineScope()
 
     val hourlyDurations = remember(summary.hourlyDistributionMs) {
@@ -183,7 +182,7 @@ internal fun StatsTrendingAllSection(
 
     fun selectHour(hour: Int) {
         if (hour != selectedHourState.intValue) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            haptics.subtleTick()
             selectedHourState.intValue = hour
         }
     }

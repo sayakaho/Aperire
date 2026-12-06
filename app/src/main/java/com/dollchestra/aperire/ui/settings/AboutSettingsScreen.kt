@@ -84,10 +84,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -115,6 +113,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedItemSubtitle
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedItemTitle
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
@@ -534,7 +533,7 @@ private fun AboutBrandHeroCard(
     onCheckUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val colorScheme = MaterialTheme.colorScheme
     val accents = MaterialTheme.accentColors
     val coralPair = accents[ExpressiveAccent.Coral]
@@ -640,7 +639,7 @@ private fun AboutBrandHeroCard(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = ripple(),
                                 onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptics.click()
                                     emblemTapSteps++
                                 }
                             )
@@ -716,7 +715,7 @@ private fun AboutVersionCopyPill(
     onCopyVersion: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val colorScheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -742,7 +741,7 @@ private fun AboutVersionCopyPill(
                 role = Role.Button,
                 onClickLabel = stringResource(R.string.about_version_label),
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.confirm()
                     onCopyVersion()
                 }
             )
@@ -774,7 +773,7 @@ private fun AboutUpdateActionStrip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val colorScheme = MaterialTheme.colorScheme
     val greenAccent = MaterialTheme.accentColors[ExpressiveAccent.Green]
     val isChecking = updateState is UpdateCheckState.Checking
@@ -843,7 +842,7 @@ private fun AboutUpdateActionStrip(
                 enabled = !isChecking,
                 role = Role.Button,
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.click()
                     onClick()
                 }
             )

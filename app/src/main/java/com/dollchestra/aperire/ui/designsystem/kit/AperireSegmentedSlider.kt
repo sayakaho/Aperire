@@ -64,8 +64,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +71,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -127,7 +126,7 @@ fun SegmentedSliderItem(
 ) {
     val shape = LocalSegmentedShape.current ?: StandaloneSegmentShape
     val containerColor = defaultSegmentedContainerColor()
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val peekController = LocalSliderPeekController.current
     val peekProgress = LocalSliderPeekProgress.current
     val peekToken = remember { Any() }
@@ -229,7 +228,7 @@ fun SegmentedSliderItem(
                 tracker.lastSnapped = snapped
                 sliderState.value = snapped
                 if (crossedIntoDefault) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.threshold()
                 }
                 onValueChange(snapped)
             },
@@ -343,7 +342,7 @@ private fun rememberSliderResetHandler(
     onValueChangeFinished: (() -> Unit)?,
     onResetToDefault: (() -> Unit)?,
 ): () -> Unit {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val coroutineScope = rememberCoroutineScope()
     val latestOnValueChange = rememberUpdatedState(onValueChange)
     val latestOnValueChangeFinished = rememberUpdatedState(onValueChangeFinished)
@@ -351,7 +350,7 @@ private fun rememberSliderResetHandler(
 
     return remember(defaultValue, valueRange, step, steps, sliderState) {
         {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            haptics.confirm()
             val snappedDefault = snapSliderValue(defaultValue, valueRange, step, steps)
             val visualStart = sliderState.value
             tracker.lastSnapped = snappedDefault

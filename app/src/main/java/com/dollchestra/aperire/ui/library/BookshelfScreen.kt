@@ -146,7 +146,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -157,7 +156,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
@@ -233,6 +231,7 @@ import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import kotlin.math.roundToInt
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -878,7 +877,7 @@ fun BookshelfContent(
         cachedParentGroupName = resolvedParentGroupName
     }
 
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val focusManager = LocalFocusManager.current
     val dismissKeyboardOnScroll = remember(focusManager) {
         object : NestedScrollConnection {
@@ -924,32 +923,32 @@ fun BookshelfContent(
         }
     }
 
-    val onBookSelectToggle: (Long) -> Unit = remember(haptic) {
+    val onBookSelectToggle: (Long) -> Unit = remember(haptics) {
         { bookId ->
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            haptics.click()
             toggleBookSelection(bookId)
         }
     }
 
-    val onGroupSelectToggle: (BookGroup) -> Unit = remember(haptic) {
+    val onGroupSelectToggle: (BookGroup) -> Unit = remember(haptics) {
         { group ->
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            haptics.click()
             toggleGroupSelection(group)
         }
     }
 
-    val onBookLongClick: (Long) -> Unit = remember(focusManager, haptic) {
+    val onBookLongClick: (Long) -> Unit = remember(focusManager, haptics) {
         { bookId ->
             focusManager.clearFocus()
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            haptics.longPress()
             toggleBookSelection(bookId)
         }
     }
 
-    val onGroupLongClick: (BookGroup) -> Unit = remember(focusManager, haptic) {
+    val onGroupLongClick: (BookGroup) -> Unit = remember(focusManager, haptics) {
         { group ->
             focusManager.clearFocus()
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            haptics.longPress()
             toggleGroupSelection(group)
         }
     }
@@ -2253,7 +2252,7 @@ internal fun BookshelfSelectionDock(
     val navBars = WindowInsets.navigationBars
     val mandatoryGestures = WindowInsets.mandatorySystemGestures
     val ime = WindowInsets.ime
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val colors = MaterialTheme.colorScheme
     val shadowLevel = AperireShadowLevel.Floating
 
@@ -2407,7 +2406,7 @@ internal fun BookshelfSelectionDock(
                                     role = Role.Button,
                                     onClickLabel = deleteLabel,
                                 ) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptics.click()
                                     onOpenDeleteConfirm()
                                 },
                         ) {
@@ -2452,7 +2451,7 @@ private fun SelectionDockActionButton(
     onClick: () -> Unit,
     containerColor: Color = Color.Transparent,
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = {
@@ -2474,7 +2473,7 @@ private fun SelectionDockActionButton(
                     role = Role.Button,
                     onClickLabel = label,
                 ) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.click()
                     onClick()
                 },
         ) {

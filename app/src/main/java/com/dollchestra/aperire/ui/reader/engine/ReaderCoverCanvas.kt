@@ -26,14 +26,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
@@ -48,6 +46,7 @@ import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.components.book.BookCoverArtwork
 import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.navigation.LocalCoverFlightCoordinator
 
@@ -78,7 +77,7 @@ fun ReaderCoverCanvas(
     isCoverFlightActive: Boolean = false
 ) {
     val currentResources by rememberUpdatedState(LocalResources.current)
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val density = LocalDensity.current
     val containerSize = LocalWindowInfo.current.containerSize
     val flightCoordinator = LocalCoverFlightCoordinator.current
@@ -130,7 +129,7 @@ fun ReaderCoverCanvas(
     val latestPrevBook by rememberUpdatedState(prevBook)
     val latestNextBook by rememberUpdatedState(nextBook)
     val latestDampedPullController by rememberUpdatedState(dampedPullController)
-    val latestHaptic by rememberUpdatedState(haptic)
+    val latestHaptics by rememberUpdatedState(haptics)
     val latestCoverBitmap by rememberUpdatedState(coverBitmap)
     val latestOnToggleControls by rememberUpdatedState(onToggleControls)
     val latestOnTapAction by rememberUpdatedState(onTapAction)
@@ -141,9 +140,9 @@ fun ReaderCoverCanvas(
     val latestOnPrevBook by rememberUpdatedState(onPrevBook)
     val latestOnNextBook by rememberUpdatedState(onNextBook)
 
-    fun performHaptic(type: HapticFeedbackType) {
+    fun performTurnHaptic() {
         if (latestSettings.hapticFeedback) {
-            latestHaptic.performHapticFeedback(type)
+            latestHaptics.tick()
         }
     }
 
@@ -167,7 +166,7 @@ fun ReaderCoverCanvas(
             thresholdPx = effectiveThresholdPx,
             onBoundaryHaptic = {
                 if (latestSettings.boundaryHapticFeedback) {
-                    latestHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    latestHaptics.threshold()
                 }
             },
             bookTarget = bookTarget
@@ -177,7 +176,7 @@ fun ReaderCoverCanvas(
     fun handleDragFinish() {
         latestDampedPullController.onRelease(
             isRtl = latestIsRtl,
-            onTurnHaptic = { performHaptic(HapticFeedbackType.TextHandleMove) },
+            onTurnHaptic = ::performTurnHaptic,
             onPrevChapter = latestOnPrevChapter,
             onNextChapter = latestOnNextChapter,
             onPrevBook = latestOnPrevBook,
@@ -298,7 +297,7 @@ fun ReaderCoverCanvas(
                 } else null,
                 onLongPress = if (hasLongPress) {
                     {
-                        performHaptic(HapticFeedbackType.LongPress)
+                        latestHaptics.longPress()
                         val rect = targetCoordinates.coords?.takeIf { it.isAttached }?.boundsInRoot()
                         latestOnLongPress?.invoke(rect, latestCoverBitmap)
                     }
@@ -309,11 +308,11 @@ fun ReaderCoverCanvas(
                         ReaderTapAction.None -> Unit
                         ReaderTapAction.PrevPage -> {
                             if (currentSettings.boundaryHapticFeedback) {
-                                latestHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                latestHaptics.threshold()
                             }
                         }
                         ReaderTapAction.NextPage -> {
-                            performHaptic(HapticFeedbackType.TextHandleMove)
+                            performTurnHaptic()
                             latestOnNextChapter()
                         }
                         ReaderTapAction.ToggleControls -> {

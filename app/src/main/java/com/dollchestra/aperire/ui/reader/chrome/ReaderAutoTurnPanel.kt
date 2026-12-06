@@ -22,14 +22,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.designsystem.kit.AperireCompactFilterChip
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlin.math.roundToInt
@@ -44,7 +43,7 @@ fun ReaderAutoTurnPanel(
     onCommitIntervalSeconds: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val clamped = intervalSeconds.coerceIn(
         ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS,
         ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS
@@ -57,7 +56,7 @@ fun ReaderAutoTurnPanel(
             ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS
         )
         if (next != previewInterval || next != clamped) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            haptics.tick()
             previewInterval = next
             onCommitIntervalSeconds(next)
         }
@@ -79,7 +78,7 @@ fun ReaderAutoTurnPanel(
                 AutoTurnToggleButton(
                     enabled = enabled,
                     onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.toggle(!enabled)
                         if (previewInterval != clamped) {
                             onCommitIntervalSeconds(previewInterval)
                         }
@@ -101,7 +100,7 @@ fun ReaderAutoTurnPanel(
             onValueChange = { mapped ->
                 val next = mapped.roundToInt()
                 if (next != previewInterval) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.tick()
                     previewInterval = next
                 }
             },

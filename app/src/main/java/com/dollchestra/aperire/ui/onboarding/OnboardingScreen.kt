@@ -78,11 +78,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -112,6 +110,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
 import com.dollchestra.aperire.ui.designsystem.kit.aperireTopEdgeFade
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.LocalThemeRevealController
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -471,7 +470,7 @@ fun OnboardingContent(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val coroutineScope = rememberCoroutineScope()
     val stepScrollStates = remember { mutableStateMapOf<OnboardingStep, ScrollState>() }
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -496,7 +495,7 @@ fun OnboardingContent(
 
     val monographNudgeAnim = remember { Animatable(0f) }
     val triggerMonographNudge: () -> Unit = {
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        haptics.click()
         coroutineScope.launch {
             monographNudgeAnim.snapTo(OnboardingDefaults.MONOGRAPH_NUDGE_DEG)
             monographNudgeAnim.animateTo(

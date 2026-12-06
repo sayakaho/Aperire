@@ -135,7 +135,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -150,7 +149,6 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
@@ -247,6 +245,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
@@ -870,7 +869,7 @@ fun BookDetailContent(
         is BookDetailLoadState.Ready -> {
             val book = loadState.book
             val coroutineScope = rememberCoroutineScope()
-            val haptic = LocalHapticFeedback.current
+            val haptics = AperireHaptics.current
             val imageAnchorRegistry = remember { BookImageAnchorRegistry() }
             val resolvedLoadImageBytes: (suspend (String) -> ByteArray?)? = remember(
                 book.id,
@@ -934,7 +933,7 @@ fun BookDetailContent(
                             if (page != lastFeedbackPage) {
                                 lastFeedbackPage = page
                                 if (!isScrubbingSeries && pagerState.isScrollInProgress) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptics.tick()
                                 }
                             }
                         }

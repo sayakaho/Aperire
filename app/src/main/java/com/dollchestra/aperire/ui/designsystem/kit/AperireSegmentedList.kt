@@ -71,8 +71,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +81,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -1334,13 +1333,13 @@ private fun <S> RenderAnimatedSegmentedItems(
 
 @Composable
 internal fun rememberHapticLongClick(onLongClick: (() -> Unit)?): (() -> Unit)? {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val latest by rememberUpdatedState(onLongClick)
     val hasAction = onLongClick != null
-    return remember(haptic, hasAction) {
+    return remember(haptics, hasAction) {
         if (hasAction) {
             val action: () -> Unit = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                haptics.longPress()
                 latest?.invoke()
             }
             action

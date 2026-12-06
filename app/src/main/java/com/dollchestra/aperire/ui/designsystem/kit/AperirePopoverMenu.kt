@@ -40,9 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +56,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -293,7 +292,7 @@ fun AperireMenuItem(
     variant: AperireMenuItemVariant = AperireMenuItemVariant.Default,
     enabled: Boolean = true
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val interactive = LocalPopoverInteractive.current
     val containerColor = if (selected) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent
     val contentColor = when {
@@ -313,7 +312,7 @@ fun AperireMenuItem(
             .clip(ExpressiveShapes.medium)
             .background(containerColor)
             .clickable(enabled = enabled && interactive) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                haptics.click()
                 onClick()
             }
             .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -350,7 +349,7 @@ fun AperireMenuAction(
     tint: Color = MaterialTheme.colorScheme.primary,
     enabled: Boolean = true
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val interactive = LocalPopoverInteractive.current
     val contentColor = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = DisabledContentAlpha)
 
@@ -363,7 +362,7 @@ fun AperireMenuAction(
             .padding(horizontal = 6.dp)
             .clip(ExpressiveShapes.small)
             .clickable(enabled = enabled && interactive) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                haptics.click()
                 onClick()
             }
             .padding(horizontal = 10.dp)

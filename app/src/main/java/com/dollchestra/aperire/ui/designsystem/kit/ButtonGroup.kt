@@ -54,12 +54,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ButtonGroup as M3ButtonGroup
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import kotlinx.coroutines.flow.collectLatest
@@ -578,13 +577,13 @@ private fun ButtonGroupToggleItem(
     softWrap: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val resolvedShapes = shapes ?: ToggleButtonDefaults.shapesFor(ToggleButtonDefaults.size)
     ToggleButton(
         checked = item.selected,
         onCheckedChange = {
             if (item.enabled) {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                haptics.click()
                 item.onClick()
             }
         },

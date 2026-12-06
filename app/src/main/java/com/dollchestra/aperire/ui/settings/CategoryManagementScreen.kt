@@ -44,9 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -67,6 +65,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedColors
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -160,7 +159,7 @@ fun CategoryManagementContent(
     readingProgressProvider: @Composable () -> Map<Long, ReadingProgress> = { emptyMap() },
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val listState = rememberLazyListState()
 
     var displayCategories by remember { mutableStateOf(categories) }
@@ -275,7 +274,7 @@ fun CategoryManagementContent(
                             dragHandleModifier = Modifier.pointerInput(category.id) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        haptics.longPress()
                                         draggedCategoryId = category.id
                                         dragOffsetY = 0f
                                         didReorderInDrag = false
@@ -304,7 +303,7 @@ fun CategoryManagementContent(
                                                 displayCategories = updated
                                                 dragOffsetY -= (targetInfo.offset - currentInfo.offset).toFloat()
                                                 didReorderInDrag = true
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                haptics.tick()
                                             }
                                         }
                                     },

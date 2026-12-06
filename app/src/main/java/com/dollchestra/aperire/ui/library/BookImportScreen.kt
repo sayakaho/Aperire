@@ -109,10 +109,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -151,6 +149,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
 import com.dollchestra.aperire.ui.designsystem.kit.rememberLazyListFastScrollState
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -442,7 +441,7 @@ fun BookImportContent(
 ) {
     val allCategories = state.allCategories
     val mgmtSettings = state.mgmtSettings
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     var groupExpandOverrides by remember { mutableStateOf(emptyMap<String, Boolean>()) }
     var activeModal by remember { mutableStateOf<BookImportModal>(BookImportModal.None) }
     val isImporting = state.stage is ImportWorkspaceStage.Importing
@@ -509,7 +508,7 @@ fun BookImportContent(
                     )
                 },
                 onConfirmImport = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    haptics.confirm()
                     onConfirmImport()
                 }
             )
@@ -810,7 +809,7 @@ private fun ImportSourceMenuButton(
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val arrowRotationState = animateFloatAsState(
         targetValue = if (menuExpanded) 180f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -820,7 +819,7 @@ private fun ImportSourceMenuButton(
     Box(modifier = modifier) {
         TextButton(
             onClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                haptics.click()
                 menuExpanded = !menuExpanded
             },
             enabled = enabled,
@@ -1542,7 +1541,7 @@ private fun ImportFolderHeaderItem(
         else -> ToggleableState.Off
     }
     val colors = MaterialTheme.colorScheme
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val canToggle = selectableCount > 0
     val toggleFolder = { onToggleAll(toggleState != ToggleableState.On) }
     val subtitleText = headerDisplay.parentPath ?: serviceLabel
@@ -1559,7 +1558,7 @@ private fun ImportFolderHeaderItem(
                 onClick = onToggleExpand,
                 onLongClick = if (canToggle) {
                     {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        haptics.longPress()
                         toggleFolder()
                     }
                 } else null,
@@ -2123,7 +2122,7 @@ private fun ImportSplitButton(
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
 
     val arrowRotationState = animateFloatAsState(
         targetValue = if (menuExpanded) 180f else 0f,
@@ -2157,7 +2156,7 @@ private fun ImportSplitButton(
             SplitButtonDefaults.TrailingButton(
                 checked = menuExpanded,
                 onCheckedChange = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.click()
                     menuExpanded = !menuExpanded
                 }
             ) {

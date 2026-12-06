@@ -59,8 +59,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +71,7 @@ import com.dollchestra.aperire.domain.reader.TtsPlaybackState
 import com.dollchestra.aperire.domain.reader.TtsPlaybackStatus
 import com.dollchestra.aperire.ui.designsystem.kit.AperireCompactFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -117,7 +116,7 @@ fun ReaderTtsPanel(
         onEnsureCatalogLoaded()
     }
 
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val clampedRate = state.speechRate.coerceIn(
         ReadingSettings.MIN_TTS_SPEECH_RATE,
         ReadingSettings.MAX_TTS_SPEECH_RATE
@@ -139,7 +138,7 @@ fun ReaderTtsPanel(
     val commitRate: (Float) -> Unit = { raw ->
         val snapped = snapSpeechRate(raw)
         if (snapped != previewRate || snapped != clampedRate) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            haptics.tick()
             previewRate = snapped
             onCommitSpeechRate(snapped)
         }
@@ -170,7 +169,7 @@ fun ReaderTtsPanel(
                 {
                     IconButton(
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.click()
                             onStop()
                         },
                         modifier = Modifier.size(32.dp)
@@ -213,7 +212,7 @@ fun ReaderTtsPanel(
             currentSegmentText.isNotBlank() -> {
                 Surface(
                     onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.click()
                         onLocateCurrentSentence()
                     },
                     shape = RoundedCornerShape(10.dp),
@@ -252,7 +251,7 @@ fun ReaderTtsPanel(
             valueMapper = ::snapSpeechRate,
             onValueChange = { snapped ->
                 if (snapped != previewRate) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.tick()
                     previewRate = snapped
                 }
             },
@@ -300,7 +299,7 @@ fun ReaderTtsPanel(
         ) {
             IconButton(
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.click()
                     onPrevSentence()
                 },
                 enabled = isCurrentBookActive && state.isActive,
@@ -316,7 +315,7 @@ fun ReaderTtsPanel(
             TtsPrimaryPlayButton(
                 isPlaying = isPlayingThisBook,
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.toggle(!isPlayingThisBook)
                     onTogglePlayPause()
                 },
                 modifier = Modifier.weight(1f)
@@ -324,7 +323,7 @@ fun ReaderTtsPanel(
 
             IconButton(
                 onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.click()
                     onNextSentence()
                 },
                 enabled = isCurrentBookActive && state.isActive,
@@ -448,7 +447,7 @@ fun ReaderTtsMiniBar(
     onStop: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
 
     AnimatedVisibility(
         visible = visible,
@@ -512,7 +511,7 @@ fun ReaderTtsMiniBar(
 
                     IconButton(
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.toggle(!state.isPlaying)
                             onTogglePlayPause()
                         },
                         modifier = Modifier.size(36.dp)
@@ -529,7 +528,7 @@ fun ReaderTtsMiniBar(
 
                     IconButton(
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.click()
                             onStop()
                         },
                         modifier = Modifier.size(36.dp)

@@ -46,11 +46,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +58,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.util.lerp
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -295,7 +294,7 @@ fun AperireFastScrollerOverlay(
     onDraggingChange: (Boolean) -> Unit = {},
 ) {
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     val controller = remember { FastScrollerController() }
@@ -368,7 +367,7 @@ fun AperireFastScrollerOverlay(
                 currentState.beginDragSession(startFraction)
                 controller.startDrag(startFraction = startFraction, hitAnchorY = controller.lastPlacedHitAnchorY)
                 currentOnDraggingChange(true)
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                haptics.click()
             },
             onDragFractionChange = { controller.dragFraction = it },
             onDragEnd = {
@@ -473,7 +472,7 @@ private fun resolveActiveBubbleLabel(
     canShow: Boolean,
     labelForIndex: ((dataIndex: Int) -> String?)?,
 ): String? {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val currentCanShow by rememberUpdatedState(canShow)
     val currentLabelForIndex by rememberUpdatedState(labelForIndex)
     val rawLabel by remember(state, controller) {
@@ -492,7 +491,7 @@ private fun resolveActiveBubbleLabel(
     }
     LaunchedEffect(controller.isDragging, rawLabel, controller) {
         if (controller.shouldTriggerBucketHaptic(rawLabel)) {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            haptics.subtleTick()
         }
     }
     return rawLabel

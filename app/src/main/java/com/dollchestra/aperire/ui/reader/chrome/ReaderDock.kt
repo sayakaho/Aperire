@@ -88,14 +88,11 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -112,6 +109,7 @@ import com.dollchestra.aperire.domain.reader.ReaderDockAction
 import com.dollchestra.aperire.domain.reader.ReaderDockMath
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
@@ -293,13 +291,13 @@ fun ReaderDock(
         ) + fadeOut(animationSpec = MotionTokens.smoothPlacement()),
         modifier = modifier
     ) {
-        val haptic = LocalHapticFeedback.current
+        val haptics = AperireHaptics.current
 
         val actionOrder = remember(actions) { actions.map { it.action } }
         val itemsByAction = remember(actions) { actions.associateBy { it.action } }
         val reorderState = rememberDockReorderState(actionOrder)
         SideEffect {
-            reorderState.haptic = haptic
+            reorderState.haptics = haptics
             reorderState.onCommit = onReorderActions
         }
         LaunchedEffect(actionOrder) { reorderState.syncExternal(actionOrder) }
@@ -579,7 +577,7 @@ private fun ActionPanelSection(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val pages = remember(overflowActions) {
@@ -785,7 +783,7 @@ private fun ActionPanelSection(
                                         action = action,
                                         onClick = {
                                             if (!action.enabled || pagerState.isScrollInProgress) return@ActionPanelCard
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            haptics.click()
                                             if (action.dismissOnInvoke) {
                                                 onDismissRequest()
                                             }
@@ -1000,7 +998,7 @@ private fun DockActionButton(
     action: DockActionItem,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     var tapTick by remember { mutableIntStateOf(0) }
@@ -1020,7 +1018,7 @@ private fun DockActionButton(
         enabled = action.enabled,
         interactionSource = interactionSource,
         onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            haptics.click()
             tapTick++
             action.invoke()
         },
@@ -1208,7 +1206,7 @@ private fun MoreActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScaleState = animateFloatAsState(
@@ -1230,7 +1228,7 @@ private fun MoreActionButton(
     IconButton(
         interactionSource = interactionSource,
         onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            haptics.click()
             onClick()
         },
         modifier = modifier.size(DockTokens.ActionSlotSize)
@@ -1446,7 +1444,7 @@ internal class DockReorderState internal constructor(
     internal val lift = Animatable(0f)
 
     internal var root: LayoutCoordinates? = null
-    internal var haptic: HapticFeedback? = null
+    internal var haptics: AperireHaptics? = null
     internal var onCommit: (List<ReaderDockAction>) -> Unit = {}
 
     internal var previousSlotOf: Map<ReaderDockAction, Int> = emptyMap()
@@ -1540,7 +1538,7 @@ internal class DockReorderState internal constructor(
         grabOffset = pointer - bounds.center
         scope.launch { morph.snapTo(morphTargetOf(index)) }
         scope.launch { lift.animateTo(1f, MotionTokens.BouncyInteractiveFloat) }
-        haptic?.performHapticFeedback(HapticFeedbackType.LongPress)
+        haptics?.longPress()
     }
 
     internal fun drag(delta: Offset) {
@@ -1578,7 +1576,7 @@ internal class DockReorderState internal constructor(
         if (crossesZone) {
             scope.launch { morph.animateTo(morphTargetOf(target), MotionTokens.BouncyInteractiveFloat) }
         }
-        haptic?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        haptics?.tick()
     }
 
     /**
@@ -1605,7 +1603,7 @@ internal class DockReorderState internal constructor(
 
         activeOverflowPage = targetPage
         if (targetSlot == draggingIndex) {
-            haptic?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            haptics?.tick()
             return
         }
 
@@ -1616,7 +1614,7 @@ internal class DockReorderState internal constructor(
         if (wasPinned) {
             scope.launch { morph.animateTo(0f, MotionTokens.BouncyInteractiveFloat) }
         }
-        haptic?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        haptics?.tick()
     }
 
     internal fun endDrag() {

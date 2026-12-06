@@ -27,8 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +39,7 @@ import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.StatsPeriod
 import com.dollchestra.aperire.domain.stats.canStepStatsForward
 import com.dollchestra.aperire.ui.components.formatReadingDuration
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.components.rememberDateFormatter
 import java.time.LocalDate
@@ -73,7 +72,7 @@ internal fun StatsDatePickerSheet(
     onJumpToCurrent: () -> Unit,
     onDismissRequest: () -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val isHistorical = remember(anchorDate, selectedPeriod, today) {
         canStepStatsForward(anchorDate, selectedPeriod, today)
     }
@@ -102,7 +101,7 @@ internal fun StatsDatePickerSheet(
             jumpLabel = if (isHistorical) stringResource(jumpLabelRes) else null,
             periodAccent = periodAccent,
             onJumpToCurrent = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                haptics.click()
                 onJumpToCurrent()
                 onDismissRequest()
             },
@@ -111,7 +110,7 @@ internal fun StatsDatePickerSheet(
         Spacer(modifier = Modifier.height(12.dp))
 
         val handlePick: (LocalDate) -> Unit = { picked ->
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            haptics.click()
             onSelectDate(picked.coerceAtMost(today))
             onDismissRequest()
         }

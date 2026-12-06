@@ -46,14 +46,12 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
@@ -65,6 +63,7 @@ import com.dollchestra.aperire.ui.components.book.BookImageAnchorRegistry
 import com.dollchestra.aperire.ui.components.book.bookCoverAnchorKey
 import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.FlatBookShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -368,7 +367,7 @@ internal fun BookDetailCarouselIndicator(
     val count = carouselBooks.size
     if (count < 2) return
 
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val density = LocalDensity.current
     val viewConfiguration = LocalViewConfiguration.current
     val gestureScope = rememberCoroutineScope()
@@ -427,7 +426,7 @@ internal fun BookDetailCarouselIndicator(
                     density = density,
                     touchSlop = viewConfiguration.touchSlop,
                     gestureScope = gestureScope,
-                    haptic = haptic,
+                    haptics = haptics,
                     continuousPageProvider = {
                         (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                             .coerceIn(0f, maxIndex.toFloat())
@@ -603,7 +602,7 @@ private fun Modifier.carouselScrubGesture(
     density: androidx.compose.ui.unit.Density,
     touchSlop: Float,
     gestureScope: kotlinx.coroutines.CoroutineScope,
-    haptic: androidx.compose.ui.hapticfeedback.HapticFeedback,
+    haptics: AperireHaptics,
     continuousPageProvider: () -> Float,
     currentIndexProvider: () -> Int,
     onScrubbingChange: (Boolean) -> Unit,
@@ -636,7 +635,7 @@ private fun Modifier.carouselScrubGesture(
             if (!gestureFinished && !activeScrub) {
                 activeScrub = true
                 onScrubbingChange(true)
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                haptics.longPress()
             }
         }
 
@@ -652,7 +651,7 @@ private fun Modifier.carouselScrubGesture(
                         val tappedRight = change.position.x >= size.width / 2f
                         val next = (startIndex + if (tappedRight) 1 else -1).coerceIn(0, maxIndex)
                         if (next != startIndex) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.click()
                             onStepToIndex(next)
                         }
                     }
@@ -663,7 +662,7 @@ private fun Modifier.carouselScrubGesture(
                         holdJob.cancel()
                         activeScrub = true
                         onScrubbingChange(true)
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        haptics.longPress()
                     }
                     if (activeScrub) {
                         change.consume()
@@ -681,7 +680,7 @@ private fun Modifier.carouselScrubGesture(
                         val snappedIndex = exactPage.roundToInt().coerceIn(0, maxIndex)
                         if (snappedIndex != lastTickIndex) {
                             lastTickIndex = snappedIndex
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            haptics.tick()
                         }
                     }
                 }

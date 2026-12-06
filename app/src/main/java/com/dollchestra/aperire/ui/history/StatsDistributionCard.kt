@@ -43,10 +43,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +62,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedShape
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -311,7 +310,7 @@ private fun DistributionArcGauge(
     gapWidth: Dp = StatsDistributionDefaults.RingGapWidth,
 ) {
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
 
     val animatedRatios = slices.map { slice ->
         animateFloatAsState(
@@ -356,7 +355,7 @@ private fun DistributionArcGauge(
 
                         if (dist < innerR) {
                             if (focusedKey != null) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptics.click()
                                 onClearFocus()
                             }
                             return@detectTapGestures
@@ -373,7 +372,7 @@ private fun DistributionArcGauge(
                             val sweep = (animatedRatios[i] / totalAnimatedRatio) *
                                 StatsDistributionDefaults.RingTotalSweepDeg
                             if (relDeg in acc..(acc + sweep)) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptics.click()
                                 onToggleSlice(slices[i].key)
                                 break
                             }

@@ -56,10 +56,8 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +76,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.stats.DayReadingSessionSpan
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.ui.components.formatReadingDuration
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import java.time.LocalTime
@@ -145,7 +144,7 @@ internal fun StatsTrendingDaySection(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
 
@@ -334,7 +333,7 @@ internal fun StatsTrendingDaySection(
                 val previous = activeSessionIdxState.intValue
                 val matched = resolveDaySessionAt(localX, mapper, densityValue, isTap)
                 if (matched != previous && matched != -1) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.tick()
                 }
                 activeSessionIdxState.intValue = matched
                 if (isTap && matched in mapper.sessionLayouts.indices) {
@@ -349,7 +348,7 @@ internal fun StatsTrendingDaySection(
                 val localX = px.coerceIn(mapper.padX, mapper.widthPx - mapper.padX)
                 val snapped = resolveMagneticSnapSession(localX, mapper, densityValue) ?: return
                 if (snapped.index != activeSessionIdxState.intValue) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.tick()
                 }
                 activeSessionIdxState.intValue = snapped.index
                 snapNonScrollCursorTo((snapped.session.startMinute + snapped.session.endMinute) * 0.5f)
@@ -377,7 +376,7 @@ internal fun StatsTrendingDaySection(
                     val previous = activeSessionIdxState.intValue
                     val matched = resolveDaySessionAt(localX, mapper, densityValue, isTap = false)
                     if (matched != previous && matched != -1 && activeTapScrollGen == completedTapScrollGen) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.tick()
                     }
                     activeSessionIdxState.intValue = matched
                     cursorMinuteState.floatValue = minute
@@ -393,7 +392,7 @@ internal fun StatsTrendingDaySection(
                 val previous = activeSessionIdxState.intValue
                 val matched = resolveDaySessionAt(localX, mapper, densityValue, isTap = true)
                 if (matched != previous && matched != -1) {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    haptics.tick()
                 }
                 val targetMinute = if (matched in mapper.sessionLayouts.indices) {
                     val layout = mapper.sessionLayouts[matched]

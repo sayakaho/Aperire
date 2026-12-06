@@ -48,13 +48,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +70,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.rememberIsolatedNestedScrollConnection
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedShape
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -180,7 +179,7 @@ private fun SwipeToDismissBookmarkItem(
     modifier: Modifier = Modifier
 ) {
     val coroutineScope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val density = LocalDensity.current
     val currentOnDelete by rememberUpdatedState(onDelete)
 
@@ -266,7 +265,7 @@ private fun SwipeToDismissBookmarkItem(
                                     rawDragX * BookmarkPaneDefaults.DRAG_RESISTANCE_RATIO
                                 } else {
                                     if (!hasHapticTriggered) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        haptics.threshold()
                                         hasHapticTriggered = true
                                     }
                                     -resistedThresholdPx + (rawDragX + thresholdPx)
@@ -321,7 +320,7 @@ private fun BookmarkItemCard(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     var menuExpanded by remember { mutableStateOf(false) }
 
     Surface(
@@ -329,7 +328,7 @@ private fun BookmarkItemCard(
         modifier = modifier.combinedClickable(
             onClick = onClick,
             onLongClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                haptics.longPress()
                 menuExpanded = true
             }
         )

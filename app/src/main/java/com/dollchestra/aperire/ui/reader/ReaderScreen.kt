@@ -9,6 +9,7 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -84,12 +85,10 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -200,7 +199,7 @@ fun ReaderScreen(
     val resources = LocalResources.current
     val density = LocalDensity.current
     val clipboardManager = LocalClipboardManager.current
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
 
     var previewFollowSystemBrightness by remember(settings.followSystemBrightness) {
         mutableStateOf(settings.followSystemBrightness)
@@ -880,7 +879,7 @@ fun ReaderScreen(
                             onTapAction = { action ->
                                 if (uiState.contentState is BookContentState.Ready) {
                                     if (settings.hapticFeedback) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        haptics.click()
                                     }
                                     viewModel.handleTapAction(action)
                                 }
@@ -888,7 +887,7 @@ fun ReaderScreen(
                             onDoubleTap = {
                                 if (uiState.contentState is BookContentState.Ready) {
                                     if (settings.hapticFeedback) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        haptics.click()
                                     }
                                     viewModel.handleDoubleTap()
                                 }
@@ -1510,7 +1509,7 @@ fun ReaderScreen(
                     onCopy = {
                         val text = (currentSelection ?: lastToolbarCache.selection)?.selectedText.orEmpty()
                         clipboardManager.setText(AnnotatedString(text))
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.confirm()
                         Toast.makeText(context, resources.getString(R.string.reader_selection_copied_toast), Toast.LENGTH_SHORT).show()
                         chromeMode = chromeMode.reduce(ChromeEvent.ClearSelection)
                         engineController?.clearSelection()

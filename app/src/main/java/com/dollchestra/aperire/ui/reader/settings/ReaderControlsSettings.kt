@@ -89,10 +89,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -133,6 +131,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.SwitchTransition
 import com.dollchestra.aperire.ui.designsystem.kit.fadeDuringSliderPeek
 import com.dollchestra.aperire.ui.designsystem.kit.settingsSections
+import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlin.math.abs
@@ -1713,7 +1712,7 @@ internal fun CustomTapGridEditorContent(
     var isMultiSelectMode by remember { mutableStateOf(initialMultiSelect || initialSelectedIndices.size > 1) }
     var activeDragAxis by remember { mutableStateOf<GridDragAxis?>(null) }
 
-    val haptic = LocalHapticFeedback.current
+    val haptics = AperireHaptics.current
     val isModified = isCustomGridModified(x1, x2, y1, y2, actions)
     val onCellTap: (Int) -> Unit = { index ->
         val (nextSelection, nextPrimary) = toggleGridCellSelection(
@@ -1724,7 +1723,7 @@ internal fun CustomTapGridEditorContent(
         )
         selectedIndices = nextSelection
         primarySelectedIndex = nextPrimary
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        haptics.click()
     }
 
     Column(
@@ -1800,7 +1799,7 @@ internal fun CustomTapGridEditorContent(
                             isMultiSelectMode = true
                             selectedIndices = selectedIndices + index
                             primarySelectedIndex = index
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            haptics.longPress()
                         },
                     )
 
@@ -1821,7 +1820,7 @@ internal fun CustomTapGridEditorContent(
                                 }
                                 apply(snapped)
                                 if (crossedSnapPoint) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    haptics.threshold()
                                 }
                             }
                         }
@@ -1894,11 +1893,11 @@ internal fun CustomTapGridEditorContent(
                     isMultiSelectMode = isMultiSelectMode,
                     onEnterMultiSelect = {
                         isMultiSelectMode = true
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.click()
                     },
                     onSelectAll = {
                         selectedIndices = (0..8).toSet()
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.click()
                     },
                     onExitMultiSelect = {
                         isMultiSelectMode = false
@@ -1918,7 +1917,7 @@ internal fun CustomTapGridEditorContent(
                                 }
                             }
                         }
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        haptics.click()
                     },
                 )
             }
