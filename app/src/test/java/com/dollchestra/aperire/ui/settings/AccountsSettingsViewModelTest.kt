@@ -4,6 +4,9 @@ import android.content.Context
 import android.net.Uri
 import android.os.Looper
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.FakeAndroidKeyStoreProvider
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
@@ -64,12 +67,16 @@ class AccountsSettingsViewModelTest {
     private lateinit var googleAccountStore: GoogleAccountStore
     private lateinit var userAvatarRepository: UserAvatarRepository
     private lateinit var syncSettingsStore: SyncSettingsStore
+    private lateinit var viewModelStore: ViewModelStore
+    private var viewModelSeq = 0
 
     private var mockWebDavCode = 200
 
     @Before
     fun setUp() {
         AppDataRegistry.resetForTest()
+        viewModelStore = ViewModelStore()
+        viewModelSeq = 0
         context = RuntimeEnvironment.getApplication()
         webDavConfigStore = WebDavConfigStore(context)
         googleAccountStore = GoogleAccountStore(context)
@@ -109,6 +116,7 @@ class AccountsSettingsViewModelTest {
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
         AppDataRegistry.resetForTest()
     }
@@ -138,16 +146,25 @@ class AccountsSettingsViewModelTest {
     private fun createViewModel(
         repository: CloudSyncRepository = createRepository()
     ): AccountsSettingsViewModel {
-        return AccountsSettingsViewModel(
-            application = RuntimeEnvironment.getApplication(),
-            savedStateHandle = SavedStateHandle(),
-            repository = repository,
-            webDavConfigStore = webDavConfigStore,
-            googleAccountStore = googleAccountStore,
-            userAvatarRepository = userAvatarRepository,
-            syncSettingsStore = syncSettingsStore,
-            googleAuthManager = GoogleAuthManager(context)
-        )
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return AccountsSettingsViewModel(
+                    application = RuntimeEnvironment.getApplication(),
+                    savedStateHandle = SavedStateHandle(),
+                    repository = repository,
+                    webDavConfigStore = webDavConfigStore,
+                    googleAccountStore = googleAccountStore,
+                    userAvatarRepository = userAvatarRepository,
+                    syncSettingsStore = syncSettingsStore,
+                    googleAuthManager = GoogleAuthManager(context)
+                ) as T
+            }
+        }
+        return ViewModelProvider(viewModelStore, factory)[
+            "vm-${++viewModelSeq}",
+            AccountsSettingsViewModel::class.java
+        ]
     }
 
     private fun drainMain(rounds: Int = 10) {
