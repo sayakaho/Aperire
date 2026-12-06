@@ -114,6 +114,7 @@ android {
     }
     lint {
         checkReleaseBuilds = false
+        checkTestSources = false
         checkDependencies = false
         abortOnError = true
         warningsAsErrors = false
