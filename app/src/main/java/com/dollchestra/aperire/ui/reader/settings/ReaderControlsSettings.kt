@@ -11,16 +11,16 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -42,14 +43,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Contrast
-import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -77,11 +75,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -123,14 +127,15 @@ import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSliderItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.SwitchTransition
 import com.dollchestra.aperire.ui.designsystem.kit.fadeDuringSliderPeek
 import com.dollchestra.aperire.ui.designsystem.kit.settingsSections
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
-import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // region 1. 入口与配置契约
@@ -151,6 +156,9 @@ private object ControlsDefaults {
     const val GridMinGap = 0.15f
     const val GridMinCellWeight = 0.05f
     const val GridCenterCellIndex = 4
+    const val GridSnapThreshold = 0.015f
+    const val GridModifiedEpsilon = 0.002f
+    val GridSnapPoints = floatArrayOf(0.20f, 0.25f, 0.30f, 1f / 3f, 0.50f, 2f / 3f, 0.70f, 0.75f, 0.80f)
 }
 
 private val PageTurnAnimationOptions = listOf(
@@ -161,15 +169,19 @@ private val PageTurnAnimationOptions = listOf(
     PageTurnAnimation.None
 )
 
-private val CustomTapActionOptions = listOf(
-    ReaderTapAction.NextPage,
-    ReaderTapAction.PrevPage,
-    ReaderTapAction.ToggleControls,
-    ReaderTapAction.None,
-    ReaderTapAction.ToggleBookmark,
-    ReaderTapAction.ToggleTheme,
-    ReaderTapAction.ToggleTts,
-    ReaderTapAction.ToggleAutoTurn
+private val CustomTapActionRows = listOf(
+    listOf(
+        ReaderTapAction.NextPage,
+        ReaderTapAction.PrevPage,
+        ReaderTapAction.ToggleControls,
+        ReaderTapAction.None,
+    ),
+    listOf(
+        ReaderTapAction.ToggleBookmark,
+        ReaderTapAction.ToggleTheme,
+        ReaderTapAction.ToggleTts,
+        ReaderTapAction.ToggleAutoTurn,
+    ),
 )
 
 @Composable
@@ -216,6 +228,7 @@ internal fun ControlsSettingsContent(
 
     val pageMode = rememberSetting(settingsProvider) { it.pageMode }
     val tapSidesToTurn = rememberSetting(settingsProvider) { it.tapSidesToTurn }
+    val tapZoneLayout = rememberSetting(settingsProvider) { it.tapZoneLayout }
     val autoTurnEnabled = rememberSetting(settingsProvider) { it.autoTurnEnabled }
     val volumeKeyTurn = rememberSetting(settingsProvider) { it.volumeKeyTurn }
     var showCustomGridEditor by remember { mutableStateOf(false) }
@@ -435,8 +448,18 @@ internal fun ControlsSettingsContent(
                     }
 
                     segmentedGroup(key = "switches") {
+                        if (tapZoneLayout == TapZoneLayout.Custom) {
+                            item(key = "editCustomTapGrid") {
+                                SegmentedNavigationItem(
+                                    title = stringResource(R.string.reader_settings_tap_zone_edit_grid),
+                                    subtitle = stringResource(R.string.reader_settings_tap_zone_edit_hint),
+                                    icon = Icons.Default.Edit,
+                                    onClick = { showCustomGridEditor = true }
+                                )
+                            }
+                        }
+
                         item(key = "swapTapZones") {
-                            val tapZoneLayout = rememberSetting(settingsProvider) { it.tapZoneLayout }
                             val oneHandedMode = rememberSetting(settingsProvider) { it.oneHandedMode }
                             val swapTapZones = rememberSetting(settingsProvider) { it.swapTapZones }
                             val swapTitleRes = when (tapZoneLayout) {
@@ -915,7 +938,7 @@ private fun PageTurnPreviewCanvas(
             topLeft = Offset.Zero,
             size = size,
             cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx()),
+            style = Stroke(width = 0.8.dp.toPx()),
         )
     }
 }
@@ -975,6 +998,16 @@ private fun ReadingSettings.toTapZonePreviewConfig() = TapZonePreviewConfig(
 )
 
 @Composable
+private fun TapZoneLayout.displayLabel(): String = when (this) {
+    TapZoneLayout.LeftRight -> stringResource(R.string.reader_settings_tap_zone_left_right)
+    TapZoneLayout.UpDown -> stringResource(R.string.reader_settings_tap_zone_up_down)
+    TapZoneLayout.EdgeOnly -> stringResource(R.string.reader_settings_tap_zone_edge)
+    TapZoneLayout.RightHandedL -> stringResource(R.string.reader_settings_tap_zone_right_l)
+    TapZoneLayout.LeftHandedL -> stringResource(R.string.reader_settings_tap_zone_left_l)
+    TapZoneLayout.Custom -> stringResource(R.string.reader_settings_tap_zone_custom)
+}
+
+@Composable
 private fun TapZoneCardGallery(
     config: TapZonePreviewConfig,
     isRtl: Boolean,
@@ -983,15 +1016,16 @@ private fun TapZoneCardGallery(
     modifier: Modifier = Modifier
 ) {
     LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = modifier
+            .fadeDuringSliderPeek()
+            .fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(
             items = TapZoneLayout.entries,
-            key = { it.name }
+            key = { it.name },
         ) { layout ->
-            TapZonePhoneCard(
+            TapZoneCard(
                 layout = layout,
                 config = config,
                 isRtl = isRtl,
@@ -1003,353 +1037,507 @@ private fun TapZoneCardGallery(
                         onSelectLayout(layout)
                     }
                 },
-                onEditClick = if (layout == TapZoneLayout.Custom) onOpenCustomGridEditor else null
             )
         }
     }
 }
 
 @Composable
-private fun TapZonePhoneCard(
+private fun TapZoneCard(
     layout: TapZoneLayout,
     config: TapZonePreviewConfig,
     isRtl: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
-    onEditClick: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
+    val tileShape = RoundedCornerShape(12.dp)
     val borderColor = if (isSelected) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     }
-    val containerColor = if (isSelected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.14f)
+    val cardContainerColor = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
     } else {
-        MaterialTheme.colorScheme.surfaceContainer
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
+    val labelColor = if (isSelected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Surface(
-        shape = CardShape,
-        color = containerColor,
-        border = BorderStroke(if (isSelected) 2.dp else 1.dp, borderColor),
+        shape = tileShape,
+        color = cardContainerColor,
+        border = BorderStroke(if (isSelected) 1.8.dp else 1.dp, borderColor),
         modifier = modifier
-            .width(116.dp)
-            .height(186.dp)
-            .clip(CardShape)
-            .clickable(onClick = onClick)
+            .width(96.dp)
+            .clip(tileShape)
+            .semantics {
+                role = Role.RadioButton
+                selected = isSelected
+            }
+            .clickable(onClick = onClick),
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(
+            TapZonePreviewCanvas(
+                layout = layout,
+                config = config,
+                isRtl = isRtl,
+                isSelected = isSelected,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(14.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(22.dp)
-                        .height(3.dp)
-                        .background(
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                            CircleShape
-                        )
-                )
+                    .height(84.dp)
+                    .clip(RoundedCornerShape(7.dp)),
+            )
 
-                if (isSelected) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .size(14.dp)
-                            .align(Alignment.CenterEnd)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                val baseLeft = if (isRtl) ReaderTapAction.NextPage else ReaderTapAction.PrevPage
-                val baseRight = if (isRtl) ReaderTapAction.PrevPage else ReaderTapAction.NextPage
-                val leftAction = resolveEffectiveAction(baseLeft, config.oneHandedMode, config.swapTapZones)
-                val rightAction = resolveEffectiveAction(baseRight, config.oneHandedMode, config.swapTapZones)
-                val prevAction = resolveEffectiveAction(ReaderTapAction.PrevPage, config.oneHandedMode, config.swapTapZones)
-                val nextAction = resolveEffectiveAction(ReaderTapAction.NextPage, config.oneHandedMode, config.swapTapZones)
-                val menuAction = ReaderTapAction.ToggleControls
-
-                when (layout) {
-                    TapZoneLayout.LeftRight -> {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            TapZoneCell(
-                                action = leftAction,
-                                label = leftAction.displayLabel(),
-                                icon = leftAction.displayIcon(isRtl = isRtl),
-                                modifier = Modifier.weight(0.30f)
-                            )
-                            TapZoneCell(
-                                action = menuAction,
-                                label = menuAction.displayLabel(),
-                                icon = menuAction.displayIcon(),
-                                modifier = Modifier.weight(0.40f)
-                            )
-                            TapZoneCell(
-                                action = rightAction,
-                                label = rightAction.displayLabel(),
-                                icon = rightAction.displayIcon(isRtl = isRtl),
-                                modifier = Modifier.weight(0.30f)
-                            )
-                        }
-                    }
-
-                    TapZoneLayout.UpDown -> {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(4.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            TapZoneCell(
-                                action = prevAction,
-                                label = prevAction.displayLabel(),
-                                icon = prevAction.displayIcon(isVerticalLayout = true),
-                                modifier = Modifier.weight(0.30f)
-                            )
-                            TapZoneCell(
-                                action = menuAction,
-                                label = menuAction.displayLabel(),
-                                icon = menuAction.displayIcon(isVerticalLayout = true),
-                                modifier = Modifier.weight(0.40f)
-                            )
-                            TapZoneCell(
-                                action = nextAction,
-                                label = nextAction.displayLabel(),
-                                icon = nextAction.displayIcon(isVerticalLayout = true),
-                                modifier = Modifier.weight(0.30f)
-                            )
-                        }
-                    }
-
-                    TapZoneLayout.EdgeOnly -> {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            TapZoneCell(
-                                action = leftAction,
-                                label = leftAction.displayLabel(),
-                                icon = leftAction.displayIcon(isRtl = isRtl),
-                                showLabel = false,
-                                modifier = Modifier.weight(0.15f)
-                            )
-                            TapZoneCell(
-                                action = menuAction,
-                                label = menuAction.displayLabel(),
-                                icon = menuAction.displayIcon(),
-                                modifier = Modifier.weight(0.70f)
-                            )
-                            TapZoneCell(
-                                action = rightAction,
-                                label = rightAction.displayLabel(),
-                                icon = rightAction.displayIcon(isRtl = isRtl),
-                                showLabel = false,
-                                modifier = Modifier.weight(0.15f)
-                            )
-                        }
-                    }
-
-                    TapZoneLayout.RightHandedL -> LShapeTapZonePreview(
-                        isRightHanded = true,
-                        prevAction = prevAction,
-                        nextAction = nextAction,
-                        menuAction = menuAction
-                    )
-
-                    TapZoneLayout.LeftHandedL -> LShapeTapZonePreview(
-                        isRightHanded = false,
-                        prevAction = prevAction,
-                        nextAction = nextAction,
-                        menuAction = menuAction
-                    )
-
-                    TapZoneLayout.Custom -> CustomTapGridCells(
-                        x1 = config.customTapGridX1,
-                        x2 = config.customTapGridX2,
-                        y1 = config.customTapGridY1,
-                        y2 = config.customTapGridY2,
-                        actions = config.customTapGridActions,
-                        oneHandedMode = config.oneHandedMode,
-                        swapTapZones = config.swapTapZones,
-                        resolveEffective = true,
-                        showLabels = false,
-                        isLarge = false
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            val titleText = when (layout) {
-                TapZoneLayout.LeftRight -> stringResource(R.string.reader_settings_tap_zone_left_right)
-                TapZoneLayout.UpDown -> stringResource(R.string.reader_settings_tap_zone_up_down)
-                TapZoneLayout.EdgeOnly -> stringResource(R.string.reader_settings_tap_zone_edge)
-                TapZoneLayout.RightHandedL -> stringResource(R.string.reader_settings_tap_zone_right_l)
-                TapZoneLayout.LeftHandedL -> stringResource(R.string.reader_settings_tap_zone_left_l)
-                TapZoneLayout.Custom -> stringResource(R.string.reader_settings_tap_zone_custom)
-            }
-
-            if (layout == TapZoneLayout.Custom && isSelected && onEditClick != null) {
-                Surface(
-                    shape = PillShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier
-                        .height(20.dp)
-                        .clip(PillShape)
-                        .clickable(onClick = onEditClick)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.padding(horizontal = 6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(10.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.reader_settings_tap_zone_edit_grid),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-            } else {
-                Text(
-                    text = titleText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1
-                )
-            }
+            Text(
+                text = layout.displayLabel(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                color = labelColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
 
+private data class TapZoneCanvasPalette(
+    val pageBg: Color,
+    val pageLine: Color,
+    val nextFill: Color,
+    val nextGlyph: Color,
+    val prevFill: Color,
+    val prevGlyph: Color,
+    val menuGlyph: Color,
+    val noneFill: Color,
+    val noneGlyph: Color,
+    val extraFill: Color,
+    val extraGlyph: Color,
+    val dividerStroke: Color,
+    val frameStroke: Color,
+)
+
 @Composable
-private fun LShapeTapZonePreview(
-    isRightHanded: Boolean,
-    prevAction: ReaderTapAction,
-    nextAction: ReaderTapAction,
-    menuAction: ReaderTapAction
+private fun TapZonePreviewCanvas(
+    layout: TapZoneLayout,
+    config: TapZonePreviewConfig,
+    isRtl: Boolean,
+    isSelected: Boolean,
+    modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(2f),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            val renderSideBar: @Composable () -> Unit = {
-                TapZoneCell(
-                    action = nextAction,
-                    label = nextAction.displayLabel(),
-                    icon = nextAction.displayIcon(),
-                    showLabel = false,
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .weight(1f)
-                )
+    val colors = MaterialTheme.colorScheme
+    val palette = if (isSelected) {
+        TapZoneCanvasPalette(
+            pageBg = colors.surface,
+            pageLine = colors.onSurfaceVariant.copy(alpha = 0.11f),
+            nextFill = colors.primary.copy(alpha = 0.25f),
+            nextGlyph = colors.primary.copy(alpha = 0.95f),
+            prevFill = colors.tertiary.copy(alpha = 0.14f),
+            prevGlyph = colors.tertiary.copy(alpha = 0.88f),
+            menuGlyph = colors.onSurfaceVariant.copy(alpha = 0.56f),
+            noneFill = colors.surfaceContainerLow.copy(alpha = 0.72f),
+            noneGlyph = colors.outline.copy(alpha = 0.42f),
+            extraFill = colors.secondary.copy(alpha = 0.20f),
+            extraGlyph = colors.secondary.copy(alpha = 0.90f),
+            dividerStroke = colors.primary.copy(alpha = 0.28f),
+            frameStroke = colors.outlineVariant.copy(alpha = 0.45f),
+        )
+    } else {
+        TapZoneCanvasPalette(
+            pageBg = colors.surface,
+            pageLine = colors.onSurfaceVariant.copy(alpha = 0.09f),
+            nextFill = colors.onSurfaceVariant.copy(alpha = 0.13f),
+            nextGlyph = colors.onSurfaceVariant.copy(alpha = 0.50f),
+            prevFill = colors.onSurfaceVariant.copy(alpha = 0.06f),
+            prevGlyph = colors.onSurfaceVariant.copy(alpha = 0.36f),
+            menuGlyph = colors.onSurfaceVariant.copy(alpha = 0.38f),
+            noneFill = colors.surfaceContainerLow.copy(alpha = 0.55f),
+            noneGlyph = colors.outline.copy(alpha = 0.28f),
+            extraFill = colors.onSurfaceVariant.copy(alpha = 0.10f),
+            extraGlyph = colors.onSurfaceVariant.copy(alpha = 0.44f),
+            dividerStroke = colors.outlineVariant.copy(alpha = 0.45f),
+            frameStroke = colors.outlineVariant.copy(alpha = 0.45f),
+        )
+    }
+
+    val baseLeft = if (isRtl) ReaderTapAction.NextPage else ReaderTapAction.PrevPage
+    val baseRight = if (isRtl) ReaderTapAction.PrevPage else ReaderTapAction.NextPage
+    val leftAction = resolveEffectiveAction(baseLeft, config.oneHandedMode, config.swapTapZones)
+    val rightAction = resolveEffectiveAction(baseRight, config.oneHandedMode, config.swapTapZones)
+    val prevAction = resolveEffectiveAction(ReaderTapAction.PrevPage, config.oneHandedMode, config.swapTapZones)
+    val nextAction = resolveEffectiveAction(ReaderTapAction.NextPage, config.oneHandedMode, config.swapTapZones)
+    val menuAction = ReaderTapAction.ToggleControls
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val dash = PathEffect.dashPathEffect(floatArrayOf(2.8.dp.toPx(), 2.2.dp.toPx()))
+        val dividerW = 0.8.dp.toPx()
+
+        drawRect(color = palette.pageBg)
+        drawMiniPageLines(
+            offsetX = 0f,
+            width = w,
+            height = h,
+            lineColor = palette.pageLine,
+            alpha = 1f,
+            variant = 0,
+        )
+
+        when (layout) {
+            TapZoneLayout.LeftRight -> {
+                val x1 = w * 0.30f
+                val x2 = w * 0.70f
+                drawTapZoneRect(0f, 0f, x1, h, leftAction, palette, isRtl = isRtl)
+                drawTapZoneRect(x1, 0f, x2, h, menuAction, palette, isRtl = isRtl)
+                drawTapZoneRect(x2, 0f, w, h, rightAction, palette, isRtl = isRtl)
+                drawLine(palette.dividerStroke, Offset(x1, 0f), Offset(x1, h), dividerW, pathEffect = dash)
+                drawLine(palette.dividerStroke, Offset(x2, 0f), Offset(x2, h), dividerW, pathEffect = dash)
             }
-            val renderPrimaryPane: @Composable () -> Unit = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .weight(2f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    TapZoneCell(
-                        action = prevAction,
-                        label = prevAction.displayLabel(),
-                        icon = prevAction.displayIcon(),
-                        showLabel = false,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        val firstCell = if (isRightHanded) prevAction else menuAction
-                        val secondCell = if (isRightHanded) menuAction else prevAction
-                        TapZoneCell(
-                            action = firstCell,
-                            label = firstCell.displayLabel(),
-                            icon = firstCell.displayIcon(),
-                            showLabel = false,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TapZoneCell(
-                            action = secondCell,
-                            label = secondCell.displayLabel(),
-                            icon = secondCell.displayIcon(),
-                            showLabel = false,
-                            modifier = Modifier.weight(1f)
+
+            TapZoneLayout.UpDown -> {
+                val y1 = h * 0.30f
+                val y2 = h * 0.70f
+                drawTapZoneRect(0f, 0f, w, y1, prevAction, palette, isVerticalAxis = true)
+                drawTapZoneRect(0f, y1, w, y2, menuAction, palette, isVerticalAxis = true)
+                drawTapZoneRect(0f, y2, w, h, nextAction, palette, isVerticalAxis = true)
+                drawLine(palette.dividerStroke, Offset(0f, y1), Offset(w, y1), dividerW, pathEffect = dash)
+                drawLine(palette.dividerStroke, Offset(0f, y2), Offset(w, y2), dividerW, pathEffect = dash)
+            }
+
+            TapZoneLayout.EdgeOnly -> {
+                val x1 = w * 0.16f
+                val x2 = w * 0.84f
+                drawTapZoneRect(0f, 0f, x1, h, leftAction, palette, isRtl = isRtl)
+                drawTapZoneRect(x1, 0f, x2, h, menuAction, palette, isRtl = isRtl)
+                drawTapZoneRect(x2, 0f, w, h, rightAction, palette, isRtl = isRtl)
+                drawLine(palette.dividerStroke, Offset(x1, 0f), Offset(x1, h), dividerW, pathEffect = dash)
+                drawLine(palette.dividerStroke, Offset(x2, 0f), Offset(x2, h), dividerW, pathEffect = dash)
+            }
+
+            TapZoneLayout.RightHandedL -> drawLShapeTapZones(
+                isRightHanded = true,
+                prevAction = prevAction,
+                nextAction = nextAction,
+                menuAction = menuAction,
+                palette = palette,
+                isRtl = isRtl,
+                dividerWidth = dividerW,
+                dash = dash,
+            )
+
+            TapZoneLayout.LeftHandedL -> drawLShapeTapZones(
+                isRightHanded = false,
+                prevAction = prevAction,
+                nextAction = nextAction,
+                menuAction = menuAction,
+                palette = palette,
+                isRtl = isRtl,
+                dividerWidth = dividerW,
+                dash = dash,
+            )
+
+            TapZoneLayout.Custom -> {
+                val xs = floatArrayOf(0f, w * config.customTapGridX1, w * config.customTapGridX2, w)
+                val ys = floatArrayOf(0f, h * config.customTapGridY1, h * config.customTapGridY2, h)
+                for (row in 0..2) {
+                    for (col in 0..2) {
+                        val rawAction = config.customTapGridActions.getOrElse(row * 3 + col) { ReaderTapAction.ToggleControls }
+                        val effective = resolveEffectiveAction(rawAction, config.oneHandedMode, config.swapTapZones)
+                        drawTapZoneRect(
+                            left = xs[col],
+                            top = ys[row],
+                            right = xs[col + 1],
+                            bottom = ys[row + 1],
+                            action = effective,
+                            palette = palette,
+                            isRtl = isRtl,
+                            compactGlyph = true,
                         )
                     }
                 }
-            }
-
-            if (isRightHanded) {
-                renderPrimaryPane()
-                renderSideBar()
-            } else {
-                renderSideBar()
-                renderPrimaryPane()
+                for (i in 1..2) {
+                    drawLine(palette.dividerStroke, Offset(xs[i], 0f), Offset(xs[i], h), dividerW, pathEffect = dash)
+                    drawLine(palette.dividerStroke, Offset(0f, ys[i]), Offset(w, ys[i]), dividerW, pathEffect = dash)
+                }
             }
         }
-        TapZoneCell(
-            action = nextAction,
-            label = nextAction.displayLabel(),
-            icon = nextAction.displayIcon(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+
+        drawRoundRect(
+            color = palette.frameStroke,
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
+            style = Stroke(width = 0.8.dp.toPx()),
         )
     }
+}
+
+private fun DrawScope.drawLShapeTapZones(
+    isRightHanded: Boolean,
+    prevAction: ReaderTapAction,
+    nextAction: ReaderTapAction,
+    menuAction: ReaderTapAction,
+    palette: TapZoneCanvasPalette,
+    isRtl: Boolean,
+    dividerWidth: Float,
+    dash: PathEffect,
+) {
+    val w = size.width
+    val h = size.height
+    val x1 = w / 3f
+    val x2 = w * 2f / 3f
+    val y1 = h / 3f
+    val y2 = h * 2f / 3f
+
+    val nextPath = Path().apply {
+        if (isRightHanded) {
+            moveTo(x2, 0f)
+            lineTo(w, 0f)
+            lineTo(w, h)
+            lineTo(0f, h)
+            lineTo(0f, y2)
+            lineTo(x2, y2)
+            close()
+        } else {
+            moveTo(0f, 0f)
+            lineTo(x1, 0f)
+            lineTo(x1, y2)
+            lineTo(w, y2)
+            lineTo(w, h)
+            lineTo(0f, h)
+            close()
+        }
+    }
+
+    val prevPath = Path().apply {
+        if (isRightHanded) {
+            moveTo(0f, 0f)
+            lineTo(x2, 0f)
+            lineTo(x2, y1)
+            lineTo(x1, y1)
+            lineTo(x1, y2)
+            lineTo(0f, y2)
+            close()
+        } else {
+            moveTo(x1, 0f)
+            lineTo(w, 0f)
+            lineTo(w, y2)
+            lineTo(x2, y2)
+            lineTo(x2, y1)
+            lineTo(x1, y1)
+            close()
+        }
+    }
+
+    val nextFill = palette.fillFor(nextAction)
+    if (nextFill != Color.Transparent) {
+        drawPath(path = nextPath, color = nextFill)
+    }
+    val prevFill = palette.fillFor(prevAction)
+    if (prevFill != Color.Transparent) {
+        drawPath(path = prevPath, color = prevFill)
+    }
+
+    val boundaryPath = Path().apply {
+        if (isRightHanded) {
+            moveTo(x2, 0f)
+            lineTo(x2, y2)
+            lineTo(0f, y2)
+            moveTo(x1, y2)
+            lineTo(x1, y1)
+            lineTo(x2, y1)
+        } else {
+            moveTo(x1, 0f)
+            lineTo(x1, y2)
+            lineTo(w, y2)
+            moveTo(x2, y2)
+            lineTo(x2, y1)
+            lineTo(x1, y1)
+        }
+    }
+    drawPath(
+        path = boundaryPath,
+        color = palette.dividerStroke,
+        style = Stroke(width = dividerWidth, pathEffect = dash),
+    )
+
+    val prevCenterX = if (isRightHanded) x1 else x2
+    drawTapZoneGlyph(
+        center = Offset(prevCenterX, y1 * 0.5f),
+        maxDim = minOf(x1, y1),
+        action = prevAction,
+        palette = palette,
+        isRtl = isRtl,
+    )
+    drawTapZoneGlyph(
+        center = Offset(w * 0.5f, h * 0.5f),
+        maxDim = minOf(x1, y1),
+        action = menuAction,
+        palette = palette,
+        isRtl = isRtl,
+    )
+    drawTapZoneGlyph(
+        center = Offset(w * 0.5f, (y2 + h) * 0.5f),
+        maxDim = minOf(x1, y1),
+        action = nextAction,
+        palette = palette,
+        isRtl = isRtl,
+    )
+}
+
+private fun DrawScope.drawTapZoneRect(
+    left: Float,
+    top: Float,
+    right: Float,
+    bottom: Float,
+    action: ReaderTapAction,
+    palette: TapZoneCanvasPalette,
+    isVerticalAxis: Boolean = false,
+    isRtl: Boolean = false,
+    compactGlyph: Boolean = false,
+) {
+    val rectW = (right - left).coerceAtLeast(0f)
+    val rectH = (bottom - top).coerceAtLeast(0f)
+    val fill = palette.fillFor(action)
+    if (fill != Color.Transparent && rectW > 0f && rectH > 0f) {
+        drawRect(
+            color = fill,
+            topLeft = Offset(left, top),
+            size = Size(rectW, rectH),
+        )
+    }
+    drawTapZoneGlyph(
+        center = Offset((left + right) * 0.5f, (top + bottom) * 0.5f),
+        maxDim = minOf(rectW, rectH),
+        action = action,
+        palette = palette,
+        isVerticalAxis = isVerticalAxis,
+        isRtl = isRtl,
+        compact = compactGlyph,
+    )
+}
+
+private fun TapZoneCanvasPalette.fillFor(action: ReaderTapAction): Color = when (action) {
+    ReaderTapAction.NextPage -> nextFill
+    ReaderTapAction.PrevPage -> prevFill
+    ReaderTapAction.ToggleControls -> Color.Transparent
+    ReaderTapAction.None -> noneFill
+    ReaderTapAction.ToggleBookmark,
+    ReaderTapAction.ToggleTheme,
+    ReaderTapAction.ToggleTts,
+    ReaderTapAction.ToggleAutoTurn -> extraFill
+}
+
+private fun DrawScope.drawTapZoneGlyph(
+    center: Offset,
+    maxDim: Float,
+    action: ReaderTapAction,
+    palette: TapZoneCanvasPalette,
+    isVerticalAxis: Boolean = false,
+    isRtl: Boolean = false,
+    compact: Boolean = false,
+) {
+    val minDrawablePx = 10.dp.toPx()
+    if (maxDim < minDrawablePx) return
+
+    val strokeWidth = if (compact) 1.25.dp.toPx() else 1.5.dp.toPx()
+    val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val maxRadius = if (compact) 3.2.dp.toPx() else 4.2.dp.toPx()
+    val r = (maxDim * 0.24f).coerceAtMost(maxRadius)
+
+    when (action) {
+        ReaderTapAction.NextPage,
+        ReaderTapAction.PrevPage -> {
+            val isForward = action == ReaderTapAction.NextPage
+            val tint = if (isForward) palette.nextGlyph else palette.prevGlyph
+            val path = Path().apply {
+                when {
+                    isVerticalAxis && isForward -> {
+                        moveTo(center.x - r, center.y - r * 0.45f)
+                        lineTo(center.x, center.y + r * 0.55f)
+                        lineTo(center.x + r, center.y - r * 0.45f)
+                    }
+                    isVerticalAxis -> {
+                        moveTo(center.x - r, center.y + r * 0.45f)
+                        lineTo(center.x, center.y - r * 0.55f)
+                        lineTo(center.x + r, center.y + r * 0.45f)
+                    }
+                    isForward xor isRtl -> {
+                        moveTo(center.x - r * 0.45f, center.y - r)
+                        lineTo(center.x + r * 0.55f, center.y)
+                        lineTo(center.x - r * 0.45f, center.y + r)
+                    }
+                    else -> {
+                        moveTo(center.x + r * 0.45f, center.y - r)
+                        lineTo(center.x - r * 0.55f, center.y)
+                        lineTo(center.x + r * 0.45f, center.y + r)
+                    }
+                }
+            }
+            drawPath(path = path, color = tint, style = stroke)
+        }
+
+        ReaderTapAction.ToggleControls -> {
+            drawCircle(
+                color = palette.pageBg.copy(alpha = 0.92f),
+                radius = r * 1.65f,
+                center = center,
+            )
+            val halfW = r * 0.95f
+            val dy = r * 0.68f
+            for (row in -1..1) {
+                val y = center.y + row * dy
+                drawLine(
+                    color = palette.menuGlyph,
+                    start = Offset(center.x - halfW, y),
+                    end = Offset(center.x + halfW, y),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+
+        ReaderTapAction.None -> {
+            drawLine(
+                color = palette.noneGlyph,
+                start = Offset(center.x - r * 0.7f, center.y),
+                end = Offset(center.x + r * 0.7f, center.y),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round,
+            )
+        }
+
+        ReaderTapAction.ToggleBookmark,
+        ReaderTapAction.ToggleTheme,
+        ReaderTapAction.ToggleTts,
+        ReaderTapAction.ToggleAutoTurn -> {
+            val diamond = Path().apply {
+                moveTo(center.x, center.y - r * 0.8f)
+                lineTo(center.x + r * 0.8f, center.y)
+                lineTo(center.x, center.y + r * 0.8f)
+                lineTo(center.x - r * 0.8f, center.y)
+                close()
+            }
+            drawPath(path = diamond, color = palette.extraGlyph)
+        }
+    }
+}
+
+private enum class GridDragAxis {
+    Columns,
+    Rows,
 }
 
 @Composable
@@ -1359,20 +1547,11 @@ private fun CustomTapGridCells(
     y1: Float,
     y2: Float,
     actions: List<ReaderTapAction>,
-    oneHandedMode: Boolean = false,
-    swapTapZones: Boolean = false,
-    resolveEffective: Boolean = false,
-    showLabels: Boolean = true,
-    isLarge: Boolean = false,
-    selectedIndex: Int? = null,
-    onCellClick: ((Int) -> Unit)? = null
+    selectedIndices: Set<Int>,
+    onCellClick: (Int) -> Unit,
+    onCellLongClick: (Int) -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
         for (row in 0..2) {
             val rowWeight = when (row) {
                 0 -> y1
@@ -1384,7 +1563,6 @@ private fun CustomTapGridCells(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(rowWeight),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 for (col in 0..2) {
                     val colWeight = when (col) {
@@ -1394,22 +1572,16 @@ private fun CustomTapGridCells(
                     }.coerceAtLeast(ControlsDefaults.GridMinCellWeight)
 
                     val index = row * 3 + col
-                    val rawAction = actions.getOrElse(index) { ReaderTapAction.ToggleControls }
-                    val displayAction = if (resolveEffective) {
-                        resolveEffectiveAction(rawAction, oneHandedMode, swapTapZones)
-                    } else {
-                        rawAction
-                    }
+                    val displayAction = actions.getOrElse(index) { ReaderTapAction.ToggleControls }
 
                     TapZoneCell(
                         action = displayAction,
                         label = displayAction.displayLabel(),
                         icon = displayAction.displayIcon(),
-                        showLabel = showLabels,
-                        isLarge = isLarge,
-                        isSelected = selectedIndex == index,
-                        onClick = onCellClick?.let { callback -> { callback(index) } },
-                        modifier = Modifier.weight(colWeight)
+                        isSelected = index in selectedIndices,
+                        onClick = { onCellClick(index) },
+                        onLongClick = { onCellLongClick(index) },
+                        modifier = Modifier.weight(colWeight),
                     )
                 }
             }
@@ -1417,246 +1589,728 @@ private fun CustomTapGridCells(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GridSelectionOverlay(
+    x1: Float,
+    x2: Float,
+    y1: Float,
+    y2: Float,
+    selectedIndices: Set<Int>,
+    modifier: Modifier = Modifier,
+) {
+    if (selectedIndices.isEmpty()) return
+
+    val borderColor = MaterialTheme.colorScheme.primary
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val strokeW = 2.dp.toPx()
+        val inset = strokeW / 2f
+        val innerCorner = (16.dp.toPx() - inset).coerceAtLeast(0f)
+        val xs = floatArrayOf(0f, size.width * x1, size.width * x2, size.width)
+        val ys = floatArrayOf(0f, size.height * y1, size.height * y2, size.height)
+
+        var mergedPath: Path? = null
+        for (index in selectedIndices) {
+            val cellPath = buildSelectionCellPath(
+                index = index,
+                selectedIndices = selectedIndices,
+                xs = xs,
+                ys = ys,
+                inset = inset,
+                innerCorner = innerCorner,
+            )
+            mergedPath = if (mergedPath == null) {
+                cellPath
+            } else {
+                Path.combine(PathOperation.Union, mergedPath, cellPath)
+            }
+        }
+
+        mergedPath?.let { path ->
+            drawPath(
+                path = path,
+                color = borderColor,
+                style = Stroke(width = strokeW, join = StrokeJoin.Round),
+            )
+        }
+    }
+}
+
+private fun buildSelectionCellPath(
+    index: Int,
+    selectedIndices: Set<Int>,
+    xs: FloatArray,
+    ys: FloatArray,
+    inset: Float,
+    innerCorner: Float,
+): Path {
+    val row = index / 3
+    val col = index % 3
+    val overlapPx = 0.5f
+    val hasRightNeighbor = col < 2 && (row * 3 + col + 1) in selectedIndices
+    val hasBottomNeighbor = row < 2 && ((row + 1) * 3 + col) in selectedIndices
+
+    val left = if (col == 0) inset else xs[col]
+    val right = if (col == 2) xs[3] - inset else xs[col + 1] + if (hasRightNeighbor) overlapPx else 0f
+    val top = if (row == 0) inset else ys[row]
+    val bottom = if (row == 2) ys[3] - inset else ys[row + 1] + if (hasBottomNeighbor) overlapPx else 0f
+
+    val corner = CornerRadius(innerCorner)
+    return Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = left,
+                top = top,
+                right = right,
+                bottom = bottom,
+                topLeftCornerRadius = if (row == 0 && col == 0) corner else CornerRadius.Zero,
+                topRightCornerRadius = if (row == 0 && col == 2) corner else CornerRadius.Zero,
+                bottomLeftCornerRadius = if (row == 2 && col == 0) corner else CornerRadius.Zero,
+                bottomRightCornerRadius = if (row == 2 && col == 2) corner else CornerRadius.Zero,
+            )
+        )
+    }
+}
+
 @Composable
 private fun CustomTapGridEditorSheet(
     initialSettings: ReadingSettings,
     onSave: (x1: Float, x2: Float, y1: Float, y2: Float, actions: List<ReaderTapAction>) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+) {
+    AperireModalBottomSheet(
+        onDismissRequest = onDismiss,
+    ) {
+        CustomTapGridEditorContent(
+            initialSettings = initialSettings,
+            onSave = onSave,
+        )
+    }
+}
+
+@Composable
+internal fun CustomTapGridEditorContent(
+    initialSettings: ReadingSettings,
+    onSave: (x1: Float, x2: Float, y1: Float, y2: Float, actions: List<ReaderTapAction>) -> Unit,
+    modifier: Modifier = Modifier,
+    initialSelectedIndices: Set<Int> = setOf(ControlsDefaults.GridCenterCellIndex),
+    initialMultiSelect: Boolean = false,
 ) {
     var x1 by remember { mutableFloatStateOf(initialSettings.customTapGridX1) }
     var x2 by remember { mutableFloatStateOf(initialSettings.customTapGridX2) }
     var y1 by remember { mutableFloatStateOf(initialSettings.customTapGridY1) }
     var y2 by remember { mutableFloatStateOf(initialSettings.customTapGridY2) }
     var actions by remember { mutableStateOf(initialSettings.customTapGridActions) }
-    var selectedIndex by remember { mutableIntStateOf(ControlsDefaults.GridCenterCellIndex) }
+    var selectedIndices by remember {
+        mutableStateOf(
+            initialSelectedIndices.ifEmpty { setOf(ControlsDefaults.GridCenterCellIndex) }
+        )
+    }
+    var primarySelectedIndex by remember {
+        mutableIntStateOf(
+            initialSelectedIndices.firstOrNull() ?: ControlsDefaults.GridCenterCellIndex
+        )
+    }
+    var isMultiSelectMode by remember { mutableStateOf(initialMultiSelect || initialSelectedIndices.size > 1) }
+    var activeDragAxis by remember { mutableStateOf<GridDragAxis?>(null) }
 
     val haptic = LocalHapticFeedback.current
+    val isModified = isCustomGridModified(x1, x2, y1, y2, actions)
+    val onCellTap: (Int) -> Unit = { index ->
+        val (nextSelection, nextPrimary) = toggleGridCellSelection(
+            index = index,
+            selectedIndices = selectedIndices,
+            primarySelectedIndex = primarySelectedIndex,
+            isMultiSelectMode = isMultiSelectMode,
+        )
+        selectedIndices = nextSelection
+        primarySelectedIndex = nextPrimary
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
 
-    AperireModalBottomSheet(
-        onDismissRequest = onDismiss,
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp),
     ) {
+        GridEditorHeaderRow(
+            isResetEnabled = isModified,
+            onReset = {
+                x1 = ReadingSettings.DEFAULT.customTapGridX1
+                x2 = ReadingSettings.DEFAULT.customTapGridX2
+                y1 = ReadingSettings.DEFAULT.customTapGridY1
+                y2 = ReadingSettings.DEFAULT.customTapGridY2
+                actions = DEFAULT_CUSTOM_TAP_GRID_ACTIONS
+                selectedIndices = setOf(ControlsDefaults.GridCenterCellIndex)
+                primarySelectedIndex = ControlsDefaults.GridCenterCellIndex
+                isMultiSelectMode = false
+            },
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
+            GridRatioReadoutRow(
+                x1 = x1,
+                x2 = x2,
+                y1 = y1,
+                y2 = y2,
+                activeDragAxis = activeDragAxis,
+            )
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                 modifier = Modifier
+                    .widthIn(max = 224.dp)
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .aspectRatio(0.78f),
             ) {
-                Text(
-                    text = stringResource(R.string.reader_settings_tap_zone_custom),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                val pageLineColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f)
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val widthPx = constraints.maxWidth.toFloat()
+                    val heightPx = constraints.maxHeight.toFloat()
 
-                TextButton(
-                    onClick = {
-                        x1 = ReadingSettings.DEFAULT.customTapGridX1
-                        x2 = ReadingSettings.DEFAULT.customTapGridX2
-                        y1 = ReadingSettings.DEFAULT.customTapGridY1
-                        y2 = ReadingSettings.DEFAULT.customTapGridY2
-                        actions = DEFAULT_CUSTOM_TAP_GRID_ACTIONS
-                        selectedIndex = ControlsDefaults.GridCenterCellIndex
-                    },
-                    shape = PillShape
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.reader_settings_tap_zone_reset_grid),
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.reader_settings_tap_zone_edit_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .width(204.dp)
-                        .height(272.dp)
-                ) {
-                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val widthPx = constraints.maxWidth.toFloat()
-                        val heightPx = constraints.maxHeight.toFloat()
-
-                        CustomTapGridCells(
-                            x1 = x1,
-                            x2 = x2,
-                            y1 = y1,
-                            y2 = y2,
-                            actions = actions,
-                            isLarge = true,
-                            selectedIndex = selectedIndex,
-                            onCellClick = { index ->
-                                selectedIndex = index
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawMiniPageLines(
+                            offsetX = 0f,
+                            width = size.width,
+                            height = size.height,
+                            lineColor = pageLineColor,
+                            alpha = 1f,
+                            variant = 0,
                         )
+                    }
 
-                        val updateBound: (Float, Float, Float, Float, Float, (Float) -> Unit) -> Unit =
-                            { current, deltaPx, dimPx, minBound, maxBound, apply ->
-                                val next = ((current * dimPx + deltaPx) / dimPx).coerceIn(minBound, maxBound)
-                                if (next != current) {
-                                    apply(next)
+                    CustomTapGridCells(
+                        x1 = x1,
+                        x2 = x2,
+                        y1 = y1,
+                        y2 = y2,
+                        actions = actions,
+                        selectedIndices = selectedIndices,
+                        onCellClick = onCellTap,
+                        onCellLongClick = { index ->
+                            isMultiSelectMode = true
+                            selectedIndices = selectedIndices + index
+                            primarySelectedIndex = index
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        },
+                    )
+
+                    GridSelectionOverlay(
+                        x1 = x1,
+                        x2 = x2,
+                        y1 = y1,
+                        y2 = y2,
+                        selectedIndices = selectedIndices,
+                    )
+
+                    val applySnappedBound: (Float, Float, Float, Float, (Float) -> Unit) -> Unit =
+                        { current, rawNext, minBound, maxBound, apply ->
+                            val snapped = snapGridBound(rawNext, minBound, maxBound)
+                            if (abs(snapped - current) > 0.0005f) {
+                                val crossedSnapPoint = ControlsDefaults.GridSnapPoints.any { point ->
+                                    abs(snapped - point) < 0.001f && abs(current - point) >= 0.001f
+                                }
+                                apply(snapped)
+                                if (crossedSnapPoint) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
-
-                        GridDividerHandle(
-                            isVertical = true,
-                            fraction = x1,
-                            dimensionPx = widthPx,
-                            onDrag = { deltaX ->
-                                val maxBound = (x2 - ControlsDefaults.GridMinGap).coerceAtLeast(ControlsDefaults.GridMinBound)
-                                updateBound(x1, deltaX, widthPx, ControlsDefaults.GridMinBound, maxBound) { x1 = it }
-                            }
-                        )
-
-                        GridDividerHandle(
-                            isVertical = true,
-                            fraction = x2,
-                            dimensionPx = widthPx,
-                            onDrag = { deltaX ->
-                                val minBound = (x1 + ControlsDefaults.GridMinGap).coerceAtMost(ControlsDefaults.GridMaxBound)
-                                updateBound(x2, deltaX, widthPx, minBound, ControlsDefaults.GridMaxBound) { x2 = it }
-                            }
-                        )
-
-                        GridDividerHandle(
-                            isVertical = false,
-                            fraction = y1,
-                            dimensionPx = heightPx,
-                            onDrag = { deltaY ->
-                                val maxBound = (y2 - ControlsDefaults.GridMinGap).coerceAtLeast(ControlsDefaults.GridMinBound)
-                                updateBound(y1, deltaY, heightPx, ControlsDefaults.GridMinBound, maxBound) { y1 = it }
-                            }
-                        )
-
-                        GridDividerHandle(
-                            isVertical = false,
-                            fraction = y2,
-                            dimensionPx = heightPx,
-                            onDrag = { deltaY ->
-                                val minBound = (y1 + ControlsDefaults.GridMinGap).coerceAtMost(ControlsDefaults.GridMaxBound)
-                                updateBound(y2, deltaY, heightPx, minBound, ControlsDefaults.GridMaxBound) { y2 = it }
-                            }
-                        )
-                    }
-                }
-
-                val currentSelectedAction = actions.getOrElse(selectedIndex) { ReaderTapAction.ToggleControls }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    CustomTapActionOptions.forEach { option ->
-                        val isOptionSelected = option == currentSelectedAction
-                        Surface(
-                            shape = PillShape,
-                            color = if (isOptionSelected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            border = if (isOptionSelected) {
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-                            } else {
-                                null
-                            },
-                            modifier = Modifier
-                                .clip(PillShape)
-                                .clickable {
-                                    actions = actions.toMutableList().also { list ->
-                                        if (selectedIndex in list.indices) {
-                                            list[selectedIndex] = option
-                                        }
-                                    }
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                }
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = option.displayIcon(),
-                                    contentDescription = null,
-                                    tint = if (isOptionSelected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = option.displayLabel(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isOptionSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isOptionSelected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    maxLines = 1
-                                )
-                            }
                         }
-                    }
-                }
 
-                if (initialSettings.oneHandedMode || initialSettings.swapTapZones) {
-                    Text(
-                        text = stringResource(R.string.reader_settings_tap_zone_custom_override_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
+                    GridDividerHandle(
+                        isVertical = true,
+                        fraction = x1,
+                        dimensionPx = widthPx,
+                        onDragStateChange = { dragging ->
+                            activeDragAxis = if (dragging) GridDragAxis.Columns else null
+                        },
+                        onDragToFraction = { rawNext ->
+                            val maxBound = (x2 - ControlsDefaults.GridMinGap).coerceAtLeast(ControlsDefaults.GridMinBound)
+                            applySnappedBound(x1, rawNext, ControlsDefaults.GridMinBound, maxBound) { x1 = it }
+                        },
+                    )
+
+                    GridDividerHandle(
+                        isVertical = true,
+                        fraction = x2,
+                        dimensionPx = widthPx,
+                        onDragStateChange = { dragging ->
+                            activeDragAxis = if (dragging) GridDragAxis.Columns else null
+                        },
+                        onDragToFraction = { rawNext ->
+                            val minBound = (x1 + ControlsDefaults.GridMinGap).coerceAtMost(ControlsDefaults.GridMaxBound)
+                            applySnappedBound(x2, rawNext, minBound, ControlsDefaults.GridMaxBound) { x2 = it }
+                        },
+                    )
+
+                    GridDividerHandle(
+                        isVertical = false,
+                        fraction = y1,
+                        dimensionPx = heightPx,
+                        onDragStateChange = { dragging ->
+                            activeDragAxis = if (dragging) GridDragAxis.Rows else null
+                        },
+                        onDragToFraction = { rawNext ->
+                            val maxBound = (y2 - ControlsDefaults.GridMinGap).coerceAtLeast(ControlsDefaults.GridMinBound)
+                            applySnappedBound(y1, rawNext, ControlsDefaults.GridMinBound, maxBound) { y1 = it }
+                        },
+                    )
+
+                    GridDividerHandle(
+                        isVertical = false,
+                        fraction = y2,
+                        dimensionPx = heightPx,
+                        onDragStateChange = { dragging ->
+                            activeDragAxis = if (dragging) GridDragAxis.Rows else null
+                        },
+                        onDragToFraction = { rawNext ->
+                            val minBound = (y1 + ControlsDefaults.GridMinGap).coerceAtMost(ControlsDefaults.GridMaxBound)
+                            applySnappedBound(y2, rawNext, minBound, ControlsDefaults.GridMaxBound) { y2 = it }
+                        },
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Button(
-                onClick = { onSave(x1, x2, y1, y2, actions) },
-                shape = PillShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp)
+            val uniformSelectedAction = selectedIndices
+                .map { actions.getOrElse(it) { ReaderTapAction.ToggleControls } }
+                .distinct()
+                .singleOrNull()
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.reader_settings_tap_zone_save),
-                    fontWeight = FontWeight.SemiBold
+                GridSelectionActionHeader(
+                    selectedIndices = selectedIndices,
+                    uniformAction = uniformSelectedAction,
+                    isMultiSelectMode = isMultiSelectMode,
+                    onEnterMultiSelect = {
+                        isMultiSelectMode = true
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    },
+                    onSelectAll = {
+                        selectedIndices = (0..8).toSet()
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    },
+                    onExitMultiSelect = {
+                        isMultiSelectMode = false
+                        val anchor = primarySelectedIndex.takeIf { it in selectedIndices } ?: selectedIndices.first()
+                        selectedIndices = setOf(anchor)
+                        primarySelectedIndex = anchor
+                    },
+                )
+
+                GridActionTileMatrix(
+                    uniformSelectedAction = uniformSelectedAction,
+                    onSelectAction = { option ->
+                        actions = actions.toMutableList().also { list ->
+                            selectedIndices.forEach { index ->
+                                if (index in list.indices) {
+                                    list[index] = option
+                                }
+                            }
+                        }
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    },
                 )
             }
+
+            if (initialSettings.oneHandedMode || initialSettings.swapTapZones) {
+                GridOverrideHintBanner()
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Button(
+            onClick = { onSave(x1, x2, y1, y2, actions) },
+            shape = PillShape,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.reader_settings_tap_zone_save),
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+private fun isCustomGridModified(
+    x1: Float,
+    x2: Float,
+    y1: Float,
+    y2: Float,
+    actions: List<ReaderTapAction>,
+): Boolean = abs(x1 - ReadingSettings.DEFAULT.customTapGridX1) > ControlsDefaults.GridModifiedEpsilon ||
+    abs(x2 - ReadingSettings.DEFAULT.customTapGridX2) > ControlsDefaults.GridModifiedEpsilon ||
+    abs(y1 - ReadingSettings.DEFAULT.customTapGridY1) > ControlsDefaults.GridModifiedEpsilon ||
+    abs(y2 - ReadingSettings.DEFAULT.customTapGridY2) > ControlsDefaults.GridModifiedEpsilon ||
+    actions != DEFAULT_CUSTOM_TAP_GRID_ACTIONS
+
+private fun toggleGridCellSelection(
+    index: Int,
+    selectedIndices: Set<Int>,
+    primarySelectedIndex: Int,
+    isMultiSelectMode: Boolean,
+): Pair<Set<Int>, Int> {
+    if (!isMultiSelectMode) return setOf(index) to index
+    if (index !in selectedIndices) return (selectedIndices + index) to index
+    if (selectedIndices.size <= 1) return selectedIndices to primarySelectedIndex
+    val next = selectedIndices - index
+    val nextPrimary = if (primarySelectedIndex == index) next.last() else primarySelectedIndex
+    return next to nextPrimary
+}
+
+@Composable
+private fun GridEditorHeaderRow(
+    isResetEnabled: Boolean,
+    onReset: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.reader_settings_tap_zone_custom),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = stringResource(R.string.reader_settings_tap_zone_edit_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        TextButton(
+            onClick = onReset,
+            enabled = isResetEnabled,
+            shape = PillShape,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Refresh,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = stringResource(R.string.reader_settings_tap_zone_reset_grid),
+                fontWeight = FontWeight.Medium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GridSelectionActionHeader(
+    selectedIndices: Set<Int>,
+    uniformAction: ReaderTapAction?,
+    isMultiSelectMode: Boolean,
+    onEnterMultiSelect: () -> Unit,
+    onSelectAll: () -> Unit,
+    onExitMultiSelect: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        uniformAction?.let { tapActionAccentColor(it) }
+                            ?: MaterialTheme.colorScheme.primary
+                    )
+            )
+            Text(
+                text = if (selectedIndices.size == 1) {
+                    gridCellPositionLabel(selectedIndices.first())
+                } else {
+                    stringResource(R.string.reader_settings_tap_zone_selected_count, selectedIndices.size)
+                },
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Text(
+                text = "·",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.outline,
+            )
+            Text(
+                text = uniformAction?.displayLabel()
+                    ?: stringResource(R.string.reader_settings_tap_zone_mixed_actions),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (isMultiSelectMode) {
+                if (selectedIndices.size < 9) {
+                    SelectionHeaderPillButton(
+                        text = stringResource(R.string.reader_settings_tap_zone_select_all),
+                        highlighted = false,
+                        onClick = onSelectAll,
+                    )
+                }
+                SelectionHeaderPillButton(
+                    text = stringResource(R.string.reader_settings_tap_zone_multi_select_done),
+                    highlighted = true,
+                    onClick = onExitMultiSelect,
+                )
+            } else {
+                SelectionHeaderPillButton(
+                    text = stringResource(R.string.reader_settings_tap_zone_multi_select),
+                    highlighted = false,
+                    onClick = onEnterMultiSelect,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GridActionTileMatrix(
+    uniformSelectedAction: ReaderTapAction?,
+    onSelectAction: (ReaderTapAction) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        CustomTapActionRows.forEach { rowOptions ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                rowOptions.forEach { option ->
+                    CustomTapActionTile(
+                        action = option,
+                        isSelected = option == uniformSelectedAction,
+                        onClick = { onSelectAction(option) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GridOverrideHintBanner() {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = stringResource(R.string.reader_settings_tap_zone_custom_override_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectionHeaderPillButton(
+    text: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = PillShape,
+        color = if (highlighted) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        modifier = Modifier
+            .clip(PillShape)
+            .clickable(onClick = onClick),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (highlighted) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
+}
+
+@Composable
+private fun GridRatioReadoutRow(
+    x1: Float,
+    x2: Float,
+    y1: Float,
+    y2: Float,
+    activeDragAxis: GridDragAxis?,
+) {
+    val (c1, c2, c3) = formatSplitPercentages(x1, x2)
+    val (r1, r2, r3) = formatSplitPercentages(y1, y2)
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GridRatioPill(
+            text = stringResource(R.string.reader_settings_tap_zone_grid_columns_ratio, c1, c2, c3),
+            highlighted = activeDragAxis == GridDragAxis.Columns,
+        )
+        GridRatioPill(
+            text = stringResource(R.string.reader_settings_tap_zone_grid_rows_ratio, r1, r2, r3),
+            highlighted = activeDragAxis == GridDragAxis.Rows,
+        )
+    }
+}
+
+@Composable
+private fun GridRatioPill(
+    text: String,
+    highlighted: Boolean,
+) {
+    Surface(
+        shape = PillShape,
+        color = if (highlighted) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
+        },
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (highlighted) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun CustomTapActionTile(
+    action: ReaderTapAction,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tileShape = RoundedCornerShape(12.dp)
+    val accent = tapActionAccentColor(action)
+    val containerColor = if (isSelected) {
+        when (action) {
+            ReaderTapAction.NextPage -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            ReaderTapAction.PrevPage -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+            ReaderTapAction.ToggleControls -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            ReaderTapAction.None -> MaterialTheme.colorScheme.surfaceContainerHighest
+            ReaderTapAction.ToggleBookmark,
+            ReaderTapAction.ToggleTheme,
+            ReaderTapAction.ToggleTts,
+            ReaderTapAction.ToggleAutoTurn -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+        }
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
+    val borderColor = if (isSelected) {
+        accent
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    }
+    val contentColor = if (isSelected) {
+        accent
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        shape = tileShape,
+        color = containerColor,
+        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
+        modifier = modifier
+            .height(54.dp)
+            .clip(tileShape)
+            .semantics {
+                role = Role.RadioButton
+                selected = isSelected
+            }
+            .clickable(onClick = onClick),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+        ) {
+            Icon(
+                imageVector = action.displayIcon(),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = action.displayLabel(),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -1666,89 +2320,89 @@ private fun CustomTapGridEditorSheet(
 // region 3. 热区单元格、手柄与工具函数
 
 @Composable
+private fun tapActionAccentColor(action: ReaderTapAction): Color = when (action) {
+    ReaderTapAction.NextPage -> MaterialTheme.colorScheme.primary
+    ReaderTapAction.PrevPage -> MaterialTheme.colorScheme.tertiary
+    ReaderTapAction.ToggleControls -> MaterialTheme.colorScheme.primary
+    ReaderTapAction.None -> MaterialTheme.colorScheme.outline
+    ReaderTapAction.ToggleBookmark,
+    ReaderTapAction.ToggleTheme,
+    ReaderTapAction.ToggleTts,
+    ReaderTapAction.ToggleAutoTurn -> MaterialTheme.colorScheme.secondary
+}
+
+@Composable
 private fun TapZoneCell(
     action: ReaderTapAction,
     label: String,
     icon: ImageVector,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    showLabel: Boolean = true,
-    isLarge: Boolean = false,
-    isSelected: Boolean = false,
-    onClick: (() -> Unit)? = null
 ) {
+    val colors = MaterialTheme.colorScheme
     val containerColor = when (action) {
-        ReaderTapAction.NextPage -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-        ReaderTapAction.PrevPage -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
-        ReaderTapAction.ToggleControls -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)
-        ReaderTapAction.None -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f)
+        ReaderTapAction.NextPage -> colors.primary.copy(alpha = if (isSelected) 0.28f else 0.18f)
+        ReaderTapAction.PrevPage -> colors.tertiary.copy(alpha = if (isSelected) 0.24f else 0.14f)
+        ReaderTapAction.ToggleControls -> if (isSelected) colors.primary.copy(alpha = 0.10f) else Color.Transparent
+        ReaderTapAction.None -> colors.surfaceContainerLow.copy(alpha = if (isSelected) 0.88f else 0.68f)
         ReaderTapAction.ToggleBookmark,
         ReaderTapAction.ToggleTheme,
         ReaderTapAction.ToggleTts,
-        ReaderTapAction.ToggleAutoTurn -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.72f)
+        ReaderTapAction.ToggleAutoTurn -> colors.secondary.copy(alpha = if (isSelected) 0.26f else 0.16f)
     }
     val contentColor = when (action) {
-        ReaderTapAction.NextPage -> MaterialTheme.colorScheme.onPrimaryContainer
-        ReaderTapAction.PrevPage -> MaterialTheme.colorScheme.onSecondaryContainer
-        ReaderTapAction.ToggleControls -> MaterialTheme.colorScheme.onSurfaceVariant
-        ReaderTapAction.None -> MaterialTheme.colorScheme.outline
+        ReaderTapAction.NextPage -> colors.primary
+        ReaderTapAction.PrevPage -> colors.tertiary
+        ReaderTapAction.ToggleControls -> if (isSelected) colors.primary else colors.onSurfaceVariant
+        ReaderTapAction.None -> colors.outline
         ReaderTapAction.ToggleBookmark,
         ReaderTapAction.ToggleTheme,
         ReaderTapAction.ToggleTts,
-        ReaderTapAction.ToggleAutoTurn -> MaterialTheme.colorScheme.onTertiaryContainer
-    }
-    val borderColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        when (action) {
-            ReaderTapAction.NextPage -> MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
-            ReaderTapAction.PrevPage -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
-            ReaderTapAction.ToggleControls -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-            ReaderTapAction.None -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            ReaderTapAction.ToggleBookmark,
-            ReaderTapAction.ToggleTheme,
-            ReaderTapAction.ToggleTts,
-            ReaderTapAction.ToggleAutoTurn -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f)
-        }
+        ReaderTapAction.ToggleAutoTurn -> colors.secondary
     }
 
-    val shape = if (isLarge) RoundedCornerShape(8.dp) else RoundedCornerShape(6.dp)
-    val borderWidth = when {
-        isSelected -> 2.dp
-        isLarge -> 1.dp
-        else -> 0.5.dp
-    }
-
-    Box(
+    BoxWithConstraints(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .fillMaxSize()
-            .clip(shape)
             .background(containerColor)
-            .border(borderWidth, borderColor, shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(if (isLarge) 2.dp else 1.dp)
+            .border(
+                width = 0.5.dp,
+                color = colors.outlineVariant.copy(alpha = 0.35f),
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(4.dp),
     ) {
+        val showLabel = maxWidth >= 52.dp && maxHeight >= 46.dp
+        val iconSize = when {
+            showLabel -> 17.dp
+            maxWidth >= 28.dp && maxHeight >= 28.dp -> 15.dp
+            else -> 12.dp
+        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = null,
+                contentDescription = label,
                 tint = contentColor,
-                modifier = Modifier.size(if (isLarge) 16.dp else if (showLabel) 12.dp else 10.dp)
+                modifier = Modifier.size(iconSize),
             )
             if (showLabel) {
-                Spacer(modifier = Modifier.height(if (isLarge) 2.dp else 1.dp))
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = if (isLarge) 9.sp else 8.5.sp),
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                     color = contentColor,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Clip
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1760,50 +2414,122 @@ private fun GridDividerHandle(
     isVertical: Boolean,
     fraction: Float,
     dimensionPx: Float,
-    onDrag: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    onDragStateChange: (Boolean) -> Unit,
+    onDragToFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val touchSlopHalfDp = 20.dp
     val touchSlopHalfPx = with(density) { touchSlopHalfDp.toPx() }
-    val currentOnDrag by rememberUpdatedState(onDrag)
+    val currentFraction by rememberUpdatedState(fraction)
+    val currentDimensionPx by rememberUpdatedState(dimensionPx)
+    val currentOnDragStateChange by rememberUpdatedState(onDragStateChange)
+    val currentOnDragToFraction by rememberUpdatedState(onDragToFraction)
+    var isDragging by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
-            .then(if (isVertical) Modifier.fillMaxHeight().width(touchSlopHalfDp * 2) else Modifier.fillMaxWidth().height(touchSlopHalfDp * 2))
+            .then(
+                if (isVertical) {
+                    Modifier.fillMaxHeight().width(touchSlopHalfDp * 2)
+                } else {
+                    Modifier.fillMaxWidth().height(touchSlopHalfDp * 2)
+                }
+            )
             .offset {
                 val offsetPx = ((fraction * dimensionPx) - touchSlopHalfPx).roundToInt()
                 if (isVertical) IntOffset(offsetPx, 0) else IntOffset(0, offsetPx)
             }
             .pointerInput(isVertical) {
-                detectDragGestures { change, dragAmount ->
+                var rawFraction = 0f
+                detectDragGestures(
+                    onDragStart = {
+                        rawFraction = currentFraction
+                        isDragging = true
+                        currentOnDragStateChange(true)
+                    },
+                    onDragEnd = {
+                        isDragging = false
+                        currentOnDragStateChange(false)
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                        currentOnDragStateChange(false)
+                    },
+                ) { change, dragAmount ->
                     change.consume()
-                    currentOnDrag(if (isVertical) dragAmount.x else dragAmount.y)
+                    val dim = currentDimensionPx.coerceAtLeast(1f)
+                    val delta = if (isVertical) dragAmount.x else dragAmount.y
+                    rawFraction += delta / dim
+                    currentOnDragToFraction(rawFraction)
                 }
             },
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.Center,
     ) {
+        val lineColor = if (isDragging) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
+        }
+        val lineThickness = if (isDragging) 1.8.dp else 1.dp
         Box(
             modifier = Modifier
-                .then(if (isVertical) Modifier.fillMaxHeight().width(2.dp) else Modifier.fillMaxWidth().height(2.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.85f))
-        )
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary,
-            shadowElevation = 3.dp,
-            modifier = Modifier.size(20.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Default.DragHandle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(12.dp)
+                .then(
+                    if (isVertical) {
+                        Modifier.fillMaxHeight().width(lineThickness)
+                    } else {
+                        Modifier.fillMaxWidth().height(lineThickness)
+                    }
                 )
-            }
+                .background(lineColor)
+        )
+
+        val pillShort = if (isDragging) 5.dp else 4.dp
+        val pillLong = if (isDragging) 26.dp else 20.dp
+        Box(
+            modifier = Modifier
+                .then(
+                    if (isVertical) {
+                        Modifier.width(pillShort).height(pillLong)
+                    } else {
+                        Modifier.width(pillLong).height(pillShort)
+                    }
+                )
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary)
+                .border(1.dp, MaterialTheme.colorScheme.surface, CircleShape)
+        )
+    }
+}
+
+private fun snapGridBound(raw: Float, minBound: Float, maxBound: Float): Float {
+    val clamped = raw.coerceIn(minBound, maxBound)
+    for (snapPoint in ControlsDefaults.GridSnapPoints) {
+        if (snapPoint in minBound..maxBound && abs(clamped - snapPoint) <= ControlsDefaults.GridSnapThreshold) {
+            return snapPoint
         }
     }
+    return clamped
+}
+
+private fun formatSplitPercentages(first: Float, second: Float): Triple<Int, Int, Int> {
+    val p1 = (first * 100f).roundToInt()
+    val p3 = ((1f - second) * 100f).roundToInt()
+    val p2 = (100 - p1 - p3).coerceAtLeast(0)
+    return Triple(p1, p2, p3)
+}
+
+@Composable
+private fun gridCellPositionLabel(index: Int): String = when (index) {
+    0 -> stringResource(R.string.reader_settings_tap_zone_cell_top_left)
+    1 -> stringResource(R.string.reader_settings_tap_zone_cell_top_center)
+    2 -> stringResource(R.string.reader_settings_tap_zone_cell_top_right)
+    3 -> stringResource(R.string.reader_settings_tap_zone_cell_mid_left)
+    4 -> stringResource(R.string.reader_settings_tap_zone_cell_center)
+    5 -> stringResource(R.string.reader_settings_tap_zone_cell_mid_right)
+    6 -> stringResource(R.string.reader_settings_tap_zone_cell_bottom_left)
+    7 -> stringResource(R.string.reader_settings_tap_zone_cell_bottom_center)
+    else -> stringResource(R.string.reader_settings_tap_zone_cell_bottom_right)
 }
 
 private fun resolveEffectiveAction(
@@ -1829,21 +2555,10 @@ private fun ReaderTapAction.displayLabel(): String = when (this) {
     ReaderTapAction.ToggleAutoTurn -> stringResource(R.string.reader_settings_tap_zone_auto_turn)
 }
 
-private fun ReaderTapAction.displayIcon(
-    isVerticalLayout: Boolean = false,
-    isRtl: Boolean = false
-): ImageVector = when (this) {
+private fun ReaderTapAction.displayIcon(): ImageVector = when (this) {
     ReaderTapAction.None -> Icons.Default.Block
-    ReaderTapAction.NextPage -> when {
-        isVerticalLayout -> Icons.Default.ArrowDownward
-        isRtl -> Icons.AutoMirrored.Filled.ArrowBack
-        else -> Icons.AutoMirrored.Filled.ArrowForward
-    }
-    ReaderTapAction.PrevPage -> when {
-        isVerticalLayout -> Icons.Default.ArrowUpward
-        isRtl -> Icons.AutoMirrored.Filled.ArrowForward
-        else -> Icons.AutoMirrored.Filled.ArrowBack
-    }
+    ReaderTapAction.NextPage -> Icons.AutoMirrored.Filled.ArrowForward
+    ReaderTapAction.PrevPage -> Icons.AutoMirrored.Filled.ArrowBack
     ReaderTapAction.ToggleControls -> Icons.Default.Menu
     ReaderTapAction.ToggleBookmark -> Icons.Default.Bookmark
     ReaderTapAction.ToggleTheme -> Icons.Default.Contrast
@@ -1851,7 +2566,7 @@ private fun ReaderTapAction.displayIcon(
     ReaderTapAction.ToggleAutoTurn -> Icons.Default.PlayArrow
 }
 
-@Preview(name = "Controls Settings Content Preview", showBackground = true)
+@Preview(name = "Controls Settings Content Preview", showBackground = true, heightDp = 960)
 @Composable
 private fun ControlsSettingsContentPreview() {
     AperireTheme {
@@ -1859,6 +2574,67 @@ private fun ControlsSettingsContentPreview() {
             settingsProvider = { ReadingSettings() },
             onAction = {}
         )
+    }
+}
+
+@Preview(name = "Tap Zone Gallery All Cards Preview", showBackground = true, widthDp = 640)
+@Composable
+private fun TapZoneGalleryAllCardsPreview() {
+    AperireTheme {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                PageTurnAnimationSelectorItem(
+                    selectedAnimation = PageTurnAnimation.Curl,
+                    isRtl = false,
+                    onSelectAnimation = {},
+                )
+                TapZoneCardGallery(
+                    config = ReadingSettings(tapZoneLayout = TapZoneLayout.RightHandedL).toTapZonePreviewConfig(),
+                    isRtl = false,
+                    onSelectLayout = {},
+                    onOpenCustomGridEditor = {},
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Custom Tap Grid Corner Selection Preview", showBackground = true, widthDp = 411)
+@Composable
+private fun CustomTapGridCornerSelectionPreview() {
+    AperireTheme {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            CustomTapGridEditorContent(
+                initialSettings = ReadingSettings(
+                    tapZoneLayout = TapZoneLayout.Custom,
+                    oneHandedMode = true,
+                ),
+                initialSelectedIndices = setOf(0),
+                onSave = { _, _, _, _, _ -> },
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
+    }
+}
+
+@Preview(name = "Custom Tap Grid Multi-Select Preview", showBackground = true, widthDp = 411)
+@Composable
+private fun CustomTapGridMultiSelectPreview() {
+    AperireTheme {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            CustomTapGridEditorContent(
+                initialSettings = ReadingSettings(
+                    tapZoneLayout = TapZoneLayout.Custom,
+                ),
+                initialSelectedIndices = setOf(2, 5, 6, 7, 8),
+                initialMultiSelect = true,
+                onSave = { _, _, _, _, _ -> },
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
     }
 }
 

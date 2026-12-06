@@ -326,6 +326,22 @@
     <string name="reader_settings_tap_zone_theme">主题</string>
     <string name="reader_settings_tap_zone_tts">朗读</string>
     <string name="reader_settings_tap_zone_auto_turn">自动翻页</string>
+    <string name="reader_settings_tap_zone_cell_top_left">左上</string>
+    <string name="reader_settings_tap_zone_cell_top_center">中上</string>
+    <string name="reader_settings_tap_zone_cell_top_right">右上</string>
+    <string name="reader_settings_tap_zone_cell_mid_left">左中</string>
+    <string name="reader_settings_tap_zone_cell_center">中央</string>
+    <string name="reader_settings_tap_zone_cell_mid_right">右中</string>
+    <string name="reader_settings_tap_zone_cell_bottom_left">左下</string>
+    <string name="reader_settings_tap_zone_cell_bottom_center">中下</string>
+    <string name="reader_settings_tap_zone_cell_bottom_right">右下</string>
+    <string name="reader_settings_tap_zone_grid_columns_ratio">列宽 %1$d%% · %2$d%% · %3$d%%</string>
+    <string name="reader_settings_tap_zone_grid_rows_ratio">行高 %1$d%% · %2$d%% · %3$d%%</string>
+    <string name="reader_settings_tap_zone_multi_select">多选</string>
+    <string name="reader_settings_tap_zone_select_all">全选</string>
+    <string name="reader_settings_tap_zone_multi_select_done">完成</string>
+    <string name="reader_settings_tap_zone_selected_count">已选 %1$d 格</string>
+    <string name="reader_settings_tap_zone_mixed_actions">混合</string>
 
     <!-- 按键与触觉反馈 (Key Controls & Haptics) -->
     <string name="reader_settings_section_general_controls">按键与反馈</string>

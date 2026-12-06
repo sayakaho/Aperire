@@ -329,6 +329,22 @@
     <string name="reader_settings_tap_zone_theme">Theme</string>
     <string name="reader_settings_tap_zone_tts">Read aloud</string>
     <string name="reader_settings_tap_zone_auto_turn">Auto-turn</string>
+    <string name="reader_settings_tap_zone_cell_top_left">Top left</string>
+    <string name="reader_settings_tap_zone_cell_top_center">Top center</string>
+    <string name="reader_settings_tap_zone_cell_top_right">Top right</string>
+    <string name="reader_settings_tap_zone_cell_mid_left">Middle left</string>
+    <string name="reader_settings_tap_zone_cell_center">Center</string>
+    <string name="reader_settings_tap_zone_cell_mid_right">Middle right</string>
+    <string name="reader_settings_tap_zone_cell_bottom_left">Bottom left</string>
+    <string name="reader_settings_tap_zone_cell_bottom_center">Bottom center</string>
+    <string name="reader_settings_tap_zone_cell_bottom_right">Bottom right</string>
+    <string name="reader_settings_tap_zone_grid_columns_ratio">Columns %1$d%% · %2$d%% · %3$d%%</string>
+    <string name="reader_settings_tap_zone_grid_rows_ratio">Rows %1$d%% · %2$d%% · %3$d%%</string>
+    <string name="reader_settings_tap_zone_multi_select">Multi-select</string>
+    <string name="reader_settings_tap_zone_select_all">Select all</string>
+    <string name="reader_settings_tap_zone_multi_select_done">Done</string>
+    <string name="reader_settings_tap_zone_selected_count">%1$d selected</string>
+    <string name="reader_settings_tap_zone_mixed_actions">Mixed</string>
 
     <!-- Key Controls & Haptics -->
     <string name="reader_settings_section_general_controls">Keys &amp; feedback</string>

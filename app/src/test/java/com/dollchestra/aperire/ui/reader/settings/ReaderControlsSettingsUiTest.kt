@@ -21,7 +21,9 @@ import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.PagedColumnMode
 import com.dollchestra.aperire.domain.reader.PagedColumnTurnStep
+import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.TapZoneLayout
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -147,5 +149,119 @@ class ReaderControlsSettingsUiTest {
             settings = settings.copy(pagedColumnMode = PagedColumnMode.Single)
         }
         composeRule.onNodeWithText(columnStepTitle).assertIsNotEnabled()
+    }
+
+    @Test
+    fun tapZoneGallery_selectsPresetAndShowsCustomGridNavigationEntry() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var settings by mutableStateOf(
+            ReadingSettings(
+                pageMode = PageMode.Scroll,
+                tapSidesToTurn = true,
+                tapZoneLayout = TapZoneLayout.LeftRight,
+            )
+        )
+        val selectedLayouts = mutableListOf<TapZoneLayout>()
+
+        composeRule.setContent {
+            AperireTheme {
+                ControlsSettingsContent(
+                    settingsProvider = { settings },
+                    onAction = { action ->
+                        if (action is ControlsAction.SelectTapZoneLayout) {
+                            selectedLayouts.add(action.layout)
+                            settings = settings.copy(tapZoneLayout = action.layout)
+                        }
+                    },
+                )
+            }
+        }
+
+        val leftRightLabel = context.getString(R.string.reader_settings_tap_zone_left_right)
+        val upDownLabel = context.getString(R.string.reader_settings_tap_zone_up_down)
+        val editGridTitle = context.getString(R.string.reader_settings_tap_zone_edit_grid)
+
+        composeRule.onNode(hasText(leftRightLabel) and isSelectable()).assertIsSelected()
+        composeRule.onNodeWithText(editGridTitle).assertDoesNotExist()
+
+        val upDownNode = composeRule.onNode(hasText(upDownLabel) and isSelectable())
+        upDownNode.performSemanticsAction(SemanticsActions.OnClick)
+        upDownNode.assertIsSelected()
+        assertEquals(listOf(TapZoneLayout.UpDown), selectedLayouts)
+
+        composeRule.runOnIdle {
+            settings = settings.copy(tapZoneLayout = TapZoneLayout.Custom)
+        }
+        composeRule.onNodeWithText(editGridTitle).assertIsDisplayed().assertIsEnabled()
+    }
+
+    @Test
+    fun customTapGridEditor_updatesSelectedCellActionAndEnablesReset() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var savedActions: List<ReaderTapAction>? = null
+
+        composeRule.setContent {
+            AperireTheme {
+                CustomTapGridEditorContent(
+                    initialSettings = ReadingSettings(tapZoneLayout = TapZoneLayout.Custom),
+                    onSave = { _, _, _, _, actions -> savedActions = actions },
+                )
+            }
+        }
+
+        val resetLabel = context.getString(R.string.reader_settings_tap_zone_reset_grid)
+        val saveLabel = context.getString(R.string.reader_settings_tap_zone_save)
+        val bookmarkLabel = context.getString(R.string.reader_settings_tap_zone_bookmark)
+        val centerLabel = context.getString(R.string.reader_settings_tap_zone_cell_center)
+
+        composeRule.onNodeWithText(centerLabel).assertIsDisplayed()
+        composeRule.onNodeWithText(resetLabel).assertIsNotEnabled()
+
+        val bookmarkTile = composeRule.onNode(hasText(bookmarkLabel) and isSelectable())
+        bookmarkTile.performSemanticsAction(SemanticsActions.OnClick)
+        bookmarkTile.assertIsSelected()
+        composeRule.onNodeWithText(resetLabel).assertIsEnabled()
+
+        composeRule.onNodeWithText(saveLabel).performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(ReaderTapAction.ToggleBookmark, savedActions?.get(4))
+    }
+
+    @Test
+    fun customTapGridEditor_multiSelectAppliesActionToAllSelectedCellsAndExitsCleanly() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var savedActions: List<ReaderTapAction>? = null
+
+        composeRule.setContent {
+            AperireTheme {
+                CustomTapGridEditorContent(
+                    initialSettings = ReadingSettings(tapZoneLayout = TapZoneLayout.Custom),
+                    onSave = { _, _, _, _, actions -> savedActions = actions },
+                )
+            }
+        }
+
+        val multiSelectLabel = context.getString(R.string.reader_settings_tap_zone_multi_select)
+        val selectAllLabel = context.getString(R.string.reader_settings_tap_zone_select_all)
+        val doneLabel = context.getString(R.string.reader_settings_tap_zone_multi_select_done)
+        val mixedLabel = context.getString(R.string.reader_settings_tap_zone_mixed_actions)
+        val nineSelectedLabel = context.getString(R.string.reader_settings_tap_zone_selected_count, 9)
+        val nextLabel = context.getString(R.string.reader_settings_tap_zone_next)
+        val saveLabel = context.getString(R.string.reader_settings_tap_zone_save)
+
+        composeRule.onNodeWithText(multiSelectLabel).performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText(selectAllLabel).performSemanticsAction(SemanticsActions.OnClick)
+
+        composeRule.onNodeWithText(nineSelectedLabel).assertIsDisplayed()
+        composeRule.onNodeWithText(mixedLabel).assertIsDisplayed()
+
+        val nextTile = composeRule.onNode(hasText(nextLabel) and isSelectable())
+        nextTile.performSemanticsAction(SemanticsActions.OnClick)
+        nextTile.assertIsSelected()
+
+        composeRule.onNodeWithText(doneLabel).performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithText(multiSelectLabel).assertIsDisplayed()
+
+        composeRule.onNodeWithText(saveLabel).performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(List(9) { ReaderTapAction.NextPage }, savedActions)
     }
 }
