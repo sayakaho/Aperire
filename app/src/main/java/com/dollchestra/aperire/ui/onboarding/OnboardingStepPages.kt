@@ -601,7 +601,7 @@ private fun AppearanceSpecimenDockCard(
                     .width(OnboardingStepDefaults.SpecimenMonographSlotWidth)
                     .fillMaxHeight()
                     .onGloballyPositioned { coords ->
-                        onSlotCenterY(coords.positionInRoot().y + coords.size.height * 0.46f)
+                        onSlotCenterY(coords.positionInRoot().y + coords.size.height * 0.49f)
                     },
             )
         }

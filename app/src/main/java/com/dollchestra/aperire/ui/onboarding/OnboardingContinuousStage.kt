@@ -35,8 +35,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -73,6 +75,8 @@ private const val BOOK_CAMERA_DISTANCE_MULTIPLIER = 16f
 private val MONOGRAPH_BASE_WIDTH = 156.dp
 private val MONOGRAPH_BASE_HEIGHT = 224.dp
 private val RIBBON_EXTRA_HEIGHT = 22.dp
+// Reserves margin inside the offscreen graphicsLayer for cast shadow overflow and swaying ribbon tips.
+private val MONOGRAPH_LAYER_BLEED = 16.dp
 private val DEBOSS_FLOWER_SIZE = 304.dp
 
 @Immutable
@@ -402,7 +406,7 @@ internal fun OnboardingPrintSpreadBackdrop(
 @Composable
 internal fun OnboardingSharedMonograph(
     stageProgress: () -> Float,
-    scrollParallaxPx: () -> Float,
+    scrollForStepPx: (Int) -> Float,
     tapNudgeDeg: () -> Float,
     appearanceSlotCenterYInStage: () -> Float?,
     skeuomorphicCover: Boolean,
@@ -413,7 +417,8 @@ internal fun OnboardingSharedMonograph(
     val maxContentWidthPx = with(density) { AdaptiveBreakpoints.EditorialContentMaxWidth.toPx() }
     val topInsetPx = with(density) { topSystemInset.toPx() }
     val hostSizePx = remember { FloatArray(2) }
-    val totalBookHeight = MONOGRAPH_BASE_HEIGHT + RIBBON_EXTRA_HEIGHT
+    val totalLayerWidth = MONOGRAPH_BASE_WIDTH + MONOGRAPH_LAYER_BLEED * 2
+    val totalLayerHeight = MONOGRAPH_BASE_HEIGHT + RIBBON_EXTRA_HEIGHT + MONOGRAPH_LAYER_BLEED * 2
 
     Box(
         modifier = modifier
@@ -424,9 +429,10 @@ internal fun OnboardingSharedMonograph(
             },
     ) {
         // Step 3 终章：微缩书架托板线 + 两册带烫印横线的精装伴随书脊
+        val storageScrollPx = { scrollForStepPx(MONOGRAPH_KEYFRAMES.lastIndex) }
         MonographShelfRule(
             stageProgress = stageProgress,
-            scrollParallaxPx = scrollParallaxPx,
+            scrollParallaxPx = storageScrollPx,
             hostSizePx = hostSizePx,
             maxContentWidthPx = maxContentWidthPx,
             topInsetPx = topInsetPx,
@@ -435,7 +441,7 @@ internal fun OnboardingSharedMonograph(
         MonographCompanionSpine(
             index = 2,
             stageProgress = stageProgress,
-            scrollParallaxPx = scrollParallaxPx,
+            scrollParallaxPx = storageScrollPx,
             hostSizePx = hostSizePx,
             maxContentWidthPx = maxContentWidthPx,
             topInsetPx = topInsetPx,
@@ -445,7 +451,7 @@ internal fun OnboardingSharedMonograph(
         MonographCompanionSpine(
             index = 1,
             stageProgress = stageProgress,
-            scrollParallaxPx = scrollParallaxPx,
+            scrollParallaxPx = storageScrollPx,
             hostSizePx = hostSizePx,
             maxContentWidthPx = maxContentWidthPx,
             topInsetPx = topInsetPx,
@@ -457,14 +463,13 @@ internal fun OnboardingSharedMonograph(
         Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .requiredSize(width = MONOGRAPH_BASE_WIDTH, height = totalBookHeight)
+                .requiredSize(width = totalLayerWidth, height = totalLayerHeight)
                 .graphicsLayer {
                     val hostW = if (hostSizePx[0] > 1f) hostSizePx[0] else size.width * 2.5f
                     val contentW = hostW.coerceAtMost(maxContentWidthPx)
                     val contentStartX = (hostW - contentW) * 0.5f
 
                     val progress = stageProgress().coerceIn(0f, MAX_STAGE_PROGRESS)
-                    val scroll = scrollParallaxPx().coerceAtLeast(0f)
                     val pose = sampleMonographPose(
                         progress = progress,
                         contentStartX = contentStartX,
@@ -472,17 +477,24 @@ internal fun OnboardingSharedMonograph(
                         topInsetPx = topInsetPx,
                         density = this.density,
                         measuredAppearanceSlotY = appearanceSlotCenterYInStage(),
+                        scrollForStepPx = scrollForStepPx,
                     )
 
                     val localFrac = progress - progress.toInt().coerceAtMost(STEP_TRANSITION_SEGMENTS - 1)
-                    val arcLiftPx = -sin(localFrac * PI.toFloat()) * 16.dp.toPx()
+                    val arcSin = sin(localFrac * PI.toFloat())
+                    val arcLiftPx = -(arcSin * arcSin) * 16.dp.toPx()
 
-                    // 视觉中心以书本本体（不含下方丝带悬垂）为基准，保证落位精确
-                    val bookVisualCenterOffsetY = (MONOGRAPH_BASE_HEIGHT.toPx() * 0.5f)
+                    // 视觉中心与缩放/旋转锚点均以书本本体（不含下方丝带与外圈出血）为基准
+                    val bleedPx = MONOGRAPH_LAYER_BLEED.toPx()
+                    val bookVisualCenterOffsetY = bleedPx + MONOGRAPH_BASE_HEIGHT.toPx() * 0.5f
+                    compositingStrategy = CompositingStrategy.Offscreen
+                    transformOrigin = TransformOrigin(
+                        pivotFractionX = 0.5f,
+                        pivotFractionY = bookVisualCenterOffsetY / size.height,
+                    )
                     cameraDistance = BOOK_CAMERA_DISTANCE_MULTIPLIER * this.density
                     translationX = pose.centerX - size.width * 0.5f
-                    translationY = pose.centerY - bookVisualCenterOffsetY + arcLiftPx -
-                        scroll * pose.scrollFollowFactor
+                    translationY = pose.centerY - bookVisualCenterOffsetY + arcLiftPx
                     scaleX = pose.scale
                     scaleY = pose.scale
                     rotationZ = pose.rotationZDeg
@@ -496,6 +508,7 @@ internal fun OnboardingSharedMonograph(
                     val progress = stageProgress().coerceIn(0f, MAX_STAGE_PROGRESS)
                     sampleRibbonSway(progress) + tapNudgeDeg() * 0.35f
                 },
+                modifier = Modifier.padding(MONOGRAPH_LAYER_BLEED),
             )
         }
     }
@@ -1053,7 +1066,6 @@ private data class ResolvedMonographPose(
     val rotationZDeg: Float,
     val rotationYDeg: Float,
     val alpha: Float,
-    val scrollFollowFactor: Float,
 )
 
 private fun samplePrintSpread(progress: Float): PrintSpreadKeyframe {
@@ -1079,6 +1091,7 @@ private fun sampleMonographPose(
     topInsetPx: Float,
     density: Float,
     measuredAppearanceSlotY: Float?,
+    scrollForStepPx: (Int) -> Float,
 ): ResolvedMonographPose {
     val idx = progress.toInt().coerceIn(0, MONOGRAPH_KEYFRAMES.lastIndex - 1)
     val t = (progress - idx).coerceIn(0f, 1f)
@@ -1089,15 +1102,17 @@ private fun sampleMonographPose(
     val appearanceSlotOffsetFromRightPx = 78f * density
 
     fun resolveCenter(stepIndex: Int, keyframe: MonographPoseKeyframe): Offset {
+        val scrollOffset = scrollForStepPx(stepIndex).coerceAtLeast(0f) * keyframe.scrollFollowFactor
         if (stepIndex == 1) {
+            val baseY = measuredAppearanceSlotY ?: (topInsetPx + keyframe.fallbackTopOffsetDp * density)
             return Offset(
                 x = contentStartX + contentWidth - appearanceSlotOffsetFromRightPx,
-                y = measuredAppearanceSlotY ?: (topInsetPx + keyframe.fallbackTopOffsetDp * density),
+                y = baseY - scrollOffset,
             )
         }
         return Offset(
             x = contentStartX + contentWidth * keyframe.anchorXRatioInContent,
-            y = topInsetPx + keyframe.fallbackTopOffsetDp * density,
+            y = topInsetPx + keyframe.fallbackTopOffsetDp * density - scrollOffset,
         )
     }
 
@@ -1110,7 +1125,6 @@ private fun sampleMonographPose(
         rotationZDeg = lerp(a.rotationZDeg, b.rotationZDeg, t),
         rotationYDeg = lerp(a.rotationYDeg, b.rotationYDeg, t),
         alpha = lerp(a.alpha, b.alpha, t),
-        scrollFollowFactor = lerp(a.scrollFollowFactor, b.scrollFollowFactor, t),
     )
 }
 

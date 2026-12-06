@@ -20,6 +20,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -61,15 +62,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -230,8 +231,10 @@ private object OnboardingDefaults {
     val BottomBarBottomPadding = 16.dp
     val ActionButtonHeight = 50.dp
     val LanguageMenuWidth = 176.dp
-    const val STAGE_SPRING_DAMPING = 0.86f
-    const val STAGE_SPRING_STIFFNESS = 220f
+    const val STAGE_SPRING_DAMPING = Spring.DampingRatioNoBouncy
+    const val STAGE_SPRING_STIFFNESS = 280f
+    // Keeps spring termination sub-pixel across the 150dp vertical travel between steps.
+    const val STAGE_PROGRESS_VISIBILITY_THRESHOLD = 0.0005f
     const val MONOGRAPH_NUDGE_DEG = 16f
     const val BUTTON_PRESS_SCALE = 0.976f
 }
@@ -470,17 +473,24 @@ fun OnboardingContent(
     val colorScheme = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
-    val scrollParallaxState = remember { mutableFloatStateOf(0f) }
+    val stepScrollStates = remember { mutableStateMapOf<OnboardingStep, ScrollState>() }
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val stageOriginInRoot = remember { mutableStateOf(Offset.Zero) }
     val appearanceSlotBaseCenterY = remember { mutableStateOf<Float?>(null) }
+
+    val scrollForStep: (Int) -> Float = { stepIndex ->
+        val step = OnboardingStep.entries[stepIndex.coerceIn(0, OnboardingStep.entries.lastIndex)]
+        stepScrollStates[step]?.value?.toFloat() ?: 0f
+    }
 
     val stageProgressState = animateFloatAsState(
         targetValue = uiState.step.ordinal.toFloat(),
         animationSpec = spring(
             dampingRatio = OnboardingDefaults.STAGE_SPRING_DAMPING,
             stiffness = OnboardingDefaults.STAGE_SPRING_STIFFNESS,
+            visibilityThreshold = OnboardingDefaults.STAGE_PROGRESS_VISIBILITY_THRESHOLD,
         ),
+        visibilityThreshold = OnboardingDefaults.STAGE_PROGRESS_VISIBILITY_THRESHOLD,
         label = "onboarding_monograph_stage_progress",
     )
 
@@ -510,7 +520,7 @@ fun OnboardingContent(
         // Layer 0: 共享纸本对开折页、印刷版心线、十字套准标与极淡盲压花影
         OnboardingPrintSpreadBackdrop(
             stageProgress = { stageProgressState.value },
-            scrollParallaxPx = { scrollParallaxState.floatValue },
+            scrollParallaxPx = { scrollForStep(uiState.step.ordinal) },
         )
 
         // Layer 1: 透明编辑内容骨架（出版物运行页眉 + 步骤内容 + 纸面渐变底栏）
@@ -562,10 +572,8 @@ fun OnboardingContent(
                         .widthIn(max = AdaptiveBreakpoints.EditorialContentMaxWidth),
                 ) { step ->
                     val scrollState = rememberScrollState()
-                    LaunchedEffect(step, scrollState) {
-                        snapshotFlow { scrollState.value.toFloat() }.collect { offsetPx ->
-                            scrollParallaxState.floatValue = offsetPx
-                        }
+                    SideEffect {
+                        stepScrollStates[step] = scrollState
                     }
 
                     Column(
@@ -615,7 +623,7 @@ fun OnboardingContent(
         // Layer 2: 全流程唯一共享的精装实体文库本（触控穿透给下方热区）
         OnboardingSharedMonograph(
             stageProgress = { stageProgressState.value },
-            scrollParallaxPx = { scrollParallaxState.floatValue },
+            scrollForStepPx = scrollForStep,
             tapNudgeDeg = { monographNudgeAnim.value },
             appearanceSlotCenterYInStage = { appearanceSlotBaseCenterY.value },
             skeuomorphicCover = uiState.skeuomorphicCover,
