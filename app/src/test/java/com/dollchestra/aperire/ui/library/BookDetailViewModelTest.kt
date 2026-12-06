@@ -32,10 +32,13 @@ import com.dollchestra.aperire.domain.library.GroupAliasRule
 import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.library.resolveSeriesBooks
 import com.dollchestra.aperire.testutil.pumpUntil
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlin.coroutines.CoroutineContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -53,6 +56,11 @@ import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 class BookDetailViewModelTest {
+
+    // Parks background IO loads so synchronous initial-state assertions cannot race with init { loadData() }.
+    private object SuspendedDispatcher : CoroutineDispatcher() {
+        override fun dispatch(context: CoroutineContext, block: Runnable) = Unit
+    }
 
     private lateinit var application: Application
     private lateinit var database: AppDatabase
@@ -144,7 +152,8 @@ class BookDetailViewModelTest {
             bookId = 12345L,
             bookRepository = bookRepository,
             annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService
+            bookLibraryService = bookLibraryService,
+            ioDispatcher = SuspendedDispatcher
         )
 
         assertFalse(viewModel.uiState.value.isDescriptionExpanded)
@@ -172,7 +181,8 @@ class BookDetailViewModelTest {
             initialBook = initialBook,
             bookRepository = bookRepository,
             annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService
+            bookLibraryService = bookLibraryService,
+            ioDispatcher = SuspendedDispatcher
         )
 
         val state = viewModel.uiState.value.loadState

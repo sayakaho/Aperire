@@ -51,6 +51,7 @@ import com.dollchestra.aperire.ui.components.book.filterBookGalleryIllustrations
 import com.dollchestra.aperire.ui.components.book.flattenAllNodes
 import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -219,7 +220,8 @@ class BookDetailViewModel(
     private val cloudTransferManager: CloudTransferManager = AppDataRegistry.cloudTransferManager(application),
     private val ensureMetadata: suspend (Long) -> Book? = bookLibraryService::ensureBookMetadata,
     private val ensureIllustrations: suspend (Long) -> Book? = bookLibraryService::ensureBookIllustrations,
-    private val reparseBookAction: suspend (Long) -> Book? = bookLibraryService::reparseBook
+    private val reparseBookAction: suspend (Long) -> Book? = bookLibraryService::reparseBook,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AndroidViewModel(application) {
 
     companion object {
@@ -562,7 +564,7 @@ class BookDetailViewModel(
             }
 
             try {
-                val loaded = withContext(Dispatchers.IO) { loadIoDetailData(targetBookId) }
+                val loaded = withContext(ioDispatcher) { loadIoDetailData(targetBookId) }
                 if (!isEpochActive(targetBookId, epoch)) return@launch
 
                 val book = loaded.book
@@ -837,7 +839,7 @@ class BookDetailViewModel(
             }
         )
         if (targetPath.isEmpty()) return null
-        return withContext(Dispatchers.IO) {
+        return withContext(ioDispatcher) {
             readPooledArchiveEntryBytes(targetBookId, targetPath)
                 ?: bookRepository.readEpubEntryBytes(targetBookId, targetPath)
         }
