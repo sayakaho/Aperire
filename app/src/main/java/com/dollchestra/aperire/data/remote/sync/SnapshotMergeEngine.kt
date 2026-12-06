@@ -230,7 +230,7 @@ internal class SnapshotMergeEngine(
         index: LocalBookIndex,
         resolvedByRemoteUuid: MutableMap<String, Book>
     ): Pair<BookEntity, String?> {
-        val coverHash = if (includeCovers) remote.coverHash?.takeIf(String::isNotBlank) else null
+        val coverHash = if (includeCovers) remote.coverHash?.takeIf(BookStorageHelper::isValidCoverHash) else null
         val localCoverPath = coverHash?.let { resolveAvailableLocalCoverPath(it, extractedCoverHashes) }
         val coverProbeState = when {
             localCoverPath != null -> CoverProbeState.READY
@@ -338,6 +338,7 @@ internal class SnapshotMergeEngine(
     }
 
     private fun resolveAvailableLocalCoverPath(coverHash: String, extractedCoverHashes: Set<String>): String? {
+        if (!BookStorageHelper.isValidCoverHash(coverHash)) return null
         val rel = BookStorageHelper.resolveCoverRelativePathByHash(coverHash)
         val file = File(context.filesDir, rel)
         return if (coverHash in extractedCoverHashes || (file.isFile && file.length() > 0L)) rel else null
@@ -384,8 +385,8 @@ internal class SnapshotMergeEngine(
                 appliedNewCover = false
             )
         }
-        val remoteHash = remote.coverHash?.takeIf(String::isNotBlank)
-        val localHash = local.coverHash?.takeIf(String::isNotBlank)
+        val remoteHash = remote.coverHash?.takeIf(BookStorageHelper::isValidCoverHash)
+        val localHash = local.coverHash?.takeIf(BookStorageHelper::isValidCoverHash)
         val useRemote = remoteHash != null && (localHash == null || remote.coverUpdatedAt > local.coverUpdatedAt)
         val winningHash = if (useRemote) remoteHash else (localHash ?: remoteHash)
         val winningUpdatedAt = maxOf(local.coverUpdatedAt, remote.coverUpdatedAt)

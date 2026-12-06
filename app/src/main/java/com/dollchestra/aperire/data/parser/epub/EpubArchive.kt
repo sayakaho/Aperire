@@ -95,6 +95,9 @@ class EpubArchive private constructor(
                 ) {
                     continue
                 }
+                if (map.size >= MAX_ARCHIVE_ENTRIES) {
+                    throw java.io.IOException("EPUB archive exceeds maximum entry count ($MAX_ARCHIVE_ENTRIES)")
+                }
                 map[normalized.lowercase()] = ArchiveEntry(normalized, ze)
             }
         }
@@ -105,6 +108,8 @@ class EpubArchive private constructor(
         private const val MAX_ENTRY_CACHE_SIZE = 6 * 1024 * 1024
         private const val DEFAULT_ARCHIVE_CACHE_BYTES = 48 * 1024 * 1024
         private const val MAX_READABLE_ENTRY_SIZE = 50L * 1024 * 1024
+        private const val MAX_ARCHIVE_ENTRIES = 20_000
+        private const val MAX_INITIAL_DECOMPRESS_ALLOC = 256 * 1024
         private const val DECOMPRESS_BUFFER_SIZE = 32 * 1024
         private const val PREFIX_READ_BYTES = 64 * 1024
         private val XML_ENCODING_REGEX = Regex("""<\?xml[^>]+encoding=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
@@ -198,8 +203,39 @@ class EpubArchive private constructor(
                 return java.io.ByteArrayInputStream(doubleCheck).use(block)
             }
             val entry = entryIndex[key] ?: return null
-            zipFile.getInputStream(entry.entry).use(block)
+            BoundedArchiveInputStream(zipFile.getInputStream(entry.entry), MAX_READABLE_ENTRY_SIZE).use(block)
         }
+    }
+
+    private class BoundedArchiveInputStream(
+        private val delegate: InputStream,
+        private val maxBytes: Long,
+    ) : InputStream() {
+        private var totalRead = 0L
+
+        override fun read(): Int {
+            val b = delegate.read()
+            if (b != -1) {
+                totalRead++
+                if (totalRead > maxBytes) {
+                    throw java.io.IOException("EPUB archive entry exceeds maximum readable size ($maxBytes bytes)")
+                }
+            }
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val read = delegate.read(b, off, len)
+            if (read > 0) {
+                totalRead += read
+                if (totalRead > maxBytes) {
+                    throw java.io.IOException("EPUB archive entry exceeds maximum readable size ($maxBytes bytes)")
+                }
+            }
+            return read
+        }
+
+        override fun close() = delegate.close()
     }
 
     /**
@@ -222,37 +258,24 @@ class EpubArchive private constructor(
             val doubleCheck = synchronized(cacheLock) { smallResourceCache.get(key) }
             if (doubleCheck != null) return doubleCheck
 
-            val decompressed = if (uncompressedSize in 1L..MAX_READABLE_ENTRY_SIZE) {
-                val targetSize = uncompressedSize.toInt()
-                val targetBuffer = ByteArray(targetSize)
-                zipFile.getInputStream(entry.entry).use { inputStream ->
-                    var offset = 0
-                    while (offset < targetSize) {
-                        val read = inputStream.read(targetBuffer, offset, targetSize - offset)
-                        if (read == -1) break
-                        offset += read
-                    }
-                    if (offset < targetSize) {
-                        targetBuffer.copyOf(offset)
-                    } else {
-                        targetBuffer
-                    }
-                }
+            val initialCapacity = if (uncompressedSize in 1L..MAX_READABLE_ENTRY_SIZE) {
+                minOf(uncompressedSize.toInt(), MAX_INITIAL_DECOMPRESS_ALLOC)
             } else {
-                zipFile.getInputStream(entry.entry).use { inputStream ->
-                    val out = java.io.ByteArrayOutputStream(DECOMPRESS_BUFFER_SIZE)
-                    val buffer = ByteArray(DECOMPRESS_BUFFER_SIZE)
-                    var totalRead = 0L
-                    var bytesRead: Int
-                    while (inputStream.read(buffer).also { bytesRead = it } != -1) {
-                        out.write(buffer, 0, bytesRead)
-                        totalRead += bytesRead
-                        if (totalRead > MAX_READABLE_ENTRY_SIZE) {
-                            error("Entry '$path' is too large to read into memory (limit ${MAX_READABLE_ENTRY_SIZE})")
-                        }
+                DECOMPRESS_BUFFER_SIZE
+            }
+            val decompressed = zipFile.getInputStream(entry.entry).use { inputStream ->
+                val out = java.io.ByteArrayOutputStream(initialCapacity)
+                val buffer = ByteArray(DECOMPRESS_BUFFER_SIZE)
+                var totalRead = 0L
+                var bytesRead: Int
+                while (inputStream.read(buffer).also { bytesRead = it } != -1) {
+                    totalRead += bytesRead
+                    if (totalRead > MAX_READABLE_ENTRY_SIZE) {
+                        error("Entry '$path' is too large to read into memory (limit ${MAX_READABLE_ENTRY_SIZE})")
                     }
-                    out.toByteArray()
+                    out.write(buffer, 0, bytesRead)
                 }
+                out.toByteArray()
             }
             if (decompressed.size <= MAX_ENTRY_CACHE_SIZE) {
                 synchronized(cacheLock) { smallResourceCache.put(key, decompressed) }

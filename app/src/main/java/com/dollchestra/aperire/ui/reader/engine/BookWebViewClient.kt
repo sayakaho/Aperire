@@ -40,7 +40,7 @@ class BookWebViewClient(
     }
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-        val url = request?.url?.toString() ?: return false
+        val url = request?.url?.toString() ?: return true
         if (url.startsWith(bookVirtualBase, ignoreCase = true)) {
             val rawPath = url.substring(bookVirtualBase.length)
             val matchedChapter = ReaderPathMath.findChapterByPathOrAnchor(chaptersProvider(), rawPath)
@@ -49,20 +49,19 @@ class BookWebViewClient(
                 mainHandler.post {
                     onSelectChapter?.invoke(matchedChapter.index)
                 }
-                return true
             }
         }
-        return false
+        return true
     }
 
     override fun shouldInterceptRequest(
         view: WebView?,
         request: WebResourceRequest?
-    ): WebResourceResponse? {
+    ): WebResourceResponse {
         return assetProvider.provideAsset(
             url = request?.url?.toString(),
             requestHeaders = request?.requestHeaders
-        )
+        ) ?: ReaderAssetCache.createForbiddenResponse()
     }
 
     override fun onPageFinished(view: WebView?, url: String?) {

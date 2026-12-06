@@ -24,6 +24,11 @@ object WebBridgeCommander {
         if (webView == null) return
         val run = Runnable {
             runCatching {
+                val currentUrl = webView.url
+                if (currentUrl != null && !ReaderAssetCache.isReaderVirtualOrigin(currentUrl)) {
+                    Log.w(TAG, "Blocked command ${command::class.simpleName} for untrusted WebView origin")
+                    return@runCatching
+                }
                 val json = ReaderJson.encodeToString(ReaderInboundCommand.serializer(), command)
                 val script = "if (typeof window !== 'undefined' && window.onReaderCommand) { window.onReaderCommand($json); }"
                 webView.evaluateJavascript(script, null)

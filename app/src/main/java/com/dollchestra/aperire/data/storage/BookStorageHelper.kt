@@ -58,6 +58,7 @@ object BookStorageHelper {
     const val BACKUP_COVER_MAX_DIMENSION_PX = 640
     const val BACKUP_COVER_WEBP_QUALITY = 82
     private const val COVER_HASH_BYTES = 8
+    private val VALID_COVER_HASH_REGEX = Regex("^[0-9a-fA-F]{8,64}$")
     private const val SVG_SNIFF_MAX_BYTES = 512
     private val SVG_IMAGE_TAG_REGEX = Regex("""<image\b[^>]*>""", RegexOption.IGNORE_CASE)
     private val SVG_DATA_URI_HREF_REGEX = Regex(
@@ -69,12 +70,21 @@ object BookStorageHelper {
         RegexOption.IGNORE_CASE
     )
 
-    fun resolveCoverRelativePathByHash(coverHash: String): String =
-        "$COVERS_DIR/$coverHash.$COVER_IMAGE_EXTENSION"
+    fun isValidCoverHash(coverHash: String?): Boolean =
+        !coverHash.isNullOrBlank() && VALID_COVER_HASH_REGEX.matches(coverHash)
+
+    fun resolveCoverRelativePathByHash(coverHash: String): String {
+        require(isValidCoverHash(coverHash)) { "Invalid cover hash" }
+        return "$COVERS_DIR/$coverHash.$COVER_IMAGE_EXTENSION"
+    }
 
     fun resolveCoverFileByHash(context: Context, coverHash: String): File {
+        require(isValidCoverHash(coverHash)) { "Invalid cover hash" }
         val dir = File(context.filesDir, COVERS_DIR).apply { if (!exists()) mkdirs() }
-        return File(dir, "$coverHash.$COVER_IMAGE_EXTENSION")
+        val canonicalDir = dir.canonicalFile
+        val target = File(canonicalDir, "$coverHash.$COVER_IMAGE_EXTENSION").canonicalFile
+        require(target.parentFile == canonicalDir) { "Cover path escapes covers directory" }
+        return target
     }
 
     fun computeCoverHash(bytes: ByteArray): String {
@@ -192,8 +202,9 @@ object BookStorageHelper {
     fun deleteCoverFileIfUnused(context: Context, coverPath: String?, remainingRefCount: Int) {
         if (remainingRefCount > 0 || coverPath.isNullOrBlank()) return
         runCatching {
-            val file = File(context.filesDir, coverPath)
-            if (file.isFile) file.delete()
+            val coversDir = File(context.filesDir, COVERS_DIR).canonicalFile
+            val file = File(context.filesDir, coverPath).canonicalFile
+            if (file.parentFile == coversDir && file.isFile) file.delete()
         }
     }
 

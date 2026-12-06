@@ -524,7 +524,7 @@ class BookAssetProvider(
         requestHeaders: Map<String, String>? = null
     ): WebResourceResponse? {
         val reqUrl = url ?: return null
-        if (!reqUrl.startsWith(READER_VIRTUAL_ORIGIN, ignoreCase = true)) return null
+        if (!ReaderAssetCache.isReaderVirtualOrigin(reqUrl)) return ReaderAssetCache.createForbiddenResponse()
         if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
 
         val originRel = reqUrl.substring(READER_VIRTUAL_ORIGIN.length).substringBefore('?').substringBefore('#')
@@ -572,14 +572,23 @@ class BookAssetProvider(
             }
 
             if (archive.hasEntry(targetPath)) {
+                val ext = targetPath.substringAfterLast('.', "").lowercase()
+                if (ext == "js" || ext == "mjs") {
+                    return ReaderAssetCache.createNotFoundResponse()
+                }
                 val mimeType = getMimeType(targetPath)
-                val bytes = try {
+                val rawBytes = try {
                     archive.withForegroundPriority { archive.readBytes(targetPath) }
                 } catch (e: Exception) {
                     if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
                     throw e
                 }
                 if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
+                val bytes = if (ext == "css") {
+                    EpubChapterPipeline.sanitizeCss(String(rawBytes, Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
+                } else {
+                    rawBytes
+                }
                 val rangeHeader = requestHeaders?.entries?.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
                 if (rangeHeader != null && rangeHeader.startsWith("bytes=") && bytes.isNotEmpty()) {
                     val rangeValue = rangeHeader.removePrefix("bytes=").trim()
@@ -596,18 +605,22 @@ class BookAssetProvider(
                             "Content-Range" to "bytes $safeStart-$safeEnd/${bytes.size}",
                             "Content-Length" to chunkLen.toString(),
                             "Accept-Ranges" to "bytes",
-                            "Access-Control-Allow-Origin" to "*",
                             "Cache-Control" to MEDIA_CACHE_CONTROL
                         )
                     }
                 }
                 val encoding = if (mimeType.startsWith("text/")) "UTF-8" else null
+                val extraHeaders = if (ext == "svg") {
+                    ACCEPT_RANGES_HEADER + SVG_SANDBOX_CSP_HEADER
+                } else {
+                    ACCEPT_RANGES_HEADER
+                }
                 return ReaderAssetCache.createBytesResponse(
                     mimeType = mimeType,
                     encoding = encoding,
                     bytes = bytes,
                     cacheControl = MEDIA_CACHE_CONTROL,
-                    extraHeaders = ACCEPT_RANGES_HEADER
+                    extraHeaders = extraHeaders
                 )
             }
 
@@ -671,6 +684,7 @@ class BookAssetProvider(
         private const val FOREGROUND_YIELD_WINDOW_MS = 16L
         private const val FOREGROUND_YIELD_HARVEST_MS = 25L
         private val ACCEPT_RANGES_HEADER = mapOf("Accept-Ranges" to "bytes")
+        private val SVG_SANDBOX_CSP_HEADER = mapOf("Content-Security-Policy" to "default-src 'none'; style-src 'unsafe-inline'")
 
         fun getResourcePrefix(bookUuid: String): String = "/books/${bookUuid.lowercase()}/"
 

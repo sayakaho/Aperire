@@ -93,9 +93,14 @@ internal object IndxParser {
         out: MutableList<IndxEntry>
     ) {
         if (rec.size < 28 || readAscii(rec, 0, 4) != "INDX") return
-        val idxtOffset = readU32BE(rec, 20).toInt()
-        val entryCount = readU32BE(rec, 24).toInt().coerceAtLeast(0)
-        if (idxtOffset < 0 || idxtOffset + 4 > rec.size || readAscii(rec, idxtOffset, 4) != "IDXT") return
+        val idxtOffsetLong = readU32BE(rec, 20)
+        val entryCountLong = readU32BE(rec, 24)
+        if (idxtOffsetLong < 0L || idxtOffsetLong + 4L > rec.size.toLong()) return
+        val idxtOffset = idxtOffsetLong.toInt()
+        if (readAscii(rec, idxtOffset, 4) != "IDXT") return
+        val maxEntries = (rec.size.toLong() - idxtOffsetLong - 4L) / 2L
+        if (entryCountLong > maxEntries) return
+        val entryCount = entryCountLong.toInt()
 
         val entryOffsets = IntArray(entryCount + 1)
         for (i in 0 until entryCount) {

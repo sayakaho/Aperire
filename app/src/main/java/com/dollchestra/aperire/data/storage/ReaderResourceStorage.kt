@@ -20,6 +20,7 @@ object ReaderResourceStorage {
     private const val GALLERY_ALBUM_RELATIVE_PATH = "Pictures/Aperire"
     private const val GALLERY_FILE_PREFIX = "Aperire_"
     private const val FONT_WARMUP_BYTES = 65536
+    private val SAFE_FONT_FILE_NAME_REGEX = Regex("^[A-Za-z0-9._-]+\\.(ttf|otf|woff|woff2)$", RegexOption.IGNORE_CASE)
 
     @Volatile
     private var cachedCustomCss: String? = null
@@ -68,13 +69,23 @@ object ReaderResourceStorage {
     fun fontsDir(context: Context): File =
         context.filesDir.resolve(FONTS_DIR)
 
-    fun resolveFontFile(context: Context, fileName: String): File =
-        fontsDir(context).resolve(fileName)
+    fun isSafeFontFileName(fileName: String): Boolean =
+        fileName.isNotEmpty() &&
+            !fileName.contains("..") &&
+            SAFE_FONT_FILE_NAME_REGEX.matches(fileName)
+
+    fun resolveFontFile(context: Context, fileName: String): File? {
+        if (!isSafeFontFileName(fileName)) return null
+        val canonicalDir = runCatching { fontsDir(context).canonicalFile }.getOrNull() ?: return null
+        val candidate = runCatching { File(canonicalDir, fileName).canonicalFile }.getOrNull() ?: return null
+        if (candidate.parentFile != canonicalDir) return null
+        return candidate
+    }
 
     fun importFontFromUri(context: Context, uri: Uri, fileName: String): File? {
         val dir = fontsDir(context)
         if (!dir.exists()) dir.mkdirs()
-        val targetFile = dir.resolve(fileName)
+        val targetFile = resolveFontFile(context, fileName) ?: return null
         val copySuccess = runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 targetFile.outputStream().use { output ->
@@ -91,7 +102,7 @@ object ReaderResourceStorage {
     }
 
     fun deleteFontFile(context: Context, fileName: String) {
-        val file = resolveFontFile(context, fileName)
+        val file = resolveFontFile(context, fileName) ?: return
         if (file.exists()) {
             file.delete()
         }
@@ -121,7 +132,7 @@ object ReaderResourceStorage {
         for (font in customFonts) {
             if (font.id !in activeIds) continue
             runCatching {
-                val file = resolveFontFile(context, font.fileName)
+                val file = resolveFontFile(context, font.fileName) ?: return@runCatching
                 if (file.exists() && file.isFile) {
                     file.inputStream().use { it.read(buf, 0, buf.size) }
                 }

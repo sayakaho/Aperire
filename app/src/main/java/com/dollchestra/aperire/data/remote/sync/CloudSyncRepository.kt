@@ -386,8 +386,8 @@ open class CloudSyncRepository(
         val coversDir = File(ctx.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
         for (hash in missingHashes) {
             val fileName = "$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}"
-            if (fileName !in remoteNames) continue
-            val targetFile = File(coversDir, fileName)
+            if (!BookStorageHelper.isValidCoverHash(hash) || fileName !in remoteNames) continue
+            val targetFile = BookStorageHelper.resolveCoverFileByHash(ctx, hash)
             val stagingFile = File.createTempFile("sync_cover_", BookStorageHelper.TEMP_FILE_SUFFIX, coversDir)
             try {
                 val downloaded = webDavClient.downloadBinary(
@@ -436,8 +436,8 @@ open class CloudSyncRepository(
         val coversDir = File(ctx.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
         for (hash in missingHashes) {
             val remoteName = "$GDRIVE_COVER_PREFIX$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}"
-            if (remoteName !in remoteNames) continue
-            val targetFile = File(coversDir, "$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}")
+            if (!BookStorageHelper.isValidCoverHash(hash) || remoteName !in remoteNames) continue
+            val targetFile = BookStorageHelper.resolveCoverFileByHash(ctx, hash)
             val stagingFile = File.createTempFile("sync_cover_", BookStorageHelper.TEMP_FILE_SUFFIX, coversDir)
             try {
                 val downloaded = googleDriveClient.downloadBinary(
@@ -486,8 +486,8 @@ open class CloudSyncRepository(
         val coversDir = File(ctx.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
         for (hash in missingHashes) {
             val remoteName = "$ONEDRIVE_COVER_PREFIX$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}"
-            if (remoteName !in remoteNames) continue
-            val targetFile = File(coversDir, "$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}")
+            if (!BookStorageHelper.isValidCoverHash(hash) || remoteName !in remoteNames) continue
+            val targetFile = BookStorageHelper.resolveCoverFileByHash(ctx, hash)
             val stagingFile = File.createTempFile("sync_cover_", BookStorageHelper.TEMP_FILE_SUFFIX, coversDir)
             try {
                 val downloaded = oneDriveClient.downloadBinary(
@@ -575,8 +575,8 @@ open class CloudSyncRepository(
         val coversDir = File(ctx.filesDir, BookStorageHelper.COVERS_DIR).apply { mkdirs() }
         for (hash in missingHashes) {
             val fileName = "$hash.${BookStorageHelper.COVER_IMAGE_EXTENSION}"
-            if (fileName !in remoteNames) continue
-            val targetFile = File(coversDir, fileName)
+            if (!BookStorageHelper.isValidCoverHash(hash) || fileName !in remoteNames) continue
+            val targetFile = BookStorageHelper.resolveCoverFileByHash(ctx, hash)
             val stagingFile = File.createTempFile("sync_cover_", BookStorageHelper.TEMP_FILE_SUFFIX, coversDir)
             try {
                 val downloaded = s3Client.downloadBinary(

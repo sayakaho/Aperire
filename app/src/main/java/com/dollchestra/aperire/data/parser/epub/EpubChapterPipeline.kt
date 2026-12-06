@@ -267,7 +267,7 @@ class EpubChapterPipeline(
         } else {
             val rawHtml = archive.readText(normalizedTarget)
             doc = Jsoup.parse(transformHtml(rawHtml))
-            doc.select("script").remove()
+            sanitizeDocument(doc)
             val (hasText, illusts) = rebaseAndCollect(
                 doc = doc,
                 chapterFilePath = normalizedTarget,
@@ -305,11 +305,13 @@ class EpubChapterPipeline(
         chapterIndex: Int
     ): ChapterBundlePayload {
         val externalCssUrls = doc.head()?.select("link[rel=stylesheet]")
-            ?.mapNotNull { it.attr("href").trim().takeIf(String::isNotEmpty) }
+            ?.mapNotNull { it.attr("href").trim().takeIf(::isSafeLocalStylesheetUrl) }
             ?.distinct()
             .orEmpty()
         val inlineCss = doc.head()?.select("style")
-            ?.mapNotNull { it.data().replace(CHARSET_DIRECTIVE_REGEX, "").trim().takeIf(String::isNotEmpty) }
+            ?.mapNotNull {
+                sanitizeCss(it.data().replace(CHARSET_DIRECTIVE_REGEX, "")).trim().takeIf(String::isNotEmpty)
+            }
             ?.joinToString("\n")
             .orEmpty()
         val bodyClasses = doc.body()?.classNames()
@@ -406,7 +408,7 @@ class EpubChapterPipeline(
     ): Document {
         val firstPath = splitPaths.first()
         val primaryDoc = Jsoup.parse(transformHtml(archive.readText(firstPath)))
-        primaryDoc.select("script").remove()
+        sanitizeDocument(primaryDoc)
         rebaseRelativeUrls(primaryDoc, firstPath, archive, bookId, resourcePrefix)
         for (styleEl in primaryDoc.select("head style")) {
             styleEl.attr("data-chapter-index", chapterIndex.toString())
@@ -420,7 +422,7 @@ class EpubChapterPipeline(
         for (i in 1 until splitPaths.size) {
             val partPath = splitPaths[i]
             val partDoc = Jsoup.parse(transformHtml(archive.readText(partPath)))
-            partDoc.select("script").remove()
+            sanitizeDocument(partDoc)
             rebaseRelativeUrls(partDoc, partPath, archive, bookId, resourcePrefix)
 
             val prefix = "part${i}_"
@@ -796,6 +798,79 @@ class EpubChapterPipeline(
         return result
     }
 
+    internal fun sanitizeDocument(doc: Document) {
+        doc.select(DISALLOWED_ELEMENTS_SELECTOR).remove()
+        for (el in doc.allElements.toList()) {
+            if (el !== doc) {
+                sanitizeElement(el)
+            }
+        }
+    }
+
+    private fun sanitizeElement(el: Element) {
+        val tag = el.normalName()
+        if (tag == "link" && el.attr("rel").trim().lowercase() != "stylesheet") {
+            el.remove()
+            return
+        }
+        sanitizeElementAttributes(el, tag)
+        if (tag == "style") {
+            val cleanedCss = sanitizeCss(el.data())
+            el.empty().appendChild(DataNode(cleanedCss))
+        }
+    }
+
+    private fun sanitizeElementAttributes(el: Element, tag: String) {
+        val attrsToRemove = mutableListOf<String>()
+        val isAnchor = tag == "a" || tag == "area"
+        for (attr in el.attributes().asList()) {
+            val key = attr.key
+            val lowerKey = key.lowercase()
+            if (shouldRemoveAttribute(lowerKey, attr.value, isAnchor)) {
+                attrsToRemove.add(key)
+            } else if (lowerKey == "srcset") {
+                val cleaned = sanitizeSrcset(attr.value)
+                if (cleaned.isEmpty()) attrsToRemove.add(key) else el.attr(key, cleaned)
+            } else if (lowerKey == "style") {
+                val cleaned = sanitizeCss(attr.value)
+                if (cleaned.isBlank()) attrsToRemove.add(key) else el.attr(key, cleaned)
+            }
+        }
+        for (key in attrsToRemove) {
+            el.removeAttr(key)
+        }
+    }
+
+    private fun shouldRemoveAttribute(lowerKey: String, value: String, isAnchor: Boolean): Boolean {
+        if (lowerKey.startsWith("on") || lowerKey == "srcdoc" || lowerKey == "formaction") {
+            return true
+        }
+        return when (lowerKey) {
+            "src", "poster", "data", "background" -> !isSafeResourceUrl(value)
+            "href", "xlink:href" -> !(if (isAnchor) isSafeNavigationHref(value) else isSafeResourceUrl(value))
+            else -> false
+        }
+    }
+
+    private fun isSafeLocalStylesheetUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+        if (trimmed.startsWith("//") || trimmed.contains("..")) return false
+        return trimmed.startsWith("/") && !hasDisallowedScheme(trimmed)
+    }
+
+    private fun sanitizeSrcset(srcset: String): String {
+        return srcset.split(",")
+            .mapNotNull { part ->
+                val trimmed = part.trim()
+                if (trimmed.isEmpty()) return@mapNotNull null
+                val spaceIdx = trimmed.indexOfFirst { it.isWhitespace() }
+                val url = if (spaceIdx != -1) trimmed.substring(0, spaceIdx) else trimmed
+                if (isSafeResourceUrl(url)) trimmed else null
+            }
+            .joinToString(", ")
+    }
+
     /**
      * 解析指定图片资源的真实固有像素宽高。
      * 优先通过文件头快速解码，带内存 LRU 缓存加速。
@@ -819,6 +894,69 @@ class EpubChapterPipeline(
         private const val MIN_ILLUSTRATION_DIMENSION = 120
         private const val MIN_ILLUSTRATION_AREA = 36_000L
         private const val MAX_ILLUSTRATION_ASPECT_RATIO = 5.5f
+
+        private const val DISALLOWED_ELEMENTS_SELECTOR =
+            "script, iframe, frame, frameset, object, embed, applet, base, meta, " +
+                "form, input, button, textarea, select, foreignObject, animate, animateMotion, animateTransform, set"
+
+        private val SAFE_DATA_IMAGE_REGEX = Regex(
+            """^data:image/(png|jpeg|jpg|gif|webp|avif|bmp);base64,[A-Za-z0-9+/=\s]+$""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val SAFE_DATA_FONT_REGEX = Regex(
+            """^data:(font/(woff2?|ttf|otf)|application/(font-woff2?|x-font-ttf|vnd\.ms-opentype));base64,[A-Za-z0-9+/=\s]+$""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val SCHEME_PREFIX_REGEX = Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*:""")
+
+        private val CSS_IMPORT_REGEX = Regex(
+            """@import\s+(?:url\(\s*['"]?([^'")]+)['"]?\s*\)|['"]([^'"]+)['"])[^;]*;?""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private fun normalizeUrlForSchemeCheck(rawUrl: String): String =
+            rawUrl.filterNot { it.isWhitespace() || it.code < 0x20 }.trim()
+
+        private fun hasDisallowedScheme(rawUrl: String): Boolean {
+            val normalized = normalizeUrlForSchemeCheck(rawUrl)
+            if (normalized.startsWith("//")) return true
+            return SCHEME_PREFIX_REGEX.containsMatchIn(normalized)
+        }
+
+        internal fun isSafeResourceUrl(rawUrl: String): Boolean {
+            val normalized = normalizeUrlForSchemeCheck(rawUrl)
+            if (normalized.isEmpty()) return false
+            if (normalized.startsWith("#")) return true
+            if (SAFE_DATA_IMAGE_REGEX.matches(normalized) || SAFE_DATA_FONT_REGEX.matches(normalized)) return true
+            if (hasDisallowedScheme(normalized)) return false
+            return true
+        }
+
+        internal fun isSafeNavigationHref(rawUrl: String): Boolean {
+            val normalized = normalizeUrlForSchemeCheck(rawUrl)
+            if (normalized.isEmpty()) return false
+            if (normalized.startsWith("#")) return true
+            val match = SCHEME_PREFIX_REGEX.find(normalized) ?: return !normalized.startsWith("//")
+            val scheme = match.value.removeSuffix(":").lowercase()
+            return scheme == "http" || scheme == "https" || scheme == "mailto"
+        }
+
+        internal fun sanitizeCss(css: String): String {
+            if (css.isEmpty()) return css
+            var result = CSS_IMPORT_REGEX.replace(css) { match ->
+                val target = (match.groupValues[1].ifEmpty { match.groupValues[2] }).trim()
+                if (isSafeResourceUrl(target)) match.value else ""
+            }
+            if (result.contains("url(", ignoreCase = true)) {
+                result = CSS_URL_REGEX.replace(result) { match ->
+                    val rawUrl = match.groupValues[2].trim()
+                    if (isSafeResourceUrl(rawUrl)) match.value else "url(\"\")"
+                }
+            }
+            return result
+        }
 
         /**
          * 插图几何尺寸与比例过滤规则，剔除细长分割线、装饰性小图标与非标比例位图。

@@ -248,10 +248,10 @@ class OneDriveClientTest {
                         jsonResponse(
                             req,
                             200,
-                            """{"id":"item_9","size":11,"@microsoft.graph.downloadUrl":"https://cdn.example.com/file_9"}"""
+                            """{"id":"item_9","size":11,"@microsoft.graph.downloadUrl":"https://my.1drv.com/file_9"}"""
                         )
                     }
-                    url == "https://cdn.example.com/file_9" -> {
+                    url == "https://my.1drv.com/file_9" -> {
                         assertNull(req.header("Authorization"))
                         assertEquals("bytes=5-", req.header("Range"))
                         bytesResponse(req, 206, " WORLD".toByteArray())
@@ -284,9 +284,9 @@ class OneDriveClientTest {
             when {
                 req.method == "POST" && url.endsWith("/me/drive/items/dir_1:/Large.epub:/createUploadSession") -> {
                     assertEquals("Bearer tok_1", req.header("Authorization"))
-                    jsonResponse(req, 200, """{"uploadUrl":"https://upload.example.com/session_1"}""")
+                    jsonResponse(req, 200, """{"uploadUrl":"https://my.sharepoint.com/session_1"}""")
                 }
-                req.method == "PUT" && url == "https://upload.example.com/session_1" -> {
+                req.method == "PUT" && url == "https://my.sharepoint.com/session_1" -> {
                     assertNull("Upload session chunk PUT must not carry Authorization", req.header("Authorization"))
                     val range = requireNotNull(req.header("Content-Range"))
                     chunkRanges.add(range)
@@ -316,6 +316,37 @@ class OneDriveClientTest {
             ),
             chunkRanges
         )
+    }
+
+    @Test
+    fun untrustedServerSuppliedUrls_areRejectedBeforeSendingTokensOrTransferring() = runBlocking {
+        val evilNextLinkClient = mockClient { req ->
+            if (req.url.host == "evil.example.com") error("Bearer token leaked to untrusted host")
+            jsonResponse(
+                req,
+                200,
+                """{"value":[],"@odata.nextLink":"https://evil.example.com/steal"}"""
+            )
+        }
+        assertTrue(evilNextLinkClient.listFileNames("tok_secret").isFailure)
+
+        assertTrue(evilNextLinkClient.listRootDeltaChanges("tok_secret", "http://graph.microsoft.com/v1.0/delta").isFailure)
+        assertTrue(evilNextLinkClient.listRootDeltaChanges("tok_secret", "https://evil.example.com/delta").isFailure)
+
+        val evilDownloadClient = mockClient { req ->
+            if (req.url.host == "evil.example.com") error("Fetched untrusted downloadUrl")
+            jsonResponse(
+                req,
+                200,
+                """{"id":"item_x","@microsoft.graph.downloadUrl":"https://evil.example.com/evil.epub"}"""
+            )
+        }
+        val tempFile = Files.createTempFile("od_sec_", ".part").toFile()
+        try {
+            assertTrue(evilDownloadClient.downloadDriveFileWithProgress("tok_secret", "item_x", tempFile).isFailure)
+        } finally {
+            tempFile.delete()
+        }
     }
 
     @Test

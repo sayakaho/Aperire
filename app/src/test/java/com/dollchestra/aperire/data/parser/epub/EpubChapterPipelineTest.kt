@@ -14,6 +14,66 @@ class EpubChapterPipelineTest {
 
     private val pipeline = EpubChapterPipeline()
     @Test
+    fun testSanitizeDocumentStripsXssVectorsAndExternalSubresources() {
+        val maliciousHtml = """
+            <html>
+            <head>
+                <meta http-equiv="refresh" content="0;url=https://evil.example">
+                <base href="https://evil.example/">
+                <link rel="stylesheet" href="https://evil.example/ext.css"/>
+                <link rel="stylesheet" href="../Styles/local.css"/>
+                <style>
+                    @import url("https://evil.example/imp.css");
+                    body { background: url("https://evil.example/bg.png"); color: #111; }
+                </style>
+            </head>
+            <body onload="alert(1)">
+                <script>alert('script')</script>
+                <iframe srcdoc="<script>alert(2)</script>"></iframe>
+                <object data="https://evil.example/a.swf"></object>
+                <img src="https://evil.example/track.png" onerror="alert(3)" />
+                <img src="../Images/local.png" onclick="alert(4)" />
+                <a href="javascript:alert(5)">Click</a>
+                <a href="#fn1">Note</a>
+                <svg onload="alert(6)">
+                    <foreignObject><p>x</p></foreignObject>
+                    <rect width="10" height="10" />
+                </svg>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val tempZip = File.createTempFile("test_pipeline_xss_", ".epub").apply { deleteOnExit() }
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("OEBPS/Text/ch0.xhtml"))
+            zip.write(maliciousHtml.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            val chapters = listOf(Chapter(bookId = 77L, index = 0, title = "Ch", resourcePath = "OEBPS/Text/ch0.xhtml"))
+            val bundleJson = pipeline.processChapterBundleJson(
+                archive = archive,
+                bookId = 77L,
+                targetPath = "OEBPS/Text/ch0.xhtml",
+                chapters = chapters,
+                resourcePrefix = "/books/test-uuid/"
+            )
+            assertFalse(bundleJson.contains("alert("))
+            assertFalse(bundleJson.contains("evil.example"))
+            assertFalse(bundleJson.contains("<iframe"))
+            assertFalse(bundleJson.contains("<object"))
+            assertFalse(bundleJson.contains("foreignObject", ignoreCase = true))
+            assertFalse(bundleJson.contains("javascript:", ignoreCase = true))
+            assertFalse(bundleJson.contains("onerror", ignoreCase = true))
+            assertFalse(bundleJson.contains("onload", ignoreCase = true))
+            assertTrue(bundleJson.contains("/books/test-uuid/OEBPS/Styles/local.css"))
+            assertTrue(bundleJson.contains("/books/test-uuid/OEBPS/Images/local.png"))
+            assertTrue(bundleJson.contains("#fn1"))
+        }
+    }
+
+    @Test
     fun testTransformHtmlRemovesXmlProlog() {
         val input = """
             <?xml version="1.0" encoding="utf-8"?>

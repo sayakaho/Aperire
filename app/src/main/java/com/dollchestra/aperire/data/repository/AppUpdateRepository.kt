@@ -1,5 +1,7 @@
 package com.dollchestra.aperire.data.repository
 
+import android.content.Context
+import android.content.pm.PackageManager
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
@@ -11,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -39,11 +42,20 @@ class AppUpdateRepository(
     private val apiClient: OkHttpClient = baseOkHttpClient.newBuilder()
         .connectTimeout(API_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(API_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .followSslRedirects(false)
         .build()
 
     private val downloadClient: OkHttpClient = baseOkHttpClient.newBuilder()
         .connectTimeout(DOWNLOAD_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(DOWNLOAD_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .followSslRedirects(false)
+        .addNetworkInterceptor { chain ->
+            val request = chain.request()
+            if (!isTrustedDownloadUrl(request.url.toString())) {
+                throw IOException("Blocked untrusted APK download host")
+            }
+            chain.proceed(request)
+        }
         .build()
 
     suspend fun fetchLatestRelease(
@@ -118,6 +130,15 @@ class AppUpdateRepository(
         updatesDir: File,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): Result<File> = withContext(Dispatchers.IO) {
+        if (!isTrustedDownloadUrl(asset.downloadUrl)) {
+            return@withContext Result.failure(IOException("Untrusted APK download URL"))
+        }
+        val expectedSha256 = asset.sha256?.trim()?.takeIf { HEX_SHA256_REGEX.matches(it) }
+            ?: return@withContext Result.failure(IOException("Missing or invalid APK SHA-256 checksum"))
+        if (asset.sizeBytes > MAX_APK_DOWNLOAD_BYTES) {
+            return@withContext Result.failure(IOException("APK exceeds maximum allowed size"))
+        }
+
         val safeName = sanitizeApkFileName(asset.name)
         val targetFile = File(updatesDir, safeName)
         val partFile = File(updatesDir, "$safeName.part")
@@ -139,20 +160,23 @@ class AppUpdateRepository(
                 }
                 val responseBody = response.body
                     ?: return@withContext Result.failure(IOException("Empty APK response body"))
-                val totalBytes = responseBody.contentLength()
+                val reportedLength = responseBody.contentLength()
+                if (reportedLength > MAX_APK_DOWNLOAD_BYTES) {
+                    return@withContext Result.failure(IOException("APK exceeds maximum allowed size"))
+                }
+                val totalBytes = reportedLength
                     .takeIf { it > 0L }
                     ?: asset.sizeBytes.coerceAtLeast(0L)
                 val actualSha256 = streamToPartFile(
                     input = responseBody.byteStream(),
                     partFile = partFile,
                     totalBytes = totalBytes,
-                    computeSha256 = asset.sha256 != null,
                     onProgress = onProgress,
                 )
                 finalizeDownloadedApk(
                     partFile = partFile,
                     targetFile = targetFile,
-                    expectedSha256 = asset.sha256,
+                    expectedSha256 = expectedSha256,
                     actualSha256 = actualSha256,
                 )
             }
@@ -169,10 +193,9 @@ class AppUpdateRepository(
         input: java.io.InputStream,
         partFile: File,
         totalBytes: Long,
-        computeSha256: Boolean,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
-    ): String? {
-        val digest = if (computeSha256) MessageDigest.getInstance("SHA-256") else null
+    ): String {
+        val digest = MessageDigest.getInstance("SHA-256")
         var downloadedBytes = 0L
         var lastReportedBytes = 0L
         onProgress(0L, totalBytes)
@@ -184,9 +207,12 @@ class AppUpdateRepository(
                     kotlin.coroutines.coroutineContext.ensureActive()
                     val read = source.read(buffer)
                     if (read < 0) break
-                    output.write(buffer, 0, read)
-                    digest?.update(buffer, 0, read)
                     downloadedBytes += read
+                    if (downloadedBytes > MAX_APK_DOWNLOAD_BYTES) {
+                        throw IOException("Downloaded APK exceeds maximum allowed size")
+                    }
+                    output.write(buffer, 0, read)
+                    digest.update(buffer, 0, read)
                     if (downloadedBytes - lastReportedBytes >= PROGRESS_REPORT_STEP_BYTES) {
                         lastReportedBytes = downloadedBytes
                         onProgress(downloadedBytes, totalBytes)
@@ -196,16 +222,16 @@ class AppUpdateRepository(
             }
         }
         onProgress(downloadedBytes, totalBytes)
-        return digest?.digest()?.toLowerHex()
+        return digest.digest().toLowerHex()
     }
 
     private fun finalizeDownloadedApk(
         partFile: File,
         targetFile: File,
-        expectedSha256: String?,
-        actualSha256: String?,
+        expectedSha256: String,
+        actualSha256: String,
     ): Result<File> {
-        if (expectedSha256 != null && !expectedSha256.equals(actualSha256, ignoreCase = true)) {
+        if (!expectedSha256.equals(actualSha256, ignoreCase = true)) {
             partFile.delete()
             return Result.failure(IOException("Downloaded APK checksum mismatch"))
         }
@@ -248,8 +274,60 @@ class AppUpdateRepository(
         private const val MAX_RELEASES_PER_PAGE = 50
         private const val DOWNLOAD_BUFFER_SIZE = 8 * 1024
         private const val PROGRESS_REPORT_STEP_BYTES = 64 * 1024L
+        private const val MAX_APK_DOWNLOAD_BYTES = 256L * 1024L * 1024L
         private const val SHA256_PREFIX = "sha256:"
+        private val HEX_SHA256_REGEX = Regex("^[0-9a-fA-F]{64}$")
+        private val TRUSTED_DOWNLOAD_HOST_SUFFIXES = listOf(
+            "github.com",
+            "githubusercontent.com",
+            "aperire.dollchestra.com",
+        )
         private val KNOWN_ABI_MARKERS = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+
+        internal fun isTrustedDownloadUrl(rawUrl: String): Boolean {
+            val parsed = rawUrl.toHttpUrlOrNull() ?: return false
+            if (!parsed.isHttps) return false
+            val host = parsed.host.lowercase(Locale.ROOT)
+            return TRUSTED_DOWNLOAD_HOST_SUFFIXES.any { suffix ->
+                host == suffix || host.endsWith(".$suffix")
+            }
+        }
+
+        fun verifyDownloadedApk(context: Context, apkFile: File): Result<Unit> {
+            val pm = context.packageManager
+            @Suppress("DEPRECATION")
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+                ?: return Result.failure(IOException("Failed to inspect downloaded APK"))
+            if (archiveInfo.packageName != context.packageName) {
+                return Result.failure(SecurityException("APK package name mismatch"))
+            }
+            @Suppress("DEPRECATION")
+            val installedInfo = runCatching {
+                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            }.getOrElse { return Result.failure(it) }
+            if (archiveInfo.longVersionCode <= installedInfo.longVersionCode) {
+                return Result.failure(SecurityException("APK version downgrade blocked"))
+            }
+            val installedDigests = extractSigningCertDigests(installedInfo)
+            val archiveDigests = extractSigningCertDigests(archiveInfo)
+            if (installedDigests.isEmpty() || archiveDigests.isEmpty() || archiveDigests.none { it in installedDigests }) {
+                return Result.failure(SecurityException("APK signing certificate mismatch"))
+            }
+            return Result.success(Unit)
+        }
+
+        private fun extractSigningCertDigests(info: android.content.pm.PackageInfo): Set<String> {
+            val signingInfo = info.signingInfo ?: return emptySet()
+            val signers = if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            } ?: return emptySet()
+            val sha256 = MessageDigest.getInstance("SHA-256")
+            return signers.mapTo(HashSet(signers.size)) { sig ->
+                sha256.digest(sig.toByteArray()).toLowerHex()
+            }
+        }
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(API_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -340,7 +418,7 @@ class AppUpdateRepository(
             val digest = assetObj.optString("digest").trim()
                 .takeIf { it.startsWith(SHA256_PREFIX, ignoreCase = true) }
                 ?.substring(SHA256_PREFIX.length)
-                ?.takeIf { it.length == 64 }
+                ?.takeIf { HEX_SHA256_REGEX.matches(it) }
             return ReleaseApkAsset(
                 name = name,
                 downloadUrl = downloadUrl,

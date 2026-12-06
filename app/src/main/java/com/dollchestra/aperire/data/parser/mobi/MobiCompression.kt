@@ -113,21 +113,42 @@ internal object MobiCompression {
         return value
     }
 
+    private const val MAX_PALMDOC_OUTPUT_BYTES = 1 * 1024 * 1024
+
     /**
      * PalmDOC LZ77 解压实现（压缩类型 2）。
      */
     fun decompressPalmDoc(data: ByteArray, validLength: Int = data.size): ByteArray {
         val limit = validLength.coerceIn(0, data.size)
         if (limit == 0) return ByteArray(0)
-        val out = ByteArrayOutputStream(limit * 2)
+        var outBuf = ByteArray(minOf(limit * 2, MAX_PALMDOC_OUTPUT_BYTES).coerceAtLeast(64))
+        var outSize = 0
+
+        fun ensureCapacity(additional: Int) {
+            val required = outSize.toLong() + additional.toLong()
+            if (required > MAX_PALMDOC_OUTPUT_BYTES.toLong()) {
+                throw IOException("PalmDOC record exceeds maximum allowed decompressed size")
+            }
+            val reqInt = required.toInt()
+            if (reqInt > outBuf.size) {
+                val nextSize = minOf(maxOf(outBuf.size * 2, reqInt), MAX_PALMDOC_OUTPUT_BYTES)
+                outBuf = outBuf.copyOf(nextSize)
+            }
+        }
+
         var i = 0
         while (i < limit) {
             val b = data[i++].toInt() and 0xFF
             when {
-                b == 0x00 || b in 0x09..0x7F -> out.write(b)
+                b == 0x00 || b in 0x09..0x7F -> {
+                    ensureCapacity(1)
+                    outBuf[outSize++] = b.toByte()
+                }
                 b in 0x01..0x08 -> {
                     val count = minOf(b, limit - i)
-                    out.write(data, i, count)
+                    ensureCapacity(count)
+                    System.arraycopy(data, i, outBuf, outSize, count)
+                    outSize += count
                     i += count
                 }
                 b in 0x80..0xBF -> {
@@ -137,29 +158,25 @@ internal object MobiCompression {
                     val distance = pair ushr 3
                     val length = (pair and 0x07) + 3
                     if (distance > 0) {
-                        val current = out.toByteArray()
-                        val base = current.size - distance
+                        val base = outSize - distance
                         if (base >= 0) {
-                            val copied = ByteArray(length)
+                            ensureCapacity(length)
                             for (k in 0 until length) {
-                                copied[k] = if (base + k < current.size) {
-                                    current[base + k]
-                                } else {
-                                    copied[k - distance]
-                                }
+                                outBuf[outSize] = outBuf[base + k]
+                                outSize++
                             }
-                            out.write(copied)
                         }
                     }
                 }
                 else -> {
                     // 0xC0..0xFF: 空格 + 去掉最高位后的 ASCII 字节
-                    out.write(0x20)
-                    out.write(b xor 0x80)
+                    ensureCapacity(2)
+                    outBuf[outSize++] = 0x20
+                    outBuf[outSize++] = (b xor 0x80).toByte()
                 }
             }
         }
-        return out.toByteArray()
+        return if (outSize == outBuf.size) outBuf else outBuf.copyOf(outSize)
     }
 }
 
@@ -220,12 +237,17 @@ internal class HuffCdicDecoder(
         if (firstCdic.size < 16 || readAscii(firstCdic, 0, 4) != "CDIC") {
             throw IOException("Invalid CDIC record header")
         }
-        val totalPhrases = readU32BE(firstCdic, 8).toInt().coerceAtLeast(0)
+        val totalPhrasesLong = readU32BE(firstCdic, 8)
         codeBits = readU32BE(firstCdic, 12).toInt().coerceIn(1, 20)
         val entriesPerCdic = 1 shl codeBits
         entryMask = entriesPerCdic - 1
 
-        val capacity = maxOf(totalPhrases, cdicRecords.size * entriesPerCdic)
+        val recordCapacityLong = cdicRecords.size.toLong() * entriesPerCdic.toLong()
+        if (totalPhrasesLong > MAX_HUFF_PHRASES.toLong() || recordCapacityLong > MAX_HUFF_PHRASES.toLong()) {
+            throw IOException("HUFF/CDIC dictionary exceeds maximum allowed phrase capacity")
+        }
+        val totalPhrases = totalPhrasesLong.toInt()
+        val capacity = maxOf(totalPhrases, recordCapacityLong.toInt())
         rawEntries = arrayOfNulls(capacity)
         isLeafEntry = BooleanArray(capacity)
         expandedCache = arrayOfNulls(capacity)
@@ -261,8 +283,8 @@ internal class HuffCdicDecoder(
     override fun decompress(data: ByteArray, validLength: Int): ByteArray {
         val limit = validLength.coerceIn(0, data.size)
         if (limit == 0) return ByteArray(0)
-        val out = ByteArrayOutputStream(limit * 2)
-        unpackInto(data, 0, limit, out, depth = 0)
+        val out = ByteArrayOutputStream(minOf(limit * 2, MAX_DECOMPRESSED_RECORD_BYTES))
+        unpackInto(data, 0, limit, out, depth = 0, maxOutputBytes = MAX_DECOMPRESSED_RECORD_BYTES)
         return out.toByteArray()
     }
 
@@ -271,7 +293,8 @@ internal class HuffCdicDecoder(
         offset: Int,
         length: Int,
         out: ByteArrayOutputStream,
-        depth: Int
+        depth: Int,
+        maxOutputBytes: Int,
     ) {
         if (depth > MAX_RECURSION_DEPTH) {
             throw IOException("HUFF/CDIC dictionary recursion depth exceeded")
@@ -305,6 +328,9 @@ internal class HuffCdicDecoder(
             bitPos += codelen
 
             val resolved = resolvePhrase(dictIndex, depth) ?: continue
+            if (out.size().toLong() + resolved.size.toLong() > maxOutputBytes.toLong()) {
+                throw IOException("HUFF/CDIC decompressed output exceeds maximum allowed size")
+            }
             out.write(resolved)
         }
     }
@@ -317,8 +343,8 @@ internal class HuffCdicDecoder(
             expandedCache[index] = raw
             return raw
         }
-        val expanded = ByteArrayOutputStream(raw.size * 2)
-        unpackInto(raw, 0, raw.size, expanded, depth + 1)
+        val expanded = ByteArrayOutputStream(minOf(raw.size * 2, MAX_PHRASE_BYTES))
+        unpackInto(raw, 0, raw.size, expanded, depth + 1, maxOutputBytes = MAX_PHRASE_BYTES)
         val result = expanded.toByteArray()
         expandedCache[index] = result
         return result
@@ -326,5 +352,8 @@ internal class HuffCdicDecoder(
 
     companion object {
         private const val MAX_RECURSION_DEPTH = 64
+        private const val MAX_HUFF_PHRASES = 1_048_576
+        private const val MAX_DECOMPRESSED_RECORD_BYTES = 1 * 1024 * 1024
+        private const val MAX_PHRASE_BYTES = 256 * 1024
     }
 }

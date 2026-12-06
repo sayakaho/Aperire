@@ -241,7 +241,8 @@ class MobiArchive private constructor(
                 val huffRecIdx = header.resolveRecordIndex(header.huffRecordOffset)
                     ?: throw IOException("HUFF/CDIC compressed book missing HUFF record offset")
                 val huffRecord = pdb.readRecord(huffRecIdx)
-                val cdicCount = (header.huffRecordCount - 1).coerceAtLeast(0)
+                val maxCdicRecords = (pdb.recordCount - 1 - huffRecIdx).coerceAtLeast(0)
+                val cdicCount = minOf((header.huffRecordCount - 1).coerceAtLeast(0), maxCdicRecords, MAX_CDIC_RECORDS)
                 val cdicRecords = ArrayList<ByteArray>(cdicCount)
                 for (i in 1..cdicCount) {
                     val idx = huffRecIdx + i
@@ -436,13 +437,17 @@ class MobiArchive private constructor(
         val inflater = Inflater()
         return try {
             inflater.setInput(payload)
-            val out = ByteArrayOutputStream(payload.size * 2)
+            val initialCap = minOf(payload.size.toLong() * 2L, 256L * 1024L).toInt().coerceAtLeast(1024)
+            val out = ByteArrayOutputStream(initialCap)
             val buf = ByteArray(8192)
             while (!inflater.finished()) {
                 val count = inflater.inflate(buf)
                 if (count == 0) {
                     if (inflater.needsInput() || inflater.needsDictionary()) break
                 } else {
+                    if (out.size().toLong() + count.toLong() > MAX_FONT_RECORD_BYTES) {
+                        throw IOException("MOBI font record exceeds maximum allowed size")
+                    }
                     out.write(buf, 0, count)
                 }
             }
@@ -474,7 +479,9 @@ class MobiArchive private constructor(
         if (skelTable != null && skelTable.entries.isNotEmpty() && fragTable != null) {
             var fragCursor = 0
             for ((sectionIdx, skel) in skelTable.entries.withIndex()) {
-                val chunkCount = skel.tags[1]?.firstOrNull() ?: 0
+                val rawChunkCount = skel.tags[1]?.firstOrNull() ?: 0
+                val remainingFrags = (fragTable.entries.size - fragCursor).coerceAtLeast(0)
+                val chunkCount = rawChunkCount.coerceIn(0, remainingFrags)
                 val skelPos = skel.tags[6]?.getOrNull(0)?.toLong() ?: 0L
                 val skelLen = skel.tags[6]?.getOrNull(1)?.toLong() ?: 0L
                 val sectionFrags = ArrayList<Kf8FragSpec>(chunkCount)
@@ -552,8 +559,12 @@ class MobiArchive private constructor(
         if (fdstIdx !in 0 until pdb.recordCount) return emptyList()
         val rec = pdb.readRecord(fdstIdx)
         if (rec.size < 12 || readAscii(rec, 0, 4) != "FDST") return emptyList()
-        val sectionOffset = readU32BE(rec, 4).toInt().coerceAtLeast(12)
-        val count = readU32BE(rec, 8).toInt().coerceAtLeast(0)
+        val sectionOffsetLong = readU32BE(rec, 4)
+        if (sectionOffsetLong < 12L || sectionOffsetLong > rec.size.toLong()) return emptyList()
+        val sectionOffset = sectionOffsetLong.toInt()
+        val maxFlows = (rec.size - sectionOffset) / 8
+        val rawCount = readU32BE(rec, 8)
+        val count = minOf(rawCount, maxFlows.toLong()).toInt().coerceAtLeast(0)
         val flows = ArrayList<Pair<Long, Long>>(count)
         for (i in 0 until count) {
             val pos = sectionOffset + i * 8
@@ -561,6 +572,12 @@ class MobiArchive private constructor(
             flows.add(Pair(readU32BE(rec, pos), readU32BE(rec, pos + 4)))
         }
         return flows
+    }
+
+    private fun ensureKf8ChapterBudget(projectedBytes: Long) {
+        if (projectedBytes > MAX_KF8_CHAPTER_BYTES) {
+            throw IOException("KF8 chapter exceeds maximum allowed size")
+        }
     }
 
     private fun resolveKf8SectionByOffset(bytePos: Long): Int? {
@@ -581,9 +598,13 @@ class MobiArchive private constructor(
         val spec = kf8Sections[sectionIndex]
         val skelBytes = readTextSlice(spec.skelStart, spec.skelLength)
         val assembledBytes = if (spec.fragments.isEmpty()) {
+            ensureKf8ChapterBudget(skelBytes.size.toLong())
             skelBytes
         } else {
-            val out = ByteArrayOutputStream(skelBytes.size + spec.fragments.sumOf { it.length.toInt() })
+            val estimatedSize = (skelBytes.size.toLong() + spec.fragments.sumOf { it.length.coerceAtLeast(0L) })
+                .coerceIn(1024L, 512L * 1024L)
+                .toInt()
+            val out = ByteArrayOutputStream(estimatedSize)
             var skelCursor = 0
             var insertedBytes = 0L
             for (frag in spec.fragments) {
@@ -592,15 +613,20 @@ class MobiArchive private constructor(
                     .toInt()
                     .coerceIn(skelCursor, skelBytes.size)
                 if (skelTarget > skelCursor) {
-                    out.write(skelBytes, skelCursor, skelTarget - skelCursor)
+                    val skelChunkLen = skelTarget - skelCursor
+                    ensureKf8ChapterBudget(out.size().toLong() + skelChunkLen.toLong())
+                    out.write(skelBytes, skelCursor, skelChunkLen)
                     skelCursor = skelTarget
                 }
                 val fragBytes = readTextSlice(frag.startOffset, frag.length)
+                ensureKf8ChapterBudget(out.size().toLong() + fragBytes.size.toLong())
                 out.write(fragBytes)
                 insertedBytes += fragBytes.size
             }
             if (skelCursor < skelBytes.size) {
-                out.write(skelBytes, skelCursor, skelBytes.size - skelCursor)
+                val tailLen = skelBytes.size - skelCursor
+                ensureKf8ChapterBudget(out.size().toLong() + tailLen.toLong())
+                out.write(skelBytes, skelCursor, tailLen)
             }
             out.toByteArray()
         }
@@ -1067,6 +1093,9 @@ class MobiArchive private constructor(
         private const val MAX_MOBI6_SECTION_BYTES = 200 * 1024L
         private const val RESOURCE_SNIFF_BYTES = 32
         private const val FONT_XOR_MAX_BYTES = 1040
+        private const val MAX_FONT_RECORD_BYTES = 16L * 1024 * 1024
+        private const val MAX_KF8_CHAPTER_BYTES = 16L * 1024 * 1024
+        private const val MAX_CDIC_RECORDS = 256
 
         private val SENTINEL_TAGS = setOf(
             "FLIS", "FCIS", "FDST", "DATP", "SRSC", "RESC", "INDX", "HUFF", "CDIC", "BOUN", "AUDI", "VIDE"

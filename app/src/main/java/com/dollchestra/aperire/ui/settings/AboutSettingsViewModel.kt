@@ -352,6 +352,14 @@ class AboutSettingsViewModel(
                     },
                 )
                 result.onSuccess { apkFile ->
+                    val verifyResult = AppUpdateRepository.verifyDownloadedApk(getApplication(), apkFile)
+                    if (verifyResult.isFailure) {
+                        apkFile.delete()
+                        Log.w(TAG, "APK signature or version verification failed", verifyResult.exceptionOrNull())
+                        _uiState.update { it.copy(updateState = UpdateCheckState.Available(release)) }
+                        _uiEvents.send(AboutUiEvent.ShowToast(R.string.about_update_download_failed))
+                        return@onSuccess
+                    }
                     _uiState.update {
                         it.copy(updateState = UpdateCheckState.ReadyToInstall(release, apkFile.absolutePath))
                     }

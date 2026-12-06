@@ -11,6 +11,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -42,7 +43,15 @@ class OneDriveClient(
     graphBaseUrl: String = DEFAULT_GRAPH_BASE_URL
 ) {
     private val normalizedBase: String = graphBaseUrl.trimEnd('/')
+    private val trustedGraphBaseUrl = normalizedBase.toHttpUrl()
     private val transferDelegate = OneDriveTransferDelegate(okHttpClient, normalizedBase)
+
+    private fun isTrustedGraphApiUrl(rawUrl: String): Boolean {
+        val parsed = rawUrl.toHttpUrlOrNull() ?: return false
+        return parsed.scheme.equals(trustedGraphBaseUrl.scheme, ignoreCase = true) &&
+            parsed.host.equals(trustedGraphBaseUrl.host, ignoreCase = true) &&
+            parsed.port == trustedGraphBaseUrl.port
+    }
 
     companion object {
         const val DRIVE_ROOT_FOLDER_ID = "root"
@@ -158,6 +167,11 @@ class OneDriveClient(
         try {
             while (nextUrl != null) {
                 currentCoroutineContext().ensureActive()
+                if (!isTrustedGraphApiUrl(nextUrl)) {
+                    return@withContext Result.failure(
+                        RemoteBodyException("Untrusted pagination link returned by OneDrive")
+                    )
+                }
                 if (!seenLinks.add(nextUrl)) {
                     return@withContext Result.failure(
                         RemoteBodyException("Duplicate pagination link returned by OneDrive")
@@ -341,6 +355,11 @@ class OneDriveClient(
         try {
             while (nextUrl != null) {
                 currentCoroutineContext().ensureActive()
+                if (!isTrustedGraphApiUrl(nextUrl)) {
+                    return@withContext Result.failure(
+                        RemoteBodyException("Untrusted pagination link returned by OneDrive")
+                    )
+                }
                 if (!seenLinks.add(nextUrl)) {
                     return@withContext Result.failure(
                         RemoteBodyException("Duplicate pagination link returned by OneDrive")
@@ -468,6 +487,11 @@ class OneDriveClient(
         try {
             while (currentUrl != null && nextDeltaLink == null) {
                 currentCoroutineContext().ensureActive()
+                if (!isTrustedGraphApiUrl(currentUrl)) {
+                    return@withContext Result.failure(
+                        RemoteBodyException("Untrusted delta link returned by OneDrive")
+                    )
+                }
                 if (!seenUrls.add(currentUrl)) {
                     return@withContext Result.failure(
                         RemoteBodyException("Duplicate delta pagination link returned by OneDrive")
@@ -497,6 +521,9 @@ class OneDriveClient(
             }
             val finalLink = nextDeltaLink
                 ?: return@withContext Result.failure(RemoteBodyException("Missing final OneDrive deltaLink"))
+            if (!isTrustedGraphApiUrl(finalLink)) {
+                return@withContext Result.failure(RemoteBodyException("Untrusted final OneDrive deltaLink"))
+            }
             Result.success(DriveChangesPage(changes = collected, newStartPageToken = finalLink))
         } catch (e: JSONException) {
             Result.failure(RemoteBodyException("Invalid OneDrive delta JSON: ${e.message}", e))

@@ -85,7 +85,9 @@ class BookAssetProviderTest {
         assertNotNull(shellResp)
         assertEquals(404, shellResp?.statusCode)
 
-        assertNull(epubProvider.provideAsset("https://example.com/outside.html"))
+        val outsideResp = epubProvider.provideAsset("https://example.com/outside.html")
+        assertNotNull(outsideResp)
+        assertEquals(403, outsideResp?.statusCode)
         assertNull(epubProvider.provideAsset(null))
 
         val epubHarvestCalled = AtomicBoolean(false)
@@ -156,9 +158,14 @@ class BookAssetProviderTest {
         assertEquals(200, shellResp?.statusCode)
         assertEquals("text/html", shellResp?.mimeType)
         assertEquals("no-cache", shellResp?.responseHeaders?.get("Cache-Control"))
+        assertNull(shellResp?.responseHeaders?.get("Access-Control-Allow-Origin"))
+        val cspHeader = shellResp?.responseHeaders?.get("Content-Security-Policy").orEmpty()
+        assertTrue(cspHeader.contains("script-src https://reader.aperire.local/__aperire/"))
+        assertFalse(cspHeader.contains("script-src 'unsafe-inline'"))
         val shellText = shellResp?.data?.bufferedReader()?.use { it.readText() }.orEmpty()
         assertTrue(shellText.contains("/__aperire/v$version/theme.css"))
         assertTrue(shellText.contains("/__aperire/v$version/bridge.js"))
+        assertTrue(shellText.contains("http-equiv=\"Content-Security-Policy\""))
 
         val cssResp = ReaderAssetCache.provideGlobalAsset(
             context,

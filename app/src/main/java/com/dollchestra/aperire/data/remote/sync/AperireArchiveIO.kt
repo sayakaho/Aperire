@@ -27,6 +27,8 @@ object AperireArchiveIO {
 
     private const val MAX_JSON_ENTRY_BYTES = 32 * 1024 * 1024
     private const val MAX_COVER_ENTRY_BYTES = 8 * 1024 * 1024
+    private const val MAX_ARCHIVE_ENTRIES = 10_000
+    private const val MAX_TOTAL_EXTRACTED_BYTES = 512L * 1024 * 1024
     private val VALID_COVER_FILE_REGEX = Regex("""^[0-9a-fA-F]{8,64}\.webp$""")
 
     private val json = Json {
@@ -72,9 +74,14 @@ object AperireArchiveIO {
      * 仅扫描并解析 `.aperire` 中的 `manifest.json`；若归档缺失头部则回退计算 `snapshot.json` 摘要。
      */
     fun readManifest(inputStream: InputStream): AperireBackupManifest? {
+        var entryCount = 0
         ZipInputStream(inputStream).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
+                entryCount++
+                if (entryCount > MAX_ARCHIVE_ENTRIES) {
+                    throw IllegalArgumentException("Invalid .aperire archive: exceeds maximum entry count")
+                }
                 if (!entry.isDirectory && entry.name == MANIFEST_ENTRY) {
                     val text = readBoundedBytes(zis, MAX_JSON_ENTRY_BYTES).toString(Charsets.UTF_8)
                     return json.decodeFromString(AperireBackupManifest.serializer(), text)
@@ -88,65 +95,110 @@ object AperireArchiveIO {
     /**
      * 完整读取 `.aperire` 归档：提取 `snapshot.json`，并在 [extractCovers] 开启时将缺失封面原子落盘到 [coversDir]。
      */
+    private class ArchiveReadState(
+        var manifest: AperireBackupManifest? = null,
+        var snapshotJson: String? = null,
+        val extractedHashes: LinkedHashSet<String> = linkedSetOf(),
+        var entryCount: Int = 0,
+        var totalExtractedBytes: Long = 0L,
+    )
+
     fun readArchive(
         inputStream: InputStream,
         extractCovers: Boolean,
         coversDir: File
     ): ReadArchiveResult {
-        var manifest: AperireBackupManifest? = null
-        var snapshotJson: String? = null
-        val extractedHashes = linkedSetOf<String>()
+        val state = ArchiveReadState()
 
         ZipInputStream(inputStream).use { zis ->
             while (true) {
                 val entry = zis.nextEntry ?: break
+                state.entryCount++
+                require(state.entryCount <= MAX_ARCHIVE_ENTRIES) {
+                    "Invalid .aperire archive: exceeds maximum entry count"
+                }
                 if (!entry.isDirectory) {
-                    when {
-                        entry.name == MANIFEST_ENTRY -> {
-                            val text = readBoundedBytes(zis, MAX_JSON_ENTRY_BYTES).toString(Charsets.UTF_8)
-                            manifest = runCatching {
-                                json.decodeFromString(AperireBackupManifest.serializer(), text)
-                            }.getOrNull()
-                        }
-                        entry.name == SNAPSHOT_ENTRY -> {
-                            snapshotJson = readBoundedBytes(zis, MAX_JSON_ENTRY_BYTES).toString(Charsets.UTF_8)
-                        }
-                        extractCovers && entry.name.startsWith(COVERS_PREFIX) -> {
-                            extractCoverEntry(zis, entry.name, coversDir)?.let(extractedHashes::add)
-                        }
-                    }
+                    processArchiveEntry(zis, entry.name, extractCovers, coversDir, state)
                 }
                 zis.closeEntry()
             }
         }
 
-        val resolvedSnapshot = snapshotJson
-            ?: throw IllegalArgumentException("Invalid .aperire archive: missing $SNAPSHOT_ENTRY")
+        val resolvedSnapshot = requireNotNull(state.snapshotJson) {
+            "Invalid .aperire archive: missing $SNAPSHOT_ENTRY"
+        }
         return ReadArchiveResult(
-            manifest = manifest,
+            manifest = state.manifest,
             snapshotJson = resolvedSnapshot,
-            extractedCoverHashes = extractedHashes
+            extractedCoverHashes = state.extractedHashes
         )
+    }
+
+    private fun processArchiveEntry(
+        zis: ZipInputStream,
+        entryName: String,
+        extractCovers: Boolean,
+        coversDir: File,
+        state: ArchiveReadState,
+    ) {
+        when {
+            entryName == MANIFEST_ENTRY -> {
+                val text = readTrackedEntryBytes(zis, MAX_JSON_ENTRY_BYTES, state).toString(Charsets.UTF_8)
+                state.manifest = runCatching {
+                    json.decodeFromString(AperireBackupManifest.serializer(), text)
+                }.getOrNull()
+            }
+            entryName == SNAPSHOT_ENTRY -> {
+                state.snapshotJson = readTrackedEntryBytes(zis, MAX_JSON_ENTRY_BYTES, state).toString(Charsets.UTF_8)
+            }
+            extractCovers && entryName.startsWith(COVERS_PREFIX) -> {
+                val remainingQuota = (MAX_TOTAL_EXTRACTED_BYTES - state.totalExtractedBytes)
+                    .coerceAtMost(MAX_COVER_ENTRY_BYTES.toLong())
+                    .toInt()
+                require(remainingQuota > 0) {
+                    "Invalid .aperire archive: exceeds total extracted size limit"
+                }
+                val extracted = extractCoverEntry(zis, entryName, coversDir, remainingQuota)
+                if (extracted != null) {
+                    state.totalExtractedBytes += extracted.second
+                    state.extractedHashes.add(extracted.first)
+                }
+            }
+        }
+    }
+
+    private fun readTrackedEntryBytes(
+        zis: ZipInputStream,
+        maxEntryBytes: Int,
+        state: ArchiveReadState,
+    ): ByteArray {
+        val bytes = readBoundedBytes(zis, maxEntryBytes)
+        state.totalExtractedBytes += bytes.size
+        require(state.totalExtractedBytes <= MAX_TOTAL_EXTRACTED_BYTES) {
+            "Invalid .aperire archive: exceeds total extracted size limit"
+        }
+        return bytes
     }
 
     private fun extractCoverEntry(
         zis: ZipInputStream,
         entryName: String,
-        coversDir: File
-    ): String? {
+        coversDir: File,
+        maxEntryBytes: Int = MAX_COVER_ENTRY_BYTES,
+    ): Pair<String, Int>? {
         val fileName = entryName.removePrefix(COVERS_PREFIX)
         if (!VALID_COVER_FILE_REGEX.matches(fileName)) return null
         val hash = fileName.substringBeforeLast('.')
         val targetFile = File(coversDir, fileName)
-        if (targetFile.isFile && targetFile.length() > 0L) return hash
+        if (targetFile.isFile && targetFile.length() > 0L) return hash to 0
 
-        val bytes = readBoundedBytes(zis, MAX_COVER_ENTRY_BYTES)
+        val bytes = readBoundedBytes(zis, maxEntryBytes)
         if (bytes.isEmpty()) return null
         coversDir.mkdirs()
         val staging = File.createTempFile("restore_cover_", BookStorageHelper.TEMP_FILE_SUFFIX, coversDir)
         return try {
             FileOutputStream(staging).use { it.write(bytes) }
-            if (BookStorageHelper.commitStagingFile(staging, targetFile)) hash else null
+            if (BookStorageHelper.commitStagingFile(staging, targetFile)) hash to bytes.size else null
         } finally {
             if (staging.exists()) staging.delete()
         }

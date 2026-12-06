@@ -103,7 +103,7 @@ class AppUpdateRepositoryTest {
             val progressReports = mutableListOf<Pair<Long, Long>>()
             val asset = ReleaseApkAsset(
                 name = "../aperire-0.2.0.apk",
-                downloadUrl = "https://example.com/aperire-0.2.0.apk",
+                downloadUrl = "https://github.com/sayakaho/Aperire/releases/download/v0.2.0/aperire-0.2.0.apk",
                 sizeBytes = apkBytes.size.toLong(),
                 sha256 = expectedSha,
             )
@@ -131,7 +131,7 @@ class AppUpdateRepositoryTest {
         try {
             val asset = ReleaseApkAsset(
                 name = "aperire-0.2.0.apk",
-                downloadUrl = "https://example.com/aperire-0.2.0.apk",
+                downloadUrl = "https://github.com/sayakaho/Aperire/releases/download/v0.2.0/aperire-0.2.0.apk",
                 sizeBytes = 9L,
                 sha256 = "0".repeat(64),
             )
@@ -140,6 +140,45 @@ class AppUpdateRepositoryTest {
 
             assertTrue(result.isFailure)
             assertTrue(tempDir.listFiles().orEmpty().isEmpty())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloadApk_rejectsUntrustedHostCleartextAndMissingSha256() = runTest {
+        val payload = "apk-data".toByteArray()
+        val sha = MessageDigest.getInstance("SHA-256")
+            .digest(payload)
+            .joinToString("") { "%02x".format(Locale.US, it.toInt() and 0xFF) }
+        val repository = AppUpdateRepository(
+            baseOkHttpClient = mockBinaryHttpClient(code = 200, bytes = payload)
+        )
+        val tempDir = Files.createTempDirectory("aperire_updates_sec_test").toFile()
+        try {
+            val untrustedHost = ReleaseApkAsset(
+                name = "aperire-0.2.0.apk",
+                downloadUrl = "https://evil.example.com/aperire.apk",
+                sizeBytes = payload.size.toLong(),
+                sha256 = sha,
+            )
+            assertTrue(repository.downloadApk(untrustedHost, tempDir).isFailure)
+
+            val cleartextUrl = ReleaseApkAsset(
+                name = "aperire-0.2.0.apk",
+                downloadUrl = "http://github.com/sayakaho/Aperire/releases/download/v0.2.0/aperire.apk",
+                sizeBytes = payload.size.toLong(),
+                sha256 = sha,
+            )
+            assertTrue(repository.downloadApk(cleartextUrl, tempDir).isFailure)
+
+            val missingSha = ReleaseApkAsset(
+                name = "aperire-0.2.0.apk",
+                downloadUrl = "https://github.com/sayakaho/Aperire/releases/download/v0.2.0/aperire.apk",
+                sizeBytes = payload.size.toLong(),
+                sha256 = null,
+            )
+            assertTrue(repository.downloadApk(missingSha, tempDir).isFailure)
         } finally {
             tempDir.deleteRecursively()
         }

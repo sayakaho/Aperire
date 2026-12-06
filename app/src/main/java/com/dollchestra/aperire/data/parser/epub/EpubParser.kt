@@ -112,7 +112,17 @@ object EpubParser {
         return try {
             val written = archive.useEntryStream(coverPath) { input ->
                 FileOutputStream(tempFile).use { out ->
-                    input.copyTo(out)
+                    val buffer = ByteArray(16 * 1024)
+                    var totalBytes = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        totalBytes += read
+                        if (totalBytes > MAX_COVER_ENTRY_BYTES) {
+                            return@useEntryStream false
+                        }
+                        out.write(buffer, 0, read)
+                    }
                 }
                 true
             } ?: false

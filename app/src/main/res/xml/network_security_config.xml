@@ -8,10 +8,18 @@
         </trust-anchors>
     </base-config>
 
-    <!-- Enforce HTTPS for fixed public endpoints -->
+    <!-- Enforce HTTPS and system-only CAs for fixed public endpoints -->
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
         <domain includeSubdomains="true">googleapis.com</domain>
+        <domain includeSubdomains="true">googleusercontent.com</domain>
         <domain includeSubdomains="true">accounts.google.com</domain>
+        <domain includeSubdomains="true">login.microsoftonline.com</domain>
+        <domain includeSubdomains="true">graph.microsoft.com</domain>
+        <domain includeSubdomains="true">aperire.dollchestra.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
     </domain-config>
 </network-security-config>

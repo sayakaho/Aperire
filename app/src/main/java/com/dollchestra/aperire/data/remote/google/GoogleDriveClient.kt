@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -1279,10 +1280,21 @@ class GoogleDriveClient(
                         RemoteSyncException.fromHttpCode(response.code, response.message)
                     )
                 }
-                response.header("Location")?.takeIf { it.isNotBlank() }
+                val rawSessionUri = response.header("Location")?.takeIf { it.isNotBlank() }
                     ?: return@withContext Result.failure(
                         RemoteBodyException("Missing resumable upload session URI")
                     )
+                val parsedSessionUri = rawSessionUri.toHttpUrlOrNull()
+                val isTrustedSessionHost = parsedSessionUri != null &&
+                    parsedSessionUri.isHttps &&
+                    (parsedSessionUri.host.equals("googleapis.com", ignoreCase = true) ||
+                        parsedSessionUri.host.endsWith(".googleapis.com", ignoreCase = true))
+                if (!isTrustedSessionHost) {
+                    return@withContext Result.failure(
+                        RemoteBodyException("Untrusted resumable upload session URI")
+                    )
+                }
+                rawSessionUri
             }
 
             onProgress(0L, contentLength)

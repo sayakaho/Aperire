@@ -70,7 +70,27 @@ internal fun ComposeColor.toRgbHex(): String =
  */
 object ReaderAssetCache {
     const val SHELL_URL: String = "${READER_VIRTUAL_ORIGIN}${READER_INTERNAL_PREFIX}shell.html"
+    private const val READER_VIRTUAL_HOST = "reader.aperire.local"
     private const val IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+    internal const val READER_SHELL_CSP =
+        "default-src 'none'; " +
+            "script-src ${READER_VIRTUAL_ORIGIN}${READER_INTERNAL_PREFIX}; " +
+            "style-src 'self' 'unsafe-inline'; " +
+            "img-src 'self' data: blob:; " +
+            "font-src 'self' data:; " +
+            "media-src 'self'; " +
+            "connect-src 'self'; " +
+            "frame-src 'none'; " +
+            "object-src 'none'; " +
+            "base-uri 'none'; " +
+            "form-action 'none';"
+
+    fun isReaderVirtualOrigin(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        return parsed.scheme.equals("https", ignoreCase = true) &&
+            parsed.authority.equals(READER_VIRTUAL_HOST, ignoreCase = true)
+    }
 
     @Volatile private var themeCssBytes: ByteArray? = null
     @Volatile private var bridgeJsBytes: ByteArray? = null
@@ -105,13 +125,19 @@ object ReaderAssetCache {
 
     fun provideGlobalAsset(context: Context, url: String?): WebResourceResponse? {
         val reqUrl = url ?: return null
-        if (!reqUrl.startsWith(READER_VIRTUAL_ORIGIN, ignoreCase = true)) return null
+        if (!isReaderVirtualOrigin(reqUrl)) return null
 
         val rawRelPath = reqUrl.substring(READER_VIRTUAL_ORIGIN.length).substringBefore('?').substringBefore('#')
         val relPath = Uri.decode(rawRelPath) ?: rawRelPath
 
         if (relPath == "${READER_INTERNAL_PREFIX}shell.html") {
-            return createBytesResponse("text/html", "UTF-8", getShellHtmlBytes(context), "no-cache")
+            return createBytesResponse(
+                mimeType = "text/html",
+                encoding = "UTF-8",
+                bytes = getShellHtmlBytes(context),
+                cacheControl = "no-cache",
+                extraHeaders = mapOf("Content-Security-Policy" to READER_SHELL_CSP),
+            )
         }
 
         if (relPath.startsWith(READER_INTERNAL_PREFIX)) {
@@ -127,13 +153,13 @@ object ReaderAssetCache {
         if (relPath.startsWith(READER_FONTS_PREFIX)) {
             val fontFileName = relPath.substringAfter(READER_FONTS_PREFIX)
             val fontFile = ReaderResourceStorage.resolveFontFile(context, fontFileName)
+                ?: return createNotFoundResponse()
             if (fontFile.exists() && fontFile.isFile) {
                 val detectedMime = BookAssetProvider.getMimeType(fontFileName)
                 val mimeType = if (detectedMime.startsWith("font/")) detectedMime else "font/ttf"
                 return WebResourceResponse(mimeType, null, fontFile.inputStream()).apply {
                     setStatusCodeAndReasonPhrase(200, "OK")
                     responseHeaders = mapOf(
-                        "Access-Control-Allow-Origin" to "*",
                         "Cache-Control" to IMMUTABLE_CACHE_CONTROL,
                     )
                 }
@@ -151,10 +177,9 @@ object ReaderAssetCache {
         cacheControl: String,
         extraHeaders: Map<String, String> = emptyMap(),
     ): WebResourceResponse {
-        val headers = buildMap(extraHeaders.size + 3) {
+        val headers = buildMap(extraHeaders.size + 2) {
             put("Content-Length", bytes.size.toString())
             put("Cache-Control", cacheControl)
-            put("Access-Control-Allow-Origin", "*")
             putAll(extraHeaders)
         }
         return WebResourceResponse(mimeType, encoding, ByteArrayInputStream(bytes)).apply {
@@ -166,7 +191,13 @@ object ReaderAssetCache {
     internal fun createNotFoundResponse(): WebResourceResponse =
         WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0))).apply {
             setStatusCodeAndReasonPhrase(404, "Not Found")
-            responseHeaders = mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-cache")
+            responseHeaders = mapOf("Cache-Control" to "no-cache")
+        }
+
+    internal fun createForbiddenResponse(): WebResourceResponse =
+        WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0))).apply {
+            setStatusCodeAndReasonPhrase(403, "Forbidden")
+            responseHeaders = mapOf("Cache-Control" to "no-store")
         }
 
     private fun computeAssetVersion(themeBytes: ByteArray, bridgeBytes: ByteArray): String {
@@ -181,6 +212,7 @@ object ReaderAssetCache {
         <html>
         <head>
         <meta charset="utf-8"/>
+        <meta http-equiv="Content-Security-Policy" content="$READER_SHELL_CSP"/>
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
         <style>html,body{background-color:transparent;}</style>
         <style id="mr-custom-fonts"></style>
@@ -659,14 +691,15 @@ object ReaderEngineWarmup {
         appContext: Context,
         entry: PooledShellEntry,
     ): WebViewClient = object : WebViewClient() {
-        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
+
+        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse {
             val url = request?.url?.toString()
-            ReaderAssetCache.provideGlobalAsset(appContext, url)?.let { return it }
-            return if (url?.startsWith(READER_VIRTUAL_ORIGIN, ignoreCase = true) == true) {
-                ReaderAssetCache.createNotFoundResponse()
-            } else {
-                null
+            if (!ReaderAssetCache.isReaderVirtualOrigin(url)) {
+                return ReaderAssetCache.createForbiddenResponse()
             }
+            return ReaderAssetCache.provideGlobalAsset(appContext, url)
+                ?: ReaderAssetCache.createNotFoundResponse()
         }
 
         override fun onPageFinished(view: WebView?, url: String?) {
@@ -704,7 +737,11 @@ object ReaderEngineWarmup {
         overScrollMode = View.OVER_SCROLL_NEVER
         settings.apply {
             javaScriptEnabled = true
-            domStorageEnabled = true
+            domStorageEnabled = false
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setGeolocationEnabled(false)
             useWideViewPort = false
             loadWithOverviewMode = false
             cacheMode = WebSettings.LOAD_DEFAULT

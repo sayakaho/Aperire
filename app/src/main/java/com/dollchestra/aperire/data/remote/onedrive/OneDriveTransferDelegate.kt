@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -237,6 +238,9 @@ internal class OneDriveTransferDelegate(
                 val preAuthUrl = json.optString("@microsoft.graph.downloadUrl")
                     .takeIf { !json.isNull("@microsoft.graph.downloadUrl") && it.isNotBlank() }
                 if (preAuthUrl != null) {
+                    if (!isTrustedTransferUrl(preAuthUrl)) {
+                        return Result.failure(RemoteBodyException("Untrusted OneDrive downloadUrl"))
+                    }
                     Result.success(ResolvedDownloadTarget(url = preAuthUrl, requiresAuth = false))
                 } else {
                     Result.success(
@@ -555,6 +559,9 @@ internal class OneDriveTransferDelegate(
                 val uploadUrl = json.optString("uploadUrl")
                     .takeIf { !json.isNull("uploadUrl") && it.isNotBlank() }
                     ?: return Result.failure(RemoteBodyException("Missing OneDrive uploadUrl"))
+                if (!isTrustedTransferUrl(uploadUrl)) {
+                    return Result.failure(RemoteBodyException("Untrusted OneDrive uploadUrl"))
+                }
                 Result.success(uploadUrl)
             }
         }
@@ -604,6 +611,17 @@ internal class OneDriveTransferDelegate(
         val resolvedId = uploadedItemId
             ?: return Result.failure(RemoteBodyException("Missing uploaded OneDrive item ID"))
         return Result.success(resolvedId)
+    }
+
+    private fun isTrustedTransferUrl(rawUrl: String): Boolean {
+        val parsed = rawUrl.toHttpUrlOrNull() ?: return false
+        if (!parsed.isHttps) return false
+        val host = parsed.host.lowercase()
+        val baseHost = normalizedBase.toHttpUrl().host.lowercase()
+        if (host == baseHost) return true
+        return TRUSTED_TRANSFER_HOST_SUFFIXES.any { suffix ->
+            host == suffix || host.endsWith(".$suffix")
+        }
     }
 
     private suspend fun readExactChunk(input: InputStream, buffer: ByteArray, targetBytes: Int): Int {
@@ -712,5 +730,15 @@ internal class OneDriveTransferDelegate(
 
         val JsonMediaType = "application/json; charset=utf-8".toMediaType()
         val BinaryMediaType = "application/octet-stream".toMediaType()
+        val TRUSTED_TRANSFER_HOST_SUFFIXES = listOf(
+            "graph.microsoft.com",
+            "sharepoint.com",
+            "sharepoint.cn",
+            "1drv.com",
+            "onedrive.com",
+            "svc.ms",
+            "live.com",
+            "microsoft.com",
+        )
     }
 }
