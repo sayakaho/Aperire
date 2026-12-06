@@ -397,6 +397,7 @@ fun ReaderCoverCanvas(
             } else {
                 BookCoverArtwork(
                     title = book.title,
+                    author = book.author,
                     bookId = book.id,
                     coverPath = book.coverPath,
                     shape = RectangleShape,

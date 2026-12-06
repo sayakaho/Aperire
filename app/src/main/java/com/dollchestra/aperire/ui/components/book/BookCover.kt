@@ -25,12 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.CacheDrawScope
-import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -39,25 +36,14 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -71,6 +57,8 @@ import coil3.size.Scale as CoilScale
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.ui.components.book.procedural.drawEditorialProceduralCover
+import com.dollchestra.aperire.ui.components.book.procedural.resolveProceduralCoverSpec
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
 import com.dollchestra.aperire.ui.navigation.LocalActiveCoverTransition
@@ -168,6 +156,7 @@ fun BookCover(
     ) {
         BookCoverArtwork(
             title = book.title,
+            author = book.author,
             bookId = book.id,
             coverPath = book.coverPath,
             shape = shape,
@@ -215,6 +204,7 @@ fun BookCoverCollage(
                 val single = previewBooks[0]
                 BookCoverArtwork(
                     title = single.title,
+                    author = single.author,
                     bookId = single.id,
                     coverPath = single.coverPath,
                     shape = containerShape,
@@ -250,6 +240,7 @@ fun BookCoverCollage(
                                 if (book != null) {
                                     BookCoverArtwork(
                                         title = book.title,
+                                        author = book.author,
                                         bookId = book.id,
                                         coverPath = book.coverPath,
                                         shape = tileShape,
@@ -279,12 +270,13 @@ fun BookCoverCollage(
 }
 
 /**
- * 书皮表面渲染层，承载封面位图或东方题签/瑞士字体排印占位封面，并叠加防融边微切口线与装订折痕。
+ * 书皮表面渲染层，承载封面位图或人文手绘程序化编辑封面，并叠加防融边微切口线与装订折痕。
  */
 @Composable
 fun BookCoverArtwork(
     title: String,
     modifier: Modifier = Modifier,
+    author: String? = null,
     bookId: Long? = null,
     coverPath: String? = null,
     shape: Shape = bookCoverShape(true),
@@ -320,26 +312,22 @@ fun BookCoverArtwork(
                 .coverLighting(shape, cutEdgeColor, showSpineLine)
         )
     } else {
-        val palette = rememberCoverArtworkPalette(title, isDark)
-        val titleFontFamily = FontFamily.Serif
         val unknownTitle = stringResource(R.string.bookshelf_unknown_book)
         val cleanTitle = remember(title, unknownTitle) { title.trim().ifEmpty { unknownTitle } }
         val isCjk = remember(cleanTitle) { isCjkBookTitle(cleanTitle) }
-        val firstGlyph = remember(cleanTitle) { firstUnicodeGlyph(cleanTitle) }
+        val spec = remember(cleanTitle, isDark) { resolveProceduralCoverSpec(cleanTitle, isDark) }
         val textMeasurer = rememberTextMeasurer(cacheSize = 16)
 
         Spacer(
             modifier = ratioModifier
                 .clip(shape)
-                .background(palette.background)
                 .drawWithCache {
-                    drawProceduralBookCover(
+                    drawEditorialProceduralCover(
                         cleanTitle = cleanTitle,
-                        firstGlyph = firstGlyph,
+                        author = author,
                         isCjk = isCjk,
-                        palette = palette,
-                        titleFontFamily = titleFontFamily,
-                        textMeasurer = textMeasurer
+                        spec = spec,
+                        textMeasurer = textMeasurer,
                     )
                 }
                 .coverLighting(shape, cutEdgeColor, showSpineLine)
@@ -754,407 +742,10 @@ internal fun Modifier.coverLighting(
 
 // endregion
 
-// region 3. 程序化占位封面绘制与调色 (Layer 3 - Procedural Cover Renderer)
+// region 3. 纵向排版算法与文字度量 (Layer 4 - Typography & Layout Engine)
 
-private val REFERENCE_COVER_WIDTH = 140.dp
-private val COMPACT_WIDTH_THRESHOLD = 64.dp
-private const val DAISAN_MARGIN_TOP_DP = 18f
-private const val DAISAN_MARGIN_BOTTOM_DP = 20f
-private const val DAISAN_MARGIN_START_DP = 22f
-private const val DAISAN_MARGIN_END_DP = 18f
 private const val DAISAN_GLYPH_CELL_RATIO = 1.12f
-private const val DAISAN_FROST_ALPHA = 0.85f
 private const val CJK_SCRIPT_THRESHOLD_RATIO = 0.25f
-private const val LATIN_LONG_TITLE_THRESHOLD = 22
-private const val LATIN_EXTRA_LONG_TITLE_THRESHOLD = 42
-private const val ACADEMIC_LIGHT_BASE_SATURATION = 16f
-private const val ACADEMIC_DARK_BASE_SATURATION = 20f
-private const val ACADEMIC_ACCENT_SATURATION_MULTIPLIER = 1.15f
-private const val ACADEMIC_MIN_SATURATION = 6
-private const val ACADEMIC_MAX_SATURATION = 42
-private const val ACADEMIC_ACCENT_LIGHTNESS = 56f
-private const val ACADEMIC_INK_LIGHTNESS = 16f
-private const val WATERMARK_LIGHT_BG_THRESHOLD = 0.30f
-
-private val DAISAN_SHADOW_OUTER_COLOR = Color.Black.copy(alpha = 0.07f)
-private val DAISAN_SHADOW_INNER_COLOR = Color.Black.copy(alpha = 0.11f)
-private val DAISAN_FROST_COLOR = Color.White.copy(alpha = DAISAN_FROST_ALPHA)
-
-private fun CacheDrawScope.drawProceduralBookCover(
-    cleanTitle: String,
-    firstGlyph: String,
-    isCjk: Boolean,
-    palette: CoverArtworkPalette,
-    titleFontFamily: FontFamily,
-    textMeasurer: TextMeasurer
-): DrawResult {
-    val widthDp = size.width / density
-    val scale = (widthDp / REFERENCE_COVER_WIDTH.value).coerceAtLeast(0.25f)
-
-    if (widthDp < COMPACT_WIDTH_THRESHOLD.value) {
-        return drawCompactProceduralCover(
-            cleanTitle = cleanTitle,
-            isCjk = isCjk,
-            scale = scale,
-            palette = palette,
-            titleFontFamily = titleFontFamily,
-            textMeasurer = textMeasurer
-        )
-    }
-
-    val watermarkSize = scaledSp(if (isCjk) 108f else 132f, scale)
-    val watermarkResult = textMeasurer.measure(
-        text = firstGlyph,
-        style = TextStyle(
-            fontFamily = titleFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = watermarkSize,
-            color = palette.watermarkColor
-        ),
-        softWrap = false,
-        maxLines = 1
-    )
-    val watermarkTopLeft = if (isCjk) {
-        Offset(8.dp.toPx() * scale, size.height - watermarkResult.size.height)
-    } else {
-        Offset(
-            size.width - watermarkResult.size.width - 4.dp.toPx() * scale,
-            size.height - watermarkResult.size.height
-        )
-    }
-
-    return if (isCjk) {
-        drawDaisanVerticalCover(
-            cleanTitle = cleanTitle,
-            scale = scale,
-            palette = palette,
-            titleFontFamily = titleFontFamily,
-            textMeasurer = textMeasurer,
-            watermarkResult = watermarkResult,
-            watermarkTopLeft = watermarkTopLeft
-        )
-    } else {
-        drawSwissLatinCover(
-            cleanTitle = cleanTitle,
-            scale = scale,
-            palette = palette,
-            titleFontFamily = titleFontFamily,
-            textMeasurer = textMeasurer,
-            watermarkResult = watermarkResult,
-            watermarkTopLeft = watermarkTopLeft
-        )
-    }
-}
-
-private fun CacheDrawScope.drawCompactProceduralCover(
-    cleanTitle: String,
-    isCjk: Boolean,
-    scale: Float,
-    palette: CoverArtworkPalette,
-    titleFontFamily: FontFamily,
-    textMeasurer: TextMeasurer
-): DrawResult {
-    val fontSize = scaledSp(if (isCjk) 22f else 20f, scale)
-    if (isCjk) {
-        val padH = 4.dp.toPx()
-        val padV = 6.dp.toPx()
-        val boxWidth = size.width * 0.76f
-        val textMaxWidth = (boxWidth - padH * 2f).roundToInt().coerceAtLeast(1)
-        val textResult = textMeasurer.measure(
-            text = cleanTitle,
-            style = TextStyle(
-                fontFamily = titleFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = fontSize,
-                lineHeight = fontSize * 1.2f,
-                color = palette.labelInk,
-                textAlign = TextAlign.Center
-            ),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            constraints = Constraints(maxWidth = textMaxWidth)
-        )
-        val boxHeight = textResult.size.height + padV * 2f
-        val boxTopLeft = Offset((size.width - boxWidth) / 2f, (size.height - boxHeight) / 2f)
-        val boxCorner = CornerRadius((2.dp * scale.coerceAtLeast(0.5f)).toPx())
-        val textTopLeft = Offset(
-            (size.width - textResult.size.width) / 2f,
-            (size.height - textResult.size.height) / 2f
-        )
-        return onDrawBehind {
-            drawRoundRect(
-                color = DAISAN_FROST_COLOR,
-                topLeft = boxTopLeft,
-                size = Size(boxWidth, boxHeight),
-                cornerRadius = boxCorner
-            )
-            drawText(textResult, topLeft = textTopLeft)
-        }
-    }
-
-    val padH = 5.dp.toPx()
-    val textMaxWidth = (size.width - padH * 2f).roundToInt().coerceAtLeast(1)
-    val textResult = textMeasurer.measure(
-        text = cleanTitle,
-        style = TextStyle(
-            fontFamily = titleFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = fontSize,
-            lineHeight = fontSize * 1.2f,
-            color = palette.swissInk
-        ),
-        maxLines = 3,
-        overflow = TextOverflow.Ellipsis,
-        constraints = Constraints(maxWidth = textMaxWidth)
-    )
-    val textTopLeft = Offset(padH, (size.height - textResult.size.height) / 2f)
-    return onDrawBehind {
-        drawText(textResult, topLeft = textTopLeft)
-    }
-}
-
-private fun CacheDrawScope.drawDaisanVerticalCover(
-    cleanTitle: String,
-    scale: Float,
-    palette: CoverArtworkPalette,
-    titleFontFamily: FontFamily,
-    textMeasurer: TextMeasurer,
-    watermarkResult: TextLayoutResult,
-    watermarkTopLeft: Offset
-): DrawResult {
-    val refHeightDp = (size.height / density) / scale
-    val maxDaisanWidthDp = REFERENCE_COVER_WIDTH.value - DAISAN_MARGIN_START_DP - DAISAN_MARGIN_END_DP
-    val maxDaisanHeightDp = (refHeightDp - DAISAN_MARGIN_TOP_DP - DAISAN_MARGIN_BOTTOM_DP).coerceAtLeast(40f)
-    val layout = planVerticalDaisanLayout(
-        title = cleanTitle,
-        maxDaisanWidthDp = maxDaisanWidthDp,
-        maxDaisanHeightDp = maxDaisanHeightDp
-    )
-    val glyphSize = scaledSp(layout.glyphSizeDp, scale)
-    val cellSizePx = layout.cellSizeDp.dp.toPx() * scale
-    val glyphGapPx = layout.glyphGapDp.dp.toPx() * scale
-    val colGapPx = layout.colGapDp.dp.toPx() * scale
-    val padHPx = layout.padHorizontalDp.dp.toPx() * scale
-    val padVPx = layout.padVerticalDp.dp.toPx() * scale
-    val cornerPx = (2.dp * scale).toPx()
-
-    val topPadPx = DAISAN_MARGIN_TOP_DP.dp.toPx() * scale
-    val endPadPx = DAISAN_MARGIN_END_DP.dp.toPx() * scale
-
-    val maxRowsInCol = layout.columns.maxOfOrNull { it.size } ?: 1
-    val numCols = layout.columns.size.coerceAtLeast(1)
-    val contentWidthPx = numCols * cellSizePx + (numCols - 1) * colGapPx
-    val contentHeightPx = maxRowsInCol * cellSizePx + (maxRowsInCol - 1).coerceAtLeast(0) * glyphGapPx
-    val boxWidthPx = contentWidthPx + padHPx * 2f
-    val boxHeightPx = contentHeightPx + padVPx * 2f
-    val boxTopLeft = Offset(size.width - endPadPx - boxWidthPx, topPadPx)
-    val boxSize = Size(boxWidthPx, boxHeightPx)
-    val boxCorner = CornerRadius(cornerPx)
-
-    val shadowOuterTopLeft = boxTopLeft + Offset(0f, 1.5.dp.toPx() * scale)
-    val shadowInnerTopLeft = boxTopLeft + Offset(0f, 0.75.dp.toPx() * scale)
-
-    val glyphStyle = TextStyle(
-        fontFamily = titleFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = glyphSize,
-        color = palette.labelInk,
-        textAlign = TextAlign.Center
-    )
-    val measuredGlyphs = HashMap<String, TextLayoutResult>(cleanTitle.length.coerceAtLeast(4))
-    val measuredList = ArrayList<MeasuredVerticalGlyph>(cleanTitle.length.coerceAtLeast(1))
-    val contentStartX = boxTopLeft.x + padHPx
-    val contentStartY = boxTopLeft.y + padVPx
-
-    var visualCol = 0
-    for (colIndex in layout.columns.lastIndex downTo 0) {
-        val colLeft = contentStartX + visualCol * (cellSizePx + colGapPx)
-        val colGlyphs = layout.columns[colIndex]
-        for (rowIndex in colGlyphs.indices) {
-            val glyph = colGlyphs[rowIndex]
-            val cellTop = contentStartY + rowIndex * (cellSizePx + glyphGapPx)
-            val cellCenterX = colLeft + cellSizePx / 2f
-            val cellCenterY = cellTop + cellSizePx / 2f
-            val res = if (glyph.mode != VerticalGlyphMode.VerticalColon && glyph.mode != VerticalGlyphMode.VerticalSemicolon) {
-                measuredGlyphs.getOrPut(glyph.text) {
-                    textMeasurer.measure(
-                        text = glyph.text,
-                        style = glyphStyle,
-                        softWrap = false,
-                        maxLines = 1
-                    )
-                }
-            } else {
-                null
-            }
-
-            val drawX: Float
-            val drawY: Float
-            when (glyph.mode) {
-                VerticalGlyphMode.UpperRightOffset -> {
-                    drawX = cellCenterX - (res?.size?.width ?: 0) / 2f + cellSizePx * 0.20f
-                    drawY = cellCenterY - (res?.size?.height ?: 0) / 2f - cellSizePx * 0.22f
-                }
-                VerticalGlyphMode.Rotate90, VerticalGlyphMode.Upright -> {
-                    drawX = cellCenterX - (res?.size?.width ?: 0) / 2f
-                    drawY = cellCenterY - (res?.size?.height ?: 0) / 2f
-                }
-                else -> {
-                    drawX = cellCenterX
-                    drawY = cellCenterY
-                }
-            }
-            measuredList.add(MeasuredVerticalGlyph(cellCenterX, cellCenterY, drawX, drawY, glyph, res))
-        }
-        visualCol++
-    }
-
-    return onDrawBehind {
-        drawText(watermarkResult, topLeft = watermarkTopLeft)
-        drawRoundRect(color = DAISAN_SHADOW_OUTER_COLOR, topLeft = shadowOuterTopLeft, size = boxSize, cornerRadius = boxCorner)
-        drawRoundRect(color = DAISAN_SHADOW_INNER_COLOR, topLeft = shadowInnerTopLeft, size = boxSize, cornerRadius = boxCorner)
-        drawRoundRect(color = DAISAN_FROST_COLOR, topLeft = boxTopLeft, size = boxSize, cornerRadius = boxCorner)
-
-        val punctRadius = cellSizePx * 0.085f
-        val punctDy = cellSizePx * 0.16f
-        for (index in 0 until measuredList.size) {
-            val item = measuredList[index]
-            when (item.glyph.mode) {
-                VerticalGlyphMode.VerticalColon -> {
-                    val cx = item.centerX
-                    val cy = item.centerY
-                    drawCircle(color = palette.labelInk, radius = punctRadius, center = Offset(cx, cy - punctDy))
-                    drawCircle(color = palette.labelInk, radius = punctRadius, center = Offset(cx, cy + punctDy))
-                }
-                VerticalGlyphMode.VerticalSemicolon -> {
-                    val cx = item.centerX
-                    val cy = item.centerY
-                    drawCircle(color = palette.labelInk, radius = punctRadius, center = Offset(cx, cy - punctDy))
-                    val lowerY = cy + punctDy * 0.85f
-                    drawCircle(color = palette.labelInk, radius = punctRadius, center = Offset(cx, lowerY))
-                    drawLine(
-                        color = palette.labelInk,
-                        start = Offset(cx + punctRadius * 0.35f, lowerY),
-                        end = Offset(cx - punctRadius * 0.9f, lowerY + punctRadius * 1.9f),
-                        strokeWidth = punctRadius * 1.15f,
-                        cap = StrokeCap.Round
-                    )
-                }
-                VerticalGlyphMode.Rotate90 -> {
-                    val res = item.textResult ?: continue
-                    val center = Offset(item.centerX, item.centerY)
-                    withTransform({ rotate(90f, pivot = center) }) {
-                        drawText(res, topLeft = Offset(item.drawX, item.drawY))
-                    }
-                }
-                VerticalGlyphMode.UpperRightOffset, VerticalGlyphMode.Upright -> {
-                    val res = item.textResult ?: continue
-                    drawText(res, topLeft = Offset(item.drawX, item.drawY))
-                }
-            }
-        }
-    }
-}
-
-private fun CacheDrawScope.drawSwissLatinCover(
-    cleanTitle: String,
-    scale: Float,
-    palette: CoverArtworkPalette,
-    titleFontFamily: FontFamily,
-    textMeasurer: TextMeasurer,
-    watermarkResult: TextLayoutResult,
-    watermarkTopLeft: Offset
-): DrawResult {
-    val titleSize = scaledSp(
-        when {
-            cleanTitle.length > LATIN_EXTRA_LONG_TITLE_THRESHOLD -> 12.5f
-            cleanTitle.length > LATIN_LONG_TITLE_THRESHOLD -> 14.5f
-            else -> 17f
-        },
-        scale
-    )
-    val padH = 18.dp.toPx() * scale
-    val padTop = 26.dp.toPx() * scale
-    val ruleWidth = 28.dp.toPx() * scale
-    val ruleHeight = 1.6.dp.toPx() * scale
-    val gapAfterRule = 10.dp.toPx() * scale
-    val textMaxWidth = (size.width - padH * 2f).roundToInt().coerceAtLeast(1)
-    val titleResult = textMeasurer.measure(
-        text = cleanTitle,
-        style = TextStyle(
-            fontFamily = titleFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = titleSize,
-            lineHeight = titleSize * 1.25f,
-            color = palette.swissInk
-        ),
-        maxLines = 7,
-        overflow = TextOverflow.Ellipsis,
-        constraints = Constraints(maxWidth = textMaxWidth)
-    )
-    val ruleTopLeft = Offset(padH, padTop)
-    val ruleSize = Size(ruleWidth, ruleHeight)
-    val titleTopLeft = Offset(padH, padTop + ruleHeight + gapAfterRule)
-
-    return onDrawBehind {
-        drawText(watermarkResult, topLeft = watermarkTopLeft)
-        drawRect(color = palette.ruleColor, topLeft = ruleTopLeft, size = ruleSize)
-        drawText(titleResult, topLeft = titleTopLeft)
-    }
-}
-
-private fun CacheDrawScope.scaledSp(refDp: Float, scale: Float) = (refDp * scale).dp.toSp()
-
-internal data class CoverArtworkPalette(
-    val background: Color,
-    val labelInk: Color,
-    val swissInk: Color,
-    val watermarkColor: Color,
-    val ruleColor: Color
-)
-
-internal fun hslToColor(hueDegrees: Float, saturationPercent: Float, lightnessPercent: Float): Color {
-    val h = ((hueDegrees % 360f) + 360f) % 360f
-    val s = (saturationPercent / 100f).coerceIn(0f, 1f)
-    val l = (lightnessPercent / 100f).coerceIn(0f, 1f)
-    val a = s * minOf(l, 1f - l)
-    fun channel(n: Int): Float {
-        val k = (n + h / 30f) % 12f
-        return (l - a * maxOf(minOf(k - 3f, 9f - k, 1f), -1f)).coerceIn(0f, 1f)
-    }
-    return Color(red = channel(0), green = channel(8), blue = channel(4))
-}
-
-internal fun generateAcademicCoverPalette(title: String, isDark: Boolean): CoverArtworkPalette {
-    val hue = ((title.hashCode() and Int.MAX_VALUE) % 360).toFloat()
-    val baseS = if (isDark) ACADEMIC_DARK_BASE_SATURATION else ACADEMIC_LIGHT_BASE_SATURATION
-    val s = kotlin.math.round(baseS * ACADEMIC_ACCENT_SATURATION_MULTIPLIER)
-        .toInt()
-        .coerceIn(ACADEMIC_MIN_SATURATION, ACADEMIC_MAX_SATURATION)
-        .toFloat()
-    val background = hslToColor(hue, s, ACADEMIC_ACCENT_LIGHTNESS)
-    val labelInk = hslToColor(hue, minOf(s + 4f, 24f), ACADEMIC_INK_LIGHTNESS)
-    val watermarkColor = if (background.luminance() > WATERMARK_LIGHT_BG_THRESHOLD) {
-        Color.Black.copy(alpha = 0.075f)
-    } else {
-        Color.White.copy(alpha = 0.085f)
-    }
-    return CoverArtworkPalette(
-        background = background,
-        labelInk = labelInk,
-        swissInk = Color.White,
-        watermarkColor = watermarkColor,
-        ruleColor = Color.White.copy(alpha = 0.38f)
-    )
-}
-
-@Composable
-private fun rememberCoverArtworkPalette(title: String, isDark: Boolean): CoverArtworkPalette =
-    remember(title, isDark) { generateAcademicCoverPalette(title, isDark) }
-
-// endregion
-
-// region 4. 纵向排版算法与文字度量 (Layer 4 - Typography & Layout Engine)
 
 internal enum class VerticalGlyphMode {
     Upright,
@@ -1167,15 +758,6 @@ internal enum class VerticalGlyphMode {
 internal data class VerticalPresentationGlyph(
     val text: String,
     val mode: VerticalGlyphMode = VerticalGlyphMode.Upright
-)
-
-private class MeasuredVerticalGlyph(
-    val centerX: Float,
-    val centerY: Float,
-    val drawX: Float,
-    val drawY: Float,
-    val glyph: VerticalPresentationGlyph,
-    val textResult: TextLayoutResult? = null
 )
 
 // Normalize ASCII/halfwidth punctuation to fullwidth glyphs so vertical rotation avoids missing U+FE10..U+FE4F codepoints.
@@ -1232,9 +814,6 @@ private val VERTICAL_GLYPH_RULES: Map<String, VerticalPresentationGlyph> = mapOf
     "／" to VerticalPresentationGlyph("／", VerticalGlyphMode.Rotate90),
     "/" to VerticalPresentationGlyph("／", VerticalGlyphMode.Rotate90)
 )
-
-private fun firstUnicodeGlyph(text: String): String =
-    if (text.isEmpty()) "" else String(Character.toChars(text.codePointAt(0)))
 
 internal fun splitUnicodeGlyphs(text: String): List<String> {
     if (text.isEmpty()) return emptyList()

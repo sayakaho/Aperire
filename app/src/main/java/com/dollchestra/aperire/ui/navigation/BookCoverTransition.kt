@@ -408,6 +408,7 @@ internal fun CoverFlightOverlay(
                 book != null -> {
                     BookCoverArtwork(
                         title = book.title,
+                        author = book.author,
                         bookId = bookId,
                         coverPath = book.coverPath,
                         shape = RectangleShape,

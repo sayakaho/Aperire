@@ -1,6 +1,8 @@
 package com.dollchestra.aperire.ui.components.book
 
 import androidx.compose.ui.unit.IntSize
+import com.dollchestra.aperire.ui.components.book.procedural.hslToColor
+import com.dollchestra.aperire.ui.components.book.procedural.resolveProceduralCoverSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -71,15 +73,17 @@ class BookCoverTypographyTest {
     }
 
     @Test
-    fun `generateAcademicCoverPalette handles Int MIN_VALUE and applies light vs dark saturation`() {
+    fun `resolveProceduralCoverSpec handles Int MIN_VALUE hash titles and computes accurate HSL colors`() {
         val minHashString = "polygenelubricants"
         assertEquals(Int.MIN_VALUE, minHashString.hashCode())
-        val lightPalette = generateAcademicCoverPalette(minHashString, isDark = false)
-        val darkPalette = generateAcademicCoverPalette(minHashString, isDark = true)
-        assertTrue(lightPalette.background.alpha == 1f)
-        assertTrue(darkPalette.background.alpha == 1f)
+        val lightSpec = resolveProceduralCoverSpec(minHashString, isDarkSurface = false)
+        val darkSpec = resolveProceduralCoverSpec(minHashString, isDarkSurface = true)
+        assertEquals(lightSpec.seed, darkSpec.seed)
+        assertEquals(lightSpec.motif, darkSpec.motif)
+        assertEquals(lightSpec.composition, darkSpec.composition)
+        assertTrue(lightSpec.palette.background.alpha == 1f)
+        assertTrue(darkSpec.palette.background.alpha == 1f)
 
-        // Verify HSL (0, 18, 56) matches standard formula
         val redAccent = hslToColor(hueDegrees = 0f, saturationPercent = 18f, lightnessPercent = 56f)
         assertEquals(0xA3, (redAccent.red * 255f + 0.5f).toInt())
         assertEquals(0x7B, (redAccent.green * 255f + 0.5f).toInt())

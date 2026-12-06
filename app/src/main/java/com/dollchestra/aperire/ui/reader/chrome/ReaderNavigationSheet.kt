@@ -492,6 +492,7 @@ private fun RelatedBookRow(
     ) {
         BookCoverArtwork(
             title = book.title,
+            author = book.author,
             bookId = book.id,
             coverPath = book.coverPath,
             shape = RoundedCornerShape(8.dp),

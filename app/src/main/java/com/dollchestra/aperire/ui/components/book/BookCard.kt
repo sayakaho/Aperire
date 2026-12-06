@@ -1096,6 +1096,7 @@ private fun GalleryBookItem(
     ) {
         BookCoverArtwork(
             title = book.title,
+            author = book.author,
             bookId = book.id,
             coverPath = book.coverPath,
             shape = coverShape,
