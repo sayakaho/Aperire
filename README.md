@@ -33,7 +33,7 @@ Download the latest signed APK from the [Aperire Website](https://aperire.dollch
 - **Unified Web Reading Stage (`EPUB` / `MOBI` / `AZW3` / `TXT`)**: Smooth chapter rendering backed by a dedicated TypeScript engine (`web-reader`) with zero client-side DOM reshuffling.
   - **Paged, Vertical Scroll & Vertical-RTL Modes**: Switch between horizontal multi-column pagination, continuous vertical scrolling, and vertical right-to-left typography with damped pull-to-switch chapter transitions and two-tier chapter caching.
   - **Reading & Study Tools**: Hierarchical TOC tree, illustration gallery, full-text search, bookmarks, text selection actions (copy, search, share, read aloud, and system text actions), system Text-to-Speech (TTS) playback, auto page-turn, and Simplified/Traditional Chinese script conversion.
-- **Material 3 Expressive UI & Custom Styling**: Built with Compose BOM `2026.08.00`, Material 3 `1.5.0` Expressive tokens, and Jetpack Navigation 3 (`1.2.0`) with predictive back and cover-to-reader transitions.
+- **Material 3 Expressive UI & Custom Styling**: Built with Jetpack Compose, Material 3 Expressive tokens, and Jetpack Navigation 3 (see [`gradle/libs.versions.toml`](gradle/libs.versions.toml)) with predictive back and cover-to-reader transitions.
   - **Adaptive Surfaces & Motion**: Edge-to-edge layout, floating navigation dock, segmented settings lists, dynamic color extraction (`material-kolor`), tonal palette preview, and spring-driven transitions.
   - **Curated Palettes & Typography**: Built-in paired light/dark reading themes, custom theme creation, custom font import (`TTF`/`OTF`), and an integrated Sora-powered custom CSS editor.
 - **Library, External Import, History & Statistics**: Open or share books directly from file managers and messaging apps (`ACTION_VIEW` / `ACTION_SEND`), organize with custom categories & auto-rules, smart TXT charset detection and regex chapter splitting, reading history timeline, and reading statistics.
@@ -45,7 +45,7 @@ Download the latest signed APK from the [Aperire Website](https://aperire.dollch
 | Dependency | Version / Requirement | Scope |
 | :--- | :--- | :--- |
 | **Android Device / Emulator** | Android 12+ (`minSdk 31`, `targetSdk 36`, `compileSdk 37`) | Runtime |
-| **JDK** | JDK 21 (required by Gradle Daemon; `compileOptions` targets Java 17) | Build |
+| **JDK** | JDK 21+ (Gradle Daemon; `compileOptions` targets Java 17) | Build |
 | **Android Studio** | Narwhal / Otter or newer recommended | IDE |
 | **Bun** | `>= 1.x` | Bundling `web-reader` (invoked automatically by Gradle) |
 
@@ -110,7 +110,7 @@ app/ (Single-Module Layered Architecture)
    │       └── Bookshelf categories, ReadingStatistics, CloudSync & VersionMath
    │
    └──► data/ — Single Source of Truth (SSOT)
-           ├── Room 2.6.1 (KSP) + DataStore Preferences + Keystore AES-GCM encryption
+           ├── Room (KSP) + DataStore Preferences + Keystore AES-GCM encryption
            ├── App-private sandbox storage, local auto-backup & system TTS
            ├── TXT (TxtParser), EPUB (EpubParser) & MOBI/AZW3 (MobiParser) pipelines
            └── Google Drive, OneDrive, WebDAV & S3-compatible remote sync / transfer gateways
