@@ -262,7 +262,7 @@ jobs:
           > [!TIP]
           > ${TIP_LINE}
 
-          [![Nightly](https://img.shields.io/badge/Nightly-Pre--release-0F766E?logo=github)](${NIGHTLY_URL}) Want the latest development builds from \`main\`? **Aperire Nightly** uses a separate package ID (\`com.dollchestra.aperire.nightly\`) and installs alongside Stable.
+          [![Nightly](https://img.shields.io/badge/Nightly-Pre--release-0F766E?logo=github)](${NIGHTLY_URL})
 
           <details>
           <summary>Verify APK integrity (SHA-256 &amp; SLSA Provenance)</summary>
