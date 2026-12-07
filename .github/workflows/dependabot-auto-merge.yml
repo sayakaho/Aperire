@@ -6,15 +6,17 @@ on:
     types: [opened, reopened, synchronize, ready_for_review]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   auto-merge:
     name: Enable Auto-Merge for Safe Dependabot PRs
-    if: github.actor == 'dependabot[bot]' && github.event.pull_request.user.login == 'dependabot[bot]' && github.event.repository.allow_auto_merge == true
+    if: github.repository == 'sayakaho/Aperire' && github.event.sender.id == 49699333 && github.event.pull_request.user.id == 49699333 && github.event.repository.allow_auto_merge == true
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Fetch Dependabot metadata
         id: metadata

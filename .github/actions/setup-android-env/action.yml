@@ -1,0 +1,45 @@
+name: Set up Android & Gradle Environment
+description: Installs JDK, optional Bun, configures Gradle caching with build-cache exclusion, and tunes JVM heap for runner RAM.
+
+inputs:
+  java-version:
+    description: "Temurin JDK major version"
+    required: false
+    default: "21"
+  setup-bun:
+    description: "Whether to install Bun runtime"
+    required: false
+    default: "false"
+  cache-read-only:
+    description: "Force Gradle cache into read-only mode (non-default branches are always read-only)"
+    required: false
+    default: "false"
+  cache-encryption-key:
+    description: "Base64 AES key for Gradle configuration-cache encryption"
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Set up JDK ${{ inputs.java-version }}
+      uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+
+    - name: Set up Bun
+      if: inputs.setup-bun == 'true'
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
+      with:
+        cache-read-only: ${{ inputs.cache-read-only == 'true' || (github.event.repository != null && github.ref_name != github.event.repository.default_branch) }}
+        cache-encryption-key: ${{ inputs.cache-encryption-key }}
+        gradle-home-cache-excludes: |
+          caches/build-cache-1
+
+    - name: Tune Gradle JVM heap for runner RAM
+      shell: bash
+      run: sh scripts/ci-tune-gradle-heap.sh

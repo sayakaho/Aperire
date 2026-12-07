@@ -14,10 +14,7 @@ on:
       - ".github/**"
 
 permissions:
-  contents: write
-  pull-requests: write
-  id-token: write
-  attestations: write
+  contents: read
 
 concurrency:
   group: release-please-${{ github.ref }}
@@ -25,8 +22,12 @@ concurrency:
 
 jobs:
   release-please:
+    if: github.repository == 'sayakaho/Aperire'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
@@ -41,16 +42,36 @@ jobs:
   publish-apk:
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
       generate_notes: false
-    secrets: inherit
+    secrets:
+      GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+      SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+      SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+      SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+      SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+      RELEASE_CDN_SYNC_SECRET: ${{ secrets.RELEASE_CDN_SYNC_SECRET }}
 
   publish-personal-apk:
     needs: release-please
     if: ${{ needs.release-please.outputs.release_created == 'true' && vars.ENABLE_PERSONAL_RELEASE == 'true' }}
+    permissions:
+      contents: write
     uses: ./.github/workflows/personal-release.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
-    secrets: inherit
+    secrets:
+      GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+      PERSONAL_SIGNING_KEYSTORE_BASE64: ${{ secrets.PERSONAL_SIGNING_KEYSTORE_BASE64 }}
+      PERSONAL_SIGNING_STORE_PASSWORD: ${{ secrets.PERSONAL_SIGNING_STORE_PASSWORD }}
+      PERSONAL_SIGNING_KEY_ALIAS: ${{ secrets.PERSONAL_SIGNING_KEY_ALIAS }}
+      PERSONAL_SIGNING_KEY_PASSWORD: ${{ secrets.PERSONAL_SIGNING_KEY_PASSWORD }}
+      PERSONAL_GOOGLE_SERVER_CLIENT_ID: ${{ secrets.PERSONAL_GOOGLE_SERVER_CLIENT_ID }}
+      PERSONAL_RELEASE_TOKEN: ${{ secrets.PERSONAL_RELEASE_TOKEN }}
+      PERSONAL_UPDATE_READ_TOKEN: ${{ secrets.PERSONAL_UPDATE_READ_TOKEN }}
