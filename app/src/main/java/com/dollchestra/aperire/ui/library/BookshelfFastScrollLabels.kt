@@ -4,6 +4,7 @@ import android.icu.text.Transliterator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
+import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfIndexLocale
@@ -27,6 +28,7 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 
 internal const val MISSING_DATE_BUCKET = "—"
+internal const val DEFAULT_PINNED_BUCKET_LABEL = "Pinned"
 internal const val DATE_SKELETON_YEAR_MONTH = "yyyyMMM"
 internal const val DATE_SKELETON_MONTH_DAY = "MMMd"
 private const val NO_LATIN_SENTINEL = '\u0000'
@@ -91,6 +93,7 @@ internal fun buildBookshelfFastScrollLabels(
     indexLocale: BookshelfIndexLocale = BookshelfIndexLocale.Pinyin,
     bucketResolver: BookshelfTextBucketResolver = androidBookshelfTextBucketResolver(indexLocale),
     zoneId: ZoneId = ZoneId.systemDefault(),
+    pinnedLabel: String = DEFAULT_PINNED_BUCKET_LABEL,
 ): List<String> {
     if (items.isEmpty()) return emptyList()
 
@@ -125,6 +128,7 @@ internal fun buildBookshelfFastScrollLabels(
             indexLocale = indexLocale,
             bucketResolver = bucketResolver,
             zoneId = zoneId,
+            pinnedLabel = pinnedLabel,
         )
     }
 }
@@ -155,14 +159,19 @@ private fun buildSortedFastScrollLabels(
     indexLocale: BookshelfIndexLocale,
     bucketResolver: BookshelfTextBucketResolver,
     zoneId: ZoneId,
+    pinnedLabel: String,
 ): List<String> {
     val hasGroups = mode.groupBy != BookshelfGroupBy.None &&
         items.any { it is BookshelfDisplayItem.Group }
     val ungroupedPrefix = if (hasGroups) ungroupedLabelResolver(mode.groupBy) else null
+    val hasPinnedItems = items.any { it.isPinned }
+    val hasUnpinnedItems = items.any { !it.isPinned }
+    val usePinnedBucket = hasPinnedItems && hasUnpinnedItems && pinnedLabel.isNotBlank()
+    val dateProbeItems = if (usePinnedBucket) items.filterNot { it.isPinned } else items
 
     val dateAddedState = if (mode.sortBy == BookshelfSortBy.DateAdded) {
         resolveAdaptiveDateAddedState(
-            items = items,
+            items = dateProbeItems,
             yearMonthFormatter = yearMonthFormatter,
             monthDayFormatter = monthDayFormatter,
             zoneId = zoneId,
@@ -171,7 +180,13 @@ private fun buildSortedFastScrollLabels(
         null
     }
     if (dateAddedState == AdaptiveDateAddedState.AllSameDay) {
-        return buildPositionFallbackLabels(items.size)
+        return if (usePinnedBucket) {
+            List(items.size) { index ->
+                if (items[index].isPinned) pinnedLabel else "${index + 1} / ${items.size}"
+            }
+        } else {
+            buildPositionFallbackLabels(items.size)
+        }
     }
     val dateAddedFormatter = (dateAddedState as? AdaptiveDateAddedState.UseFormatter)?.formatter
         ?: yearMonthFormatter
@@ -181,18 +196,18 @@ private fun buildSortedFastScrollLabels(
         mode.sortBy
     }
 
-    val labels = List(items.size) { index ->
-        resolveSortedDisplayItemLabel(
-            item = items[index],
-            sortBy = effectiveSortBy,
-            indexLocale = indexLocale,
-            bucketResolver = bucketResolver,
-            dateAddedFormatter = dateAddedFormatter,
-            ungroupedLabelResolver = ungroupedLabelResolver,
-            ungroupedPrefixForSingleBook = ungroupedPrefix,
-            zoneId = zoneId,
-        )
-    }
+    val labels = mapSortedDisplayItemLabels(
+        items = items,
+        usePinnedBucket = usePinnedBucket,
+        pinnedLabel = pinnedLabel,
+        sortBy = effectiveSortBy,
+        indexLocale = indexLocale,
+        bucketResolver = bucketResolver,
+        dateAddedFormatter = dateAddedFormatter,
+        ungroupedLabelResolver = ungroupedLabelResolver,
+        ungroupedPrefixForSingleBook = ungroupedPrefix,
+        zoneId = zoneId,
+    )
     if (items.size <= 1 || !hasSingleDistinctLabel(labels)) {
         return labels
     }
@@ -202,23 +217,52 @@ private fun buildSortedFastScrollLabels(
         effectiveSortBy != BookshelfSortBy.FileName &&
         effectiveSortBy != BookshelfSortBy.DateAdded
     ) {
-        val titleFallbackLabels = List(items.size) { index ->
-            resolveSortedDisplayItemLabel(
-                item = items[index],
-                sortBy = BookshelfSortBy.Title,
-                indexLocale = indexLocale,
-                bucketResolver = bucketResolver,
-                dateAddedFormatter = dateAddedFormatter,
-                ungroupedLabelResolver = ungroupedLabelResolver,
-                ungroupedPrefixForSingleBook = ungroupedPrefix,
-                zoneId = zoneId,
-            )
-        }
+        val titleFallbackLabels = mapSortedDisplayItemLabels(
+            items = items,
+            usePinnedBucket = usePinnedBucket,
+            pinnedLabel = pinnedLabel,
+            sortBy = BookshelfSortBy.Title,
+            indexLocale = indexLocale,
+            bucketResolver = bucketResolver,
+            dateAddedFormatter = dateAddedFormatter,
+            ungroupedLabelResolver = ungroupedLabelResolver,
+            ungroupedPrefixForSingleBook = ungroupedPrefix,
+            zoneId = zoneId,
+        )
         if (!hasSingleDistinctLabel(titleFallbackLabels)) {
             return titleFallbackLabels
         }
     }
     return buildPositionFallbackLabels(items.size)
+}
+
+private fun mapSortedDisplayItemLabels(
+    items: List<BookshelfDisplayItem>,
+    usePinnedBucket: Boolean,
+    pinnedLabel: String,
+    sortBy: BookshelfSortBy,
+    indexLocale: BookshelfIndexLocale,
+    bucketResolver: BookshelfTextBucketResolver,
+    dateAddedFormatter: DateTimeFormatter,
+    ungroupedLabelResolver: (BookshelfGroupBy) -> String,
+    ungroupedPrefixForSingleBook: String?,
+    zoneId: ZoneId,
+): List<String> = List(items.size) { index ->
+    val item = items[index]
+    if (usePinnedBucket && item.isPinned) {
+        pinnedLabel
+    } else {
+        resolveSortedDisplayItemLabel(
+            item = item,
+            sortBy = sortBy,
+            indexLocale = indexLocale,
+            bucketResolver = bucketResolver,
+            dateAddedFormatter = dateAddedFormatter,
+            ungroupedLabelResolver = ungroupedLabelResolver,
+            ungroupedPrefixForSingleBook = ungroupedPrefixForSingleBook,
+            zoneId = zoneId,
+        )
+    }
 }
 
 private sealed interface AdaptiveDateAddedState {
@@ -404,6 +448,7 @@ internal fun rememberBookshelfFastScrollLabels(
     val ungroupedDirectory = stringResource(BookshelfGroupBy.Directory.ungroupedSectionLabelRes)
     val ungroupedOrigin = stringResource(BookshelfGroupBy.Origin.ungroupedSectionLabelRes)
     val ungroupedDefault = stringResource(BookshelfGroupBy.None.ungroupedSectionLabelRes)
+    val pinnedLabel = stringResource(R.string.bookshelf_fast_scroll_pinned)
 
     return remember(
         items,
@@ -417,6 +462,7 @@ internal fun rememberBookshelfFastScrollLabels(
         ungroupedDirectory,
         ungroupedOrigin,
         ungroupedDefault,
+        pinnedLabel,
     ) {
         buildBookshelfFastScrollLabels(
             items = items,
@@ -425,6 +471,7 @@ internal fun rememberBookshelfFastScrollLabels(
             monthDayFormatter = monthDayFormatter,
             indexLocale = indexLocale,
             bucketResolver = bucketResolver,
+            pinnedLabel = pinnedLabel,
             ungroupedLabelResolver = { type ->
                 when (type) {
                     BookshelfGroupBy.Author -> ungroupedAuthor

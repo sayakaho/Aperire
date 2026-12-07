@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfPinnedGroup
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
@@ -20,6 +21,7 @@ import com.dollchestra.aperire.domain.library.GroupAliasRule
 import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.library.appendRecentSearchQuery
 import com.dollchestra.aperire.domain.library.mergeGroupsIntoAliasRules
+import com.dollchestra.aperire.domain.library.migratePinnedGroupsForAliasMerge
 import com.dollchestra.aperire.domain.library.sanitizeSubGroupBy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +52,11 @@ private val recentSearchJson = Json {
     isLenient = true
 }
 
+data class GroupAliasMergeSnapshot(
+    val rules: List<GroupAliasRule>,
+    val pinnedGroups: Set<BookshelfPinnedGroup>
+)
+
 /**
  * 书架视图呈现与排序偏好持久化数据源。
  */
@@ -75,6 +82,8 @@ class BookshelfSettingsStore(context: Context) {
         val REMEMBER_CATEGORY_VIEW = booleanPreferencesKey("remember_category_view")
         val CATEGORY_VIEW_CONFIGS = stringPreferencesKey("category_view_configs")
         val GROUP_ALIAS_RULES = stringPreferencesKey("group_alias_rules")
+        val PINNED_BOOK_UUIDS = stringPreferencesKey("pinned_book_uuids")
+        val PINNED_GROUPS = stringPreferencesKey("pinned_groups")
         val RECENT_SEARCH_QUERIES = stringPreferencesKey("recent_search_queries")
     }
 
@@ -108,6 +117,8 @@ class BookshelfSettingsStore(context: Context) {
             val rememberCategoryView = preferences[Keys.REMEMBER_CATEGORY_VIEW] ?: BookshelfSettings.DEFAULT.rememberCategoryView
             val categoryViewConfigs = decodeCategoryViewConfigs(preferences[Keys.CATEGORY_VIEW_CONFIGS])
             val groupAliasRules = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
+            val pinnedBookUuids = decodePinnedBookUuids(preferences[Keys.PINNED_BOOK_UUIDS])
+            val pinnedGroups = decodePinnedGroups(preferences[Keys.PINNED_GROUPS])
 
             BookshelfSettings(
                 viewMode = viewMode,
@@ -126,7 +137,9 @@ class BookshelfSettingsStore(context: Context) {
                 showCategoryCount = showCount,
                 rememberCategoryView = rememberCategoryView,
                 categoryViewConfigs = categoryViewConfigs,
-                groupAliasRules = groupAliasRules
+                groupAliasRules = groupAliasRules,
+                pinnedBookUuids = pinnedBookUuids,
+                pinnedGroups = pinnedGroups
             )
         }
         .distinctUntilChanged()
@@ -204,7 +217,17 @@ class BookshelfSettingsStore(context: Context) {
             val effectiveSubGroupBy = settings.effectiveSubGroupBy
             val encodedAliases = recentSearchJson.encodeToString(settings.groupAliasRules)
             val encodedCategoryViews = recentSearchJson.encodeToString(settings.categoryViewConfigs)
-            if (preferences.matchesSettings(settings, effectiveSubGroupBy, encodedCategoryViews, encodedAliases)) {
+            val encodedPinnedBooks = recentSearchJson.encodeToString(settings.pinnedBookUuids.toList())
+            val encodedPinnedGroups = recentSearchJson.encodeToString(settings.pinnedGroups.toList())
+            if (preferences.matchesSettings(
+                    settings = settings,
+                    effectiveSubGroupBy = effectiveSubGroupBy,
+                    encodedCategoryViews = encodedCategoryViews,
+                    encodedAliases = encodedAliases,
+                    encodedPinnedBooks = encodedPinnedBooks,
+                    encodedPinnedGroups = encodedPinnedGroups
+                )
+            ) {
                 return@edit
             }
             preferences[Keys.VIEW_MODE] = settings.viewMode.name
@@ -224,6 +247,8 @@ class BookshelfSettingsStore(context: Context) {
             preferences[Keys.REMEMBER_CATEGORY_VIEW] = settings.rememberCategoryView
             preferences[Keys.CATEGORY_VIEW_CONFIGS] = encodedCategoryViews
             preferences[Keys.GROUP_ALIAS_RULES] = encodedAliases
+            preferences[Keys.PINNED_BOOK_UUIDS] = encodedPinnedBooks
+            preferences[Keys.PINNED_GROUPS] = encodedPinnedGroups
         }
         saveResumeOnLaunchMirror(context, settings.resumeReaderOnLaunch)
     }
@@ -248,7 +273,9 @@ class BookshelfSettingsStore(context: Context) {
         settings: BookshelfSettings,
         effectiveSubGroupBy: BookshelfGroupBy,
         encodedCategoryViews: String,
-        encodedAliases: String
+        encodedAliases: String,
+        encodedPinnedBooks: String,
+        encodedPinnedGroups: String
     ): Boolean {
         val checks = listOf(
             this[Keys.VIEW_MODE] == settings.viewMode.name,
@@ -267,7 +294,9 @@ class BookshelfSettingsStore(context: Context) {
             this[Keys.SHOW_CATEGORY_COUNT] == settings.showCategoryCount,
             this[Keys.REMEMBER_CATEGORY_VIEW] == settings.rememberCategoryView,
             this[Keys.CATEGORY_VIEW_CONFIGS] == encodedCategoryViews,
-            this[Keys.GROUP_ALIAS_RULES] == encodedAliases
+            this[Keys.GROUP_ALIAS_RULES] == encodedAliases,
+            this[Keys.PINNED_BOOK_UUIDS] == encodedPinnedBooks,
+            this[Keys.PINNED_GROUPS] == encodedPinnedGroups
         )
         return checks.all { it }
     }
@@ -347,22 +376,79 @@ class BookshelfSettingsStore(context: Context) {
         scope: GroupAliasScope,
         canonicalName: String,
         sourceNames: List<String>
-    ): List<GroupAliasRule> {
-        var previousSnapshot: List<GroupAliasRule> = emptyList()
+    ): GroupAliasMergeSnapshot {
+        var previousSnapshot = GroupAliasMergeSnapshot(emptyList(), emptySet())
         context.bookshelfDataStore.edit { preferences ->
-            val current = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
-            previousSnapshot = current
-            val updated = mergeGroupsIntoAliasRules(
-                existingRules = current,
+            val currentRules = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
+            val currentPinnedGroups = decodePinnedGroups(preferences[Keys.PINNED_GROUPS])
+            previousSnapshot = GroupAliasMergeSnapshot(
+                rules = currentRules,
+                pinnedGroups = currentPinnedGroups
+            )
+            val updatedRules = mergeGroupsIntoAliasRules(
+                existingRules = currentRules,
                 scope = scope,
                 canonicalName = canonicalName,
                 sourceNames = sourceNames
             )
-            if (updated != current) {
-                preferences[Keys.GROUP_ALIAS_RULES] = recentSearchJson.encodeToString(updated)
+            if (updatedRules != currentRules) {
+                preferences[Keys.GROUP_ALIAS_RULES] = recentSearchJson.encodeToString(updatedRules)
+                val migratedPins = migratePinnedGroupsForAliasMerge(
+                    pinnedGroups = currentPinnedGroups,
+                    previousRules = currentRules,
+                    updatedRules = updatedRules,
+                    scope = scope,
+                    canonicalName = canonicalName,
+                    sourceNames = sourceNames
+                )
+                if (migratedPins != currentPinnedGroups) {
+                    preferences[Keys.PINNED_GROUPS] = recentSearchJson.encodeToString(migratedPins.toList())
+                }
             }
         }
         return previousSnapshot
+    }
+
+    suspend fun restoreGroupAliasMergeSnapshot(snapshot: GroupAliasMergeSnapshot) {
+        context.bookshelfDataStore.edit { preferences ->
+            val encodedRules = recentSearchJson.encodeToString(snapshot.rules)
+            if (preferences[Keys.GROUP_ALIAS_RULES] != encodedRules) {
+                preferences[Keys.GROUP_ALIAS_RULES] = encodedRules
+            }
+            val encodedPins = recentSearchJson.encodeToString(snapshot.pinnedGroups.toList())
+            if (preferences[Keys.PINNED_GROUPS] != encodedPins) {
+                preferences[Keys.PINNED_GROUPS] = encodedPins
+            }
+        }
+    }
+
+    suspend fun setPinnedItems(
+        bookUuids: Set<String> = emptySet(),
+        groups: Set<BookshelfPinnedGroup> = emptySet(),
+        pinned: Boolean
+    ) {
+        val validBookUuids = bookUuids.filterTo(LinkedHashSet()) { it.isNotBlank() }
+        val validGroups = groups.filterTo(LinkedHashSet()) {
+            it.type != BookshelfGroupBy.None && it.key.isNotBlank()
+        }
+        if (validBookUuids.isEmpty() && validGroups.isEmpty()) return
+
+        context.bookshelfDataStore.edit { preferences ->
+            if (validBookUuids.isNotEmpty()) {
+                val currentBooks = decodePinnedBookUuids(preferences[Keys.PINNED_BOOK_UUIDS])
+                val updatedBooks = if (pinned) currentBooks + validBookUuids else currentBooks - validBookUuids
+                if (updatedBooks != currentBooks) {
+                    preferences[Keys.PINNED_BOOK_UUIDS] = recentSearchJson.encodeToString(updatedBooks.toList())
+                }
+            }
+            if (validGroups.isNotEmpty()) {
+                val currentGroups = decodePinnedGroups(preferences[Keys.PINNED_GROUPS])
+                val updatedGroups = if (pinned) currentGroups + validGroups else currentGroups - validGroups
+                if (updatedGroups != currentGroups) {
+                    preferences[Keys.PINNED_GROUPS] = recentSearchJson.encodeToString(updatedGroups.toList())
+                }
+            }
+        }
     }
 
     val recentSearchQueriesFlow: Flow<List<String>> = context.bookshelfDataStore.data
@@ -419,6 +505,20 @@ class BookshelfSettingsStore(context: Context) {
         if (raw.isNullOrBlank()) return emptyMap()
         return runCatching { recentSearchJson.decodeFromString<Map<String, BookshelfCategoryViewConfig>>(raw) }
             .getOrDefault(emptyMap())
+    }
+
+    private fun decodePinnedBookUuids(raw: String?): Set<String> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return runCatching { recentSearchJson.decodeFromString<List<String>>(raw) }
+            .getOrDefault(emptyList())
+            .filterTo(LinkedHashSet()) { it.isNotBlank() }
+    }
+
+    private fun decodePinnedGroups(raw: String?): Set<BookshelfPinnedGroup> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return runCatching { recentSearchJson.decodeFromString<List<BookshelfPinnedGroup>>(raw) }
+            .getOrDefault(emptyList())
+            .filterTo(LinkedHashSet()) { it.type != BookshelfGroupBy.None && it.key.isNotBlank() }
     }
 
     companion object {

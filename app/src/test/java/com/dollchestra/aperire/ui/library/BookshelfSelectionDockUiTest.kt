@@ -16,11 +16,20 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.library.BookGroup
+import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
+import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfPinnedGroup
+import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.ui.DockSearchActions
 import com.dollchestra.aperire.ui.MainNavTab
 import com.dollchestra.aperire.ui.MainScreenContent
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,9 +48,12 @@ class BookshelfSelectionDockUiTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         var visible by mutableStateOf(true)
         var singleBookId by mutableStateOf<Long?>(42L)
+        var canTogglePin by mutableStateOf(true)
+        var isPinnedSelection by mutableStateOf(false)
         var canMergeGroups by mutableStateOf(false)
         var canUploadToCloud by mutableStateOf(true)
 
+        var pinClicks = 0
         var categoryClicks = 0
         var uploadClicks = 0
         var mergeClicks = 0
@@ -54,9 +66,12 @@ class BookshelfSelectionDockUiTest {
                     BookshelfSelectionDock(
                         visible = visible,
                         singleSelectedBookId = singleBookId,
+                        canTogglePin = canTogglePin,
+                        isPinnedSelection = isPinnedSelection,
                         canMergeGroups = canMergeGroups,
                         canUploadToCloud = canUploadToCloud,
                         selectionBackProgressProvider = { 0f },
+                        onTogglePin = { pinClicks++ },
                         onOpenCategoryAssignment = { categoryClicks++ },
                         onOpenUploadToCloud = { uploadClicks++ },
                         onOpenMergeGroups = { mergeClicks++ },
@@ -68,53 +83,114 @@ class BookshelfSelectionDockUiTest {
             }
         }
 
+        val pinDesc = context.getString(R.string.bookshelf_action_pin)
+        val unpinDesc = context.getString(R.string.bookshelf_action_unpin)
         val categoryDesc = context.getString(R.string.bookshelf_book_action_set_category)
         val uploadDesc = context.getString(R.string.bookshelf_book_action_upload_to_cloud)
         val mergeDesc = context.getString(R.string.bookshelf_action_merge_groups)
         val detailDesc = context.getString(R.string.bookshelf_action_detail)
         val deleteDesc = context.getString(R.string.bookshelf_book_action_delete)
 
-        // 1. 单选本地书：显示分类、上传云盘、详情、删除；隐藏合并分组
+        // 1. 单选未置顶本地书：显示分类、置顶、上传云盘、详情、删除；隐藏合并分组
         composeRule.onNodeWithContentDescription(categoryDesc).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(pinDesc).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(uploadDesc).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(detailDesc).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(deleteDesc).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(mergeDesc).assertDoesNotExist()
 
+        composeRule.onNodeWithContentDescription(pinDesc).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithContentDescription(categoryDesc).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithContentDescription(uploadDesc).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithContentDescription(detailDesc).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithContentDescription(deleteDesc).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
 
+        assertEquals(1, pinClicks)
         assertEquals(1, categoryClicks)
         assertEquals(1, uploadClicks)
         assertEquals(42L, detailBookId)
         assertEquals(1, deleteClicks)
 
-        // 2. 选中多个云端分组：隐藏详情和上传云盘，显示合并分组
+        // 2. 选中多个已置顶云端分组：置顶切换为取消置顶，隐藏详情和上传云盘，显示合并分组
         composeRule.runOnUiThread {
             singleBookId = null
+            isPinnedSelection = true
             canUploadToCloud = false
             canMergeGroups = true
         }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithContentDescription(categoryDesc).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(unpinDesc).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(mergeDesc).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(deleteDesc).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(pinDesc).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(uploadDesc).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(detailDesc).assertDoesNotExist()
 
+        composeRule.onNodeWithContentDescription(unpinDesc).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithContentDescription(mergeDesc).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
+        assertEquals(2, pinClicks)
         assertEquals(1, mergeClicks)
 
-        // 3. 退出多选态：底部悬浮栏整体收起
+        // 3. 禁止置顶场景（例如系列卷次叶视图）：隐藏置顶按钮
+        composeRule.runOnUiThread { canTogglePin = false }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(unpinDesc).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(pinDesc).assertDoesNotExist()
+
+        // 4. 退出多选态：底部悬浮栏整体收起
         composeRule.runOnUiThread { visible = false }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription(categoryDesc).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(deleteDesc).assertDoesNotExist()
+    }
+
+    @Test
+    fun resolveBookshelfPinSelectionTarget_distinguishesGroupsLooseBooksAndSeriesLeaf() {
+        val b1 = Book(id = 1L, bookUuid = "u-1", title = "Vol1", series = "S1", totalChapters = 1)
+        val b2 = Book(id = 2L, bookUuid = "u-2", title = "Vol2", series = "S1", totalChapters = 1)
+        val loose = Book(id = 3L, bookUuid = "u-3", title = "Loose", series = null, totalChapters = 1)
+        val seriesGroup = BookGroup(type = BookshelfGroupBy.Series, name = "S1", books = listOf(b1, b2), key = "s1")
+        val groupedItems = listOf(
+            BookshelfDisplayItem.Group(seriesGroup, isPinned = true),
+            BookshelfDisplayItem.SingleBook(loose, isPinned = false),
+        )
+        val settings = BookshelfSettings(
+            groupBy = BookshelfGroupBy.Series,
+            pinnedGroups = setOf(BookshelfPinnedGroup(BookshelfGroupBy.Series, "s1"))
+        )
+
+        // 选中整个系列分组：仅定位到该系列分组且已置顶
+        val groupOnly = resolveBookshelfPinSelectionTarget(
+            visibleItems = groupedItems,
+            selectedBookIds = setOf(1L, 2L),
+            settings = settings,
+        )
+        assertEquals(setOf(BookshelfPinnedGroup(BookshelfGroupBy.Series, "s1")), groupOnly?.groups)
+        assertEquals(emptySet<String>(), groupOnly?.bookUuids)
+        assertTrue(groupOnly?.allPinned == true)
+
+        // 同时选中已置顶分组 + 未置顶散书：混合目标，allPinned 为 false（执行置顶）
+        val mixed = resolveBookshelfPinSelectionTarget(
+            visibleItems = groupedItems,
+            selectedBookIds = setOf(1L, 2L, 3L),
+            settings = settings,
+        )
+        assertEquals(setOf(BookshelfPinnedGroup(BookshelfGroupBy.Series, "s1")), mixed?.groups)
+        assertEquals(setOf("u-3"), mixed?.bookUuids)
+        assertFalse(mixed?.allPinned == true)
+
+        // 钻取进系列叶视图：保持卷号序，不暴露置顶目标
+        val seriesLeaf = resolveBookshelfPinSelectionTarget(
+            visibleItems = listOf(BookshelfDisplayItem.SingleBook(b1), BookshelfDisplayItem.SingleBook(b2)),
+            selectedBookIds = setOf(1L),
+            settings = settings,
+            activeGroup = seriesGroup,
+        )
+        assertNull(seriesLeaf)
     }
 
     @Test

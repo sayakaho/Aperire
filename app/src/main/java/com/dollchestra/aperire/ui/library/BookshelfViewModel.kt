@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.preferences.GroupAliasMergeSnapshot
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.ReadingProgress
@@ -15,6 +16,7 @@ import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfIndexLocale
+import com.dollchestra.aperire.domain.library.BookshelfPinnedGroup
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfInspectionResult
@@ -1048,7 +1050,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         scope: GroupAliasScope,
         canonicalName: String,
         sourceNames: List<String>
-    ): List<GroupAliasRule> {
+    ): GroupAliasMergeSnapshot {
         return settingsStore.mergeGroupAliasRules(
             scope = scope,
             canonicalName = canonicalName,
@@ -1056,9 +1058,24 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         )
     }
 
-    fun restoreGroupAliasRules(rules: List<GroupAliasRule>) {
+    fun restoreGroupAliasMergeSnapshot(snapshot: GroupAliasMergeSnapshot) {
         viewModelScope.launch {
-            settingsStore.updateGroupAliasRules(rules)
+            settingsStore.restoreGroupAliasMergeSnapshot(snapshot)
+        }
+    }
+
+    fun setPinnedItems(
+        bookUuids: Set<String> = emptySet(),
+        groups: Set<BookshelfPinnedGroup> = emptySet(),
+        pinned: Boolean
+    ) {
+        if (bookUuids.isEmpty() && groups.isEmpty()) return
+        viewModelScope.launch {
+            settingsStore.setPinnedItems(
+                bookUuids = bookUuids,
+                groups = groups,
+                pinned = pinned
+            )
         }
     }
 

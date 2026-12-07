@@ -750,6 +750,12 @@ data class BookshelfCategoryViewConfig(
         get() = sanitizeSubGroupBy(groupBy, subGroupBy)
 }
 
+@Serializable
+data class BookshelfPinnedGroup(
+    val type: BookshelfGroupBy,
+    val key: String
+)
+
 /**
  * 书架全局配置模型。
  */
@@ -771,10 +777,19 @@ data class BookshelfSettings(
     val showCategoryCount: Boolean = false,
     val rememberCategoryView: Boolean = false,
     val categoryViewConfigs: Map<String, BookshelfCategoryViewConfig> = emptyMap(),
-    val groupAliasRules: List<GroupAliasRule> = emptyList()
+    val groupAliasRules: List<GroupAliasRule> = emptyList(),
+    val pinnedBookUuids: Set<String> = emptySet(),
+    val pinnedGroups: Set<BookshelfPinnedGroup> = emptySet()
 ) {
     val effectiveSubGroupBy: BookshelfGroupBy
         get() = sanitizeSubGroupBy(groupBy, subGroupBy)
+
+    fun isBookPinned(bookUuid: String): Boolean = bookUuid in pinnedBookUuids
+
+    fun isGroupPinned(type: BookshelfGroupBy, key: String): Boolean =
+        type != BookshelfGroupBy.None && BookshelfPinnedGroup(type, key) in pinnedGroups
+
+    fun isGroupPinned(group: BookGroup): Boolean = isGroupPinned(group.type, group.key)
 
     fun currentViewConfig(): BookshelfCategoryViewConfig = BookshelfCategoryViewConfig(
         viewMode = viewMode,
@@ -834,12 +849,19 @@ data class BookGroup(
  */
 sealed interface BookshelfDisplayItem {
     val id: String
+    val isPinned: Boolean
 
-    data class SingleBook(val book: Book) : BookshelfDisplayItem {
+    data class SingleBook(
+        val book: Book,
+        override val isPinned: Boolean = false
+    ) : BookshelfDisplayItem {
         override val id: String = "book_${book.id}"
     }
 
-    data class Group(val group: BookGroup) : BookshelfDisplayItem {
+    data class Group(
+        val group: BookGroup,
+        override val isPinned: Boolean = false
+    ) : BookshelfDisplayItem {
         override val id: String = "group_${group.type.name}_${group.key}"
     }
 
@@ -849,7 +871,8 @@ sealed interface BookshelfDisplayItem {
         val subGroupType: BookshelfGroupBy,
         val title: String?,
         val bookCount: Int,
-        val group: BookGroup? = null
+        val group: BookGroup? = null,
+        override val isPinned: Boolean = false
     ) : BookshelfDisplayItem {
         override val id: String = "section_$key"
     }
@@ -872,7 +895,16 @@ fun buildBookshelfDisplayItems(
     textBucketResolver: BookshelfTextBucketResolver = bookshelfTextBucketResolver(indexLocale),
 ): List<BookshelfDisplayItem> {
     if (settings.groupBy == BookshelfGroupBy.None) {
-        return books.map { BookshelfDisplayItem.SingleBook(it) }
+        if (relevanceScores.isNotEmpty() || settings.pinnedBookUuids.isEmpty()) {
+            return books.map {
+                BookshelfDisplayItem.SingleBook(it, isPinned = settings.isBookPinned(it.bookUuid))
+            }
+        }
+        val (pinnedBooks, normalBooks) = books.partition { settings.isBookPinned(it.bookUuid) }
+        return buildList(books.size) {
+            pinnedBooks.forEach { add(BookshelfDisplayItem.SingleBook(it, isPinned = true)) }
+            normalBooks.forEach { add(BookshelfDisplayItem.SingleBook(it, isPinned = false)) }
+        }
     }
 
     val (rawGroups, ungroupedBooks) = partitionBooksByGroup(
@@ -900,18 +932,26 @@ fun buildBookshelfDisplayItems(
     }
 
     val sortedGroups = sortBookGroups(keptGroups, settings, indexLocale, textBucketResolver)
-    val baseItems: List<BookshelfDisplayItem> =
-        sortedGroups.map { BookshelfDisplayItem.Group(it) } +
-            singleBooks.map { BookshelfDisplayItem.SingleBook(it) }
-
-    if (relevanceScores.isEmpty()) return baseItems
-
-    return baseItems.sortedByDescending { item ->
-        when (item) {
-            is BookshelfDisplayItem.SingleBook -> relevanceScores[item.book.id] ?: 0
-            is BookshelfDisplayItem.Group -> item.group.books.maxOfOrNull { relevanceScores[it.id] ?: 0 } ?: 0
-            is BookshelfDisplayItem.SectionHeader -> 0
+    if (relevanceScores.isNotEmpty()) {
+        val baseItems: List<BookshelfDisplayItem> =
+            sortedGroups.map { BookshelfDisplayItem.Group(it, isPinned = settings.isGroupPinned(it)) } +
+                singleBooks.map { BookshelfDisplayItem.SingleBook(it, isPinned = settings.isBookPinned(it.bookUuid)) }
+        return baseItems.sortedByDescending { item ->
+            when (item) {
+                is BookshelfDisplayItem.SingleBook -> relevanceScores[item.book.id] ?: 0
+                is BookshelfDisplayItem.Group -> item.group.books.maxOfOrNull { relevanceScores[it.id] ?: 0 } ?: 0
+                is BookshelfDisplayItem.SectionHeader -> 0
+            }
         }
+    }
+
+    val (pinnedGroups, normalGroups) = sortedGroups.partition { settings.isGroupPinned(it) }
+    val (pinnedSingles, normalSingles) = singleBooks.partition { settings.isBookPinned(it.bookUuid) }
+    return buildList(sortedGroups.size + singleBooks.size) {
+        pinnedGroups.forEach { add(BookshelfDisplayItem.Group(it, isPinned = true)) }
+        pinnedSingles.forEach { add(BookshelfDisplayItem.SingleBook(it, isPinned = true)) }
+        normalGroups.forEach { add(BookshelfDisplayItem.Group(it, isPinned = false)) }
+        normalSingles.forEach { add(BookshelfDisplayItem.SingleBook(it, isPinned = false)) }
     }
 }
 
@@ -1197,6 +1237,23 @@ fun resolveSeriesBooks(
 }
 
 /**
+ * 构建分组钻取后的单书展示列表：系列分组保持卷号顺序，其余维度响应书籍置顶并维持组内排序。
+ */
+fun buildGroupBookDisplayItems(
+    group: BookGroup,
+    settings: BookshelfSettings,
+): List<BookshelfDisplayItem.SingleBook> {
+    if (group.type == BookshelfGroupBy.Series || settings.pinnedBookUuids.isEmpty()) {
+        return group.books.map { BookshelfDisplayItem.SingleBook(it) }
+    }
+    val (pinnedBooks, normalBooks) = group.books.partition { settings.isBookPinned(it.bookUuid) }
+    return buildList(group.books.size) {
+        pinnedBooks.forEach { add(BookshelfDisplayItem.SingleBook(it, isPinned = true)) }
+        normalBooks.forEach { add(BookshelfDisplayItem.SingleBook(it, isPinned = false)) }
+    }
+}
+
+/**
  * 在一级分组内按 [BookshelfSettings.effectiveSubGroupBy] 与 [BookshelfSettings.subGroupStyle] 构建二级展示条目。
  *
  * 仅含单本书的二级组自动解包为单书，避免文件夹套娃；分区模式下若不存在任何多书二级组则直接退化为平铺。
@@ -1211,15 +1268,17 @@ fun buildSubGroupDisplayItems(
 ): List<BookshelfDisplayItem> {
     val effectiveSubGroupBy = sanitizeSubGroupBy(parentGroup.type, settings.subGroupBy)
     if (effectiveSubGroupBy == BookshelfGroupBy.None) {
-        return parentGroup.books.map { BookshelfDisplayItem.SingleBook(it) }
+        return buildGroupBookDisplayItems(parentGroup, settings)
     }
 
+    val nestedSettings = settings.copy(
+        groupBy = effectiveSubGroupBy,
+        subGroupBy = BookshelfGroupBy.None,
+        pinnedBookUuids = if (parentGroup.type == BookshelfGroupBy.Series) emptySet() else settings.pinnedBookUuids
+    )
     val nestedItems = buildBookshelfDisplayItems(
         books = parentGroup.books,
-        settings = settings.copy(
-            groupBy = effectiveSubGroupBy,
-            subGroupBy = BookshelfGroupBy.None
-        ),
+        settings = nestedSettings,
         preferSimplifiedDisplay = preferSimplifiedDisplay,
         aliasIndex = aliasIndex,
         unwrapSingleBookGroups = true,
@@ -1231,36 +1290,38 @@ fun buildSubGroupDisplayItems(
         return nestedItems
     }
 
-    val subGroups = nestedItems.filterIsInstance<BookshelfDisplayItem.Group>().map { it.group }
-    if (subGroups.isEmpty()) {
-        return parentGroup.books.map { BookshelfDisplayItem.SingleBook(it) }
+    val subGroupItems = nestedItems.filterIsInstance<BookshelfDisplayItem.Group>()
+    if (subGroupItems.isEmpty()) {
+        return buildGroupBookDisplayItems(parentGroup, settings)
     }
-    val looseBooks = nestedItems.filterIsInstance<BookshelfDisplayItem.SingleBook>().map { it.book }
+    val looseBookItems = nestedItems.filterIsInstance<BookshelfDisplayItem.SingleBook>()
 
-    return buildList(subGroups.size + parentGroup.books.size + 1) {
-        for (subGroup in subGroups) {
+    return buildList(subGroupItems.size + parentGroup.books.size + 1) {
+        for (subGroupItem in subGroupItems) {
+            val subGroup = subGroupItem.group
             add(
                 BookshelfDisplayItem.SectionHeader(
                     key = "${subGroup.type.name}_${subGroup.key}",
                     subGroupType = effectiveSubGroupBy,
                     title = subGroup.name,
                     bookCount = subGroup.bookCount,
-                    group = subGroup
+                    group = subGroup,
+                    isPinned = subGroupItem.isPinned
                 )
             )
-            subGroup.books.forEach { add(BookshelfDisplayItem.SingleBook(it)) }
+            addAll(buildGroupBookDisplayItems(subGroup, settings))
         }
-        if (looseBooks.isNotEmpty()) {
+        if (looseBookItems.isNotEmpty()) {
             add(
                 BookshelfDisplayItem.SectionHeader(
                     key = "${effectiveSubGroupBy.name}_ungrouped",
                     subGroupType = effectiveSubGroupBy,
                     title = null,
-                    bookCount = looseBooks.size,
+                    bookCount = looseBookItems.size,
                     group = null
                 )
             )
-            looseBooks.forEach { add(BookshelfDisplayItem.SingleBook(it)) }
+            addAll(looseBookItems)
         }
     }
 }

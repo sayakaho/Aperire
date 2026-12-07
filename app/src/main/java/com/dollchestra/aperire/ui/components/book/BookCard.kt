@@ -160,6 +160,7 @@ fun BookCard(
     isUploading: Boolean = false,
     uploadProgress: Float? = null,
     isOpeningAsCover: Boolean = false,
+    isPinned: Boolean = false,
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
     coverTargetSizePx: IntSize? = null
@@ -171,6 +172,7 @@ fun BookCard(
             modifier = modifier,
             style = style,
             isOpeningAsCover = isOpeningAsCover,
+            isPinned = isPinned,
             progressPercent = progressPercent,
             isUploading = isUploading,
             uploadProgress = uploadProgress,
@@ -189,6 +191,7 @@ fun BookCard(
             isUploading = isUploading,
             uploadProgress = uploadProgress,
             isOpeningAsCover = isOpeningAsCover,
+            isPinned = isPinned,
             isSelected = isSelected,
             isInSelectionMode = isInSelectionMode,
             onLongClick = onLongClick,
@@ -252,6 +255,7 @@ fun BookGroupCard(
     onBookClick: ((Book) -> Unit)? = null,
     onBookLongClick: ((Book) -> Unit)? = null,
     isBookOpeningAsCover: ((Book) -> Boolean)? = null,
+    isPinned: Boolean = false,
     selection: BookGroupSelection = BookGroupSelection.None,
     isInSelectionMode: Boolean = false,
     viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
@@ -265,6 +269,7 @@ fun BookGroupCard(
             onClick = onClick,
             modifier = modifier,
             onLongClick = onLongClick,
+            isPinned = isPinned,
             selectionState = selection.state,
             isInSelectionMode = isInSelectionMode,
             style = style,
@@ -278,6 +283,7 @@ fun BookGroupCard(
             onBookClick = onBookClick,
             onBookLongClick = onBookLongClick,
             isBookOpeningAsCover = isBookOpeningAsCover,
+            isPinned = isPinned,
             selection = selection,
             isInSelectionMode = isInSelectionMode,
             style = style,
@@ -345,6 +351,7 @@ private fun GridBookCard(
     modifier: Modifier = Modifier,
     style: BookCardStyle = BookCardStyle.Default,
     isOpeningAsCover: Boolean = false,
+    isPinned: Boolean = false,
     progressPercent: Float = 0f,
     isUploading: Boolean = false,
     uploadProgress: Float? = null,
@@ -360,6 +367,7 @@ private fun GridBookCard(
     GridCardShell(
         onClick = onClick,
         onLongClick = onLongClick,
+        isPinned = isPinned,
         selectionState = BookCardSelectionState.fromBoolean(isSelected),
         isInSelectionMode = isInSelectionMode,
         style = style,
@@ -422,6 +430,7 @@ private fun ListBookCard(
     isUploading: Boolean = false,
     uploadProgress: Float? = null,
     isOpeningAsCover: Boolean = false,
+    isPinned: Boolean = false,
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
     onLongClick: (() -> Unit)? = null,
@@ -429,7 +438,10 @@ private fun ListBookCard(
     coverTargetSizePx: IntSize? = null
 ) {
     val selectionState = BookCardSelectionState.fromBoolean(isSelected)
-    val badgeEndInset = if (isInSelectionMode || selectionState.isActive) 32.dp else 0.dp
+    val badgeEndInset = resolveListBookBadgeEndInset(
+        isSelectionActive = isInSelectionMode || selectionState.isActive,
+        isPinned = isPinned
+    )
     val density = LocalDensity.current
     val resolvedCoverSizePx = coverTargetSizePx ?: remember(density) {
         BookCardDefaults.resolveListCoverSizePx(density)
@@ -441,6 +453,7 @@ private fun ListBookCard(
     ListCardShell(
         onClick = onClick,
         onLongClick = onLongClick,
+        isPinned = isPinned,
         selectionState = selectionState,
         isInSelectionMode = isInSelectionMode,
         modifier = modifier,
@@ -617,6 +630,7 @@ private fun GridBookGroupCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    isPinned: Boolean = false,
     selectionState: BookCardSelectionState = BookCardSelectionState.None,
     isInSelectionMode: Boolean = false,
     style: BookCardStyle = BookCardStyle.Default,
@@ -626,6 +640,7 @@ private fun GridBookGroupCard(
         title = group.resolveDisplayName(),
         onClick = onClick,
         onLongClick = onLongClick,
+        isPinned = isPinned,
         selectionState = selectionState,
         isInSelectionMode = isInSelectionMode,
         style = style,
@@ -660,6 +675,7 @@ private fun ListBookGroupCard(
     onBookClick: ((Book) -> Unit)? = null,
     onBookLongClick: ((Book) -> Unit)? = null,
     isBookOpeningAsCover: ((Book) -> Boolean)? = null,
+    isPinned: Boolean = false,
     selection: BookGroupSelection = BookGroupSelection.None,
     isInSelectionMode: Boolean = false,
     style: BookCardStyle = BookCardStyle.Default,
@@ -681,6 +697,7 @@ private fun ListBookGroupCard(
     ListCardShell(
         onClick = onClick,
         onLongClick = onLongClick,
+        isPinned = isPinned,
         selectionState = selectionState,
         isInSelectionMode = isInSelectionMode,
         modifier = modifier
@@ -698,7 +715,7 @@ private fun ListBookGroupCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(
-                        end = if (isInSelectionMode || selectionState.isActive) 28.dp else 0.dp
+                        end = if (isInSelectionMode || selectionState.isActive || isPinned) 28.dp else 0.dp
                     )
                 )
 
@@ -847,6 +864,7 @@ private fun GridCardShell(
     title: String,
     coverContent: @Composable BoxScope.() -> Unit,
     modifier: Modifier = Modifier,
+    isPinned: Boolean = false,
     onPressDown: (() -> Unit)? = null,
     titleFontWeight: FontWeight = FontWeight.Medium,
     coverFaceOverlay: (@Composable BoxScope.() -> Unit)? = null,
@@ -882,6 +900,7 @@ private fun GridCardShell(
         Box(modifier = cardModifier) {
             GridCardCoverSlot(
                 skeuomorphicCover = style.skeuomorphicCover,
+                isPinned = isPinned,
                 selectionState = selectionState,
                 isInSelectionMode = isInSelectionMode,
                 coverShape = coverShape,
@@ -894,6 +913,7 @@ private fun GridCardShell(
         Column(modifier = cardModifier) {
             GridCardCoverSlot(
                 skeuomorphicCover = style.skeuomorphicCover,
+                isPinned = isPinned,
                 selectionState = selectionState,
                 isInSelectionMode = isInSelectionMode,
                 coverShape = coverShape,
@@ -926,6 +946,7 @@ private fun GridCardShell(
 @Composable
 private fun GridCardCoverSlot(
     skeuomorphicCover: Boolean,
+    isPinned: Boolean,
     selectionState: BookCardSelectionState,
     isInSelectionMode: Boolean,
     coverShape: Shape,
@@ -946,6 +967,12 @@ private fun GridCardCoverSlot(
         ) {
             coverFaceOverlay?.invoke(this)
 
+            CardPinOverlay(
+                isPinned = isPinned,
+                isSelectionActive = isInSelectionMode || selectionState.isActive,
+                badgePadding = 6.dp
+            )
+
             CardSelectionOverlay(
                 selectionState = selectionState,
                 isInSelectionMode = isInSelectionMode,
@@ -965,6 +992,7 @@ private fun ListCardShell(
     isInSelectionMode: Boolean,
     modifier: Modifier = Modifier,
     cardModifier: Modifier = Modifier,
+    isPinned: Boolean = false,
     onPressDown: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -1008,6 +1036,12 @@ private fun ListCardShell(
                 )
         ) {
             content()
+
+            CardPinOverlay(
+                isPinned = isPinned,
+                isSelectionActive = isInSelectionMode || selectionState.isActive,
+                badgePadding = 8.dp
+            )
 
             CardSelectionOverlay(
                 selectionState = selectionState,
@@ -1136,6 +1170,65 @@ private fun GalleryBookItem(
 // endregion
 
 // region 4. 原子指示器与多选叠加层 (Layer 4 - Atomic Overlays & Utilities)
+
+private fun resolveListBookBadgeEndInset(
+    isSelectionActive: Boolean,
+    isPinned: Boolean
+): Dp = when {
+    isSelectionActive -> 32.dp
+    isPinned -> 28.dp
+    else -> 0.dp
+}
+
+@Composable
+private fun BoxScope.CardPinOverlay(
+    isPinned: Boolean,
+    isSelectionActive: Boolean,
+    badgePadding: Dp,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = isPinned && !isSelectionActive,
+        enter = fadeIn(animationSpec = MotionTokens.SnappyPlacementFloat) +
+            scaleIn(
+                initialScale = 0.55f,
+                animationSpec = MotionTokens.SnappyToggleFloat
+            ),
+        exit = fadeOut(animationSpec = MotionTokens.SnappyPlacementFloat) +
+            scaleOut(
+                targetScale = 0.55f,
+                animationSpec = MotionTokens.SnappyPlacementFloat
+            ),
+        modifier = modifier
+            .align(Alignment.TopEnd)
+            .padding(badgePadding)
+    ) {
+        val bgColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f)
+        val borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(20.dp)
+                .aperireDropShadow(shape = CircleShape, level = AperireShadowLevel.Subtle)
+                .drawBehind {
+                    val strokePx = 0.75.dp.toPx()
+                    drawCircle(color = bgColor)
+                    drawCircle(
+                        color = borderColor,
+                        radius = (size.minDimension - strokePx) / 2f,
+                        style = Stroke(width = strokePx)
+                    )
+                }
+        ) {
+            Icon(
+                imageVector = AperireIcons.KeepFilled,
+                contentDescription = stringResource(R.string.bookshelf_pinned_badge_cd),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(12.dp)
+            )
+        }
+    }
+}
 
 @Composable
 private fun BoxScope.CardSelectionOverlay(

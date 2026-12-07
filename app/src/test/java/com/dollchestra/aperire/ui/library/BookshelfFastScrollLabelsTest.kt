@@ -511,4 +511,27 @@ class BookshelfFastScrollLabelsTest {
             ),
         )
     }
+
+    @Test
+    fun pinnedItems_receiveDedicatedPinnedLabelBeforeSortedBuckets() {
+        val ymFormatter = DateTimeFormatter.ofPattern("yyyy-MM", Locale.US)
+        val items = listOf(
+            BookshelfDisplayItem.SingleBook(sampleBook(1L, title = "Zeta"), isPinned = true),
+            BookshelfDisplayItem.SingleBook(sampleBook(2L, title = "Alpha"), isPinned = false),
+            BookshelfDisplayItem.SingleBook(sampleBook(3L, title = "Beta"), isPinned = false),
+        )
+
+        assertEquals(
+            listOf("置顶", "A", "B"),
+            buildBookshelfFastScrollLabels(
+                items = items,
+                mode = BookshelfFastScrollMode.Sorted(BookshelfSortBy.Title),
+                yearMonthFormatter = ymFormatter,
+                ungroupedLabelResolver = { "未分组" },
+                indexLocale = BookshelfIndexLocale.Pinyin,
+                zoneId = ZoneOffset.UTC,
+                pinnedLabel = "置顶",
+            ),
+        )
+    }
 }

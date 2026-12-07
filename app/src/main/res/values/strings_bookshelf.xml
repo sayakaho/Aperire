@@ -42,6 +42,10 @@
     <string name="bookshelf_action_deselect_all">Deselect all</string>
     <string name="bookshelf_action_close_selection">Exit selection</string>
     <string name="bookshelf_book_action_set_category">Set categories</string>
+    <string name="bookshelf_action_pin">Pin</string>
+    <string name="bookshelf_action_unpin">Unpin</string>
+    <string name="bookshelf_pinned_badge_cd">Pinned</string>
+    <string name="bookshelf_fast_scroll_pinned">Pinned</string>
     <string name="bookshelf_book_action_delete">Remove book</string>
     <string name="bookshelf_delete_title">Remove book</string>
     <string name="bookshelf_delete_confirm">Remove \"%1$s\" from your bookshelf? Local files and reading records will be kept.</string>

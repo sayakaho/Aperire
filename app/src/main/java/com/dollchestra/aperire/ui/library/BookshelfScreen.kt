@@ -165,6 +165,7 @@ import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfPinnedGroup
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
@@ -181,6 +182,7 @@ import com.dollchestra.aperire.ui.components.ungroupedSectionLabelRes
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.domain.library.GroupAliasIndex
 import com.dollchestra.aperire.domain.library.GroupAliasScope
+import com.dollchestra.aperire.domain.library.buildGroupBookDisplayItems
 import com.dollchestra.aperire.domain.library.buildSubGroupDisplayItems
 import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
 import com.dollchestra.aperire.domain.library.toAliasScope
@@ -284,6 +286,11 @@ sealed interface BookshelfAction {
         val scope: GroupAliasScope,
         val canonicalName: String,
         val sourceNames: List<String>
+    ) : BookshelfAction
+    data class SetPinnedItems(
+        val bookUuids: Set<String> = emptySet(),
+        val groups: Set<BookshelfPinnedGroup> = emptySet(),
+        val pinned: Boolean
     ) : BookshelfAction
     data class DeleteBooks(val bookIds: Set<Long>) : BookshelfAction
     data class SetViewMode(val viewMode: BookshelfViewMode) : BookshelfAction
@@ -537,6 +544,85 @@ internal fun BookshelfInteractionState.dismissModal(
 internal fun BookshelfInteractionState.completeModalAction(): BookshelfInteractionState =
     BookshelfInteractionState()
 
+internal data class BookshelfPinSelectionTarget(
+    val bookUuids: Set<String> = emptySet(),
+    val groups: Set<BookshelfPinnedGroup> = emptySet(),
+    val allPinned: Boolean = false
+)
+
+internal fun resolveBookshelfPinSelectionTarget(
+    visibleItems: List<BookshelfDisplayItem>,
+    selectedBookIds: Set<Long>,
+    settings: BookshelfSettings,
+    activeGroup: BookGroup? = null,
+): BookshelfPinSelectionTarget? {
+    if (selectedBookIds.isEmpty() || visibleItems.isEmpty()) return null
+
+    val targetGroups = LinkedHashSet<BookshelfPinnedGroup>()
+    val targetBookUuids = LinkedHashSet<String>()
+    val coveredBookIds = HashSet<Long>()
+    val blockedSeriesSectionBookIds = HashSet<Long>()
+
+    for (item in visibleItems) {
+        val group = when (item) {
+            is BookshelfDisplayItem.Group -> item.group
+            is BookshelfDisplayItem.SectionHeader -> item.group
+            is BookshelfDisplayItem.SingleBook -> null
+        } ?: continue
+        if (group.books.isNotEmpty() && group.books.all { it.id in selectedBookIds }) {
+            targetGroups.add(BookshelfPinnedGroup(group.type, group.key))
+            group.books.forEach { coveredBookIds.add(it.id) }
+        } else if (item is BookshelfDisplayItem.SectionHeader && group.type == BookshelfGroupBy.Series) {
+            group.books.forEach { blockedSeriesSectionBookIds.add(it.id) }
+        }
+    }
+
+    if (activeGroup?.type != BookshelfGroupBy.Series) {
+        collectSelectedBookPinUuids(
+            visibleItems = visibleItems,
+            selectedBookIds = selectedBookIds,
+            coveredBookIds = coveredBookIds,
+            blockedBookIds = blockedSeriesSectionBookIds,
+            outBookUuids = targetBookUuids
+        )
+    }
+
+    if (targetGroups.isEmpty() && targetBookUuids.isEmpty()) return null
+    val allPinned = targetGroups.all { settings.isGroupPinned(it.type, it.key) } &&
+        targetBookUuids.all { settings.isBookPinned(it) }
+    return BookshelfPinSelectionTarget(
+        bookUuids = targetBookUuids,
+        groups = targetGroups,
+        allPinned = allPinned
+    )
+}
+
+private fun collectSelectedBookPinUuids(
+    visibleItems: List<BookshelfDisplayItem>,
+    selectedBookIds: Set<Long>,
+    coveredBookIds: MutableSet<Long>,
+    blockedBookIds: Set<Long>,
+    outBookUuids: MutableSet<String>
+) {
+    for (item in visibleItems) {
+        val candidateBooks = when (item) {
+            is BookshelfDisplayItem.SingleBook -> listOf(item.book)
+            is BookshelfDisplayItem.Group ->
+                if (item.group.type == BookshelfGroupBy.Series) emptyList() else item.group.books
+            is BookshelfDisplayItem.SectionHeader -> emptyList()
+        }
+        for (book in candidateBooks) {
+            if (book.id in selectedBookIds &&
+                book.id !in coveredBookIds &&
+                book.id !in blockedBookIds
+            ) {
+                outBookUuids.add(book.bookUuid)
+                coveredBookIds.add(book.id)
+            }
+        }
+    }
+}
+
 // ============================================================================
 // 1. 入口调度层 (BookshelfScreen)
 // ============================================================================
@@ -636,7 +722,7 @@ fun BookshelfScreen(
                 }
                 is BookshelfAction.MergeGroups -> {
                     coroutineScope.launch {
-                        val previousRules = viewModel.mergeGroups(
+                        val previousSnapshot = viewModel.mergeGroups(
                             scope = action.scope,
                             canonicalName = action.canonicalName,
                             sourceNames = action.sourceNames
@@ -648,10 +734,15 @@ fun BookshelfScreen(
                             duration = SnackbarDuration.Long
                         )
                         if (result == SnackbarResult.ActionPerformed) {
-                            viewModel.restoreGroupAliasRules(previousRules)
+                            viewModel.restoreGroupAliasMergeSnapshot(previousSnapshot)
                         }
                     }
                 }
+                is BookshelfAction.SetPinnedItems -> viewModel.setPinnedItems(
+                    bookUuids = action.bookUuids,
+                    groups = action.groups,
+                    pinned = action.pinned
+                )
                 is BookshelfAction.DeleteBooks -> {
                     val count = action.bookIds.size
                     viewModel.deleteBooks(action.bookIds)
@@ -788,6 +879,19 @@ fun BookshelfContent(
     }
     val currentActiveGroup = currentSecondaryGroup ?: currentPrimaryGroup
     val activeParentGroup = if (currentSecondaryGroup != null) currentPrimaryGroup else null
+    val activeSelectionItems = remember(
+        uiState.displayItems,
+        primaryGroupSubItems,
+        currentPrimaryGroup,
+        currentSecondaryGroup,
+        settings
+    ) {
+        when {
+            currentSecondaryGroup != null -> buildGroupBookDisplayItems(currentSecondaryGroup, settings)
+            currentPrimaryGroup != null -> primaryGroupSubItems
+            else -> uiState.displayItems
+        }
+    }
 
     val targetSelectableBooks = currentActiveGroup?.books ?: books
     val validBookIds = remember(targetSelectableBooks) {
@@ -841,6 +945,14 @@ fun BookshelfContent(
         } else {
             emptyList()
         }
+    }
+    val pinSelectionTarget = remember(activeSelectionItems, selectedBookIds, settings, currentActiveGroup) {
+        resolveBookshelfPinSelectionTarget(
+            visibleItems = activeSelectionItems,
+            selectedBookIds = selectedBookIds,
+            settings = settings,
+            activeGroup = currentActiveGroup
+        )
     }
 
     // 缓存最后一次激活的各层分组，确保退出动画期间内容不闪白
@@ -1745,8 +1857,8 @@ fun BookshelfContent(
                                                         },
                                                         modifier = Modifier.fillMaxSize()
                                                     ) {
-                                                        val secondaryItemsToRender = remember(secondaryGroupToRender.books) {
-                                                            secondaryGroupToRender.books.map { BookshelfDisplayItem.SingleBook(it) }
+                                                        val secondaryItemsToRender = remember(secondaryGroupToRender, settings) {
+                                                            buildGroupBookDisplayItems(secondaryGroupToRender, settings)
                                                         }
                                                         val secondaryFastScrollMode = remember(
                                                             secondaryGroupToRender.type,
@@ -1800,9 +1912,23 @@ fun BookshelfContent(
             BookshelfSelectionDock(
                 visible = isInSelectionMode,
                 singleSelectedBookId = selectedBookIds.singleOrNull(),
+                canTogglePin = pinSelectionTarget != null,
+                isPinnedSelection = pinSelectionTarget?.allPinned == true,
                 canMergeGroups = selectedMergeableGroups.size >= 2,
                 canUploadToCloud = selectedLocalBooks.isNotEmpty(),
                 selectionBackProgressProvider = { selectionBackProgress },
+                onTogglePin = {
+                    pinSelectionTarget?.let { target ->
+                        onAction(
+                            BookshelfAction.SetPinnedItems(
+                                bookUuids = target.bookUuids,
+                                groups = target.groups,
+                                pinned = !target.allPinned
+                            )
+                        )
+                        applyInteractionState(currentInteractionState.clearSelection())
+                    }
+                },
                 onOpenCategoryAssignment = {
                     interactionState = currentInteractionState.openCategoryAssignment(currentValidBookIds)
                 },
@@ -2272,6 +2398,9 @@ internal fun BookshelfSelectionDock(
     onOpenBookDetail: (Long) -> Unit,
     onOpenDeleteConfirm: () -> Unit,
     modifier: Modifier = Modifier,
+    canTogglePin: Boolean = false,
+    isPinnedSelection: Boolean = false,
+    onTogglePin: () -> Unit = {},
 ) {
     val navBars = WindowInsets.navigationBars
     val mandatoryGestures = WindowInsets.mandatorySystemGestures
@@ -2368,6 +2497,19 @@ internal fun BookshelfSelectionDock(
                             tint = colors.primary,
                             onClick = onOpenCategoryAssignment,
                         )
+
+                        SelectionDockConditionalSlot(visible = canTogglePin) {
+                            val pinLabel = stringResource(
+                                if (isPinnedSelection) R.string.bookshelf_action_unpin else R.string.bookshelf_action_pin
+                            )
+                            SelectionDockActionButton(
+                                icon = if (isPinnedSelection) AperireIcons.KeepOff else AperireIcons.Keep,
+                                label = pinLabel,
+                                tint = if (isPinnedSelection) colors.onSecondaryContainer else colors.primary,
+                                containerColor = if (isPinnedSelection) colors.secondaryContainer else Color.Transparent,
+                                onClick = onTogglePin,
+                            )
+                        }
 
                         SelectionDockConditionalSlot(visible = canUploadToCloud) {
                             SelectionDockActionButton(
@@ -3573,6 +3715,7 @@ private fun BookshelfItemCanvas(
                             isUploading = isUploading,
                             uploadProgress = uploadProgress,
                             isOpeningAsCover = isOpeningAsCover,
+                            isPinned = item.isPinned,
                             isSelected = isSelected,
                             isInSelectionMode = isInSelectionMode,
                             coverTargetSizePx = gridCoverSizePx,
@@ -3609,6 +3752,7 @@ private fun BookshelfItemCanvas(
                             group = group,
                             onClick = itemOnClick,
                             onLongClick = itemOnLongClick,
+                            isPinned = item.isPinned,
                             selection = groupSelection,
                             isInSelectionMode = isInSelectionMode,
                             viewMode = BookshelfViewMode.Grid,
@@ -3697,6 +3841,7 @@ private fun BookshelfItemCanvas(
                             isUploading = isUploading,
                             uploadProgress = uploadProgress,
                             isOpeningAsCover = isOpeningAsCover,
+                            isPinned = item.isPinned,
                             isSelected = isSelected,
                             isInSelectionMode = isInSelectionMode,
                             coverTargetSizePx = listCoverSizePx,
@@ -3752,6 +3897,7 @@ private fun BookshelfItemCanvas(
                             onBookClick = itemOnBookClick,
                             onBookLongClick = itemOnBookLongClick,
                             isBookOpeningAsCover = itemIsBookOpeningAsCover,
+                            isPinned = item.isPinned,
                             selection = groupSelection,
                             isInSelectionMode = isInSelectionMode,
                             viewMode = BookshelfViewMode.List,
@@ -3828,6 +3974,7 @@ private fun BookshelfItemCanvas(
                             isUploading = isUploading,
                             uploadProgress = uploadProgress,
                             isOpeningAsCover = isOpeningAsCover,
+                            isPinned = item.isPinned,
                             isSelected = isSelected,
                             isInSelectionMode = isInSelectionMode,
                             coverTargetSizePx = listCoverSizePx,
@@ -3883,6 +4030,7 @@ private fun BookshelfItemCanvas(
                             onBookClick = itemOnBookClick,
                             onBookLongClick = itemOnBookLongClick,
                             isBookOpeningAsCover = itemIsBookOpeningAsCover,
+                            isPinned = item.isPinned,
                             selection = groupSelection,
                             isInSelectionMode = isInSelectionMode,
                             viewMode = BookshelfViewMode.List,
@@ -3990,6 +4138,14 @@ private fun BookshelfSectionHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
+        if (header.isPinned) {
+            Icon(
+                imageVector = AperireIcons.KeepFilled,
+                contentDescription = stringResource(R.string.bookshelf_pinned_badge_cd),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp)
+            )
+        }
         Text(
             text = pluralStringResource(R.plurals.bookshelf_group_book_count, header.bookCount, header.bookCount),
             style = MaterialTheme.typography.labelMedium,

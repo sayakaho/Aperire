@@ -24,6 +24,11 @@ fun BookshelfGroupBy.toAliasScope(): GroupAliasScope? = when (this) {
     BookshelfGroupBy.Origin -> null
 }
 
+fun GroupAliasScope.toGroupBy(): BookshelfGroupBy = when (this) {
+    GroupAliasScope.Author -> BookshelfGroupBy.Author
+    GroupAliasScope.Series -> BookshelfGroupBy.Series
+}
+
 /**
  * 用户自定义分组别名规则（L3）。
  *
@@ -343,6 +348,52 @@ fun mergeGroupsIntoAliasRules(
             }
         }
     }
+}
+
+/**
+ * 分组别名合并后迁移受影响的置顶分组键：若任一被合并来源处于置顶状态，则承继到合并后的规范分组键。
+ */
+fun migratePinnedGroupsForAliasMerge(
+    pinnedGroups: Set<BookshelfPinnedGroup>,
+    previousRules: List<GroupAliasRule>,
+    updatedRules: List<GroupAliasRule>,
+    scope: GroupAliasScope,
+    canonicalName: String,
+    sourceNames: List<String>,
+    mergeCjkVariants: Boolean = true
+): Set<BookshelfPinnedGroup> {
+    if (pinnedGroups.isEmpty()) return pinnedGroups
+    val cleanCanonical = GroupAliasRule.sanitizeName(canonicalName)
+    if (cleanCanonical.isEmpty()) return pinnedGroups
+
+    val groupType = scope.toGroupBy()
+    val previousIndex = GroupAliasIndex.build(previousRules, mergeCjkVariants)
+    val updatedIndex = GroupAliasIndex.build(updatedRules, mergeCjkVariants)
+    val mergedKey = updatedIndex.resolveGroupIdentity(scope, cleanCanonical, mergeCjkVariants).key
+    if (mergedKey.isEmpty()) return pinnedGroups
+
+    val affectedOldKeys = LinkedHashSet<String>()
+    for (name in listOf(cleanCanonical) + sourceNames) {
+        val clean = GroupAliasRule.sanitizeName(name)
+        if (clean.isEmpty()) continue
+        val oldKey = previousIndex.resolveGroupIdentity(scope, clean, mergeCjkVariants).key
+        if (oldKey.isNotEmpty()) affectedOldKeys.add(oldKey)
+    }
+    if (affectedOldKeys.isEmpty()) return pinnedGroups
+
+    var anyAffectedPinned = false
+    val result = LinkedHashSet<BookshelfPinnedGroup>(pinnedGroups.size + 1)
+    for (pinned in pinnedGroups) {
+        if (pinned.type == groupType && pinned.key in affectedOldKeys) {
+            anyAffectedPinned = true
+        } else {
+            result.add(pinned)
+        }
+    }
+    if (!anyAffectedPinned) return pinnedGroups
+
+    result.add(BookshelfPinnedGroup(groupType, mergedKey))
+    return result
 }
 
 /**

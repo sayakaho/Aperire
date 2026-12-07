@@ -1170,4 +1170,212 @@ class BookshelfTest {
         )
         assertEquals(listOf(vol3.id, vol2.id, vol1.id, noPos.id, noSeries.id), desc.map { it.id })
     }
+
+    @Test
+    fun buildBookshelfDisplayItems_noneModePinsFollowSortOrderAndYieldToSearchRelevance() {
+        val alpha = Book(id = 1L, bookUuid = "u-alpha", title = "Alpha", totalChapters = 1)
+        val beta = Book(id = 2L, bookUuid = "u-beta", title = "Beta", totalChapters = 1)
+        val gamma = Book(id = 3L, bookUuid = "u-gamma", title = "Gamma", totalChapters = 1)
+        val delta = Book(id = 4L, bookUuid = "u-delta", title = "Delta", totalChapters = 1)
+        val sortedBooks = listOf(alpha, beta, delta, gamma)
+        val settings = BookshelfSettings(
+            groupBy = BookshelfGroupBy.None,
+            sortBy = BookshelfSortBy.Title,
+            sortOrder = BookshelfSortOrder.Ascending,
+            pinnedBookUuids = setOf("u-gamma", "u-beta")
+        )
+
+        val items = buildBookshelfDisplayItems(books = sortedBooks, settings = settings)
+        assertEquals(listOf(beta.id, gamma.id, alpha.id, delta.id), items.map { (it as BookshelfDisplayItem.SingleBook).book.id })
+        assertEquals(listOf(true, true, false, false), items.map { it.isPinned })
+
+        val searchOrdered = listOf(alpha, beta)
+        val searchItems = buildBookshelfDisplayItems(
+            books = searchOrdered,
+            settings = settings,
+            relevanceScores = mapOf(alpha.id to 120, beta.id to 80)
+        )
+        assertEquals(listOf(alpha.id, beta.id), searchItems.map { (it as BookshelfDisplayItem.SingleBook).book.id })
+        assertEquals(listOf(false, true), searchItems.map { it.isPinned })
+    }
+
+    @Test
+    fun buildBookshelfDisplayItems_groupedModeIsolatesDimensionsAndOrdersPinnedLooseBeforeNormalGroups() {
+        val seriesABook = Book(id = 1L, bookUuid = "u-sa", title = "A1", author = "Author1", series = "AlphaSeries", totalChapters = 1)
+        val seriesZBook = Book(id = 2L, bookUuid = "u-sz", title = "Z1", author = "Author2", series = "ZetaSeries", totalChapters = 1)
+        val loosePinned = Book(id = 3L, bookUuid = "u-loose-p", title = "LooseZ", author = "Author1", series = null, totalChapters = 1)
+        val looseNormal = Book(id = 4L, bookUuid = "u-loose-n", title = "LooseA", author = "Author2", series = null, totalChapters = 1)
+        val books = listOf(seriesABook, looseNormal, loosePinned, seriesZBook)
+
+        val pinnedSeriesKey = normalizeBookshelfGroupKey("ZetaSeries", stripCreatorRoles = false)
+        val settings = BookshelfSettings(
+            groupBy = BookshelfGroupBy.Series,
+            sortBy = BookshelfSortBy.Title,
+            sortOrder = BookshelfSortOrder.Ascending,
+            pinnedBookUuids = setOf("u-sa", "u-loose-p"),
+            pinnedGroups = setOf(
+                BookshelfPinnedGroup(BookshelfGroupBy.Series, pinnedSeriesKey),
+                BookshelfPinnedGroup(BookshelfGroupBy.Author, normalizeBookshelfGroupKey("Author2", stripCreatorRoles = true))
+            )
+        )
+
+        val seriesItems = buildBookshelfDisplayItems(books = books, settings = settings)
+        assertEquals(
+            listOf(
+                "group_Series_$pinnedSeriesKey",
+                "book_${loosePinned.id}",
+                "group_Series_${normalizeBookshelfGroupKey("AlphaSeries", stripCreatorRoles = false)}",
+                "book_${looseNormal.id}"
+            ),
+            seriesItems.map { it.id }
+        )
+        assertEquals(listOf(true, true, false, false), seriesItems.map { it.isPinned })
+
+        // 切到 Author 维度：只认 Author 的分组置顶，不继承 Series 的置顶，也不因书级置顶 u-sa 顶起 Author1
+        val authorItems = buildBookshelfDisplayItems(
+            books = books,
+            settings = settings.copy(groupBy = BookshelfGroupBy.Author)
+        )
+        assertEquals(
+            listOf("Author2", "Author1"),
+            authorItems.map { (it as BookshelfDisplayItem.Group).group.name }
+        )
+        assertEquals(listOf(true, false), authorItems.map { it.isPinned })
+    }
+
+    @Test
+    fun buildSubGroupDisplayItems_reusesSubGroupPinsAndPreservesSeriesVolumeOrder() {
+        val s1v1 = Book(
+            id = 1L,
+            bookUuid = "u-1",
+            title = "V1",
+            author = "AuthorX",
+            series = "Alpha",
+            seriesPosition = 1f,
+            totalChapters = 1
+        )
+        val s1v2 = Book(
+            id = 2L,
+            bookUuid = "u-2",
+            title = "V2",
+            author = "AuthorX",
+            series = "Alpha",
+            seriesPosition = 2f,
+            totalChapters = 1
+        )
+        val s2v1 = Book(
+            id = 3L,
+            bookUuid = "u-3",
+            title = "B1",
+            author = "AuthorX",
+            series = "Beta",
+            seriesPosition = 1f,
+            totalChapters = 1
+        )
+        val s2v2 = Book(
+            id = 4L,
+            bookUuid = "u-4",
+            title = "B2",
+            author = "AuthorX",
+            series = "Beta",
+            seriesPosition = 2f,
+            totalChapters = 1
+        )
+        val loose1 = Book(
+            id = 5L,
+            bookUuid = "u-5",
+            title = "LooseA",
+            author = "AuthorX",
+            series = null,
+            totalChapters = 1
+        )
+        val loose2 = Book(
+            id = 6L,
+            bookUuid = "u-6",
+            title = "LooseZ",
+            author = "AuthorX",
+            series = null,
+            totalChapters = 1
+        )
+
+        val authorGroup = BookGroup(
+            type = BookshelfGroupBy.Author,
+            name = "AuthorX",
+            books = listOf(s1v1, s1v2, s2v1, s2v2, loose1, loose2),
+            key = normalizeBookshelfGroupKey("AuthorX", stripCreatorRoles = true)
+        )
+        val betaSeriesKey = normalizeBookshelfGroupKey("Beta", stripCreatorRoles = false)
+        val settings = BookshelfSettings(
+            groupBy = BookshelfGroupBy.Author,
+            subGroupBy = BookshelfGroupBy.Series,
+            subGroupStyle = BookshelfSubGroupStyle.Section,
+            sortBy = BookshelfSortBy.Title,
+            sortOrder = BookshelfSortOrder.Ascending,
+            pinnedBookUuids = setOf("u-2", "u-6"),
+            pinnedGroups = setOf(BookshelfPinnedGroup(BookshelfGroupBy.Series, betaSeriesKey))
+        )
+
+        val sectionItems = buildSubGroupDisplayItems(parentGroup = authorGroup, settings = settings)
+        val headers = sectionItems.filterIsInstance<BookshelfDisplayItem.SectionHeader>()
+        assertEquals(listOf("Beta", "Alpha", null), headers.map { it.title })
+        assertEquals(listOf(true, false, false), headers.map { it.isPinned })
+
+        // Alpha 系列内部保持卷号顺序（V1 在 V2 前），散书区响应书籍置顶（LooseZ 在 LooseA 前）
+        val alphaIndex = sectionItems.indexOfFirst { it is BookshelfDisplayItem.SectionHeader && it.title == "Alpha" }
+        val alphaFirstBook = sectionItems[alphaIndex + 1] as BookshelfDisplayItem.SingleBook
+        assertEquals(s1v1.id, alphaFirstBook.book.id)
+        assertFalse(alphaFirstBook.isPinned)
+
+        val looseHeaderIndex = sectionItems.indexOfFirst { it is BookshelfDisplayItem.SectionHeader && it.title == null }
+        val looseFirstBook = sectionItems[looseHeaderIndex + 1] as BookshelfDisplayItem.SingleBook
+        assertEquals(loose2.id, looseFirstBook.book.id)
+        assertTrue(looseFirstBook.isPinned)
+
+        // 无二级分组时：Author 组内响应书籍置顶，Series 组内保持卷号顺序
+        val authorFlat = buildGroupBookDisplayItems(authorGroup, settings.copy(subGroupBy = BookshelfGroupBy.None))
+        assertEquals(listOf(s1v2.id, loose2.id), authorFlat.take(2).map { it.book.id })
+        assertEquals(listOf(true, true), authorFlat.take(2).map { it.isPinned })
+
+        val seriesGroup = BookGroup(
+            type = BookshelfGroupBy.Series,
+            name = "Alpha",
+            books = listOf(s1v1, s1v2),
+            key = normalizeBookshelfGroupKey("Alpha", stripCreatorRoles = false)
+        )
+        val seriesFlat = buildGroupBookDisplayItems(seriesGroup, settings)
+        assertEquals(listOf(s1v1.id, s1v2.id), seriesFlat.map { it.book.id })
+        assertEquals(listOf(false, false), seriesFlat.map { it.isPinned })
+    }
+
+    @Test
+    fun migratePinnedGroupsForAliasMerge_transfersPinToMergedRuleKey() {
+        val oldKeyA = normalizeBookshelfGroupKey("刘慈欣", stripCreatorRoles = true)
+        val pinned = setOf(
+            BookshelfPinnedGroup(BookshelfGroupBy.Author, oldKeyA),
+            BookshelfPinnedGroup(BookshelfGroupBy.Series, "threebody")
+        )
+        val updatedRules = mergeGroupsIntoAliasRules(
+            existingRules = emptyList(),
+            scope = GroupAliasScope.Author,
+            canonicalName = "刘慈欣",
+            sourceNames = listOf("刘慈欣", "Cixin Liu"),
+            newRuleId = "rule-1"
+        )
+
+        val migrated = migratePinnedGroupsForAliasMerge(
+            pinnedGroups = pinned,
+            previousRules = emptyList(),
+            updatedRules = updatedRules,
+            scope = GroupAliasScope.Author,
+            canonicalName = "刘慈欣",
+            sourceNames = listOf("刘慈欣", "Cixin Liu")
+        )
+        assertEquals(
+            setOf(
+                BookshelfPinnedGroup(BookshelfGroupBy.Author, "alias:rule-1"),
+                BookshelfPinnedGroup(BookshelfGroupBy.Series, "threebody")
+            ),
+            migrated
+        )
+    }
 }

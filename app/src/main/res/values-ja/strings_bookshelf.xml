@@ -39,6 +39,10 @@
     <string name="bookshelf_action_deselect_all">選択を解除</string>
     <string name="bookshelf_action_close_selection">選択を終了</string>
     <string name="bookshelf_book_action_set_category">カテゴリを設定</string>
+    <string name="bookshelf_action_pin">ピン留め</string>
+    <string name="bookshelf_action_unpin">ピン留め解除</string>
+    <string name="bookshelf_pinned_badge_cd">ピン留め済み</string>
+    <string name="bookshelf_fast_scroll_pinned">固定</string>
     <string name="bookshelf_book_action_delete">書籍を削除</string>
     <string name="bookshelf_delete_title">書籍を削除</string>
     <string name="bookshelf_delete_confirm">「%1$s」を本棚から削除しますか？元のファイルと読書記録は残ります。</string>

@@ -240,6 +240,16 @@
     "InstallMobile": {
       "symbol": "install_mobile"
     },
+    "Keep": {
+      "symbol": "keep"
+    },
+    "KeepFilled": {
+      "symbol": "keep",
+      "fill": true
+    },
+    "KeepOff": {
+      "symbol": "keep_off"
+    },
     "Key": {
       "symbol": "key"
     },

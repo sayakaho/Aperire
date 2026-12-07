@@ -87,6 +87,9 @@ import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolImage
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolImageNotSupported
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolInfo
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolInstallMobile
+import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolKeep
+import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolKeepFilled
+import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolKeepOff
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolKey
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolKeyboardArrowDown
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolKeyboardArrowLeft
@@ -243,6 +246,9 @@ object AperireIcons {
     val ImageNotSupported: ImageVector get() = getSymbolImageNotSupported()
     val Info: ImageVector get() = getSymbolInfo()
     val InstallMobile: ImageVector get() = getSymbolInstallMobile()
+    val Keep: ImageVector get() = getSymbolKeep()
+    val KeepFilled: ImageVector get() = getSymbolKeepFilled()
+    val KeepOff: ImageVector get() = getSymbolKeepOff()
     val Key: ImageVector get() = getSymbolKey()
     val KeyboardArrowDown: ImageVector get() = getSymbolKeyboardArrowDown()
     val KeyboardArrowLeft: ImageVector get() = getSymbolKeyboardArrowLeft()
