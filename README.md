@@ -13,13 +13,59 @@
 [![Material 3](https://img.shields.io/badge/Material%203-Expressive-6750A4.svg)](https://m3.material.io/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-[Website](https://aperire.dollchestra.com) · [Overview](#overview) · [Download](#download) · [Features](#features) · [Requirements](#requirements) · [Build & Run](#build--run) · [Architecture](#architecture) · [Privacy](#privacy) · [License](#license)
+[Website](https://aperire.dollchestra.com) · [Overview](#overview) · [Screenshots](#screenshots) · [Download](#download) · [Features](#features) · [Requirements](#requirements) · [Build & Run](#build--run) · [Architecture](#architecture) · [Privacy](#privacy) · [License](#license)
+
+<br />
+
+<img src="assets/screenshots/cover.jpg" width="840" alt="Aperire — Open a page, as a blossom unfolds." />
 
 </div>
 
 ## Overview
 
 **Aperire** is an offline-first Android e-book reader designed around clean typography, tactile motion, and deterministic rendering. `EPUB`, `MOBI`, `AZW3`, and `TXT` books can be imported via folder scanning, cloud storage, or directly from other apps via Android's **Open with** / **Share** sheet. Files are parsed in the data layer into pre-structured chapter HTML with extracted covers and hierarchical TOCs, then rendered inside a persistent virtual-domain WebView running a TypeScript reading stage—while native Jetpack Compose orchestrates chrome, cover transitions, library management, TTS, and persistence.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="assets/screenshots/phone-shelf.webp" width="100%" alt="Bookshelf and floating navigation dock" />
+      <br />
+      <sub><b>Bookshelf</b> · Floating Dock</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="assets/screenshots/phone-reader-controls.webp" width="100%" alt="Paged reader with floating controls" />
+      <br />
+      <sub><b>Reader</b> · Paged &amp; Controls</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="assets/screenshots/phone-theme-panel.webp" width="100%" alt="Reading themes and WCAG contrast checker" />
+      <br />
+      <sub><b>Themes</b> · Contrast &amp; Palettes</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="assets/screenshots/phone-theme-oled.webp" width="100%" alt="Vertical RTL typography with ruby annotations in Pure OLED dark mode" />
+      <br />
+      <sub><b>Vertical-RTL</b> · Pure OLED</sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/tablet-reader-spread.webp" width="100%" alt="Tablet two-column spread reading layout" />
+      <br />
+      <sub><b>Tablet</b> · Two-Column Spread</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/tablet-reader-sidesheet.webp" width="100%" alt="Tablet vertical RTL with typography side sheet" />
+      <br />
+      <sub><b>Tablet</b> · Vertical-RTL &amp; Typography Side Sheet</sub>
+    </td>
+  </tr>
+</table>
 
 ## Download
 
