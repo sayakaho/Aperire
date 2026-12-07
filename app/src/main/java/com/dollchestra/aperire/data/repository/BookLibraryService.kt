@@ -197,10 +197,20 @@ class BookLibraryService(
         categoryIds: List<Long> = emptyList(),
         sourceUri: String? = null,
         sourceDisplayPath: String? = null,
-        isReference: Boolean = true
+        isReference: Boolean = true,
+        knownLastModified: Long = 0L
     ): Long = withContext(Dispatchers.IO) {
         importMutex.withLock {
-            importBookLocked(uri, displayName, categoryName, categoryIds, sourceUri, sourceDisplayPath, isReference)
+            importBookLocked(
+                uri = uri,
+                displayName = displayName,
+                categoryName = categoryName,
+                categoryIds = categoryIds,
+                sourceUri = sourceUri,
+                sourceDisplayPath = sourceDisplayPath,
+                isReference = isReference,
+                knownLastModified = knownLastModified
+            )
         }
     }
 
@@ -980,12 +990,17 @@ class BookLibraryService(
         categoryIds: List<Long>,
         sourceUri: String?,
         sourceDisplayPath: String?,
-        isReference: Boolean
+        isReference: Boolean,
+        knownLastModified: Long = 0L
     ): Long {
         val normalizedDisplayPath = sourceDisplayPath?.trim()?.takeIf { it.isNotEmpty() }
         val sandboxBooksDir = if (isReference) null else ensureSandboxBooksDir()
         val prepared = prepareImportItem(
-            request = ImportBookRequest(uri = uri, displayName = displayName),
+            request = ImportBookRequest(
+                uri = uri,
+                displayName = displayName,
+                knownLastModified = knownLastModified
+            ),
             isReference = isReference,
             sandboxBooksDir = sandboxBooksDir,
             lookup = singleBookLookup,

@@ -312,7 +312,6 @@
     <plurals name="bookshelf_sync_scanned_count">
         <item quantity="other">%1$s 冊を検出</item>
     </plurals>
-    <string name="bookshelf_sync_importing">書籍をインポート中…</string>
     <string name="book_management_dir_permission_revoked">権限が切れました。タップして再許可</string>
 
     <!-- 書籍管理設定とフィルター (Book Management Settings) -->
@@ -422,34 +421,41 @@
     </plurals>
     <string name="cloud_upload_snackbar_view">表示</string>
 
-    <string name="cloud_transfers_title">クラウド転送</string>
+    <string name="cloud_transfers_title">転送</string>
     <string name="cloud_transfers_notification_channel">書籍の転送</string>
     <string name="cloud_transfers_notification_title_downloading">書籍をダウンロード中 (%1$d / %2$d)</string>
     <string name="cloud_transfers_notification_title_uploading">書籍をアップロード中 (%1$d / %2$d)</string>
+    <string name="cloud_transfers_notification_title_importing">書籍をインポート中 (%1$d / %2$d)</string>
     <string name="cloud_transfers_notification_title_transferring">書籍を転送中 (%1$d / %2$d)</string>
     <string name="cloud_transfers_indicator_downloading_cd">クラウド書籍をダウンロード中</string>
     <string name="cloud_transfers_indicator_uploading_cd">書籍をクラウドへアップロード中</string>
-    <string name="cloud_transfers_indicator_transferring_cd">クラウド転送を実行中</string>
-    <string name="cloud_transfers_indicator_paused_cd">クラウド転送を一時停止中</string>
-    <string name="cloud_transfers_indicator_completed_cd">クラウド転送が完了しました</string>
-    <string name="cloud_transfers_indicator_failed_cd">一部のクラウド転送に失敗しました</string>
+    <string name="cloud_transfers_indicator_importing_cd">ローカル書籍をインポート中</string>
+    <string name="cloud_transfers_indicator_transferring_cd">書籍を転送中</string>
+    <string name="cloud_transfers_indicator_paused_cd">転送を一時停止中</string>
+    <string name="cloud_transfers_indicator_completed_cd">転送が完了しました</string>
+    <string name="cloud_transfers_indicator_failed_cd">一部の転送に失敗しました</string>
     <string name="cloud_transfers_filter_all">すべて</string>
+    <string name="cloud_transfers_filter_imports">インポート</string>
     <string name="cloud_transfers_filter_downloads">ダウンロード</string>
     <string name="cloud_transfers_filter_uploads">アップロード</string>
     <string name="cloud_transfers_empty_title">転送タスクはありません</string>
+    <string name="cloud_transfers_empty_imports">ローカルインポートタスクはありません</string>
     <string name="cloud_transfers_empty_downloads">ダウンロードタスクはありません</string>
     <string name="cloud_transfers_empty_uploads">アップロードタスクはありません</string>
-    <string name="cloud_transfers_empty_subtitle">WebDAV または Google Drive とのダウンロード・アップロードがここに表示されます</string>
+    <string name="cloud_transfers_empty_subtitle">ローカルインポートやクラウドとのダウンロード・アップロードがここに表示されます</string>
     <string name="cloud_transfers_summary_downloading">ダウンロード中 %1$d / %2$d</string>
     <string name="cloud_transfers_summary_uploading">アップロード中 %1$d / %2$d</string>
+    <string name="cloud_transfers_summary_importing">インポート中 %1$d / %2$d</string>
     <string name="cloud_transfers_summary_transferring">転送中 %1$d / %2$d</string>
     <string name="cloud_transfers_summary_paused">一時停止中 (%1$d)</string>
     <string name="cloud_transfers_section_active">進行中 (%1$d)</string>
     <string name="cloud_transfers_section_paused">一時停止 (%1$d)</string>
     <string name="cloud_transfers_section_failed">失敗 (%1$d)</string>
     <string name="cloud_transfers_section_completed">完了 (%1$d)</string>
+    <string name="cloud_transfers_source_local">ローカル</string>
     <string name="cloud_transfers_status_queued_download">ダウンロード待機中</string>
     <string name="cloud_transfers_status_queued_upload">アップロード待機中</string>
+    <string name="cloud_transfers_status_queued_import">インポート待機中</string>
     <string name="cloud_transfers_status_downloading">ダウンロード中…</string>
     <string name="cloud_transfers_status_uploading">アップロード中…</string>
     <string name="cloud_transfers_status_importing">インポート中…</string>
@@ -458,6 +464,8 @@
     <string name="cloud_transfers_status_uploaded">アップロード済み</string>
     <string name="cloud_transfers_status_download_failed">ダウンロード失敗</string>
     <string name="cloud_transfers_status_upload_failed">アップロード失敗</string>
+    <string name="cloud_transfers_status_import_failed">インポート失敗</string>
+    <string name="cloud_transfers_error_permission_expired">ファイルへのアクセス権限が期限切れです。もう一度選択してください</string>
     <string name="cloud_transfers_status_cancelled">キャンセル済み</string>
     <string name="cloud_transfers_action_pause">一時停止</string>
     <string name="cloud_transfers_action_resume">再開</string>

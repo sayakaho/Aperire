@@ -125,38 +125,42 @@ class CloudTransferQueueStore internal constructor(
         }
 
         val reconciledTasks = raw.tasks.map { task ->
-            if (task.direction == CloudTransferDirection.Upload) {
-                when {
-                    task.status.isRunning || task.status == CloudTransferStatus.Paused -> {
-                        task.copy(
-                            status = CloudTransferStatus.Paused,
-                            transferredBytes = 0L
-                        )
-                    }
-                    task.status == CloudTransferStatus.Failed -> {
-                        task.copy(transferredBytes = 0L)
-                    }
-                    else -> task
-                }
-            } else {
-                val partFile = partFileFor(task.taskId)
-                val diskBytes = if (partFile.isFile) partFile.length().coerceAtLeast(0L) else 0L
-                when {
-                    task.status.isRunning || task.status == CloudTransferStatus.Paused -> {
-                        val calibratedBytes = if (task.totalBytes > 0L) {
-                            diskBytes.coerceAtMost(task.totalBytes)
-                        } else {
-                            diskBytes
+            when (task.direction) {
+                CloudTransferDirection.Upload,
+                CloudTransferDirection.LocalImport -> {
+                    when {
+                        task.status.isRunning || task.status == CloudTransferStatus.Paused -> {
+                            task.copy(
+                                status = CloudTransferStatus.Paused,
+                                transferredBytes = 0L
+                            )
                         }
-                        task.copy(
-                            status = CloudTransferStatus.Paused,
-                            transferredBytes = calibratedBytes
-                        )
+                        task.status == CloudTransferStatus.Failed -> {
+                            task.copy(transferredBytes = 0L)
+                        }
+                        else -> task
                     }
-                    task.status == CloudTransferStatus.Failed -> {
-                        task.copy(transferredBytes = diskBytes)
+                }
+                CloudTransferDirection.Download -> {
+                    val partFile = partFileFor(task.taskId)
+                    val diskBytes = if (partFile.isFile) partFile.length().coerceAtLeast(0L) else 0L
+                    when {
+                        task.status.isRunning || task.status == CloudTransferStatus.Paused -> {
+                            val calibratedBytes = if (task.totalBytes > 0L) {
+                                diskBytes.coerceAtMost(task.totalBytes)
+                            } else {
+                                diskBytes
+                            }
+                            task.copy(
+                                status = CloudTransferStatus.Paused,
+                                transferredBytes = calibratedBytes
+                            )
+                        }
+                        task.status == CloudTransferStatus.Failed -> {
+                            task.copy(transferredBytes = diskBytes)
+                        }
+                        else -> task
                     }
-                    else -> task
                 }
             }
         }

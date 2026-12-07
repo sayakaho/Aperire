@@ -189,7 +189,6 @@ internal sealed interface BookImportModal {
 
 private enum class ImportStageKind {
     Scanning,
-    Importing,
     NoDirectories,
     Empty,
     Ready
@@ -197,21 +196,13 @@ private enum class ImportStageKind {
 
 private class RetainedStagePayload {
     var scanning: ImportWorkspaceStage.Scanning = ImportWorkspaceStage.Scanning()
-    var importing: ImportWorkspaceStage.Importing = ImportWorkspaceStage.Importing()
     var ready: ImportWorkspaceStage.Ready? = null
 }
 
-internal fun resolveBookImportModalOnStage(
-    current: BookImportModal,
-    stage: ImportWorkspaceStage
-): BookImportModal = if (stage is ImportWorkspaceStage.Importing) BookImportModal.None else current
-
 internal fun openBookImportModal(
     current: BookImportModal,
-    target: BookImportModal,
-    stage: ImportWorkspaceStage
+    target: BookImportModal
 ): BookImportModal {
-    if (stage is ImportWorkspaceStage.Importing) return BookImportModal.None
     if (target == BookImportModal.None) return BookImportModal.None
     return if (current == BookImportModal.None) target else current
 }
@@ -321,6 +312,14 @@ fun BookImportScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: SecurityException) {}
+            }
             viewModel.onFilesPicked(uris)
         }
     }
@@ -425,23 +424,12 @@ fun BookImportContent(
     val haptics = AperireHaptics.current
     var groupExpandOverrides by remember { mutableStateOf(emptyMap<String, Boolean>()) }
     var activeModal by remember { mutableStateOf<BookImportModal>(BookImportModal.None) }
-    val isImporting = state.stage is ImportWorkspaceStage.Importing
-    LaunchedEffect(isImporting) {
-        if (isImporting) {
-            activeModal = BookImportModal.None
-        }
-    }
-    val effectiveModal = resolveBookImportModalOnStage(activeModal, state.stage)
 
     val retainedPayload = remember { RetainedStagePayload() }
     val stageKind = when (val current = state.stage) {
         is ImportWorkspaceStage.Scanning -> {
             retainedPayload.scanning = current
             ImportStageKind.Scanning
-        }
-        is ImportWorkspaceStage.Importing -> {
-            retainedPayload.importing = current
-            ImportStageKind.Importing
         }
         ImportWorkspaceStage.NoDirectories -> ImportStageKind.NoDirectories
         ImportWorkspaceStage.Empty -> ImportStageKind.Empty
@@ -459,21 +447,18 @@ fun BookImportContent(
                 canSelect = !state.isBusy && state.visibleSelectableUris.isNotEmpty(),
                 isAllSelected = !state.isBusy && state.isAllVisibleSelected,
                 isBusy = state.isBusy,
-                isImporting = isImporting,
                 onToggleSelectAll = onToggleSelectAll,
                 onRefreshScan = onRefreshScan,
                 onOpenSettings = {
                     activeModal = openBookImportModal(
                         current = activeModal,
-                        target = BookImportModal.Settings(BookImportSettingsTab.Sort),
-                        stage = state.stage
+                        target = BookImportModal.Settings(BookImportSettingsTab.Sort)
                     )
                 }
             )
         },
         bottomBar = {
             ImportBottomBar(
-                isImporting = isImporting,
                 selectedSourceFilter = state.selectedSourceFilter,
                 selectedBookCount = state.selectedUris.size,
                 selectedCategoryIds = state.selectedCategoryIds,
@@ -484,8 +469,7 @@ fun BookImportContent(
                 onAddCategoryClick = {
                     activeModal = openBookImportModal(
                         current = activeModal,
-                        target = BookImportModal.CreateCategory,
-                        stage = state.stage
+                        target = BookImportModal.CreateCategory
                     )
                 },
                 onConfirmImport = {
@@ -525,18 +509,6 @@ fun BookImportContent(
                         )
                     }
                 }
-                ImportStageKind.Importing -> {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(contentPadding)
-                    ) {
-                        WorkspaceLoadingIndicator(
-                            stage = (state.stage as? ImportWorkspaceStage.Importing) ?: retainedPayload.importing
-                        )
-                    }
-                }
                 ImportStageKind.NoDirectories -> {
                     ImportEmptyStageContainer(
                         contentPadding = contentPadding,
@@ -548,8 +520,7 @@ fun BookImportContent(
                         onPrimaryClick = {
                             activeModal = openBookImportModal(
                                 current = activeModal,
-                                target = BookImportModal.Settings(BookImportSettingsTab.Directories),
-                                stage = state.stage
+                                target = BookImportModal.Settings(BookImportSettingsTab.Directories)
                             )
                         },
                         onOpenFilePicker = onOpenFilePicker
@@ -571,8 +542,7 @@ fun BookImportContent(
                                 is EmptyStageAction.OpenModal -> {
                                     activeModal = openBookImportModal(
                                         current = activeModal,
-                                        target = action.modal,
-                                        stage = state.stage
+                                        target = action.modal
                                     )
                                 }
                             }
@@ -595,7 +565,7 @@ fun BookImportContent(
                             selectedUris = state.selectedUris,
                             groupExpandOverrides = groupExpandOverrides,
                             filePickerEnabled = !state.isBusy,
-                            fastScrollerEnabled = !isImporting,
+                            fastScrollerEnabled = true,
                             isCloudScanning = state.isCloudScanning,
                             hasPendingDriveAuth = state.pendingDriveAuthIntent != null,
                             cloudScanErrors = state.cloudScanErrors,
@@ -615,7 +585,7 @@ fun BookImportContent(
         }
     }
 
-    when (val modal = effectiveModal) {
+    when (val modal = activeModal) {
         BookImportModal.None -> Unit
         BookImportModal.CreateCategory -> {
             val modalBooks = bookshelfBooksProvider()
@@ -691,7 +661,6 @@ private fun ImportTopBarActions(
     canSelect: Boolean,
     isAllSelected: Boolean,
     isBusy: Boolean,
-    isImporting: Boolean,
     onToggleSelectAll: () -> Unit,
     onRefreshScan: () -> Unit,
     onOpenSettings: () -> Unit
@@ -725,8 +694,7 @@ private fun ImportTopBarActions(
     }
 
     IconButton(
-        onClick = onOpenSettings,
-        enabled = !isImporting
+        onClick = onOpenSettings
     ) {
         Icon(
             imageVector = AperireIcons.Tune,
@@ -738,7 +706,6 @@ private fun ImportTopBarActions(
 
 @Composable
 private fun ImportBottomBar(
-    isImporting: Boolean,
     selectedSourceFilter: ImportSourceFilter,
     selectedBookCount: Int,
     selectedCategoryIds: Set<Long>,
@@ -764,7 +731,7 @@ private fun ImportBottomBar(
         ) {
             ImportSourceMenuButton(
                 selectedSourceFilter = selectedSourceFilter,
-                enabled = !isImporting,
+                enabled = true,
                 onSelectSourceFilter = onSelectSourceFilter
             )
 
@@ -1122,6 +1089,7 @@ private fun ImportCandidateList(
     val googleDriveLabel = stringResource(R.string.cloud_import_source_google_drive)
     val oneDriveLabel = stringResource(R.string.cloud_import_source_onedrive)
     val downloadFailedLabel = stringResource(R.string.cloud_transfers_status_download_failed)
+    val importFailedLabel = stringResource(R.string.cloud_transfers_status_import_failed)
     val containerColor = defaultSegmentedContainerColor()
     val listState = rememberLazyListState()
 
@@ -1224,7 +1192,11 @@ private fun ImportCandidateList(
                             ),
                             containerColor = containerColor,
                             cloudServiceLabel = cloudLabel,
-                            downloadFailedLabel = downloadFailedLabel,
+                            failedTransferLabel = if (row.book.cloudSource != null) {
+                                downloadFailedLabel
+                            } else {
+                                importFailedLabel
+                            },
                             onToggle = { checked -> onToggleBook(row.book.uriString, checked) },
                             onOpenCloudTransfers = onOpenCloudTransfers,
                             modifier = if (row.addBottomGap) {
@@ -1405,7 +1377,6 @@ private fun WorkspaceLoadingIndicator(
 
         val titleText = when (stage) {
             is ImportWorkspaceStage.Scanning -> stringResource(R.string.bookshelf_sync_scanning)
-            is ImportWorkspaceStage.Importing -> stringResource(R.string.bookshelf_sync_importing)
             else -> ""
         }
 
@@ -1418,7 +1389,6 @@ private fun WorkspaceLoadingIndicator(
 
         val showCountPill = when (stage) {
             is ImportWorkspaceStage.Scanning -> stage.scannedCount > 0
-            is ImportWorkspaceStage.Importing -> stage.totalCount > 0
             else -> false
         }
 
@@ -1446,52 +1416,36 @@ private fun WorkspaceLoadingIndicator(
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    when (stage) {
-                        is ImportWorkspaceStage.Scanning -> {
-                            val token = "\u0000"
-                            val formatted = pluralStringResource(
-                                R.plurals.bookshelf_sync_scanned_count,
-                                stage.scannedCount,
-                                token
-                            )
-                            val parts = formatted.split(token, limit = 2)
-                            val prefix = parts.getOrNull(0).orEmpty()
-                            val suffix = parts.getOrNull(1).orEmpty()
-                            if (prefix.isNotEmpty()) {
-                                Text(
-                                    text = prefix,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                            NumberTickerText(
-                                count = stage.scannedCount,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                label = "workspace_scanning_number_ticker"
-                            )
-                            if (suffix.isNotEmpty()) {
-                                Text(
-                                    text = suffix,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                        is ImportWorkspaceStage.Importing -> {
-                            NumberTickerText(
-                                count = stage.processedCount,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                label = "workspace_importing_number_ticker"
-                            )
+                    if (stage is ImportWorkspaceStage.Scanning) {
+                        val token = "\u0000"
+                        val formatted = pluralStringResource(
+                            R.plurals.bookshelf_sync_scanned_count,
+                            stage.scannedCount,
+                            token
+                        )
+                        val parts = formatted.split(token, limit = 2)
+                        val prefix = parts.getOrNull(0).orEmpty()
+                        val suffix = parts.getOrNull(1).orEmpty()
+                        if (prefix.isNotEmpty()) {
                             Text(
-                                text = " / ${stage.totalCount}",
+                                text = prefix,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Medium
                             )
                         }
-                        else -> Unit
+                        NumberTickerText(
+                            count = stage.scannedCount,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            label = "workspace_scanning_number_ticker"
+                        )
+                        if (suffix.isNotEmpty()) {
+                            Text(
+                                text = suffix,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
@@ -1701,7 +1655,7 @@ private fun BookCandidateListItem(
     shape: Shape,
     containerColor: Color,
     cloudServiceLabel: String?,
-    downloadFailedLabel: String,
+    failedTransferLabel: String,
     onToggle: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onOpenCloudTransfers: () -> Unit = {},
@@ -1709,6 +1663,7 @@ private fun BookCandidateListItem(
     val isAlreadyExists = book.isAlreadyInBookshelf
     val isInActiveTransfer = book.isInActiveTransfer
     val isFailedTransfer = !isAlreadyExists && book.transferStatus == CloudTransferStatus.Failed
+    val isLocalCandidate = book.cloudSource == null
     val colors = MaterialTheme.colorScheme
 
     val clickModifier = when {
@@ -1735,7 +1690,8 @@ private fun BookCandidateListItem(
             if (isInActiveTransfer) {
                 CandidateTransferLeadingIndicator(
                     status = book.transferStatus,
-                    progress = book.transferProgress
+                    progress = book.transferProgress,
+                    isLocal = isLocalCandidate
                 )
             } else {
                 ImportTriStateCheckboxMark(
@@ -1765,7 +1721,7 @@ private fun BookCandidateListItem(
                 isInActiveTransfer = isInActiveTransfer,
                 isFailedTransfer = isFailedTransfer,
                 cloudServiceLabel = cloudServiceLabel,
-                downloadFailedLabel = downloadFailedLabel,
+                failedTransferLabel = failedTransferLabel,
             )
         }
 
@@ -1787,7 +1743,7 @@ private fun BookCandidateMetadataRow(
     isInActiveTransfer: Boolean,
     isFailedTransfer: Boolean,
     cloudServiceLabel: String?,
-    downloadFailedLabel: String,
+    failedTransferLabel: String,
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
@@ -1809,10 +1765,11 @@ private fun BookCandidateMetadataRow(
         when {
             isInActiveTransfer -> CandidateTransferBadge(
                 status = book.transferStatus,
-                progress = book.transferProgress
+                progress = book.transferProgress,
+                isLocal = book.cloudSource == null
             )
             isFailedTransfer -> CandidatePill(
-                text = downloadFailedLabel,
+                text = failedTransferLabel,
                 containerColor = colors.errorContainer,
                 contentColor = colors.onErrorContainer
             )
@@ -1930,7 +1887,8 @@ private fun CandidatePill(
 @Composable
 private fun CandidateTransferLeadingIndicator(
     status: CloudTransferStatus?,
-    progress: Float?
+    progress: Float?,
+    isLocal: Boolean
 ) {
     val density = LocalDensity.current
     val strokePx = with(density) { CANDIDATE_PROGRESS_STROKE.toPx() }
@@ -2003,7 +1961,13 @@ private fun CandidateTransferLeadingIndicator(
         else -> {
             Icon(
                 imageVector = AperireIcons.Schedule,
-                contentDescription = stringResource(R.string.cloud_transfers_status_queued_download),
+                contentDescription = stringResource(
+                    if (isLocal) {
+                        R.string.cloud_transfers_status_queued_import
+                    } else {
+                        R.string.cloud_transfers_status_queued_download
+                    }
+                ),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)
             )
@@ -2014,7 +1978,8 @@ private fun CandidateTransferLeadingIndicator(
 @Composable
 private fun CandidateTransferBadge(
     status: CloudTransferStatus?,
-    progress: Float?
+    progress: Float?,
+    isLocal: Boolean
 ) {
     val pct = progress?.let { (it * 100f).roundToInt().coerceIn(0, 100) }
     val label = when (status) {
@@ -2024,12 +1989,18 @@ private fun CandidateTransferBadge(
             stringResource(R.string.cloud_transfers_status_downloading)
         }
         CloudTransferStatus.Importing -> stringResource(R.string.cloud_transfers_status_importing)
-        CloudTransferStatus.Paused -> if (pct != null) {
+        CloudTransferStatus.Paused -> if (!isLocal && pct != null) {
             stringResource(R.string.cloud_import_badge_paused_pct, pct)
         } else {
             stringResource(R.string.cloud_transfers_status_paused)
         }
-        else -> stringResource(R.string.cloud_transfers_status_queued_download)
+        else -> stringResource(
+            if (isLocal) {
+                R.string.cloud_transfers_status_queued_import
+            } else {
+                R.string.cloud_transfers_status_queued_download
+            }
+        )
     }
     val isActivePrimary = status == CloudTransferStatus.Downloading || status == CloudTransferStatus.Importing
     CandidatePill(

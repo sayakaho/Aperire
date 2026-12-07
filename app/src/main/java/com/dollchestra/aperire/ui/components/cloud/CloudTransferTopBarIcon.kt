@@ -151,6 +151,7 @@ fun CloudTransferTopBarIcon(
     val contentDescription = when (displayState) {
         CloudTopBarIndicatorState.Downloading -> stringResource(R.string.cloud_transfers_indicator_downloading_cd)
         CloudTopBarIndicatorState.Uploading -> stringResource(R.string.cloud_transfers_indicator_uploading_cd)
+        CloudTopBarIndicatorState.Importing -> stringResource(R.string.cloud_transfers_indicator_importing_cd)
         CloudTopBarIndicatorState.Bidirectional -> stringResource(R.string.cloud_transfers_indicator_transferring_cd)
         CloudTopBarIndicatorState.Paused -> stringResource(R.string.cloud_transfers_indicator_paused_cd)
         CloudTopBarIndicatorState.Completed -> stringResource(R.string.cloud_transfers_indicator_completed_cd)
@@ -183,12 +184,14 @@ fun CloudTransferTopBarIcon(
         val ringState = if (isActiveIndicator) rawState else lastActiveState
         val isRingRunning = ringState == CloudTopBarIndicatorState.Downloading ||
             ringState == CloudTopBarIndicatorState.Uploading ||
+            ringState == CloudTopBarIndicatorState.Importing ||
             ringState == CloudTopBarIndicatorState.Bidirectional
         val showProgressRing = isActiveIndicator || !alwaysVisible
         val ringColor by animateColorAsState(
             targetValue = when (ringState) {
                 CloudTopBarIndicatorState.Downloading,
                 CloudTopBarIndicatorState.Uploading,
+                CloudTopBarIndicatorState.Importing,
                 CloudTopBarIndicatorState.Bidirectional,
                 CloudTopBarIndicatorState.Completed -> MaterialTheme.colorScheme.primary
                 CloudTopBarIndicatorState.Paused -> MaterialTheme.colorScheme.secondary
@@ -241,6 +244,7 @@ fun CloudTransferTopBarIcon(
                             CloudTopBarIndicatorState.Completed -> 1f
                             CloudTopBarIndicatorState.Downloading,
                             CloudTopBarIndicatorState.Uploading,
+                            CloudTopBarIndicatorState.Importing,
                             CloudTopBarIndicatorState.Bidirectional,
                             CloudTopBarIndicatorState.Paused,
                             CloudTopBarIndicatorState.CompletedWithErrors -> snapshot.overallProgress ?: 0f
@@ -364,6 +368,14 @@ fun CloudTransferTopBarIcon(
                                         .graphicsLayer {
                                             translationY = with(density) { bobOffsetDp.dp.toPx() }
                                         }
+                                )
+                            }
+                            CloudTopBarIndicatorState.Importing -> {
+                                Icon(
+                                    imageVector = AperireIcons.MenuBook,
+                                    contentDescription = contentDescription,
+                                    tint = ringColor,
+                                    modifier = Modifier.size(CENTER_ICON_SIZE)
                                 )
                             }
                             CloudTopBarIndicatorState.Bidirectional -> {

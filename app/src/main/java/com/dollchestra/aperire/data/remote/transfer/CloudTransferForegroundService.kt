@@ -134,21 +134,25 @@ class CloudTransferForegroundService : Service() {
         }
         val currentBookName = snapshot.runningTasks.firstOrNull()?.displayTitle.orEmpty()
 
+        val activeTypeCount = listOf(
+            snapshot.hasRunningDownloads,
+            snapshot.hasRunningUploads,
+            snapshot.hasRunningLocalImports,
+        ).count { it }
         val titleRes = when {
-            snapshot.hasRunningDownloads && snapshot.hasRunningUploads ->
-                R.string.cloud_transfers_notification_title_transferring
-            snapshot.hasRunningUploads ->
-                R.string.cloud_transfers_notification_title_uploading
-            else ->
-                R.string.cloud_transfers_notification_title_downloading
+            activeTypeCount > 1 -> R.string.cloud_transfers_notification_title_transferring
+            snapshot.hasRunningUploads -> R.string.cloud_transfers_notification_title_uploading
+            snapshot.hasRunningLocalImports -> R.string.cloud_transfers_notification_title_importing
+            else -> R.string.cloud_transfers_notification_title_downloading
         }
         val title = getString(titleRes, batchDone, batchTotal)
-        val text = if (currentBookName.isNotBlank()) {
-            currentBookName
-        } else if (snapshot.hasRunningUploads && !snapshot.hasRunningDownloads) {
-            getString(R.string.cloud_transfers_status_uploading)
-        } else {
-            getString(R.string.cloud_transfers_status_downloading)
+        val text = when {
+            currentBookName.isNotBlank() -> currentBookName
+            snapshot.hasRunningUploads && activeTypeCount == 1 ->
+                getString(R.string.cloud_transfers_status_uploading)
+            snapshot.hasRunningLocalImports && activeTypeCount == 1 ->
+                getString(R.string.cloud_transfers_status_importing)
+            else -> getString(R.string.cloud_transfers_status_downloading)
         }
 
         val progress = snapshot.overallProgress

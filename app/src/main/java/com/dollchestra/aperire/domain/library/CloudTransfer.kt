@@ -9,7 +9,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class CloudTransferDirection {
     Download,
-    Upload;
+    Upload,
+    LocalImport;
 }
 
 /**
@@ -106,6 +107,16 @@ data class CloudUploadRequest(
     val destination: CloudUploadDestination,
 )
 
+data class LocalImportRequest(
+    val uriString: String,
+    val fileName: String,
+    val displayTitle: String,
+    val fileSize: Long = -1L,
+    val knownLastModified: Long = 0L,
+    val targetCategoryIds: List<Long> = emptyList(),
+    val isReference: Boolean = true,
+)
+
 /**
  * 双向云端传输任务生命周期状态。
  */
@@ -139,11 +150,13 @@ data class CloudTransferTask(
     val direction: CloudTransferDirection = CloudTransferDirection.Download,
     val fileName: String,
     val displayTitle: String,
-    val serviceType: CloudServiceType,
+    val serviceType: CloudServiceType? = null,
     val source: CloudImportSource? = null,
     val uploadDestination: CloudUploadDestination? = null,
     val bookId: Long? = null,
     val localFileUri: String? = null,
+    val knownLastModified: Long = 0L,
+    val isReference: Boolean = true,
     val targetCategoryIds: List<Long> = emptyList(),
     val totalBytes: Long = -1L,
     val transferredBytes: Long = 0L,
@@ -154,12 +167,20 @@ data class CloudTransferTask(
 ) {
     val progress: Float?
         get() = when (status) {
-            CloudTransferStatus.Completed,
-            CloudTransferStatus.Importing -> 1f
+            CloudTransferStatus.Completed -> 1f
+            CloudTransferStatus.Importing -> if (direction == CloudTransferDirection.LocalImport) null else 1f
             CloudTransferStatus.Downloading,
-            CloudTransferStatus.Uploading,
-            CloudTransferStatus.Paused -> {
+            CloudTransferStatus.Uploading -> {
                 if (totalBytes > 0L) {
+                    (transferredBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    null
+                }
+            }
+            CloudTransferStatus.Paused -> {
+                if (direction == CloudTransferDirection.LocalImport) {
+                    0f
+                } else if (totalBytes > 0L) {
                     (transferredBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
                 } else {
                     null
@@ -174,13 +195,11 @@ data class CloudTransferTask(
         get() = source?.displayPath ?: uploadDestination?.resolveDisplayPath(fileName)
 }
 
-/**
- * 主界面 TopAppBar 全局云端传输指示图标视觉状态。
- */
 enum class CloudTopBarIndicatorState {
     Hidden,
     Downloading,
     Uploading,
+    Importing,
     Bidirectional,
     Paused,
     Completed,
@@ -218,6 +237,9 @@ data class CloudTransferSnapshot(
     val uploadTasks: List<CloudTransferTask>
         get() = tasks.filter { it.direction == CloudTransferDirection.Upload }
 
+    val localImportTasks: List<CloudTransferTask>
+        get() = tasks.filter { it.direction == CloudTransferDirection.LocalImport }
+
     val isAnyRunning: Boolean
         get() = runningTasks.isNotEmpty()
 
@@ -232,6 +254,9 @@ data class CloudTransferSnapshot(
 
     val hasRunningUploads: Boolean
         get() = runningTasks.any { it.direction == CloudTransferDirection.Upload }
+
+    val hasRunningLocalImports: Boolean
+        get() = runningTasks.any { it.direction == CloudTransferDirection.LocalImport }
 
     val activeBatchTasks: List<CloudTransferTask>
         get() = if (activeBatchTaskIds.isEmpty()) {
@@ -253,8 +278,12 @@ data class CloudTransferSnapshot(
             if (batch.isEmpty()) return 0L
             return batch.sumOf { task ->
                 when (task.status) {
-                    CloudTransferStatus.Completed,
-                    CloudTransferStatus.Importing -> task.totalBytes.coerceAtLeast(task.transferredBytes)
+                    CloudTransferStatus.Completed -> task.totalBytes.coerceAtLeast(task.transferredBytes)
+                    CloudTransferStatus.Importing -> if (task.direction == CloudTransferDirection.LocalImport) {
+                        0L
+                    } else {
+                        task.totalBytes.coerceAtLeast(task.transferredBytes)
+                    }
                     else -> task.transferredBytes.coerceAtLeast(0L)
                 }
             }
@@ -262,7 +291,7 @@ data class CloudTransferSnapshot(
 
     /**
      * 当前批次整体进度（0f..1f），与 [batchTransferredBytes] / [batchTotalBytes] 严格对齐；
-     * 若无确定字节且全为连接/未知长度态则返回 null 触发不确定动画。
+     * 若无确定字节且全为连接/未知长度态（或纯本地导入尚未完成首本）则返回 null 触发不确定动画。
      */
     val overallProgress: Float?
         get() {
@@ -272,23 +301,30 @@ data class CloudTransferSnapshot(
                 val total = batch.sumOf { it.totalBytes }.coerceAtLeast(1L)
                 val done = batch.sumOf { task ->
                     when (task.status) {
-                        CloudTransferStatus.Completed,
-                        CloudTransferStatus.Importing -> task.totalBytes
+                        CloudTransferStatus.Completed -> task.totalBytes
+                        CloudTransferStatus.Importing -> if (task.direction == CloudTransferDirection.LocalImport) {
+                            0L
+                        } else {
+                            task.totalBytes
+                        }
                         else -> task.transferredBytes.coerceIn(0L, task.totalBytes)
                     }
+                }
+                if (done == 0L && isAnyRunning && batch.all { it.direction == CloudTransferDirection.LocalImport }) {
+                    return null
                 }
                 return (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
             }
             val hasDeterminateSignal = batch.any {
                 it.status == CloudTransferStatus.Completed ||
-                    it.status == CloudTransferStatus.Importing ||
-                    it.progress != null
+                    (it.status == CloudTransferStatus.Importing && it.direction != CloudTransferDirection.LocalImport) ||
+                    (it.direction != CloudTransferDirection.LocalImport && it.progress != null)
             }
             if (!hasDeterminateSignal) return null
             val sum = batch.sumOf { task ->
                 when (task.status) {
-                    CloudTransferStatus.Completed,
-                    CloudTransferStatus.Importing -> 1.0
+                    CloudTransferStatus.Completed -> 1.0
+                    CloudTransferStatus.Importing -> if (task.direction == CloudTransferDirection.LocalImport) 0.0 else 1.0
                     CloudTransferStatus.Downloading,
                     CloudTransferStatus.Uploading,
                     CloudTransferStatus.Paused -> (task.progress ?: 0f).toDouble()
@@ -309,9 +345,11 @@ data class CloudTransferSnapshot(
     val indicatorState: CloudTopBarIndicatorState
         get() = when {
             isAnyRunning -> when {
-                hasRunningDownloads && hasRunningUploads -> CloudTopBarIndicatorState.Bidirectional
+                hasRunningUploads && (hasRunningDownloads || hasRunningLocalImports) ->
+                    CloudTopBarIndicatorState.Bidirectional
                 hasRunningUploads -> CloudTopBarIndicatorState.Uploading
-                else -> CloudTopBarIndicatorState.Downloading
+                hasRunningDownloads -> CloudTopBarIndicatorState.Downloading
+                else -> CloudTopBarIndicatorState.Importing
             }
             isAnyPaused -> CloudTopBarIndicatorState.Paused
             hasUnacknowledgedErrors && failedTasks.isNotEmpty() -> CloudTopBarIndicatorState.CompletedWithErrors

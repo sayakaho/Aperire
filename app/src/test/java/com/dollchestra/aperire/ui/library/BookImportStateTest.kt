@@ -372,65 +372,37 @@ class BookImportStateTest {
     }
 
     @Test
-    fun modal_mutualExclusionAndImportingGuard_enforceSingleActiveModal() {
-        val readyStage = ImportWorkspaceStage.Empty
-
+    fun modal_mutualExclusion_enforcesSingleActiveModal() {
         val settings = openBookImportModal(
             current = BookImportModal.None,
-            target = BookImportModal.Settings(BookImportSettingsTab.Sort),
-            stage = readyStage
+            target = BookImportModal.Settings(BookImportSettingsTab.Sort)
         )
         assertEquals(BookImportModal.Settings(BookImportSettingsTab.Sort), settings)
 
         val blockedCategory = openBookImportModal(
             current = settings,
-            target = BookImportModal.CreateCategory,
-            stage = readyStage
+            target = BookImportModal.CreateCategory
         )
         assertEquals(settings, blockedCategory)
 
         val category = openBookImportModal(
             current = BookImportModal.None,
-            target = BookImportModal.CreateCategory,
-            stage = readyStage
+            target = BookImportModal.CreateCategory
         )
         assertEquals(BookImportModal.CreateCategory, category)
 
         val blockedSettings = openBookImportModal(
             current = category,
-            target = BookImportModal.Settings(BookImportSettingsTab.Filter),
-            stage = readyStage
+            target = BookImportModal.Settings(BookImportSettingsTab.Filter)
         )
         assertEquals(BookImportModal.CreateCategory, blockedSettings)
 
-        val importingStage = ImportWorkspaceStage.Importing(processedCount = 1, totalCount = 3)
         assertEquals(
             BookImportModal.None,
             openBookImportModal(
-                current = BookImportModal.None,
-                target = BookImportModal.Settings(BookImportSettingsTab.Directories),
-                stage = importingStage
+                current = settings,
+                target = BookImportModal.None
             )
-        )
-        assertEquals(
-            BookImportModal.None,
-            openBookImportModal(
-                current = BookImportModal.None,
-                target = BookImportModal.CreateCategory,
-                stage = importingStage
-            )
-        )
-        assertEquals(
-            BookImportModal.None,
-            resolveBookImportModalOnStage(settings, importingStage)
-        )
-        assertEquals(
-            BookImportModal.None,
-            resolveBookImportModalOnStage(BookImportModal.CreateCategory, importingStage)
-        )
-        assertEquals(
-            settings,
-            resolveBookImportModalOnStage(settings, ImportWorkspaceStage.Scanning(scannedCount = 12))
         )
     }
 

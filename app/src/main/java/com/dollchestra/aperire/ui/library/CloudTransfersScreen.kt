@@ -74,6 +74,7 @@ private const val LINEAR_WAVE_AMPLITUDE = 0.8f
 
 private enum class CloudTransferFilter {
     All,
+    LocalImports,
     Downloads,
     Uploads;
 }
@@ -146,11 +147,25 @@ fun CloudTransfersContent(
 ) {
     var selectedFilter by remember { mutableStateOf(CloudTransferFilter.All) }
 
-    val filteredTasks = remember(snapshot.tasks, selectedFilter) {
-        when (selectedFilter) {
+    val availableFilters = remember(snapshot.tasks) {
+        buildList {
+            add(CloudTransferFilter.All)
+            if (snapshot.localImportTasks.isNotEmpty()) add(CloudTransferFilter.LocalImports)
+            if (snapshot.downloadTasks.isNotEmpty()) add(CloudTransferFilter.Downloads)
+            if (snapshot.uploadTasks.isNotEmpty()) add(CloudTransferFilter.Uploads)
+        }
+    }
+    val effectiveFilter = if (selectedFilter in availableFilters) selectedFilter else CloudTransferFilter.All
+
+    val filteredTasks = remember(snapshot.tasks, effectiveFilter) {
+        when (effectiveFilter) {
             CloudTransferFilter.All -> snapshot.tasks
-            CloudTransferFilter.Downloads -> snapshot.tasks.filter { it.direction == CloudTransferDirection.Download }
-            CloudTransferFilter.Uploads -> snapshot.tasks.filter { it.direction == CloudTransferDirection.Upload }
+            CloudTransferFilter.LocalImports ->
+                snapshot.tasks.filter { it.direction == CloudTransferDirection.LocalImport }
+            CloudTransferFilter.Downloads ->
+                snapshot.tasks.filter { it.direction == CloudTransferDirection.Download }
+            CloudTransferFilter.Uploads ->
+                snapshot.tasks.filter { it.direction == CloudTransferDirection.Upload }
         }
     }
     val runningTasks = remember(filteredTasks) { filteredTasks.filter { it.status.isRunning } }
@@ -233,17 +248,18 @@ fun CloudTransfersContent(
                 }
             }
 
-            if (snapshot.downloadTasks.isNotEmpty() || snapshot.uploadTasks.isNotEmpty()) {
+            if (availableFilters.size > 2) {
                 item(key = "_direction_filter") {
                     ButtonGroup(
-                        items = CloudTransferFilter.entries,
-                        selectedItem = selectedFilter,
+                        items = availableFilters,
+                        selectedItem = effectiveFilter,
                         onItemSelected = { selectedFilter = it },
                         variant = ButtonGroupVariant.Standard,
                         customIcon = { filter ->
                             Icon(
                                 imageVector = when (filter) {
                                     CloudTransferFilter.All -> AperireIcons.SwapVert
+                                    CloudTransferFilter.LocalImports -> AperireIcons.MenuBook
                                     CloudTransferFilter.Downloads -> AperireIcons.Download
                                     CloudTransferFilter.Uploads -> AperireIcons.Upload
                                 },
@@ -254,6 +270,7 @@ fun CloudTransfersContent(
                         itemLabel = { filter ->
                             when (filter) {
                                 CloudTransferFilter.All -> stringResource(R.string.cloud_transfers_filter_all)
+                                CloudTransferFilter.LocalImports -> stringResource(R.string.cloud_transfers_filter_imports)
                                 CloudTransferFilter.Downloads -> stringResource(R.string.cloud_transfers_filter_downloads)
                                 CloudTransferFilter.Uploads -> stringResource(R.string.cloud_transfers_filter_uploads)
                             }
@@ -274,13 +291,15 @@ fun CloudTransfersContent(
                             .padding(vertical = 48.dp)
                     ) {
                         ExpressiveEmptyState(
-                            title = when (selectedFilter) {
+                            title = when (effectiveFilter) {
+                                CloudTransferFilter.LocalImports -> stringResource(R.string.cloud_transfers_empty_imports)
                                 CloudTransferFilter.Downloads -> stringResource(R.string.cloud_transfers_empty_downloads)
                                 CloudTransferFilter.Uploads -> stringResource(R.string.cloud_transfers_empty_uploads)
                                 CloudTransferFilter.All -> stringResource(R.string.cloud_transfers_empty_title)
                             },
                             description = stringResource(R.string.cloud_transfers_empty_subtitle),
-                            icon = when (selectedFilter) {
+                            icon = when (effectiveFilter) {
+                                CloudTransferFilter.LocalImports -> AperireIcons.MenuBook
                                 CloudTransferFilter.Downloads -> AperireIcons.CloudDownload
                                 CloudTransferFilter.Uploads -> AperireIcons.CloudUpload
                                 CloudTransferFilter.All -> AperireIcons.CloudDone
@@ -461,12 +480,19 @@ private fun TransferSummaryCard(
         label = "summary_progress"
     )
 
+    val activeTypeCount = listOf(
+        snapshot.hasRunningDownloads,
+        snapshot.hasRunningUploads,
+        snapshot.hasRunningLocalImports,
+    ).count { it }
     val summaryTitle = when {
         !isRunning -> stringResource(R.string.cloud_transfers_summary_paused, snapshot.pausedTasks.size)
-        snapshot.hasRunningDownloads && snapshot.hasRunningUploads ->
+        activeTypeCount > 1 ->
             stringResource(R.string.cloud_transfers_summary_transferring, doneCount, totalCount)
         snapshot.hasRunningUploads ->
             stringResource(R.string.cloud_transfers_summary_uploading, doneCount, totalCount)
+        snapshot.hasRunningLocalImports ->
+            stringResource(R.string.cloud_transfers_summary_importing, doneCount, totalCount)
         else ->
             stringResource(R.string.cloud_transfers_summary_downloading, doneCount, totalCount)
     }
@@ -602,19 +628,21 @@ private fun CloudTransferTaskRow(
     onOpenBookDetail: (Long) -> Unit,
 ) {
     val isUpload = task.direction == CloudTransferDirection.Upload
+    val isLocalImport = task.direction == CloudTransferDirection.LocalImport
     val serviceLabel = when (task.serviceType) {
         CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_source_webdav)
         CloudServiceType.S3 -> stringResource(R.string.cloud_import_source_s3)
         CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_source_google_drive)
         CloudServiceType.OneDrive -> stringResource(R.string.cloud_import_source_onedrive)
+        null -> stringResource(R.string.cloud_transfers_source_local)
     }
 
     val statusSubtitle = when (task.status) {
         CloudTransferStatus.Queued -> {
-            val queuedText = if (isUpload) {
-                stringResource(R.string.cloud_transfers_status_queued_upload)
-            } else {
-                stringResource(R.string.cloud_transfers_status_queued_download)
+            val queuedText = when (task.direction) {
+                CloudTransferDirection.Upload -> stringResource(R.string.cloud_transfers_status_queued_upload)
+                CloudTransferDirection.LocalImport -> stringResource(R.string.cloud_transfers_status_queued_import)
+                CloudTransferDirection.Download -> stringResource(R.string.cloud_transfers_status_queued_download)
             }
             "$serviceLabel · $queuedText"
         }
@@ -654,10 +682,10 @@ private fun CloudTransferTaskRow(
         }
         CloudTransferStatus.Failed -> {
             val reason = task.errorMessage?.takeIf { it.isNotBlank() }
-                ?: if (isUpload) {
-                    stringResource(R.string.cloud_transfers_status_upload_failed)
-                } else {
-                    stringResource(R.string.cloud_transfers_status_download_failed)
+                ?: when (task.direction) {
+                    CloudTransferDirection.Upload -> stringResource(R.string.cloud_transfers_status_upload_failed)
+                    CloudTransferDirection.LocalImport -> stringResource(R.string.cloud_transfers_status_import_failed)
+                    CloudTransferDirection.Download -> stringResource(R.string.cloud_transfers_status_download_failed)
                 }
             "$serviceLabel · $reason"
         }
@@ -687,7 +715,11 @@ private fun CloudTransferTaskRow(
         CloudTransferStatus.Importing -> AperireIcons.MenuBook
         CloudTransferStatus.Downloading -> AperireIcons.CloudDownload
         CloudTransferStatus.Uploading -> AperireIcons.CloudUpload
-        CloudTransferStatus.Cancelled -> if (isUpload) AperireIcons.CloudUpload else AperireIcons.CloudDownload
+        CloudTransferStatus.Cancelled -> when (task.direction) {
+            CloudTransferDirection.Upload -> AperireIcons.CloudUpload
+            CloudTransferDirection.LocalImport -> AperireIcons.Folder
+            CloudTransferDirection.Download -> AperireIcons.CloudDownload
+        }
     }
 
     ExpressiveSegmentedListItem(
@@ -770,7 +802,7 @@ private fun CloudTransferTaskRow(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    CloudTransferStatus.Paused -> {
+                    CloudTransferStatus.Paused -> if (!isLocalImport) {
                         val p = task.progress ?: 0f
                         LinearWavyProgressIndicator(
                             progress = { p },

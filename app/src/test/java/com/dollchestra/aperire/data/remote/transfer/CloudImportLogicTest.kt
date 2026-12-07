@@ -17,6 +17,7 @@ import com.dollchestra.aperire.ui.library.CloudTransferOverlay
 import com.dollchestra.aperire.ui.library.DirectoryScanInternalStage
 import com.dollchestra.aperire.ui.library.ImportCandidateBook
 import com.dollchestra.aperire.ui.library.ImportCandidateGroup
+import com.dollchestra.aperire.ui.library.buildCloudTransferOverlayMap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -505,5 +506,139 @@ class CloudImportLogicTest {
         )
         assertEquals("My Drive / 轻小说 / 東野", driveDest.resolveDisplayDirectory())
         assertEquals("My Drive / 轻小说 / 東野 / novel.epub", driveDest.resolveDisplayPath("novel.epub"))
+    }
+
+    @Test
+    fun localImportTasks_resolveIndicatorProgressColdStartAndSelectionOverlay() {
+        val localQueued = CloudTransferTask(
+            taskId = "local_1",
+            direction = CloudTransferDirection.LocalImport,
+            fileName = "first.epub",
+            displayTitle = "first",
+            serviceType = null,
+            localFileUri = "content://tree/books/first.epub",
+            knownLastModified = 12345L,
+            isReference = true,
+            totalBytes = 1000L,
+            transferredBytes = 0L,
+            status = CloudTransferStatus.Importing,
+            targetCategoryIds = listOf(5L)
+        )
+        val localSecond = CloudTransferTask(
+            taskId = "local_2",
+            direction = CloudTransferDirection.LocalImport,
+            fileName = "second.epub",
+            displayTitle = "second",
+            serviceType = null,
+            localFileUri = "content://tree/books/second.epub",
+            totalBytes = 1000L,
+            transferredBytes = 0L,
+            status = CloudTransferStatus.Queued
+        )
+
+        val initialLocalBatch = CloudTransferSnapshot(
+            tasks = listOf(localQueued, localSecond),
+            activeBatchTaskIds = setOf("local_1", "local_2")
+        )
+        assertEquals(CloudTopBarIndicatorState.Importing, initialLocalBatch.indicatorState)
+        assertNull(localQueued.progress)
+        assertNull(initialLocalBatch.overallProgress)
+        assertEquals(0L, initialLocalBatch.batchTransferredBytes)
+        assertEquals(2000L, initialLocalBatch.batchTotalBytes)
+
+        val halfDoneLocalBatch = CloudTransferSnapshot(
+            tasks = listOf(
+                localQueued.copy(status = CloudTransferStatus.Completed, transferredBytes = 1000L, bookId = 7L),
+                localSecond.copy(status = CloudTransferStatus.Importing)
+            ),
+            activeBatchTaskIds = setOf("local_1", "local_2")
+        )
+        assertEquals(CloudTopBarIndicatorState.Importing, halfDoneLocalBatch.indicatorState)
+        assertEquals(0.5f, halfDoneLocalBatch.overallProgress!!, 0.001f)
+        assertEquals(1000L, halfDoneLocalBatch.batchTransferredBytes)
+
+        val uploadTask = CloudTransferTask(
+            taskId = "ul_1",
+            direction = CloudTransferDirection.Upload,
+            fileName = "c.epub",
+            displayTitle = "c",
+            serviceType = CloudServiceType.WebDAV,
+            uploadDestination = CloudUploadDestination(CloudServiceType.WebDAV, "/Books", "/Books"),
+            bookId = 10L,
+            localFileUri = "/sandbox/c.epub",
+            totalBytes = 1000L,
+            transferredBytes = 200L,
+            status = CloudTransferStatus.Uploading
+        )
+        val mixedWithUpload = CloudTransferSnapshot(
+            tasks = listOf(localQueued, uploadTask),
+            activeBatchTaskIds = setOf("local_1", "ul_1")
+        )
+        assertEquals(CloudTopBarIndicatorState.Bidirectional, mixedWithUpload.indicatorState)
+
+        // Cold-start reconciliation turns running local imports into Paused with zeroed transferredBytes
+        val tempDir = Files.createTempDirectory("aperire_local_queue_test").toFile()
+        try {
+            val store = CloudTransferQueueStore(tempDir)
+            store.save(
+                PersistedCloudQueueState(
+                    tasks = listOf(localQueued, localSecond),
+                    activeBatchTaskIds = listOf("local_1", "local_2")
+                )
+            )
+            val reconciled = store.reconcileForColdStart(store.load())
+            assertEquals(2, reconciled.tasks.size)
+            val restored = reconciled.tasks.first { it.taskId == "local_1" }
+            assertEquals(CloudTransferDirection.LocalImport, restored.direction)
+            assertNull(restored.serviceType)
+            assertEquals(CloudTransferStatus.Paused, restored.status)
+            assertEquals(0L, restored.transferredBytes)
+            assertEquals(12345L, restored.knownLastModified)
+            assertTrue(restored.isReference)
+            assertEquals(listOf(5L), restored.targetCategoryIds)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+
+        // Overlay map & selection coordinator cover both scanned and manually picked local candidates
+        val overlays = buildCloudTransferOverlayMap(halfDoneLocalBatch)
+        val coordinator = BookImportSelectionCoordinator()
+        coordinator.applyTransferOverlays(overlays)
+        coordinator.appendManualBooks(
+            listOf(
+                ImportCandidateBook(
+                    uriString = "content://tree/books/second.epub",
+                    name = "second.epub",
+                    size = 1000L,
+                    sourceType = ImportSourceFilter.Local
+                )
+            )
+        )
+        coordinator.applyDirectoryScanResult(
+            DirectoryScanInternalStage.Ready(
+                standaloneBooks = listOf(
+                    ImportCandidateBook(
+                        uriString = "content://tree/books/first.epub",
+                        name = "first.epub",
+                        size = 1000L,
+                        sourceType = ImportSourceFilter.Local
+                    ),
+                    ImportCandidateBook(
+                        uriString = "content://tree/books/third.epub",
+                        name = "third.epub",
+                        size = 1000L,
+                        sourceType = ImportSourceFilter.Local
+                    )
+                ),
+                groups = emptyList()
+            )
+        )
+
+        val snap = coordinator.snapshot.value
+        assertEquals(setOf("content://tree/books/third.epub"), snap.selectedUris)
+        assertTrue(snap.manualBooks.first().isInActiveTransfer)
+        val scannedFirst = (snap.directoryStage as DirectoryScanInternalStage.Ready).standaloneBooks
+            .first { it.uriString == "content://tree/books/first.epub" }
+        assertTrue(scannedFirst.isAlreadyInBookshelf)
     }
 }
