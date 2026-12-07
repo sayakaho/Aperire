@@ -1,5 +1,5 @@
 name: Set up Android & Gradle Environment
-description: Installs JDK, optional Bun, configures Gradle caching with build-cache exclusion, and tunes JVM heap for runner RAM.
+description: Installs JDK, optional Bun, configures Gradle caching with single-writer control and configuration-cache encryption, and tunes JVM heap for runner RAM.
 
 inputs:
   java-version:
@@ -37,8 +37,6 @@ runs:
       with:
         cache-read-only: ${{ inputs.cache-read-only == 'true' || (github.event.repository != null && github.ref_name != github.event.repository.default_branch) }}
         cache-encryption-key: ${{ inputs.cache-encryption-key }}
-        gradle-home-cache-excludes: |
-          caches/build-cache-1
 
     - name: Tune Gradle JVM heap for runner RAM
       shell: bash

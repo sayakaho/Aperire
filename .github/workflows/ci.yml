@@ -182,12 +182,12 @@ jobs:
           bun test --cwd web-reader
           bun build web-reader/src/index.ts --outfile="${RUNNER_TEMP}/reader-bridge.js" --target=browser --format=iife --minify
 
-  android:
-    name: Android (Checks & Build)
+  android-tests:
+    name: Android (Detekt & Unit Tests)
     needs: changes
     if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -204,15 +204,11 @@ jobs:
       - name: Verify AperireIcons manifest
         run: bun run scripts/icons.ts check
 
-      - name: Run Detekt
-        run: ./gradlew detekt --stacktrace
-
-      - name: Run Unit Tests
-        id: unit-tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+      - name: Run Detekt & Unit Tests
+        run: ./gradlew detekt testDebugUnitTest --continue --stacktrace
 
       - name: Upload unit test report on failure
-        if: failure() && steps.unit-tests.outcome == 'failure'
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unit-test-report-${{ github.sha }}
@@ -220,12 +216,29 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  android-lint:
+    name: Android (Lint)
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Android & Gradle environment
+        uses: ./.github/actions/setup-android-env
+        with:
+          cache-read-only: "true"
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
       - name: Run Android Lint
-        id: android-lint
         run: ./gradlew lintDebug --stacktrace
 
       - name: Upload Lint report on failure
-        if: failure() && steps.android-lint.outcome == 'failure'
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lint-results-debug-${{ github.sha }}
@@ -233,14 +246,32 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  android-release:
+    name: Android (Release R8 Verification)
+    needs: changes
+    if: needs.changes.outputs.android_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Android & Gradle environment
+        uses: ./.github/actions/setup-android-env
+        with:
+          setup-bun: "true"
+          cache-read-only: "true"
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
       - name: Build unsigned Release APK (R8)
-        if: needs.changes.outputs.android_release == 'true'
         run: |
           bun install --cwd web-reader --frozen-lockfile
           ./gradlew assembleRelease --stacktrace
 
       - name: Report APK size breakdown
-        if: needs.changes.outputs.android_release == 'true'
         shell: bash
         run: |
           APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
@@ -250,7 +281,7 @@ jobs:
 
   ci-gate:
     name: CI Gate
-    needs: [pr-checks, changes, web-reader, android]
+    needs: [pr-checks, changes, web-reader, android-tests, android-lint, android-release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
