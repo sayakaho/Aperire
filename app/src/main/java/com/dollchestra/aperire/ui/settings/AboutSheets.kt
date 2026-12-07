@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.repository.RemoteRelease
+import com.dollchestra.aperire.domain.system.VersionMath
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
@@ -118,7 +119,7 @@ internal fun AboutUpdateSheet(
                     contentColor = colorScheme.onPrimaryContainer,
                 ) {
                     Text(
-                        text = release.tagName,
+                        text = release.displayVersion,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -489,26 +490,34 @@ private fun AboutChangelogReleaseCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.weight(1f),
                 ) {
+                    val isNightly = VersionMath.isNightlyTag(release.tagName)
                     Surface(
                         shape = PillShape,
                         color = colorScheme.primaryContainer,
                         contentColor = colorScheme.onPrimaryContainer,
                     ) {
                         Text(
-                            text = release.tagName,
+                            text = release.displayVersion,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                         )
                     }
-                    if (release.isPrerelease) {
+                    if (isNightly || release.isPrerelease) {
+                        val badgeAccent = if (isNightly) {
+                            MaterialTheme.accentColors[ExpressiveAccent.Teal]
+                        } else {
+                            amberAccent
+                        }
                         Surface(
                             shape = PillShape,
-                            color = amberAccent.container,
-                            contentColor = amberAccent.onContainer,
+                            color = badgeAccent.container,
+                            contentColor = badgeAccent.onContainer,
                         ) {
                             Text(
-                                text = stringResource(R.string.about_changelog_prerelease),
+                                text = stringResource(
+                                    if (isNightly) R.string.about_changelog_nightly else R.string.about_changelog_prerelease
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),

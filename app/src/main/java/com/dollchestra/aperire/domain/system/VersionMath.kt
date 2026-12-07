@@ -1,43 +1,62 @@
 package com.dollchestra.aperire.domain.system
 
 /**
- * 语义化版本号数学比较算子。
+ * 语义化版本号与 Nightly 构建号数学比较算子。
  */
 object VersionMath {
 
+    private const val NIGHTLY_TAG = "nightly"
     private val PRE_RELEASE_TOKEN_REGEX = Regex("\\d+|[A-Za-z]+")
 
-    fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean {
-        val cleanRemote = remoteTag.trim().removePrefix("v").removePrefix("V").substringBefore('+').trim()
-        val cleanCurrent = currentVersion.trim().removePrefix("v").removePrefix("V").substringBefore('+').trim()
-        if (cleanRemote == cleanCurrent) return false
+    fun isNightlyTag(tag: String): Boolean = tag.trim().equals(NIGHTLY_TAG, ignoreCase = true)
 
-        val remoteCore = cleanRemote.substringBefore('-')
-        val currentCore = cleanCurrent.substringBefore('-')
+    fun isUpdateAvailable(
+        remoteTag: String,
+        currentVersion: String,
+        remoteVersionCode: Long? = null,
+        currentVersionCode: Long? = null,
+    ): Boolean {
+        if (isNightlyTag(remoteTag)) {
+            if (remoteVersionCode != null && currentVersionCode != null) {
+                return remoteVersionCode > currentVersionCode
+            }
+            return false
+        }
+        return isNewerVersion(remoteTag, currentVersion)
+    }
 
-        val remoteParts = remoteCore.split(".").mapNotNull { it.toIntOrNull() }
-        val currentParts = currentCore.split(".").mapNotNull { it.toIntOrNull() }
-        val length = maxOf(remoteParts.size, currentParts.size)
+    fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean =
+        compareVersions(remoteTag, currentVersion) > 0
+
+    fun compareVersions(left: String, right: String): Int {
+        val cleanLeft = left.trim().removePrefix("v").removePrefix("V").substringBefore('+').trim()
+        val cleanRight = right.trim().removePrefix("v").removePrefix("V").substringBefore('+').trim()
+        if (cleanLeft == cleanRight) return 0
+
+        val leftCore = cleanLeft.substringBefore('-')
+        val rightCore = cleanRight.substringBefore('-')
+
+        val leftParts = leftCore.split(".").mapNotNull { it.toIntOrNull() }
+        val rightParts = rightCore.split(".").mapNotNull { it.toIntOrNull() }
+        val length = maxOf(leftParts.size, rightParts.size)
         for (i in 0 until length) {
-            val r = remoteParts.getOrElse(i) { 0 }
-            val c = currentParts.getOrElse(i) { 0 }
-            if (r > c) return true
-            if (r < c) return false
+            val l = leftParts.getOrElse(i) { 0 }
+            val r = rightParts.getOrElse(i) { 0 }
+            if (l != r) return l.compareTo(r)
         }
 
-        val remoteHasPreRelease = cleanRemote.contains('-')
-        val currentHasPreRelease = cleanCurrent.contains('-')
+        val leftHasPreRelease = cleanLeft.contains('-')
+        val rightHasPreRelease = cleanRight.contains('-')
 
-        if (currentHasPreRelease && !remoteHasPreRelease) return true
-        if (!currentHasPreRelease && remoteHasPreRelease) return false
-        if (currentHasPreRelease && remoteHasPreRelease) {
-            return comparePreRelease(
-                remotePre = cleanRemote.substringAfter('-'),
-                currentPre = cleanCurrent.substringAfter('-'),
-            ) > 0
+        return when {
+            !leftHasPreRelease && rightHasPreRelease -> 1
+            leftHasPreRelease && !rightHasPreRelease -> -1
+            leftHasPreRelease && rightHasPreRelease -> comparePreRelease(
+                remotePre = cleanLeft.substringAfter('-'),
+                currentPre = cleanRight.substringAfter('-'),
+            )
+            else -> 0
         }
-
-        return false
     }
 
     private fun comparePreRelease(remotePre: String, currentPre: String): Int {

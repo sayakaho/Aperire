@@ -12,8 +12,10 @@ import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.BuildConfig
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.preferences.UpdateSettingsStore
 import com.dollchestra.aperire.data.repository.AppUpdateRepository
 import com.dollchestra.aperire.data.repository.RemoteRelease
+import com.dollchestra.aperire.domain.system.UpdateChannel
 import com.dollchestra.aperire.domain.system.VersionMath
 import java.io.File
 import java.io.IOException
@@ -99,6 +101,8 @@ sealed interface AboutUiEvent {
 data class AboutUiState(
     val versionName: String = DEFAULT_VERSION_NAME,
     val versionCode: Long = DEFAULT_VERSION_CODE,
+    val isNightlyBuild: Boolean = BuildConfig.IS_NIGHTLY,
+    val updateChannel: UpdateChannel = if (BuildConfig.IS_NIGHTLY) UpdateChannel.NIGHTLY else UpdateChannel.STABLE,
     val updateState: UpdateCheckState = UpdateCheckState.Idle,
     val activeSheet: AboutSheetState = AboutSheetState.None,
 ) {
@@ -111,18 +115,47 @@ data class AboutUiState(
 class AboutSettingsViewModel(
     application: Application,
     private val updateRepository: AppUpdateRepository = AppDataRegistry.appUpdateRepository(application),
+    private val updateSettingsStore: UpdateSettingsStore = AppDataRegistry.updateSettingsStore(application),
+    private val isNightlyBuild: Boolean = BuildConfig.IS_NIGHTLY,
 ) : AndroidViewModel(application) {
 
     constructor(application: Application) : this(
         application = application,
         updateRepository = AppDataRegistry.appUpdateRepository(application),
+        updateSettingsStore = AppDataRegistry.updateSettingsStore(application),
+        isNightlyBuild = BuildConfig.IS_NIGHTLY,
     )
 
     private val _uiState = MutableStateFlow(
-        cachedVersionInfo?.let { (name, code) -> AboutUiState(versionName = name, versionCode = code) }
-            ?: AboutUiState()
+        cachedVersionInfo?.let { (name, code) ->
+            AboutUiState(
+                versionName = name,
+                versionCode = code,
+                isNightlyBuild = isNightlyBuild,
+                updateChannel = if (isNightlyBuild) UpdateChannel.NIGHTLY else UpdateChannel.STABLE,
+            )
+        } ?: AboutUiState(
+            isNightlyBuild = isNightlyBuild,
+            updateChannel = if (isNightlyBuild) UpdateChannel.NIGHTLY else UpdateChannel.STABLE,
+        )
     )
     val uiState: StateFlow<AboutUiState> = _uiState.asStateFlow()
+
+    init {
+        if (!isNightlyBuild) {
+            viewModelScope.launch {
+                updateSettingsStore.channelFlow.collect { channel ->
+                    _uiState.update { current ->
+                        if (current.updateChannel == channel) {
+                            current
+                        } else {
+                            current.copy(updateChannel = channel)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private val _uiEvents = Channel<AboutUiEvent>(Channel.BUFFERED)
     val uiEvents: Flow<AboutUiEvent> = _uiEvents.receiveAsFlow()
@@ -143,6 +176,22 @@ class AboutSettingsViewModel(
         null
     }
 
+    fun selectUpdateChannel(channel: UpdateChannel) {
+        if (isNightlyBuild || channel == UpdateChannel.NIGHTLY) return
+        _uiState.update { current ->
+            if (current.updateChannel == channel) return@update current
+            val nextUpdateState = if (current.updateState is UpdateCheckState.Downloading) {
+                current.updateState
+            } else {
+                UpdateCheckState.Idle
+            }
+            current.copy(updateChannel = channel, updateState = nextUpdateState)
+        }
+        viewModelScope.launch {
+            updateSettingsStore.updateChannel(channel)
+        }
+    }
+
     fun checkForUpdates() {
         when (_uiState.value.updateState) {
             is UpdateCheckState.Available,
@@ -159,12 +208,24 @@ class AboutSettingsViewModel(
         if (!tryEnterCheckingState()) return
 
         viewModelScope.launch {
-            val installedVersion = versionLoadDeferred?.await()?.first
-                ?: cachedVersionInfo?.first
-                ?: withContext(Dispatchers.IO) { loadVersionInfo(getApplication()).first }
-            val result = updateRepository.fetchLatestRelease(supportedAbis = Build.SUPPORTED_ABIS.toList())
+            val (installedVersion, installedVersionCode) = versionLoadDeferred?.await()
+                ?: cachedVersionInfo
+                ?: withContext(Dispatchers.IO) { loadVersionInfo(getApplication()) }
+            val channel = _uiState.value.updateChannel
+            val result = updateRepository.fetchLatestRelease(
+                channel = channel,
+                supportedAbis = Build.SUPPORTED_ABIS.toList(),
+            )
             result.onSuccess { release ->
-                if (release != null && VersionMath.isNewerVersion(release.tagName, installedVersion)) {
+                if (
+                    release != null &&
+                    VersionMath.isUpdateAvailable(
+                        remoteTag = release.tagName,
+                        currentVersion = installedVersion,
+                        remoteVersionCode = release.versionCode,
+                        currentVersionCode = installedVersionCode,
+                    )
+                ) {
                     _uiState.update {
                         it.copy(
                             updateState = UpdateCheckState.Available(release),
@@ -388,6 +449,7 @@ class AboutSettingsViewModel(
     companion object {
         const val GITHUB_REPO = AppUpdateRepository.GITHUB_REPO
         const val GITHUB_RELEASES = AppUpdateRepository.GITHUB_RELEASES
+        const val GITHUB_NIGHTLY_RELEASE = AppUpdateRepository.GITHUB_NIGHTLY_RELEASE
         const val GITHUB_ISSUES = AppUpdateRepository.GITHUB_ISSUES
         const val GITHUB_LICENSE = AppUpdateRepository.GITHUB_LICENSE
         const val GITHUB_PRIVACY_POLICY = AppUpdateRepository.GITHUB_PRIVACY_POLICY

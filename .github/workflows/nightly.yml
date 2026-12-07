@@ -1,4 +1,4 @@
-name: Nightly Audit
+name: Nightly Audit & Release
 
 on:
   schedule:
@@ -7,7 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: "Run full audit even if main has no new commits since the last successful nightly"
+        description: "Run full audit and build even if main has no new commits since the last successful nightly"
+        required: false
+        type: boolean
+        default: true
+      publish:
+        description: "Publish signed APK to the rolling nightly pre-release (requires NIGHTLY_SIGNING_* secrets)"
         required: false
         type: boolean
         default: true
@@ -54,11 +59,11 @@ jobs:
           fi
 
   full-audit:
-    name: Full Audit (Web Reader, Detekt, Tests, Lint & R8)
+    name: Full Audit (Web Reader, Detekt, Tests & Lint)
     needs: gate
     if: needs.gate.outputs.should_run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -106,16 +111,252 @@ jobs:
           path: app/build/reports/lint-results-debug.*
           if-no-files-found: ignore
 
-      - name: Reset Gradle daemon before R8
-        run: ./gradlew --stop
+  build-and-publish-nightly:
+    name: Build & Publish Nightly APK (R8)
+    needs: [gate, full-audit]
+    if: needs.gate.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
-      - name: Build unsigned Release APK (R8)
-        run: ./gradlew assembleRelease --stacktrace
+      - name: Resolve nightly version metadata
+        id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          BASE_VER="$(sed -n 's/.*?: "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*x-release-please-version.*/\1/p' app/build.gradle.kts | head -n 1)"
+          if [ -z "$BASE_VER" ]; then
+            BASE_VER="0.1.0"
+          fi
+          DATE_STAMP="$(date -u +%Y%m%d)"
+          DATE_DISPLAY="$(date -u +%Y-%m-%d)"
+          SHORT_SHA="$(git rev-parse --short=7 HEAD)"
+          VERSION_NAME="${BASE_VER}-nightly.${DATE_STAMP}.${SHORT_SHA}"
+          VERSION_CODE="$(date -u +%y%m%d%H)"
 
-      - name: Report APK size breakdown
+          PREV_BODY="$(gh api "repos/${REPO}/releases/tags/nightly" --jq '.body // ""' 2>/dev/null || true)"
+          PREV_CODE="$(printf '%s' "$PREV_BODY" | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+          if [ -n "$PREV_CODE" ] && [ "$VERSION_CODE" -le "$PREV_CODE" ]; then
+            VERSION_CODE=$((PREV_CODE + 1))
+          fi
+
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "date_display=$DATE_DISPLAY" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Check nightly signing secrets
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.NIGHTLY_SIGNING_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.NIGHTLY_SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.NIGHTLY_SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.NIGHTLY_SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/nightly.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::NIGHTLY_SIGNING_* secrets are not fully configured; running unsigned R8 verification and skipping rolling release publish."
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Web Reader dependencies
+        run: bun install --cwd web-reader --frozen-lockfile
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Tune Gradle JVM heap for runner RAM
+        run: sh scripts/ci-tune-gradle-heap.sh
+
+      - name: Build Nightly APK (R8)
+        env:
+          NIGHTLY_SIGNING_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          NIGHTLY_SIGNING_STORE_PASSWORD: ${{ secrets.NIGHTLY_SIGNING_STORE_PASSWORD }}
+          NIGHTLY_SIGNING_KEY_ALIAS: ${{ secrets.NIGHTLY_SIGNING_KEY_ALIAS }}
+          NIGHTLY_SIGNING_KEY_PASSWORD: ${{ secrets.NIGHTLY_SIGNING_KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleNightly \
+            -PaperireVersionName="${{ steps.version.outputs.name }}" \
+            -PaperireVersionCode="${{ steps.version.outputs.code }}" \
+            --stacktrace
+
+      - name: Prepare nightly artifacts & size report
+        id: artifacts
+        shell: bash
+        env:
+          HAS_SIGNING: ${{ steps.signing.outputs.has_signing }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          if [ "$HAS_SIGNING" = "true" ]; then
+            APK_SRC="$(find app/build/outputs/apk/nightly -maxdepth 1 -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)"
+            if [ -z "$APK_SRC" ]; then
+              echo "Expected a signed nightly APK in app/build/outputs/apk/nightly, found none." >&2
+              ls -la app/build/outputs/apk/nightly || true
+              exit 1
+            fi
+          else
+            APK_SRC="$(find app/build/outputs/apk/nightly -maxdepth 1 -name '*.apk' | head -n 1)"
+          fi
+
+          if [ -z "$APK_SRC" ]; then
+            echo "Expected a nightly APK in app/build/outputs/apk/nightly, found none." >&2
+            exit 1
+          fi
+
+          python3 scripts/apk-size-report.py "$APK_SRC" --title "Nightly ${VERSION_NAME} APK Size Breakdown" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          if [ "$HAS_SIGNING" = "true" ]; then
+            mkdir -p release-dist
+            APK_NAME="Aperire-Nightly.apk"
+            cp "$APK_SRC" "release-dist/${APK_NAME}"
+            (cd release-dist && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
+            APK_SHA256="$(awk '{print $1}' release-dist/SHA256SUMS.txt)"
+            APK_BYTES="$(wc -c < "release-dist/${APK_NAME}" | tr -d '[:space:]')"
+            APK_SIZE="$(awk -v b="$APK_BYTES" 'BEGIN { printf "%.1f MB", b / 1048576 }')"
+            echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+            echo "apk_size=$APK_SIZE" >> "$GITHUB_OUTPUT"
+            echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Archive Nightly R8 mapping file
+        uses: actions/upload-artifact@v7
+        with:
+          name: r8-mapping-nightly-${{ steps.version.outputs.code }}
+          path: app/build/outputs/mapping/nightly/mapping.txt
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Attest Nightly APK build provenance
+        if: >-
+          steps.signing.outputs.has_signing == 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name != 'workflow_dispatch' || inputs.publish) &&
+          github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: release-dist/Aperire-Nightly.apk
+
+      - name: Prepare rolling nightly release notes
+        id: notes
+        if: >-
+          steps.signing.outputs.has_signing == 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name != 'workflow_dispatch' || inputs.publish)
+        shell: bash
+        env:
+          REPO: ${{ github.repository }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          DATE_DISPLAY: ${{ steps.version.outputs.date_display }}
+          SHORT_SHA: ${{ steps.version.outputs.short_sha }}
+          HEAD_SHA: ${{ github.sha }}
+          APK_NAME: ${{ steps.artifacts.outputs.apk_name }}
+          APK_SIZE: ${{ steps.artifacts.outputs.apk_size }}
+          APK_SHA256: ${{ steps.artifacts.outputs.apk_sha256 }}
+        run: |
+          LAST_STABLE_TAG="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+          if [ -n "$LAST_STABLE_TAG" ]; then
+            COMMIT_LIST="$(git log "${LAST_STABLE_TAG}..HEAD" --no-merges --max-count=30 --format="- %s (\`%h\`)" || true)"
+            RANGE_HEADING="### Changes since \`${LAST_STABLE_TAG}\`"
+          else
+            COMMIT_LIST="$(git log -n 20 --no-merges --format="- %s (\`%h\`)" || true)"
+            RANGE_HEADING="### Recent commits"
+          fi
+          if [ -z "$COMMIT_LIST" ]; then
+            COMMIT_LIST="- No new code commits since \`${LAST_STABLE_TAG}\`."
+          fi
+
+          APK_URL="https://github.com/${REPO}/releases/download/nightly/${APK_NAME}"
+          NOTES_FILE="release-dist/NIGHTLY_NOTES.md"
+          cat > "$NOTES_FILE" <<EOF
+          <!-- aperire-nightly-meta: versionName=${VERSION_NAME} versionCode=${VERSION_CODE} -->
+          Automated nightly build from \`main\` (\`${SHORT_SHA}\`) on **${DATE_DISPLAY}**.
+
+          > [!NOTE]
+          > **Aperire Nightly** uses a separate package ID (\`com.dollchestra.aperire.nightly\`) and signing key, so it installs alongside the Stable release without overwriting your reading library. Expect experimental changes and occasional database resets.
+
+          ${RANGE_HEADING}
+
+          ${COMMIT_LIST}
+
+          <!-- aperire-release-footer -->
+          ---
+
+          ### Download & Verification
+
+          | File | Version | Size | Min Android | Signed |
+          | :--- | :--- | :--- | :--- | :--- |
+          | [\`${APK_NAME}\`](${APK_URL}) | \`${VERSION_NAME}\` (\`${VERSION_CODE}\`) | \`${APK_SIZE}\` | Android 12 (\`API 31\`)+ | Nightly Key + SLSA Provenance |
+
+          <details>
+          <summary>Verify APK integrity (SHA-256 &amp; SLSA Provenance)</summary>
+
+          **SHA-256**
+          \`\`\`text
+          ${APK_SHA256}  ${APK_NAME}
+          \`\`\`
+
+          **Verify checksum**
+          \`\`\`bash
+          sha256sum -c SHA256SUMS.txt
+          \`\`\`
+
+          **Verify GitHub SLSA build provenance**
+          \`\`\`bash
+          gh attestation verify ${APK_NAME} -R ${REPO}
+          \`\`\`
+
+          </details>
+          EOF
+          echo "body_path=$NOTES_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Move rolling nightly tag to HEAD
+        if: >-
+          steps.signing.outputs.has_signing == 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name != 'workflow_dispatch' || inputs.publish)
         shell: bash
         run: |
-          APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
-          if [ -n "$APK_PATH" ]; then
-            python3 scripts/apk-size-report.py "$APK_PATH" --title "Nightly Release APK Size Breakdown" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
+          git tag -f nightly "${GITHUB_SHA}"
+          git push origin refs/tags/nightly --force
+
+      - name: Publish Rolling Nightly Pre-release
+        if: >-
+          steps.signing.outputs.has_signing == 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name != 'workflow_dispatch' || inputs.publish)
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: nightly
+          name: Aperire Nightly (${{ steps.version.outputs.name }})
+          prerelease: true
+          make_latest: false
+          body_path: ${{ steps.notes.outputs.body_path }}
+          files: |
+            release-dist/Aperire-Nightly.apk
+            release-dist/SHA256SUMS.txt

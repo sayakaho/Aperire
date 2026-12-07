@@ -2,6 +2,7 @@ package com.dollchestra.aperire.data.repository
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dollchestra.aperire.domain.system.UpdateChannel
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.Locale
@@ -29,7 +30,7 @@ class AppUpdateRepositoryTest {
             baseOkHttpClient = mockHttpClient(code = 404, body = """{"message":"Not Found"}""")
         )
 
-        val result = repository.fetchLatestRelease(listOf("arm64-v8a"))
+        val result = repository.fetchLatestRelease(supportedAbis = listOf("arm64-v8a"))
 
         assertTrue(result.isSuccess)
         assertNull(result.getOrNull())
@@ -65,7 +66,7 @@ class AppUpdateRepositoryTest {
             baseOkHttpClient = mockHttpClient(code = 200, body = payload)
         )
 
-        val release = repository.fetchLatestRelease(listOf("arm64-v8a", "armeabi-v7a")).getOrThrow()
+        val release = repository.fetchLatestRelease(supportedAbis = listOf("arm64-v8a", "armeabi-v7a")).getOrThrow()
 
         assertNotNull(release)
         assertEquals("v0.2.0", release?.tagName)
@@ -85,6 +86,103 @@ class AppUpdateRepositoryTest {
         val chosen = AppUpdateRepository.selectBestApkAsset(assets, listOf("arm64-v8a"))
 
         assertEquals("aperire-universal.apk", chosen?.name)
+    }
+
+    @Test
+    fun fetchLatestRelease_previewChannelSelectsHighestNonNightlyRelease() = runTest {
+        val payload = """
+            [
+              {
+                "tag_name": "nightly",
+                "name": "Aperire Nightly",
+                "prerelease": true,
+                "draft": false,
+                "html_url": "https://github.com/sayakaho/Aperire/releases/tag/nightly",
+                "assets": []
+              },
+              {
+                "tag_name": "v0.2.0-beta.2",
+                "name": "Aperire v0.2.0-beta.2",
+                "prerelease": true,
+                "draft": false,
+                "html_url": "https://github.com/sayakaho/Aperire/releases/tag/v0.2.0-beta.2",
+                "assets": []
+              },
+              {
+                "tag_name": "v0.2.0-rc.1",
+                "name": "Aperire v0.2.0-rc.1",
+                "prerelease": true,
+                "draft": false,
+                "html_url": "https://github.com/sayakaho/Aperire/releases/tag/v0.2.0-rc.1",
+                "assets": []
+              },
+              {
+                "tag_name": "v0.1.0",
+                "name": "Aperire v0.1.0",
+                "prerelease": false,
+                "draft": false,
+                "html_url": "https://github.com/sayakaho/Aperire/releases/tag/v0.1.0",
+                "assets": []
+              }
+            ]
+        """.trimIndent()
+        val repository = AppUpdateRepository(
+            baseOkHttpClient = mockHttpClient(code = 200, body = payload)
+        )
+
+        val release = repository.fetchLatestRelease(channel = UpdateChannel.PREVIEW).getOrThrow()
+
+        assertNotNull(release)
+        assertEquals("v0.2.0-rc.1", release?.tagName)
+    }
+
+    @Test
+    fun fetchLatestRelease_nightlyChannelFetchesRollingTagAndParsesMeta() = runTest {
+        val sha256 = "b".repeat(64)
+        var requestedUrl: String? = null
+        val client = OkHttpClient.Builder()
+            .addInterceptor(
+                Interceptor { chain ->
+                    requestedUrl = chain.request().url.toString()
+                    val payload = """
+                        {
+                          "tag_name": "nightly",
+                          "name": "Aperire Nightly (0.1.1-nightly.20261207.a1b2c3d)",
+                          "body": "<!-- aperire-nightly-meta: versionName=0.1.1-nightly.20261207.a1b2c3d versionCode=26120718 -->\nAutomated nightly build.",
+                          "published_at": "2026-12-07T18:00:00Z",
+                          "html_url": "https://github.com/sayakaho/Aperire/releases/tag/nightly",
+                          "prerelease": true,
+                          "assets": [
+                            {
+                              "name": "Aperire-Nightly.apk",
+                              "browser_download_url": "https://github.com/sayakaho/Aperire/releases/download/nightly/Aperire-Nightly.apk",
+                              "size": 4096,
+                              "digest": "sha256:$sha256"
+                            }
+                          ]
+                        }
+                    """.trimIndent()
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(payload.toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            )
+            .build()
+        val repository = AppUpdateRepository(baseOkHttpClient = client)
+
+        val release = repository.fetchLatestRelease(channel = UpdateChannel.NIGHTLY).getOrThrow()
+
+        assertEquals("https://api.github.com/repos/sayakaho/Aperire/releases/tags/nightly", requestedUrl)
+        assertNotNull(release)
+        assertEquals("nightly", release?.tagName)
+        assertEquals("0.1.1-nightly.20261207.a1b2c3d", release?.versionName)
+        assertEquals("0.1.1-nightly.20261207.a1b2c3d", release?.displayVersion)
+        assertEquals(26120718L, release?.versionCode)
+        assertEquals("Aperire-Nightly.apk", release?.apkAsset?.name)
     }
 
     @Test

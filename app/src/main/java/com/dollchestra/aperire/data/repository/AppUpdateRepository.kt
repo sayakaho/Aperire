@@ -3,6 +3,8 @@ package com.dollchestra.aperire.data.repository
 import android.content.Context
 import android.content.pm.PackageManager
 import com.dollchestra.aperire.BuildConfig
+import com.dollchestra.aperire.domain.system.UpdateChannel
+import com.dollchestra.aperire.domain.system.VersionMath
 import com.dollchestra.aperire.data.diagnostics.DiagnosticEnvironmentSnapshot
 import com.dollchestra.aperire.data.diagnostics.DiagnosticLogManager
 import java.io.File
@@ -38,7 +40,12 @@ data class RemoteRelease(
     val htmlUrl: String,
     val isPrerelease: Boolean = false,
     val apkAsset: ReleaseApkAsset? = null,
-)
+    val versionName: String? = null,
+    val versionCode: Long? = null,
+) {
+    val displayVersion: String
+        get() = versionName?.takeIf { it.isNotBlank() } ?: tagName
+}
 
 class AppUpdateRepository(
     baseOkHttpClient: OkHttpClient = defaultOkHttpClient(),
@@ -48,6 +55,7 @@ class AppUpdateRepository(
     private val normalizedRepo: String = githubRepo.trim().trim('/').ifBlank { DEFAULT_GITHUB_REPO }
     private val normalizedToken: String = githubToken.trim()
     private val latestReleaseApiUrl: String = "https://api.github.com/repos/$normalizedRepo/releases/latest"
+    private val nightlyReleaseApiUrl: String = "https://api.github.com/repos/$normalizedRepo/releases/tags/$NIGHTLY_RELEASE_TAG"
     private val releasesApiUrl: String = "https://api.github.com/repos/$normalizedRepo/releases"
     private val fallbackReleasesHtmlUrl: String = "https://github.com/$normalizedRepo/releases"
 
@@ -79,13 +87,28 @@ class AppUpdateRepository(
         .build()
 
     suspend fun fetchLatestRelease(
+        channel: UpdateChannel = UpdateChannel.STABLE,
         supportedAbis: List<String> = emptyList(),
+    ): Result<RemoteRelease?> = when (channel) {
+        UpdateChannel.STABLE -> fetchSingleRelease(latestReleaseApiUrl, supportedAbis)
+        UpdateChannel.NIGHTLY -> fetchSingleRelease(nightlyReleaseApiUrl, supportedAbis)
+        UpdateChannel.PREVIEW -> fetchReleases(
+            perPage = DEFAULT_RELEASES_PER_PAGE,
+            supportedAbis = supportedAbis,
+        ).map { releases ->
+            selectLatestPreviewRelease(releases)
+        }
+    }
+
+    private suspend fun fetchSingleRelease(
+        url: String,
+        supportedAbis: List<String>,
     ): Result<RemoteRelease?> = withContext(Dispatchers.IO) {
         try {
-            val request = buildGitHubApiRequest(latestReleaseApiUrl)
+            val request = buildGitHubApiRequest(url)
 
             apiClient.newCall(request).execute().use { response ->
-                // GitHub returns 404 when a repository has no published non-prerelease releases yet.
+                // GitHub returns 404 when no matching published release exists yet.
                 if (response.code == HTTP_NOT_FOUND) {
                     return@withContext Result.success(null)
                 }
@@ -288,6 +311,7 @@ class AppUpdateRepository(
     companion object {
         const val GITHUB_REPO = "https://github.com/sayakaho/Aperire"
         const val GITHUB_RELEASES = "$GITHUB_REPO/releases"
+        const val GITHUB_NIGHTLY_RELEASE = "$GITHUB_RELEASES/tag/nightly"
         const val GITHUB_ISSUES = "$GITHUB_REPO/issues"
         const val GITHUB_NEW_ISSUE = "$GITHUB_ISSUES/new"
         const val GITHUB_LICENSE = "$GITHUB_REPO/blob/main/LICENSE"
@@ -295,6 +319,7 @@ class AppUpdateRepository(
         const val CONTACT_EMAIL = "contact@dollchestra.com"
 
         private const val DEFAULT_GITHUB_REPO = "sayakaho/Aperire"
+        private const val NIGHTLY_RELEASE_TAG = "nightly"
         private const val MAX_ISSUE_TITLE_CHARS = 100
         private const val MAX_ISSUE_CRASH_SNIPPET_CHARS = 1_200
         private const val GITHUB_API_HOST = "api.github.com"
@@ -312,6 +337,10 @@ class AppUpdateRepository(
         private const val MAX_APK_DOWNLOAD_BYTES = 256L * 1024L * 1024L
         private const val SHA256_PREFIX = "sha256:"
         private val HEX_SHA256_REGEX = Regex("^[0-9a-fA-F]{64}$")
+        // Matches machine-readable nightly metadata emitted by .github/workflows/nightly.yml
+        private val NIGHTLY_META_REGEX = Regex(
+            """<!--\s*aperire-nightly-meta:\s*versionName=([^\s]+)\s+versionCode=(\d+)\s*-->"""
+        )
         private val TRUSTED_DOWNLOAD_HOST_SUFFIXES = listOf(
             "github.com",
             "githubusercontent.com",
@@ -382,6 +411,9 @@ class AppUpdateRepository(
             val publishedAt = json.optString("published_at").trim()
             val isPrerelease = json.optBoolean("prerelease", false)
             val assets = parseApkAssets(json.optJSONArray("assets"))
+            val nightlyMeta = NIGHTLY_META_REGEX.find(body)
+            val metaVersionName = nightlyMeta?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+            val metaVersionCode = nightlyMeta?.groupValues?.getOrNull(2)?.toLongOrNull()
 
             return RemoteRelease(
                 tagName = tagName,
@@ -391,7 +423,15 @@ class AppUpdateRepository(
                 htmlUrl = htmlUrl,
                 isPrerelease = isPrerelease,
                 apkAsset = selectBestApkAsset(assets, supportedAbis),
+                versionName = metaVersionName,
+                versionCode = metaVersionCode,
             )
+        }
+
+        internal fun selectLatestPreviewRelease(releases: List<RemoteRelease>): RemoteRelease? {
+            return releases
+                .filterNot { VersionMath.isNightlyTag(it.tagName) }
+                .maxWithOrNull { left, right -> VersionMath.compareVersions(left.tagName, right.tagName) }
         }
 
         internal fun selectBestApkAsset(

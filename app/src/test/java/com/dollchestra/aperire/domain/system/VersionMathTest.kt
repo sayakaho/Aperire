@@ -38,4 +38,36 @@ class VersionMathTest {
         assertFalse(VersionMath.isNewerVersion("v0.1.0-rc.2", "0.1.0-rc.10"))
         assertFalse(VersionMath.isNewerVersion("v0.1.0+build.1", "0.1.0"))
     }
+
+    @Test
+    fun isUpdateAvailable_usesVersionCodeForRollingNightlyTag() {
+        assertTrue(VersionMath.isNightlyTag("nightly"))
+        assertTrue(VersionMath.isNightlyTag(" NIGHTLY "))
+        assertFalse(VersionMath.isNightlyTag("v0.1.1-nightly.20261207"))
+
+        assertTrue(
+            VersionMath.isUpdateAvailable(
+                remoteTag = "nightly",
+                currentVersion = "0.1.1-nightly.20261206.abcdef0",
+                remoteVersionCode = 26120718L,
+                currentVersionCode = 26120618L,
+            )
+        )
+        assertFalse(
+            VersionMath.isUpdateAvailable(
+                remoteTag = "nightly",
+                currentVersion = "0.1.1-nightly.20261207.abcdef0",
+                remoteVersionCode = 26120718L,
+                currentVersionCode = 26120718L,
+            )
+        )
+        assertFalse(
+            VersionMath.isUpdateAvailable(
+                remoteTag = "nightly",
+                currentVersion = "0.1.1-nightly.20261207.abcdef0",
+                remoteVersionCode = null,
+                currentVersionCode = 26120718L,
+            )
+        )
+    }
 }

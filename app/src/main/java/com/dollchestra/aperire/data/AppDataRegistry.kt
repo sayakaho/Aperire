@@ -13,6 +13,7 @@ import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
 import com.dollchestra.aperire.data.preferences.ReadingSettingsStore
 import com.dollchestra.aperire.data.preferences.S3ConfigStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
+import com.dollchestra.aperire.data.preferences.UpdateSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
 import com.dollchestra.aperire.data.remote.transfer.CloudDirectoryScanner
 import com.dollchestra.aperire.data.remote.transfer.CloudScanCacheStore
@@ -77,6 +78,7 @@ object AppDataRegistry {
         val appLanguageStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AppLanguageStore(context) }
         val onboardingSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { OnboardingSettingsStore(context) }
         val developerSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { DeveloperSettingsStore(context) }
+        val updateSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { UpdateSettingsStore(context) }
         val bookManagementSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookManagementSettingsStore(context) }
         val webDavConfigStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { WebDavConfigStore(context) }
         val s3ConfigStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { S3ConfigStore(context) }
@@ -214,6 +216,8 @@ object AppDataRegistry {
     fun onboardingSettingsStore(context: Context): OnboardingSettingsStore = holder(context).onboardingSettingsStore
 
     fun developerSettingsStore(context: Context): DeveloperSettingsStore = holder(context).developerSettingsStore
+
+    fun updateSettingsStore(context: Context): UpdateSettingsStore = holder(context).updateSettingsStore
 
     fun bookManagementSettingsStore(context: Context): BookManagementSettingsStore = holder(context).bookManagementSettingsStore
 

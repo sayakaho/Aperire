@@ -78,6 +78,8 @@ android {
             "\"${updateGithubToken.replace("\"", "\\\"")}\""
         )
 
+        buildConfigField("boolean", "IS_NIGHTLY", "false")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -100,6 +102,19 @@ android {
         !releaseKeyAlias.isNullOrBlank() &&
         !releaseKeyPassword.isNullOrBlank()
 
+    val nightlyStorePath = providers.environmentVariable("NIGHTLY_SIGNING_KEYSTORE_PATH").orNull
+        ?: keystoreProperties.getProperty("nightlyStoreFile")
+    val nightlyStorePassword = providers.environmentVariable("NIGHTLY_SIGNING_STORE_PASSWORD").orNull
+        ?: keystoreProperties.getProperty("nightlyStorePassword")
+    val nightlyKeyAlias = providers.environmentVariable("NIGHTLY_SIGNING_KEY_ALIAS").orNull
+        ?: keystoreProperties.getProperty("nightlyKeyAlias")
+    val nightlyKeyPassword = providers.environmentVariable("NIGHTLY_SIGNING_KEY_PASSWORD").orNull
+        ?: keystoreProperties.getProperty("nightlyKeyPassword")
+    val hasNightlySigning = !nightlyStorePath.isNullOrBlank() &&
+        !nightlyStorePassword.isNullOrBlank() &&
+        !nightlyKeyAlias.isNullOrBlank() &&
+        !nightlyKeyPassword.isNullOrBlank()
+
     signingConfigs {
         getByName("debug") {
             val sharedDebugKey = rootProject.file("keystore/debug.keystore")
@@ -116,6 +131,14 @@ android {
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
+            }
+        }
+        if (hasNightlySigning) {
+            create("nightly") {
+                storeFile = file(nightlyStorePath!!)
+                storePassword = nightlyStorePassword
+                keyAlias = nightlyKeyAlias
+                keyPassword = nightlyKeyPassword
             }
         }
     }
@@ -138,6 +161,17 @@ android {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
+        }
+        create("nightly") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".nightly"
+            manifestPlaceholders["appName"] = "Aperire Nightly"
+            manifestPlaceholders["oneDriveAuthScheme"] = "aperire-nightly"
+            buildConfigField("String", "ONEDRIVE_REDIRECT_URI", "\"aperire-nightly://auth/onedrive\"")
+            buildConfigField("boolean", "IS_NIGHTLY", "true")
+            matchingFallbacks += listOf("release")
+            // Explicitly override release signing so nightly never falls back to the production key.
+            signingConfig = if (hasNightlySigning) signingConfigs.getByName("nightly") else null
         }
     }
     compileOptions {

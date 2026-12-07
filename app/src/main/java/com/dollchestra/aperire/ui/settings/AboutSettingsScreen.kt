@@ -92,10 +92,13 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.repository.RemoteRelease
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.domain.system.UpdateChannel
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import java.io.File
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedItemSubtitle
@@ -164,6 +167,7 @@ private object AboutSettingsDefaults {
 
 sealed interface AboutAction {
     data object CheckForUpdates : AboutAction
+    data class SelectUpdateChannel(val channel: UpdateChannel) : AboutAction
     data object StartOrResumeInstall : AboutAction
     data object CancelUpdateDownload : AboutAction
     data object OpenChangelog : AboutAction
@@ -275,6 +279,7 @@ private fun dispatchAboutAction(
         AboutAction.OpenLicenses -> onNavigateToLicenses()
         AboutAction.OpenDeveloperOptions -> onNavigateToDeveloperOptions()
         AboutAction.CheckForUpdates -> viewModel.checkForUpdates()
+        is AboutAction.SelectUpdateChannel -> viewModel.selectUpdateChannel(action.channel)
         AboutAction.StartOrResumeInstall -> viewModel.startOrResumeUpdateInstall()
         AboutAction.CancelUpdateDownload -> viewModel.cancelUpdateDownload()
         AboutAction.OpenChangelog -> viewModel.openChangelog(forceRefresh = false)
@@ -354,6 +359,7 @@ fun AboutSettingsContent(
             item(key = "about_hero", contentType = "about_hero") {
                 AboutBrandHeroCard(
                     fullVersionText = fullVersionText,
+                    isNightlyBuild = uiState.isNightlyBuild,
                     updateState = uiState.updateState,
                     scrollOffsetPxProvider = {
                         if (listState.firstVisibleItemIndex == 0) {
@@ -371,6 +377,35 @@ fun AboutSettingsContent(
                             bottom = AboutSettingsDefaults.HeroBottomSpacing
                         )
                 )
+            }
+
+            item(key = "header_updates", contentType = "section_header") {
+                SectionHeader(title = stringResource(R.string.about_section_version))
+            }
+            segmentedGroup(
+                keyPrefix = "about_updates",
+                bottomSpacing = AperireListSpacing.SectionGap,
+            ) {
+                item(key = "update_channel") {
+                    AboutUpdateChannelListItem(
+                        channel = uiState.updateChannel,
+                        isNightlyBuild = uiState.isNightlyBuild,
+                        enabled = uiState.updateState !is UpdateCheckState.Downloading,
+                        onSelectChannel = { onAction(AboutAction.SelectUpdateChannel(it)) },
+                    )
+                }
+                if (!uiState.isNightlyBuild) {
+                    item(key = "nightly_builds") {
+                        AboutAccentedListItem(
+                            title = stringResource(R.string.about_nightly_builds),
+                            subtitle = stringResource(R.string.about_nightly_builds_desc),
+                            icon = AperireIcons.SystemUpdate,
+                            accent = accents[ExpressiveAccent.Teal],
+                            trailingIcon = AperireIcons.OpenInNew,
+                            onClick = { onAction(AboutAction.OpenUrl(AboutSettingsViewModel.GITHUB_NIGHTLY_RELEASE)) }
+                        )
+                    }
+                }
             }
 
             item(key = "header_project", contentType = "section_header") {
@@ -515,6 +550,7 @@ fun AboutSettingsContent(
 @Composable
 private fun AboutBrandHeroCard(
     fullVersionText: String,
+    isNightlyBuild: Boolean,
     updateState: UpdateCheckState,
     scrollOffsetPxProvider: () -> Float,
     onCopyVersion: () -> Unit,
@@ -524,7 +560,7 @@ private fun AboutBrandHeroCard(
     val haptics = AperireHaptics.current
     val colorScheme = MaterialTheme.colorScheme
     val accents = MaterialTheme.accentColors
-    val coralPair = accents[ExpressiveAccent.Coral]
+    val brandPair = accents[if (isNightlyBuild) ExpressiveAccent.Teal else ExpressiveAccent.Coral]
     val amberPair = accents[ExpressiveAccent.Amber]
     val isDark = colorScheme.isDark
 
@@ -535,7 +571,7 @@ private fun AboutBrandHeroCard(
         label = "about_emblem_tap_spin"
     )
 
-    val topRightMist = lerp(coralPair.container, colorScheme.primaryContainer, 0.45f)
+    val topRightMist = lerp(brandPair.container, colorScheme.primaryContainer, 0.45f)
         .copy(alpha = if (isDark) 0.28f else 0.48f)
     val bottomLeftMist = amberPair.container
         .copy(alpha = if (isDark) 0.14f else 0.24f)
@@ -612,7 +648,7 @@ private fun AboutBrandHeroCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     val emblemShape = RoundedCornerShape(AboutSettingsDefaults.EmblemCornerRadius)
-                    val emblemContainer = lerp(colorScheme.surfaceContainerLow, coralPair.container, if (isDark) 0.24f else 0.34f)
+                    val emblemContainer = lerp(colorScheme.surfaceContainerLow, brandPair.container, if (isDark) 0.24f else 0.34f)
                     Surface(
                         shape = emblemShape,
                         color = emblemContainer,
@@ -635,6 +671,7 @@ private fun AboutBrandHeroCard(
                         Box(contentAlignment = Alignment.Center) {
                             AperireBrandFlowerEmblem(
                                 isDark = isDark,
+                                isNightly = isNightlyBuild,
                                 modifier = Modifier
                                     .size(AboutSettingsDefaults.EmblemFlowerSize)
                                     .graphicsLayer { rotationZ = emblemSpinState.value }
@@ -683,6 +720,12 @@ private fun AboutBrandHeroCard(
                         label = AboutSettingsDefaults.LICENSE_BADGE_LABEL,
                         emphasized = true
                     )
+                    if (isNightlyBuild) {
+                        AboutMetaChip(
+                            label = stringResource(R.string.about_update_channel_nightly),
+                            emphasized = true
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -792,7 +835,10 @@ private fun AboutUpdateActionStrip(
     val context = LocalContext.current
     val subtitle = when (updateState) {
         is UpdateCheckState.Checking -> stringResource(R.string.about_checking_update)
-        is UpdateCheckState.Available -> stringResource(R.string.about_update_available, updateState.release.tagName)
+        is UpdateCheckState.Available -> stringResource(
+            R.string.about_update_available,
+            updateState.release.displayVersion,
+        )
         is UpdateCheckState.Downloading -> {
             if (updateState.totalBytes > 0L) {
                 stringResource(
@@ -806,7 +852,7 @@ private fun AboutUpdateActionStrip(
         }
         is UpdateCheckState.ReadyToInstall -> stringResource(
             R.string.about_update_ready_install,
-            updateState.release.tagName,
+            updateState.release.displayVersion,
         )
         is UpdateCheckState.UpToDate -> stringResource(R.string.about_check_update_latest)
         UpdateCheckState.Idle,
@@ -952,6 +998,81 @@ private fun AboutUpdateLeadingIcon(updateState: UpdateCheckState) {
 // endregion
 
 // region 3. 社区分段列表与语义条目
+
+@Composable
+private fun AboutUpdateChannelListItem(
+    channel: UpdateChannel,
+    isNightlyBuild: Boolean,
+    enabled: Boolean,
+    onSelectChannel: (UpdateChannel) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accents = MaterialTheme.accentColors
+    val accent = accents[if (isNightlyBuild) ExpressiveAccent.Teal else ExpressiveAccent.Blue]
+    val subtitleRes = when (channel) {
+        UpdateChannel.STABLE -> R.string.about_update_channel_stable_desc
+        UpdateChannel.PREVIEW -> R.string.about_update_channel_preview_desc
+        UpdateChannel.NIGHTLY -> R.string.about_update_channel_nightly_desc
+    }
+
+    ExpressiveSegmentedListItem(
+        modifier = modifier,
+        leadingContent = {
+            Surface(
+                shape = CircleShape,
+                color = accent.container,
+                contentColor = accent.onContainer,
+                modifier = Modifier.size(AboutSettingsDefaults.LeadingBadgeSize)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = AperireIcons.NewReleases,
+                        contentDescription = null,
+                        modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize)
+                    )
+                }
+            }
+        },
+        content = {
+            SegmentedItemTitle(
+                text = stringResource(R.string.about_update_channel),
+                enabled = true
+            )
+        },
+        supportingContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SegmentedItemSubtitle(
+                    text = stringResource(subtitleRes),
+                    enabled = true
+                )
+                if (isNightlyBuild) {
+                    AboutMetaChip(
+                        label = stringResource(R.string.about_update_channel_nightly),
+                        emphasized = true,
+                    )
+                } else {
+                    ButtonGroup(
+                        items = UpdateChannel.selectableChannels,
+                        selectedItem = channel,
+                        onItemSelected = onSelectChannel,
+                        variant = ButtonGroupVariant.Connected,
+                        enabled = enabled,
+                        itemLabel = { item ->
+                            stringResource(
+                                when (item) {
+                                    UpdateChannel.STABLE -> R.string.about_update_channel_stable
+                                    UpdateChannel.PREVIEW -> R.string.about_update_channel_preview
+                                    UpdateChannel.NIGHTLY -> R.string.about_update_channel_nightly
+                                }
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+    )
+}
 
 @Composable
 private fun AboutGitHubListItem(
@@ -1136,27 +1257,28 @@ private fun AboutMetaChip(
 @Composable
 internal fun AperireBrandFlowerEmblem(
     isDark: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isNightly: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val accents = MaterialTheme.accentColors
-    val coralPair = accents[ExpressiveAccent.Coral]
+    val brandPair = accents[if (isNightly) ExpressiveAccent.Teal else ExpressiveAccent.Coral]
     val amberPair = accents[ExpressiveAccent.Amber]
 
     val petalTint = if (isDark) {
-        lerp(colorScheme.surfaceBright, coralPair.container, 0.42f).copy(alpha = 0.94f)
+        lerp(colorScheme.surfaceBright, brandPair.container, 0.42f).copy(alpha = 0.94f)
     } else {
-        lerp(colorScheme.surfaceBright, coralPair.container, 0.65f).copy(alpha = 0.96f)
+        lerp(colorScheme.surfaceBright, brandPair.container, 0.65f).copy(alpha = 0.96f)
     }
     val stamenTint = if (isDark) {
         lerp(amberPair.onContainer, amberPair.container, 0.25f)
     } else {
-        lerp(amberPair.onContainer, coralPair.container, 0.28f)
+        lerp(amberPair.onContainer, brandPair.container, 0.28f)
     }
     val inkTint = if (isDark) {
-        lerp(coralPair.onContainer, colorScheme.primary, 0.35f).copy(alpha = 0.88f)
+        lerp(brandPair.onContainer, colorScheme.primary, 0.35f).copy(alpha = 0.88f)
     } else {
-        lerp(coralPair.onContainer, colorScheme.primary, 0.35f).copy(alpha = 0.90f)
+        lerp(brandPair.onContainer, colorScheme.primary, 0.35f).copy(alpha = 0.90f)
     }
 
     Box(modifier = modifier) {
