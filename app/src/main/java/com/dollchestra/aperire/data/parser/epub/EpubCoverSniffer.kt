@@ -50,7 +50,7 @@ internal object EpubCoverSniffer {
         }
 
         // Tier 2: OPF 2.0 / Kindle / Calibre <meta name="cover" content="item-id">
-        val metas = doc.select("metadata > meta, meta")
+        val metas = doc.select("*|metadata > *|meta, *|meta")
         val coverMetaId = metas.firstOrNull { meta ->
             val name = meta.attr("name").trim()
             val prop = meta.attr("property").trim()
@@ -73,7 +73,7 @@ internal object EpubCoverSniffer {
         }
 
         // Tier 3: <guide><reference type="cover" href="..."> 深度探测与封面 XHTML 解析
-        val guideCoverRef = doc.select("guide > reference, reference").firstOrNull { ref ->
+        val guideCoverRef = doc.select("*|guide > *|reference, *|reference").firstOrNull { ref ->
             val type = ref.attr("type").trim().lowercase()
             val title = ref.attr("title").trim()
             type == "cover" ||
@@ -110,7 +110,7 @@ internal object EpubCoverSniffer {
      * 极速嗅探 EPUB 归档内部的封面图片相对路径，避免解析全书章节。
      */
     fun findCoverPath(archive: EpubArchive): String? {
-        val opfPath = locateOpfPath(archive) ?: return null
+        val opfPath = EpubMetadataParser.locateOpfPathOrNull(archive) ?: return null
         val opfDir = if (opfPath.contains('/')) opfPath.substringBeforeLast('/') + "/" else ""
         val opfContent = archive.readTextOrNull(opfPath) ?: return null
         val doc = Jsoup.parse(opfContent, "", Parser.xmlParser())
@@ -123,7 +123,7 @@ internal object EpubCoverSniffer {
      */
     internal fun parseManifest(doc: Document, opfDir: String): Map<String, EpubManifestItem> {
         val manifest = mutableMapOf<String, EpubManifestItem>()
-        for (item in doc.select("manifest > item, item")) {
+        for (item in doc.select("*|manifest > *|item, *|item")) {
             val id = item.attr("id").trim()
             val href = item.attr("href").trim()
             val mediaType = item.attr("media-type").trim()
@@ -192,7 +192,7 @@ internal object EpubCoverSniffer {
         }
 
         // 4d. 脊线首项探测（固定版式/日轻口絵/封面独立页）
-        val firstSpineRef = doc.selectFirst("spine > itemref, itemref")?.attr("idref")?.trim()
+        val firstSpineRef = doc.selectFirst("*|spine > *|itemref, *|itemref")?.attr("idref")?.trim()
         if (!firstSpineRef.isNullOrEmpty()) {
             val firstSpineItem = manifest[firstSpineRef]
                 ?: manifest.values.firstOrNull { it.id.equals(firstSpineRef, ignoreCase = true) }
@@ -233,28 +233,18 @@ internal object EpubCoverSniffer {
         val candidateUrls = mutableListOf<String>()
 
         // 1. 查找 <img> 标签
-        for (img in doc.select("img[src]")) {
+        for (img in doc.select("*|img[src]")) {
             val src = img.attr("src").trim()
             if (src.isNotEmpty() && !isDecorative(src)) {
                 candidateUrls.add(src)
             }
         }
 
-        // 2. 查找 SVG <image> 标签 (xlink:href 或 href)
-        for (svgImg in doc.select("image")) {
-            val href = svgImg.attr("xlink:href").ifEmpty { svgImg.attr("href") }.trim()
+        // 2. 查找 SVG <image> 标签 (xlink:href、自定义前缀 href 或标准 href)
+        for (svgImg in doc.select("*|image")) {
+            val href = svgImg.attrByLocalName("href").trim()
             if (href.isNotEmpty() && !isDecorative(href) && !candidateUrls.contains(href)) {
                 candidateUrls.add(href)
-            }
-        }
-
-        // 3. 查找所有带命名空间或标准 href 的图形标签
-        for (el in doc.select("[*|href]")) {
-            if (el.tagName().equals("image", ignoreCase = true)) {
-                val href = el.attr("xlink:href").ifEmpty { el.attr("href") }.trim()
-                if (href.isNotEmpty() && !isDecorative(href) && !candidateUrls.contains(href)) {
-                    candidateUrls.add(href)
-                }
             }
         }
 
@@ -291,27 +281,6 @@ internal object EpubCoverSniffer {
         }
 
         return null
-    }
-
-    private fun locateOpfPath(archive: EpubArchive): String? {
-        val containerXml = archive.readTextOrNull("META-INF/container.xml")
-            ?: archive.findFirstEntry { it.equals("META-INF/container.xml", ignoreCase = true) }?.let { archive.readTextOrNull(it) }
-
-        if (containerXml != null) {
-            val doc = Jsoup.parse(containerXml, "", Parser.xmlParser())
-            val rootfiles = doc.select("rootfiles > rootfile[full-path], rootfile[full-path]")
-            val primaryRootfile = rootfiles.firstOrNull {
-                it.attr("media-type").equals("application/oebps-package+xml", ignoreCase = true)
-            }?.attr("full-path") ?: rootfiles.firstOrNull()?.attr("full-path")
-
-            if (!primaryRootfile.isNullOrBlank()) {
-                val cleaned = ReaderPathMath.safeDecodeUrl(primaryRootfile.trim().replace('\\', '/').removePrefix("/"))
-                val normalized = ReaderPathMath.normalizePath(cleaned)
-                return archive.resolveEntryPath(normalized) ?: normalized
-            }
-        }
-
-        return archive.findFirstEntry { it.endsWith(".opf", ignoreCase = true) }
     }
 
     private fun deduceOpfDir(manifest: Map<String, EpubManifestItem>): String {

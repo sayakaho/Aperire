@@ -68,10 +68,7 @@ internal object EpubPublicationExtractor {
             val titleType = refines?.get("title-type")?.lowercase()
             val displaySeq = refines?.get("display-seq")?.toIntOrNull() ?: (index + 1)
 
-            val fileAs = refines?.get("file-as") ?: el.attributes().firstOrNull { attr ->
-                val k = attr.key.lowercase()
-                k == "file-as" || k.endsWith(":file-as")
-            }?.value?.trim()?.ifEmpty { null }
+            val fileAs = refines?.get("file-as") ?: el.attrByLocalName("file-as").trim().ifEmpty { null }
 
             when {
                 titleType == "main" -> {
@@ -228,8 +225,8 @@ internal object EpubPublicationExtractor {
     // region 4. Identifier (Book UUID & ISBN) Extraction
 
     fun extractBookUuid(doc: Document): String {
-        val uniqueIdRef = doc.selectFirst("package")?.attr("unique-identifier")?.trim()
-        val identifierEls = doc.select("metadata > dc|identifier, metadata > identifier, dc|identifier, identifier")
+        val uniqueIdRef = doc.selectFirst("*|package")?.attr("unique-identifier")?.trim()
+        val identifierEls = doc.select("*|metadata > *|identifier, *|identifier")
         return extractBookUuid(uniqueIdRef, identifierEls)
     }
 
@@ -263,8 +260,7 @@ internal object EpubPublicationExtractor {
     fun extractIsbn(identifiers: List<Element>, metas: List<Element>): String? {
         val direct = identifiers.firstOrNull {
             it.attr("id").equals("isbn", ignoreCase = true) ||
-                it.attr("opf:scheme").equals("isbn", ignoreCase = true) ||
-                it.attr("scheme").equals("isbn", ignoreCase = true)
+                it.attrByLocalName("scheme").equals("isbn", ignoreCase = true)
         }?.text()?.let { cleanText(it) }
         if (!direct.isNullOrEmpty()) return sanitizeIdentifier(direct)
 
@@ -302,17 +298,17 @@ internal object EpubPublicationExtractor {
     // region 5. Dates, Publisher, Imprint, Source, Subjects, Description & Language
 
     fun extractPublishDate(metadataEl: Element?, metas: List<Element>): String? {
-        val dateEls = metadataEl?.select("dc|date, date").orEmpty()
+        val dateEls = metadataEl?.select("*|date").orEmpty()
         for (event in listOf("publication", "original-publication", "creation")) {
             val matched = dateEls.firstOrNull { el ->
-                val ev = el.attr("opf:event").ifEmpty { el.attr("event") }.trim().lowercase()
+                val ev = el.attrByLocalName("event").trim().lowercase()
                 ev == event
             }?.text()?.let { cleanText(it) }
             if (matched != null) return matched
         }
 
         val dateWithoutEvent = dateEls.firstOrNull { el ->
-            val ev = el.attr("opf:event").ifEmpty { el.attr("event") }.trim()
+            val ev = el.attrByLocalName("event").trim()
             ev.isEmpty() || (!ev.equals("modification", ignoreCase = true) && !ev.equals("update", ignoreCase = true))
         }?.text()?.let { cleanText(it) }
         if (dateWithoutEvent != null) return dateWithoutEvent
@@ -328,7 +324,7 @@ internal object EpubPublicationExtractor {
     }
 
     fun extractPublisher(metadataEl: Element?, metas: List<Element>): String? {
-        val direct = metadataEl?.selectFirst("dc|publisher, publisher")?.text()?.let { cleanText(it) }
+        val direct = metadataEl?.selectFirst("*|publisher")?.text()?.let { cleanText(it) }
         if (direct != null) return direct
 
         val metaPublisher = metas.firstOrNull {
@@ -352,13 +348,13 @@ internal object EpubPublicationExtractor {
     }
 
     fun extractSource(doc: Document, metadataEl: Element?): String? {
-        val relatedLink = doc.selectFirst("link[rel=related][href]")?.attr("href")?.trim()?.ifEmpty { null }
+        val relatedLink = doc.selectFirst("*|link[rel=related][href]")?.attr("href")?.trim()?.ifEmpty { null }
         if (relatedLink != null) return relatedLink
 
-        val dcSource = metadataEl?.selectFirst("dc|source, source")?.text()?.let { cleanText(it) }
+        val dcSource = metadataEl?.selectFirst("*|source")?.text()?.let { cleanText(it) }
         if (dcSource != null) return dcSource
 
-        val metaSource = doc.select("meta").firstOrNull {
+        val metaSource = doc.select("*|meta").firstOrNull {
             it.attr("property").equals("dcterms:source", ignoreCase = true) ||
                 it.attr("name").equals("source", ignoreCase = true)
         }?.let { cleanText(it.text().ifEmpty { it.attr("content") }) }
@@ -383,7 +379,7 @@ internal object EpubPublicationExtractor {
     }
 
     fun extractDescription(metadataEl: Element?): String? {
-        val descEl = metadataEl?.selectFirst("dc|description, description") ?: return null
+        val descEl = metadataEl?.selectFirst("*|description") ?: return null
         val raw = if (descEl.children().isEmpty()) {
             descEl.text()
         } else {
@@ -479,7 +475,7 @@ internal object EpubPublicationExtractor {
         val result = mutableMapOf<String, EpubGuideReference>()
         if (guideEl == null) return result
 
-        for (ref in guideEl.select("reference[type][href]")) {
+        for (ref in guideEl.select("*|reference[type][href]")) {
             val type = ref.attr("type").trim().lowercase()
             val href = ref.attr("href").trim()
             val title = ref.attr("title").trim().ifEmpty { null }

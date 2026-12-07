@@ -157,17 +157,17 @@ internal object EpubCreatorExtractor {
         metas: List<Element> = emptyList(),
         refiningMetas: Map<String, Map<String, String>> = emptyMap()
     ): ExtractedCreators {
-        val actualMetas = if (metas.isNotEmpty()) metas else metadataEl?.select("meta").orEmpty()
+        val actualMetas = if (metas.isNotEmpty()) metas else metadataEl?.select("*|meta").orEmpty()
         val actualRefiningMetas = if (refiningMetas.isNotEmpty()) refiningMetas else extractRefiningMetas(actualMetas)
 
         val creatorEls = mutableListOf<Element>()
-        metadataEl?.select("dc|creator, creator")?.let { creatorEls.addAll(it) }
+        metadataEl?.select("*|creator")?.let { creatorEls.addAll(it) }
         actualMetas.filter { it.attr("property").equals("dcterms:creator", ignoreCase = true) }.forEach {
             if (!creatorEls.contains(it)) creatorEls.add(it)
         }
 
         val contributorEls = mutableListOf<Element>()
-        metadataEl?.select("dc|contributor, contributor")?.let { contributorEls.addAll(it) }
+        metadataEl?.select("*|contributor")?.let { contributorEls.addAll(it) }
         actualMetas.filter { it.attr("property").equals("dcterms:contributor", ignoreCase = true) }.forEach {
             if (!contributorEls.contains(it)) contributorEls.add(it)
         }
@@ -176,8 +176,8 @@ internal object EpubCreatorExtractor {
     }
 
     fun extractCreators(doc: Document): ExtractedCreators {
-        val metadataEl = doc.selectFirst("package > metadata, metadata")
-        val metas = metadataEl?.select("meta").orEmpty()
+        val metadataEl = doc.selectFirst("*|package > *|metadata, *|metadata")
+        val metas = metadataEl?.select("*|meta").orEmpty()
         val refiningMetas = extractRefiningMetas(metas)
         return extractCreators(metadataEl, metas, refiningMetas)
     }
@@ -212,10 +212,7 @@ internal object EpubCreatorExtractor {
 
         // 显式属性与 Refines 角色解析 (OPF 2.0 opf:role / role & EPUB 3.0 meta refines role)
         val refinedRoleStr = refines?.get("role")
-        val attrRoleStr = element.attributes().firstOrNull { attr ->
-            val key = attr.key.lowercase()
-            key == "role" || key.endsWith(":role")
-        }?.value
+        val attrRoleStr = element.attrByLocalName("role").ifEmpty { null }
         val idHintRoleStr = if (id.isNotEmpty()) {
             val idLower = id.lowercase()
             when {
@@ -230,10 +227,7 @@ internal object EpubCreatorExtractor {
         val elementResolvedRole = (refinedRoleStr ?: attrRoleStr ?: idHintRoleStr)?.let { mapRoleKeyword(it) }
 
         // 获取 file-as (假名 / 排序读音 / 倒排键)
-        val fileAs = refines?.get("file-as") ?: element.attributes().firstOrNull { attr ->
-            val key = attr.key.lowercase()
-            key == "file-as" || key.endsWith(":file-as")
-        }?.value
+        val fileAs = refines?.get("file-as") ?: element.attrByLocalName("file-as").ifEmpty { null }
 
         val results = mutableListOf<CreatorCandidate>()
         val groups = rawText.split(CREATOR_GROUP_DELIMITER_REGEX).filter { it.isNotBlank() }

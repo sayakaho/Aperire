@@ -36,6 +36,8 @@ internal object EpubTocParser {
     private val HEADING_REGEX = Regex("""<h[12]\b[^>]*>(.*?)</h[12]>""", RegexOption.IGNORE_CASE)
     private val HTML_TAG_REGEX = Regex("""<[^>]+>""")
 
+    private val WHITESPACE_REGEX = Regex("""\s+""")
+
     /**
      * 从 EPUB 归档中解析出完整的原始目录大纲树。
      */
@@ -64,22 +66,24 @@ internal object EpubTocParser {
         val content = archive.readText(navItem.fullPath)
         val doc = Jsoup.parse(content)
 
-        val tocNav = doc.select("nav").firstOrNull { nav ->
-            nav.attr("epub:type").equals("toc", ignoreCase = true) ||
-            nav.attr("type").equals("toc", ignoreCase = true) ||
+        val tocNav = doc.select("*|nav").firstOrNull { nav ->
+            nav.attributes().any { attr ->
+                (attr.key.equals("type", ignoreCase = true) || attr.key.endsWith(":type", ignoreCase = true)) &&
+                    attr.value.trim().split(WHITESPACE_REGEX).any { it.equals("toc", ignoreCase = true) }
+            } ||
             nav.hasClass("toc") ||
             nav.id().equals("toc", ignoreCase = true)
-        } ?: doc.selectFirst("nav:has(ol)") ?: doc.selectFirst("nav") ?: return emptyList()
+        } ?: doc.selectFirst("*|nav:has(*|ol)") ?: doc.selectFirst("*|nav") ?: return emptyList()
 
-        val topOl = tocNav.selectFirst("> ol") ?: tocNav.selectFirst("ol") ?: return emptyList()
+        val topOl = tocNav.selectFirst("> *|ol") ?: tocNav.selectFirst("*|ol") ?: return emptyList()
 
         fun parseOl(ol: Element): List<EpubTocItem> {
             val items = mutableListOf<EpubTocItem>()
-            for (li in ol.children().filter { it.tagName().equals("li", ignoreCase = true) }) {
-                val a = li.selectFirst("> a, > span > a") ?: li.selectFirst("a")
-                val title = a?.text()?.trim() ?: li.selectFirst("> span, > h1, > h2, > h3")?.text()?.trim() ?: ""
+            for (li in ol.children().filter { it.localTagName().equals("li", ignoreCase = true) }) {
+                val a = li.selectFirst("> *|a, > *|span > *|a") ?: li.selectFirst("*|a")
+                val title = a?.text()?.trim() ?: li.selectFirst("> *|span, > *|h1, > *|h2, > *|h3")?.text()?.trim() ?: ""
                 val rawHref = a?.attr("href")?.trim() ?: ""
-                val subOl = li.selectFirst("> ol") ?: li.selectFirst("ol")
+                val subOl = li.selectFirst("> *|ol") ?: li.selectFirst("*|ol")
                 val subItems = if (subOl != null) parseOl(subOl) else emptyList()
 
                 if (title.isNotEmpty() && rawHref.isNotEmpty()) {
@@ -105,11 +109,11 @@ internal object EpubTocParser {
         val ncxBaseDir = if (ncxItem.fullPath.contains('/')) ncxItem.fullPath.substringBeforeLast('/') + "/" else ""
         val content = archive.readText(ncxItem.fullPath)
         val doc = Jsoup.parse(content, "", Parser.xmlParser())
-        val navMap = doc.selectFirst("navMap") ?: return emptyList()
+        val navMap = doc.selectFirst("*|navMap") ?: return emptyList()
 
         fun parseNavPoint(np: Element): EpubTocItem? {
-            val label = np.selectFirst("> navLabel > text")?.text()?.trim() ?: return null
-            val rawSrc = np.selectFirst("> content")?.attr("src")?.trim() ?: ""
+            val label = np.selectFirst("> *|navLabel > *|text")?.text()?.trim() ?: return null
+            val rawSrc = np.selectFirst("> *|content")?.attr("src")?.trim() ?: ""
             val resolvedHref = if (rawSrc.isNotEmpty()) {
                 val fullHref = if (rawSrc.startsWith("#")) {
                     ncxItem.fullPath + rawSrc
@@ -119,11 +123,11 @@ internal object EpubTocParser {
                 val (filePath, anchor) = archive.splitHref(fullHref)
                 if (!anchor.isNullOrEmpty()) "$filePath#$anchor" else filePath
             } else ""
-            val subPoints = np.select("> navPoint").mapNotNull { parseNavPoint(it) }
+            val subPoints = np.select("> *|navPoint").mapNotNull { parseNavPoint(it) }
             return EpubTocItem(title = label, href = resolvedHref, children = subPoints)
         }
 
-        return navMap.select("> navPoint").mapNotNull { parseNavPoint(it) }
+        return navMap.select("> *|navPoint").mapNotNull { parseNavPoint(it) }
     }
 
     /**

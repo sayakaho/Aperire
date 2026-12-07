@@ -916,4 +916,172 @@ class EpubMetadataParserTest {
             assertEquals("2009年4月10日初版発行（電撃文庫）", pkg.source)
         }
     }
+
+    @Test
+    fun testPrefixedOpfPackageMetadataCoverAndChapters() {
+        val opf = """
+            <?xml version='1.0' encoding='utf-8'?>
+            <ns0:package xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:ns0="http://www.idpf.org/2007/opf" unique-identifier="BookId" version="3.0">
+                <ns0:metadata>
+                    <dc:title id="id">102期活動記録</dc:title>
+                    <dc:identifier>uuid:33350253-89a8-4056-a64d-137dc7b38399</dc:identifier>
+                    <dc:identifier id="BookId">urn:uuid:4aa0ed84-b0c8-11f0-a6b9-08bfb888ec3a</dc:identifier>
+                    <dc:identifier ns0:scheme="ISBN">978-4-04-915000-1</dc:identifier>
+                    <dc:language>zh</dc:language>
+                    <dc:description>学园偶像俱乐部活动记录。</dc:description>
+                    <dc:publisher>其他文库</dc:publisher>
+                    <dc:date ns0:event="publication">2025-11-15</dc:date>
+                    <dc:subject>校园</dc:subject>
+                    <dc:subject>青春</dc:subject>
+                    <dc:creator ns0:role="aut">みかみてれん</dc:creator>
+                    <dc:creator ns0:role="ill">千種みのり</dc:creator>
+                    <ns0:meta refines="#id" property="title-type">main</ns0:meta>
+                    <ns0:meta name="cover" content="img207497.jpg" />
+                    <ns0:meta property="belongs-to-collection" id="id-collection">102期活动记录</ns0:meta>
+                    <ns0:meta refines="#id-collection" property="collection-type">series</ns0:meta>
+                    <ns0:meta refines="#id-collection" property="group-position">1</ns0:meta>
+                </ns0:metadata>
+                <ns0:manifest>
+                    <ns0:item href="Text/Cover.xhtml" id="Cover.xhtml" media-type="application/xhtml+xml" properties="svg" />
+                    <ns0:item href="Text/chapter0.xhtml" id="chapter0.xhtml" media-type="application/xhtml+xml" />
+                    <ns0:item href="Text/chapter1.xhtml" id="chapter1.xhtml" media-type="application/xhtml+xml" />
+                    <ns0:item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav" />
+                    <ns0:item href="Images/207497.jpg" id="img207497.jpg" media-type="image/jpeg" />
+                </ns0:manifest>
+                <ns0:spine>
+                    <ns0:itemref idref="Cover.xhtml" />
+                    <ns0:itemref idref="chapter0.xhtml" />
+                    <ns0:itemref idref="chapter1.xhtml" />
+                </ns0:spine>
+                <ns0:guide>
+                    <ns0:reference type="cover" title="封面" href="Text/Cover.xhtml" />
+                </ns0:guide>
+            </ns0:package>
+        """.trimIndent()
+
+        val containerXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <ns0:container version="1.0" xmlns:ns0="urn:oasis:names:tc:opendocument:xmlns:container">
+                <ns0:rootfiles>
+                    <ns0:rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+                </ns0:rootfiles>
+            </ns0:container>
+        """.trimIndent()
+
+        val navHtml = """
+            <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+                <body>
+                    <nav epub:type="toc">
+                        <ol>
+                            <li><a href="Text/Cover.xhtml">封面</a></li>
+                            <li><a href="Text/chapter0.xhtml">第 1 话 a falling star</a></li>
+                            <li><a href="Text/chapter1.xhtml">第 2 话 Sparkly Spot</a></li>
+                        </ol>
+                    </nav>
+                </body>
+            </html>
+        """.trimIndent()
+
+        val epubFile = createEpub(
+            containerXml = containerXml,
+            opfPath = "OEBPS/content.opf",
+            opfContent = opf,
+            extraEntries = mapOf(
+                "OEBPS/nav.xhtml" to navHtml.toByteArray(),
+                "OEBPS/Images/207497.jpg" to byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()),
+                "OEBPS/Text/Cover.xhtml" to "<html><body><img src='../Images/207497.jpg'/></body></html>".toByteArray(),
+                "OEBPS/Text/chapter0.xhtml" to "<html><body><p>第一章正文内容。</p></body></html>".toByteArray(),
+                "OEBPS/Text/chapter1.xhtml" to "<html><body><p>第二章正文内容。</p></body></html>".toByteArray()
+            )
+        )
+
+        val parsed = EpubParser.parseEpub(epubFile, "Fallback")
+        assertEquals("102期活動記録", parsed.title)
+        assertEquals("みかみてれん", parsed.author)
+        assertEquals("千種みのり", parsed.illustrator)
+        assertEquals("学园偶像俱乐部活动记录。", parsed.description)
+        assertEquals("其他文库", parsed.publisher)
+        assertEquals("2025-11-15", parsed.publishDate)
+        assertEquals("978-4-04-915000-1", parsed.isbn)
+        assertEquals("zh", parsed.language)
+        assertEquals("校园, 青春", parsed.subjects)
+        assertEquals("102期活动记录", parsed.series)
+        assertEquals(1.0f, parsed.seriesPosition)
+        assertEquals("4aa0ed84-b0c8-11f0-a6b9-08bfb888ec3a", parsed.bookUuid)
+        assertEquals("OEBPS/Images/207497.jpg", parsed.coverPath)
+        assertEquals(3, parsed.chapters.size)
+        assertEquals("第 1 话 a falling star", parsed.chapters[1].title)
+        assertEquals("第 2 话 Sparkly Spot", parsed.chapters[2].title)
+        assertTrue(parsed.wordCount > 0L)
+
+        EpubArchive.open(epubFile).use { archive ->
+            assertEquals("OEBPS/Images/207497.jpg", EpubMetadataParser.findCoverPath(archive))
+            val pkg = EpubMetadataParser.parsePackage(archive, "Fallback")
+            assertEquals(1, pkg.guideReferences.size)
+            assertEquals("OEBPS/Text/Cover.xhtml", pkg.guideReferences[0].fullPath)
+        }
+    }
+
+    @Test
+    fun testPrefixedNcxAndSvgCoverExtraction() {
+        val opf = """
+            <opf:package xmlns:opf="http://www.idpf.org/2007/opf" xmlns:ns1="http://purl.org/dc/elements/1.1/" version="2.0" unique-identifier="uid">
+                <opf:metadata>
+                    <ns1:identifier id="uid">urn:uuid:11111111-2222-3333-4444-555555555555</ns1:identifier>
+                    <ns1:title>Prefixed NCX Book</ns1:title>
+                    <ns1:creator opf:role="aut">Test Author</ns1:creator>
+                </opf:metadata>
+                <opf:manifest>
+                    <opf:item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+                    <opf:item id="cover-page" href="Text/cover.xhtml" media-type="application/xhtml+xml"/>
+                    <opf:item id="cover-img" href="Images/front.jpg" media-type="image/jpeg"/>
+                    <opf:item id="ch1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/>
+                </opf:manifest>
+                <opf:spine toc="ncx">
+                    <opf:itemref idref="cover-page"/>
+                    <opf:itemref idref="ch1"/>
+                </opf:spine>
+            </opf:package>
+        """.trimIndent()
+
+        val ncx = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <ncx:ncx xmlns:ncx="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+                <ncx:navMap>
+                    <ncx:navPoint id="p1" playOrder="1">
+                        <ncx:navLabel><ncx:text>序章</ncx:text></ncx:navLabel>
+                        <ncx:content src="Text/ch1.xhtml"/>
+                    </ncx:navPoint>
+                </ncx:navMap>
+            </ncx:ncx>
+        """.trimIndent()
+
+        val svgCover = """
+            <xhtml:html xmlns:xhtml="http://www.w3.org/1999/xhtml">
+                <xhtml:body>
+                    <svg:svg xmlns:svg="http://www.w3.org/2000/svg" xmlns:ns1="http://www.w3.org/1999/xlink">
+                        <svg:image width="800" height="1200" ns1:href="../Images/front.jpg"/>
+                    </svg:svg>
+                </xhtml:body>
+            </xhtml:html>
+        """.trimIndent()
+
+        val epubFile = createEpub(
+            opfPath = "OEBPS/content.opf",
+            opfContent = opf,
+            extraEntries = mapOf(
+                "OEBPS/toc.ncx" to ncx.toByteArray(),
+                "OEBPS/Text/cover.xhtml" to svgCover.toByteArray(),
+                "OEBPS/Images/front.jpg" to byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()),
+                "OEBPS/Text/ch1.xhtml" to "<html><body><p>正文</p></body></html>".toByteArray()
+            )
+        )
+
+        val parsed = EpubParser.parseEpub(epubFile, "Fallback")
+        assertEquals("Prefixed NCX Book", parsed.title)
+        assertEquals("Test Author", parsed.author)
+        assertEquals("OEBPS/Images/front.jpg", parsed.coverPath)
+        assertEquals(2, parsed.chapters.size)
+        assertEquals("序章", parsed.chapters[1].title)
+    }
 }

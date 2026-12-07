@@ -3,7 +3,26 @@ package com.dollchestra.aperire.data.parser.epub
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
+
+internal fun Element.localTagName(): String {
+    val name = tagName()
+    val colon = name.lastIndexOf(':')
+    return if (colon >= 0) name.substring(colon + 1) else name
+}
+
+internal fun Element.attrByLocalName(localName: String): String {
+    val direct = attr(localName)
+    if (direct.isNotEmpty()) return direct
+    val suffix = ":$localName"
+    return attributes().firstOrNull { attr ->
+        attr.value.isNotEmpty() && (
+            attr.key.equals(localName, ignoreCase = true) ||
+                attr.key.endsWith(suffix, ignoreCase = true)
+            )
+    }?.value.orEmpty()
+}
 
 // region 1. Models & Public Entry Contracts
 
@@ -100,12 +119,12 @@ internal object EpubMetadataParser {
         val opfContent = archive.readText(opfPath)
         val doc = Jsoup.parse(opfContent, "", Parser.xmlParser())
 
-        val metadataEl = doc.selectFirst("package > metadata, metadata")
-        val titles = metadataEl?.select("dc|title, title").orEmpty()
-        val metas = metadataEl?.select("meta").orEmpty()
-        val creators = metadataEl?.select("dc|creator, creator").orEmpty()
-        val contributors = metadataEl?.select("dc|contributor, contributor").orEmpty()
-        val identifiers = metadataEl?.select("dc|identifier, identifier").orEmpty()
+        val metadataEl = doc.selectFirst("*|package > *|metadata, *|metadata")
+        val titles = metadataEl?.select("*|title").orEmpty()
+        val metas = metadataEl?.select("*|meta").orEmpty()
+        val creators = metadataEl?.select("*|creator").orEmpty()
+        val contributors = metadataEl?.select("*|contributor").orEmpty()
+        val identifiers = metadataEl?.select("*|identifier").orEmpty()
 
         val refiningMetas = EpubCreatorExtractor.extractRefiningMetas(metas)
 
@@ -124,13 +143,13 @@ internal object EpubMetadataParser {
         // 5. 出版信息与体量形态
         val publisher = EpubPublicationExtractor.extractPublisher(metadataEl, metas)
         val publishDate = EpubPublicationExtractor.extractPublishDate(metadataEl, metas)
-        val extent = metadataEl?.selectFirst("dc|extent, extent")?.text()?.let { EpubPublicationExtractor.cleanText(it) }
-        val publicationType = metadataEl?.selectFirst("dc|type, type")?.text()?.let { EpubPublicationExtractor.cleanText(it) }
-        val sourceUrl = doc.selectFirst("link[rel=related][href]")?.attr("href")?.trim()?.ifEmpty { null }
+        val extent = metadataEl?.selectFirst("*|extent")?.text()?.let { EpubPublicationExtractor.cleanText(it) }
+        val publicationType = metadataEl?.selectFirst("*|type")?.text()?.let { EpubPublicationExtractor.cleanText(it) }
+        val sourceUrl = doc.selectFirst("*|link[rel=related][href]")?.attr("href")?.trim()?.ifEmpty { null }
         val isbn = EpubPublicationExtractor.extractIsbn(identifiers, metas)
-        val language = EpubPublicationExtractor.extractLanguage(metadataEl?.selectFirst("dc|language, language")?.text())
-        val subjects = EpubPublicationExtractor.extractSubjects(metadataEl?.select("dc|subject, subject").orEmpty())
-        val rights = metadataEl?.selectFirst("dc|rights, rights")?.text()?.let { EpubPublicationExtractor.cleanText(it) }
+        val language = EpubPublicationExtractor.extractLanguage(metadataEl?.selectFirst("*|language")?.text())
+        val subjects = EpubPublicationExtractor.extractSubjects(metadataEl?.select("*|subject").orEmpty())
+        val rights = metadataEl?.selectFirst("*|rights")?.text()?.let { EpubPublicationExtractor.cleanText(it) }
         val imprint = EpubPublicationExtractor.extractImprint(metadataEl, metas)
         val source = EpubPublicationExtractor.extractSource(doc, metadataEl)
 
@@ -147,12 +166,12 @@ internal object EpubMetadataParser {
         val coverPath = EpubCoverSniffer.findCoverPath(doc, manifest, archive, opfDir)
 
         // 10. Rendition 版面外观与流向
-        val spineEl = doc.selectFirst("package > spine, spine")
+        val spineEl = doc.selectFirst("*|package > *|spine, *|spine")
         val rendition = EpubPublicationExtractor.extractRendition(metas, spineEl)
         val pageProgressionDirection = spineExtractResult.pageProgressionDirection ?: rendition.pageProgressionDirection
 
         // 11. Guide 导航参考表提取
-        val guideEl = doc.selectFirst("package > guide, guide")
+        val guideEl = doc.selectFirst("*|package > *|guide, *|guide")
         val guideMap = EpubPublicationExtractor.extractGuideReferences(guideEl, opfDir)
         val guideReferences = guideMap.values.toList()
 
@@ -212,13 +231,13 @@ internal object EpubMetadataParser {
     /**
      * 容错定位 EPUB 归档内部的 OPF 包文件规范相对路径。
      */
-    private fun locateOpfPath(archive: EpubArchive): String {
+    internal fun locateOpfPathOrNull(archive: EpubArchive): String? {
         val containerXml = archive.readTextOrNull(DEFAULT_CONTAINER_PATH)
             ?: archive.findFirstEntry { it.equals(DEFAULT_CONTAINER_PATH, ignoreCase = true) }?.let { archive.readTextOrNull(it) }
 
         if (containerXml != null) {
             val doc = Jsoup.parse(containerXml, "", Parser.xmlParser())
-            val rootfiles = doc.select("rootfiles > rootfile[full-path], rootfile[full-path]")
+            val rootfiles = doc.select("*|rootfiles > *|rootfile[full-path], *|rootfile[full-path]")
             val primaryRootfile = rootfiles.firstOrNull {
                 it.attr("media-type").equals("application/oebps-package+xml", ignoreCase = true)
             }?.attr("full-path") ?: rootfiles.firstOrNull()?.attr("full-path")
@@ -231,8 +250,10 @@ internal object EpubMetadataParser {
         }
 
         return archive.findFirstEntry { it.endsWith(".opf", ignoreCase = true) }
-            ?: error("Invalid EPUB: package document (.opf) not found")
     }
+
+    private fun locateOpfPath(archive: EpubArchive): String =
+        locateOpfPathOrNull(archive) ?: error("Invalid EPUB: package document (.opf) not found")
 
     private data class SpineExtractResult(
         val spinePaths: List<String>,
@@ -241,13 +262,13 @@ internal object EpubMetadataParser {
     )
 
     private fun extractSpine(doc: Document, manifest: Map<String, EpubManifestItem>): SpineExtractResult {
-        val spineEl = doc.selectFirst("package > spine, spine")
+        val spineEl = doc.selectFirst("*|package > *|spine, *|spine")
         val direction = spineEl?.attr("page-progression-direction")?.trim()?.lowercase()?.ifEmpty { null }
 
         val spinePaths = mutableListOf<String>()
         val spineItems = mutableListOf<EpubSpineItem>()
 
-        for (itemref in doc.select("spine > itemref, itemref")) {
+        for (itemref in doc.select("*|spine > *|itemref, *|itemref")) {
             val idref = itemref.attr("idref").trim()
             val linearAttr = itemref.attr("linear").trim()
             val linear = !linearAttr.equals("no", ignoreCase = true)
