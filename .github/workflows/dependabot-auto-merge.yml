@@ -48,6 +48,7 @@ jobs:
             exit 0
           fi
 
+          gh pr review --approve "$PR_URL"
           if ! MERGE_ERR="$(gh pr merge --auto --squash "$PR_URL" 2>&1)"; then
             echo "::warning::Could not enable auto-merge (ensure main branch protection with required checks is configured): ${MERGE_ERR}"
             exit 0
