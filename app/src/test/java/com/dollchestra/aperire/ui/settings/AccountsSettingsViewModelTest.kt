@@ -24,6 +24,7 @@ import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.WebDavProtocol
+import com.dollchestra.aperire.testutil.pumpUntil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
@@ -167,20 +168,16 @@ class AccountsSettingsViewModelTest {
         ]
     }
 
-    private fun drainMain(rounds: Int = 10) {
-        repeat(rounds) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            Thread.sleep(5)
-        }
-    }
-
     @Test
     fun draftConfig_isolatedFromSavedConfig_untilExplicitlySaved() = runBlocking {
         val viewModel = createViewModel()
         val collectJob = launch(Dispatchers.Unconfined) {
             viewModel.uiState.collect {}
         }
-        drainMain()
+        pumpUntil {
+            viewModel.uiState.value.draftConfig.serverUrl.isEmpty() &&
+                viewModel.uiState.value.savedConfig.serverUrl.isEmpty()
+        }
 
         assertEquals("", viewModel.uiState.value.draftConfig.serverUrl)
         assertEquals("", viewModel.uiState.value.savedConfig.serverUrl)
@@ -189,7 +186,13 @@ class AccountsSettingsViewModelTest {
         viewModel.onUsernameChange("testuser")
         viewModel.onPasswordChange("testpass")
         viewModel.onRootDirChange("/library")
-        drainMain()
+        pumpUntil {
+            val draft = viewModel.uiState.value.draftConfig
+            draft.serverUrl == "https://dav.test.com" &&
+                draft.username == "testuser" &&
+                draft.password == "testpass" &&
+                draft.rootDirectory == "/library"
+        }
 
         assertEquals("https://dav.test.com", viewModel.uiState.value.draftConfig.serverUrl)
         assertEquals("testuser", viewModel.uiState.value.draftConfig.username)
@@ -200,13 +203,13 @@ class AccountsSettingsViewModelTest {
         assertEquals("", webDavConfigStore.configFlow.first().serverUrl)
 
         viewModel.saveConfig()
-        drainMain()
+        pumpUntil { viewModel.uiState.value.savedConfig.serverUrl == "https://dav.test.com" }
 
         assertEquals("https://dav.test.com", viewModel.uiState.value.savedConfig.serverUrl)
         assertEquals("https://dav.test.com", webDavConfigStore.configFlow.first().serverUrl)
 
         viewModel.onServerUrlChange("https://uncommitted.test.com")
-        drainMain()
+        pumpUntil { viewModel.uiState.value.draftConfig.serverUrl == "https://uncommitted.test.com" }
 
         assertEquals("https://uncommitted.test.com", viewModel.uiState.value.draftConfig.serverUrl)
         assertEquals("https://dav.test.com", viewModel.uiState.value.savedConfig.serverUrl)
@@ -222,15 +225,15 @@ class AccountsSettingsViewModelTest {
         val collectJob = launch(Dispatchers.Unconfined) {
             viewModel.uiState.collect {}
         }
-        drainMain()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         viewModel.onServerUrlChange("https://failing-dav.test.com")
         viewModel.onUsernameChange("failuser")
         viewModel.onPasswordChange("wrongpass")
-        drainMain()
+        pumpUntil { viewModel.uiState.value.draftConfig.serverUrl == "https://failing-dav.test.com" }
 
         viewModel.testConnection()
-        drainMain(20)
+        pumpUntil { viewModel.uiState.value.webDavState is SyncServiceState.Error }
 
         assertTrue(viewModel.uiState.value.webDavState is SyncServiceState.Error)
         assertEquals("", viewModel.uiState.value.savedConfig.serverUrl)
@@ -245,18 +248,22 @@ class AccountsSettingsViewModelTest {
         val collectJob = launch(Dispatchers.Unconfined) {
             viewModel.uiState.collect {}
         }
-        drainMain()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         viewModel.onServerUrlChange("https://dav.test.com")
         viewModel.onUsernameChange("testuser")
         viewModel.onPasswordChange("testpass")
         viewModel.saveConfig()
-        drainMain()
+        pumpUntil { viewModel.uiState.value.savedConfig.serverUrl == "https://dav.test.com" }
 
         assertEquals("https://dav.test.com", viewModel.uiState.value.savedConfig.serverUrl)
 
         viewModel.clearConfig()
-        drainMain()
+        pumpUntil {
+            viewModel.uiState.value.draftConfig.serverUrl.isEmpty() &&
+                viewModel.uiState.value.savedConfig.serverUrl.isEmpty() &&
+                viewModel.uiState.value.webDavState == SyncServiceState.Disconnected
+        }
 
         assertEquals("", viewModel.uiState.value.draftConfig.serverUrl)
         assertEquals("", viewModel.uiState.value.savedConfig.serverUrl)
@@ -272,39 +279,39 @@ class AccountsSettingsViewModelTest {
         val collectJob = launch(Dispatchers.Unconfined) {
             viewModel.uiState.collect {}
         }
-        drainMain()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         viewModel.onServerUrlChange("https://dav.test.com")
         viewModel.onUsernameChange("testuser")
         viewModel.onPasswordChange("testpass")
         viewModel.testConnection()
-        drainMain(20)
+        pumpUntil { viewModel.uiState.value.webDavState is SyncServiceState.Error }
 
         assertTrue(viewModel.uiState.value.webDavState is SyncServiceState.Error)
         assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.googleDriveState)
         assertTrue(viewModel.uiState.value.currentServiceState is SyncServiceState.Error)
 
         viewModel.onSelectCloudService(CloudServiceType.GoogleDrive)
-        drainMain()
+        pumpUntil { viewModel.uiState.value.selectedService == CloudServiceType.GoogleDrive }
 
         assertEquals(CloudServiceType.GoogleDrive, viewModel.uiState.value.selectedService)
         assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.currentServiceState)
         assertTrue(viewModel.uiState.value.webDavState is SyncServiceState.Error)
 
         viewModel.onDriveAuthorizationResult(false)
-        drainMain()
+        pumpUntil { viewModel.uiState.value.googleDriveState is SyncServiceState.Error }
 
         assertTrue(viewModel.uiState.value.googleDriveState is SyncServiceState.Error)
         assertTrue(viewModel.uiState.value.currentServiceState is SyncServiceState.Error)
 
         viewModel.onSelectCloudService(CloudServiceType.WebDAV)
-        drainMain()
+        pumpUntil { viewModel.uiState.value.selectedService == CloudServiceType.WebDAV }
 
         assertTrue(viewModel.uiState.value.currentServiceState is SyncServiceState.Error)
         val webDavErrorMsg = (viewModel.uiState.value.currentServiceState as SyncServiceState.Error).message
 
         viewModel.onSelectCloudService(CloudServiceType.GoogleDrive)
-        drainMain()
+        pumpUntil { viewModel.uiState.value.selectedService == CloudServiceType.GoogleDrive }
 
         assertTrue(viewModel.uiState.value.currentServiceState is SyncServiceState.Error)
         val googleErrorMsg = (viewModel.uiState.value.currentServiceState as SyncServiceState.Error).message
@@ -312,7 +319,7 @@ class AccountsSettingsViewModelTest {
         assertFalse(webDavErrorMsg == googleErrorMsg)
 
         viewModel.clearConfig()
-        drainMain()
+        pumpUntil { viewModel.uiState.value.webDavState == SyncServiceState.Disconnected }
 
         assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.webDavState)
         assertTrue(viewModel.uiState.value.googleDriveState is SyncServiceState.Error)
@@ -326,10 +333,13 @@ class AccountsSettingsViewModelTest {
         val collectJob = launch(Dispatchers.Unconfined) {
             viewModel.uiState.collect {}
         }
-        drainMain()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         viewModel.clearConfig()
-        drainMain()
+        pumpUntil {
+            viewModel.uiState.value.webDavState == SyncServiceState.Disconnected &&
+                !viewModel.uiState.value.draftConfig.isValid
+        }
 
         assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.webDavState)
         assertFalse(viewModel.uiState.value.draftConfig.isValid)
@@ -350,10 +360,13 @@ class AccountsSettingsViewModelTest {
         val collectJob = launch(Dispatchers.Unconfined) {
             viewModel.uiState.collect {}
         }
-        drainMain()
+        pumpUntil { viewModel.uiState.value.googleProfile.isConfigured }
 
         viewModel.signOutGoogle()
-        drainMain()
+        pumpUntil {
+            viewModel.uiState.value.googleDriveState == SyncServiceState.Disconnected &&
+                !viewModel.uiState.value.googleProfile.isConfigured
+        }
 
         assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.googleDriveState)
         assertFalse(viewModel.uiState.value.googleProfile.isConfigured)
@@ -374,7 +387,7 @@ class AccountsSettingsViewModelTest {
         val collectJob = launch(Dispatchers.Unconfined) {
             viewModel.uiState.collect {}
         }
-        drainMain()
+        pumpUntil { viewModel.uiState.value.googleProfile.isConfigured }
 
         val jobs = (1..5).map {
             launch {
@@ -383,17 +396,10 @@ class AccountsSettingsViewModelTest {
         }
         jobs.joinAll()
 
-        val deadline = System.nanoTime() + 3_000_000_000L
-        while (System.nanoTime() < deadline) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            if (viewModel.uiState.value.googleDriveState == SyncServiceState.Disconnected &&
+        pumpUntil {
+            viewModel.uiState.value.googleDriveState == SyncServiceState.Disconnected &&
                 !viewModel.uiState.value.googleProfile.isConfigured
-            ) {
-                break
-            }
-            Thread.sleep(10)
         }
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.googleDriveState)
         assertFalse(viewModel.uiState.value.googleProfile.isConfigured)
@@ -415,18 +421,24 @@ class AccountsSettingsViewModelTest {
         val collectJob = launch(Dispatchers.Unconfined) {
             viewModel.uiState.collect {}
         }
-        drainMain(20)
+        pumpUntil { viewModel.uiState.value.userProfile.avatar.source == AvatarSource.Google }
 
         assertEquals(AvatarSource.Google, viewModel.uiState.value.userProfile.avatar.source)
 
         viewModel.updateCustomAvatar(Uri.parse("content://media/picker/42"))
-        drainMain(20)
+        pumpUntil {
+            viewModel.uiState.value.userProfile.avatar.source == AvatarSource.Custom &&
+                viewModel.uiState.value.userProfile.avatar.isCustom
+        }
 
         assertEquals(AvatarSource.Custom, viewModel.uiState.value.userProfile.avatar.source)
         assertTrue(viewModel.uiState.value.userProfile.avatar.isCustom)
 
         viewModel.clearCustomAvatar()
-        drainMain(20)
+        pumpUntil {
+            viewModel.uiState.value.userProfile.avatar.source == AvatarSource.Google &&
+                !viewModel.uiState.value.userProfile.avatar.isCustom
+        }
 
         assertEquals(AvatarSource.Google, viewModel.uiState.value.userProfile.avatar.source)
         assertFalse(viewModel.uiState.value.userProfile.avatar.isCustom)
@@ -440,25 +452,34 @@ class AccountsSettingsViewModelTest {
         val collectJob = launch(Dispatchers.Unconfined) {
             viewModel.uiState.collect {}
         }
-        drainMain()
+        pumpUntil { viewModel.uiState.value.draftWebDavProtocol == WebDavProtocol.HTTPS }
 
         assertEquals(WebDavProtocol.HTTPS, viewModel.uiState.value.draftWebDavProtocol)
 
         viewModel.onWebDavProtocolChange(WebDavProtocol.HTTP)
         viewModel.onServerUrlChange("192.168.1.20:5244/dav")
-        drainMain()
+        pumpUntil {
+            viewModel.uiState.value.draftWebDavProtocol == WebDavProtocol.HTTP &&
+                viewModel.uiState.value.draftConfig.serverUrl == "http://192.168.1.20:5244/dav"
+        }
 
         assertEquals(WebDavProtocol.HTTP, viewModel.uiState.value.draftWebDavProtocol)
         assertEquals("http://192.168.1.20:5244/dav", viewModel.uiState.value.draftConfig.serverUrl)
 
         viewModel.onWebDavProtocolChange(WebDavProtocol.HTTPS)
-        drainMain()
+        pumpUntil {
+            viewModel.uiState.value.draftWebDavProtocol == WebDavProtocol.HTTPS &&
+                viewModel.uiState.value.draftConfig.serverUrl == "https://192.168.1.20:5244/dav"
+        }
 
         assertEquals(WebDavProtocol.HTTPS, viewModel.uiState.value.draftWebDavProtocol)
         assertEquals("https://192.168.1.20:5244/dav", viewModel.uiState.value.draftConfig.serverUrl)
 
         viewModel.onServerUrlChange("http://nas.local:5005/books")
-        drainMain()
+        pumpUntil {
+            viewModel.uiState.value.draftWebDavProtocol == WebDavProtocol.HTTP &&
+                viewModel.uiState.value.draftConfig.serverUrl == "http://nas.local:5005/books"
+        }
 
         assertEquals(WebDavProtocol.HTTP, viewModel.uiState.value.draftWebDavProtocol)
         assertEquals("http://nas.local:5005/books", viewModel.uiState.value.draftConfig.serverUrl)

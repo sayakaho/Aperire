@@ -10,7 +10,7 @@ import org.robolectric.Shadows
  * so a deterministic advance-clock is not available; this polls wall-clock until the
  * observable state settles and fails loudly on timeout instead of silently passing.
  */
-fun pumpUntil(timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
+fun pumpUntil(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
     val deadline = System.nanoTime() + timeoutMs * 1_000_000L
     while (!predicate() && System.nanoTime() < deadline) {
         Shadows.shadowOf(Looper.getMainLooper()).idle()

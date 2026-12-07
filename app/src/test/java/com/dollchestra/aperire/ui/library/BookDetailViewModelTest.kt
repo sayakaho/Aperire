@@ -2,6 +2,9 @@ package com.dollchestra.aperire.ui.library
 
 import android.app.Application
 import android.os.Looper
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookEntity
@@ -69,9 +72,13 @@ class BookDetailViewModelTest {
     private lateinit var bookRepository: BookRepository
     private lateinit var annotationRepository: AnnotationRepository
     private lateinit var bookLibraryService: BookLibraryService
+    private lateinit var viewModelStore: ViewModelStore
+    private var viewModelSeq = 0
 
     @Before
     fun setUp() {
+        viewModelStore = ViewModelStore()
+        viewModelSeq = 0
         application = RuntimeEnvironment.getApplication()
         database = AppDatabase.getInstance(application)
         categoryRepository = CategoryRepository(application)
@@ -91,7 +98,19 @@ class BookDetailViewModelTest {
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun trackViewModel(build: () -> BookDetailViewModel): BookDetailViewModel {
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = build() as T
+        }
+        return ViewModelProvider(viewModelStore, factory)[
+            "vm-${++viewModelSeq}",
+            BookDetailViewModel::class.java
+        ]
     }
 
     private fun seedBook(
@@ -147,14 +166,16 @@ class BookDetailViewModelTest {
 
     @Test
     fun initialState_startsInLoadingState_whenNotCached() {
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = 12345L,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService,
-            ioDispatcher = SuspendedDispatcher
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = 12345L,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService,
+                ioDispatcher = SuspendedDispatcher
+            )
+        }
 
         assertFalse(viewModel.uiState.value.isDescriptionExpanded)
         assertTrue(viewModel.uiState.value.loadState is BookDetailLoadState.Loading)
@@ -175,15 +196,17 @@ class BookDetailViewModelTest {
                 charset = "UTF-8"
             )
         )
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = 42L,
-            initialBook = initialBook,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService,
-            ioDispatcher = SuspendedDispatcher
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = 42L,
+                initialBook = initialBook,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService,
+                ioDispatcher = SuspendedDispatcher
+            )
+        }
 
         val state = viewModel.uiState.value.loadState
         assertTrue(state is BookDetailLoadState.Ready)
@@ -223,16 +246,18 @@ class BookDetailViewModelTest {
                 charset = "UTF-8"
             )
         )
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = vol2.id,
-            initialBook = vol2,
-            initialAllBooks = listOf(vol2, vol1),
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService,
-            bookshelfSettingsStore = bookshelfSettingsStore
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = vol2.id,
+                initialBook = vol2,
+                initialAllBooks = listOf(vol2, vol1),
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService,
+                bookshelfSettingsStore = bookshelfSettingsStore
+            )
+        }
 
         assertEquals(listOf(101L, 102L), viewModel.seriesBooks.value.map { it.id })
     }
@@ -261,13 +286,15 @@ class BookDetailViewModelTest {
             )
         }
 
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = bookId,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = bookId,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService
+            )
+        }
 
         pumpUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
 
@@ -285,13 +312,15 @@ class BookDetailViewModelTest {
 
     @Test
     fun loadData_whenBookNotFound_transitionsToErrorState() {
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = 999999L,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = 999999L,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService
+            )
+        }
 
         pumpUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Error }
 
@@ -301,14 +330,16 @@ class BookDetailViewModelTest {
 
     @Test
     fun loadData_whenServiceThrowsException_transitionsToErrorState() {
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = 1L,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService,
-            ensureMetadata = { throw IllegalStateException("IO read failure") }
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = 1L,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService,
+                ensureMetadata = { throw IllegalStateException("IO read failure") }
+            )
+        }
 
         pumpUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Error }
 
@@ -318,13 +349,15 @@ class BookDetailViewModelTest {
 
     @Test
     fun toggleDescriptionExpanded_togglesUiState() {
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = 1L,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = 1L,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService
+            )
+        }
 
         assertFalse(viewModel.uiState.value.isDescriptionExpanded)
         viewModel.toggleDescriptionExpanded()
@@ -349,13 +382,15 @@ class BookDetailViewModelTest {
             )
         }
 
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = bookId,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = bookId,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService
+            )
+        }
 
         pumpUntil { viewModel.uiState.value.loadState is BookDetailLoadState.Ready }
 
@@ -401,14 +436,16 @@ class BookDetailViewModelTest {
             categoryRepository.addBookToCategory(bookId, cat.id)
         }
 
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = bookId,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService,
-            categoryRepository = categoryRepository
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = bookId,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService,
+                categoryRepository = categoryRepository
+            )
+        }
 
         pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
@@ -441,14 +478,16 @@ class BookDetailViewModelTest {
             )
         }
 
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = bookId,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService,
-            categoryRepository = categoryRepository
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = bookId,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService,
+                categoryRepository = categoryRepository
+            )
+        }
 
         pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
@@ -489,14 +528,16 @@ class BookDetailViewModelTest {
                 charset = "UTF-8"
             )
         )
-        val gdriveVm = BookDetailViewModel(
-            application = application,
-            bookId = 101L,
-            initialBook = gdriveBook,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService
-        )
+        val gdriveVm = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = 101L,
+                initialBook = gdriveBook,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService
+            )
+        }
         val gdriveReady = gdriveVm.uiState.value.loadState as BookDetailLoadState.Ready
         val sourceItem = gdriveReady.fileItems.firstOrNull { it.labelRes == R.string.book_detail_import_source }
         val remotePathItem = gdriveReady.fileItems.firstOrNull { it.labelRes == R.string.book_detail_remote_path }
@@ -608,13 +649,15 @@ class BookDetailViewModelTest {
             )
         }
 
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = vol1Id,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = vol1Id,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService
+            )
+        }
 
         pumpUntil {
             val state = viewModel.uiState.value.loadState as? BookDetailLoadState.Ready
@@ -673,15 +716,17 @@ class BookDetailViewModelTest {
             )
         }
 
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = dirNoSeriesId,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService,
-            categoryRepository = categoryRepository,
-            bookshelfSettingsStore = bookshelfSettingsStore
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = dirNoSeriesId,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService,
+                categoryRepository = categoryRepository,
+                bookshelfSettingsStore = bookshelfSettingsStore
+            )
+        }
 
         val collector = CoroutineScope(Dispatchers.Default).launch {
             viewModel.seriesBooks.collect {}
@@ -730,16 +775,18 @@ class BookDetailViewModelTest {
             )
         }
 
-        val viewModel = BookDetailViewModel(
-            application = application,
-            bookId = inCat1,
-            bookshelfCategoryKey = categoryKey,
-            bookRepository = bookRepository,
-            annotationRepository = annotationRepository,
-            bookLibraryService = bookLibraryService,
-            categoryRepository = categoryRepository,
-            bookshelfSettingsStore = bookshelfSettingsStore
-        )
+        val viewModel = trackViewModel {
+            BookDetailViewModel(
+                application = application,
+                bookId = inCat1,
+                bookshelfCategoryKey = categoryKey,
+                bookRepository = bookRepository,
+                annotationRepository = annotationRepository,
+                bookLibraryService = bookLibraryService,
+                categoryRepository = categoryRepository,
+                bookshelfSettingsStore = bookshelfSettingsStore
+            )
+        }
 
         val collector = CoroutineScope(Dispatchers.Default).launch {
             viewModel.seriesBooks.collect {}
