@@ -135,8 +135,9 @@ class DeveloperOptionsUiTest {
     }
 
     @Test
-    fun diagnosticLogsScreen_topBarDispatchesShareExportAndTabSwitching() {
+    fun diagnosticLogsScreen_dispatchesActionsAndTabSwitching() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        var reportGitHubClicks = 0
         var shareClicks = 0
         var exportClicks = 0
 
@@ -157,7 +158,11 @@ class DeveloperOptionsUiTest {
                     snackbarHostState = remember { SnackbarHostState() },
                     onLaunchExportReport = { exportClicks++ },
                     onAction = { action ->
-                        if (action == DiagnosticLogsAction.ShareReport) shareClicks++
+                        when (action) {
+                            DiagnosticLogsAction.ReportOnGitHub -> reportGitHubClicks++
+                            DiagnosticLogsAction.ShareReport -> shareClicks++
+                            else -> Unit
+                        }
                     },
                 )
             }
@@ -166,11 +171,13 @@ class DeveloperOptionsUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("CrashBodyMarker").assertIsDisplayed()
 
-        composeRule.onNodeWithContentDescription(context.getString(R.string.developer_logs_action_share)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.developer_logs_action_report_github)).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.developer_logs_action_share)).performClick()
         composeRule.onNodeWithContentDescription(context.getString(R.string.developer_logs_action_export)).performClick()
         composeRule.onNodeWithText(context.getString(R.string.developer_preview_tab_runtime)).performClick()
         composeRule.waitForIdle()
 
+        assertEquals(1, reportGitHubClicks)
         assertEquals(1, shareClicks)
         assertEquals(1, exportClicks)
         composeRule.onNodeWithText("RuntimeBodyMarker").assertIsDisplayed()
