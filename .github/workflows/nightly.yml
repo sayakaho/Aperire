@@ -54,11 +54,11 @@ jobs:
           fi
 
   full-audit:
-    name: Full Audit (Web Reader, Detekt, Lint & R8)
+    name: Full Audit (Web Reader, Detekt, Tests, Lint & R8)
     needs: gate
     if: needs.gate.outputs.should_run == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -91,6 +91,9 @@ jobs:
 
       - name: Run full Detekt
         run: ./gradlew detekt --stacktrace
+
+      - name: Run Unit Tests
+        run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Run full Android Lint
         run: ./gradlew lintDebug --stacktrace

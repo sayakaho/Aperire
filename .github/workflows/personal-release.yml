@@ -31,6 +31,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' || vars.ENABLE_PERSONAL_RELEASE == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: personal-release-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
 
     steps:
       - name: Checkout repository
