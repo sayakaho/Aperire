@@ -270,6 +270,10 @@ jobs:
         if: steps.detekt-scope.outputs.run_gradle == 'true' || needs.changes.outputs.unit_tests == 'true'
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Tune Gradle JVM heap for runner RAM
+        if: steps.detekt-scope.outputs.run_gradle == 'true' || needs.changes.outputs.unit_tests == 'true'
+        run: sh scripts/ci-tune-gradle-heap.sh
+
       - name: Run Detekt
         if: steps.detekt-scope.outputs.run_gradle == 'true'
         env:
@@ -315,6 +319,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Tune Gradle JVM heap for runner RAM
+        run: sh scripts/ci-tune-gradle-heap.sh
+
       - name: Run Android Lint
         run: ./gradlew lintDebug --stacktrace
 
@@ -349,6 +356,9 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+
+      - name: Tune Gradle JVM heap for runner RAM
+        run: sh scripts/ci-tune-gradle-heap.sh
 
       - name: Build unsigned Release APK (R8)
         run: ./gradlew assembleRelease --stacktrace

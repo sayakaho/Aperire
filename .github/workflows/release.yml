@@ -130,6 +130,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
+      - name: Tune Gradle JVM heap for runner RAM
+        run: sh scripts/ci-tune-gradle-heap.sh
+
       - name: Build Signed Release APK
         env:
           SIGNING_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
