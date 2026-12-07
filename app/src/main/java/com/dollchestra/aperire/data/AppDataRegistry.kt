@@ -20,12 +20,14 @@ import com.dollchestra.aperire.data.remote.transfer.CloudScanCacheStore
 import com.dollchestra.aperire.data.remote.transfer.CloudTransferManager
 import com.dollchestra.aperire.data.remote.CoverSearchService
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
+import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveAuthManager
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
 import com.dollchestra.aperire.data.remote.s3.S3Client
 import com.dollchestra.aperire.data.remote.sync.CloudAutoSyncManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
+import com.dollchestra.aperire.data.remote.webdav.WebDavClient
 import com.dollchestra.aperire.data.repository.AnnotationRepository
 import com.dollchestra.aperire.data.repository.AppUpdateRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
@@ -81,11 +83,21 @@ object AppDataRegistry {
         val updateSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { UpdateSettingsStore(context) }
         val bookManagementSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { BookManagementSettingsStore(context) }
         val webDavConfigStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { WebDavConfigStore(context) }
+        val webDavClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            WebDavClient(WebDavClient.defaultOkHttpClient(sharedOkHttpClient))
+        }
         val s3ConfigStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { S3ConfigStore(context) }
-        val s3Client by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { S3Client() }
+        val s3Client by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            S3Client(S3Client.defaultOkHttpClient(sharedOkHttpClient))
+        }
         val googleAccountStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { GoogleAccountStore(context) }
+        val googleDriveClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            GoogleDriveClient(GoogleDriveClient.defaultOkHttpClient(sharedOkHttpClient))
+        }
         val oneDriveAccountStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { OneDriveAccountStore(context) }
-        val oneDriveClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { OneDriveClient() }
+        val oneDriveClient by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            OneDriveClient(OneDriveClient.defaultOkHttpClient(sharedOkHttpClient))
+        }
         val oneDriveAuthManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             OneDriveAuthManager(accountStore = oneDriveAccountStore)
         }
@@ -122,6 +134,8 @@ object AppDataRegistry {
                 webDavConfigStore = webDavConfigStore,
                 syncCoordinator = syncCoordinator,
                 googleAuthManager = googleAuthManager,
+                googleDriveClient = googleDriveClient,
+                webDavClient = webDavClient,
                 context = context,
                 oneDriveAccountStore = oneDriveAccountStore,
                 oneDriveAuthManager = oneDriveAuthManager,
@@ -162,6 +176,8 @@ object AppDataRegistry {
                 webDavConfigStore = webDavConfigStore,
                 googleAccountStore = googleAccountStore,
                 googleAuthManager = googleAuthManager,
+                webDavClient = webDavClient,
+                googleDriveClient = googleDriveClient,
                 cacheStore = CloudScanCacheStore(context),
                 oneDriveAccountStore = oneDriveAccountStore,
                 oneDriveAuthManager = oneDriveAuthManager,
@@ -179,6 +195,8 @@ object AppDataRegistry {
                 webDavConfigStore = webDavConfigStore,
                 googleAccountStore = googleAccountStore,
                 googleAuthManager = googleAuthManager,
+                webDavClient = webDavClient,
+                googleDriveClient = googleDriveClient,
                 cloudDirectoryScanner = cloudDirectoryScanner,
                 oneDriveAccountStore = oneDriveAccountStore,
                 oneDriveAuthManager = oneDriveAuthManager,

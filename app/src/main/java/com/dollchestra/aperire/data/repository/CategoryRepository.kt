@@ -28,6 +28,9 @@ class CategoryRepository(
     fun getAllCategories(): Flow<List<Category>> =
         categoryDao.getAllCategories().map { list -> list.map { it.toDomain() } }
 
+    suspend fun getAllCategoriesSnapshot(): List<Category> =
+        categoryDao.getAllCategoriesSnapshot().map { it.toDomain() }
+
     fun observeSelectedCategoryId(): Flow<Long?> =
         categoryDao.observeSelectedCategoryId()
 

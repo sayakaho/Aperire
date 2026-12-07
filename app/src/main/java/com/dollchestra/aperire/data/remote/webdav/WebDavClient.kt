@@ -77,13 +77,14 @@ class WebDavClient(
   </d:prop>
 </d:propfind>"""
 
-        fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .readTimeout(IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .writeTimeout(IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(false)
-            .build()
+        fun defaultOkHttpClient(baseClient: OkHttpClient? = null): OkHttpClient =
+            (baseClient?.newBuilder() ?: OkHttpClient.Builder())
+                .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .readTimeout(IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .writeTimeout(IO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(false)
+                .build()
     }
 
     private val verifiedDirectoryUrls = ConcurrentHashMap.newKeySet<String>()

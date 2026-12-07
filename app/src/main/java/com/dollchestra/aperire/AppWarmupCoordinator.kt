@@ -116,7 +116,7 @@ object AppWarmupCoordinator {
             }.getOrNull() ?: return@launch
             if (!syncSettings.autoSyncEnabled || !syncSettings.autoSyncOnAppStart) return@launch
             if (!syncSettings.autoSyncScope.hasAnySelected) return@launch
-            AppDataRegistry.cloudAutoSyncManager(appContext).requestPullOnForeground()
+            AppDataRegistry.cloudAutoSyncManager(appContext).requestPullOnForeground(syncSettings)
         }
     }
 

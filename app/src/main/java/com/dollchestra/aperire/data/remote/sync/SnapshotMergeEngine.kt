@@ -40,7 +40,11 @@ internal class SnapshotMergeEngine(
     private class LocalBookIndex(
         val booksById: MutableMap<Long, BookWithSource>,
         val booksByUuid: MutableMap<String, BookWithSource>,
-        val bookIdByHash: MutableMap<String, Long>
+        val bookIdByHash: MutableMap<String, Long>,
+        val existingFingerprintKeys: MutableSet<Pair<Long, String>>,
+        val pendingUpdatedBooks: LinkedHashMap<Long, BookEntity> = LinkedHashMap(),
+        val pendingUpsertedSources: LinkedHashMap<Long, BookSourceEntity> = LinkedHashMap(),
+        val pendingFingerprints: MutableList<BookFingerprintEntity> = mutableListOf()
     )
 
     suspend fun mergeTombstonesAndBooks(
@@ -52,8 +56,17 @@ internal class SnapshotMergeEngine(
     ): BookMergeStats {
         bookDao.pruneOldTombstones(now - tombstoneRetentionMs)
         val tombstoneMap = mergeTombstones(payload.tombstones)
-        val purgedCount = purgeStaleLocalBooks(tombstoneMap)
-        val index = loadLocalBookIndex()
+
+        val allLocalRows = bookDao.getAllBooksIncludingArchivedSnapshot()
+        val deletedIds = collectStaleLocalBookIds(allLocalRows, tombstoneMap)
+        val remainingRows = if (deletedIds.isNotEmpty()) {
+            bookDao.deleteBooks(deletedIds)
+            val deletedSet = deletedIds.toHashSet()
+            allLocalRows.filter { it.book.id !in deletedSet }
+        } else {
+            allLocalRows
+        }
+        val index = buildLocalBookIndex(remainingRows)
 
         val resolvedByRemoteUuid = LinkedHashMap<String, Book>(payload.books.size)
         val appliedCoverHashes = HashSet<String>()
@@ -95,6 +108,16 @@ internal class SnapshotMergeEngine(
             }
         }
 
+        if (index.pendingUpdatedBooks.isNotEmpty()) {
+            bookDao.updateBooks(index.pendingUpdatedBooks.values.toList())
+        }
+        if (index.pendingUpsertedSources.isNotEmpty()) {
+            bookDao.upsertSources(index.pendingUpsertedSources.values.toList())
+        }
+        if (index.pendingFingerprints.isNotEmpty()) {
+            bookDao.upsertFingerprints(index.pendingFingerprints)
+        }
+
         for ((uuid, row) in index.booksByUuid) {
             resolvedByRemoteUuid.putIfAbsent(uuid, row.toDomain())
         }
@@ -104,7 +127,7 @@ internal class SnapshotMergeEngine(
             onShelfBookCount = onShelfBooks,
             archivedBookCount = archivedBooks,
             restoredCoverCount = restoredCovers,
-            purgedBookCount = purgedCount,
+            purgedBookCount = deletedIds.size,
             resolvedBooksByRemoteUuid = resolvedByRemoteUuid
         )
     }
@@ -114,9 +137,10 @@ internal class SnapshotMergeEngine(
         if (remoteTombstones.isEmpty()) return map
         val toUpsert = remoteTombstones.mapNotNull { remote ->
             if (remote.bookUuid.isBlank()) return@mapNotNull null
-            val mergedAt = maxOf(map[remote.bookUuid] ?: 0L, remote.purgedAt)
-            map[remote.bookUuid] = mergedAt
-            BookTombstoneEntity(bookUuid = remote.bookUuid, purgedAt = mergedAt)
+            val existing = map[remote.bookUuid]
+            if (existing != null && existing >= remote.purgedAt) return@mapNotNull null
+            map[remote.bookUuid] = remote.purgedAt
+            BookTombstoneEntity(bookUuid = remote.bookUuid, purgedAt = remote.purgedAt)
         }
         if (toUpsert.isNotEmpty()) {
             bookDao.upsertTombstones(toUpsert)
@@ -124,9 +148,12 @@ internal class SnapshotMergeEngine(
         return map
     }
 
-    private suspend fun purgeStaleLocalBooks(tombstoneMap: Map<String, Long>): Int {
-        if (tombstoneMap.isEmpty()) return 0
-        val deletedIds = bookDao.getAllBooksIncludingArchivedSnapshot().mapNotNull { row ->
+    private fun collectStaleLocalBookIds(
+        localRows: List<BookWithSource>,
+        tombstoneMap: Map<String, Long>
+    ): List<Long> {
+        if (tombstoneMap.isEmpty() || localRows.isEmpty()) return emptyList()
+        return localRows.mapNotNull { row ->
             val purgedAt = tombstoneMap[row.book.bookUuid] ?: return@mapNotNull null
             val localActivity = maxOf(
                 row.book.lastReadAt,
@@ -136,27 +163,30 @@ internal class SnapshotMergeEngine(
             )
             if (purgedAt > localActivity) row.book.id else null
         }
-        if (deletedIds.isNotEmpty()) {
-            bookDao.deleteBooks(deletedIds)
-        }
-        return deletedIds.size
     }
 
-    private suspend fun loadLocalBookIndex(): LocalBookIndex {
-        val localRows = bookDao.getAllBooksIncludingArchivedSnapshot()
+    private suspend fun buildLocalBookIndex(localRows: List<BookWithSource>): LocalBookIndex {
         val localFingerprints = bookDao.getAllFingerprints()
-        val booksById = localRows.associateBy { it.book.id }.toMutableMap()
-        val booksByUuid = localRows.filter { it.book.bookUuid.isNotBlank() }
-            .associateBy { it.book.bookUuid }
-            .toMutableMap()
+        val booksById = localRows.associateByTo(HashMap(localRows.size)) { it.book.id }
+        val booksByUuid = HashMap<String, BookWithSource>(localRows.size)
         val bookIdByHash = HashMap<String, Long>(localFingerprints.size + localRows.size)
+        val existingFingerprintKeys = HashSet<Pair<Long, String>>(localFingerprints.size)
+
         for (row in localRows) {
-            row.source?.fileHash?.takeIf(String::isNotBlank)?.let { bookIdByHash.putIfAbsent(it, row.book.id) }
+            if (row.book.bookUuid.isNotBlank()) {
+                booksByUuid[row.book.bookUuid] = row
+            }
+            row.source?.fileHash?.takeIf(String::isNotBlank)?.let {
+                bookIdByHash.putIfAbsent(it, row.book.id)
+            }
         }
         for (fp in localFingerprints) {
-            if (fp.fileHash.isNotBlank()) bookIdByHash.putIfAbsent(fp.fileHash, fp.bookId)
+            if (fp.fileHash.isNotBlank() && fp.bookId in booksById) {
+                bookIdByHash.putIfAbsent(fp.fileHash, fp.bookId)
+                existingFingerprintKeys.add(fp.bookId to fp.fileHash)
+            }
         }
-        return LocalBookIndex(booksById, booksByUuid, bookIdByHash)
+        return LocalBookIndex(booksById, booksByUuid, bookIdByHash, existingFingerprintKeys)
     }
 
     private fun isSuppressedByTombstone(remote: SnapshotBookRecord, tombstones: Map<String, Long>): Boolean {
@@ -177,7 +207,7 @@ internal class SnapshotMergeEngine(
         }
     }
 
-    private suspend fun mergeIntoExistingBook(
+    private fun mergeIntoExistingBook(
         existingRow: BookWithSource,
         remote: SnapshotBookRecord,
         includeCovers: Boolean,
@@ -209,11 +239,11 @@ internal class SnapshotMergeEngine(
             if (canonicalUuid != localBook.bookUuid) {
                 index.booksByUuid.remove(localBook.bookUuid)
             }
-            bookDao.updateBook(mergedEntity)
+            index.pendingUpdatedBooks[localBook.id] = mergedEntity
         }
 
-        val effectiveSource = upsertPortableSourceIfEligible(existingRow.source, localBook.id, remote, now)
-        upsertRemoteFingerprints(localBook.id, remote.fingerprints, now, index)
+        val effectiveSource = queuePortableSourceIfEligible(existingRow.source, localBook.id, remote, now, index)
+        queueRemoteFingerprints(localBook.id, remote.fingerprints, now, index)
 
         val updatedRow = existingRow.copy(book = mergedEntity, source = effectiveSource)
         index.booksById[localBook.id] = updatedRow
@@ -280,8 +310,8 @@ internal class SnapshotMergeEngine(
         )
         val newId = bookDao.insertBook(entity)
         val persistedBook = entity.copy(id = newId)
-        val insertedSource = upsertPortableSourceIfEligible(null, newId, remote, now)
-        upsertRemoteFingerprints(newId, remote.fingerprints, now, index)
+        val insertedSource = queuePortableSourceIfEligible(null, newId, remote, now, index)
+        queueRemoteFingerprints(newId, remote.fingerprints, now, index)
 
         val newRow = BookWithSource(persistedBook, insertedSource)
         index.booksById[newId] = newRow
@@ -290,11 +320,12 @@ internal class SnapshotMergeEngine(
         return persistedBook to if (localCoverPath != null) coverHash else null
     }
 
-    private suspend fun upsertPortableSourceIfEligible(
+    private fun queuePortableSourceIfEligible(
         existingSource: BookSourceEntity?,
         bookId: Long,
         remote: SnapshotBookRecord,
-        now: Long
+        now: Long,
+        index: LocalBookIndex
     ): BookSourceEntity? {
         val remotePortable = remote.portableSource ?: return existingSource
         if (!remotePortable.originType.isRemote) return existingSource
@@ -312,29 +343,35 @@ internal class SnapshotMergeEngine(
             format = remotePortable.format,
             attachedAt = now
         )
-        bookDao.upsertSource(nextSource)
+        if (existingSource != null && existingSource == nextSource.copy(attachedAt = existingSource.attachedAt)) {
+            return existingSource
+        }
+        index.pendingUpsertedSources[bookId] = nextSource
         return nextSource
     }
 
-    private suspend fun upsertRemoteFingerprints(
+    private fun queueRemoteFingerprints(
         bookId: Long,
         fingerprints: List<SnapshotFingerprint>,
         now: Long,
         index: LocalBookIndex
     ) {
         if (fingerprints.isEmpty()) return
-        val entities = fingerprints.mapNotNull { fp ->
-            if (fp.fileHash.isBlank()) return@mapNotNull null
+        for (fp in fingerprints) {
+            if (fp.fileHash.isBlank()) continue
             index.bookIdByHash[fp.fileHash] = bookId
-            BookFingerprintEntity(
-                bookId = bookId,
-                fileHash = fp.fileHash,
-                fileSize = fp.fileSize,
-                format = fp.format,
-                recordedAt = fp.recordedAt.takeIf { it > 0L } ?: now
-            )
+            if (index.existingFingerprintKeys.add(bookId to fp.fileHash)) {
+                index.pendingFingerprints.add(
+                    BookFingerprintEntity(
+                        bookId = bookId,
+                        fileHash = fp.fileHash,
+                        fileSize = fp.fileSize,
+                        format = fp.format,
+                        recordedAt = fp.recordedAt.takeIf { it > 0L } ?: now
+                    )
+                )
+            }
         }
-        if (entities.isNotEmpty()) bookDao.upsertFingerprints(entities)
     }
 
     private fun resolveAvailableLocalCoverPath(coverHash: String, extractedCoverHashes: Set<String>): String? {

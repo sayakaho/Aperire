@@ -399,6 +399,14 @@ class BookRepository internal constructor(
         }
     }
 
+    suspend fun getAllProgressSnapshot(): Map<Long, ReadingProgress> = withContext(ioDispatcher) {
+        bookDao.getAllProgressSnapshot().associate { entity ->
+            val domain = entity.toDomain()
+            cache.putProgressIfAbsent(domain)
+            entity.bookId to domain
+        }
+    }
+
     fun observeProgress(bookId: Long): Flow<ReadingProgress?> {
         return bookDao.observeProgress(bookId).map {
             it?.toDomain()?.also { domain -> cache.putProgressIfAbsent(domain) }

@@ -471,6 +471,9 @@ interface BookDao {
     @Update
     suspend fun updateBook(book: BookEntity): Int
 
+    @Update
+    suspend fun updateBooks(books: List<BookEntity>): Int
+
     @Transaction
     @Query("SELECT * FROM books WHERE shelfState = 'ON_SHELF' ORDER BY lastReadAt DESC")
     fun getAllBooks(): Flow<List<BookWithSource>>
@@ -592,11 +595,17 @@ interface BookDao {
     @Query("SELECT DISTINCT coverHash FROM books WHERE coverHash IS NOT NULL AND coverHash != ''")
     suspend fun getAllReferencedCoverHashes(): List<String>
 
+    @Query("SELECT * FROM books WHERE coverHash IN (:coverHashes)")
+    suspend fun getBooksByCoverHashes(coverHashes: Collection<String>): List<BookEntity>
+
     @Query("SELECT COUNT(*) FROM books WHERE coverHash = :coverHash")
     suspend fun countBooksByCoverHash(coverHash: String): Int
 
     @Upsert
     suspend fun upsertSource(source: BookSourceEntity): Long
+
+    @Upsert
+    suspend fun upsertSources(sources: List<BookSourceEntity>): List<Long>
 
     @Query("SELECT * FROM book_sources WHERE bookId = :bookId LIMIT 1")
     suspend fun getSource(bookId: Long): BookSourceEntity?
@@ -673,6 +682,9 @@ interface BookDao {
 
     @Query("SELECT * FROM reading_progress")
     fun getAllProgress(): Flow<List<ReadingProgressEntity>>
+
+    @Query("SELECT * FROM reading_progress")
+    suspend fun getAllProgressSnapshot(): List<ReadingProgressEntity>
 
     @Upsert
     suspend fun upsertManifest(manifest: BookManifestEntity): Long

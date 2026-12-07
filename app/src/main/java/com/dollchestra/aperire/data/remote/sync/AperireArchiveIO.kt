@@ -10,7 +10,6 @@ import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
-import kotlinx.serialization.json.Json
 
 /**
  * `.aperire` 备份归档容器（标准 ZIP）流式读写器：
@@ -31,12 +30,6 @@ object AperireArchiveIO {
     private const val MAX_TOTAL_EXTRACTED_BYTES = 512L * 1024 * 1024
     private val VALID_COVER_FILE_REGEX = Regex("""^[0-9a-fA-F]{8,64}\.webp$""")
 
-    private val json = Json {
-        prettyPrint = true
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
-
     data class ReadArchiveResult(
         val manifest: AperireBackupManifest?,
         val snapshotJson: String,
@@ -53,7 +46,7 @@ object AperireArchiveIO {
             writeDeflatedTextEntry(
                 zos = zos,
                 name = MANIFEST_ENTRY,
-                text = json.encodeToString(AperireBackupManifest.serializer(), manifest)
+                text = SyncJson.encodeToString(AperireBackupManifest.serializer(), manifest)
             )
             writeDeflatedTextEntry(
                 zos = zos,
@@ -84,7 +77,7 @@ object AperireArchiveIO {
                 }
                 if (!entry.isDirectory && entry.name == MANIFEST_ENTRY) {
                     val text = readBoundedBytes(zis, MAX_JSON_ENTRY_BYTES).toString(Charsets.UTF_8)
-                    return json.decodeFromString(AperireBackupManifest.serializer(), text)
+                    return SyncJson.decodeFromString(AperireBackupManifest.serializer(), text)
                 }
                 zis.closeEntry()
             }
@@ -145,7 +138,7 @@ object AperireArchiveIO {
             entryName == MANIFEST_ENTRY -> {
                 val text = readTrackedEntryBytes(zis, MAX_JSON_ENTRY_BYTES, state).toString(Charsets.UTF_8)
                 state.manifest = runCatching {
-                    json.decodeFromString(AperireBackupManifest.serializer(), text)
+                    SyncJson.decodeFromString(AperireBackupManifest.serializer(), text)
                 }.getOrNull()
             }
             entryName == SNAPSHOT_ENTRY -> {

@@ -29,8 +29,9 @@ import com.dollchestra.aperire.domain.system.RestoreSnapshotResult
 import com.dollchestra.aperire.domain.system.toDataScopeOptions
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.json.Json
 
 class SyncCoordinator(
     private val context: Context,
@@ -49,24 +50,15 @@ class SyncCoordinator(
         val charOffset: Int
     )
 
-    private val json = Json {
-        prettyPrint = true
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
-
     suspend fun resolveSyncScope(useAutoSyncScope: Boolean = false): DataScopeOptions {
         val raw = syncSettingsStore.settingsFlow.first()
-        val effective = if (useAutoSyncScope) raw.withAutoSyncScope() else raw
-        return effective.toDataScopeOptions()
+        return if (useAutoSyncScope) raw.autoSyncScope else raw.toDataScopeOptions()
     }
 
     suspend fun buildSnapshot(scope: DataScopeOptions): SnapshotPayload {
-        val db = AppDatabase.getInstance(context)
         val now = System.currentTimeMillis()
-        db.bookDao().pruneOldTombstones(now - TOMBSTONE_RETENTION_MS)
-
         val allBooks = if (scope.hasBookDataSelected) {
+            AppDatabase.getInstance(context).bookDao().pruneOldTombstones(now - TOMBSTONE_RETENTION_MS)
             bookRepository.getAllBooksIncludingArchivedSnapshot().filter { it.bookUuid.isNotBlank() }
         } else {
             emptyList()
@@ -110,10 +102,7 @@ class SyncCoordinator(
     }
 
     fun encodeSnapshot(payload: SnapshotPayload): String =
-        json.encodeToString(SnapshotPayload.serializer(), payload)
-
-    suspend fun buildSnapshotPayloadJson(useAutoSyncScope: Boolean = false): String =
-        encodeSnapshot(buildSnapshot(resolveSyncScope(useAutoSyncScope)))
+        SyncJson.encodeToString(SnapshotPayload.serializer(), payload)
 
     suspend fun buildSnapshotPayloadJson(scope: DataScopeOptions): String =
         encodeSnapshot(buildSnapshot(scope))
@@ -166,7 +155,7 @@ class SyncCoordinator(
     }
 
     fun parseSnapshotSummary(content: String): BackupSnapshotSummary {
-        val payload = json.decodeFromString(SnapshotPayload.serializer(), content)
+        val payload = SyncJson.decodeFromString(SnapshotPayload.serializer(), content)
         val onShelf = payload.books.count { it.shelfState == ShelfState.ON_SHELF }
         val archived = payload.books.count { it.shelfState == ShelfState.ARCHIVED }
         val coverCount = payload.books.mapNotNull { it.coverHash?.takeIf(String::isNotBlank) }.distinct().size
@@ -192,7 +181,7 @@ class SyncCoordinator(
         extractedCoverHashes: Set<String> = emptySet()
     ): RestoreSnapshotResult {
         val payload = try {
-            json.decodeFromString(SnapshotPayload.serializer(), content)
+            SyncJson.decodeFromString(SnapshotPayload.serializer(), content)
         } catch (e: Exception) {
             Log.e(TAG, "Local snapshot deserialization failed", e)
             throw IllegalArgumentException("Invalid backup format", e)
@@ -203,10 +192,14 @@ class SyncCoordinator(
     suspend fun mergeRemoteSnapshotJson(
         content: String,
         useAutoSyncScope: Boolean = false
+    ): RestoreSnapshotResult = mergeRemoteSnapshotJson(content, resolveSyncScope(useAutoSyncScope))
+
+    suspend fun mergeRemoteSnapshotJson(
+        content: String,
+        scope: DataScopeOptions
     ): RestoreSnapshotResult {
-        val scope = resolveSyncScope(useAutoSyncScope)
         val payload = try {
-            json.decodeFromString(SnapshotPayload.serializer(), content)
+            SyncJson.decodeFromString(SnapshotPayload.serializer(), content)
         } catch (e: Exception) {
             Log.e(TAG, "Remote snapshot deserialization failed", e)
             throw RemoteBodyException("Remote snapshot deserialization failed", e)
@@ -234,32 +227,48 @@ class SyncCoordinator(
         return result
     }
 
-    suspend fun applyDownloadedCover(coverHash: String) {
-        val relativePath = BookStorageHelper.resolveCoverRelativePathByHash(coverHash)
-        val file = File(context.filesDir, relativePath)
-        if (!file.isFile || file.length() <= 0L) return
-        val db = AppDatabase.getInstance(context)
-        val bookDao = db.bookDao()
-        val affected = bookRepository.getAllBooksIncludingArchivedSnapshot().filter {
-            it.coverHash == coverHash && (it.coverPath != relativePath || it.coverProbeState != CoverProbeState.READY)
-        }
-        if (affected.isEmpty()) return
-        val now = System.currentTimeMillis()
-        db.withTransaction {
-            for (book in affected) {
-                bookDao.updateCoverState(
-                    id = book.id,
-                    coverPath = relativePath,
-                    coverHash = coverHash,
-                    coverUpdatedAt = book.coverUpdatedAt.takeIf { it > 0L } ?: now,
-                    coverProbeState = CoverProbeState.READY
-                )
+    suspend fun applyDownloadedCovers(coverHashes: Set<String>) {
+        if (coverHashes.isEmpty()) return
+        val readyPathsByHash = buildMap {
+            for (hash in coverHashes) {
+                if (!BookStorageHelper.isValidCoverHash(hash)) continue
+                val relativePath = BookStorageHelper.resolveCoverRelativePathByHash(hash)
+                val file = File(context.filesDir, relativePath)
+                if (file.isFile && file.length() > 0L) {
+                    put(hash, relativePath)
+                }
             }
         }
-        for (book in affected) {
+        if (readyPathsByHash.isEmpty()) return
+
+        val db = AppDatabase.getInstance(context)
+        val bookDao = db.bookDao()
+        val now = System.currentTimeMillis()
+        val updatedBooks = bookDao.getBooksByCoverHashes(readyPathsByHash.keys).mapNotNull { entity ->
+            val hash = entity.coverHash ?: return@mapNotNull null
+            val relativePath = readyPathsByHash[hash] ?: return@mapNotNull null
+            if (entity.coverPath == relativePath && entity.coverProbeState == CoverProbeState.READY) {
+                return@mapNotNull null
+            }
+            entity.copy(
+                coverPath = relativePath,
+                coverUpdatedAt = entity.coverUpdatedAt.takeIf { it > 0L } ?: now,
+                coverProbeState = CoverProbeState.READY
+            )
+        }
+        if (updatedBooks.isEmpty()) return
+
+        db.withTransaction {
+            bookDao.updateBooks(updatedBooks)
+        }
+        for (book in updatedBooks) {
             bookRepository.evictCoverBitmap(book.id)
             bookRepository.cache.updateBookIfPresent(book.id) { cached ->
-                cached.copy(coverPath = relativePath, coverHash = coverHash, coverProbeState = CoverProbeState.READY)
+                cached.copy(
+                    coverPath = book.coverPath,
+                    coverHash = book.coverHash,
+                    coverProbeState = CoverProbeState.READY
+                )
             }
         }
     }
@@ -340,7 +349,7 @@ class SyncCoordinator(
     }
 
     private suspend fun buildProgressRecords(books: List<Book>): List<SnapshotProgressRecord> {
-        val progressMap = bookRepository.getAllProgress().first()
+        val progressMap = bookRepository.getAllProgressSnapshot()
         return books.mapNotNull { book ->
             val progress = progressMap[book.id] ?: return@mapNotNull null
             SnapshotProgressRecord(
@@ -375,7 +384,7 @@ class SyncCoordinator(
     }
 
     private suspend fun buildCategoriesPayload(bookIdToUuid: Map<Long, String>): SnapshotCategoriesPayload {
-        val categories = categoryRepository.getAllCategories().first()
+        val categories = categoryRepository.getAllCategoriesSnapshot()
         val categoryNamesById = categories.associate { it.id to it.name }
         val bindings = categoryRepository.getAllCategoryBindings().mapNotNull { binding ->
             val categoryName = categoryNamesById[binding.categoryId] ?: return@mapNotNull null
@@ -411,27 +420,33 @@ class SyncCoordinator(
         }
     }
 
-    private suspend fun buildAppSettingsRecord(): SnapshotAppSettingsRecord = SnapshotAppSettingsRecord(
-        updatedAt = System.currentTimeMillis(),
-        appearanceSettings = appearanceSettingsStore.settingsFlow.first(),
-        readingSettings = readingSettingsStore.settingsFlow.first().copy(
-            fontPreset = ReadingSettings.DEFAULT.fontPreset,
-            fallbackFontPresets = emptyList(),
-            customFonts = emptyList(),
-            customFontSpecimenText = ""
-        ),
-        bookshelfSettings = bookshelfSettingsStore.settingsFlow.first(),
-        bookManagementSettings = bookManagementSettingsStore.settingsFlow.first().copy(
-            scanDirectories = emptyList(),
-            excludedDirectories = emptyList()
+    private suspend fun buildAppSettingsRecord(): SnapshotAppSettingsRecord = coroutineScope {
+        val appearance = async { appearanceSettingsStore.settingsFlow.first() }
+        val reading = async { readingSettingsStore.settingsFlow.first() }
+        val bookshelf = async { bookshelfSettingsStore.settingsFlow.first() }
+        val management = async { bookManagementSettingsStore.settingsFlow.first() }
+        SnapshotAppSettingsRecord(
+            updatedAt = System.currentTimeMillis(),
+            appearanceSettings = appearance.await(),
+            readingSettings = reading.await().copy(
+                fontPreset = ReadingSettings.DEFAULT.fontPreset,
+                fallbackFontPresets = emptyList(),
+                customFonts = emptyList(),
+                customFontSpecimenText = ""
+            ),
+            bookshelfSettings = bookshelf.await(),
+            bookManagementSettings = management.await().copy(
+                scanDirectories = emptyList(),
+                excludedDirectories = emptyList()
+            )
         )
-    )
+    }
 
     private suspend fun mergeProgress(
         records: List<SnapshotProgressRecord>,
         booksByUuid: Map<String, Book>
     ) {
-        val progressMap = bookRepository.getAllProgress().first()
+        val progressMap = bookRepository.getAllProgressSnapshot()
         val progressesToSave = mutableListOf<ReadingProgress>()
         val lastReadsToUpdate = mutableMapOf<Long, Long>()
 
@@ -544,7 +559,7 @@ class SyncCoordinator(
             }
         )
 
-        val categoriesByName = categoryRepository.getAllCategories().first().associateBy { it.name }
+        val categoriesByName = categoryRepository.getAllCategoriesSnapshot().associateBy { it.name }
         val bindings = mutableListOf<BookCategoryBinding>()
         for (binding in payload.bookBindings) {
             val book = booksByUuid[binding.bookUuid] ?: continue
@@ -559,12 +574,18 @@ class SyncCoordinator(
         history: List<SnapshotHistoryRecord>,
         booksByUuid: Map<String, Book>
     ): Int {
-        val existingKeys = bookRepository.getAllReadingSessions().map { it.bookId to it.startedAt }.toSet()
+        val existingByKey = bookRepository.getAllReadingSessions().associateBy { it.bookId to it.startedAt }
         var insertedCount = 0
         val toMerge = history.mapNotNull { record ->
             val book = booksByUuid[record.bookUuid] ?: return@mapNotNull null
-            if ((book.id to record.startedAt) !in existingKeys) {
+            val existing = existingByKey[book.id to record.startedAt]
+            if (existing == null) {
                 insertedCount++
+            } else {
+                val advancesEnd = record.endedAt > existing.endedAt
+                val fillsStartTitle = existing.startChapterTitle.isNullOrBlank() && !record.startChapterTitle.isNullOrBlank()
+                val fillsEndTitle = existing.endChapterTitle.isNullOrBlank() && !record.endChapterTitle.isNullOrBlank()
+                if (!advancesEnd && !fillsStartTitle && !fillsEndTitle) return@mapNotNull null
             }
             ReadingSession(
                 bookId = book.id,
@@ -576,7 +597,9 @@ class SyncCoordinator(
                 endChapterTitle = record.endChapterTitle
             )
         }
-        bookRepository.insertReadingSessions(toMerge)
+        if (toMerge.isNotEmpty()) {
+            bookRepository.insertReadingSessions(toMerge)
+        }
         return insertedCount
     }
 

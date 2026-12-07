@@ -8,9 +8,19 @@ import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 const val SNAPSHOT_SCHEMA_VERSION = 1
+
+@OptIn(ExperimentalSerializationApi::class)
+internal val SyncJson = Json {
+    prettyPrint = false
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+    explicitNulls = false
+}
 
 /**
  * `.aperire` 备份归档头部摘要清单（`manifest.json`），用于恢复前毫秒级预览。

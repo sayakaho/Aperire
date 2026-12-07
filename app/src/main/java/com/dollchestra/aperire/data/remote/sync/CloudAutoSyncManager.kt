@@ -12,15 +12,17 @@ import androidx.work.WorkManager
 import com.dollchestra.aperire.data.diagnostics.AppLog
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.domain.system.SyncSettings
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
 
 private const val TAG = "CloudAutoSyncManager"
 private const val CLOUD_SYNC_WORK_NAME = "aperire_cloud_auto_sync"
@@ -40,21 +42,21 @@ class CloudAutoSyncManager(
 
     @Volatile
     private var lastForegroundPullElapsedMs: Long = -FOREGROUND_PULL_COOLDOWN_MS
-    private var foregroundPullJob: Job? = null
-    private var readerExitSyncJob: Job? = null
+    private val foregroundPullJob = AtomicReference<Job?>(null)
+    private val readerExitSyncJob = AtomicReference<Job?>(null)
 
-    fun requestPullOnForeground() {
-        if (foregroundPullJob?.isActive == true) return
-        foregroundPullJob = appScope.launch {
+    fun requestPullOnForeground(settingsOverride: SyncSettings? = null) {
+        if (SystemClock.elapsedRealtime() - lastForegroundPullElapsedMs < FOREGROUND_PULL_COOLDOWN_MS) return
+        val previous = foregroundPullJob.get()
+        if (previous?.isActive == true) return
+
+        val job = appScope.launch(start = CoroutineStart.LAZY) {
             try {
-                val settings = syncSettingsStore.settingsFlow.first()
+                val settings = settingsOverride ?: syncSettingsStore.settingsFlow.first()
                 if (!settings.autoSyncEnabled || !settings.autoSyncOnAppStart) return@launch
                 if (!settings.autoSyncScope.hasAnySelected) return@launch
                 if (!isNetworkEligible(settings.autoSyncWifiOnly)) return@launch
-                if (cloudSyncRepository.resolveActiveService() == null) return@launch
-
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastForegroundPullElapsedMs < FOREGROUND_PULL_COOLDOWN_MS) return@launch
+                if (SystemClock.elapsedRealtime() - lastForegroundPullElapsedMs < FOREGROUND_PULL_COOLDOWN_MS) return@launch
 
                 cloudSyncRepository.pullActive(useAutoSyncScope = true)
                     .onSuccess {
@@ -69,11 +71,15 @@ class CloudAutoSyncManager(
                 AppLog.w(TAG, "Foreground auto-pull aborted", e)
             }
         }
+        if (foregroundPullJob.compareAndSet(previous, job)) {
+            job.start()
+        } else {
+            job.cancel()
+        }
     }
 
     fun requestSyncAfterReading() {
-        readerExitSyncJob?.cancel()
-        readerExitSyncJob = appScope.launch {
+        val nextJob = appScope.launch(start = CoroutineStart.LAZY) {
             try {
                 delay(READER_EXIT_SYNC_DEBOUNCE_MS)
                 val settings = syncSettingsStore.settingsFlow.first()
@@ -91,6 +97,8 @@ class CloudAutoSyncManager(
                 AppLog.w(TAG, "Post-reading auto-sync aborted", e)
             }
         }
+        readerExitSyncJob.getAndSet(nextJob)?.cancel()
+        nextJob.start()
     }
 
     suspend fun syncWorkSchedule(settingsOverride: SyncSettings? = null) {

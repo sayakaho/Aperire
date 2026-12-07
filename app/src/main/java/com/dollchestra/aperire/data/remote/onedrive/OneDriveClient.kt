@@ -70,12 +70,13 @@ class OneDriveClient(
         private val JsonMediaType = "application/json; charset=utf-8".toMediaType()
         private val BinaryMediaType = "application/octet-stream".toMediaType()
 
-        fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .readTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .writeTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .build()
+        fun defaultOkHttpClient(baseClient: OkHttpClient? = null): OkHttpClient =
+            (baseClient?.newBuilder() ?: OkHttpClient.Builder())
+                .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .readTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .writeTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build()
 
         internal fun encodeGraphPathSegment(segment: String): String {
             val bytes = segment.toByteArray(Charsets.UTF_8)

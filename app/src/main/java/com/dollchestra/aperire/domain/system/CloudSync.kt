@@ -362,15 +362,6 @@ data class SyncSettings(
     val autoSyncInterval: AutoSyncInterval = AutoSyncInterval.EVERY_12_HOURS,
     val autoSyncScope: DataScopeOptions = DEFAULT_AUTO_SYNC_SCOPE
 ) {
-    fun withAutoSyncScope(): SyncSettings = copy(
-        syncReadingProgress = autoSyncScope.readingProgress,
-        syncAnnotations = autoSyncScope.annotations,
-        syncCategories = autoSyncScope.categories,
-        syncHistory = autoSyncScope.readingHistory,
-        syncCovers = autoSyncScope.includeCovers,
-        syncSettings = autoSyncScope.settings
-    )
-
     companion object {
         val DEFAULT_AUTO_SYNC_SCOPE = DataScopeOptions(
             readingProgress = true,

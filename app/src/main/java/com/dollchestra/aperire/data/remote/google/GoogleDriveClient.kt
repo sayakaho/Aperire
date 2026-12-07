@@ -106,12 +106,13 @@ class GoogleDriveClient(
         private val BinaryMediaType = "application/octet-stream".toMediaType()
         private val MultipartRelatedType = "multipart/related".toMediaType()
 
-        fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .readTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .writeTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .build()
+        fun defaultOkHttpClient(baseClient: OkHttpClient? = null): OkHttpClient =
+            (baseClient?.newBuilder() ?: OkHttpClient.Builder())
+                .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .readTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .writeTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build()
     }
 
     /**
@@ -211,10 +212,16 @@ class GoogleDriveClient(
     /**
      * 列出 AppData 空间中的所有文件名集合。
      */
-    suspend fun listFileNames(accessToken: String): Result<Set<String>> = withContext(Dispatchers.IO) {
+    suspend fun listFileNames(accessToken: String): Result<Set<String>> =
+        listFileIdsByName(accessToken).map { it.keys }
+
+    /**
+     * 列出 AppData 空间中的 `fileName -> fileId` 映射，避免后续按名下载/上传产生 N+1 查询。
+     */
+    suspend fun listFileIdsByName(accessToken: String): Result<Map<String, String>> = withContext(Dispatchers.IO) {
         if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
 
-        val names = mutableSetOf<String>()
+        val idsByName = LinkedHashMap<String, String>()
         val seenPageTokens = mutableSetOf<String>()
         var pageToken: String? = null
 
@@ -246,7 +253,8 @@ class GoogleDriveClient(
                             val item = files.getJSONObject(i)
                             if (!item.isNull("name")) {
                                 val name = item.optString("name")
-                                if (name.isNotBlank()) names.add(name)
+                                val id = if (item.isNull("id")) "" else item.optString("id")
+                                if (name.isNotBlank()) idsByName.putIfAbsent(name, id)
                             }
                         }
                     }
@@ -265,7 +273,7 @@ class GoogleDriveClient(
                 }
                 pageToken = nextToken
             }
-            Result.success(names)
+            Result.success(idsByName)
         } catch (e: JSONException) {
             Result.failure(RemoteBodyException("Invalid Google Drive response JSON: ${e.message}", e))
         } catch (e: Exception) {
@@ -275,12 +283,13 @@ class GoogleDriveClient(
     }
 
     /**
-     * 流式上传二进制文件到 AppData 空间。
+     * 流式上传二进制文件到 AppData 空间；[knownMissing] 为 true 时跳过前置重名查询直接创建。
      */
     suspend fun uploadBinary(
         accessToken: String,
         fileName: String,
         contentLength: Long = -1L,
+        knownMissing: Boolean = false,
         inputStreamProvider: () -> InputStream
     ): Result<Unit> {
         val streamBody = object : RequestBody() {
@@ -295,7 +304,8 @@ class GoogleDriveClient(
         return executeUpload(
             accessToken = accessToken,
             fileName = fileName,
-            mediaBody = streamBody
+            mediaBody = streamBody,
+            knownMissing = knownMissing
         )
     }
 
@@ -315,6 +325,19 @@ class GoogleDriveClient(
             return@withContext Result.failure(error)
         }
         val fileId = fileIdResult.getOrNull() ?: return@withContext Result.success(false)
+        downloadBinaryById(accessToken, fileId, targetFile)
+    }
+
+    /**
+     * 按已知 AppData `fileId` 直接流式下载二进制文件，免去按名查询往返。
+     */
+    suspend fun downloadBinaryById(
+        accessToken: String,
+        fileId: String,
+        targetFile: File
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
+        if (fileId.isBlank()) return@withContext Result.success(false)
 
         val url = "$API_BASE_URL/$fileId".toHttpUrl().newBuilder()
             .addQueryParameter("alt", "media")
@@ -356,16 +379,21 @@ class GoogleDriveClient(
     private suspend fun executeUpload(
         accessToken: String,
         fileName: String,
-        mediaBody: RequestBody
+        mediaBody: RequestBody,
+        knownMissing: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
 
-        val existingIdResult = findFileId(accessToken, fileName)
-        if (existingIdResult.isFailure) {
-            val error = requireNotNull(existingIdResult.exceptionOrNull()) { "Failure without exception" }
-            return@withContext Result.failure(error)
+        val existingId = if (knownMissing) {
+            null
+        } else {
+            val existingIdResult = findFileId(accessToken, fileName)
+            if (existingIdResult.isFailure) {
+                val error = requireNotNull(existingIdResult.exceptionOrNull()) { "Failure without exception" }
+                return@withContext Result.failure(error)
+            }
+            existingIdResult.getOrNull()
         }
-        val existingId = existingIdResult.getOrNull()
 
         val request = if (existingId != null) {
             val url = "$UPLOAD_BASE_URL/$existingId".toHttpUrl().newBuilder()
