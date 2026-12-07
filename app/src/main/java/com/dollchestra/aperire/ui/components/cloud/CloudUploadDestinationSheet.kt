@@ -148,13 +148,23 @@ fun CloudUploadDestinationSheet(
     var isAuthorizing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val driveRootLabel = stringResource(R.string.cloud_import_drive_root)
+    val driveRootLabel = if (googleAuthManager.isDriveReadOnlyEnabled) {
+        stringResource(R.string.cloud_import_drive_root)
+    } else {
+        GoogleDriveClient.APP_LIBRARY_ROOT_FOLDER_NAME
+    }
+    val driveRootFolderId = if (googleAuthManager.isDriveReadOnlyEnabled) {
+        GoogleDriveClient.DRIVE_ROOT_FOLDER_ID
+    } else {
+        GoogleDriveClient.APP_LIBRARY_ROOT_SENTINEL_ID
+    }
     val oneDriveRootLabel = stringResource(R.string.cloud_import_onedrive_root)
     val candidateDirectories = remember(
         selectedService,
         bookMgmtSettings.cloudScanDirectories,
         customDirectoryByService,
         driveRootLabel,
+        driveRootFolderId,
         oneDriveRootLabel
     ) {
         val service = selectedService ?: return@remember emptyList()
@@ -177,9 +187,9 @@ fun CloudUploadDestinationSheet(
                             displayPath = "/"
                         )
                         CloudServiceType.GoogleDrive -> CloudScanDirectory(
-                            id = "${service.name}:${GoogleDriveClient.DRIVE_ROOT_FOLDER_ID}",
+                            id = "${service.name}:$driveRootFolderId",
                             serviceType = service,
-                            remotePathOrId = GoogleDriveClient.DRIVE_ROOT_FOLDER_ID,
+                            remotePathOrId = driveRootFolderId,
                             displayName = driveRootLabel,
                             displayPath = driveRootLabel
                         )
@@ -620,7 +630,7 @@ fun CloudUploadDestinationSheet(
                             isAuthorizing = true
                             errorMessage = null
                             coroutineScope.launch {
-                                val tokenResult = googleAuthManager.getDriveReadWriteAccessToken(googleProfile.email)
+                                val tokenResult = googleAuthManager.getDriveWriteAccessToken(googleProfile.email)
                                 if (tokenResult.isSuccess) {
                                     isAuthorizing = false
                                     submitUpload(target)

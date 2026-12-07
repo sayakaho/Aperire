@@ -84,6 +84,8 @@ class GoogleDriveClient(
         private const val USER_DRIVE_SPACE = "drive"
         private const val DRIVE_FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
         const val DRIVE_ROOT_FOLDER_ID = "root"
+        const val APP_LIBRARY_ROOT_FOLDER_NAME = "Aperire"
+        const val APP_LIBRARY_ROOT_SENTINEL_ID = "__aperire_app_root__"
         const val MAX_BATCH_SIZE = 100
         private const val LIST_PAGE_SIZE = 1000
         private const val LIST_FIELDS = "nextPageToken,files(id,name)"
@@ -1084,6 +1086,44 @@ class GoogleDriveClient(
     }
 
     /**
+     * 查找用户 Google Drive 根目录下的 Aperire 专属书库文件夹 ID（不存在时返回 `null`，不自动创建）。
+     */
+    suspend fun findAppLibraryRootFolderId(
+        accessToken: String,
+        cacheNamespace: String = ""
+    ): Result<String?> = withContext(Dispatchers.IO) {
+        if (accessToken.isBlank()) return@withContext Result.failure(RemoteBodyException("Missing Google access token"))
+        folderResolveMutex.withLock {
+            val cacheKey = Triple(cacheNamespace, DRIVE_ROOT_FOLDER_ID, APP_LIBRARY_ROOT_FOLDER_NAME)
+            resolvedFolderCache[cacheKey]?.let { return@withContext Result.success(it) }
+            val result = findDriveFolderId(
+                accessToken = accessToken,
+                parentFolderId = DRIVE_ROOT_FOLDER_ID,
+                folderName = APP_LIBRARY_ROOT_FOLDER_NAME
+            )
+            result.onSuccess { resolvedId ->
+                if (!resolvedId.isNullOrBlank()) {
+                    resolvedFolderCache[cacheKey] = resolvedId
+                }
+            }
+            result
+        }
+    }
+
+    /**
+     * 定位或在根目录自动创建 Aperire 专属书库文件夹，返回其规范 `folderId`。
+     */
+    suspend fun ensureAppLibraryRootFolderId(
+        accessToken: String,
+        cacheNamespace: String = ""
+    ): Result<String> = ensureDriveFolderPath(
+        accessToken = accessToken,
+        rootParentFolderId = DRIVE_ROOT_FOLDER_ID,
+        relativeSubdirectories = listOf(APP_LIBRARY_ROOT_FOLDER_NAME),
+        cacheNamespace = cacheNamespace
+    )
+
+    /**
      * 在用户可见 Google Drive 指定父目录下逐级确保多级子文件夹存在并返回最深层 `folderId`。
      *
      * 通过 [folderResolveMutex] 串行化并按 `(cacheNamespace, parentId, name)` 缓存已解析目录，
@@ -1151,7 +1191,7 @@ class GoogleDriveClient(
                 "q",
                 "'$escapedParent' in parents and name='$escapedName' and mimeType='$DRIVE_FOLDER_MIME_TYPE' and trashed=false"
             )
-            .addQueryParameter("pageSize", "1")
+            .addQueryParameter("pageSize", "50")
             .addQueryParameter("fields", "files(id,name)")
             .build()
         val request = Request.Builder()
@@ -1164,15 +1204,7 @@ class GoogleDriveClient(
                 if (!response.isSuccessful) {
                     return Result.failure(RemoteSyncException.fromHttpCode(response.code, response.message))
                 }
-                val json = JSONObject(response.body?.string().orEmpty())
-                val files = json.optJSONArray("files")
-                val id = if (files != null && files.length() > 0) {
-                    val first = files.getJSONObject(0)
-                    if (first.isNull("id")) null else first.optString("id").takeIf { it.isNotBlank() }
-                } else {
-                    null
-                }
-                Result.success(id)
+                Result.success(parseLowestFolderId(response.body?.string().orEmpty()))
             }
         } catch (e: JSONException) {
             Result.failure(RemoteBodyException("Invalid Google Drive response JSON: ${e.message}", e))
@@ -1180,6 +1212,19 @@ class GoogleDriveClient(
             if (e is CancellationException) throw e
             Result.failure(RemoteNetworkException("Network failure: ${e.message}", e))
         }
+    }
+
+    private fun parseLowestFolderId(bodyString: String): String? {
+        val files = JSONObject(bodyString).optJSONArray("files") ?: return null
+        var chosenId: String? = null
+        for (i in 0 until files.length()) {
+            val item = files.getJSONObject(i)
+            val candidate = if (item.isNull("id")) null else item.optString("id").takeIf { it.isNotBlank() }
+            if (candidate != null && (chosenId == null || candidate < chosenId)) {
+                chosenId = candidate
+            }
+        }
+        return chosenId
     }
 
     private fun createDriveFolder(

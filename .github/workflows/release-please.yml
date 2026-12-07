@@ -46,3 +46,11 @@ jobs:
       tag: ${{ needs.release-please.outputs.tag_name }}
       generate_notes: false
     secrets: inherit
+
+  publish-personal-apk:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' && vars.ENABLE_PERSONAL_RELEASE == 'true' }}
+    uses: ./.github/workflows/personal-release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit

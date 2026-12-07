@@ -149,6 +149,7 @@ private val BUILTIN_DRIVE_ROOT_LABELS = setOf(
     "我的云端硬盘",
     "My Drive",
     "マイドライブ",
+    "Aperire",
     "我的文件",
     "My files",
     "マイ ファイル"

@@ -412,8 +412,11 @@
         <item quantity="other">%1$d files</item>
     </plurals>
     <string name="cloud_import_picker_select_current">Select this folder</string>
+    <string name="cloud_import_picker_drive_app_folder_hint">Shows folders uploaded via Aperire. Use local import to add existing Drive books.</string>
     <string name="cloud_import_drive_auth_title">Google Drive read access required</string>
     <string name="cloud_import_drive_auth_desc">Read-only access to browse folders and download books from Google Drive</string>
+    <string name="cloud_import_drive_app_folder_auth_title">Google Drive folder access required</string>
+    <string name="cloud_import_drive_app_folder_auth_desc">Access is limited to files and folders created by Aperire</string>
     <string name="cloud_import_drive_auth_action">Authorize</string>
     <string name="cloud_import_scanning_cloud">Scanning cloud folders…</string>
     <string name="cloud_import_scan_partial_error">Some cloud folders could not be scanned</string>

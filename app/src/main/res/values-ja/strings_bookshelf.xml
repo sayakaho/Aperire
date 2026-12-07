@@ -389,8 +389,11 @@
         <item quantity="other">%1$d 件のファイル</item>
     </plurals>
     <string name="cloud_import_picker_select_current">このフォルダを選択</string>
+    <string name="cloud_import_picker_drive_app_folder_hint">Aperire からアップロードしたフォルダのみ表示します。既存の Drive 書籍はローカルインポートから追加してください。</string>
     <string name="cloud_import_drive_auth_title">Google Drive の読み取り権限が必要です</string>
     <string name="cloud_import_drive_auth_desc">フォルダの閲覧と書籍のダウンロードのため、読み取り専用アクセスを許可してください</string>
+    <string name="cloud_import_drive_app_folder_auth_title">Google Drive 専用フォルダの権限が必要です</string>
+    <string name="cloud_import_drive_app_folder_auth_desc">Aperire が作成したフォルダと書籍のみ読み書きでき、他のファイルにはアクセスしません</string>
     <string name="cloud_import_drive_auth_action">許可する</string>
     <string name="cloud_import_scanning_cloud">クラウドフォルダをスキャン中…</string>
     <string name="cloud_import_scan_partial_error">一部のクラウドフォルダをスキャンできませんでした</string>

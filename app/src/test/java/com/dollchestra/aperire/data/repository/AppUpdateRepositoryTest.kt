@@ -185,6 +185,98 @@ class AppUpdateRepositoryTest {
     }
 
     @Test
+    fun customRepoAndToken_usesConfiguredRepoAndAuthenticatedAssetApi() = runTest {
+        val apkBytes = "private-release-apk-bytes".toByteArray()
+        val expectedSha = MessageDigest.getInstance("SHA-256")
+            .digest(apkBytes)
+            .joinToString("") { "%02x".format(Locale.US, it.toInt() and 0xFF) }
+        val recordedRequests = mutableListOf<Triple<String, String?, String?>>()
+
+        val client = OkHttpClient.Builder()
+            .addInterceptor(
+                Interceptor { chain ->
+                    val req = chain.request()
+                    recordedRequests.add(
+                        Triple(
+                            req.url.toString(),
+                            req.header("Authorization"),
+                            req.header("Accept")
+                        )
+                    )
+                    val isAssetDownload = req.url.encodedPath.contains("/releases/assets/")
+                    val body = if (isAssetDownload) {
+                        apkBytes.toResponseBody("application/vnd.android.package-archive".toMediaType())
+                    } else {
+                        """
+                        {
+                          "tag_name": "v0.3.0",
+                          "name": "Aperire Personal v0.3.0",
+                          "assets": [
+                            {
+                              "name": "Aperire-Personal-0.3.0.apk",
+                              "url": "https://api.github.com/repos/alice/aperire-personal/releases/assets/9981",
+                              "browser_download_url": "https://github.com/alice/aperire-personal/releases/download/v0.3.0/Aperire-Personal-0.3.0.apk",
+                              "size": ${apkBytes.size},
+                              "digest": "sha256:$expectedSha"
+                            }
+                          ]
+                        }
+                        """.trimIndent().toResponseBody("application/json".toMediaType())
+                    }
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(body)
+                        .build()
+                }
+            )
+            .build()
+
+        val repository = AppUpdateRepository(
+            baseOkHttpClient = client,
+            githubRepo = "alice/aperire-personal",
+            githubToken = "github_pat_test_readonly",
+        )
+
+        val release = repository.fetchLatestRelease().getOrThrow()
+        assertNotNull(release)
+        assertEquals("https://github.com/alice/aperire-personal/releases", release?.htmlUrl)
+        assertEquals(
+            "https://api.github.com/repos/alice/aperire-personal/releases/assets/9981",
+            release?.apkAsset?.apiUrl
+        )
+
+        val tempDir = Files.createTempDirectory("aperire_private_update_test").toFile()
+        try {
+            val file = repository.downloadApk(requireNotNull(release?.apkAsset), tempDir).getOrThrow()
+            assertEquals("Aperire-Personal-0.3.0.apk", file.name)
+            assertEquals(apkBytes.toList(), file.readBytes().toList())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+
+        assertEquals(2, recordedRequests.size)
+        assertEquals(
+            Triple(
+                "https://api.github.com/repos/alice/aperire-personal/releases/latest",
+                "Bearer github_pat_test_readonly",
+                "application/vnd.github+json"
+            ),
+            recordedRequests[0]
+        )
+        assertEquals(
+            Triple(
+                "https://api.github.com/repos/alice/aperire-personal/releases/assets/9981",
+                "Bearer github_pat_test_readonly",
+                "application/octet-stream"
+            ),
+            recordedRequests[1]
+        )
+    }
+
+    @Test
     fun buildPrefilledIssueUrl_encodesEnvironmentDetails() {
         val url = AppUpdateRepository.buildPrefilledIssueUrl(
             versionName = "0.1.0",

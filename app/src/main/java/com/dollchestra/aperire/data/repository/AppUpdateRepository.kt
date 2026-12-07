@@ -2,6 +2,7 @@ package com.dollchestra.aperire.data.repository
 
 import android.content.Context
 import android.content.pm.PackageManager
+import com.dollchestra.aperire.BuildConfig
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
@@ -24,6 +25,7 @@ data class ReleaseApkAsset(
     val downloadUrl: String,
     val sizeBytes: Long,
     val sha256: String? = null,
+    val apiUrl: String? = null,
 )
 
 data class RemoteRelease(
@@ -37,8 +39,16 @@ data class RemoteRelease(
 )
 
 class AppUpdateRepository(
-    baseOkHttpClient: OkHttpClient = defaultOkHttpClient()
+    baseOkHttpClient: OkHttpClient = defaultOkHttpClient(),
+    githubRepo: String = BuildConfig.UPDATE_GITHUB_REPO,
+    githubToken: String = BuildConfig.UPDATE_GITHUB_TOKEN,
 ) {
+    private val normalizedRepo: String = githubRepo.trim().trim('/').ifBlank { DEFAULT_GITHUB_REPO }
+    private val normalizedToken: String = githubToken.trim()
+    private val latestReleaseApiUrl: String = "https://api.github.com/repos/$normalizedRepo/releases/latest"
+    private val releasesApiUrl: String = "https://api.github.com/repos/$normalizedRepo/releases"
+    private val fallbackReleasesHtmlUrl: String = "https://github.com/$normalizedRepo/releases"
+
     private val apiClient: OkHttpClient = baseOkHttpClient.newBuilder()
         .connectTimeout(API_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(API_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -54,7 +64,15 @@ class AppUpdateRepository(
             if (!isTrustedDownloadUrl(request.url.toString())) {
                 throw IOException("Blocked untrusted APK download host")
             }
-            chain.proceed(request)
+            val safeRequest = if (
+                request.header("Authorization") != null &&
+                !request.url.host.equals(GITHUB_API_HOST, ignoreCase = true)
+            ) {
+                request.newBuilder().removeHeader("Authorization").build()
+            } else {
+                request
+            }
+            chain.proceed(safeRequest)
         }
         .build()
 
@@ -62,11 +80,7 @@ class AppUpdateRepository(
         supportedAbis: List<String> = emptyList(),
     ): Result<RemoteRelease?> = withContext(Dispatchers.IO) {
         try {
-            val request = Request.Builder()
-                .url(GITHUB_LATEST_RELEASE_API)
-                .header("Accept", GITHUB_ACCEPT_HEADER)
-                .header("User-Agent", GITHUB_USER_AGENT)
-                .build()
+            val request = buildGitHubApiRequest(latestReleaseApiUrl)
 
             apiClient.newCall(request).execute().use { response ->
                 // GitHub returns 404 when a repository has no published non-prerelease releases yet.
@@ -77,7 +91,7 @@ class AppUpdateRepository(
                     return@withContext Result.failure(IllegalStateException("HTTP ${response.code}"))
                 }
                 val body = response.body?.string() ?: return@withContext Result.success(null)
-                val release = parseRelease(JSONObject(body), supportedAbis)
+                val release = parseRelease(JSONObject(body), supportedAbis, fallbackReleasesHtmlUrl)
                 Result.success(release)
             }
         } catch (e: CancellationException) {
@@ -93,11 +107,7 @@ class AppUpdateRepository(
     ): Result<List<RemoteRelease>> = withContext(Dispatchers.IO) {
         try {
             val clampedPerPage = perPage.coerceIn(1, MAX_RELEASES_PER_PAGE)
-            val request = Request.Builder()
-                .url("$GITHUB_RELEASES_API?per_page=$clampedPerPage")
-                .header("Accept", GITHUB_ACCEPT_HEADER)
-                .header("User-Agent", GITHUB_USER_AGENT)
-                .build()
+            val request = buildGitHubApiRequest("$releasesApiUrl?per_page=$clampedPerPage")
 
             apiClient.newCall(request).execute().use { response ->
                 if (response.code == HTTP_NOT_FOUND) {
@@ -112,7 +122,7 @@ class AppUpdateRepository(
                     for (index in 0 until array.length()) {
                         val item = array.optJSONObject(index)
                         if (item != null && !item.optBoolean("draft", false)) {
-                            parseRelease(item, supportedAbis)?.let(::add)
+                            parseRelease(item, supportedAbis, fallbackReleasesHtmlUrl)?.let(::add)
                         }
                     }
                 }
@@ -125,12 +135,25 @@ class AppUpdateRepository(
         }
     }
 
+    private fun buildGitHubApiRequest(url: String): Request = Request.Builder()
+        .url(url)
+        .header("Accept", GITHUB_ACCEPT_HEADER)
+        .header("User-Agent", GITHUB_USER_AGENT)
+        .apply {
+            if (normalizedToken.isNotEmpty()) {
+                header("Authorization", "Bearer $normalizedToken")
+            }
+        }
+        .build()
+
     suspend fun downloadApk(
         asset: ReleaseApkAsset,
         updatesDir: File,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): Result<File> = withContext(Dispatchers.IO) {
-        if (!isTrustedDownloadUrl(asset.downloadUrl)) {
+        val useAuthenticatedAssetApi = normalizedToken.isNotEmpty() && !asset.apiUrl.isNullOrBlank()
+        val targetUrl = if (useAuthenticatedAssetApi) requireNotNull(asset.apiUrl) else asset.downloadUrl
+        if (!isTrustedDownloadUrl(targetUrl)) {
             return@withContext Result.failure(IOException("Untrusted APK download URL"))
         }
         val expectedSha256 = asset.sha256?.trim()?.takeIf { HEX_SHA256_REGEX.matches(it) }
@@ -150,8 +173,14 @@ class AppUpdateRepository(
             cleanupStaleUpdateFiles(updatesDir, keepNames = setOf(partFile.name))
 
             val request = Request.Builder()
-                .url(asset.downloadUrl)
+                .url(targetUrl)
                 .header("User-Agent", GITHUB_USER_AGENT)
+                .apply {
+                    if (useAuthenticatedAssetApi) {
+                        header("Accept", GITHUB_ASSET_BINARY_ACCEPT_HEADER)
+                        header("Authorization", "Bearer $normalizedToken")
+                    }
+                }
                 .build()
 
             downloadClient.newCall(request).execute().use { response ->
@@ -262,9 +291,10 @@ class AppUpdateRepository(
         const val GITHUB_LICENSE = "$GITHUB_REPO/blob/main/LICENSE"
         const val GITHUB_PRIVACY_POLICY = "$GITHUB_REPO/blob/main/PRIVACY.md"
 
-        private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/sayakaho/Aperire/releases/latest"
-        private const val GITHUB_RELEASES_API = "https://api.github.com/repos/sayakaho/Aperire/releases"
+        private const val DEFAULT_GITHUB_REPO = "sayakaho/Aperire"
+        private const val GITHUB_API_HOST = "api.github.com"
         private const val GITHUB_ACCEPT_HEADER = "application/vnd.github+json"
+        private const val GITHUB_ASSET_BINARY_ACCEPT_HEADER = "application/octet-stream"
         private const val GITHUB_USER_AGENT = "Aperire-Android-App"
         private const val HTTP_NOT_FOUND = 404
         private const val API_TIMEOUT_SECONDS = 8L
@@ -337,11 +367,12 @@ class AppUpdateRepository(
         internal fun parseRelease(
             json: JSONObject,
             supportedAbis: List<String> = emptyList(),
+            fallbackHtmlUrl: String = GITHUB_RELEASES,
         ): RemoteRelease? {
             val tagName = json.optString("tag_name").trim()
             if (tagName.isEmpty()) return null
             val releaseName = json.optString("name").trim().ifEmpty { tagName }
-            val htmlUrl = json.optString("html_url").trim().ifEmpty { GITHUB_RELEASES }
+            val htmlUrl = json.optString("html_url").trim().ifEmpty { fallbackHtmlUrl }
             val body = json.optString("body").trim()
             val publishedAt = json.optString("published_at").trim()
             val isPrerelease = json.optBoolean("prerelease", false)
@@ -413,6 +444,7 @@ class AppUpdateRepository(
             if (assetObj == null) return null
             val name = assetObj.optString("name").trim()
             val downloadUrl = assetObj.optString("browser_download_url").trim()
+            val apiUrl = assetObj.optString("url").trim().takeIf { it.isNotEmpty() }
             if (!name.endsWith(".apk", ignoreCase = true) || downloadUrl.isEmpty()) return null
             val sizeBytes = assetObj.optLong("size", 0L).coerceAtLeast(0L)
             val digest = assetObj.optString("digest").trim()
@@ -424,6 +456,7 @@ class AppUpdateRepository(
                 downloadUrl = downloadUrl,
                 sizeBytes = sizeBytes,
                 sha256 = digest,
+                apiUrl = apiUrl,
             )
         }
 

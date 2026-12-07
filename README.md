@@ -138,6 +138,8 @@ All build, check, and test tasks run directly via `./gradlew` and `bun`:
 
 Releases follow Semantic Versioning (`vMAJOR.MINOR.PATCH`) and are automated via [`.github/workflows/release-please.yml`](.github/workflows/release-please.yml) and [`.github/workflows/release.yml`](.github/workflows/release.yml): merging a Release PR (or pushing a `v*` tag) updates [`CHANGELOG.md`](CHANGELOG.md), signs `Aperire-<version>.apk`, generates `SHA256SUMS.txt` with SLSA build provenance attestation, publishes to GitHub Releases, and syncs the release to [`dl.aperire.dollchestra.com`](https://dl.aperire.dollchestra.com/latest).
 
+Want full Google Drive folder browsing (`drive.readonly`) with your own Google Cloud project? See the [Personal Build Guide](docs/personal-drive-build.md) (supported via [`.github/workflows/personal-release.yml`](.github/workflows/personal-release.yml) with zero code changes).
+
 ## Architecture
 
 Aperire enforces strict unidirectional boundaries across three Kotlin layers paired with an isolated TypeScript reading stage:

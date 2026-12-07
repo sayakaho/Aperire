@@ -83,17 +83,28 @@ fun CloudDirectoryPickerSheet(
 ) {
     val context = LocalContext.current
     val scanner = remember(context) { AppDataRegistry.cloudDirectoryScanner(context.applicationContext) }
+    val isGoogleDriveReadOnlyEnabled = remember(context) {
+        AppDataRegistry.googleAuthManager(context.applicationContext).isDriveReadOnlyEnabled
+    }
 
     val rootName = when (serviceType) {
         CloudServiceType.WebDAV,
         CloudServiceType.S3 -> "/"
-        CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_drive_root)
+        CloudServiceType.GoogleDrive -> if (isGoogleDriveReadOnlyEnabled) {
+            stringResource(R.string.cloud_import_drive_root)
+        } else {
+            GoogleDriveClient.APP_LIBRARY_ROOT_FOLDER_NAME
+        }
         CloudServiceType.OneDrive -> stringResource(R.string.cloud_import_onedrive_root)
     }
     val rootIdOrPath = when (serviceType) {
         CloudServiceType.WebDAV,
         CloudServiceType.S3 -> ""
-        CloudServiceType.GoogleDrive -> GoogleDriveClient.DRIVE_ROOT_FOLDER_ID
+        CloudServiceType.GoogleDrive -> if (isGoogleDriveReadOnlyEnabled) {
+            GoogleDriveClient.DRIVE_ROOT_FOLDER_ID
+        } else {
+            GoogleDriveClient.APP_LIBRARY_ROOT_SENTINEL_ID
+        }
         CloudServiceType.OneDrive -> OneDriveClient.DRIVE_ROOT_FOLDER_ID
     }
 
@@ -248,12 +259,24 @@ fun CloudDirectoryPickerSheet(
                                     modifier = Modifier.size(32.dp)
                                 )
                                 Text(
-                                    text = stringResource(R.string.cloud_import_drive_auth_title),
+                                    text = stringResource(
+                                        if (isGoogleDriveReadOnlyEnabled) {
+                                            R.string.cloud_import_drive_auth_title
+                                        } else {
+                                            R.string.cloud_import_drive_app_folder_auth_title
+                                        }
+                                    ),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = stringResource(R.string.cloud_import_drive_auth_desc),
+                                    text = stringResource(
+                                        if (isGoogleDriveReadOnlyEnabled) {
+                                            R.string.cloud_import_drive_auth_desc
+                                        } else {
+                                            R.string.cloud_import_drive_app_folder_auth_desc
+                                        }
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -333,6 +356,13 @@ fun CloudDirectoryPickerSheet(
                                                 state.fileCount,
                                                 state.fileCount
                                             ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (serviceType == CloudServiceType.GoogleDrive && !isGoogleDriveReadOnlyEnabled) {
+                                        Text(
+                                            text = stringResource(R.string.cloud_import_picker_drive_app_folder_hint),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

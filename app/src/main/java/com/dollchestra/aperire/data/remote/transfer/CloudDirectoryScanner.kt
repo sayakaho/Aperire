@@ -289,23 +289,35 @@ class CloudDirectoryScanner(
                 webDavClient.listDirectoryEntries(config, folderIdOrPath)
             }
         }
-        CloudServiceType.GoogleDrive -> {
-            val profile = googleAccountStore.profileFlow.first()
-            if (!profile.isConfigured) {
-                Result.failure(RemoteBodyException("Google account is not connected"))
-            } else {
-                val tokenResult = googleAuthManager.getDriveReadOnlyAccessToken(profile.email)
-                if (tokenResult.isFailure) {
-                    Result.failure(requireNotNull(tokenResult.exceptionOrNull()))
-                } else {
-                    val token = tokenResult.getOrThrow()
-                    val parentId = folderIdOrPath.ifBlank { GoogleDriveClient.DRIVE_ROOT_FOLDER_ID }
-                    googleDriveClient.listDriveChildren(token, parentId)
-                }
-            }
-        }
+        CloudServiceType.GoogleDrive -> browseGoogleDriveDirectory(folderIdOrPath)
         CloudServiceType.OneDrive -> oneDriveSubtreeScanner.browseDirectory(oneDriveAuthManager, folderIdOrPath)
         CloudServiceType.S3 -> s3SubtreeScanner.browseDirectory(s3ConfigStore, folderIdOrPath)
+    }
+
+    private suspend fun browseGoogleDriveDirectory(folderIdOrPath: String): Result<List<RemoteFileEntry>> {
+        val profile = googleAccountStore.profileFlow.first()
+        if (!profile.isConfigured) {
+            return Result.failure(RemoteBodyException("Google account is not connected"))
+        }
+        val tokenResult = googleAuthManager.getDriveBrowseAccessToken(profile.email)
+        if (tokenResult.isFailure) {
+            return Result.failure(requireNotNull(tokenResult.exceptionOrNull()))
+        }
+        val token = tokenResult.getOrThrow()
+        if (!shouldUseGoogleAppLibraryRoot(folderIdOrPath)) {
+            val parentId = folderIdOrPath.ifBlank { GoogleDriveClient.DRIVE_ROOT_FOLDER_ID }
+            return googleDriveClient.listDriveChildren(token, parentId)
+        }
+        val appRootResult = googleDriveClient.findAppLibraryRootFolderId(token, profile.email.trim().lowercase())
+        if (appRootResult.isFailure) {
+            return Result.failure(requireNotNull(appRootResult.exceptionOrNull()))
+        }
+        val appRootId = appRootResult.getOrNull()
+        return if (appRootId.isNullOrBlank()) {
+            Result.success(emptyList())
+        } else {
+            googleDriveClient.listDriveChildren(token, appRootId)
+        }
     }
 
     suspend fun readCachedScanState(
@@ -691,7 +703,7 @@ class CloudDirectoryScanner(
             errors[CloudServiceType.GoogleDrive] = RemoteBodyException("Google account is not connected")
             return
         }
-        val tokenResult = googleAuthManager.getDriveReadOnlyAccessToken(profile.email)
+        val tokenResult = googleAuthManager.getDriveBrowseAccessToken(profile.email)
         if (tokenResult.isFailure) {
             val error = tokenResult.exceptionOrNull()
             if (error is CancellationException) throw error
@@ -699,6 +711,7 @@ class CloudDirectoryScanner(
             return
         }
         val accessToken = tokenResult.getOrThrow()
+        val cacheNamespace = profile.email.trim().lowercase()
         val semaphore = Semaphore(MAX_CONCURRENT_REQUESTS_PER_SERVICE)
         val sharedChangesByToken = ConcurrentHashMap<String, Result<DriveChangesPage>>()
 
@@ -709,6 +722,7 @@ class CloudDirectoryScanner(
                     val deltaSynced = if (existingBucket != null && canUseDriveDeltaSync(existingBucket, rootDir, accountFingerprint)) {
                         tryIncrementalDriveSync(
                             accessToken = accessToken,
+                            cacheNamespace = cacheNamespace,
                             rootDir = rootDir,
                             existingBucket = existingBucket,
                             accountFingerprint = accountFingerprint,
@@ -726,6 +740,7 @@ class CloudDirectoryScanner(
                     if (!deltaSynced && errors[CloudServiceType.GoogleDrive] !is RemoteAuthException) {
                         scanGoogleDriveDirectoryCold(
                             accessToken = accessToken,
+                            cacheNamespace = cacheNamespace,
                             rootDir = rootDir,
                             accountFingerprint = accountFingerprint,
                             semaphore = semaphore,
@@ -742,6 +757,11 @@ class CloudDirectoryScanner(
         }
     }
 
+    private fun shouldUseGoogleAppLibraryRoot(remoteIdOrPath: String): Boolean =
+        remoteIdOrPath == GoogleDriveClient.APP_LIBRARY_ROOT_SENTINEL_ID ||
+            (!googleAuthManager.isDriveReadOnlyEnabled &&
+                (remoteIdOrPath.isBlank() || remoteIdOrPath == GoogleDriveClient.DRIVE_ROOT_FOLDER_ID))
+
     private fun canUseDriveDeltaSync(
         bucket: CloudCachedDirectoryBucket,
         rootDir: CloudScanDirectory,
@@ -756,6 +776,7 @@ class CloudDirectoryScanner(
 
     private suspend fun tryIncrementalDriveSync(
         accessToken: String,
+        cacheNamespace: String,
         rootDir: CloudScanDirectory,
         existingBucket: CloudCachedDirectoryBucket,
         accountFingerprint: String,
@@ -792,7 +813,10 @@ class CloudDirectoryScanner(
             changes = changesPage.changes,
             maxDepth = MAX_RECURSION_DEPTH,
         )
-        if (outcome !is DriveDeltaApplyOutcome.Applied) return false
+        if (outcome !is DriveDeltaApplyOutcome.Applied) {
+            googleDriveClient.invalidateFolderCache(cacheNamespace)
+            return false
+        }
 
         val trackedFolders = LinkedHashMap<String, TrackedDriveFolder>(outcome.updatedFolders.size)
         outcome.updatedFolders.forEach { trackedFolders[it.id] = it }
@@ -850,6 +874,7 @@ class CloudDirectoryScanner(
 
     private suspend fun scanGoogleDriveDirectoryCold(
         accessToken: String,
+        cacheNamespace: String,
         rootDir: CloudScanDirectory,
         accountFingerprint: String,
         semaphore: Semaphore,
@@ -860,6 +885,41 @@ class CloudDirectoryScanner(
         onProgress: ((Int) -> Unit)?,
         onPartialDirSnapshot: (String, List<CloudScannedBook>) -> Unit,
     ) {
+        val initialRootId = if (shouldUseGoogleAppLibraryRoot(rootDir.remotePathOrId)) {
+            val appRootResult = semaphore.withPermit {
+                googleDriveClient.findAppLibraryRootFolderId(accessToken, cacheNamespace)
+            }
+            if (appRootResult.isFailure) {
+                val rootErr = appRootResult.exceptionOrNull()
+                if (rootErr is CancellationException) throw rootErr
+                if (rootErr != null) errors.putIfAbsent(CloudServiceType.GoogleDrive, rootErr)
+                return
+            }
+            val resolvedAppRootId = appRootResult.getOrNull()
+            if (resolvedAppRootId.isNullOrBlank()) {
+                withContext(Dispatchers.IO) {
+                    memoryCache.put(
+                        CloudCachedDirectoryBucket(
+                            directoryId = rootDir.id,
+                            serviceType = CloudServiceType.GoogleDrive,
+                            accountFingerprint = accountFingerprint,
+                            rawFiles = emptyList(),
+                            scannedAtMillis = clockMillis(),
+                            rootRemoteIdOrPath = rootDir.remotePathOrId,
+                            rootDisplayPath = rootDir.displayPath,
+                            driveCanonicalRootId = null,
+                            driveChangePageToken = null,
+                            trackedDriveFolders = emptyList(),
+                        )
+                    )
+                }
+                return
+            }
+            resolvedAppRootId
+        } else {
+            rootDir.remotePathOrId.ifBlank { GoogleDriveClient.DRIVE_ROOT_FOLDER_ID }
+        }
+
         val startTokenResult = semaphore.withPermit {
             googleDriveClient.getChangesStartPageToken(accessToken)
         }
@@ -875,7 +935,6 @@ class CloudDirectoryScanner(
             null
         }
 
-        val initialRootId = rootDir.remotePathOrId.ifBlank { GoogleDriveClient.DRIVE_ROOT_FOLDER_ID }
         val trackedFolders = LinkedHashMap<String, TrackedDriveFolder>().apply {
             put(
                 initialRootId,

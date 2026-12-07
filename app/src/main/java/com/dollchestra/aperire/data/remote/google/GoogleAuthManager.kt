@@ -8,6 +8,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.NoCredentialException
+import com.dollchestra.aperire.BuildConfig
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
 import com.dollchestra.aperire.data.remote.RemoteBodyException
 import com.dollchestra.aperire.data.remote.RemoteNetworkException
@@ -36,14 +37,31 @@ sealed interface GoogleSignInResult {
 /**
  * 基于 Jetpack Credential Manager API 与 Google Play Services AuthorizationClient 的 Google 认证授权管理器。
  */
-class GoogleAuthManager(context: Context) {
+class GoogleAuthManager(
+    context: Context,
+    val isDriveReadOnlyEnabled: Boolean = BuildConfig.GOOGLE_DRIVE_READONLY_ENABLED
+) {
 
     companion object {
-        const val DEFAULT_SERVER_CLIENT_ID = "1046992832918-glcokvg4v56si3qhe7ie2dndfc0drgmq.apps.googleusercontent.com"
-        private const val DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
-        private const val DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
-        private const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+        val DEFAULT_SERVER_CLIENT_ID: String = BuildConfig.GOOGLE_SERVER_CLIENT_ID
+        internal const val DRIVE_APPDATA_SCOPE = "https://www.googleapis.com/auth/drive.appdata"
+        internal const val DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+        internal const val DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file"
         private const val GOOGLE_ACCOUNT_TYPE = "com.google"
+
+        internal fun resolveDriveBrowseScopes(readOnlyEnabled: Boolean): List<String> =
+            if (readOnlyEnabled) {
+                listOf(DRIVE_APPDATA_SCOPE, DRIVE_READONLY_SCOPE)
+            } else {
+                listOf(DRIVE_APPDATA_SCOPE, DRIVE_FILE_SCOPE)
+            }
+
+        internal fun resolveDriveWriteScopes(readOnlyEnabled: Boolean): List<String> =
+            if (readOnlyEnabled) {
+                listOf(DRIVE_APPDATA_SCOPE, DRIVE_READONLY_SCOPE, DRIVE_FILE_SCOPE)
+            } else {
+                listOf(DRIVE_APPDATA_SCOPE, DRIVE_FILE_SCOPE)
+            }
     }
 
     private val applicationContext = context.applicationContext
@@ -115,23 +133,24 @@ class GoogleAuthManager(context: Context) {
         authorizeScopeToken(accountEmail = accountEmail, scopes = listOf(DRIVE_APPDATA_SCOPE))
 
     /**
-     * 按需增量申请用户 Google Drive 只读访问权限（`drive.readonly`），用于浏览并导入用户自管目录。
+     * 按需增量申请用户 Google Drive 目录浏览与下载权限。
+     * 开启 [isDriveReadOnlyEnabled] 时申请 `drive.readonly`，否则仅申请非敏感的 `drive.file`。
      * 未获授权时返回 [GoogleAuthResolutionRequiredException] 携带系统确认弹窗 [PendingIntent]。
      */
-    suspend fun getDriveReadOnlyAccessToken(accountEmail: String): Result<String> =
+    suspend fun getDriveBrowseAccessToken(accountEmail: String): Result<String> =
         authorizeScopeToken(
             accountEmail = accountEmail,
-            scopes = listOf(DRIVE_APPDATA_SCOPE, DRIVE_READONLY_SCOPE)
+            scopes = resolveDriveBrowseScopes(isDriveReadOnlyEnabled)
         )
 
     /**
-     * 按需增量申请用户 Google Drive 文件写入权限（`drive.file`），用于向用户选定可见目录上传本地书籍。
+     * 按需增量申请用户 Google Drive 文件写入权限（`drive.file`），用于向选定目录上传本地书籍。
      * 未获授权时返回 [GoogleAuthResolutionRequiredException] 携带系统确认弹窗 [PendingIntent]。
      */
-    suspend fun getDriveReadWriteAccessToken(accountEmail: String): Result<String> =
+    suspend fun getDriveWriteAccessToken(accountEmail: String): Result<String> =
         authorizeScopeToken(
             accountEmail = accountEmail,
-            scopes = listOf(DRIVE_APPDATA_SCOPE, DRIVE_READONLY_SCOPE, DRIVE_FILE_SCOPE)
+            scopes = resolveDriveWriteScopes(isDriveReadOnlyEnabled)
         )
 
     private suspend fun authorizeScopeToken(

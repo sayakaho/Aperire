@@ -25,6 +25,30 @@ android {
             ?: localProperties.getProperty("onedrive.clientId")
             ?: "1d54159e-a1fe-4bdb-a6ba-0f2270f4c543"
     ).trim()
+    val googleServerClientId = (
+        providers.environmentVariable("GOOGLE_SERVER_CLIENT_ID").orNull
+            ?: providers.gradleProperty("GOOGLE_SERVER_CLIENT_ID").orNull
+            ?: localProperties.getProperty("google.serverClientId")
+            ?: "1046992832918-glcokvg4v56si3qhe7ie2dndfc0drgmq.apps.googleusercontent.com"
+    ).trim()
+    val googleDriveReadOnlyEnabled = (
+        providers.environmentVariable("GOOGLE_DRIVE_READONLY_ENABLED").orNull
+            ?: providers.gradleProperty("GOOGLE_DRIVE_READONLY_ENABLED").orNull
+            ?: localProperties.getProperty("google.driveReadOnlyEnabled")
+            ?: "false"
+    ).trim().equals("true", ignoreCase = true)
+    val updateGithubRepo = (
+        providers.environmentVariable("UPDATE_GITHUB_REPO").orNull
+            ?: providers.gradleProperty("UPDATE_GITHUB_REPO").orNull
+            ?: localProperties.getProperty("update.githubRepo")
+            ?: "sayakaho/Aperire"
+    ).trim().ifBlank { "sayakaho/Aperire" }
+    val updateGithubToken = (
+        providers.environmentVariable("UPDATE_GITHUB_TOKEN").orNull
+            ?: providers.gradleProperty("UPDATE_GITHUB_TOKEN").orNull
+            ?: localProperties.getProperty("update.githubToken")
+            ?: ""
+    ).trim()
 
     defaultConfig {
         applicationId = "com.dollchestra.aperire"
@@ -37,6 +61,22 @@ android {
         manifestPlaceholders["oneDriveAuthScheme"] = "aperire"
         buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"${oneDriveClientId.replace("\"", "\\\"")}\"")
         buildConfigField("String", "ONEDRIVE_REDIRECT_URI", "\"aperire://auth/onedrive\"")
+        buildConfigField(
+            "String",
+            "GOOGLE_SERVER_CLIENT_ID",
+            "\"${googleServerClientId.replace("\"", "\\\"")}\""
+        )
+        buildConfigField("boolean", "GOOGLE_DRIVE_READONLY_ENABLED", googleDriveReadOnlyEnabled.toString())
+        buildConfigField(
+            "String",
+            "UPDATE_GITHUB_REPO",
+            "\"${updateGithubRepo.replace("\"", "\\\"")}\""
+        )
+        buildConfigField(
+            "String",
+            "UPDATE_GITHUB_TOKEN",
+            "\"${updateGithubToken.replace("\"", "\\\"")}\""
+        )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

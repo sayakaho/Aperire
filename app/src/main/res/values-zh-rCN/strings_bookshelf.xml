@@ -389,8 +389,11 @@
         <item quantity="other">包含 %1$d 个文件</item>
     </plurals>
     <string name="cloud_import_picker_select_current">选择此目录</string>
+    <string name="cloud_import_picker_drive_app_folder_hint">仅显示通过 Aperire 上传的目录。导入云盘中已有书籍请使用本地导入。</string>
     <string name="cloud_import_drive_auth_title">需要 Google Drive 读取权限</string>
     <string name="cloud_import_drive_auth_desc">仅申请只读权限，用于浏览云端目录并下载书籍</string>
+    <string name="cloud_import_drive_app_folder_auth_title">需要 Google Drive 专属目录权限</string>
+    <string name="cloud_import_drive_app_folder_auth_desc">仅读写 Aperire 创建的目录与书籍，无法访问其他云盘文件</string>
     <string name="cloud_import_drive_auth_action">立即授权</string>
     <string name="cloud_import_scanning_cloud">正在扫描云端目录…</string>
     <string name="cloud_import_scan_partial_error">部分云端目录扫描失败</string>

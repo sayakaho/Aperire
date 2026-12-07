@@ -1021,7 +1021,7 @@ class CloudTransferManager(
             if (!profile.isConfigured) {
                 Result.failure(RemoteBodyException("Google account is not connected"))
             } else {
-                val tokenResult = googleAuthManager.getDriveReadOnlyAccessToken(profile.email)
+                val tokenResult = googleAuthManager.getDriveBrowseAccessToken(profile.email)
                 if (tokenResult.isFailure) {
                     Result.failure(requireNotNull(tokenResult.exceptionOrNull()))
                 } else {
@@ -1111,52 +1111,13 @@ class CloudTransferManager(
                 }
             }
         }
-        CloudServiceType.GoogleDrive -> {
-            val profile = googleAccountStore.profileFlow.first()
-            if (!profile.isConfigured) {
-                Result.failure(RemoteBodyException("Google account is not connected"))
-            } else {
-                val tokenResult = googleAuthManager.getDriveReadWriteAccessToken(profile.email)
-                if (tokenResult.isFailure) {
-                    Result.failure(requireNotNull(tokenResult.exceptionOrNull()))
-                } else {
-                    val accessToken = tokenResult.getOrThrow()
-                    val rootParentId = destination.parentRemoteIdOrPath.ifBlank {
-                        GoogleDriveClient.DRIVE_ROOT_FOLDER_ID
-                    }
-                    val targetFolderResult = googleDriveClient.ensureDriveFolderPath(
-                        accessToken = accessToken,
-                        rootParentFolderId = rootParentId,
-                        relativeSubdirectories = destination.relativeSubdirectories,
-                        cacheNamespace = profile.email.trim().lowercase()
-                    )
-                    if (targetFolderResult.isFailure) {
-                        Result.failure(requireNotNull(targetFolderResult.exceptionOrNull()))
-                    } else {
-                        googleDriveClient.uploadDriveFileWithProgress(
-                            accessToken = accessToken,
-                            parentFolderId = targetFolderResult.getOrThrow(),
-                            fileName = fileName,
-                            contentLength = contentLength,
-                            inputStreamProvider = { BookStorageHelper.openInputStream(appContext, localFileUri) },
-                            onProgress = onProgress
-                        ).onFailure { err ->
-                            if ((err as? RemoteHttpException)?.statusCode == 404 &&
-                                destination.relativeSubdirectories.isNotEmpty()
-                            ) {
-                                googleDriveClient.invalidateFolderCache(profile.email.trim().lowercase())
-                            }
-                        }.map { uploadedFileId ->
-                            CloudImportSource(
-                                serviceType = CloudServiceType.GoogleDrive,
-                                remoteIdOrPath = uploadedFileId,
-                                displayPath = destination.resolveDisplayPath(fileName)
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        CloudServiceType.GoogleDrive -> performGoogleDriveUpload(
+            destination = destination,
+            fileName = fileName,
+            localFileUri = localFileUri,
+            contentLength = contentLength,
+            onProgress = onProgress
+        )
         CloudServiceType.OneDrive -> {
             val auth = oneDriveAuthManager
             val profile = oneDriveAccountStore?.profileFlow?.first()?.takeIf { it.isConfigured }
@@ -1232,6 +1193,60 @@ class CloudTransferManager(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun performGoogleDriveUpload(
+        destination: CloudUploadDestination,
+        fileName: String,
+        localFileUri: String,
+        contentLength: Long,
+        onProgress: (Long, Long) -> Unit,
+    ): Result<CloudImportSource> {
+        val profile = googleAccountStore.profileFlow.first()
+        if (!profile.isConfigured) {
+            return Result.failure(RemoteBodyException("Google account is not connected"))
+        }
+        val accessToken = googleAuthManager.getDriveWriteAccessToken(profile.email)
+            .getOrElse { return Result.failure(it) }
+        val cacheNamespace = profile.email.trim().lowercase()
+        val rawParentId = destination.parentRemoteIdOrPath
+        val needsAppLibraryRoot = rawParentId == GoogleDriveClient.APP_LIBRARY_ROOT_SENTINEL_ID ||
+            (!googleAuthManager.isDriveReadOnlyEnabled &&
+                (rawParentId.isBlank() || rawParentId == GoogleDriveClient.DRIVE_ROOT_FOLDER_ID))
+        val rootParentId = if (needsAppLibraryRoot) {
+            googleDriveClient.ensureAppLibraryRootFolderId(
+                accessToken = accessToken,
+                cacheNamespace = cacheNamespace
+            ).getOrElse { return Result.failure(it) }
+        } else {
+            rawParentId.ifBlank { GoogleDriveClient.DRIVE_ROOT_FOLDER_ID }
+        }
+        val targetFolderId = googleDriveClient.ensureDriveFolderPath(
+            accessToken = accessToken,
+            rootParentFolderId = rootParentId,
+            relativeSubdirectories = destination.relativeSubdirectories,
+            cacheNamespace = cacheNamespace
+        ).getOrElse { return Result.failure(it) }
+        return googleDriveClient.uploadDriveFileWithProgress(
+            accessToken = accessToken,
+            parentFolderId = targetFolderId,
+            fileName = fileName,
+            contentLength = contentLength,
+            inputStreamProvider = { BookStorageHelper.openInputStream(appContext, localFileUri) },
+            onProgress = onProgress
+        ).onFailure { err ->
+            if ((err as? RemoteHttpException)?.statusCode == 404 &&
+                (needsAppLibraryRoot || destination.relativeSubdirectories.isNotEmpty())
+            ) {
+                googleDriveClient.invalidateFolderCache(cacheNamespace)
+            }
+        }.map { uploadedFileId ->
+            CloudImportSource(
+                serviceType = CloudServiceType.GoogleDrive,
+                remoteIdOrPath = uploadedFileId,
+                displayPath = destination.resolveDisplayPath(fileName)
+            )
         }
     }
 
