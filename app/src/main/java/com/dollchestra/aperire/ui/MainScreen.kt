@@ -564,12 +564,6 @@ fun MainScreen(
             onAction(MainNavAction.OpenImport)
         }
     }
-    val onNavigateToBookManagement = remember(onAction, focusManager) {
-        {
-            focusManager.clearFocus()
-            onAction(MainNavAction.OpenSettingsCategory(SettingsCategory.BookManagement))
-        }
-    }
     val onNavigateToCategoryManagement = remember(onAction, focusManager) {
         {
             focusManager.clearFocus()
@@ -672,7 +666,6 @@ fun MainScreen(
                                             onOpenBook = onOpenBookshelfBook,
                                             onOpenBookDetail = onOpenBookshelfBookDetail,
                                             onNavigateToImport = onNavigateToImport,
-                                            onNavigateToBookManagement = onNavigateToBookManagement,
                                             onNavigateToCategoryManagement = onNavigateToCategoryManagement,
                                             onOpenCloudTransfers = onOpenCloudTransfers,
                                             onOpenAccounts = onAccountClick,

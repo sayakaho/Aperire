@@ -1,9 +1,7 @@
 package com.dollchestra.aperire.ui.library
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,17 +38,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -115,7 +115,7 @@ fun BookshelfCategoryFloatingDock(
     val indicatorWidth = remember { Animatable(0f) }
     var hasPositionedIndicator by remember { mutableStateOf(false) }
 
-    val indicatorAlpha by animateFloatAsState(
+    val indicatorAlphaState = animateFloatAsState(
         targetValue = if (hasPositionedIndicator) 1f else 0f,
         animationSpec = MotionTokens.SnappyToggleFloat,
         label = "cat_dock_indicator_alpha"
@@ -156,8 +156,6 @@ fun BookshelfCategoryFloatingDock(
     val rightMaxFadePx = with(density) { 12.dp.toPx() }
     val indicatorColor = MaterialTheme.colorScheme.primaryContainer
     val dockBgColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    val fadeColorsLeft = remember(dockBgColor) { listOf(dockBgColor, Color.Transparent) }
-    val fadeColorsRight = remember(dockBgColor) { listOf(Color.Transparent, dockBgColor) }
 
     Surface(
         shape = DockShape,
@@ -175,42 +173,18 @@ fun BookshelfCategoryFloatingDock(
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 2.dp)
-                    .onGloballyPositioned { coordinates ->
-                        viewportWidth = coordinates.size.width
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        val scrollVal = scrollState.value
-                        val maxScroll = scrollState.maxValue
-                        val leftFade = if (scrollVal > 0) minOf(scrollVal.toFloat(), leftMaxFadePx) else 0f
-                        val rightFade = if (maxScroll > scrollVal) minOf((maxScroll - scrollVal).toFloat(), rightMaxFadePx) else 0f
-
-                        if (leftFade > 0f) {
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = fadeColorsLeft,
-                                    startX = 0f,
-                                    endX = leftFade
-                                ),
-                                topLeft = Offset.Zero,
-                                size = Size(leftFade, size.height)
-                            )
-                        }
-                        if (rightFade > 0f) {
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = fadeColorsRight,
-                                    startX = size.width - rightFade,
-                                    endX = size.width
-                                ),
-                                topLeft = Offset(size.width - rightFade, 0f),
-                                size = Size(rightFade, size.height)
-                            )
-                        }
-                    }
+                    .onSizeChanged { viewportWidth = it.width }
+                    .categoryDockEdgeFade(
+                        scrollState = scrollState,
+                        dockBgColor = dockBgColor,
+                        leftMaxFadePx = leftMaxFadePx,
+                        rightMaxFadePx = rightMaxFadePx,
+                    )
                     .horizontalScroll(scrollState)
                     .padding(horizontal = 4.dp, vertical = 4.dp)
                     .drawBehind {
+                        val alpha = indicatorAlphaState.value
+                        if (alpha <= 0.001f) return@drawBehind
                         val rect = resolveCategoryDockIndicatorRect(
                             categories = categories,
                             measuredBounds = measuredBounds,
@@ -220,7 +194,7 @@ fun BookshelfCategoryFloatingDock(
                             fallbackWidth = indicatorWidth.value,
                         ) ?: return@drawBehind
                         drawRoundRect(
-                            color = indicatorColor.copy(alpha = indicatorAlpha),
+                            color = indicatorColor.copy(alpha = alpha),
                             topLeft = Offset(rect.left, rect.top),
                             size = Size(rect.width, rect.height),
                             cornerRadius = CornerRadius(rect.height / 2f)
@@ -239,8 +213,10 @@ fun BookshelfCategoryFloatingDock(
                             isSelected = category.key == selectedCategory.key,
                             onClick = { onCategorySelect(category) },
                             onBoundsMeasured = { bounds ->
-                                measuredBounds[category.key] = bounds
-                                if (category.key == currentSelectionKey) indicatorTarget = bounds
+                                if (measuredBounds[category.key] != bounds) {
+                                    measuredBounds[category.key] = bounds
+                                    if (category.key == currentSelectionKey) indicatorTarget = bounds
+                                }
                             }
                         )
                     }
@@ -283,8 +259,7 @@ private fun ExpressiveCategoryDockItem(
     val countContainerColor = lerp(colors.secondary, colors.onPrimaryContainer, selectionProgress)
     val countContentColor = lerp(colors.onSecondary, colors.primaryContainer, selectionProgress)
 
-    // 按压下潜弹性微动效（Draw 阶段生效，零重组）
-    val pressScale by animateFloatAsState(
+    val pressScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.94f else 1.0f,
         animationSpec = MotionTokens.SnappyToggleFloat,
         label = "cat_dock_item_press"
@@ -295,8 +270,9 @@ private fun ExpressiveCategoryDockItem(
         modifier = modifier
             .height(30.dp)
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                val scale = pressScaleState.value
+                scaleX = scale
+                scaleY = scale
             }
             .onGloballyPositioned { onBoundsMeasured(it.boundsInParent()) }
             .selectable(
@@ -365,7 +341,7 @@ private fun CategoryDockOverflowButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val pressScale by animateFloatAsState(
+    val pressScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.92f else 1.0f,
         animationSpec = MotionTokens.SnappyToggleFloat,
         label = "cat_dock_more_press"
@@ -380,8 +356,9 @@ private fun CategoryDockOverflowButton(
             modifier = Modifier
                 .size(30.dp)
                 .graphicsLayer {
-                    scaleX = pressScale
-                    scaleY = pressScale
+                    val scale = pressScaleState.value
+                    scaleX = scale
+                    scaleY = scale
                 }
                 .clickable(
                     interactionSource = interactionSource,
@@ -441,6 +418,47 @@ private fun CategoryDockOverflowButton(
 private fun BookshelfCategory.displayName(): String = when (this) {
     BookshelfCategory.All -> stringResource(R.string.bookshelf_category_all)
     is BookshelfCategory.Custom -> this.name
+}
+
+private fun Modifier.categoryDockEdgeFade(
+    scrollState: androidx.compose.foundation.ScrollState,
+    dockBgColor: Color,
+    leftMaxFadePx: Float,
+    rightMaxFadePx: Float,
+): Modifier = drawWithCache {
+    val leftFadeBrush = Brush.horizontalGradient(
+        colors = listOf(dockBgColor, Color.Transparent),
+        startX = 0f,
+        endX = leftMaxFadePx,
+    )
+    val rightFadeBrush = Brush.horizontalGradient(
+        colors = listOf(Color.Transparent, dockBgColor),
+        startX = 0f,
+        endX = rightMaxFadePx,
+    )
+    onDrawWithContent {
+        drawContent()
+        val scrollVal = scrollState.value
+        val maxScroll = scrollState.maxValue
+        val leftFade = if (scrollVal > 0) minOf(scrollVal.toFloat(), leftMaxFadePx) else 0f
+        val rightFade = if (maxScroll > scrollVal) minOf((maxScroll - scrollVal).toFloat(), rightMaxFadePx) else 0f
+
+        if (leftFade > 0f) {
+            withTransform({
+                scale(scaleX = leftFade / leftMaxFadePx, scaleY = 1f, pivot = Offset.Zero)
+            }) {
+                drawRect(brush = leftFadeBrush, topLeft = Offset.Zero, size = Size(leftMaxFadePx, size.height))
+            }
+        }
+        if (rightFade > 0f) {
+            withTransform({
+                translate(left = size.width - rightFade)
+                scale(scaleX = rightFade / rightMaxFadePx, scaleY = 1f, pivot = Offset.Zero)
+            }) {
+                drawRect(brush = rightFadeBrush, topLeft = Offset.Zero, size = Size(rightMaxFadePx, size.height))
+            }
+        }
+    }
 }
 
 private fun resolveCategoryDockIndicatorRect(

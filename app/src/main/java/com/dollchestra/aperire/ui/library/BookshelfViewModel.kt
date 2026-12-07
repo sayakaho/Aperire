@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.library
 
 import android.app.Application
+import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,17 +11,16 @@ import com.dollchestra.aperire.data.preferences.GroupAliasMergeSnapshot
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.ReadingProgress
-import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.BookGroup
+import com.dollchestra.aperire.domain.library.BookshelfCategory
+import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfIndexLocale
-import com.dollchestra.aperire.domain.library.BookshelfPinnedGroup
-import com.dollchestra.aperire.domain.library.BookManagementSettings
-import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfInspectionResult
 import com.dollchestra.aperire.domain.library.BookshelfOriginFilter
+import com.dollchestra.aperire.domain.library.BookshelfPinnedGroup
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.BookshelfRefreshSummary
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
@@ -31,6 +31,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfSubGroupStyle
+import com.dollchestra.aperire.domain.library.BookshelfTextBucketResolver
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.bookshelfBookComparator
 import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
@@ -38,7 +39,6 @@ import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
 import com.dollchestra.aperire.domain.library.GroupAliasIndex
-import com.dollchestra.aperire.domain.library.GroupAliasRule
 import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.library.bookshelfSearchScore
 import com.dollchestra.aperire.domain.library.buildBookshelfDisplayItems
@@ -67,7 +67,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -78,6 +77,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
 data class ActiveGroupKey(
@@ -170,46 +170,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _snapshot = MutableStateFlow(BookshelfSnapshot())
 
-    val isInitialDataLoaded: StateFlow<Boolean> = _snapshot
-        .map { it.isInitialDataLoaded }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    val books: StateFlow<List<Book>> = _snapshot
-        .map { it.books }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    val displayItems: StateFlow<List<BookshelfDisplayItem>> = _snapshot
-        .map { it.displayItems }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    val categoryBookCounts: StateFlow<Map<String, Int>> = _snapshot
-        .map { it.categoryBookCounts }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
-
-    val totalBookCount: StateFlow<Int> = _snapshot
-        .map { it.totalBookCount }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-
-    val roomCategories: StateFlow<List<Category>> = _snapshot
-        .map { it.roomCategories }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    val selectedCategory: StateFlow<BookshelfCategory> = _snapshot
-        .map { it.selectedCategory }
-        .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.Eagerly, BookshelfCategory.All)
-
     private val _searchQuery = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
-
     private val _searchFilter = MutableStateFlow(BookshelfSearchFilter.EMPTY)
-    val searchFilter: StateFlow<BookshelfSearchFilter> = _searchFilter.asStateFlow()
 
     private val _indexLocale = MutableStateFlow(resolveBookshelfIndexLocale())
     private val _pendingSelectedCategory = MutableStateFlow<PendingCategorySelection?>(null)
@@ -225,10 +187,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _searchLaunchRequests = MutableSharedFlow<BookshelfSearchLaunchRequest>(extraBufferCapacity = 2)
     val searchLaunchRequests: SharedFlow<BookshelfSearchLaunchRequest> = _searchLaunchRequests.asSharedFlow()
 
-    val recentSearchQueries: StateFlow<List<String>> = settingsStore.recentSearchQueriesFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress()
+    private val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress()
         .map { progressMap ->
             progressMap.values
                 .maxByOrNull { it.updatedAt }
@@ -252,7 +211,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun addSearchEntityFilter(entity: BookshelfSearchEntityFilter) {
-        val aliasIndex = GroupAliasIndex.build(rules = settings.value.groupAliasRules)
+        val aliasIndex = GroupAliasIndex.build(rules = settingsStore.settingsState.value.groupAliasRules)
         _searchFilter.update { current ->
             current.withEntityFilter(
                 entity = entity,
@@ -263,7 +222,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun removeSearchEntityFilter(entity: BookshelfSearchEntityFilter) {
-        val aliasIndex = GroupAliasIndex.build(rules = settings.value.groupAliasRules)
+        val aliasIndex = GroupAliasIndex.build(rules = settingsStore.settingsState.value.groupAliasRules)
         _searchFilter.update { current ->
             current.withoutEntityFilter(
                 entity = entity,
@@ -278,7 +237,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     fun openSearchWithEntity(entity: BookshelfSearchEntityFilter) {
         val cleaned = entity.value.trim()
         if (cleaned.isEmpty()) return
-        val aliasIndex = GroupAliasIndex.build(rules = settings.value.groupAliasRules)
+        val aliasIndex = GroupAliasIndex.build(rules = settingsStore.settingsState.value.groupAliasRules)
         _activeGroupPath.value = emptyList()
         _searchQuery.value = ""
         _searchFilter.value = BookshelfSearchFilter.EMPTY.withEntityFilter(
@@ -322,12 +281,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     fun removeRecentSearchQuery(query: String) {
         viewModelScope.launch {
             settingsStore.removeRecentSearchQuery(query)
-        }
-    }
-
-    fun clearRecentSearchQueries() {
-        viewModelScope.launch {
-            settingsStore.clearRecentSearchQueries()
         }
     }
 
@@ -409,6 +362,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 val allCategories = BookshelfCategory.BUILT_IN + categories.map { BookshelfCategory.Custom(it.id, it.name) }
                 val bucketResolver = androidBookshelfTextBucketResolver(criteria.indexLocale)
                 val categoryPages = LinkedHashMap<String, BookshelfCategoryPageData>(allCategories.size)
+                val counts = LinkedHashMap<String, Int>(allCategories.size)
                 for (category in allCategories) {
                     val effectiveSettings = currentSettings.resolveForCategory(category)
                     val categoryBooks = filterAndSortBooks(
@@ -418,6 +372,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         currentSettings = effectiveSettings,
                         relevanceScores = scoreMap,
                         indexLocale = criteria.indexLocale,
+                        bucketResolver = bucketResolver,
                     )
                     val categoryDisplayItems = buildBookshelfDisplayItems(
                         books = categoryBooks,
@@ -433,9 +388,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         displayItems = categoryDisplayItems,
                         settings = effectiveSettings,
                     )
+                    counts[category.key] = categoryBooks.size
                 }
 
-                val counts = calculateCategoryBookCounts(searchMatchedBooks, categories, effectiveCategoryBookMap)
                 val availableScopes = resolveAvailableSearchScopes(allBooks)
                 val availableFormats = allBooks
                     .mapNotNull { BookFormat.fromExtension(it.format) }
@@ -544,7 +499,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     val searchBarState: StateFlow<BookshelfSearchBarState> = combine(
         _searchQuery,
         _searchFilter,
-        recentSearchQueries,
+        settingsStore.recentSearchQueriesFlow,
         _snapshot.map { snap ->
             SearchBarSnapshotSlice(
                 suggestions = snap.searchSuggestions,
@@ -571,34 +526,14 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         initialValue = BookshelfSearchBarState()
     )
 
-    val settings: StateFlow<BookshelfSettings> = settingsStore.settingsState
-
-    val customCategories: StateFlow<List<BookshelfCategory.Custom>> = roomCategories
-        .map { categories -> categories.map { BookshelfCategory.Custom(it.id, it.name) } }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = emptyList()
-        )
-
-    val allCategories: StateFlow<List<BookshelfCategory>> = _snapshot
-        .map { it.allCategories }
-        .distinctUntilChanged()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = BookshelfCategory.BUILT_IN
-        )
-
-    val bookManagementSettings: StateFlow<BookManagementSettings> = bookManagementStore.settingsState
-
     private fun filterAndSortBooks(
         books: List<Book>,
         categoryBookMap: Map<Long, Set<Long>>,
         selectedCat: BookshelfCategory,
         currentSettings: BookshelfSettings,
-        relevanceScores: Map<Long, Int> = emptyMap(),
-        indexLocale: BookshelfIndexLocale = resolveBookshelfIndexLocale(),
+        relevanceScores: Map<Long, Int>,
+        indexLocale: BookshelfIndexLocale,
+        bucketResolver: BookshelfTextBucketResolver,
     ): List<Book> {
         val filteredBooks = when (selectedCat) {
             is BookshelfCategory.All -> books
@@ -608,7 +543,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
 
-        val bucketResolver = androidBookshelfTextBucketResolver(indexLocale)
         val orderedComparator = bookshelfBookComparator(
             sortBy = currentSettings.sortBy,
             sortOrder = currentSettings.sortOrder,
@@ -623,27 +557,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         return filteredBooks.sortedWith(orderedComparator)
     }
 
-    private fun calculateCategoryBookCounts(
-        books: List<Book>,
-        categories: List<Category>,
-        categoryBookMap: Map<Long, Set<Long>>
-    ): Map<String, Int> {
-        val bookIds = books.mapTo(HashSet(books.size)) { it.id }
-        val counts = mutableMapOf(
-            BookshelfCategory.All.key to books.size
-        )
-        for (category in categories) {
-            val key = BookshelfCategory.Custom(category.id, category.name).key
-            counts[key] = categoryBookMap[category.id]?.count { it in bookIds } ?: 0
-        }
-        return counts
-    }
-
     private val _isRefreshing = MutableStateFlow(false)
-    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
-
     private val _activeGroupPath = MutableStateFlow<List<ActiveGroupKey>>(emptyList())
-    val activeGroupPath: StateFlow<List<ActiveGroupKey>> = _activeGroupPath.asStateFlow()
 
     fun openPrimaryGroup(group: BookGroup) {
         _activeGroupPath.value = listOf(ActiveGroupKey(group.type, group.key))
@@ -761,26 +676,16 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private fun prewarmInitialCovers(items: List<BookshelfDisplayItem>) {
         if (items.isEmpty()) return
         val appContext = getApplication<Application>()
-        val singleFiles = mutableListOf<java.io.File>()
-        val collageFiles = mutableListOf<java.io.File>()
-        for (item in items.take(INITIAL_COVER_PREWARM_ITEM_COUNT)) {
-            when (item) {
-                is BookshelfDisplayItem.SingleBook -> {
-                    resolveCoverFileHandle(appContext, item.book.coverPath)?.let(singleFiles::add)
-                }
-                is BookshelfDisplayItem.Group -> {
-                    val previewBooks = item.group.books.take(4)
-                    if (previewBooks.size == 1) {
-                        resolveCoverFileHandle(appContext, previewBooks[0].coverPath)?.let(singleFiles::add)
-                    } else {
-                        previewBooks.forEach { groupBook ->
-                            resolveCoverFileHandle(appContext, groupBook.coverPath)?.let(collageFiles::add)
-                        }
-                    }
-                }
-                is BookshelfDisplayItem.SectionHeader -> Unit
-            }
-        }
+        val singleFiles = mutableListOf<File>()
+        val collageFiles = mutableListOf<File>()
+        collectDisplayItemCoverFiles(
+            context = appContext,
+            items = items,
+            startIndex = 0,
+            endExclusive = minOf(items.size, INITIAL_COVER_PREWARM_ITEM_COUNT),
+            singleCoverFiles = singleFiles,
+            collageTileFiles = collageFiles,
+        )
         if (singleFiles.isNotEmpty()) {
             preloadBookCovers(appContext, singleFiles, targetSizePx = null)
         }
@@ -966,7 +871,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun updateActiveViewOption(
         updateGlobal: suspend () -> Unit,
-        updateCategory: (com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig) -> com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
+        updateCategory: (BookshelfCategoryViewConfig) -> BookshelfCategoryViewConfig
     ) {
         val currentSnapshot = _snapshot.value
         viewModelScope.launch {
@@ -1001,34 +906,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /**
-     * 根据主键 ID 删除单本书籍实体及关联沙盒存储。
-     */
-    fun deleteBook(bookId: Long) {
-        viewModelScope.launch {
-            bookRepository.archiveBook(bookId)
-        }
-    }
+    fun getCategoriesForBook(bookId: Long): Flow<List<Category>> =
+        categoryRepository.getCategoriesForBook(bookId)
 
-    /**
-     * 响应式获取单本书籍关联的分类列表数据流。
-     */
-    fun getCategoriesForBook(bookId: Long): Flow<List<Category>> {
-        return categoryRepository.getCategoriesForBook(bookId)
-    }
-
-    /**
-     * 设置单本书籍关联的分类列表（全量覆写）。
-     */
-    fun setBookCategories(bookId: Long, categoryIds: List<Long>) {
-        viewModelScope.launch {
-            categoryRepository.setBookCategories(bookId, categoryIds)
-        }
-    }
-
-    /**
-     * 批量删除书籍。
-     */
     fun deleteBooks(bookIds: Set<Long>) {
         if (bookIds.isEmpty()) return
         viewModelScope.launch {
@@ -1036,9 +916,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /**
-     * 批量设置多本书籍的分类关联（全量覆写每本书的关联分类）。
-     */
     fun setBooksCategories(bookIds: Set<Long>, categoryIds: List<Long>) {
         if (bookIds.isEmpty()) return
         viewModelScope.launch {
@@ -1136,5 +1013,35 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         const val REFRESH_MIN_VISIBLE_MS = 600L
         const val INITIAL_COVER_PREWARM_ITEM_COUNT = 12
         val INITIAL_COLLAGE_TILE_HINT_PX = IntSize(120, 170)
+    }
+}
+
+internal fun collectDisplayItemCoverFiles(
+    context: Context,
+    items: List<BookshelfDisplayItem>,
+    startIndex: Int,
+    endExclusive: Int,
+    singleCoverFiles: MutableList<File>,
+    collageTileFiles: MutableList<File>,
+    prefetchedIndices: MutableSet<Int>? = null,
+) {
+    for (index in startIndex until endExclusive) {
+        if (prefetchedIndices != null && !prefetchedIndices.add(index)) continue
+        when (val item = items[index]) {
+            is BookshelfDisplayItem.SingleBook -> {
+                resolveCoverFileHandle(context, item.book.coverPath)?.let(singleCoverFiles::add)
+            }
+            is BookshelfDisplayItem.Group -> {
+                val previewBooks = item.group.books.take(4)
+                if (previewBooks.size == 1) {
+                    resolveCoverFileHandle(context, previewBooks[0].coverPath)?.let(singleCoverFiles::add)
+                } else {
+                    previewBooks.forEach { groupBook ->
+                        resolveCoverFileHandle(context, groupBook.coverPath)?.let(collageTileFiles::add)
+                    }
+                }
+            }
+            is BookshelfDisplayItem.SectionHeader -> Unit
+        }
     }
 }
