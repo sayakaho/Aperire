@@ -76,10 +76,10 @@ All build, static analysis, and test tasks run natively through `./gradlew` and 
 | Purpose | Command | Scope & Notes |
 | :--- | :--- | :--- |
 | **Fast Kotlin Check** (~1s) | `./gradlew compileDebugKotlin` | Incremental Kotlin compilation |
-| **Detekt + Compose Rules** | `./gradlew detekt` / `detektDiff` / `detekt -PdetektTarget=<path>` | Project-wide, git-changed, or targeted `app/src/**/*.kt` (comma-separated) |
+| **Detekt + Compose Rules** | `./gradlew detektDiff` (`-PdetektBase=<ref>`) / `detekt -PdetektTarget=<path>` / `detekt` | Working-tree/branch diff, targeted `app/src/**/*.kt` (comma-separated), or project-wide |
 | **IDE File Inspections** *(optional)* | `android studio analyze-file --project=. <path>` | Per-file `.kt`/`.java`/`.xml` when Android Studio is already running; prints `INFO`/`WARNING`, exits `0` on warnings |
 | **Full Android Lint** | `./gradlew lintDebug` | Project-wide Android Lint (`NewApi`, i18n, resources) printing text report directly to stdout |
-| **Full Static Diagnostics** | `./gradlew staticCheck --continue` | `compileDebugKotlin` + `checkIcons` + `detekt` + `lintDebug` |
+| **Static Diagnostics** | `./gradlew staticCheckDiff` / `./gradlew staticCheck --continue` | Incremental (`compileDebugKotlin` + `checkIcons` + `detektDiff`) or full (`+ detekt + lintDebug`) |
 | **Material Symbols Icons** | `bun run scripts/icons.ts <add\|remove\|sync\|check>` | Manage [`scripts/icons-manifest.json`](scripts/icons-manifest.json) & generated `AperireIcons` (`checkIcons` runs in `staticCheck`) |
 | **Web Reader** | `./gradlew checkWebReader` / `buildWebReader` / `testWebReader` | Or directly `bun run --cwd web-reader typecheck` / `build` and `bun test --cwd web-reader` |
 | **Kotlin Unit & UI Tests** | `./gradlew testDebugUnitTest --tests "*<Name>*"` / `./gradlew testDebugUnitTest` | Targeted class/method test or full JVM unit/Robolectric suite |

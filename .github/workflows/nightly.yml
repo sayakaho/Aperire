@@ -1,0 +1,115 @@
+name: Nightly Audit
+
+on:
+  schedule:
+    # Daily at 18:00 UTC (02:00 UTC+8 / 03:00 JST)
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run full audit even if main has no new commits since the last successful nightly"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Check for New Commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+    steps:
+      - name: Compare HEAD against last successful nightly
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE: ${{ inputs.force }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "${FORCE:-true}" = "true" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "Manual trigger with force=true; proceeding with full audit."
+            exit 0
+          fi
+
+          LAST_SHA="$(gh api "repos/${REPO}/actions/workflows/nightly.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true)"
+          if [ -n "$LAST_SHA" ] && [ "$LAST_SHA" = "$HEAD_SHA" ]; then
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping nightly audit: main HEAD (${HEAD_SHA}) matches last successful nightly."
+          else
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "New commits detected since last successful nightly (${LAST_SHA:-none} -> ${HEAD_SHA})."
+          fi
+
+  full-audit:
+    name: Full Audit (Web Reader, Detekt, Lint & R8)
+    needs: gate
+    if: needs.gate.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Verify Web Reader
+        run: |
+          bun install --cwd web-reader --frozen-lockfile
+          bun run --cwd web-reader typecheck
+          bun test --cwd web-reader
+
+      - name: Verify AperireIcons manifest
+        run: bun run scripts/icons.ts check
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run full Detekt
+        run: ./gradlew detekt --stacktrace
+
+      - name: Run full Android Lint
+        run: ./gradlew lintDebug --stacktrace
+
+      - name: Upload Lint report on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-lint-results-debug
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+
+      - name: Reset Gradle daemon before R8
+        run: ./gradlew --stop
+
+      - name: Build unsigned Release APK (R8)
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Report APK size breakdown
+        shell: bash
+        run: |
+          APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+          if [ -n "$APK_PATH" ]; then
+            python3 scripts/apk-size-report.py "$APK_PATH" --title "Nightly Release APK Size Breakdown" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi

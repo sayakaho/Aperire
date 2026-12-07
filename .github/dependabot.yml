@@ -33,6 +33,8 @@ updates:
         patterns:
           - "androidx.*"
           - "com.google.android.*"
+        exclude-patterns:
+          - "androidx.compose:compose-bom"
       kotlin-and-testing:
         patterns:
           - "org.jetbrains.*"

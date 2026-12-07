@@ -3,6 +3,13 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - ".agents/**"
+      - ".claude/**"
+      - ".coderabbit.yaml"
+      - "LICENSE"
   pull_request:
     branches: [main]
 
@@ -11,7 +18,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   pr-title:
@@ -46,8 +53,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       web_reader: ${{ steps.filter.outputs.web_reader }}
-      android: ${{ steps.filter.outputs.android }}
+      icons: ${{ steps.filter.outputs.icons }}
+      detekt: ${{ steps.filter.outputs.detekt }}
       detekt_full: ${{ steps.filter.outputs.detekt_full }}
+      unit_tests: ${{ steps.filter.outputs.unit_tests }}
       android_lint: ${{ steps.filter.outputs.android_lint }}
       release: ${{ steps.filter.outputs.release }}
     steps:
@@ -79,78 +88,91 @@ jobs:
           fi
 
           WEB_READER="false"
-          ANDROID="false"
+          ICONS="false"
+          DETEKT="false"
           DETEKT_FULL="false"
-          PR_LINT="false"
-          PR_RELEASE="false"
+          UNIT_TESTS="false"
+          ANDROID_LINT="false"
+          RELEASE="false"
 
           if [ "$RUN_ALL" = "true" ]; then
             WEB_READER="true"
-            ANDROID="true"
+            ICONS="true"
+            DETEKT="true"
             DETEKT_FULL="true"
-            PR_LINT="true"
-            PR_RELEASE="true"
+            UNIT_TESTS="true"
+            ANDROID_LINT="true"
+            RELEASE="true"
           else
             while IFS= read -r file; do
               [ -z "$file" ] && continue
               case "$file" in
                 .github/workflows/ci.yml)
                   WEB_READER="true"
-                  ANDROID="true"
+                  ICONS="true"
+                  DETEKT="true"
                   DETEKT_FULL="true"
-                  PR_LINT="true"
-                  PR_RELEASE="true"
+                  UNIT_TESTS="true"
+                  ANDROID_LINT="true"
+                  RELEASE="true"
                   ;;
                 web-reader/*)
                   WEB_READER="true"
                   ;;
                 config/detekt/*)
-                  ANDROID="true"
+                  DETEKT="true"
                   DETEKT_FULL="true"
+                  ;;
+                app/lint.xml)
+                  ANDROID_LINT="true"
                   ;;
                 app/proguard-rules.pro)
-                  ANDROID="true"
-                  PR_RELEASE="true"
+                  RELEASE="true"
                   ;;
-                app/src/main/res/*)
-                  ANDROID="true"
-                  PR_LINT="true"
+                app/compose_compiler_config.conf)
+                  UNIT_TESTS="true"
+                  RELEASE="true"
                   ;;
                 app/src/main/AndroidManifest.xml|app/build.gradle.kts|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/*)
-                  ANDROID="true"
+                  DETEKT="true"
                   DETEKT_FULL="true"
-                  PR_LINT="true"
-                  PR_RELEASE="true"
+                  UNIT_TESTS="true"
+                  ANDROID_LINT="true"
+                  RELEASE="true"
                   ;;
-                app/*|scripts/*|gradlew|PRIVACY.md|LICENSE)
-                  ANDROID="true"
+                app/src/main/res/*)
+                  UNIT_TESTS="true"
+                  ANDROID_LINT="true"
+                  ;;
+                app/src/*.kt)
+                  ICONS="true"
+                  DETEKT="true"
+                  UNIT_TESTS="true"
+                  ;;
+                app/src/*|app/schemas/*|gradlew)
+                  UNIT_TESTS="true"
+                  ;;
+                scripts/icons.ts|scripts/icons-manifest.json)
+                  ICONS="true"
+                  ;;
+                scripts/apk-size-report.py)
+                  RELEASE="true"
                   ;;
               esac
             done <<< "$CHANGED_FILES"
           fi
 
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            ANDROID_LINT="$PR_LINT"
-            RELEASE="$PR_RELEASE"
-          else
-            DETEKT_FULL="$ANDROID"
-            ANDROID_LINT="$ANDROID"
-            if [ "$ANDROID" = "true" ] || [ "$WEB_READER" = "true" ]; then
-              RELEASE="true"
-            else
-              RELEASE="false"
-            fi
-          fi
-
           echo "web_reader=$WEB_READER" >> "$GITHUB_OUTPUT"
-          echo "android=$ANDROID" >> "$GITHUB_OUTPUT"
+          echo "icons=$ICONS" >> "$GITHUB_OUTPUT"
+          echo "detekt=$DETEKT" >> "$GITHUB_OUTPUT"
           echo "detekt_full=$DETEKT_FULL" >> "$GITHUB_OUTPUT"
+          echo "unit_tests=$UNIT_TESTS" >> "$GITHUB_OUTPUT"
           echo "android_lint=$ANDROID_LINT" >> "$GITHUB_OUTPUT"
           echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
-          echo "Detected scope (event=$EVENT_NAME): web_reader=$WEB_READER android=$ANDROID detekt_full=$DETEKT_FULL android_lint=$ANDROID_LINT release=$RELEASE"
+          echo "Detected scope (event=$EVENT_NAME): web_reader=$WEB_READER icons=$ICONS detekt=$DETEKT detekt_full=$DETEKT_FULL unit_tests=$UNIT_TESTS android_lint=$ANDROID_LINT release=$RELEASE"
 
   web-reader:
-    name: Web Reader (Typecheck & Tests)
+    name: Web Reader (Typecheck, Tests & Bundle)
     needs: changes
     if: needs.changes.outputs.web_reader == 'true'
     runs-on: ubuntu-latest
@@ -166,17 +188,21 @@ jobs:
         working-directory: web-reader
         run: bun install --frozen-lockfile
 
-      - name: Typecheck & test
+      - name: Typecheck, test & bundle check
         run: |
           bun run --cwd web-reader typecheck
           bun test --cwd web-reader
+          bun build web-reader/src/index.ts --outfile="${RUNNER_TEMP}/reader-bridge.js" --target=browser --format=iife --minify
 
-  android-detekt:
-    name: Android (Detekt)
+  android-fast:
+    name: Android (Fast Check)
     needs: changes
-    if: needs.changes.outputs.android == 'true'
+    if: needs.changes.outputs.icons == 'true' || needs.changes.outputs.detekt == 'true' || needs.changes.outputs.unit_tests == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      checks: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -184,15 +210,19 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Bun
+        if: needs.changes.outputs.icons == 'true' || needs.changes.outputs.unit_tests == 'true'
         uses: oven-sh/setup-bun@v2
 
       - name: Verify AperireIcons manifest
+        if: needs.changes.outputs.icons == 'true'
         run: bun run scripts/icons.ts check
 
       - name: Determine Detekt scope
         id: detekt-scope
+        if: needs.changes.outputs.detekt == 'true'
         shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
           DETEKT_FULL: ${{ needs.changes.outputs.detekt_full }}
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.sha }}
@@ -204,7 +234,13 @@ jobs:
             exit 0
           fi
 
-          mapfile -t CHANGED_KT < <(git diff --name-only --diff-filter=ACMR "${BASE_SHA}...${HEAD_SHA}" -- 'app/src' | grep '\.kt$' || true)
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            DIFF_RANGE="${BASE_SHA}...${HEAD_SHA}"
+          else
+            DIFF_RANGE="${BASE_SHA}..${HEAD_SHA}"
+          fi
+
+          mapfile -t CHANGED_KT < <(git diff --name-only --diff-filter=ACMR "$DIFF_RANGE" -- 'app/src' | grep '\.kt$' || true)
           COUNT="${#CHANGED_KT[@]}"
 
           if [ "$COUNT" -eq 0 ]; then
@@ -224,14 +260,14 @@ jobs:
           fi
 
       - name: Set up JDK 21
-        if: steps.detekt-scope.outputs.run_gradle == 'true'
+        if: steps.detekt-scope.outputs.run_gradle == 'true' || needs.changes.outputs.unit_tests == 'true'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        if: steps.detekt-scope.outputs.run_gradle == 'true'
+        if: steps.detekt-scope.outputs.run_gradle == 'true' || needs.changes.outputs.unit_tests == 'true'
         uses: gradle/actions/setup-gradle@v6
 
       - name: Run Detekt
@@ -246,40 +282,14 @@ jobs:
             ./gradlew detekt --stacktrace
           fi
 
-  android-unit-tests:
-    name: Android (Unit Tests)
-    needs: changes
-    if: needs.changes.outputs.android == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      checks: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
-
       - name: Run Unit Tests
+        if: needs.changes.outputs.unit_tests == 'true'
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Publish unit test report
-        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        if: always() && needs.changes.outputs.unit_tests == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: true
-        uses: dorny/test-reporter@v2
+        uses: dorny/test-reporter@v3
         with:
           name: Android Unit Tests
           path: app/build/test-results/testDebugUnitTest/TEST-*.xml
@@ -295,17 +305,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6

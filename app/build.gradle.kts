@@ -155,10 +155,6 @@ android.sourceSets.named("main") {
     assets.directories.add(layout.buildDirectory.dir("generated/legalAssets").get().asFile.absolutePath)
 }
 
-tasks.named("preBuild").configure {
-    dependsOn(syncLegalDocuments)
-}
-
 detekt {
     buildUponDefaultConfig.set(true)
     allRules.set(false)
@@ -167,21 +163,21 @@ detekt {
     parallel.set(true)
 }
 
-val detektTarget = providers.gradleProperty("detektTarget").orNull
-if (!detektTarget.isNullOrBlank()) {
-    val targets = detektTarget
-        .split(",")
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-        .map { rootProject.file(it) }
-    tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
+tasks.named<dev.detekt.gradle.Detekt>("detekt").configure {
+    val detektTarget = providers.gradleProperty("detektTarget").orNull
+    if (!detektTarget.isNullOrBlank()) {
+        val targets = detektTarget
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { rootProject.file(it) }
         setSource(files(targets))
     }
 }
 
 tasks.register<dev.detekt.gradle.Detekt>("detektDiff") {
     group = "verification"
-    description = "Run Detekt only on git-modified or untracked Kotlin files under app/src."
+    description = "Run Detekt only on git-modified/untracked Kotlin files under app/src (optional -PdetektBase=<git-ref>)."
     buildUponDefaultConfig.set(true)
     allRules.set(false)
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
@@ -189,7 +185,8 @@ tasks.register<dev.detekt.gradle.Detekt>("detektDiff") {
     parallel.set(true)
 
     val repoRoot = rootProject.projectDir
-    val modifiedKtFiles = providers.exec {
+    val detektBase = providers.gradleProperty("detektBase").orNull?.trim().orEmpty()
+    val workingTreeKtFiles = providers.exec {
         workingDir = repoRoot
         isIgnoreExitValue = true
         commandLine(
@@ -220,7 +217,35 @@ tasks.register<dev.detekt.gradle.Detekt>("detektDiff") {
                 paths.add(path)
             }
         }
-        paths.map { repoRoot.resolve(it) }.filter { it.isFile }
+        paths
+    }
+
+    val modifiedKtFiles = if (detektBase.isNotEmpty()) {
+        val committedKtFiles = providers.exec {
+            workingDir = repoRoot
+            isIgnoreExitValue = true
+            commandLine(
+                "git",
+                "diff",
+                "--name-only",
+                "--diff-filter=ACMR",
+                "$detektBase...HEAD",
+                "--",
+                "app/src"
+            )
+        }.standardOutput.asText.map { raw ->
+            raw.lineSequence()
+                .map { it.trim() }
+                .filter { it.endsWith(".kt") }
+                .toCollection(linkedSetOf())
+        }
+        workingTreeKtFiles.zip(committedKtFiles) { dirty, committed ->
+            (dirty + committed).map { repoRoot.resolve(it) }.filter { it.isFile }
+        }
+    } else {
+        workingTreeKtFiles.map { dirty ->
+            dirty.map { repoRoot.resolve(it) }.filter { it.isFile }
+        }
     }
     setSource(files(modifiedKtFiles))
 }
@@ -247,24 +272,55 @@ tasks.register<Exec>("checkWebReader") {
     group = "verification"
     description = "Run TypeScript static typecheck for web-reader."
     workingDir = webReaderDir
+    inputs.dir(webReaderDir.resolve("src")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(webReaderDir.resolve("package.json")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(webReaderDir.resolve("tsconfig.json")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(webReaderDir.resolve("bun.lock")).withPathSensitivity(PathSensitivity.RELATIVE)
+    val stampFile = layout.buildDirectory.file("verification/checkWebReader.stamp")
+    outputs.file(stampFile)
+    outputs.cacheIf { true }
     commandLine("bun", "run", "typecheck")
+    doLast {
+        stampFile.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText("ok\n")
+        }
+    }
 }
 
 tasks.register<Exec>("testWebReader") {
     group = "verification"
     description = "Run Bun unit tests for web-reader."
     workingDir = webReaderDir
+    inputs.dir(webReaderDir.resolve("src")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(webReaderDir.resolve("package.json")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(webReaderDir.resolve("tsconfig.json")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(webReaderDir.resolve("bun.lock")).withPathSensitivity(PathSensitivity.RELATIVE)
+    val stampFile = layout.buildDirectory.file("verification/testWebReader.stamp")
+    outputs.file(stampFile)
+    outputs.cacheIf { true }
     commandLine("bun", "test")
+    doLast {
+        stampFile.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText("ok\n")
+        }
+    }
 }
 
 val buildWebReader = tasks.register<Exec>("buildWebReader") {
     group = "build"
     description = "Bundle web-reader into generated APK assets (reader/reader-bridge.js)."
     workingDir = webReaderDir
-    inputs.dir(webReaderDir.resolve("src"))
-    inputs.file(webReaderDir.resolve("package.json"))
-    inputs.file(webReaderDir.resolve("tsconfig.json"))
+    inputs.files(
+        fileTree(webReaderDir.resolve("src")) {
+            exclude("**/*.test.ts")
+        }
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(webReaderDir.resolve("package.json")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(webReaderDir.resolve("tsconfig.json")).withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.file(webReaderBundle)
+    outputs.cacheIf { true }
     val outputFile = webReaderBundle.get().asFile
     commandLine(
         "bun",
@@ -281,31 +337,49 @@ android.sourceSets.named("main") {
     assets.directories.add(generatedWebReaderAssetsDir.get().asFile.absolutePath)
 }
 
-tasks.named("preBuild").configure {
-    dependsOn(buildWebReader)
-}
-
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
-    dependsOn(buildWebReader)
+    dependsOn(syncLegalDocuments, buildWebReader)
 }
 
 tasks.register<Exec>("checkIcons") {
     group = "verification"
     description = "Verify scripts/icons-manifest.json, generated AperireIcons, and call-site references stay in sync."
     workingDir = rootProject.projectDir
+    inputs.file(rootProject.file("scripts/icons-manifest.json")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.file("scripts/icons.ts")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(
+        fileTree(projectDir.resolve("src")) {
+            include("**/*.kt")
+        }
+    ).withPathSensitivity(PathSensitivity.RELATIVE)
+    val stampFile = layout.buildDirectory.file("verification/checkIcons.stamp")
+    outputs.file(stampFile)
+    outputs.cacheIf { true }
     commandLine("bun", "run", "scripts/icons.ts", "check")
+    doLast {
+        stampFile.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText("ok\n")
+        }
+    }
+}
+
+tasks.register("staticCheckDiff") {
+    group = "verification"
+    description = "Run incremental Kotlin compilation, icon check, and diff-scoped Detekt."
+    dependsOn("compileDebugKotlin", "checkIcons", "detektDiff")
 }
 
 tasks.register("staticCheck") {
     group = "verification"
-    description = "Run Kotlin compilation, icon check, Detekt, and Android Lint."
+    description = "Run Kotlin compilation, icon check, full Detekt, and Android Lint."
     dependsOn("compileDebugKotlin", "checkIcons", "detekt", "lintDebug")
 }
 
 tasks.register<Exec>("runDebug") {
     group = "install"
     description = "Build web-reader and debug APK, then delta-install and launch via Android CLI."
-    dependsOn(buildWebReader, "assembleDebug")
+    dependsOn("assembleDebug")
     val debugApk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
     doFirst {
         commandLine("android", "run", debugApk.get().asFile.absolutePath)
