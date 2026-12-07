@@ -2,7 +2,9 @@ package com.dollchestra.aperire.ui.settings
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.res.Resources
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,20 +14,27 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,9 +51,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,6 +68,9 @@ import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
+import java.io.File
 import kotlinx.coroutines.launch
 
 private object DiagnosticLogsDefaults {
@@ -66,6 +80,11 @@ private object DiagnosticLogsDefaults {
     val HeaderHorizontalPadding = 16.dp
     val HeaderVerticalPadding = 4.dp
     val LogContainerPadding = 14.dp
+    val BottomBarHorizontalPadding = 16.dp
+    val BottomBarVerticalPadding = 12.dp
+    val BottomBarActionSpacing = 12.dp
+    val ButtonIconSize = 18.dp
+    val ButtonIconSpacing = 8.dp
 }
 
 enum class DiagnosticLogTab {
@@ -76,7 +95,9 @@ enum class DiagnosticLogTab {
 
 sealed interface DiagnosticLogsAction {
     data object NavigateBack : DiagnosticLogsAction
+    data object ReportOnGitHub : DiagnosticLogsAction
     data object ShareReport : DiagnosticLogsAction
+    data object SendEmailReport : DiagnosticLogsAction
     data class ExportReport(val uri: Uri) : DiagnosticLogsAction
     data class CopyText(val text: String) : DiagnosticLogsAction
     data object Refresh : DiagnosticLogsAction
@@ -124,37 +145,13 @@ fun DiagnosticLogsScreen(
     LaunchedEffect(viewModel, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.uiEvents.collect { event ->
-                when (event) {
-                    is DiagnosticLogsUiEvent.ShareReportFile -> {
-                        runCatching {
-                            val shareUri = FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
-                                event.file,
-                            )
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = DiagnosticLogsDefaults.REPORT_MIME_TYPE
-                                putExtra(Intent.EXTRA_STREAM, shareUri)
-                                putExtra(Intent.EXTRA_SUBJECT, event.file.name)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(
-                                Intent.createChooser(
-                                    shareIntent,
-                                    currentResources.getString(R.string.developer_logs_action_share),
-                                ),
-                            )
-                        }.onFailure { error ->
-                            AppLog.e(DiagnosticLogsDefaults.TAG, "Failed to share diagnostic report", error)
-                            snackbarHostState.showSnackbar(
-                                currentResources.getString(R.string.developer_msg_export_failed),
-                            )
-                        }
-                    }
-
-                    is DiagnosticLogsUiEvent.ShowSnackbar -> {
-                        snackbarHostState.showSnackbar(currentResources.getString(event.messageRes))
-                    }
+                val errorRes = handleDiagnosticLogsEvent(
+                    context = context,
+                    resources = currentResources,
+                    event = event,
+                )
+                if (errorRes != null) {
+                    snackbarHostState.showSnackbar(currentResources.getString(errorRes))
                 }
             }
         }
@@ -169,7 +166,9 @@ fun DiagnosticLogsScreen(
         onAction = { action ->
             when (action) {
                 DiagnosticLogsAction.NavigateBack -> onBack()
+                DiagnosticLogsAction.ReportOnGitHub -> viewModel.reportOnGitHub()
                 DiagnosticLogsAction.ShareReport -> viewModel.shareReport()
+                DiagnosticLogsAction.SendEmailReport -> viewModel.sendReportByEmail()
                 is DiagnosticLogsAction.ExportReport -> viewModel.exportReport(action.uri)
                 is DiagnosticLogsAction.CopyText -> copyTextToClipboard(action.text)
                 DiagnosticLogsAction.Refresh -> viewModel.refresh()
@@ -222,15 +221,6 @@ fun DiagnosticLogsContent(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         actions = {
             IconButton(
-                onClick = { onAction(DiagnosticLogsAction.ShareReport) },
-                enabled = !uiState.isBusy,
-            ) {
-                Icon(
-                    imageVector = AperireIcons.Share,
-                    contentDescription = stringResource(R.string.developer_logs_action_share),
-                )
-            }
-            IconButton(
                 onClick = onLaunchExportReport,
                 enabled = !uiState.isBusy,
             ) {
@@ -250,6 +240,17 @@ fun DiagnosticLogsContent(
                     expanded = showOverflowMenu,
                     onDismissRequest = { showOverflowMenu = false },
                 ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.developer_logs_action_email)) },
+                        leadingIcon = {
+                            Icon(imageVector = AperireIcons.OpenInNew, contentDescription = null)
+                        },
+                        enabled = !uiState.isBusy,
+                        onClick = {
+                            showOverflowMenu = false
+                            onAction(DiagnosticLogsAction.SendEmailReport)
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.developer_action_copy)) },
                         leadingIcon = {
@@ -284,6 +285,13 @@ fun DiagnosticLogsContent(
                     )
                 }
             }
+        },
+        bottomBar = {
+            DiagnosticLogsActionBar(
+                enabled = !uiState.isBusy,
+                onReportOnGitHub = { onAction(DiagnosticLogsAction.ReportOnGitHub) },
+                onShareReport = { onAction(DiagnosticLogsAction.ShareReport) },
+            )
         },
         extendedHeader = {
             Row(
@@ -368,6 +376,131 @@ fun DiagnosticLogsContent(
             onDismiss = { showClearConfirmDialog = false },
         )
     }
+}
+
+@Composable
+private fun DiagnosticLogsActionBar(
+    enabled: Boolean,
+    onReportOnGitHub: () -> Unit,
+    onShareReport: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.canvasContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(DiagnosticLogsDefaults.BottomBarActionSpacing),
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(
+                    horizontal = DiagnosticLogsDefaults.BottomBarHorizontalPadding,
+                    vertical = DiagnosticLogsDefaults.BottomBarVerticalPadding,
+                ),
+        ) {
+            Button(
+                onClick = onReportOnGitHub,
+                enabled = enabled,
+                shape = PillShape,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = AperireIcons.BugReport,
+                    contentDescription = null,
+                    modifier = Modifier.size(DiagnosticLogsDefaults.ButtonIconSize),
+                )
+                Spacer(modifier = Modifier.width(DiagnosticLogsDefaults.ButtonIconSpacing))
+                Text(
+                    text = stringResource(R.string.developer_logs_action_report_github),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FilledTonalButton(
+                onClick = onShareReport,
+                enabled = enabled,
+                shape = PillShape,
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = AperireIcons.Share,
+                    contentDescription = null,
+                    modifier = Modifier.size(DiagnosticLogsDefaults.ButtonIconSize),
+                )
+                Spacer(modifier = Modifier.width(DiagnosticLogsDefaults.ButtonIconSpacing))
+                Text(
+                    text = stringResource(R.string.developer_logs_action_share),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private fun handleDiagnosticLogsEvent(
+    context: Context,
+    resources: Resources,
+    event: DiagnosticLogsUiEvent,
+): Int? = when (event) {
+    is DiagnosticLogsUiEvent.OpenGitHubIssue -> launchExternalUrl(context, event.url)
+    is DiagnosticLogsUiEvent.ShareReportFile -> launchReportShare(context, resources, event.file)
+    is DiagnosticLogsUiEvent.SendEmailReport -> launchEmailReport(context, resources, event)
+    is DiagnosticLogsUiEvent.ShowSnackbar -> event.messageRes
+}
+
+private fun launchExternalUrl(context: Context, url: String): Int? {
+    val uri = url.toUri()
+    val scheme = uri.scheme?.lowercase()
+    if (scheme != "http" && scheme != "https") return R.string.about_error_open_browser
+    val browserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return if (runCatching { context.startActivity(browserIntent) }.isSuccess) {
+        null
+    } else {
+        R.string.about_error_open_browser
+    }
+}
+
+private fun launchReportShare(context: Context, resources: Resources, file: File): Int? = runCatching {
+    val shareUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = DiagnosticLogsDefaults.REPORT_MIME_TYPE
+        putExtra(Intent.EXTRA_STREAM, shareUri)
+        putExtra(Intent.EXTRA_SUBJECT, file.name)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(
+        Intent.createChooser(shareIntent, resources.getString(R.string.developer_logs_action_share)),
+    )
+    null
+}.getOrElse { error ->
+    AppLog.e(DiagnosticLogsDefaults.TAG, "Failed to share diagnostic report", error)
+    R.string.developer_msg_export_failed
+}
+
+private fun launchEmailReport(
+    context: Context,
+    resources: Resources,
+    event: DiagnosticLogsUiEvent.SendEmailReport,
+): Int? = runCatching {
+    val shareUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", event.file)
+    val emailIntent = Intent(Intent.ACTION_SEND).apply {
+        type = DiagnosticLogsDefaults.REPORT_MIME_TYPE
+        putExtra(Intent.EXTRA_EMAIL, arrayOf(event.recipient))
+        putExtra(Intent.EXTRA_SUBJECT, event.subject)
+        putExtra(Intent.EXTRA_TEXT, event.body)
+        putExtra(Intent.EXTRA_STREAM, shareUri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(
+        Intent.createChooser(emailIntent, resources.getString(R.string.developer_logs_action_email)),
+    )
+    null
+}.getOrElse { error ->
+    AppLog.e(DiagnosticLogsDefaults.TAG, "Failed to send diagnostic email", error)
+    R.string.developer_msg_export_failed
 }
 
 @Preview(name = "Diagnostic Logs Preview", showBackground = true)

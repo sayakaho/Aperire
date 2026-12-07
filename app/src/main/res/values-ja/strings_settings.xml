@@ -430,7 +430,9 @@
     <string name="developer_reader_debug_hud_desc">読書中にエンジン状態、章オフセット、組版とプール状態を表示します</string>
     <string name="developer_book_parse_diagnostics">書籍解析診断</string>
     <string name="developer_book_parse_diagnostics_desc">書籍詳細画面に形式、書字方向判定、章構造の情報を表示します</string>
+    <string name="developer_logs_action_report_github">GitHubで報告</string>
     <string name="developer_logs_action_share">診断レポートを共有</string>
+    <string name="developer_logs_action_email">メールで送信</string>
     <string name="developer_logs_action_export">診断レポートを保存</string>
     <string name="developer_logs_action_more">その他の操作</string>
     <string name="developer_logs_action_refresh">再読み込み</string>
@@ -488,4 +490,10 @@
     <string name="developer_msg_preferences_reset">アプリ設定を初期状態に戻しました</string>
     <string name="developer_msg_env_copied">環境情報をコピーしました</string>
     <string name="developer_msg_log_copied">診断内容をコピーしました</string>
+
+    <!-- Crash Recovery -->
+    <string name="crash_recovery_dialog_title">前回のクラッシュを検出</string>
+    <string name="crash_recovery_dialog_message">前回 Aperire が予期せず終了したため、機密情報をマスクしたクラッシュログをローカルに保存しました。データは自動送信されません。ログを確認したうえで、GitHub での報告や共有を行えます。</string>
+    <string name="crash_recovery_action_review">確認して報告</string>
+    <string name="crash_recovery_action_dismiss">閉じる</string>
 </resources>

@@ -32,6 +32,12 @@ data class DiagnosticPreviewContent(
     val exitHistoryText: String,
 )
 
+data class PendingCrashReport(
+    val fileName: String,
+    val headline: String?,
+    val content: String,
+)
+
 data class WebViewPackageSnapshot(
     val packageName: String,
     val versionName: String,
@@ -63,6 +69,7 @@ object DiagnosticLogManager {
     private const val DIAGNOSTICS_DIR = "diagnostics"
     private const val CRASHES_DIR = "crashes"
     private const val SHARED_DIAGNOSTICS_DIR = "shared_diagnostics"
+    private const val LAST_PROMPTED_CRASH_FILE = ".last_prompted_crash"
     private const val CURRENT_LOG_FILE = "runtime.log"
     private const val ARCHIVE_LOG_FILE = "runtime.log.1"
     private const val MAX_LOG_FILE_BYTES = 512L * 1024L
@@ -70,6 +77,8 @@ object DiagnosticLogManager {
     private const val MAX_PREVIEW_CHARS = 60_000
     private const val MAX_EXPORT_CRASH_FILES = 3
     private const val MAX_EXIT_INFO_COUNT = 5
+    private const val MAX_CRASH_HEADLINE_CHARS = 120
+    private const val MAX_CRASH_SNIPPET_CHARS = 1_400
 
     private val writeLock = Any()
     private val crashHandlerInstalled = AtomicBoolean(false)
@@ -195,11 +204,78 @@ object DiagnosticLogManager {
         )
     }
 
+    fun readPendingCrashReport(context: Context? = appContext): PendingCrashReport? {
+        val root = resolveDiagnosticsRoot(context) ?: return null
+        synchronized(writeLock) {
+            val latestCrash = listCrashFilesLocked(root).firstOrNull() ?: return null
+            val lastPrompted = runCatching {
+                File(root, LAST_PROMPTED_CRASH_FILE)
+                    .takeIf { it.isFile }
+                    ?.readText(Charsets.UTF_8)
+                    ?.trim()
+            }.getOrNull()
+            if (lastPrompted == latestCrash.name) return null
+            val content = readTailText(latestCrash, MAX_PREVIEW_CHARS)
+            if (content.isBlank()) return null
+            return PendingCrashReport(
+                fileName = latestCrash.name,
+                headline = extractCrashHeadline(content),
+                content = content,
+            )
+        }
+    }
+
+    fun markCrashPrompted(fileName: String, context: Context? = appContext) {
+        val normalized = fileName.trim()
+        if (normalized.isEmpty()) return
+        val root = resolveDiagnosticsRoot(context) ?: return
+        synchronized(writeLock) {
+            runCatching {
+                if (!root.exists()) root.mkdirs()
+                File(root, LAST_PROMPTED_CRASH_FILE).writeText(normalized, Charsets.UTF_8)
+            }.onFailure { error ->
+                Log.w(TAG, "Failed to persist prompted crash marker", error)
+            }
+        }
+    }
+
+    fun extractCrashHeadline(crashText: String): String? {
+        val lines = crashText.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .filterNot { line ->
+                line.startsWith("===") ||
+                    line.startsWith("Time:") ||
+                    line.startsWith("Thread:") ||
+                    line.startsWith("App:") ||
+                    line.startsWith("Android:") ||
+                    line.startsWith("WebView:")
+            }
+        val firstLine = lines.firstOrNull() ?: return null
+        val sanitized = DiagnosticLogSanitizer.sanitize(firstLine)
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (sanitized.isEmpty()) return null
+        return if (sanitized.length <= MAX_CRASH_HEADLINE_CHARS) {
+            sanitized
+        } else {
+            sanitized.take(MAX_CRASH_HEADLINE_CHARS - 1).trimEnd() + "…"
+        }
+    }
+
+    fun extractCrashSnippet(crashText: String, maxChars: Int = MAX_CRASH_SNIPPET_CHARS): String {
+        val sanitized = DiagnosticLogSanitizer.sanitize(crashText).trim()
+        if (sanitized.length <= maxChars) return sanitized
+        val budget = (maxChars - 16).coerceAtLeast(0)
+        return sanitized.take(budget).trimEnd() + "\n…(truncated)…"
+    }
+
     fun clearAllLogs(context: Context? = appContext) {
         val root = resolveDiagnosticsRoot(context) ?: return
         synchronized(writeLock) {
             File(root, CURRENT_LOG_FILE).delete()
             File(root, ARCHIVE_LOG_FILE).delete()
+            File(root, LAST_PROMPTED_CRASH_FILE).delete()
             File(root, CRASHES_DIR).listFiles()?.forEach { it.delete() }
         }
         context?.cacheDir?.let { cache ->

@@ -438,7 +438,9 @@
     <string name="developer_reader_debug_hud_desc">Show engine phase, chapter offset, layout, and pool status while reading</string>
     <string name="developer_book_parse_diagnostics">Book parse diagnostics</string>
     <string name="developer_book_parse_diagnostics_desc">Show raw format, writing direction, and chapter structure on book details</string>
+    <string name="developer_logs_action_report_github">GitHub Issue</string>
     <string name="developer_logs_action_share">Share report</string>
+    <string name="developer_logs_action_email">Send via email</string>
     <string name="developer_logs_action_export">Export report</string>
     <string name="developer_logs_action_more">More options</string>
     <string name="developer_logs_action_refresh">Refresh</string>
@@ -497,4 +499,10 @@
     <string name="developer_msg_preferences_reset">App preferences restored to defaults</string>
     <string name="developer_msg_env_copied">Environment info copied</string>
     <string name="developer_msg_log_copied">Diagnostic text copied</string>
+
+    <!-- Crash Recovery -->
+    <string name="crash_recovery_dialog_title">Previous crash detected</string>
+    <string name="crash_recovery_dialog_message">Aperire closed unexpectedly last time and saved a redacted crash log locally. Nothing is uploaded automatically—you can preview the log first and choose whether to report it on GitHub or share it.</string>
+    <string name="crash_recovery_action_review">Preview &amp; report</string>
+    <string name="crash_recovery_action_dismiss">Dismiss</string>
 </resources>

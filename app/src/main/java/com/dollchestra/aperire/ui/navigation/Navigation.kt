@@ -543,6 +543,15 @@ fun AperireNavigation(
             }
         }
         NotificationPermissionHost()
+        CrashRecoveryHost(
+            enabled = regularBackStack.firstOrNull() != OnboardingRoute &&
+                regularBackStack.lastOrNull() != DiagnosticLogsRoute,
+            onInspectLogs = {
+                if (regularBackStack.lastOrNull() != DiagnosticLogsRoute) {
+                    navigateTo(DiagnosticLogsRoute)
+                }
+            },
+        )
     }
 }
 

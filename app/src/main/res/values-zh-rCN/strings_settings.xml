@@ -430,7 +430,9 @@
     <string name="developer_reader_debug_hud_desc">阅读时在角落显示引擎阶段、章节偏移、排版与预热池状态</string>
     <string name="developer_book_parse_diagnostics">书籍解析诊断</string>
     <string name="developer_book_parse_diagnostics_desc">在书籍详情页显示原始格式、书写方向判定与章节结构信息</string>
+    <string name="developer_logs_action_report_github">GitHub 反馈</string>
     <string name="developer_logs_action_share">分享诊断报告</string>
+    <string name="developer_logs_action_email">通过邮件发送</string>
     <string name="developer_logs_action_export">导出诊断报告</string>
     <string name="developer_logs_action_more">更多操作</string>
     <string name="developer_logs_action_refresh">刷新</string>
@@ -488,4 +490,10 @@
     <string name="developer_msg_preferences_reset">应用偏好已恢复默认</string>
     <string name="developer_msg_env_copied">已复制环境信息</string>
     <string name="developer_msg_log_copied">已复制诊断内容</string>
+
+    <!-- Crash Recovery -->
+    <string name="crash_recovery_dialog_title">检测到上次异常退出</string>
+    <string name="crash_recovery_dialog_message">Aperire 上次运行时意外退出，已在本地保存脱敏崩溃日志。应用不会自动上传任何数据，你可以先预览日志，再自行决定是否提交到 GitHub 或分享。</string>
+    <string name="crash_recovery_action_review">预览并反馈</string>
+    <string name="crash_recovery_action_dismiss">忽略</string>
 </resources>
