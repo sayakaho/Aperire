@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
     paths:
-      - "app/src/**"
       - "web-reader/src/**"
       - ".github/workflows/codeql.yml"
   schedule:
@@ -25,43 +24,23 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - language: java-kotlin
-            build-mode: manual
+          # java-kotlin extractor currently caps at Kotlin < 2.4.30 (repo uses Kotlin 2.5.0).
           - language: javascript-typescript
             build-mode: none
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up JDK 21
-        if: matrix.language == 'java-kotlin'
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Set up Gradle
-        if: matrix.language == 'java-kotlin'
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Tune Gradle JVM heap for runner RAM
-        if: matrix.language == 'java-kotlin'
-        run: sh scripts/ci-tune-gradle-heap.sh
-
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
-
-      - name: Build Android Kotlin/Java for CodeQL
-        if: matrix.language == 'java-kotlin'
-        run: ./gradlew compileDebugKotlin compileDebugJavaWithJavac --no-daemon --no-build-cache --no-configuration-cache --stacktrace
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3
