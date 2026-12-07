@@ -15,7 +15,6 @@ import com.dollchestra.aperire.ui.reader.engine.BookAssetProvider
 import com.dollchestra.aperire.ui.reader.engine.COVER_DECODE_MIN_HEIGHT
 import com.dollchestra.aperire.ui.reader.engine.COVER_DECODE_MIN_WIDTH
 import com.dollchestra.aperire.ui.reader.engine.ReaderEngineWarmup
-import com.dollchestra.aperire.ui.settings.AboutSettingsViewModel
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
@@ -140,7 +139,6 @@ object AppWarmupCoordinator {
         if (!settingsHubWarmed.compareAndSet(false, true)) return
         val appContext = context.applicationContext
         ioScope.launch { AppDataRegistry.appLanguageStore(appContext).warmup() }
-        ioScope.launch { AboutSettingsViewModel.warmupVersionInfo(appContext) }
         ioScope.launch { AppDataRegistry.bookManagementSettingsStore(appContext).warmup() }
         ioScope.launch { AppDataRegistry.localBackupSettingsStore(appContext).warmup() }
         defaultScope.launch {

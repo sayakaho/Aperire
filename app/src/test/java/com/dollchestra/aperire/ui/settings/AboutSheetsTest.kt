@@ -58,4 +58,35 @@ class AboutSheetsTest {
         val raw = "<!-- aperire-release-footer -->\n---\n### Download & Verification"
         assertEquals("", formatReleaseNotesForApp(raw))
     }
+
+    @Test
+    fun parseSimpleMarkdownBlocks_parsesHeadingsBulletsDividersAndParagraphs() {
+        val markdown = """
+            # Release 1.0
+            Line one
+            line two
+
+            ---
+            - First item
+              - Nested item
+                - Deep item
+                  - Clamped item
+            <!-- ignored -->
+            ### Notes
+        """.trimIndent()
+
+        assertEquals(
+            listOf(
+                MarkdownBlock.Heading(level = 1, text = "Release 1.0"),
+                MarkdownBlock.Paragraph("Line one line two"),
+                MarkdownBlock.Divider,
+                MarkdownBlock.Bullet(indentLevel = 0, text = "First item"),
+                MarkdownBlock.Bullet(indentLevel = 1, text = "Nested item"),
+                MarkdownBlock.Bullet(indentLevel = 2, text = "Deep item"),
+                MarkdownBlock.Bullet(indentLevel = 2, text = "Clamped item"),
+                MarkdownBlock.Heading(level = 3, text = "Notes"),
+            ),
+            parseSimpleMarkdownBlocks(markdown),
+        )
+    }
 }

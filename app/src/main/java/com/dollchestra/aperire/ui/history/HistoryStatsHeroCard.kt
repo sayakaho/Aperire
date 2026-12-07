@@ -60,6 +60,7 @@ import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.WeeklyActivityBar
 import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireBrandFlowerEmblem
 import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
@@ -433,56 +434,6 @@ private fun WeeklyBloomRhythmStrip(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun AperireBrandFlowerEmblem(
-    isDark: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val accents = MaterialTheme.accentColors
-    val coralPair = accents[ExpressiveAccent.Coral]
-    val amberPair = accents[ExpressiveAccent.Amber]
-
-    val petalTint = if (isDark) {
-        lerp(colorScheme.surfaceBright, coralPair.container, 0.36f).copy(alpha = 0.90f)
-    } else {
-        lerp(colorScheme.surfaceBright, coralPair.container, 0.62f).copy(alpha = 0.95f)
-    }
-
-    val stamenTint = if (isDark) {
-        lerp(amberPair.onContainer, amberPair.container, 0.25f)
-    } else {
-        lerp(amberPair.onContainer, coralPair.container, 0.28f)
-    }
-
-    val inkTint = if (isDark) {
-        lerp(coralPair.onContainer, colorScheme.primary, 0.38f).copy(alpha = 0.80f)
-    } else {
-        lerp(coralPair.onContainer, colorScheme.primary, 0.35f).copy(alpha = 0.84f)
-    }
-
-    Box(modifier = modifier) {
-        Image(
-            painter = painterResource(R.drawable.ic_aperire_flower_petals),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(petalTint),
-            modifier = Modifier.fillMaxSize()
-        )
-        Image(
-            painter = painterResource(R.drawable.ic_aperire_flower_stamen),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(stamenTint),
-            modifier = Modifier.fillMaxSize()
-        )
-        Image(
-            painter = painterResource(R.drawable.ic_aperire_flower_ink),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(inkTint),
-            modifier = Modifier.fillMaxSize()
-        )
     }
 }
 

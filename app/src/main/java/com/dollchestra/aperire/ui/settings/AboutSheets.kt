@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.settings
 
+import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,16 +32,21 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -50,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.repository.AppUpdateRepository
 import com.dollchestra.aperire.data.repository.RemoteRelease
 import com.dollchestra.aperire.domain.system.VersionMath
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
@@ -97,7 +104,7 @@ internal fun AboutUpdateSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = AboutSheetDefaults.HorizontalPadding)
-                .padding(bottom = AboutSheetDefaults.BottomPadding)
+                .padding(bottom = AboutSheetDefaults.BottomPadding),
         ) {
             AboutSheetHeader(
                 title = stringResource(R.string.about_update_sheet_title),
@@ -113,19 +120,7 @@ internal fun AboutUpdateSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Surface(
-                    shape = PillShape,
-                    color = colorScheme.primaryContainer,
-                    contentColor = colorScheme.onPrimaryContainer,
-                ) {
-                    Text(
-                        text = release.displayVersion,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
-
+                ReleaseVersionPill(version = release.displayVersion)
                 formatReleaseDate(release.publishedAt)?.let { dateText ->
                     Text(
                         text = dateText,
@@ -133,7 +128,6 @@ internal fun AboutUpdateSheet(
                         color = colorScheme.onSurfaceVariant,
                     )
                 }
-
                 release.apkAsset?.takeIf { it.sizeBytes > 0L }?.let { asset ->
                     Text(
                         text = Formatter.formatShortFileSize(context, asset.sizeBytes),
@@ -151,27 +145,19 @@ internal fun AboutUpdateSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .heightIn(min = 120.dp, max = 380.dp)
+                    .heightIn(min = 120.dp, max = 380.dp),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp)
+                        .padding(16.dp),
                 ) {
-                    val displayNotes = remember(release.body) { formatReleaseNotesForApp(release.body) }
-                    if (displayNotes.isBlank()) {
-                        Text(
-                            text = stringResource(R.string.about_update_no_notes),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        AboutMarkdownContent(
-                            markdown = displayNotes,
-                            onOpenUrl = onOpenUrl,
-                        )
-                    }
+                    ReleaseNotesBody(
+                        rawBody = release.body,
+                        onOpenUrl = onOpenUrl,
+                        emptyTextStyle = MaterialTheme.typography.bodyMedium,
+                    )
                 }
             }
 
@@ -202,23 +188,13 @@ private fun AboutUpdateDownloadProgress(
     totalBytes: Long,
 ) {
     val context = LocalContext.current
-    val colorScheme = MaterialTheme.colorScheme
     val hasTotal = totalBytes > 0L
-    val progressLabel = if (hasTotal) {
-        stringResource(
-            R.string.about_update_downloading_progress,
-            Formatter.formatShortFileSize(context, downloadedBytes),
-            Formatter.formatShortFileSize(context, totalBytes),
-        )
-    } else {
-        stringResource(R.string.about_update_downloading)
-    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = progressLabel,
+            text = formatDownloadProgress(context, downloadedBytes, totalBytes),
             style = MaterialTheme.typography.labelMedium,
-            color = colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (hasTotal) {
             val fraction = (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
@@ -244,8 +220,9 @@ private fun AboutUpdateSheetActions(
     onCancelDownload: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
-    when (updateState) {
-        is UpdateCheckState.Downloading -> {
+    val isReady = updateState is UpdateCheckState.ReadyToInstall
+    when {
+        updateState is UpdateCheckState.Downloading -> {
             OutlinedButton(
                 onClick = onCancelDownload,
                 shape = PillShape,
@@ -254,7 +231,24 @@ private fun AboutUpdateSheetActions(
                 Text(text = stringResource(R.string.about_update_cancel))
             }
         }
-        is UpdateCheckState.ReadyToInstall -> {
+        !isReady && release.apkAsset == null -> {
+            Button(
+                onClick = { onOpenUrl(release.htmlUrl) },
+                shape = PillShape,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = AperireIcons.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(AboutSheetDefaults.ButtonIconSize),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(text = stringResource(R.string.about_update_open_release))
+            }
+        }
+        else -> {
+            val primaryIcon: ImageVector = if (isReady) AperireIcons.InstallMobile else AperireIcons.Download
+            val primaryLabelRes = if (isReady) R.string.about_update_install_now else R.string.about_update_download_install
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -276,68 +270,16 @@ private fun AboutUpdateSheetActions(
                     modifier = Modifier.weight(1.25f),
                 ) {
                     Icon(
-                        imageVector = AperireIcons.InstallMobile,
+                        imageVector = primaryIcon,
                         contentDescription = null,
                         modifier = Modifier.size(AboutSheetDefaults.ButtonIconSize),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = stringResource(R.string.about_update_install_now),
+                        text = stringResource(primaryLabelRes),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                }
-            }
-        }
-        else -> {
-            val hasApk = release.apkAsset != null
-            if (hasApk) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    OutlinedButton(
-                        onClick = { onOpenUrl(release.htmlUrl) },
-                        shape = PillShape,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.about_update_open_release),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Button(
-                        onClick = onDownloadOrInstall,
-                        shape = PillShape,
-                        modifier = Modifier.weight(1.25f),
-                    ) {
-                        Icon(
-                            imageVector = AperireIcons.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(AboutSheetDefaults.ButtonIconSize),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(R.string.about_update_download_install),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            } else {
-                Button(
-                    onClick = { onOpenUrl(release.htmlUrl) },
-                    shape = PillShape,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(
-                        imageVector = AperireIcons.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(AboutSheetDefaults.ButtonIconSize),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = stringResource(R.string.about_update_open_release))
                 }
             }
         }
@@ -350,7 +292,7 @@ private fun AboutUpdateSheetActions(
 
 @Composable
 internal fun AboutChangelogSheet(
-    state: ChangelogUiState,
+    state: SheetLoadState<List<RemoteRelease>>,
     onRetry: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -362,7 +304,7 @@ internal fun AboutChangelogSheet(
         Column(modifier = Modifier.fillMaxWidth()) {
             AboutSheetHeader(
                 title = stringResource(R.string.about_changelog),
-                externalUrl = AboutSettingsViewModel.GITHUB_RELEASES,
+                externalUrl = AppUpdateRepository.GITHUB_RELEASES,
                 showClose = true,
                 onOpenUrl = onOpenUrl,
                 onDismiss = onDismiss,
@@ -372,42 +314,20 @@ internal fun AboutChangelogSheet(
             Spacer(modifier = Modifier.height(8.dp))
 
             when (state) {
-                ChangelogUiState.Loading -> {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            strokeWidth = AboutSheetDefaults.LoadingSpinnerStroke,
-                            strokeCap = StrokeCap.Round,
-                            modifier = Modifier.size(AboutSheetDefaults.LoadingSpinnerSize),
-                        )
-                        Text(
-                            text = stringResource(R.string.about_changelog_loading),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                ChangelogUiState.Error -> {
+                SheetLoadState.Loading -> AboutSheetLoading(label = stringResource(R.string.about_changelog_loading))
+                SheetLoadState.Error -> {
                     ExpressiveEmptyState(
                         icon = AperireIcons.NewReleases,
                         title = stringResource(R.string.about_changelog_error),
                         action = {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedButton(
-                                    onClick = { onOpenUrl(AboutSettingsViewModel.GITHUB_RELEASES) },
+                                    onClick = { onOpenUrl(AppUpdateRepository.GITHUB_RELEASES) },
                                     shape = PillShape,
                                 ) {
                                     Text(text = stringResource(R.string.about_update_open_release))
                                 }
-                                Button(
-                                    onClick = onRetry,
-                                    shape = PillShape,
-                                ) {
+                                Button(onClick = onRetry, shape = PillShape) {
                                     Text(text = stringResource(R.string.about_action_retry))
                                 }
                             }
@@ -417,14 +337,14 @@ internal fun AboutChangelogSheet(
                             .padding(horizontal = AboutSheetDefaults.HorizontalPadding, vertical = 24.dp),
                     )
                 }
-                is ChangelogUiState.Loaded -> {
-                    if (state.releases.isEmpty()) {
+                is SheetLoadState.Loaded -> {
+                    if (state.data.isEmpty()) {
                         ExpressiveEmptyState(
                             icon = AperireIcons.NewReleases,
                             title = stringResource(R.string.about_changelog_empty),
                             action = {
                                 OutlinedButton(
-                                    onClick = { onOpenUrl(AboutSettingsViewModel.GITHUB_RELEASES) },
+                                    onClick = { onOpenUrl(AppUpdateRepository.GITHUB_RELEASES) },
                                     shape = PillShape,
                                 ) {
                                     Text(text = stringResource(R.string.about_update_open_release))
@@ -446,7 +366,7 @@ internal fun AboutChangelogSheet(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             items(
-                                items = state.releases,
+                                items = state.data,
                                 key = { it.tagName },
                             ) { release ->
                                 AboutChangelogReleaseCard(
@@ -468,7 +388,7 @@ private fun AboutChangelogReleaseCard(
     onOpenUrl: (String) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val amberAccent = MaterialTheme.accentColors[ExpressiveAccent.Amber]
+    val accents = MaterialTheme.accentColors
 
     Surface(
         shape = AboutSheetDefaults.ReleaseCardShape,
@@ -491,24 +411,9 @@ private fun AboutChangelogReleaseCard(
                     modifier = Modifier.weight(1f),
                 ) {
                     val isNightly = VersionMath.isNightlyTag(release.tagName)
-                    Surface(
-                        shape = PillShape,
-                        color = colorScheme.primaryContainer,
-                        contentColor = colorScheme.onPrimaryContainer,
-                    ) {
-                        Text(
-                            text = release.displayVersion,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
+                    ReleaseVersionPill(version = release.displayVersion)
                     if (isNightly || release.isPrerelease) {
-                        val badgeAccent = if (isNightly) {
-                            MaterialTheme.accentColors[ExpressiveAccent.Teal]
-                        } else {
-                            amberAccent
-                        }
+                        val badgeAccent = accents[if (isNightly) ExpressiveAccent.Teal else ExpressiveAccent.Amber]
                         Surface(
                             shape = PillShape,
                             color = badgeAccent.container,
@@ -555,19 +460,11 @@ private fun AboutChangelogReleaseCard(
                 )
             }
 
-            val displayNotes = remember(release.body) { formatReleaseNotesForApp(release.body) }
-            if (displayNotes.isBlank()) {
-                Text(
-                    text = stringResource(R.string.about_update_no_notes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
-                )
-            } else {
-                AboutMarkdownContent(
-                    markdown = displayNotes,
-                    onOpenUrl = onOpenUrl,
-                )
-            }
+            ReleaseNotesBody(
+                rawBody = release.body,
+                onOpenUrl = onOpenUrl,
+                emptyTextStyle = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
@@ -575,7 +472,7 @@ private fun AboutChangelogReleaseCard(
 @Composable
 internal fun AboutLegalDocumentSheet(
     document: LegalDocumentType,
-    state: LegalDocumentUiState,
+    state: SheetLoadState<String>,
     onOpenUrl: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -596,21 +493,8 @@ internal fun AboutLegalDocumentSheet(
             Spacer(modifier = Modifier.height(8.dp))
 
             when (state) {
-                LegalDocumentUiState.Loading -> {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 56.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            strokeWidth = AboutSheetDefaults.LoadingSpinnerStroke,
-                            strokeCap = StrokeCap.Round,
-                            modifier = Modifier.size(AboutSheetDefaults.LoadingSpinnerSize),
-                        )
-                    }
-                }
-                LegalDocumentUiState.Error -> {
+                SheetLoadState.Loading -> AboutSheetLoading()
+                SheetLoadState.Error -> {
                     ExpressiveEmptyState(
                         icon = AperireIcons.Description,
                         title = stringResource(R.string.about_document_error),
@@ -627,7 +511,7 @@ internal fun AboutLegalDocumentSheet(
                             .padding(horizontal = AboutSheetDefaults.HorizontalPadding, vertical = 24.dp),
                     )
                 }
-                is LegalDocumentUiState.Loaded -> {
+                is SheetLoadState.Loaded -> {
                     SelectionContainer {
                         Column(
                             modifier = Modifier
@@ -642,12 +526,12 @@ internal fun AboutLegalDocumentSheet(
                         ) {
                             if (document.isMarkdown) {
                                 AboutMarkdownContent(
-                                    markdown = state.content,
+                                    markdown = state.data,
                                     onOpenUrl = onOpenUrl,
                                 )
                             } else {
                                 Text(
-                                    text = state.content,
+                                    text = state.data,
                                     style = MaterialTheme.typography.bodySmall.copy(
                                         fontFamily = FontFamily.Monospace,
                                         lineHeight = 19.sp,
@@ -705,15 +589,84 @@ private fun AboutSheetHeader(
     }
 }
 
+@Composable
+private fun AboutSheetLoading(label: String? = null) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = if (label != null) 48.dp else 56.dp),
+    ) {
+        CircularProgressIndicator(
+            strokeWidth = AboutSheetDefaults.LoadingSpinnerStroke,
+            strokeCap = StrokeCap.Round,
+            modifier = Modifier.size(AboutSheetDefaults.LoadingSpinnerSize),
+        )
+        if (label != null) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReleaseVersionPill(version: String) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        shape = PillShape,
+        color = colorScheme.primaryContainer,
+        contentColor = colorScheme.onPrimaryContainer,
+    ) {
+        Text(
+            text = version,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun ReleaseNotesBody(
+    rawBody: String,
+    onOpenUrl: (String) -> Unit,
+    emptyTextStyle: TextStyle,
+) {
+    val displayNotes = remember(rawBody) { formatReleaseNotesForApp(rawBody) }
+    if (displayNotes.isBlank()) {
+        Text(
+            text = stringResource(R.string.about_update_no_notes),
+            style = emptyTextStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        AboutMarkdownContent(
+            markdown = displayNotes,
+            onOpenUrl = onOpenUrl,
+        )
+    }
+}
+
 // endregion
 
 // region 3. 轻量 Markdown 渲染与工具函数
 
-private sealed interface MarkdownBlock {
+internal sealed interface MarkdownBlock {
     data class Heading(val level: Int, val text: String) : MarkdownBlock
     data class Bullet(val indentLevel: Int, val text: String) : MarkdownBlock
     data class Paragraph(val text: String) : MarkdownBlock
     data object Divider : MarkdownBlock
+}
+
+private sealed interface RenderedMarkdownBlock {
+    data class Heading(val level: Int, val text: AnnotatedString) : RenderedMarkdownBlock
+    data class Bullet(val indentLevel: Int, val text: AnnotatedString) : RenderedMarkdownBlock
+    data class Paragraph(val text: AnnotatedString) : RenderedMarkdownBlock
+    data object Divider : RenderedMarkdownBlock
 }
 
 @Composable
@@ -722,32 +675,52 @@ private fun AboutMarkdownContent(
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val blocks = remember(markdown) { parseSimpleMarkdownBlocks(markdown) }
     val colorScheme = MaterialTheme.colorScheme
     val codeBg = colorScheme.surfaceContainerHighest
     val linkColor = colorScheme.primary
+    val currentOnOpenUrl by rememberUpdatedState(onOpenUrl)
+
+    val renderedBlocks = remember(markdown, codeBg, linkColor) {
+        val openLink: (String) -> Unit = { url -> currentOnOpenUrl(url) }
+        parseSimpleMarkdownBlocks(markdown).map { block ->
+            when (block) {
+                is MarkdownBlock.Heading -> RenderedMarkdownBlock.Heading(
+                    level = block.level,
+                    text = buildMarkdownInlineText(block.text, codeBg, linkColor, openLink),
+                )
+                is MarkdownBlock.Bullet -> RenderedMarkdownBlock.Bullet(
+                    indentLevel = block.indentLevel,
+                    text = buildMarkdownInlineText(block.text, codeBg, linkColor, openLink),
+                )
+                is MarkdownBlock.Paragraph -> RenderedMarkdownBlock.Paragraph(
+                    text = buildMarkdownInlineText(block.text, codeBg, linkColor, openLink),
+                )
+                MarkdownBlock.Divider -> RenderedMarkdownBlock.Divider
+            }
+        }
+    }
 
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
-        blocks.forEach { block ->
+        renderedBlocks.forEach { block ->
             when (block) {
-                is MarkdownBlock.Heading -> {
+                is RenderedMarkdownBlock.Heading -> {
                     val style = when (block.level) {
                         1 -> MaterialTheme.typography.titleMedium
                         2 -> MaterialTheme.typography.titleSmall
                         else -> MaterialTheme.typography.labelLarge
                     }
                     Text(
-                        text = buildMarkdownInlineText(block.text, codeBg, linkColor, onOpenUrl),
+                        text = block.text,
                         style = style,
                         fontWeight = FontWeight.Bold,
                         color = colorScheme.onSurface,
                         modifier = Modifier.padding(top = if (block.level <= 2) 6.dp else 2.dp),
                     )
                 }
-                is MarkdownBlock.Bullet -> {
+                is RenderedMarkdownBlock.Bullet -> {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
@@ -762,21 +735,21 @@ private fun AboutMarkdownContent(
                                 .size(5.dp),
                         ) {}
                         Text(
-                            text = buildMarkdownInlineText(block.text, codeBg, linkColor, onOpenUrl),
+                            text = block.text,
                             style = MaterialTheme.typography.bodyMedium,
                             color = colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
                     }
                 }
-                is MarkdownBlock.Paragraph -> {
+                is RenderedMarkdownBlock.Paragraph -> {
                     Text(
-                        text = buildMarkdownInlineText(block.text, codeBg, linkColor, onOpenUrl),
+                        text = block.text,
                         style = MaterialTheme.typography.bodyMedium,
                         color = colorScheme.onSurfaceVariant,
                     )
                 }
-                MarkdownBlock.Divider -> {
+                RenderedMarkdownBlock.Divider -> {
                     HorizontalDivider(
                         color = colorScheme.outlineVariant.copy(alpha = 0.45f),
                         modifier = Modifier.padding(vertical = 4.dp),
@@ -804,7 +777,7 @@ internal fun formatReleaseNotesForApp(markdown: String): String {
         .trim()
 }
 
-private fun parseSimpleMarkdownBlocks(markdown: String): List<MarkdownBlock> {
+internal fun parseSimpleMarkdownBlocks(markdown: String): List<MarkdownBlock> {
     val blocks = mutableListOf<MarkdownBlock>()
     val paragraphBuffer = mutableListOf<String>()
 
@@ -854,8 +827,8 @@ private fun parseSimpleMarkdownBlocks(markdown: String): List<MarkdownBlock> {
 
 private fun buildMarkdownInlineText(
     text: String,
-    codeBackground: androidx.compose.ui.graphics.Color,
-    linkColor: androidx.compose.ui.graphics.Color,
+    codeBackground: Color,
+    linkColor: Color,
     onOpenUrl: (String) -> Unit,
 ): AnnotatedString = buildAnnotatedString {
     var cursor = 0
@@ -917,6 +890,20 @@ private fun buildMarkdownInlineText(
     if (cursor < text.length) {
         append(text.substring(cursor))
     }
+}
+
+internal fun formatDownloadProgress(
+    context: Context,
+    downloadedBytes: Long,
+    totalBytes: Long,
+): String = if (totalBytes > 0L) {
+    context.getString(
+        R.string.about_update_downloading_progress,
+        Formatter.formatShortFileSize(context, downloadedBytes),
+        Formatter.formatShortFileSize(context, totalBytes),
+    )
+} else {
+    context.getString(R.string.about_update_downloading)
 }
 
 private fun formatReleaseDate(isoTimestamp: String): String? =

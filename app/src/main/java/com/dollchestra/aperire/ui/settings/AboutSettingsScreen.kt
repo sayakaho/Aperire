@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.provider.Settings
-import android.text.format.Formatter
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,7 +39,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,20 +56,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -89,12 +91,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.repository.AppUpdateRepository
 import com.dollchestra.aperire.data.repository.RemoteRelease
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.UpdateChannel
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
-import java.io.File
+import com.dollchestra.aperire.ui.designsystem.kit.AperireBrandFlowerEmblem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
@@ -115,6 +118,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.accentColors
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import com.dollchestra.aperire.ui.designsystem.theme.isDark
+import java.io.File
 
 // region 1. 常量与契约
 
@@ -165,6 +169,14 @@ private object AboutSettingsDefaults {
     val FooterEmblemSize = 18.dp
 }
 
+private enum class UpdateLeadingVisual {
+    Busy,
+    Available,
+    ReadyToInstall,
+    UpToDate,
+    Idle,
+}
+
 sealed interface AboutAction {
     data object CheckForUpdates : AboutAction
     data class SelectUpdateChannel(val channel: UpdateChannel) : AboutAction
@@ -188,12 +200,12 @@ fun AboutSettingsScreen(
     modifier: Modifier = Modifier,
     onNavigateToLicenses: () -> Unit = {},
     onNavigateToDeveloperOptions: () -> Unit = {},
-    viewModel: AboutSettingsViewModel = viewModel()
+    viewModel: AboutSettingsViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var pendingInstallApkPath by remember { mutableStateOf<String?>(null) }
+    var pendingInstallApkPath by rememberSaveable { mutableStateOf<String?>(null) }
 
     val unknownSourcesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
@@ -244,23 +256,32 @@ fun AboutSettingsScreen(
 
     val fullVersionText = stringResource(R.string.about_version_format, uiState.versionName, uiState.versionCode)
     val versionLabel = stringResource(R.string.about_version_label)
+    val currentFullVersionText by rememberUpdatedState(fullVersionText)
+    val currentVersionLabel by rememberUpdatedState(versionLabel)
+    val currentOnBack by rememberUpdatedState(onBack)
+    val currentOnLicenses by rememberUpdatedState(onNavigateToLicenses)
+    val currentOnDeveloperOptions by rememberUpdatedState(onNavigateToDeveloperOptions)
+
+    val onAction = remember(context, viewModel) {
+        { action: AboutAction ->
+            dispatchAboutAction(
+                action = action,
+                context = context,
+                viewModel = viewModel,
+                versionLabel = currentVersionLabel,
+                fullVersionText = currentFullVersionText,
+                onBack = currentOnBack,
+                onNavigateToLicenses = currentOnLicenses,
+                onNavigateToDeveloperOptions = currentOnDeveloperOptions,
+            )
+        }
+    }
 
     AboutSettingsContent(
         uiState = uiState,
         fullVersionText = fullVersionText,
         modifier = modifier,
-        onAction = { action ->
-            dispatchAboutAction(
-                action = action,
-                context = context,
-                viewModel = viewModel,
-                versionLabel = versionLabel,
-                fullVersionText = fullVersionText,
-                onBack = onBack,
-                onNavigateToLicenses = onNavigateToLicenses,
-                onNavigateToDeveloperOptions = onNavigateToDeveloperOptions,
-            )
-        }
+        onAction = onAction,
     )
 }
 
@@ -339,44 +360,51 @@ fun AboutSettingsContent(
     uiState: AboutUiState,
     fullVersionText: String,
     onAction: (AboutAction) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val accents = MaterialTheme.accentColors
     val listState = rememberLazyListState()
+    val scrollOffsetPxProvider = remember(listState) {
+        {
+            if (listState.firstVisibleItemIndex == 0) {
+                listState.firstVisibleItemScrollOffset.toFloat()
+            } else {
+                0f
+            }
+        }
+    }
 
     AperireScaffold(
         title = stringResource(R.string.about_title),
         collapsingTitle = true,
         onBack = { onAction(AboutAction.NavigateBack) },
-        modifier = modifier
+        modifier = modifier,
     ) { contentPadding ->
         LazyColumn(
             state = listState,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.Top,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "about_hero", contentType = "about_hero") {
                 AboutBrandHeroCard(
                     fullVersionText = fullVersionText,
                     isNightlyBuild = uiState.isNightlyBuild,
-                    updateState = uiState.updateState,
-                    scrollOffsetPxProvider = {
-                        if (listState.firstVisibleItemIndex == 0) {
-                            listState.firstVisibleItemScrollOffset.toFloat()
-                        } else {
-                            0f
-                        }
-                    },
+                    scrollOffsetPxProvider = scrollOffsetPxProvider,
                     onCopyVersion = { onAction(AboutAction.CopyVersion) },
-                    onCheckUpdates = { onAction(AboutAction.CheckForUpdates) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
                             top = AboutSettingsDefaults.HeroTopPadding,
-                            bottom = AboutSettingsDefaults.HeroBottomSpacing
-                        )
-                )
+                            bottom = AboutSettingsDefaults.HeroBottomSpacing,
+                        ),
+                ) {
+                    AboutUpdateActionStrip(
+                        updateState = uiState.updateState,
+                        onClick = { onAction(AboutAction.CheckForUpdates) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
 
             item(key = "header_updates", contentType = "section_header") {
@@ -402,7 +430,7 @@ fun AboutSettingsContent(
                             icon = AperireIcons.SystemUpdate,
                             accent = accents[ExpressiveAccent.Teal],
                             trailingIcon = AperireIcons.OpenInNew,
-                            onClick = { onAction(AboutAction.OpenUrl(AboutSettingsViewModel.GITHUB_NIGHTLY_RELEASE)) }
+                            onClick = { onAction(AboutAction.OpenUrl(AppUpdateRepository.GITHUB_NIGHTLY_RELEASE)) },
                         )
                     }
                 }
@@ -417,7 +445,7 @@ fun AboutSettingsContent(
             ) {
                 item(key = "source_code") {
                     AboutGitHubListItem(
-                        onClick = { onAction(AboutAction.OpenUrl(AboutSettingsViewModel.GITHUB_REPO)) }
+                        onClick = { onAction(AboutAction.OpenUrl(AppUpdateRepository.GITHUB_REPO)) },
                     )
                 }
                 item(key = "changelog") {
@@ -427,7 +455,7 @@ fun AboutSettingsContent(
                         icon = AperireIcons.NewReleases,
                         accent = accents[ExpressiveAccent.Amber],
                         trailingIcon = AperireIcons.KeyboardArrowRight,
-                        onClick = { onAction(AboutAction.OpenChangelog) }
+                        onClick = { onAction(AboutAction.OpenChangelog) },
                     )
                 }
                 item(key = "report_issue") {
@@ -437,7 +465,7 @@ fun AboutSettingsContent(
                         icon = AperireIcons.BugReport,
                         accent = accents[ExpressiveAccent.Coral],
                         trailingIcon = AperireIcons.OpenInNew,
-                        onClick = { onAction(AboutAction.ReportIssue) }
+                        onClick = { onAction(AboutAction.ReportIssue) },
                     )
                 }
             }
@@ -456,7 +484,7 @@ fun AboutSettingsContent(
                         icon = AperireIcons.Copyright,
                         accent = accents[ExpressiveAccent.Teal],
                         trailingIcon = AperireIcons.KeyboardArrowRight,
-                        onClick = { onAction(AboutAction.OpenLegalDocument(LegalDocumentType.ProjectLicense)) }
+                        onClick = { onAction(AboutAction.OpenLegalDocument(LegalDocumentType.ProjectLicense)) },
                     )
                 }
                 item(key = "privacy_policy") {
@@ -466,7 +494,7 @@ fun AboutSettingsContent(
                         icon = AperireIcons.Policy,
                         accent = accents[ExpressiveAccent.Green],
                         trailingIcon = AperireIcons.KeyboardArrowRight,
-                        onClick = { onAction(AboutAction.OpenLegalDocument(LegalDocumentType.PrivacyPolicy)) }
+                        onClick = { onAction(AboutAction.OpenLegalDocument(LegalDocumentType.PrivacyPolicy)) },
                     )
                 }
                 item(key = "open_source_licenses") {
@@ -476,7 +504,7 @@ fun AboutSettingsContent(
                         icon = AperireIcons.Description,
                         accent = accents[ExpressiveAccent.Purple],
                         trailingIcon = AperireIcons.KeyboardArrowRight,
-                        onClick = { onAction(AboutAction.OpenLicenses) }
+                        onClick = { onAction(AboutAction.OpenLicenses) },
                     )
                 }
             }
@@ -484,9 +512,7 @@ fun AboutSettingsContent(
             item(key = "header_developer", contentType = "section_header") {
                 SectionHeader(title = stringResource(R.string.about_section_developer))
             }
-            segmentedGroup(
-                keyPrefix = "about_developer",
-            ) {
+            segmentedGroup(keyPrefix = "about_developer") {
                 item(key = "developer_options") {
                     AboutAccentedListItem(
                         title = stringResource(R.string.about_developer_options),
@@ -494,7 +520,7 @@ fun AboutSettingsContent(
                         icon = AperireIcons.DeveloperMode,
                         accent = accents[ExpressiveAccent.Slate],
                         trailingIcon = AperireIcons.KeyboardArrowRight,
-                        onClick = { onAction(AboutAction.OpenDeveloperOptions) }
+                        onClick = { onAction(AboutAction.OpenDeveloperOptions) },
                     )
                 }
             }
@@ -505,8 +531,8 @@ fun AboutSettingsContent(
                         .fillMaxWidth()
                         .padding(
                             top = AboutSettingsDefaults.FooterTopPadding,
-                            bottom = AboutSettingsDefaults.FooterBottomPadding
-                        )
+                            bottom = AboutSettingsDefaults.FooterBottomPadding,
+                        ),
                 )
             }
         }
@@ -551,11 +577,10 @@ fun AboutSettingsContent(
 private fun AboutBrandHeroCard(
     fullVersionText: String,
     isNightlyBuild: Boolean,
-    updateState: UpdateCheckState,
     scrollOffsetPxProvider: () -> Float,
     onCopyVersion: () -> Unit,
-    onCheckUpdates: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    footerSlot: @Composable () -> Unit,
 ) {
     val haptics = AperireHaptics.current
     val colorScheme = MaterialTheme.colorScheme
@@ -568,7 +593,7 @@ private fun AboutBrandHeroCard(
     val emblemSpinState = animateFloatAsState(
         targetValue = emblemTapSteps * AboutSettingsDefaults.EMBLEM_TAP_ROTATION_STEP_DEG,
         animationSpec = MotionTokens.BouncyInteractiveFloat,
-        label = "about_emblem_tap_spin"
+        label = "about_emblem_tap_spin",
     )
 
     val topRightMist = lerp(brandPair.container, colorScheme.primaryContainer, 0.45f)
@@ -581,52 +606,49 @@ private fun AboutBrandHeroCard(
         color = colorScheme.surfaceBright,
         border = BorderStroke(
             width = AboutSettingsDefaults.HeroBorderWidth,
-            color = colorScheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.18f)
+            color = colorScheme.outlineVariant.copy(alpha = if (isDark) 0.28f else 0.18f),
         ),
-        modifier = modifier
-            .aperireDropShadow(
-                shape = ExpressiveShapes.extraLarge,
-                level = AperireShadowLevel.Subtle
-            )
+        modifier = modifier.aperireDropShadow(
+            shape = ExpressiveShapes.extraLarge,
+            level = AperireShadowLevel.Subtle,
+        ),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .drawBehind {
+                .drawWithCache {
                     val topRightOrigin = Offset(size.width * 0.88f, size.height * 0.14f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(topRightMist, Color.Transparent),
-                            center = topRightOrigin,
-                            radius = size.maxDimension * 0.68f
-                        ),
-                        radius = size.maxDimension * 0.68f,
-                        center = topRightOrigin
+                    val topRightRadius = size.maxDimension * 0.68f
+                    val topRightBrush = Brush.radialGradient(
+                        colors = listOf(topRightMist, Color.Transparent),
+                        center = topRightOrigin,
+                        radius = topRightRadius,
                     )
                     val bottomLeftOrigin = Offset(size.width * 0.12f, size.height * 0.90f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(bottomLeftMist, Color.Transparent),
-                            center = bottomLeftOrigin,
-                            radius = size.maxDimension * 0.50f
-                        ),
-                        radius = size.maxDimension * 0.50f,
-                        center = bottomLeftOrigin
+                    val bottomLeftRadius = size.maxDimension * 0.50f
+                    val bottomLeftBrush = Brush.radialGradient(
+                        colors = listOf(bottomLeftMist, Color.Transparent),
+                        center = bottomLeftOrigin,
+                        radius = bottomLeftRadius,
                     )
-                }
+                    onDrawBehind {
+                        drawCircle(brush = topRightBrush, radius = topRightRadius, center = topRightOrigin)
+                        drawCircle(brush = bottomLeftBrush, radius = bottomLeftRadius, center = bottomLeftOrigin)
+                    }
+                },
         ) {
             Box(modifier = Modifier.matchParentSize()) {
                 Image(
                     painter = painterResource(R.drawable.ic_aperire_flower_silhouette),
                     contentDescription = null,
                     colorFilter = ColorFilter.tint(
-                        colorScheme.primary.copy(alpha = if (isDark) 0.065f else 0.05f)
+                        colorScheme.primary.copy(alpha = if (isDark) 0.065f else 0.05f),
                     ),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .offset(
                             x = AboutSettingsDefaults.HeroWatermarkOffsetX,
-                            y = AboutSettingsDefaults.HeroWatermarkOffsetY
+                            y = AboutSettingsDefaults.HeroWatermarkOffsetY,
                         )
                         .requiredSize(AboutSettingsDefaults.HeroWatermarkSize)
                         .graphicsLayer {
@@ -634,27 +656,31 @@ private fun AboutBrandHeroCard(
                             rotationZ = AboutSettingsDefaults.HERO_WATERMARK_INITIAL_DEG +
                                 scrollPx * AboutSettingsDefaults.HERO_WATERMARK_SCROLL_ROTATION_FACTOR
                             translationY = -scrollPx * AboutSettingsDefaults.HERO_WATERMARK_SCROLL_PARALLAX_FACTOR
-                        }
+                        },
                 )
             }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(AboutSettingsDefaults.HeroPadding)
+                    .padding(AboutSettingsDefaults.HeroPadding),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     val emblemShape = RoundedCornerShape(AboutSettingsDefaults.EmblemCornerRadius)
-                    val emblemContainer = lerp(colorScheme.surfaceContainerLow, brandPair.container, if (isDark) 0.24f else 0.34f)
+                    val emblemContainer = lerp(
+                        colorScheme.surfaceContainerLow,
+                        brandPair.container,
+                        if (isDark) 0.24f else 0.34f,
+                    )
                     Surface(
                         shape = emblemShape,
                         color = emblemContainer,
                         border = BorderStroke(
                             width = AboutSettingsDefaults.HeroBorderWidth,
-                            color = colorScheme.outlineVariant.copy(alpha = if (isDark) 0.32f else 0.24f)
+                            color = colorScheme.outlineVariant.copy(alpha = if (isDark) 0.32f else 0.24f),
                         ),
                         modifier = Modifier
                             .size(AboutSettingsDefaults.EmblemBoxSize)
@@ -665,8 +691,8 @@ private fun AboutBrandHeroCard(
                                 onClick = {
                                     haptics.click()
                                     emblemTapSteps++
-                                }
-                            )
+                                },
+                            ),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             AperireBrandFlowerEmblem(
@@ -674,7 +700,7 @@ private fun AboutBrandHeroCard(
                                 isNightly = isNightlyBuild,
                                 modifier = Modifier
                                     .size(AboutSettingsDefaults.EmblemFlowerSize)
-                                    .graphicsLayer { rotationZ = emblemSpinState.value }
+                                    .graphicsLayer { rotationZ = emblemSpinState.value },
                             )
                         }
                     }
@@ -683,25 +709,25 @@ private fun AboutBrandHeroCard(
 
                     Column(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     ) {
                         Text(
                             text = stringResource(R.string.app_name),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
-                            color = colorScheme.onSurface
+                            color = colorScheme.onSurface,
                         )
                         Text(
                             text = stringResource(R.string.about_app_summary),
                             style = MaterialTheme.typography.bodySmall,
                             color = colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         AboutVersionCopyPill(
                             fullVersionText = fullVersionText,
-                            onCopyVersion = onCopyVersion
+                            onCopyVersion = onCopyVersion,
                         )
                     }
                 }
@@ -711,30 +737,26 @@ private fun AboutBrandHeroCard(
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     AboutSettingsDefaults.SUPPORTED_FORMATS.forEach { format ->
                         AboutMetaChip(label = format)
                     }
                     AboutMetaChip(
                         label = AboutSettingsDefaults.LICENSE_BADGE_LABEL,
-                        emphasized = true
+                        emphasized = true,
                     )
                     if (isNightlyBuild) {
                         AboutMetaChip(
                             label = stringResource(R.string.about_update_channel_nightly),
-                            emphasized = true
+                            emphasized = true,
                         )
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                AboutUpdateActionStrip(
-                    updateState = updateState,
-                    onClick = onCheckUpdates,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                footerSlot()
             }
         }
     }
@@ -744,27 +766,18 @@ private fun AboutBrandHeroCard(
 private fun AboutVersionCopyPill(
     fullVersionText: String,
     onCopyVersion: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val haptics = AperireHaptics.current
     val colorScheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scaleState = animateFloatAsState(
-        targetValue = if (isPressed) AboutSettingsDefaults.HERO_PRESS_SCALE else 1f,
-        animationSpec = MotionTokens.BouncyInteractiveFloat,
-        label = "about_version_pill_scale"
-    )
 
     Surface(
         shape = PillShape,
         color = colorScheme.secondaryContainer.copy(alpha = if (colorScheme.isDark) 0.65f else 0.78f),
         contentColor = colorScheme.onSecondaryContainer,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = scaleState.value
-                scaleY = scaleState.value
-            }
+            .pressScale(interactionSource, AboutSettingsDefaults.HERO_PRESS_SCALE)
             .clip(PillShape)
             .clickable(
                 interactionSource = interactionSource,
@@ -774,25 +787,25 @@ private fun AboutVersionCopyPill(
                 onClick = {
                     haptics.confirm()
                     onCopyVersion()
-                }
-            )
+                },
+            ),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
         ) {
             Text(
                 text = fullVersionText,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
             Icon(
                 imageVector = AperireIcons.ContentCopy,
                 contentDescription = null,
-                modifier = Modifier.size(13.dp)
+                modifier = Modifier.size(13.dp),
             )
         }
     }
@@ -802,34 +815,28 @@ private fun AboutVersionCopyPill(
 private fun AboutUpdateActionStrip(
     updateState: UpdateCheckState,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val haptics = AperireHaptics.current
     val colorScheme = MaterialTheme.colorScheme
     val greenAccent = MaterialTheme.accentColors[ExpressiveAccent.Green]
     val isChecking = updateState is UpdateCheckState.Checking
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScaleState = animateFloatAsState(
-        targetValue = if (isPressed && !isChecking) AboutSettingsDefaults.STRIP_PRESS_SCALE else 1f,
-        animationSpec = MotionTokens.BouncyInteractiveFloat,
-        label = "about_update_strip_scale"
-    )
 
     val (targetContainer, targetContent) = resolveUpdateStripColors(
         updateState = updateState,
         colorScheme = colorScheme,
-        greenAccent = greenAccent
+        greenAccent = greenAccent,
     )
     val containerColor by animateColorAsState(
         targetValue = targetContainer,
         animationSpec = MotionTokens.smoothPlacement(),
-        label = "about_update_container"
+        label = "about_update_container",
     )
     val contentColor by animateColorAsState(
         targetValue = targetContent,
         animationSpec = MotionTokens.smoothPlacement(),
-        label = "about_update_content"
+        label = "about_update_content",
     )
 
     val context = LocalContext.current
@@ -839,17 +846,11 @@ private fun AboutUpdateActionStrip(
             R.string.about_update_available,
             updateState.release.displayVersion,
         )
-        is UpdateCheckState.Downloading -> {
-            if (updateState.totalBytes > 0L) {
-                stringResource(
-                    R.string.about_update_downloading_progress,
-                    Formatter.formatShortFileSize(context, updateState.downloadedBytes),
-                    Formatter.formatShortFileSize(context, updateState.totalBytes),
-                )
-            } else {
-                stringResource(R.string.about_update_downloading)
-            }
-        }
+        is UpdateCheckState.Downloading -> formatDownloadProgress(
+            context = context,
+            downloadedBytes = updateState.downloadedBytes,
+            totalBytes = updateState.totalBytes,
+        )
         is UpdateCheckState.ReadyToInstall -> stringResource(
             R.string.about_update_ready_install,
             updateState.release.displayVersion,
@@ -865,10 +866,7 @@ private fun AboutUpdateActionStrip(
         color = containerColor,
         contentColor = contentColor,
         modifier = modifier
-            .graphicsLayer {
-                scaleX = pressScaleState.value
-                scaleY = pressScaleState.value
-            }
+            .pressScale(interactionSource, AboutSettingsDefaults.STRIP_PRESS_SCALE, enabled = !isChecking)
             .clip(shape)
             .clickable(
                 interactionSource = interactionSource,
@@ -878,8 +876,8 @@ private fun AboutUpdateActionStrip(
                 onClick = {
                     haptics.click()
                     onClick()
-                }
-            )
+                },
+            ),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -888,10 +886,10 @@ private fun AboutUpdateActionStrip(
                 .fillMaxWidth()
                 .padding(
                     horizontal = AboutSettingsDefaults.UpdateStripHorizontalPadding,
-                    vertical = AboutSettingsDefaults.UpdateStripVerticalPadding
-                )
+                    vertical = AboutSettingsDefaults.UpdateStripVerticalPadding,
+                ),
         ) {
-            AboutUpdateLeadingIcon(updateState = updateState)
+            AboutUpdateLeadingIcon(visual = updateState.toLeadingVisual())
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -899,14 +897,14 @@ private fun AboutUpdateActionStrip(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = contentColor.copy(alpha = 0.78f),
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -915,11 +913,21 @@ private fun AboutUpdateActionStrip(
                     imageVector = AperireIcons.KeyboardArrowRight,
                     contentDescription = null,
                     tint = contentColor.copy(alpha = 0.72f),
-                    modifier = Modifier.size(AboutSettingsDefaults.TrailingSmallIconSize)
+                    modifier = Modifier.size(AboutSettingsDefaults.TrailingSmallIconSize),
                 )
             }
         }
     }
+}
+
+private fun UpdateCheckState.toLeadingVisual(): UpdateLeadingVisual = when (this) {
+    is UpdateCheckState.Checking,
+    is UpdateCheckState.Downloading -> UpdateLeadingVisual.Busy
+    is UpdateCheckState.Available -> UpdateLeadingVisual.Available
+    is UpdateCheckState.ReadyToInstall -> UpdateLeadingVisual.ReadyToInstall
+    is UpdateCheckState.UpToDate -> UpdateLeadingVisual.UpToDate
+    UpdateCheckState.Idle,
+    UpdateCheckState.Failed -> UpdateLeadingVisual.Idle
 }
 
 private fun resolveUpdateStripColors(
@@ -941,54 +949,51 @@ private fun resolveUpdateStripColors(
 }
 
 @Composable
-private fun AboutUpdateLeadingIcon(updateState: UpdateCheckState) {
+private fun AboutUpdateLeadingIcon(visual: UpdateLeadingVisual) {
     val colorScheme = MaterialTheme.colorScheme
     AnimatedContent(
-        targetState = updateState,
+        targetState = visual,
         transitionSpec = {
             (fadeIn() + scaleIn(initialScale = 0.82f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.82f))
         },
-        contentKey = { it::class },
-        label = "about_update_leading_icon"
+        label = "about_update_leading_icon",
     ) { state ->
         when (state) {
-            is UpdateCheckState.Checking,
-            is UpdateCheckState.Downloading -> {
+            UpdateLeadingVisual.Busy -> {
                 CircularProgressIndicator(
                     strokeWidth = AboutSettingsDefaults.UpdateSpinnerStrokeWidth,
                     strokeCap = StrokeCap.Round,
                     color = colorScheme.primary,
-                    modifier = Modifier.size(AboutSettingsDefaults.UpdateSpinnerSize)
+                    modifier = Modifier.size(AboutSettingsDefaults.UpdateSpinnerSize),
                 )
             }
-            is UpdateCheckState.Available -> {
+            UpdateLeadingVisual.Available -> {
                 Icon(
                     imageVector = AperireIcons.NewReleases,
                     contentDescription = null,
-                    modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize)
+                    modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize),
                 )
             }
-            is UpdateCheckState.ReadyToInstall -> {
+            UpdateLeadingVisual.ReadyToInstall -> {
                 Icon(
                     imageVector = AperireIcons.InstallMobile,
                     contentDescription = null,
-                    modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize)
+                    modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize),
                 )
             }
-            is UpdateCheckState.UpToDate -> {
+            UpdateLeadingVisual.UpToDate -> {
                 Icon(
                     imageVector = AperireIcons.CheckCircle,
                     contentDescription = null,
-                    modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize)
+                    modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize),
                 )
             }
-            UpdateCheckState.Idle,
-            UpdateCheckState.Failed -> {
+            UpdateLeadingVisual.Idle -> {
                 Icon(
                     imageVector = AperireIcons.SystemUpdate,
                     contentDescription = null,
                     tint = colorScheme.primary,
-                    modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize)
+                    modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize),
                 )
             }
         }
@@ -1007,8 +1012,7 @@ private fun AboutUpdateChannelListItem(
     onSelectChannel: (UpdateChannel) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accents = MaterialTheme.accentColors
-    val accent = accents[if (isNightlyBuild) ExpressiveAccent.Teal else ExpressiveAccent.Blue]
+    val accent = MaterialTheme.accentColors[if (isNightlyBuild) ExpressiveAccent.Teal else ExpressiveAccent.Blue]
     val subtitleRes = when (channel) {
         UpdateChannel.STABLE -> R.string.about_update_channel_stable_desc
         UpdateChannel.PREVIEW -> R.string.about_update_channel_preview_desc
@@ -1018,32 +1022,25 @@ private fun AboutUpdateChannelListItem(
     ExpressiveSegmentedListItem(
         modifier = modifier,
         leadingContent = {
-            Surface(
-                shape = CircleShape,
-                color = accent.container,
-                contentColor = accent.onContainer,
-                modifier = Modifier.size(AboutSettingsDefaults.LeadingBadgeSize)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = AperireIcons.NewReleases,
-                        contentDescription = null,
-                        modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize)
-                    )
-                }
+            AboutLeadingBadge(containerColor = accent.container, contentColor = accent.onContainer) {
+                Icon(
+                    imageVector = AperireIcons.NewReleases,
+                    contentDescription = null,
+                    modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize),
+                )
             }
         },
         content = {
             SegmentedItemTitle(
                 text = stringResource(R.string.about_update_channel),
-                enabled = true
+                enabled = true,
             )
         },
         supportingContent = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SegmentedItemSubtitle(
                     text = stringResource(subtitleRes),
-                    enabled = true
+                    enabled = true,
                 )
                 if (isNightlyBuild) {
                     AboutMetaChip(
@@ -1077,78 +1074,67 @@ private fun AboutUpdateChannelListItem(
 @Composable
 private fun AboutGitHubListItem(
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val isDark = colorScheme.isDark
+    val githubPainter = painterResource(R.drawable.ic_github)
+    val watermarkTint = colorScheme.onSurface.copy(alpha = if (isDark) 0.06f else 0.045f)
 
     ExpressiveSegmentedListItem(
         onClick = onClick,
         leadingContent = {
-            Surface(
-                shape = CircleShape,
-                color = colorScheme.inverseSurface,
+            AboutLeadingBadge(
+                containerColor = colorScheme.inverseSurface,
                 contentColor = colorScheme.inverseOnSurface,
-                modifier = Modifier.size(AboutSettingsDefaults.LeadingBadgeSize)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_github),
-                        contentDescription = null,
-                        modifier = Modifier.size(AboutSettingsDefaults.GitHubIconSize)
-                    )
-                }
+                Icon(
+                    painter = githubPainter,
+                    contentDescription = null,
+                    modifier = Modifier.size(AboutSettingsDefaults.GitHubIconSize),
+                )
             }
         },
         content = {
             SegmentedItemTitle(
                 text = stringResource(R.string.about_source_code),
-                enabled = true
+                enabled = true,
             )
         },
         supportingContent = {
             SegmentedItemSubtitle(
                 text = AboutSettingsDefaults.GITHUB_REPO_HANDLE,
-                enabled = true
+                enabled = true,
             )
         },
         trailingContent = {
-            Box(contentAlignment = Alignment.Center) {
-                // 零布局占位绘制：由外层 SegmentedListItem 的实时按压圆角自动裁剪，不撑高条目高度
-                Box(
-                    modifier = Modifier
-                        .layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
-                            layout(0, 0) {
-                                placeable.placeRelative(
-                                    x = -placeable.width / 2,
-                                    y = -placeable.height / 2
-                                )
+            Icon(
+                imageVector = AperireIcons.OpenInNew,
+                contentDescription = null,
+                tint = colorScheme.outline,
+                modifier = Modifier.drawWithCache {
+                    val watermarkSizePx = AboutSettingsDefaults.GitHubWatermarkSize.toPx()
+                    val watermarkSize = Size(watermarkSizePx, watermarkSizePx)
+                    val colorFilter = ColorFilter.tint(watermarkTint)
+                    val pivot = Offset(
+                        x = size.width / 2f + AboutSettingsDefaults.GitHubWatermarkOffsetX.toPx(),
+                        y = size.height / 2f + AboutSettingsDefaults.GitHubWatermarkOffsetY.toPx(),
+                    )
+                    val topLeftX = pivot.x - watermarkSizePx / 2f
+                    val topLeftY = pivot.y - watermarkSizePx / 2f
+                    onDrawBehind {
+                        rotate(degrees = AboutSettingsDefaults.GITHUB_WATERMARK_ROTATION_DEG, pivot = pivot) {
+                            translate(left = topLeftX, top = topLeftY) {
+                                with(githubPainter) {
+                                    draw(size = watermarkSize, colorFilter = colorFilter)
+                                }
                             }
                         }
-                        .wrapContentSize(unbounded = true)
-                        .offset(
-                            x = AboutSettingsDefaults.GitHubWatermarkOffsetX,
-                            y = AboutSettingsDefaults.GitHubWatermarkOffsetY
-                        )
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_github),
-                        contentDescription = null,
-                        tint = colorScheme.onSurface.copy(alpha = if (isDark) 0.06f else 0.045f),
-                        modifier = Modifier
-                            .requiredSize(AboutSettingsDefaults.GitHubWatermarkSize)
-                            .graphicsLayer { rotationZ = AboutSettingsDefaults.GITHUB_WATERMARK_ROTATION_DEG }
-                    )
-                }
-                Icon(
-                    imageVector = AperireIcons.OpenInNew,
-                    contentDescription = null,
-                    tint = colorScheme.outline
-                )
-            }
+                    }
+                },
+            )
         },
-        modifier = modifier
+        modifier = modifier,
     )
 }
 
@@ -1165,19 +1151,12 @@ private fun AboutAccentedListItem(
     ExpressiveSegmentedListItem(
         onClick = onClick,
         leadingContent = {
-            Surface(
-                shape = CircleShape,
-                color = accent.container,
-                contentColor = accent.onContainer,
-                modifier = Modifier.size(AboutSettingsDefaults.LeadingBadgeSize)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize)
-                    )
-                }
+            AboutLeadingBadge(containerColor = accent.container, contentColor = accent.onContainer) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize),
+                )
             }
         },
         content = { SegmentedItemTitle(text = title, enabled = true) },
@@ -1186,11 +1165,29 @@ private fun AboutAccentedListItem(
             Icon(
                 imageVector = trailingIcon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline
+                tint = MaterialTheme.colorScheme.outline,
             )
         },
-        modifier = modifier
+        modifier = modifier,
     )
+}
+
+@Composable
+private fun AboutLeadingBadge(
+    containerColor: Color,
+    contentColor: Color,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = Modifier.size(AboutSettingsDefaults.LeadingBadgeSize),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
 }
 
 @Composable
@@ -1199,33 +1196,51 @@ private fun AboutFooterSignature(modifier: Modifier = Modifier) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier
+        modifier = modifier,
     ) {
         Image(
             painter = painterResource(R.drawable.ic_aperire_flower_silhouette),
             contentDescription = null,
             colorFilter = ColorFilter.tint(colorScheme.primary.copy(alpha = 0.55f)),
-            modifier = Modifier.size(AboutSettingsDefaults.FooterEmblemSize)
+            modifier = Modifier.size(AboutSettingsDefaults.FooterEmblemSize),
         )
         Text(
             text = stringResource(R.string.about_tagline),
             style = MaterialTheme.typography.bodySmall,
             color = colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
     }
 }
 
 // endregion
 
-// region 4. 品牌花朵徽章、元数据标签与预览
+// region 4. 辅助标签、修饰符与预览
+
+@Composable
+private fun Modifier.pressScale(
+    interactionSource: MutableInteractionSource,
+    pressedScale: Float,
+    enabled: Boolean = true,
+): Modifier {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scaleState = animateFloatAsState(
+        targetValue = if (isPressed && enabled) pressedScale else 1f,
+        animationSpec = MotionTokens.BouncyInteractiveFloat,
+        label = "about_press_scale",
+    )
+    return graphicsLayer {
+        scaleX = scaleState.value
+        scaleY = scaleState.value
+    }
+}
 
 @Composable
 private fun AboutMetaChip(
     label: String,
     modifier: Modifier = Modifier,
-    emphasized: Boolean = false
+    emphasized: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val containerColor = if (emphasized) {
@@ -1243,62 +1258,13 @@ private fun AboutMetaChip(
         shape = PillShape,
         color = containerColor,
         contentColor = contentColor,
-        modifier = modifier
+        modifier = modifier,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-        )
-    }
-}
-
-@Composable
-internal fun AperireBrandFlowerEmblem(
-    isDark: Boolean,
-    modifier: Modifier = Modifier,
-    isNightly: Boolean = false,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val accents = MaterialTheme.accentColors
-    val brandPair = accents[if (isNightly) ExpressiveAccent.Teal else ExpressiveAccent.Coral]
-    val amberPair = accents[ExpressiveAccent.Amber]
-
-    val petalTint = if (isDark) {
-        lerp(colorScheme.surfaceBright, brandPair.container, 0.42f).copy(alpha = 0.94f)
-    } else {
-        lerp(colorScheme.surfaceBright, brandPair.container, 0.65f).copy(alpha = 0.96f)
-    }
-    val stamenTint = if (isDark) {
-        lerp(amberPair.onContainer, amberPair.container, 0.25f)
-    } else {
-        lerp(amberPair.onContainer, brandPair.container, 0.28f)
-    }
-    val inkTint = if (isDark) {
-        lerp(brandPair.onContainer, colorScheme.primary, 0.35f).copy(alpha = 0.88f)
-    } else {
-        lerp(brandPair.onContainer, colorScheme.primary, 0.35f).copy(alpha = 0.90f)
-    }
-
-    Box(modifier = modifier) {
-        Image(
-            painter = painterResource(R.drawable.ic_aperire_flower_petals),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(petalTint),
-            modifier = Modifier.fillMaxSize()
-        )
-        Image(
-            painter = painterResource(R.drawable.ic_aperire_flower_stamen),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(stamenTint),
-            modifier = Modifier.fillMaxSize()
-        )
-        Image(
-            painter = painterResource(R.drawable.ic_aperire_flower_ink),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(inkTint),
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
         )
     }
 }
@@ -1310,7 +1276,7 @@ private fun AboutSettingsContentPreview() {
         AboutSettingsContent(
             uiState = AboutUiState(),
             fullVersionText = "Version 0.1.0 (1)",
-            onAction = {}
+            onAction = {},
         )
     }
 }
@@ -1327,12 +1293,12 @@ private fun AboutSettingsUpdateAvailablePreview() {
                         name = "Aperire 0.2.0",
                         body = "## Highlights\n- In-app update installer\n- Native changelog sheet",
                         publishedAt = "2026-12-05T00:00:00Z",
-                        htmlUrl = AboutSettingsViewModel.GITHUB_RELEASES,
+                        htmlUrl = AppUpdateRepository.GITHUB_RELEASES,
                     )
                 )
             ),
             fullVersionText = "Version 0.1.0 (1)",
-            onAction = {}
+            onAction = {},
         )
     }
 }
@@ -1340,7 +1306,7 @@ private fun AboutSettingsUpdateAvailablePreview() {
 @Preview(
     name = "About Settings - Dark",
     showBackground = true,
-    uiMode = Configuration.UI_MODE_NIGHT_YES
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
 )
 @Composable
 private fun AboutSettingsDarkPreview() {
@@ -1348,7 +1314,7 @@ private fun AboutSettingsDarkPreview() {
         AboutSettingsContent(
             uiState = AboutUiState(updateState = UpdateCheckState.UpToDate),
             fullVersionText = "Version 0.1.0 (1)",
-            onAction = {}
+            onAction = {},
         )
     }
 }

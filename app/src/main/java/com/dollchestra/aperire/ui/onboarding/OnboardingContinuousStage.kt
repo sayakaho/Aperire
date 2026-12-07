@@ -62,7 +62,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.accentColors
 import com.dollchestra.aperire.ui.designsystem.theme.bookCoverShape
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.designsystem.theme.isDark
-import com.dollchestra.aperire.ui.settings.AperireBrandFlowerEmblem
+import com.dollchestra.aperire.ui.designsystem.kit.AperireBrandFlowerEmblem
 import kotlin.math.PI
 import kotlin.math.sin
 
