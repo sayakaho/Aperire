@@ -16,7 +16,7 @@ import com.dollchestra.aperire.domain.system.GoogleAccountProfile
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -62,30 +62,33 @@ class GoogleAuthManager(
             } else {
                 listOf(DRIVE_APPDATA_SCOPE, DRIVE_FILE_SCOPE)
             }
+
+        internal fun buildSignInCredentialRequest(serverClientId: String): GetCredentialRequest {
+            val trimmedClientId = serverClientId.trim()
+            require(trimmedClientId.isNotEmpty()) { "Missing Google Web client ID" }
+            val signInOption = GetSignInWithGoogleOption.Builder(trimmedClientId).build()
+            return GetCredentialRequest.Builder()
+                .addCredentialOption(signInOption)
+                .build()
+        }
     }
 
     private val applicationContext = context.applicationContext
     private val credentialManager = CredentialManager.create(applicationContext)
 
     /**
-     * 拉起系统 Credential Manager 凭据选择面板进行 Google 账号一键免密登录，并验证 Drive 授权。
+     * 拉起系统 Credential Manager 显式 Google 账号登录选择面板（Sign in with Google），并验证 Drive 授权。
      */
     suspend fun signIn(
         activityContext: Context,
         serverClientId: String = DEFAULT_SERVER_CLIENT_ID
     ): Result<GoogleSignInResult> = withContext(Dispatchers.Main) {
+        val trimmedClientId = serverClientId.trim()
+        if (trimmedClientId.isEmpty()) {
+            return@withContext Result.failure(RemoteBodyException("Missing Google Web client ID"))
+        }
         try {
-            val googleIdOptionBuilder = GetGoogleIdOption.Builder()
-                .setAutoSelectEnabled(false)
-                .setFilterByAuthorizedAccounts(false)
-
-            if (serverClientId.isNotBlank()) {
-                googleIdOptionBuilder.setServerClientId(serverClientId)
-            }
-
-            val request = GetCredentialRequest.Builder()
-                .addCredentialOption(googleIdOptionBuilder.build())
-                .build()
+            val request = buildSignInCredentialRequest(trimmedClientId)
 
             val result = credentialManager.getCredential(
                 context = activityContext,

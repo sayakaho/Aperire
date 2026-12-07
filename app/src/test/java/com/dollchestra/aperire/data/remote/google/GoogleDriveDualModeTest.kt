@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.data.remote.google
 
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -36,6 +37,24 @@ class GoogleDriveDualModeTest {
             .header("Content-Type", "application/json")
             .body(body.toResponseBody("application/json".toMediaType()))
             .build()
+
+    @Test
+    fun buildSignInCredentialRequest_usesSignInWithGoogleOptionWithTrimmedClientId() {
+        val request = GoogleAuthManager.buildSignInCredentialRequest("  test-web-client-id.apps.googleusercontent.com  ")
+
+        assertEquals(1, request.credentialOptions.size)
+        val option = request.credentialOptions.single()
+        assertTrue(option is GetSignInWithGoogleOption)
+        assertEquals(
+            "test-web-client-id.apps.googleusercontent.com",
+            (option as GetSignInWithGoogleOption).serverClientId
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun buildSignInCredentialRequest_rejectsBlankClientId() {
+        GoogleAuthManager.buildSignInCredentialRequest("   ")
+    }
 
     @Test
     fun publicModeScopes_excludeRestrictedDriveReadOnly() {
