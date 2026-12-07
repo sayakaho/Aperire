@@ -7,6 +7,7 @@
 **A local-first EPUB, MOBI, AZW3 & TXT reader for Android built with Jetpack Compose, Navigation 3, and Material 3 Expressive, powered by a unified TypeScript reading stage.**
 
 [![Release](https://img.shields.io/github/v/release/sayakaho/Aperire?sort=semver&label=Release)](https://github.com/sayakaho/Aperire/releases/latest)
+[![Nightly](https://img.shields.io/badge/Nightly-Pre--release-0F766E)](https://github.com/sayakaho/Aperire/releases/tag/nightly)
 [![CI](https://github.com/sayakaho/Aperire/actions/workflows/ci.yml/badge.svg)](https://github.com/sayakaho/Aperire/actions/workflows/ci.yml)
 [![Android](https://img.shields.io/badge/Android-12%2B-3DDC84.svg)](https://developer.android.com/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF.svg)](https://kotlinlang.org/)
@@ -69,10 +70,10 @@
 
 ## Download
 
-Download the latest signed APK from the [Aperire Website](https://aperire.dollchestra.com) ([direct APK](https://dl.aperire.dollchestra.com/latest) · [SHA-256](https://dl.aperire.dollchestra.com/latest/sha256)) or [GitHub Releases](https://github.com/sayakaho/Aperire/releases/latest) (each release includes `SHA256SUMS.txt` and SLSA build provenance attestation).
-
+- **Stable**: Download the latest signed APK from the [Aperire Website](https://aperire.dollchestra.com) ([direct APK](https://dl.aperire.dollchestra.com/latest) · [SHA-256](https://dl.aperire.dollchestra.com/latest/sha256)) or [GitHub Releases](https://github.com/sayakaho/Aperire/releases/latest) (includes `SHA256SUMS.txt` and SLSA build provenance attestation).
+- **Nightly**: Rolling pre-release built from `main` at [GitHub Nightly](https://github.com/sayakaho/Aperire/releases/tag/nightly) ([direct APK](https://github.com/sayakaho/Aperire/releases/download/nightly/Aperire-Nightly.apk)) — uses a separate package ID (`com.dollchestra.aperire.nightly`) and installs alongside Stable.
 - **Requirements**: Android 12 (`API 31`) or newer.
-- **Updates**: Check for and install updates in-app via **Settings → About → Check for updates**.
+- **Updates**: Check for and install updates in-app via **Settings → About → Check for updates** (switch release channels under **Update channel**).
 
 ## Features
 

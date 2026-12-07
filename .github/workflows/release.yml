@@ -241,6 +241,7 @@ jobs:
           if [ -n "$(printf '%s' "$BASE_BODY" | tr -d '[:space:]')" ]; then
             NOTES_FILE="release-dist/RELEASE_NOTES.md"
             APK_URL="https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${APK_NAME}"
+            NIGHTLY_URL="https://github.com/${REPO}/releases/tag/nightly"
             if [ "$IS_PRERELEASE" = "true" ]; then
               TIP_LINE="This is a pre-release build and is not synced to the stable CDN at [aperire.dollchestra.com](https://aperire.dollchestra.com)."
             else
@@ -260,6 +261,8 @@ jobs:
 
           > [!TIP]
           > ${TIP_LINE}
+
+          [![Nightly](https://img.shields.io/badge/Nightly-Pre--release-0F766E?logo=github)](${NIGHTLY_URL}) Want the latest development builds from \`main\`? **Aperire Nightly** uses a separate package ID (\`com.dollchestra.aperire.nightly\`) and installs alongside Stable.
 
           <details>
           <summary>Verify APK integrity (SHA-256 &amp; SLSA Provenance)</summary>
