@@ -37,9 +37,8 @@ Thumbs.db
 # Logs
 *.log
 
-# Skill reference sources & local plugins cache
+# Skill reference sources
 .agents/skills/md3e-advisor/references/
-.agents/plugins/
 
 # Temporary scratch & compiler caches
 test_split.kt
