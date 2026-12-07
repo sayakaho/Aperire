@@ -4,6 +4,18 @@ All notable changes to **Aperire** are documented in this file. Subsequent relea
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1](https://github.com/sayakaho/Aperire/compare/v0.1.0...v0.1.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **test:** inject ioDispatcher in BookDetailViewModel to prevent initial-state race ([5f006b1](https://github.com/sayakaho/Aperire/commit/5f006b110c47dfd27c83ecb572938e99ad8ef1f2))
+
+
+### Refactoring
+
+* **icons:** replace material-icons-extended with generated Material Symbols (AperireIcons) ([8d88b9a](https://github.com/sayakaho/Aperire/commit/8d88b9aa02961f59bc4afdc7cff67bd1a98254b9))
+
 ## [0.1.0] - Unreleased
 
 Initial public release of **Aperire** — a local-first `EPUB`, `MOBI`, `AZW3` & `TXT` reader for Android built with Jetpack Compose, Material 3 Expressive, and a unified TypeScript reading stage.
