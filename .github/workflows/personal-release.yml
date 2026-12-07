@@ -30,14 +30,14 @@ jobs:
   build-personal-release:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_call' || vars.ENABLE_PERSONAL_RELEASE == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     concurrency:
       group: personal-release-${{ inputs.tag || github.ref_name }}
       cancel-in-progress: false
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || inputs.tag || github.ref }}
           fetch-depth: 0
@@ -52,6 +52,8 @@ jobs:
           CURRENT_REPO: ${{ github.repository }}
           PERSONAL_RELEASE_REPO: ${{ vars.PERSONAL_RELEASE_REPO }}
           RUN_NUMBER: ${{ github.run_number }}
+          RELEASE_TOKEN: ${{ secrets.PERSONAL_RELEASE_TOKEN }}
+          DEFAULT_TOKEN: ${{ github.token }}
         run: |
           TARGET_REPO="${PERSONAL_RELEASE_REPO:-$CURRENT_REPO}"
           if [ "$TARGET_REPO" = "sayakaho/Aperire" ]; then
@@ -78,38 +80,29 @@ jobs:
             exit 1
           fi
 
-          CORE="${VERSION_NAME%%-*}"
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$CORE"
-          BASE_CODE=$((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH))
           IS_PRERELEASE="false"
-          OFFSET=99
           if [[ "$VERSION_NAME" == *-* ]]; then
             IS_PRERELEASE="true"
-            PRERELEASE_PART="${VERSION_NAME#*-}"
-            PRERELEASE_LOWER="$(printf '%s' "$PRERELEASE_PART" | tr '[:upper:]' '[:lower:]')"
-            NUM=0
-            if [[ "$PRERELEASE_LOWER" =~ ([0-9]+)$ ]]; then
-              NUM=$((10#${BASH_REMATCH[1]}))
-            fi
-            case "$PRERELEASE_LOWER" in
-              alpha*)
-                (( NUM < 1 )) && NUM=1
-                OFFSET=$(( NUM > 29 ? 29 : NUM ))
-                ;;
-              beta*)
-                OFFSET=$(( 30 + (NUM > 29 ? 29 : NUM) ))
-                ;;
-              rc*)
-                OFFSET=$(( 60 + (NUM > 38 ? 38 : NUM) ))
-                ;;
-              *)
-                OFFSET=$(( NUM > 98 ? 98 : NUM ))
-                ;;
-            esac
           fi
-          VERSION_CODE=$((BASE_CODE * 100 + OFFSET))
-          if (( VERSION_CODE < 1 )); then
-            VERSION_CODE=1
+
+          CROSS_REPO="false"
+          if [ "$TARGET_REPO" != "$CURRENT_REPO" ]; then
+            CROSS_REPO="true"
+          fi
+
+          # Monotonic UTC timestamp versionCode prevents collisions across both SemVer and -personal.N releases.
+          VERSION_CODE="$(date -u +%y%m%d%H)"
+          QUERY_TOKEN="$DEFAULT_TOKEN"
+          if [ "$CROSS_REPO" = "true" ] && [ -n "$RELEASE_TOKEN" ]; then
+            QUERY_TOKEN="$RELEASE_TOKEN"
+          fi
+          if [ -n "$QUERY_TOKEN" ]; then
+            PREV_CODE="$(GH_TOKEN="$QUERY_TOKEN" gh api "repos/${TARGET_REPO}/releases?per_page=10" --jq '[.[].body // ""] | join("\n")' 2>/dev/null \
+              | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' \
+              | sort -n | tail -n 1 || true)"
+            if [ -n "$PREV_CODE" ] && [ "$VERSION_CODE" -le "$PREV_CODE" ]; then
+              VERSION_CODE=$((PREV_CODE + 1))
+            fi
           fi
 
           echo "tag=$RAW_TAG" >> "$GITHUB_OUTPUT"
@@ -117,7 +110,7 @@ jobs:
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
           echo "target_repo=$TARGET_REPO" >> "$GITHUB_OUTPUT"
-          echo "cross_repo=$([ "$TARGET_REPO" != "$CURRENT_REPO" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "cross_repo=$CROSS_REPO" >> "$GITHUB_OUTPUT"
 
       - name: Verify personal secrets & decode keystore
         id: signing
@@ -146,25 +139,29 @@ jobs:
           echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
 
       - name: Typecheck & test web-reader
         run: |
           bun install --cwd web-reader --frozen-lockfile
           bun run --cwd web-reader typecheck
           bun test --cwd web-reader
+          bun run scripts/icons.ts check
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
 
       - name: Tune Gradle JVM heap for runner RAM
         run: sh scripts/ci-tune-gradle-heap.sh
+
+      - name: Run pre-release Android verification (Detekt, Unit Tests & Lint)
+        run: ./gradlew detekt testDebugUnitTest lintDebug --stacktrace
 
       - name: Build Signed Personal Release APK
         env:
@@ -176,18 +173,21 @@ jobs:
           GOOGLE_SERVER_CLIENT_ID: ${{ secrets.PERSONAL_GOOGLE_SERVER_CLIENT_ID }}
           UPDATE_GITHUB_REPO: ${{ steps.meta.outputs.target_repo }}
           UPDATE_GITHUB_TOKEN: ${{ secrets.PERSONAL_UPDATE_READ_TOKEN }}
+          VERSION_NAME: ${{ steps.meta.outputs.name }}
+          VERSION_CODE: ${{ steps.meta.outputs.code }}
         run: |
           ./gradlew assembleRelease \
-            -PaperireVersionName="${{ steps.meta.outputs.name }}" \
-            -PaperireVersionCode="${{ steps.meta.outputs.code }}" \
+            -PaperireVersionName="$VERSION_NAME" \
+            -PaperireVersionCode="$VERSION_CODE" \
             --stacktrace
 
       - name: Prepare release artifacts & checksums
         id: artifacts
         shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.name }}
         run: |
           mkdir -p release-dist
-          VERSION="${{ steps.meta.outputs.name }}"
           APK_SRC=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)
           if [ -z "$APK_SRC" ]; then
             echo "Expected a signed release APK in app/build/outputs/apk/release, found none." >&2
@@ -206,9 +206,11 @@ jobs:
           TARGET_REPO: ${{ steps.meta.outputs.target_repo }}
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
           VERSION: ${{ steps.meta.outputs.name }}
+          VERSION_CODE: ${{ steps.meta.outputs.code }}
           IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
           APK_NAME: ${{ steps.artifacts.outputs.apk_name }}
         run: |
+          META_HEADER="<!-- aperire-personal-meta: versionName=${VERSION} versionCode=${VERSION_CODE} -->"
           NOTES="Personal build with Google Drive full read-only browsing enabled (\`GOOGLE_DRIVE_READONLY_ENABLED=true\`)."
           if [ -f CHANGELOG.md ]; then
             EXTRACTED="$(python3 - "$VERSION" CHANGELOG.md <<'PY'
@@ -242,6 +244,7 @@ jobs:
               NOTES="${EXTRACTED}"
             fi
           fi
+          NOTES="${META_HEADER}"$'\n'"${NOTES}"
 
           if gh release view "$RELEASE_TAG" --repo "$TARGET_REPO" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" \
@@ -249,6 +252,9 @@ jobs:
               "release-dist/SHA256SUMS.txt" \
               --repo "$TARGET_REPO" \
               --clobber
+            gh release edit "$RELEASE_TAG" \
+              --repo "$TARGET_REPO" \
+              --notes "$NOTES"
           else
             FLAGS=(--repo "$TARGET_REPO" --title "Aperire Personal ${RELEASE_TAG}" --notes "$NOTES")
             if [ "$IS_PRERELEASE" = "true" ]; then

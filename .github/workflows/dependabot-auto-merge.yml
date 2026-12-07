@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
-        uses: dependabot/fetch-metadata@v3
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -26,6 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
           DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
@@ -49,9 +50,21 @@ jobs:
             exit 0
           fi
 
-          gh pr review --approve "$PR_URL"
-          if ! MERGE_ERR="$(gh pr merge --auto --squash "$PR_URL" 2>&1)"; then
-            echo "::warning::Could not enable auto-merge (ensure main branch protection with required checks is configured): ${MERGE_ERR}"
+          # Never approve or auto-merge unless the target branch enforces required status checks.
+          HAS_REQUIRED_CHECKS="false"
+          if gh api "repos/${REPO}/branches/${BASE_BRANCH}/protection/required_status_checks" >/dev/null 2>&1; then
+            HAS_REQUIRED_CHECKS="true"
+          elif RULES_COUNT="$(gh api "repos/${REPO}/rules/branches/${BASE_BRANCH}" --jq '[.[] | select(.type == "required_status_checks")] | length' 2>/dev/null || echo 0)" && [ "${RULES_COUNT:-0}" -gt 0 ]; then
+            HAS_REQUIRED_CHECKS="true"
+          fi
+          if [ "$HAS_REQUIRED_CHECKS" != "true" ]; then
+            echo "::notice::Skipping auto-merge and approval: branch '${BASE_BRANCH}' has no required status checks configured (add 'CI Gate' in branch protection/rulesets first)."
             exit 0
           fi
-          echo "Enabled auto-merge (--squash) for ${PR_URL} (${UPDATE_TYPE}: ${DEPENDENCY_NAMES})."
+
+          if ! MERGE_ERR="$(gh pr merge --auto --squash "$PR_URL" 2>&1)"; then
+            echo "::warning::Could not enable auto-merge (skipping approval): ${MERGE_ERR}"
+            exit 0
+          fi
+          gh pr review --approve "$PR_URL"
+          echo "Enabled auto-merge (--squash) and approved ${PR_URL} (${UPDATE_TYPE}: ${DEPENDENCY_NAMES})."
