@@ -101,9 +101,13 @@ class GoogleAuthManager(
             }
 
             val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data)
+            val accountEmail = googleIdToken.email?.trim().orEmpty()
+            if (accountEmail.isEmpty()) {
+                return@withContext Result.failure(RemoteBodyException("Missing Google account email"))
+            }
             val profile = GoogleAccountProfile(
-                email = googleIdToken.id,
-                displayName = googleIdToken.displayName ?: googleIdToken.givenName ?: googleIdToken.id,
+                email = accountEmail,
+                displayName = googleIdToken.displayName ?: googleIdToken.givenName ?: accountEmail,
                 profilePictureUri = googleIdToken.profilePictureUri?.toString(),
                 idToken = googleIdToken.idToken,
                 isConnected = true
