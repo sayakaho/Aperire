@@ -94,40 +94,66 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Verify Web Reader & AperireIcons
+        id: web-icons
+        continue-on-error: true
         run: |
-          bun install --cwd web-reader --frozen-lockfile
-          bun run --cwd web-reader typecheck
-          bun test --cwd web-reader
-          bun run scripts/icons.ts check
+          mkdir -p "${RUNNER_TEMP}/nightly-audit"
+          set -o pipefail
+          {
+            bun install --cwd web-reader --frozen-lockfile
+            bun run --cwd web-reader typecheck
+            bun test --cwd web-reader
+            bun run scripts/icons.ts check
+          } 2>&1 | tee "${RUNNER_TEMP}/nightly-audit/web-icons.log"
 
-      - name: Run full Detekt
-        run: ./gradlew detekt --stacktrace
+      - name: Run full Detekt, Unit Tests & Android Lint
+        id: android-audit
+        continue-on-error: true
+        run: |
+          mkdir -p "${RUNNER_TEMP}/nightly-audit"
+          set -o pipefail
+          ./gradlew detekt testDebugUnitTest lintDebug --continue --stacktrace \
+            2>&1 | tee "${RUNNER_TEMP}/nightly-audit/android-audit.log"
 
-      - name: Run Unit Tests
-        id: unit-tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+      - name: Bundle Nightly failure diagnostics
+        if: steps.web-icons.outcome == 'failure' || steps.android-audit.outcome == 'failure'
+        shell: bash
+        env:
+          WEB_ICONS_OUTCOME: ${{ steps.web-icons.outcome }}
+          ANDROID_AUDIT_OUTCOME: ${{ steps.android-audit.outcome }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          BUNDLE_DIR="${RUNNER_TEMP}/nightly-failure-bundle"
+          mkdir -p "$BUNDLE_DIR"
 
-      - name: Upload unit test report on failure
-        if: failure() && steps.unit-tests.outcome == 'failure'
+          printf '%s\n' \
+            "# Nightly Audit Failure Summary" \
+            "" \
+            "- Commit: \`${HEAD_SHA}\`" \
+            "- Web Reader & Icons: \`${WEB_ICONS_OUTCOME}\`" \
+            "- Android Audit (Detekt + Unit Tests + Lint): \`${ANDROID_AUDIT_OUTCOME}\`" \
+            > "${BUNDLE_DIR}/SUMMARY.md"
+
+          cp "${RUNNER_TEMP}/nightly-audit/"*.log "$BUNDLE_DIR/" 2>/dev/null || true
+          cp app/build/reports/lint-results-debug.txt "$BUNDLE_DIR/" 2>/dev/null || true
+          cp app/build/reports/lint-results-debug.xml "$BUNDLE_DIR/" 2>/dev/null || true
+          cp -r app/build/reports/detekt "$BUNDLE_DIR/detekt" 2>/dev/null || true
+          cp -r app/build/reports/tests/testDebugUnitTest "$BUNDLE_DIR/unit-tests" 2>/dev/null || true
+
+      - name: Upload Nightly failure bundle
+        if: steps.web-icons.outcome == 'failure' || steps.android-audit.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: nightly-unit-test-report-${{ github.sha }}
-          path: app/build/reports/tests/testDebugUnitTest
+          name: nightly-failure-bundle-${{ github.sha }}
+          path: ${{ runner.temp }}/nightly-failure-bundle
           retention-days: 7
           if-no-files-found: ignore
 
-      - name: Run full Android Lint
-        id: android-lint
-        run: ./gradlew lintDebug --stacktrace
-
-      - name: Upload Lint report on failure
-        if: failure() && steps.android-lint.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: nightly-lint-results-debug-${{ github.sha }}
-          path: app/build/reports/lint-results-debug.*
-          retention-days: 7
-          if-no-files-found: ignore
+      - name: Fail Nightly if any audit step failed
+        if: steps.web-icons.outcome == 'failure' || steps.android-audit.outcome == 'failure'
+        run: |
+          echo "Nightly audit failed; skipping APK build and publish. See artifact nightly-failure-bundle-${GITHUB_SHA}." >&2
+          exit 1
 
       - name: Resolve nightly version metadata
         id: version

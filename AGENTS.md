@@ -70,29 +70,29 @@ flowchart TD
 
 ## Build, Verification & Device Workflow
 
-All build, static analysis, and test tasks run natively through `./gradlew` and `bun` from the active worktree root:
+All local Gradle invocations MUST run through `./scripts/gradlew-serial.sh` (cross-process lock sharing one warm daemon on 16 GB hosts). Heavy tests, static analysis, and whole-repo Android Lint are offloaded to GitHub Actions via the `safe-ship` shadow-verify workflow:
 
-| Purpose | Command | Scope & Notes |
+| Tier / Purpose | Command | Execution Host & Scope |
 | :--- | :--- | :--- |
-| **Fast Kotlin Check** (~1s) | `./gradlew compileDebugKotlin` | Incremental Kotlin compilation |
-| **Detekt + Compose Rules** | `./gradlew detektDiff` (`-PdetektBase=<ref>`) / `detekt -PdetektTarget=<path>` / `detekt` | Working-tree/branch diff, targeted `app/src/**/*.kt` (comma-separated), or project-wide |
-| **IDE File Inspections** *(optional)* | `android studio analyze-file --project=. <path>` | Per-file `.kt`/`.java`/`.xml` when Android Studio is already running; prints `INFO`/`WARNING`, exits `0` on warnings |
-| **Full Android Lint** | `./gradlew lintDebug` | Project-wide Android Lint (`NewApi`, i18n, resources) printing text report directly to stdout |
-| **Static Diagnostics** | `./gradlew staticCheckDiff` / `./gradlew staticCheck --continue` | Incremental (`compileDebugKotlin` + `checkIcons` + `detektDiff`) or full (`+ detekt + lintDebug`) |
-| **Material Symbols Icons** | `bun run scripts/icons.ts <add\|remove\|sync\|check>` | Manage [`scripts/icons-manifest.json`](scripts/icons-manifest.json) & generated `AperireIcons` (`checkIcons` runs in `staticCheck`) |
-| **Web Reader** | `./gradlew checkWebReader` / `buildWebReader` / `testWebReader` | Or directly `bun run --cwd web-reader typecheck` / `build` and `bun test --cwd web-reader` |
-| **Kotlin Unit & UI Tests** | `./gradlew testDebugUnitTest --tests "*<Name>*"` / `./gradlew testDebugUnitTest` | Targeted class/method test or full JVM unit/Robolectric suite |
-| **Build & Device Run** | `./gradlew assembleDebug` / `./gradlew runDebug` | Auto-bundles Web Reader + builds APK / delta-installs & launches via `android run` (or `android run` directly for Kotlin-only edits) |
+| **L0: Web Reader & Icons** (<2s) | `bun run --cwd web-reader typecheck` / `bun test --cwd web-reader` / `bun run scripts/icons.ts check` | **Local** — negligible memory/CPU |
+| **L1: Fast Kotlin Compile Gate** (~1–3s) | `./scripts/gradlew-serial.sh compileDebugKotlin` *(add `compileDebugUnitTestKotlin` when editing tests)* | **Local (serialized)** — syntax/type gate only |
+| **L2: Targeted Cloud Verify** (~2m) | `safe-ship` (`shadow-push` → `ci/verify-<slug>` → `gh run watch` → `shadow-clean`) | **GitHub Actions** ([`agent-verify.yml`](.github/workflows/agent-verify.yml)) — runs `detektDiff -PdetektBase=HEAD~1`, targeted `testDebugUnitTest` (auto-mapped or via `--trailer "Verify-Tests: *Name*"`), and `web-reader` |
+| **L3: Mainline Regression** | Push / PR to `main` | **GitHub Actions** ([`ci.yml`](.github/workflows/ci.yml)) — full `detekt`, full `testDebugUnitTest`, single-writer `main` cache hydration, conditional R8 |
+| **L4: Nightly Full Audit & Build** | Daily 02:00 UTC+8 / manual dispatch | **GitHub Actions** ([`nightly.yml`](.github/workflows/nightly.yml)) — full `lintDebug`, full `detekt`, full `testDebugUnitTest`, signed `assembleNightly` + failure bundle |
+| **Device Run & Preview** | `./scripts/gradlew-serial.sh runDebug` / `android preview render` | **Local** — delta-install APK deployment & Compose previews |
 
-### Tiered Verification Strategy
+### Tiered Verification Strategy (Cloud-Offload First)
 
-Choose the lightest check that provides sufficient confidence for the change:
-
-- **Routine Kotlin edits**: `./gradlew compileDebugKotlin` + relevant `./gradlew testDebugUnitTest --tests "*<Name>*"`.
-- **Targeted static diagnostics**: Prefer `./gradlew detektDiff` / `./gradlew detekt -PdetektTarget=<path>` for fast Kotlin/Compose rule checks; use `android studio analyze-file --project=. <path>` only if Android Studio is already running.
-- **Full-project static checks**: Run `./gradlew detekt` / `./gradlew lintDebug` / `./gradlew staticCheck --continue` after multi-file refactors, `res/values*/strings*.xml` edits, Android API changes, or before wrapping up larger tasks.
-- **Web Reader edits (`web-reader/src/**`)**: Run `bun run --cwd web-reader typecheck` and `bun test --cwd web-reader`; run `bun run --cwd web-reader build` (or `./gradlew buildWebReader`) whenever the bundled JS asset needs updating.
-- **UI Preview & Device Verification**: Use standalone `android preview render` (no IDE or device required) to inspect `@Preview` layouts without APK builds; use `./gradlew runDebug` (or `android run` for Kotlin-only changes) for delta-install deployment, `android` CLI (`screen`, `layout`, `input`, `device hub`) for UI inspection, and `adb` only for low-level operations (`logcat`, `forward`, `run-as`, `shell`). Avoid unnecessary `./gradlew clean` or blind full builds/tests on minor localized edits.
+1. **Routine Kotlin & Android edits**:
+   - Run **L1** locally (`./scripts/gradlew-serial.sh compileDebugKotlin`, plus `compileDebugUnitTestKotlin` if tests changed). If local compilation fails **solely in unrelated files** being edited concurrently by another agent, skip local compilation and verify on a clean baseline via **L2**.
+   - Offload `detektDiff` and targeted unit tests to **L2** using `safe-ship` (`shadow-push --branch ci/verify-<slug>` → `gh run watch --exit-status` → fix on failure → `shadow-clean` on green). Pass `--trailer "Verify-Tests: *TargetTest*"` when targeting specific tests (`Verify-Tests: none` for compile/detekt-only, `Verify-Tests: all` only when explicitly needed).
+   - **Do NOT run heavy full-suite Gradle tasks locally** (`testDebugUnitTest`, `lintDebug`, full `detekt`, `staticCheck`, `assembleRelease`) unless the user explicitly asks for local execution.
+2. **Web Reader edits (`web-reader/src/**`)**:
+   - Run **L0** locally (`bun run --cwd web-reader typecheck` and `bun test --cwd web-reader`); run `bun run --cwd web-reader build` only when the bundled APK asset needs updating locally.
+3. **Whole-repo Android Lint (`lintDebug`)**:
+   - Owned exclusively by [`nightly.yml`](.github/workflows/nightly.yml); never run locally or on PRs by default.
+4. **UI Preview & Device Verification**:
+   - Use standalone `android preview render` (no IDE or device required) to inspect `@Preview` layouts without APK builds; use `./scripts/gradlew-serial.sh runDebug` (or `android run` for Kotlin-only changes) for delta-install deployment, `android` CLI (`screen`, `layout`, `input`, `device hub`) for UI inspection, and `adb` only for low-level operations (`logcat`, `forward`, `run-as`, `shell`). Avoid `./gradlew clean`.
 
 ---
 
