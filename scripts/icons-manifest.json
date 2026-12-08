@@ -182,6 +182,9 @@
     "Explore": {
       "symbol": "explore"
     },
+    "Favorite": {
+      "symbol": "favorite"
+    },
     "FileDownload": {
       "symbol": "file_download"
     },
@@ -282,6 +285,9 @@
     },
     "Lightbulb": {
       "symbol": "lightbulb"
+    },
+    "Link": {
+      "symbol": "link"
     },
     "LocalFlorist": {
       "symbol": "local_florist"
@@ -412,6 +418,9 @@
       "symbol": "sort",
       "autoMirror": true
     },
+    "Star": {
+      "symbol": "star"
+    },
     "Stop": {
       "symbol": "stop"
     },
@@ -490,6 +499,9 @@
     },
     "Wifi": {
       "symbol": "wifi"
+    },
+    "WorkspacePremium": {
+      "symbol": "workspace_premium"
     }
   }
 }

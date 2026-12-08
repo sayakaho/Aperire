@@ -22,7 +22,7 @@ import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfPinnedGroup
 import com.dollchestra.aperire.domain.library.BookshelfSettings
-import com.dollchestra.aperire.ui.DockSearchActions
+import com.dollchestra.aperire.ui.DockSearchInputState
 import com.dollchestra.aperire.ui.MainNavTab
 import com.dollchestra.aperire.ui.MainScreenContent
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -203,8 +203,7 @@ class BookshelfSelectionDockUiTest {
                 MainScreenContent(
                     selectedTab = MainNavTab.Bookshelf,
                     isSearchActive = false,
-                    searchBarState = BookshelfSearchBarState(),
-                    searchActions = DockSearchActions(),
+                    searchState = DockSearchInputState(),
                     onTabSelected = {},
                     isDockHiddenBySelection = isHiddenBySelection,
                 ) {}

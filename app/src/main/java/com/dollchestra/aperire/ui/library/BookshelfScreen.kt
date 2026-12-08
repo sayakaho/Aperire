@@ -1483,7 +1483,7 @@ fun BookshelfContent(
                                             { book: Book, lastChapter: Int, isOpeningAsCover: Boolean ->
                                                 if (currentInteractionState.isInSelectionMode) {
                                                     onBookSelectToggle(book.id)
-                                                } else if (currentPageDirectReading && book.hasLocalSource) {
+                                                } else if (currentPageDirectReading && book.isReadable) {
                                                     currentOnAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
                                                 } else {
                                                     currentOnAction(BookshelfAction.OpenBookDetail(book.id))
@@ -1557,6 +1557,7 @@ fun BookshelfContent(
                                                 effectiveSearchScrollKey = effectiveSearchScrollKey,
                                                 readingProgressMap = readingProgressMap,
                                                 uploadingBookProgressMap = uiState.uploadingBookProgressMap,
+                                                unreadUpdateBookUuids = uiState.unreadUpdateBookUuids,
                                                 selectedBookIds = pageSelectedBookIds,
                                                 isInSelectionMode = pageIsInSelectionMode,
                                                 contentPadding = masterContentPadding,
@@ -1681,7 +1682,7 @@ fun BookshelfContent(
                                 val onBookClickHandler: (Book, Int, Boolean) -> Unit = { book, lastChapter, isOpeningAsCover ->
                                     if (isInSelectionMode) {
                                         onBookSelectToggle(book.id)
-                                    } else if (settings.directReading && book.hasLocalSource) {
+                                    } else if (settings.directReading && book.isReadable) {
                                         onAction(BookshelfAction.OpenBook(book.id, lastChapter, isOpeningAsCover))
                                     } else {
                                         onAction(BookshelfAction.OpenBookDetail(book.id))
@@ -1738,6 +1739,7 @@ fun BookshelfContent(
                                                 !isSearchFiltering,
                                             readingProgressMap = readingProgressMap,
                                             uploadingBookProgressMap = uiState.uploadingBookProgressMap,
+                                            unreadUpdateBookUuids = uiState.unreadUpdateBookUuids,
                                             selectedBookIds = selectedBookIds,
                                             isInSelectionMode = isInSelectionMode,
                                             contentPadding = detailContentPadding,
@@ -1793,6 +1795,7 @@ fun BookshelfContent(
                                                         !isSearchFiltering,
                                                     readingProgressMap = readingProgressMap,
                                                     uploadingBookProgressMap = uiState.uploadingBookProgressMap,
+                                                    unreadUpdateBookUuids = uiState.unreadUpdateBookUuids,
                                                     selectedBookIds = selectedBookIds,
                                                     isInSelectionMode = isInSelectionMode,
                                                     contentPadding = detailContentPadding,
@@ -3080,6 +3083,7 @@ private fun BookshelfGroupDetailLayer(
     isRefreshEnabled: Boolean,
     readingProgressMap: Map<Long, ReadingProgress>,
     uploadingBookProgressMap: Map<Long, Float?>,
+    unreadUpdateBookUuids: Set<String>,
     selectedBookIds: Set<Long>,
     isInSelectionMode: Boolean,
     contentPadding: PaddingValues,
@@ -3154,6 +3158,7 @@ private fun BookshelfGroupDetailLayer(
                 fastScrollerEnabled = isLayerActive,
                 readingProgressMap = readingProgressMap,
                 uploadingBookProgressMap = uploadingBookProgressMap,
+                unreadUpdateBookUuids = unreadUpdateBookUuids,
                 selectedBookIds = selectedBookIds,
                 isInSelectionMode = isInSelectionMode,
                 contentPadding = contentPadding,
@@ -3194,6 +3199,7 @@ private fun BookshelfCategoryPage(
     effectiveSearchScrollKey: Any,
     readingProgressMap: Map<Long, ReadingProgress>,
     uploadingBookProgressMap: Map<Long, Float?>,
+    unreadUpdateBookUuids: Set<String>,
     selectedBookIds: Set<Long>,
     isInSelectionMode: Boolean,
     contentPadding: PaddingValues,
@@ -3303,6 +3309,7 @@ private fun BookshelfCategoryPage(
             fastScrollerEnabled = !isMasterRevealActive && !isPageEmpty && isCurrentPage,
             readingProgressMap = readingProgressMap,
             uploadingBookProgressMap = uploadingBookProgressMap,
+            unreadUpdateBookUuids = unreadUpdateBookUuids,
             selectedBookIds = selectedBookIds,
             isInSelectionMode = isInSelectionMode,
             contentPadding = contentPadding,
@@ -3417,6 +3424,7 @@ private fun BookshelfItemCanvas(
     fastScrollerEnabled: Boolean,
     readingProgressMap: Map<Long, ReadingProgress>,
     uploadingBookProgressMap: Map<Long, Float?>,
+    unreadUpdateBookUuids: Set<String>,
     selectedBookIds: Set<Long>,
     isInSelectionMode: Boolean,
     contentPadding: PaddingValues,
@@ -3698,6 +3706,7 @@ private fun BookshelfItemCanvas(
                         sectionHorizontalPadding = sectionHorizontalPadding,
                         readingProgressMap = readingProgressMap,
                         uploadingBookProgressMap = uploadingBookProgressMap,
+                        unreadUpdateBookUuids = unreadUpdateBookUuids,
                         selectedBookIds = selectedBookIds,
                         isInSelectionMode = isInSelectionMode,
                         currentIsInSelectionModeProvider = stableIsInSelectionModeProvider,
@@ -3736,6 +3745,7 @@ private fun BookshelfItemCanvas(
                         sectionHorizontalPadding = BookCardDefaults.ListShadowBleedHorizontal,
                         readingProgressMap = readingProgressMap,
                         uploadingBookProgressMap = uploadingBookProgressMap,
+                        unreadUpdateBookUuids = unreadUpdateBookUuids,
                         selectedBookIds = selectedBookIds,
                         isInSelectionMode = isInSelectionMode,
                         currentIsInSelectionModeProvider = stableIsInSelectionModeProvider,
@@ -3794,6 +3804,7 @@ private fun BookshelfDisplayItemCell(
     sectionHorizontalPadding: Dp,
     readingProgressMap: Map<Long, ReadingProgress>,
     uploadingBookProgressMap: Map<Long, Float?>,
+    unreadUpdateBookUuids: Set<String>,
     selectedBookIds: Set<Long>,
     isInSelectionMode: Boolean,
     currentIsInSelectionModeProvider: () -> Boolean,
@@ -3841,6 +3852,7 @@ private fun BookshelfDisplayItemCell(
                 progressPercent = progress,
                 isUploading = isUploading,
                 uploadProgress = uploadProgress,
+                hasRemoteUpdate = book.bookUuid in unreadUpdateBookUuids,
                 isOpeningAsCover = isOpeningAsCover,
                 isPinned = item.isPinned,
                 isSelected = isSelected,
@@ -3877,6 +3889,7 @@ private fun BookshelfDisplayItemCell(
                     isInSelectionMode = isInSelectionMode,
                     viewMode = BookshelfViewMode.Grid,
                     style = cardStyle,
+                    unreadUpdateBookUuids = unreadUpdateBookUuids,
                     coverTargetSizePx = coverTargetSizePx,
                     modifier = modifier,
                 )
@@ -3910,6 +3923,7 @@ private fun BookshelfDisplayItemCell(
                     viewMode = BookshelfViewMode.List,
                     style = cardStyle,
                     uploadingBookProgressMap = uploadingBookProgressMap,
+                    unreadUpdateBookUuids = unreadUpdateBookUuids,
                     modifier = modifier,
                 )
             }

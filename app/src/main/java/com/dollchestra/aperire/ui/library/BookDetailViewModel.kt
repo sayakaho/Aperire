@@ -12,6 +12,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.extension.repo.ExtensionDownloadExecutor
+import com.dollchestra.aperire.data.extension.repo.ExtensionRepositoryManager
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.remote.transfer.CloudTransferManager
 import com.dollchestra.aperire.data.remote.CoverSearchService
@@ -35,6 +37,10 @@ import com.dollchestra.aperire.domain.book.extractCloudDirectoryPath
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
+import com.dollchestra.aperire.domain.extension.ExtensionDownloadRequest
+import com.dollchestra.aperire.domain.extension.ExtensionDownloadSpec
+import com.dollchestra.aperire.domain.extension.RemoteBookBinding
+import com.dollchestra.aperire.domain.extension.RemoteUpdateCheckResult
 import com.dollchestra.aperire.domain.library.BookReadingHistorySummary
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfSettings
@@ -119,7 +125,12 @@ sealed interface BookDetailLoadState {
         val bookCategories: List<Category> = emptyList(),
         val allCategories: List<Category> = emptyList(),
         val isUploadingToCloud: Boolean = false,
-        val uploadProgress: Float? = null
+        val uploadProgress: Float? = null,
+        val remoteBinding: RemoteBookBinding? = null,
+        val remoteSourceName: String? = null,
+        val cachedChapterCount: Int = 0,
+        val isCheckingRemoteUpdate: Boolean = false,
+        val lastRemoteUpdateCheck: RemoteUpdateCheckResult? = null
     ) : BookDetailLoadState {
         val bookmarkCount: Int
             get() = bookmarks.size
@@ -136,7 +147,7 @@ sealed interface BookDetailLoadState {
         val isFirstChapterCover: Boolean
             get() {
                 val firstChapter = chapters.firstOrNull() ?: return false
-                return firstChapter.isCover || book.coverPath != null
+                return firstChapter.isCover || (book.hasLocalSource && book.coverPath != null)
             }
 
         val galleryIllustrations: List<BookIllustration>
@@ -185,7 +196,8 @@ private data class TocSnapshot(
 private data class IoLoadedDetailData(
     val book: Book?,
     val chapters: List<Chapter>,
-    val snapshot: LiveDetailSnapshot
+    val snapshot: LiveDetailSnapshot,
+    val remoteBinding: RemoteBookBinding? = null
 )
 
 private data class ProcessedDetailData(
@@ -218,6 +230,8 @@ class BookDetailViewModel(
     private val bookshelfSettingsStore: BookshelfSettingsStore = AppDataRegistry.bookshelfSettingsStore(application),
     private val coverSearchService: CoverSearchService? = AppDataRegistry.coverSearchService(application),
     private val cloudTransferManager: CloudTransferManager = AppDataRegistry.cloudTransferManager(application),
+    private val extensionDownloadExecutor: ExtensionDownloadExecutor = AppDataRegistry.extensionDownloadExecutor(application),
+    private val extensionRepositoryManager: ExtensionRepositoryManager = AppDataRegistry.extensionRepositoryManager(application),
     private val ensureMetadata: suspend (Long) -> Book? = bookLibraryService::ensureBookMetadata,
     private val ensureIllustrations: suspend (Long) -> Book? = bookLibraryService::ensureBookIllustrations,
     private val reparseBookAction: suspend (Long) -> Book? = bookLibraryService::reparseBook,
@@ -404,6 +418,7 @@ class BookDetailViewModel(
         observeLiveDetails()
         observeActiveBook()
         observeUploadState()
+        observeRemoteBinding()
     }
 
     fun selectBook(targetBookId: Long) {
@@ -515,6 +530,140 @@ class BookDetailViewModel(
         }
     }
 
+    private fun observeRemoteBinding() {
+        viewModelScope.launch {
+            _activeBookId.flatMapLatest { targetId ->
+                bookRepository.observeBook(targetId)
+                    .map { it?.bookUuid?.takeIf { uuid -> uuid.isNotBlank() } }
+                    .distinctUntilChanged()
+                    .flatMapLatest { bookUuid ->
+                        if (bookUuid == null) {
+                            flowOf(Triple<Long, RemoteBookBinding?, Int>(targetId, null, 0))
+                        } else {
+                            combine(
+                                extensionDownloadExecutor.observeBinding(bookUuid),
+                                extensionDownloadExecutor.observeCachedChapterCount(bookUuid)
+                            ) { binding, cachedCount ->
+                                Triple(targetId, binding, cachedCount)
+                            }
+                        }
+                    }
+                    .distinctUntilChanged()
+            }.collect { (targetId, binding, cachedCount) ->
+                if (targetId != _activeBookId.value) return@collect
+                val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return@collect
+                if (currentReady.book.id != targetId) return@collect
+                val sourceName = resolveRemoteSourceName(binding?.extensionId)
+                val clearCheckResult = binding?.hasUnreadRemoteUpdate == false &&
+                    currentReady.remoteBinding?.hasUnreadRemoteUpdate == true
+                val isSameRemoteSnapshot = currentReady.remoteBinding == binding &&
+                    currentReady.remoteSourceName == sourceName &&
+                    currentReady.cachedChapterCount == cachedCount
+                if (isSameRemoteSnapshot && !clearCheckResult) {
+                    return@collect
+                }
+                _uiState.value = _uiState.value.copy(
+                    loadState = currentReady.copy(
+                        remoteBinding = binding,
+                        remoteSourceName = sourceName,
+                        cachedChapterCount = cachedCount,
+                        lastRemoteUpdateCheck = if (clearCheckResult) null else currentReady.lastRemoteUpdateCheck,
+                    )
+                )
+            }
+        }
+    }
+
+    private fun resolveRemoteSourceName(extensionId: String?): String? {
+        if (extensionId.isNullOrBlank()) return null
+        return extensionRepositoryManager.listInstalledExtensions()
+            .firstOrNull { it.manifest.id == extensionId }
+            ?.manifest
+            ?.name
+    }
+
+    suspend fun checkRemoteUpdates(): Result<RemoteUpdateCheckResult> {
+        val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready
+            ?: return Result.failure(IllegalStateException("Book detail not ready"))
+        val bookUuid = currentReady.book.bookUuid
+        if (bookUuid.isBlank() || currentReady.remoteBinding == null) {
+            return Result.failure(IllegalStateException("Book has no remote source binding"))
+        }
+        if (currentReady.isCheckingRemoteUpdate) {
+            return Result.failure(IllegalStateException("Already checking updates"))
+        }
+        val targetId = currentReady.book.id
+        _uiState.value = _uiState.value.copy(
+            loadState = currentReady.copy(isCheckingRemoteUpdate = true)
+        )
+        return try {
+            val result = extensionDownloadExecutor.checkForUpdates(bookUuid)
+                ?: return Result.failure(IllegalStateException("Remote binding not found"))
+            val latest = _uiState.value.loadState as? BookDetailLoadState.Ready
+            if (latest != null && latest.book.id == targetId) {
+                _uiState.value = _uiState.value.copy(
+                    loadState = latest.copy(
+                        isCheckingRemoteUpdate = false,
+                        lastRemoteUpdateCheck = result,
+                    )
+                )
+            }
+            Result.success(result)
+        } catch (ce: CancellationException) {
+            val latest = _uiState.value.loadState as? BookDetailLoadState.Ready
+            if (latest != null && latest.book.id == targetId) {
+                _uiState.value = _uiState.value.copy(
+                    loadState = latest.copy(isCheckingRemoteUpdate = false)
+                )
+            }
+            throw ce
+        } catch (e: Exception) {
+            val latest = _uiState.value.loadState as? BookDetailLoadState.Ready
+            if (latest != null && latest.book.id == targetId) {
+                _uiState.value = _uiState.value.copy(
+                    loadState = latest.copy(isCheckingRemoteUpdate = false)
+                )
+            }
+            Result.failure(e)
+        }
+    }
+
+    fun enqueueRemoteUpdate(): Boolean {
+        val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready ?: return false
+        val binding = currentReady.remoteBinding ?: return false
+        cloudTransferManager.enqueueExtensionDownload(
+            ExtensionDownloadRequest(
+                spec = ExtensionDownloadSpec(
+                    extensionId = binding.extensionId,
+                    extensionName = currentReady.remoteSourceName ?: binding.extensionId,
+                    remoteWorkId = binding.remoteWorkId,
+                    remoteUrl = binding.remoteUrl,
+                    isIncrementalUpdate = true,
+                ),
+                displayTitle = currentReady.book.title,
+                existingBookId = currentReady.book.id,
+            )
+        )
+        return true
+    }
+
+    suspend fun clearRemoteChapterCache(): Result<Unit> {
+        val currentReady = _uiState.value.loadState as? BookDetailLoadState.Ready
+            ?: return Result.failure(IllegalStateException("Book detail not ready"))
+        val bookUuid = currentReady.book.bookUuid
+        if (bookUuid.isBlank() || currentReady.remoteBinding == null) {
+            return Result.failure(IllegalStateException("Book has no remote source binding"))
+        }
+        return try {
+            extensionDownloadExecutor.clearChapterCache(bookUuid)
+            Result.success(Unit)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     private fun observeLiveDetails() {
         viewModelScope.launch {
             _activeBookId.flatMapLatest { targetId ->
@@ -586,6 +735,9 @@ class BookDetailViewModel(
                     ?.snapshot
                     ?: loaded.snapshot
                 val activeUploads = cloudTransferManager.snapshot.value.activeUploadProgressByBookId()
+                val existingReady = (_uiState.value.loadState as? BookDetailLoadState.Ready)
+                    ?.takeIf { it.book.id == targetBookId }
+                val remoteBinding = loaded.remoteBinding ?: existingReady?.remoteBinding
                 val nextReady = BookDetailLoadState.Ready(
                     book = book,
                     metadataItems = processed.metadataItems,
@@ -595,7 +747,12 @@ class BookDetailViewModel(
                     flatItems = processed.flatItems,
                     totalChapters = processed.totalChapters,
                     isUploadingToCloud = activeUploads.containsKey(targetBookId),
-                    uploadProgress = activeUploads[targetBookId]
+                    uploadProgress = activeUploads[targetBookId],
+                    remoteBinding = remoteBinding,
+                    remoteSourceName = resolveRemoteSourceName(remoteBinding?.extensionId),
+                    cachedChapterCount = existingReady?.cachedChapterCount ?: 0,
+                    isCheckingRemoteUpdate = existingReady?.isCheckingRemoteUpdate ?: false,
+                    lastRemoteUpdateCheck = existingReady?.lastRemoteUpdateCheck,
                 ).withSnapshot(effectiveSnapshot)
                 if (_uiState.value.loadState != nextReady) {
                     _uiState.value = _uiState.value.copy(loadState = nextReady)
@@ -647,8 +804,13 @@ class BookDetailViewModel(
         val bookCategoriesDeferred = async { categoryRepository.getCategoriesForBook(targetBookId).first() }
         val allCategoriesDeferred = async { categoryRepository.getAllCategories().first() }
 
+        val resolvedBook = bookDeferred.await()
+        val remoteBinding = resolvedBook?.bookUuid
+            ?.takeIf { it.isNotBlank() }
+            ?.let { extensionDownloadExecutor.getBindingByBookUuid(it) }
+
         IoLoadedDetailData(
-            book = bookDeferred.await(),
+            book = resolvedBook,
             chapters = chaptersDeferred.await(),
             snapshot = LiveDetailSnapshot(
                 progress = progressDeferred.await(),
@@ -656,7 +818,8 @@ class BookDetailViewModel(
                 historySummary = buildBookReadingHistorySummary(sessionsDeferred.await(), ZoneId.systemDefault()),
                 bookCategories = bookCategoriesDeferred.await(),
                 allCategories = allCategoriesDeferred.await()
-            )
+            ),
+            remoteBinding = remoteBinding
         )
     }
 
@@ -800,15 +963,22 @@ class BookDetailViewModel(
         }
     }
 
-    fun resolveExportSpec(book: Book): BookExportSpec = BookExportSpec(
-        bookId = book.id,
-        fileName = BookStorageHelper.resolveExportFileName(
-            title = book.title,
-            originalFileName = book.originalFileName,
-            format = book.format
-        ),
-        mimeType = BookStorageHelper.resolveBookMimeType(book.format)
-    )
+    fun resolveExportSpec(book: Book): BookExportSpec {
+        val effectiveFormat = if (!book.hasLocalSource && book.isOnlineStreamable) {
+            BookFormat.EPUB.extension
+        } else {
+            book.format
+        }
+        return BookExportSpec(
+            bookId = book.id,
+            fileName = BookStorageHelper.resolveExportFileName(
+                title = book.title,
+                originalFileName = book.originalFileName,
+                format = effectiveFormat
+            ),
+            mimeType = BookStorageHelper.resolveBookMimeType(effectiveFormat)
+        )
+    }
 
     suspend fun exportBookToUri(bookId: Long, destinationUri: Uri): Result<Unit> =
         bookRepository.exportBookToUri(bookId, destinationUri)
@@ -1080,7 +1250,9 @@ private fun buildFileItems(
     return buildList {
         add(BookDetailFileItem(R.string.book_detail_file_name, book.originalFileName.ifEmpty { book.title }))
         add(BookDetailFileItem(R.string.book_detail_file_format, book.format.uppercase()))
-        add(BookDetailFileItem(R.string.book_detail_file_size, formattedSize))
+        if (book.hasLocalSource || book.fileSize > 0L) {
+            add(BookDetailFileItem(R.string.book_detail_file_size, formattedSize))
+        }
         add(buildWordCountFileItem(resolvedWordCount))
         add(BookDetailFileItem(R.string.book_detail_charset, book.charset))
         add(
@@ -1095,7 +1267,7 @@ private fun buildFileItems(
             if (!remotePath.isNullOrBlank()) {
                 add(BookDetailFileItem(R.string.book_detail_remote_path, remotePath))
             }
-        } else {
+        } else if (!importOrigin.isRemote) {
             val sourceFolder = book.extractOriginalDirectoryName()
             if (!sourceFolder.isNullOrBlank()) {
                 add(BookDetailFileItem(R.string.book_detail_source_folder, sourceFolder))

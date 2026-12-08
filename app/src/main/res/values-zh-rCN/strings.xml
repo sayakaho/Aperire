@@ -5,6 +5,7 @@
     <!-- 全局导航 (Navigation) -->
     <string name="nav_bookshelf">书架</string>
     <string name="nav_history">历史</string>
+    <string name="nav_discover">发现</string>
     <string name="nav_settings">设置</string>
     <string name="nav_search">搜索</string>
 

@@ -15,6 +15,13 @@ sealed interface MainNavAction {
         val categoryKey: String? = null,
     ) : MainNavAction
 
+    data class OpenOnlineBook(
+        val extensionId: String,
+        val workId: String,
+        val chapterId: String? = null,
+        val initialTitle: String = "",
+    ) : MainNavAction
+
     data class OpenBookDetail(
         val bookId: Long,
         val categoryKey: String? = null,
@@ -67,11 +74,15 @@ data object ReadingStatsRoute : RegularRoute
  */
 @Serializable
 data class ReaderRoute(
-    val bookId: Long,
+    val bookId: Long = 0L,
     val initialChapterIndex: Int? = null,
     val isOpeningAsCover: Boolean = false,
     val sessionId: Int = 0,
     val categoryKey: String? = null,
+    val onlineExtensionId: String? = null,
+    val onlineWorkId: String? = null,
+    val onlineChapterId: String? = null,
+    val onlineInitialTitle: String = "",
 ) : AperireRoute
 
 @Serializable
@@ -79,6 +90,28 @@ data class BookDetailRoute(
     val bookId: Long,
     val categoryKey: String? = null,
 ) : RegularRoute
+
+@Serializable
+data class DiscoverWorkDetailRoute(
+    val extensionId: String,
+    val workId: String,
+    val initialTitle: String = "",
+) : RegularRoute
+
+@Serializable
+data class DiscoverAuthorRoute(
+    val extensionId: String,
+    val authorId: String,
+    val initialAuthorName: String = "",
+) : RegularRoute
+
+@Serializable
+data class ExtensionLoginRoute(
+    val extensionId: String,
+) : RegularRoute
+
+@Serializable
+data object ExtensionManagementRoute : RegularRoute
 
 @Serializable
 data object AppearanceSettingsRoute : RegularRoute

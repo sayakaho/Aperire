@@ -70,6 +70,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -177,7 +178,9 @@ import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.book.extractCloudDirectoryPath
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
+import com.dollchestra.aperire.domain.extension.RemoteUpdateCheckResult
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.discover.labelResOrNull
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestionKind
@@ -500,6 +503,7 @@ fun BookDetailScreen(
     onSearchByEntity: (BookshelfSearchEntityFilter) -> Unit = {},
     onOpenCloudTransfers: () -> Unit = {},
     onOpenAccounts: () -> Unit = {},
+    onOpenDiscoverWorkDetail: ((extensionId: String, workId: String, title: String) -> Unit)? = null,
     isEnteringTransitionProvider: () -> Boolean = { false }
 ) {
     val context = LocalContext.current
@@ -527,6 +531,10 @@ fun BookDetailScreen(
         isEnteringTransitionProvider = isEnteringTransitionProvider,
         onOpenCloudTransfers = onOpenCloudTransfers,
         onOpenAccounts = onOpenAccounts,
+        onOpenDiscoverWorkDetail = onOpenDiscoverWorkDetail,
+        onCheckRemoteUpdates = viewModel::checkRemoteUpdates,
+        onEnqueueRemoteUpdate = viewModel::enqueueRemoteUpdate,
+        onClearRemoteCache = viewModel::clearRemoteChapterCache,
         onLoadBookImageBytes = { targetBookId, path ->
             viewModel.resolveImageBytes(path, targetBookId)
         },
@@ -609,7 +617,7 @@ private fun resolveOpenChapterBookId(
     val targetBook = requestedBookId?.let { id ->
         seriesBooks.firstOrNull { it.id == id } ?: readyBook?.takeIf { it.id == id }
     } ?: readyBook
-    if (targetBook?.hasLocalSource != true) return null
+    if (targetBook?.isReadable != true) return null
     return targetBook?.id ?: requestedBookId ?: fallbackBookId
 }
 
@@ -627,6 +635,10 @@ fun BookDetailContent(
     isEnteringTransitionProvider: () -> Boolean = { false },
     onOpenCloudTransfers: () -> Unit = {},
     onOpenAccounts: () -> Unit = {},
+    onOpenDiscoverWorkDetail: ((extensionId: String, workId: String, title: String) -> Unit)? = null,
+    onCheckRemoteUpdates: (suspend () -> Result<RemoteUpdateCheckResult>)? = null,
+    onEnqueueRemoteUpdate: (() -> Boolean)? = null,
+    onClearRemoteCache: (suspend () -> Result<Unit>)? = null,
     onLoadImageBytes: (suspend (path: String) -> ByteArray?)? = null,
     onLoadBookImageBytes: (suspend (bookId: Long, path: String) -> ByteArray?)? = null,
     onPeekCoverBitmap: ((bookId: Long) -> ImageBitmap?)? = null,
@@ -968,11 +980,11 @@ fun BookDetailContent(
             val context = LocalContext.current
             LaunchedEffect(
                 displayBook.id,
-                displayBook.hasLocalSource,
+                displayBook.isReadable,
                 isScrubbingSeries,
                 isEnteringTransitionProvider
             ) {
-                if (displayBook.hasLocalSource && !isScrubbingSeries) {
+                if (displayBook.isReadable && !isScrubbingSeries) {
                     snapshotFlow { isEnteringTransitionProvider() }.first { !it }
                     ReaderEngineWarmup.prewarmBookData(context, displayBook.id)
                 }
@@ -1254,7 +1266,7 @@ fun BookDetailContent(
                             previewProgress.resumeCharOffset > 0 ||
                             previewProgress.readProgressPercent > 0f
                     )
-                    val showReadCta = displayBook.hasLocalSource
+                    val showReadCta = displayBook.isReadable
 
                     val stageModifier = when {
                         isExpandedTwoPane -> Modifier
@@ -1275,6 +1287,7 @@ fun BookDetailContent(
 
                     val remotePathLabel = stringResource(R.string.book_detail_remote_path)
                     val canOperateOnShelfFile = isSameAsCommitted && displayBook.hasLocalSource
+                    val canExportOrShare = isSameAsCommitted && displayBook.canExportEpub
                     val canRemoveFromShelf = isSameAsCommitted && displayBook.isOnShelf
                     val canUploadToCloud = canOperateOnShelfFile &&
                         displayBook.resolveImportOrigin() == BookImportOrigin.Local
@@ -1345,7 +1358,7 @@ fun BookDetailContent(
                                 null
                             },
                             onExportBook = if (
-                                canOperateOnShelfFile &&
+                                canExportOrShare &&
                                 onExportBookToUri != null &&
                                 onResolveExportSpec != null
                             ) {
@@ -1357,7 +1370,7 @@ fun BookDetailContent(
                             } else {
                                 null
                             },
-                            onShareBook = if (canOperateOnShelfFile && onPrepareShareBook != null) {
+                            onShareBook = if (canExportOrShare && onPrepareShareBook != null) {
                                 {
                                     val targetId = displayBook.id
                                     snackbarScope.launch {
@@ -1409,7 +1422,7 @@ fun BookDetailContent(
                             } else {
                                 null
                             },
-                            onRequestPurge = if (isSameAsCommitted && (displayBook.isArchived || !displayBook.hasLocalSource)) {
+                            onRequestPurge = if (isSameAsCommitted && (displayBook.isArchived || !displayBook.isReadable)) {
                                 { showPurgeDialog = true }
                             } else {
                                 null
@@ -1471,6 +1484,62 @@ fun BookDetailContent(
                                     width = illustration.width,
                                     height = illustration.height
                                 )
+                            },
+                            onOpenDiscoverWorkDetail = if (isSameAsCommitted) onOpenDiscoverWorkDetail else null,
+                            onCheckRemoteUpdates = if (isSameAsCommitted && onCheckRemoteUpdates != null) {
+                                {
+                                    snackbarScope.launch {
+                                        val result = onCheckRemoteUpdates()
+                                        result.onSuccess { check ->
+                                            val delta = check.newChapterCount + check.updatedChapterCount
+                                            val msg = if (delta > 0) {
+                                                currentSnackbarResources.getString(R.string.discover_remote_updates_found, delta)
+                                            } else {
+                                                currentSnackbarResources.getString(R.string.discover_remote_up_to_date)
+                                            }
+                                            snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
+                                        }.onFailure {
+                                            snackbarHostState.showSnackbar(
+                                                currentSnackbarResources.getString(R.string.discover_remote_check_failed),
+                                                duration = SnackbarDuration.Short
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            onEnqueueRemoteUpdate = if (isSameAsCommitted && onEnqueueRemoteUpdate != null) {
+                                {
+                                    if (onEnqueueRemoteUpdate()) {
+                                        snackbarScope.launch {
+                                            val snackbarResult = snackbarHostState.showSnackbar(
+                                                message = currentSnackbarResources.getString(R.string.discover_work_cache_queued),
+                                                actionLabel = currentSnackbarResources.getString(R.string.discover_work_view_transfers),
+                                                duration = SnackbarDuration.Short
+                                            )
+                                            if (snackbarResult == SnackbarResult.ActionPerformed) {
+                                                onOpenCloudTransfers()
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            onClearRemoteCache = if (isSameAsCommitted && onClearRemoteCache != null) {
+                                {
+                                    snackbarScope.launch {
+                                        if (onClearRemoteCache().isSuccess) {
+                                            snackbarHostState.showSnackbar(
+                                                message = currentSnackbarResources.getString(R.string.discover_remote_cache_cleared),
+                                                duration = SnackbarDuration.Short
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                null
                             },
                             bottomPadding = innerPadding.calculateBottomPadding(),
                             listState = listState
@@ -2916,7 +2985,11 @@ private fun BookDetailSheet(
     bottomPadding: Dp,
     listState: LazyListState,
     modifier: Modifier = Modifier,
-    onRequestAttachLocalSource: (() -> Unit)? = null
+    onRequestAttachLocalSource: (() -> Unit)? = null,
+    onOpenDiscoverWorkDetail: ((extensionId: String, workId: String, title: String) -> Unit)? = null,
+    onCheckRemoteUpdates: (() -> Unit)? = null,
+    onEnqueueRemoteUpdate: (() -> Unit)? = null,
+    onClearRemoteCache: (() -> Unit)? = null
 ) {
     val horizontalPadding = AperireScaffoldDefaults.ContentHorizontalPadding
     val sheetContext = LocalContext.current
@@ -3015,7 +3088,7 @@ private fun BookDetailSheet(
                                 .padding(horizontal = horizontalPadding)
                                 .padding(top = 4.dp, bottom = 4.dp)
                         ) {
-                            if (!book.hasLocalSource) {
+                            if (!book.isReadable) {
                                 val bannerTitleRes = if (book.isArchived) {
                                     R.string.book_detail_removed_banner_title
                                 } else {
@@ -3139,6 +3212,239 @@ private fun BookDetailSheet(
                                     )
                                 }
                             }
+
+                            val remoteBinding = if (!isLightweightPreview) animatedLoadState.remoteBinding else null
+                            if (remoteBinding != null) {
+                                val remoteCheck = animatedLoadState.lastRemoteUpdateCheck
+                                val pendingUpdateCount = (remoteCheck?.newChapterCount ?: 0) + (remoteCheck?.updatedChapterCount ?: 0)
+                                val hasRemoteUpdate = remoteBinding.hasUnreadRemoteUpdate || pendingUpdateCount > 0
+                                val sourceTitle = animatedLoadState.remoteSourceName
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: remoteBinding.extensionId
+                                val statusRes = remoteBinding.workStatus.labelResOrNull()
+                                val cachedChapterCount = animatedLoadState.cachedChapterCount
+                                val totalKnownChapters = maxOf(
+                                    remoteBinding.latestKnownChapterCount,
+                                    animatedLoadState.totalChapters
+                                )
+                                val subtitleParts = buildList {
+                                    statusRes?.let { add(stringResource(it)) }
+                                    if (totalKnownChapters > 0) {
+                                        add(
+                                            stringResource(
+                                                R.string.discover_remote_cache_progress,
+                                                cachedChapterCount.coerceAtMost(totalKnownChapters),
+                                                totalKnownChapters
+                                            )
+                                        )
+                                    }
+                                }
+
+                                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                                    item(key = "remote_source_header") {
+                                        ExpressiveSegmentedListItem(
+                                            selected = false,
+                                            onClick = if (onOpenDiscoverWorkDetail != null) {
+                                                {
+                                                    onOpenDiscoverWorkDetail(
+                                                        remoteBinding.extensionId,
+                                                        remoteBinding.remoteWorkId,
+                                                        book.title
+                                                    )
+                                                }
+                                            } else {
+                                                null
+                                            },
+                                            leadingContent = {
+                                                Icon(
+                                                    imageVector = AperireIcons.Public,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            },
+                                            content = {
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = sourceTitle,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        if (hasRemoteUpdate) {
+                                                            StaticInfoPill(
+                                                                text = if (pendingUpdateCount > 0) {
+                                                                    stringResource(
+                                                                        R.string.discover_remote_updates_found,
+                                                                        pendingUpdateCount
+                                                                    )
+                                                                } else {
+                                                                    stringResource(R.string.discover_update_available)
+                                                                },
+                                                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                                            )
+                                                        }
+                                                    }
+                                                    if (subtitleParts.isNotEmpty()) {
+                                                        Text(
+                                                            text = subtitleParts.joinToString(" · "),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            trailingContent = if (onOpenDiscoverWorkDetail != null) {
+                                                {
+                                                    Icon(
+                                                        imageVector = AperireIcons.KeyboardArrowRight,
+                                                        contentDescription = stringResource(R.string.discover_remote_source_view),
+                                                        tint = MaterialTheme.colorScheme.outline
+                                                    )
+                                                }
+                                            } else {
+                                                null
+                                            }
+                                        )
+                                    }
+
+                                    if (onCheckRemoteUpdates != null || onEnqueueRemoteUpdate != null) {
+                                        item(key = "remote_source_actions") {
+                                            ExpressiveSegmentedListItem(
+                                                selected = false,
+                                                content = {
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(vertical = 2.dp)
+                                                    ) {
+                                                        if (onCheckRemoteUpdates != null) {
+                                                            FilledTonalButton(
+                                                                onClick = onCheckRemoteUpdates,
+                                                                enabled = !animatedLoadState.isCheckingRemoteUpdate,
+                                                                shape = PillShape,
+                                                                modifier = Modifier.weight(1f)
+                                                            ) {
+                                                                if (animatedLoadState.isCheckingRemoteUpdate) {
+                                                                    CircularProgressIndicator(
+                                                                        strokeWidth = 2.dp,
+                                                                        modifier = Modifier.size(16.dp)
+                                                                    )
+                                                                } else {
+                                                                    Icon(
+                                                                        imageVector = AperireIcons.Sync,
+                                                                        contentDescription = null,
+                                                                        modifier = Modifier.size(16.dp)
+                                                                    )
+                                                                }
+                                                                Spacer(modifier = Modifier.width(6.dp))
+                                                                Text(
+                                                                    text = stringResource(
+                                                                        if (animatedLoadState.isCheckingRemoteUpdate) {
+                                                                            R.string.discover_remote_checking_updates
+                                                                        } else {
+                                                                            R.string.discover_remote_check_updates
+                                                                        }
+                                                                    ),
+                                                                    maxLines = 1,
+                                                                    overflow = TextOverflow.Ellipsis
+                                                                )
+                                                            }
+                                                        }
+
+                                                        if (onEnqueueRemoteUpdate != null) {
+                                                            val updateLabel = when {
+                                                                pendingUpdateCount > 0 -> stringResource(
+                                                                    R.string.discover_remote_update_now_count,
+                                                                    pendingUpdateCount
+                                                                )
+                                                                hasRemoteUpdate -> stringResource(
+                                                                    R.string.discover_remote_update_now
+                                                                )
+                                                                else -> stringResource(
+                                                                    R.string.discover_remote_cache_all
+                                                                )
+                                                            }
+                                                            if (hasRemoteUpdate) {
+                                                                Button(
+                                                                    onClick = onEnqueueRemoteUpdate,
+                                                                    shape = PillShape,
+                                                                    modifier = Modifier.weight(1f)
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = AperireIcons.Download,
+                                                                        contentDescription = null,
+                                                                        modifier = Modifier.size(16.dp)
+                                                                    )
+                                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                                    Text(
+                                                                        text = updateLabel,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                }
+                                                            } else {
+                                                                FilledTonalButton(
+                                                                    onClick = onEnqueueRemoteUpdate,
+                                                                    shape = PillShape,
+                                                                    modifier = Modifier.weight(1f)
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = AperireIcons.Download,
+                                                                        contentDescription = null,
+                                                                        modifier = Modifier.size(16.dp)
+                                                                    )
+                                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                                    Text(
+                                                                        text = updateLabel,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    if (cachedChapterCount > 0 && onClearRemoteCache != null) {
+                                        item(key = "remote_clear_cache") {
+                                            ExpressiveSegmentedListItem(
+                                                selected = false,
+                                                onClick = onClearRemoteCache,
+                                                leadingContent = {
+                                                    Icon(
+                                                        imageVector = AperireIcons.Delete,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                },
+                                                content = {
+                                                    Text(
+                                                        text = stringResource(R.string.discover_remote_clear_cache),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -3246,7 +3552,7 @@ private fun BookDetailSheet(
                         }
                     }
 
-                    if (!isLightweightPreview && (book.hasLocalSource || animatedLoadState.flatItems.isNotEmpty())) {
+                    if (!isLightweightPreview && (book.isReadable || animatedLoadState.flatItems.isNotEmpty())) {
                         item(key = "section_header_toc") {
                             SectionHeader(
                                 title = "${stringResource(R.string.book_detail_section_toc)} (${animatedLoadState.totalChapters})",
@@ -3378,7 +3684,7 @@ private fun BookDetailSheet(
                                             ?: bookmark.chapterTitle.orEmpty()
                                         ExpressiveSegmentedListItem(
                                             selected = false,
-                                            onClick = if (!book.hasLocalSource) null else {
+                                            onClick = if (!book.isReadable) null else {
                                                 { onSelectChapter(bookmark.chapterIndex) }
                                             },
                                             leadingContent = {

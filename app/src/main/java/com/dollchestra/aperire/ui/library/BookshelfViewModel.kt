@@ -124,6 +124,7 @@ data class BookshelfUiState(
     val categoryPages: Map<String, BookshelfCategoryPageData> = emptyMap(),
     val readingProgressMap: Map<Long, ReadingProgress> = emptyMap(),
     val uploadingBookProgressMap: Map<Long, Float?> = emptyMap(),
+    val unreadUpdateBookUuids: Set<String> = emptySet(),
     val selectedCategory: BookshelfCategory = BookshelfCategory.All,
     val allCategories: List<BookshelfCategory> = BookshelfCategory.BUILT_IN,
     val categoryBookCounts: Map<String, Int> = emptyMap(),
@@ -167,6 +168,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         AppDataRegistry.cloudSyncRepository(application)
     }
     private val cloudTransferManager = AppDataRegistry.cloudTransferManager(application)
+    private val extensionDownloadExecutor = AppDataRegistry.extensionDownloadExecutor(application)
 
     private val _snapshot = MutableStateFlow(BookshelfSnapshot())
 
@@ -622,19 +624,36 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             initialValue = emptyMap()
         )
 
+    private val unreadUpdateBookUuids: StateFlow<Set<String>> = extensionDownloadExecutor.observeAllBindings()
+        .map { bindings ->
+            bindings.asSequence()
+                .filter { it.hasUnreadRemoteUpdate }
+                .map { it.bookUuid }
+                .toSet()
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = emptySet()
+        )
+
     val uiState: StateFlow<BookshelfUiState> = combine(
         _snapshot,
-        combine(readingProgressMap, uploadingBookProgressMap) { progress, uploads -> progress to uploads },
+        combine(readingProgressMap, uploadingBookProgressMap, unreadUpdateBookUuids) { progress, uploads, unreadUpdates ->
+            Triple(progress, uploads, unreadUpdates)
+        },
         _isRefreshing,
         _activeGroupPath,
         combine(_searchQuery, _searchFilter) { query, filter -> query to filter }
-    ) { snap, (progressMap, uploadProgressMap), refreshing, activePath, (query, filter) ->
+    ) { snap, (progressMap, uploadProgressMap, unreadUpdates), refreshing, activePath, (query, filter) ->
         BookshelfUiState(
             books = snap.books,
             displayItems = snap.displayItems,
             categoryPages = snap.categoryPages,
             readingProgressMap = progressMap,
             uploadingBookProgressMap = uploadProgressMap,
+            unreadUpdateBookUuids = unreadUpdates,
             selectedCategory = snap.selectedCategory,
             allCategories = snap.allCategories,
             categoryBookCounts = snap.categoryBookCounts,
