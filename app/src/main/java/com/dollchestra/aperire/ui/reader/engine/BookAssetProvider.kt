@@ -7,6 +7,9 @@ import android.os.SystemClock
 import android.util.Log
 import android.webkit.WebResourceResponse
 import androidx.collection.LruCache
+import com.dollchestra.aperire.data.extension.builder.OnlineChapterBundleFormatter
+import com.dollchestra.aperire.data.extension.repo.OnlineChapterAssetLoader
+import com.dollchestra.aperire.data.extension.repo.OnlineChapterBundleResult
 import com.dollchestra.aperire.data.parser.BookArchive
 import com.dollchestra.aperire.data.parser.BookArchiveOpener
 import com.dollchestra.aperire.data.parser.ChineseScriptConverter
@@ -32,9 +35,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 internal class BookSession(
     private val context: Context,
@@ -246,7 +251,7 @@ object BookSessionPool {
         chapters: List<Chapter>,
         chapterIndices: List<Int>
     ) {
-        if (chapterIndices.isEmpty() || chapters.isEmpty()) return
+        if (chapterIndices.isEmpty() || chapters.isEmpty() || !book.hasLocalSource) return
         val session = acquire(context, book, EpubChapterPipeline())
         try {
             if (BookFormat.isArchiveFormat(book.format)) {
@@ -357,9 +362,18 @@ class BookAssetProvider(
     pipeline: EpubChapterPipeline = EpubChapterPipeline(),
     archiveFactory: (() -> BookArchive)? = null,
     txtChannelFactory: (() -> FileChannel)? = null,
-    private val chineseConversionProvider: () -> ChineseConversionMode = { ChineseConversionMode.None }
+    private val chineseConversionProvider: () -> ChineseConversionMode = { ChineseConversionMode.None },
+    private val onlineChapterLoader: OnlineChapterAssetLoader? = null,
+    isEphemeralOnline: Boolean = false
 ) : AutoCloseable {
-    private val isPooledSession = archiveFactory == null && txtChannelFactory == null
+    private val isOnlineStreamingBook: Boolean = !book.hasLocalSource && book.isOnlineStreamable
+    private val onlineExtensionKey: Pair<String, String>? = book.parseOnlineExtensionKey()
+    @Volatile
+    private var activeBookId: Long = book.id
+    @Volatile
+    private var ephemeralOnlineFlag: Boolean = isEphemeralOnline
+
+    private val isPooledSession = !isOnlineStreamingBook && archiveFactory == null && txtChannelFactory == null
     private val session: BookSession = if (isPooledSession) {
         BookSessionPool.acquire(context.applicationContext, book, pipeline)
     } else {
@@ -380,6 +394,11 @@ class BookAssetProvider(
     val virtualDomain: String = getVirtualDomain(book.bookUuid)
     val resourcePrefix: String = getResourcePrefix(book.bookUuid)
 
+    fun promoteToPersistedBook(realBookId: Long) {
+        activeBookId = realBookId
+        ephemeralOnlineFlag = false
+    }
+
     internal fun hasOpenArchive(): Boolean = session.hasOpenArchive()
 
     internal fun hasOpenTxtChannel(): Boolean = session.hasOpenTxtChannel()
@@ -393,37 +412,77 @@ class BookAssetProvider(
             val chapters = chaptersProvider()
             if (chapters.isEmpty()) return@launch
 
+            if (isOnlineStreamingBook) {
+                preloadNextOnlineChapter(chapters, centerChapterIndex)
+                return@launch
+            }
+
             val windowIndices = buildWindowIndices(centerChapterIndex, chapters.indices)
             if (BookFormat.isArchiveFormat(book.format)) {
-                val archive = session.resolveArchive() ?: return@launch
-                for (idx in windowIndices) {
-                    if (!isActive || isClosed.get()) return@launch
-                    if (archive.hasPendingForegroundRead()) {
-                        delay(FOREGROUND_YIELD_WINDOW_MS)
-                    }
-                    val ch = chapters[idx]
-                    try {
-                        session.pipeline.processChapterBundleJson(
-                            archive = archive,
-                            bookId = book.id,
-                            targetPath = ch.primaryResourcePath,
-                            chapters = chapters,
-                            resourcePrefix = resourcePrefix,
-                            resolvedChapter = ch
-                        )
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Preload chapter window bundle failed for idx=$idx: ${e.message}")
-                    }
-                }
+                preloadArchiveWindow(chapters, windowIndices)
             } else if (book.format.equals("txt", ignoreCase = true)) {
-                val channel = session.resolveTxtChannel() ?: return@launch
-                for (idx in windowIndices) {
-                    if (!isActive || isClosed.get()) return@launch
-                    session.getOrLoadTxtBundleJson(channel, chapters[idx])
-                }
+                preloadTxtWindow(chapters, windowIndices)
             }
+        }
+    }
+
+    private suspend fun preloadNextOnlineChapter(
+        chapters: List<Chapter>,
+        centerChapterIndex: Int,
+    ) {
+        val loader = onlineChapterLoader ?: return
+        val (extensionId, workId) = onlineExtensionKey ?: return
+        val nextChapter = chapters.getOrNull(centerChapterIndex + 1) ?: return
+        if (!currentCoroutineContext().isActive || isClosed.get()) return
+        runCatching {
+            loader.loadChapterBundle(
+                extensionId = extensionId,
+                workId = workId,
+                bookId = activeBookId,
+                bookUuid = book.bookUuid,
+                chapter = nextChapter,
+                resourcePrefix = resourcePrefix,
+                isEphemeral = ephemeralOnlineFlag,
+            )
+        }
+    }
+
+    private suspend fun preloadArchiveWindow(
+        chapters: List<Chapter>,
+        windowIndices: List<Int>,
+    ) {
+        val archive = session.resolveArchive() ?: return
+        for (idx in windowIndices) {
+            if (!currentCoroutineContext().isActive || isClosed.get()) return
+            if (archive.hasPendingForegroundRead()) {
+                delay(FOREGROUND_YIELD_WINDOW_MS)
+            }
+            val ch = chapters[idx]
+            try {
+                session.pipeline.processChapterBundleJson(
+                    archive = archive,
+                    bookId = book.id,
+                    targetPath = ch.primaryResourcePath,
+                    chapters = chapters,
+                    resourcePrefix = resourcePrefix,
+                    resolvedChapter = ch
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Preload chapter window bundle failed for idx=$idx: ${e.message}")
+            }
+        }
+    }
+
+    private suspend fun preloadTxtWindow(
+        chapters: List<Chapter>,
+        windowIndices: List<Int>,
+    ) {
+        val channel = session.resolveTxtChannel() ?: return
+        for (idx in windowIndices) {
+            if (!currentCoroutineContext().isActive || isClosed.get()) return
+            session.getOrLoadTxtBundleJson(channel, chapters[idx])
         }
     }
 
@@ -463,6 +522,7 @@ class BookAssetProvider(
         onHarvestComplete: ((illustrations: List<BookIllustration>) -> Unit)?
     ): Boolean = !isClosed.get() &&
         onHarvestComplete != null &&
+        book.hasLocalSource &&
         BookFormat.isArchiveFormat(book.format) &&
         book.illustrationsJson == null
 
@@ -540,6 +600,10 @@ class BookAssetProvider(
         val relPath = Uri.decode(rawRelPath) ?: rawRelPath
         val chapterParam = extractChapterQueryParam(reqUrl)
         val targetPath = ReaderPathMath.normalizePath(relPath)
+
+        if (isOnlineStreamingBook) {
+            return provideOnlineAsset(targetPath, chapterParam)
+        }
 
         if (BookFormat.isArchiveFormat(book.format)) {
             val archive = session.resolveArchive() ?: return ReaderAssetCache.createNotFoundResponse()
@@ -649,6 +713,83 @@ class BookAssetProvider(
         }
 
         return ReaderAssetCache.createNotFoundResponse()
+    }
+
+    private fun provideOnlineAsset(
+        targetPath: String,
+        chapterParam: Int?
+    ): WebResourceResponse {
+        val loader = onlineChapterLoader ?: return ReaderAssetCache.createNotFoundResponse()
+        val (extensionId, workId) = onlineExtensionKey ?: return ReaderAssetCache.createNotFoundResponse()
+
+        if (targetPath.startsWith(OnlineChapterBundleFormatter.PROXY_IMAGE_PREFIX)) {
+            val image = runCatching {
+                runBlocking(Dispatchers.IO) {
+                    loader.loadProxiedImage(
+                        extensionId = extensionId,
+                        bookUuid = book.bookUuid,
+                        relativePath = targetPath,
+                        isEphemeral = ephemeralOnlineFlag,
+                    )
+                }
+            }.getOrNull() ?: return ReaderAssetCache.createNotFoundResponse()
+            if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
+            return ReaderAssetCache.createBytesResponse(
+                mimeType = image.mimeType,
+                encoding = null,
+                bytes = image.bytes,
+                cacheControl = MEDIA_CACHE_CONTROL,
+                extraHeaders = ACCEPT_RANGES_HEADER,
+            )
+        }
+
+        val isChapterRequest = chapterParam != null ||
+            targetPath.endsWith(".xhtml", ignoreCase = true) ||
+            targetPath.endsWith(".html", ignoreCase = true) ||
+            targetPath.endsWith(".htm", ignoreCase = true)
+        if (!isChapterRequest) {
+            return ReaderAssetCache.createNotFoundResponse()
+        }
+
+        val chapters = chaptersProvider()
+        val matchedChapter = chapterParam?.let { idx ->
+            chapters.getOrNull(idx)?.takeIf { it.index == idx } ?: chapters.find { it.index == idx }
+        }
+            ?: chapters.find { it.primaryResourcePath.equals(targetPath, ignoreCase = true) }
+            ?: return ReaderAssetCache.createNotFoundResponse()
+
+        val result = runBlocking(Dispatchers.IO) {
+            loader.loadChapterBundle(
+                extensionId = extensionId,
+                workId = workId,
+                bookId = activeBookId,
+                bookUuid = book.bookUuid,
+                chapter = matchedChapter,
+                resourcePrefix = resourcePrefix,
+                isEphemeral = ephemeralOnlineFlag,
+            )
+        }
+        if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
+
+        return when (result) {
+            is OnlineChapterBundleResult.Success -> buildJsonResponse(result.bundleJson)
+            is OnlineChapterBundleResult.Failure -> {
+                val payload = """{"error":"${result.kind.name}","message":${org.json.JSONObject.quote(result.message)}}"""
+                val bytes = payload.toByteArray(Charsets.UTF_8)
+                WebResourceResponse(
+                    "application/json",
+                    "UTF-8",
+                    ByteArrayInputStream(bytes)
+                ).apply {
+                    setStatusCodeAndReasonPhrase(result.kind.httpStatus, result.kind.reasonPhrase)
+                    responseHeaders = buildMap {
+                        put("Cache-Control", "no-store")
+                        put("Content-Length", bytes.size.toString())
+                        result.retryAfterMs?.let { put("X-Retry-After-Ms", it.toString()) }
+                    }
+                }
+            }
+        }
     }
 
     private fun buildJsonResponse(json: String): WebResourceResponse {

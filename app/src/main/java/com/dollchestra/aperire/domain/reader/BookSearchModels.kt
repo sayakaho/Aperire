@@ -19,7 +19,8 @@ data class BookSearchState(
     val totalChapters: Int = 0,
     val results: List<BookSearchMatch> = emptyList(),
     val hasMoreTruncated: Boolean = false,
-    val activeMatch: BookSearchMatch? = null
+    val activeMatch: BookSearchMatch? = null,
+    val skippedUncachedChapters: Int = 0
 )
 
 /**

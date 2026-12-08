@@ -201,6 +201,7 @@ sealed class ReaderInboundCommand {
         val minChapterIndex: Int,
         val chapterUrls: List<String?>,
         val expandedPreloadWindow: Boolean = false,
+        val conservativePreload: Boolean = false,
     ) : ReaderInboundCommand()
 
     @Serializable

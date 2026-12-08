@@ -517,4 +517,19 @@
     <string name="reader_cover_updated">表紙を更新しました</string>
     <string name="reader_cover_restored">元の表紙に戻しました</string>
     <string name="reader_cover_update_failed">表紙の更新に失敗しました</string>
+
+    <!-- オンライン読書 (Online Streaming Reader) -->
+    <string name="reader_add_to_shelf">本棚に追加</string>
+    <string name="reader_added_to_shelf_toast">本棚に追加しました</string>
+    <string name="reader_add_to_shelf_failed_toast">本棚への追加に失敗しました</string>
+    <string name="reader_online_loading_chapter">章を読み込み中…</string>
+    <string name="reader_online_error_auth_title">ログインが必要です</string>
+    <string name="reader_online_error_auth_desc">この章を読むにはログインしてください。</string>
+    <string name="reader_online_error_rate_limit_title">リクエストが集中しています</string>
+    <string name="reader_online_error_rate_limit_desc">アクセス制限中です。しばらくしてから再試行してください。</string>
+    <string name="reader_online_error_network_title">章を読み込めません</string>
+    <string name="reader_online_error_network_desc">ネットワーク接続を確認して再試行してください。</string>
+    <string name="reader_online_action_retry">再試行</string>
+    <string name="reader_online_action_login">ログイン</string>
+    <string name="reader_search_cached_only_hint">キャッシュ済みの章のみ検索（未キャッシュ %1$d 章を除外）</string>
 </resources>

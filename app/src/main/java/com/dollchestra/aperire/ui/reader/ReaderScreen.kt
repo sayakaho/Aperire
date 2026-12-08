@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -35,10 +36,13 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -49,12 +53,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -131,6 +137,7 @@ private val DEFAULT_SELECTION_TOOLBAR_HEIGHT = 44.dp
 private const val CONTROLS_BACK_ALPHA_FACTOR = 0.85f
 private const val CONTROLS_TOP_BACK_SCALE_FACTOR = 0.04f
 private const val CONTROLS_BOTTOM_BACK_SCALE_FACTOR = 0.06f
+private const val ONLINE_LOADING_DELAY_MS = 250L
 
 // region 1. Entry & Orchestration
 @Composable
@@ -140,6 +147,8 @@ fun ReaderScreen(
     isOpeningAsCover: Boolean = false,
     onBack: () -> Unit,
     onNavigateToBookDetail: ((Long) -> Unit)? = null,
+    onNavigateToDiscoverWorkDetail: ((extensionId: String, workId: String) -> Unit)? = null,
+    onOpenExtensionLogin: ((extensionId: String) -> Unit)? = null,
     onActiveBookChange: (Long) -> Unit = {},
     onNavigateToCustomCss: () -> Unit = {},
     onNavigateToFontSettings: () -> Unit = {},
@@ -158,9 +167,10 @@ fun ReaderScreen(
     val bookmarks by viewModel.bookmarks.collectAsState()
     val searchState by viewModel.searchState.collectAsState()
     val ttsState by viewModel.ttsState.collectAsState()
+    val screenScope = rememberCoroutineScope()
     val latestOnActiveBookChange by rememberUpdatedState(onActiveBookChange)
     LaunchedEffect(uiState.book?.id) {
-        uiState.book?.id?.let(latestOnActiveBookChange)
+        uiState.book?.id?.takeIf { it > 0L }?.let(latestOnActiveBookChange)
     }
     val isCurrentBookTtsActive = ttsState.isActive && ttsState.bookId == uiState.book?.id
     val activeTtsHighlight = remember(ttsState, uiState.book?.id) {
@@ -543,6 +553,7 @@ fun ReaderScreen(
                     if (!latestIsParentTransitioning) {
                         viewModel.resumeReadingSession()
                         viewModel.pruneExpiredJumpHistory()
+                        viewModel.onResumeAfterPotentialLogin()
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
@@ -808,14 +819,27 @@ fun ReaderScreen(
                 modifier = Modifier.fillMaxSize()
             ) {
                 if (isTerminalFailure) {
+                    val errorExtId = uiState.onlineExtensionId
+                    val loadFailedReason = (uiState.contentState as? BookContentState.Error)
+                        ?.reason as? BookContentErrorReason.LoadFailed
+                    val isAuthContentError = loadFailedReason?.onlineErrorKind == ReaderOnlineErrorKind.AUTH_REQUIRED
                     ReaderContentFallbackView(
                         contentState = uiState.contentState,
-                        onBack = handleBack
+                        onBack = handleBack,
+                        onRetry = if (uiState.isOnlineStreaming) viewModel::retryCurrentChapter else null,
+                        onLogin = if (isAuthContentError && !errorExtId.isNullOrBlank() && onOpenExtensionLogin != null) {
+                            { onOpenExtensionLogin(errorExtId) }
+                        } else {
+                            null
+                        },
                     )
                 } else {
                     val activeSearchHighlights = if (isSearchPanelOpen) searchState else BookSearchState()
                     val canvasState = remember(
                         uiState.book?.id,
+                        uiState.book?.bookUuid,
+                        uiState.isEphemeralOnline,
+                        uiState.chapterLoadStatus,
                         uiState.currentChapterIndex,
                         uiState.seekRequestId,
                         uiState.initialCharOffset,
@@ -1056,6 +1080,68 @@ fun ReaderScreen(
                         }
                     }
                 }
+
+                val isOnlineBusy = uiState.isOnlineStreaming && (
+                    uiState.contentState is BookContentState.Loading ||
+                        uiState.chapterLoadStatus is ReaderChapterLoadStatus.Loading
+                    )
+                var showDelayedOnlineLoading by remember { mutableStateOf(false) }
+                LaunchedEffect(isOnlineBusy) {
+                    if (isOnlineBusy) {
+                        delay(ONLINE_LOADING_DELAY_MS)
+                        showDelayedOnlineLoading = true
+                    } else {
+                        showDelayedOnlineLoading = false
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = showDelayedOnlineLoading && !isTerminalFailure && uiState.chapterLoadStatus !is ReaderChapterLoadStatus.Error,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(150)),
+                    modifier = Modifier.align(Alignment.Center),
+                ) {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                        tonalElevation = 4.dp,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.2.dp,
+                            )
+                            Text(
+                                text = stringResource(R.string.reader_online_loading_chapter),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+
+                val chapterError = uiState.chapterLoadStatus as? ReaderChapterLoadStatus.Error
+                if (chapterError != null && !isTerminalFailure) {
+                    val extIdForLogin = uiState.onlineExtensionId
+                    OnlineChapterErrorOverlay(
+                        error = chapterError,
+                        onRetry = viewModel::retryCurrentChapter,
+                        onLogin = if (chapterError.kind == ReaderOnlineErrorKind.AUTH_REQUIRED &&
+                            !extIdForLogin.isNullOrBlank() &&
+                            onOpenExtensionLogin != null
+                        ) {
+                            { onOpenExtensionLogin(extIdForLogin) }
+                        } else {
+                            null
+                        },
+                        onBack = handleBack,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
             }
 
             AnimatedVisibility(
@@ -1085,14 +1171,42 @@ fun ReaderScreen(
                     }
                 }
 
+                val openDetailAction: (() -> Unit)? = when {
+                    uiState.isEphemeralOnline &&
+                        !uiState.onlineExtensionId.isNullOrBlank() &&
+                        !uiState.onlineWorkId.isNullOrBlank() &&
+                        onNavigateToDiscoverWorkDetail != null -> {
+                        {
+                            chromeMode = chromeMode.reduce(ChromeEvent.DismissControls)
+                            onNavigateToDiscoverWorkDetail(uiState.onlineExtensionId!!, uiState.onlineWorkId!!)
+                        }
+                    }
+                    uiState.book != null && uiState.book!!.id > 0L && onNavigateToBookDetail != null -> {
+                        val targetId = uiState.book!!.id
+                        {
+                            chromeMode = chromeMode.reduce(ChromeEvent.DismissControls)
+                            onNavigateToBookDetail(targetId)
+                        }
+                    }
+                    else -> null
+                }
+
                 ReaderTopBar(
                     visible = isControlsVisible,
                     title = uiState.book?.title ?: "",
                     onBack = handleBack,
-                    onOpenDetail = uiState.book?.let { b ->
-                        {
-                            chromeMode = chromeMode.reduce(ChromeEvent.DismissControls)
-                            onNavigateToBookDetail?.invoke(b.id)
+                    onOpenDetail = openDetailAction,
+                    showAddToShelf = uiState.isEphemeralOnline,
+                    isAddingToShelf = uiState.isAddingToShelf,
+                    onAddToShelf = {
+                        screenScope.launch {
+                            val result = viewModel.addCurrentOnlineBookToShelf()
+                            val msg = if (result.isSuccess) {
+                                resources.getString(R.string.reader_added_to_shelf_toast)
+                            } else {
+                                resources.getString(R.string.reader_add_to_shelf_failed_toast)
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                         }
                     },
                     modifier = Modifier
@@ -1261,6 +1375,68 @@ fun ReaderScreen(
                         isAutoHideRailVisible = true
                     }
                 }
+            }
+
+            val isOnlineBusy = uiState.isOnlineStreaming && (
+                uiState.contentState is BookContentState.Loading ||
+                    uiState.chapterLoadStatus is ReaderChapterLoadStatus.Loading
+                )
+            var showDelayedOnlineLoading by remember { mutableStateOf(false) }
+            LaunchedEffect(isOnlineBusy) {
+                if (isOnlineBusy) {
+                    delay(ONLINE_LOADING_DELAY_MS)
+                    showDelayedOnlineLoading = true
+                } else {
+                    showDelayedOnlineLoading = false
+                }
+            }
+
+            AnimatedVisibility(
+                visible = showDelayedOnlineLoading && !isTerminalFailure && uiState.chapterLoadStatus !is ReaderChapterLoadStatus.Error,
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(150)),
+                modifier = Modifier.align(Alignment.Center),
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                    tonalElevation = 4.dp,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.2.dp,
+                        )
+                        Text(
+                            text = stringResource(R.string.reader_online_loading_chapter),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+
+            val chapterError = uiState.chapterLoadStatus as? ReaderChapterLoadStatus.Error
+            if (chapterError != null && !isTerminalFailure) {
+                val extIdForLogin = uiState.onlineExtensionId
+                OnlineChapterErrorOverlay(
+                    error = chapterError,
+                    onRetry = viewModel::retryCurrentChapter,
+                    onLogin = if (chapterError.kind == ReaderOnlineErrorKind.AUTH_REQUIRED &&
+                        !extIdForLogin.isNullOrBlank() &&
+                        onOpenExtensionLogin != null
+                    ) {
+                        { onOpenExtensionLogin(extIdForLogin) }
+                    } else {
+                        null
+                    },
+                    onBack = handleBack,
+                    modifier = Modifier.align(Alignment.Center),
+                )
             }
 
             val isAutoHideCountdownActive = settings.jumpTrailDisplayMode == JumpTrailDisplayMode.AutoHide &&
@@ -1676,10 +1852,101 @@ internal data class ReaderSystemBarsState(
 
 // region 3. Fallback View
 @Composable
+private fun OnlineChapterErrorOverlay(
+    error: ReaderChapterLoadStatus.Error,
+    onRetry: () -> Unit,
+    onLogin: (() -> Unit)?,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val (icon, titleRes, descRes) = when (error.kind) {
+        ReaderOnlineErrorKind.AUTH_REQUIRED -> Triple(
+            AperireIcons.Lock,
+            R.string.reader_online_error_auth_title,
+            R.string.reader_online_error_auth_desc,
+        )
+        ReaderOnlineErrorKind.RATE_LIMITED -> Triple(
+            AperireIcons.ErrorOutline,
+            R.string.reader_online_error_rate_limit_title,
+            R.string.reader_online_error_rate_limit_desc,
+        )
+        ReaderOnlineErrorKind.NETWORK_ERROR,
+        ReaderOnlineErrorKind.UNKNOWN -> Triple(
+            AperireIcons.CloudOff,
+            R.string.reader_online_error_network_title,
+            R.string.reader_online_error_network_desc,
+        )
+    }
+
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 4.dp,
+        modifier = modifier
+            .padding(horizontal = 28.dp)
+            .widthIn(max = 360.dp)
+            .fillMaxWidth(),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(36.dp),
+            )
+            Text(
+                text = stringResource(titleRes),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = stringResource(descRes),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onLogin != null) {
+                    Button(onClick = onLogin) {
+                        Text(text = stringResource(R.string.reader_online_action_login))
+                    }
+                    FilledTonalButton(onClick = onRetry) {
+                        Text(text = stringResource(R.string.reader_online_action_retry))
+                    }
+                } else {
+                    Button(onClick = onRetry) {
+                        Text(text = stringResource(R.string.reader_online_action_retry))
+                    }
+                    TextButton(onClick = onBack) {
+                        Text(text = stringResource(R.string.reader_back))
+                    }
+                }
+            }
+            if (onLogin != null) {
+                TextButton(onClick = onBack) {
+                    Text(text = stringResource(R.string.reader_back))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ReaderContentFallbackView(
     contentState: BookContentState,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null,
+    onLogin: (() -> Unit)? = null,
 ) {
     val isEmpty = contentState is BookContentState.Empty
     val icon = if (isEmpty) AperireIcons.Info else AperireIcons.ErrorOutline
@@ -1739,8 +2006,35 @@ private fun ReaderContentFallbackView(
                     )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
-                Button(onClick = onBack) {
-                    Text(text = stringResource(R.string.reader_back))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (onLogin != null) {
+                        Button(onClick = onLogin) {
+                            Text(text = stringResource(R.string.reader_online_action_login))
+                        }
+                    }
+                    if (onRetry != null) {
+                        if (onLogin != null) {
+                            FilledTonalButton(onClick = onRetry) {
+                                Text(text = stringResource(R.string.reader_online_action_retry))
+                            }
+                        } else {
+                            Button(onClick = onRetry) {
+                                Text(text = stringResource(R.string.reader_online_action_retry))
+                            }
+                        }
+                    }
+                    if (onRetry != null || onLogin != null) {
+                        TextButton(onClick = onBack) {
+                            Text(text = stringResource(R.string.reader_back))
+                        }
+                    } else {
+                        Button(onClick = onBack) {
+                            Text(text = stringResource(R.string.reader_back))
+                        }
+                    }
                 }
             }
         }

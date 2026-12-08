@@ -137,10 +137,11 @@ fun ReaderWebCanvas(
     }
     val latestResolvedLayout by rememberUpdatedState(resolvedLayout)
 
-    val activeWebViewHolder = remember(book.id) { AcquiredWebViewHolder() }
+    val sessionKey = book.bookUuid.ifBlank { book.id.toString() }
+    val activeWebViewHolder = remember(sessionKey) { AcquiredWebViewHolder() }
     lateinit var pageTurnController: NativePageTurnController
 
-    val controller = remember(book.id) {
+    val controller = remember(sessionKey) {
         WebEngineController().apply {
             seedSettingsSnapshot(
                 settings = settings,
@@ -187,7 +188,7 @@ fun ReaderWebCanvas(
     val latestSelectionActiveRef = rememberUpdatedState(controller.selectionActive.collectAsState().value)
     val latestPaintedBookUuidRef = rememberUpdatedState(controller.paintedBookUuid.collectAsState().value)
 
-    pageTurnController = remember(book.id, controller) {
+    pageTurnController = remember(sessionKey, controller) {
         NativePageTurnController(
             scope = coroutineScope,
             host = object : NativePageTurnHost {
@@ -230,13 +231,23 @@ fun ReaderWebCanvas(
         latestStateRef.value.onBindController?.invoke(controller)
     }
 
-    val assetProvider = remember(book.id, book.fileUri) {
+    val onlineChapterLoader = remember(context) {
+        AppDataRegistry.onlineChapterAssetLoader(context)
+    }
+    val assetProvider = remember(sessionKey, book.fileUri) {
         BookAssetProvider(
             context = context,
             book = book,
             chaptersProvider = { latestStateRef.value.uiState.chapters },
             chineseConversionProvider = { latestStateRef.value.settings.chineseConversion },
+            onlineChapterLoader = onlineChapterLoader,
+            isEphemeralOnline = state.uiState.isEphemeralOnline,
         )
+    }
+    LaunchedEffect(assetProvider, book.id, state.uiState.isEphemeralOnline) {
+        if (!state.uiState.isEphemeralOnline && book.id > 0L) {
+            assetProvider.promoteToPersistedBook(book.id)
+        }
     }
     DisposableEffect(assetProvider) {
         onDispose { assetProvider.close() }
@@ -292,6 +303,7 @@ fun ReaderWebCanvas(
                     controller.recoverFromFailure(seekingPhase.confirmedChapterIndex)
                 }
                 if (isExplicitSeek) lastDispatchedSeekId = currentSeekId
+                val conservativePreload = !currentBook.hasLocalSource && currentBook.isOnlineStreamable
                 controller.onChapterChanged(
                     bookUuid = currentBook.bookUuid,
                     chapter = resolvedChapter,
@@ -300,6 +312,7 @@ fun ReaderWebCanvas(
                     initialProgress = if (isExplicitSeek) currentState.uiState.initialChapterProgress else latestProgress,
                     initialCharOffset = if (isExplicitSeek) currentState.uiState.initialCharOffset else latestOffset,
                     targetImagePath = if (isWarmupOnCover) null else currentState.uiState.targetImagePath,
+                    conservativePreload = conservativePreload,
                 )
             }
         }
@@ -426,6 +439,7 @@ fun ReaderWebCanvas(
             if (seekingPhase?.isResync == true) {
                 controller.recoverFromFailure(seekingPhase.confirmedChapterIndex)
             }
+            val conservativePreload = !book.hasLocalSource && book.isOnlineStreamable
             controller.performSeek(
                 bookUuid = book.bookUuid,
                 chapter = chapter,
@@ -434,6 +448,7 @@ fun ReaderWebCanvas(
                 initialProgress = initialChapterProgress,
                 initialCharOffset = initialCharOffset,
                 targetImagePath = targetImagePath,
+                conservativePreload = conservativePreload,
             )
         }
     }

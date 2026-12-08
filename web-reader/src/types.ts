@@ -107,6 +107,7 @@ export interface MetadataState {
     canPullPrevBook?: boolean;
     canPullNextBook?: boolean;
     expandedPreloadWindow?: boolean;
+    conservativePreload?: boolean;
 }
 
 export interface ReaderState {

@@ -128,8 +128,9 @@ export class ChapterCache {
         const meta = getMetadata();
         const total = meta.totalChapters;
         const minIdx = meta.minChapterIndex;
-        const expanded = Boolean(meta.expandedPreloadWindow);
-        const offsets = expanded ? [1, -1, 2, 3, -2, 4] : [1, -1, 2];
+        const conservative = Boolean(meta.conservativePreload);
+        const expanded = !conservative && Boolean(meta.expandedPreloadWindow);
+        const offsets = conservative ? [1] : (expanded ? [1, -1, 2, 3, -2, 4] : [1, -1, 2]);
         const queue = offsets
             .map((offset) => centerIndex + offset)
             .filter((idx) => idx >= minIdx && idx < total);
@@ -145,9 +146,11 @@ export class ChapterCache {
                 return;
             }
             const idx = queue[cursor++];
-            const shouldWarmAssets = expanded
-                ? (idx === centerIndex + 1 || idx === centerIndex - 1 || idx === centerIndex + 2)
-                : (idx === centerIndex + 1 || idx === centerIndex - 1);
+            const shouldWarmAssets = conservative
+                ? (idx === centerIndex + 1)
+                : expanded
+                    ? (idx === centerIndex + 1 || idx === centerIndex - 1 || idx === centerIndex + 2)
+                    : (idx === centerIndex + 1 || idx === centerIndex - 1);
             const cached = this.bundleCache.get(idx);
 
             const scheduleStep = () => {

@@ -36,6 +36,7 @@ data class PendingChapterDispatch(
     val initialProgress: Float,
     val initialCharOffset: Int,
     val targetImagePath: String? = null,
+    val conservativePreload: Boolean = false,
 )
 
 /**
@@ -131,6 +132,7 @@ class WebEngineController : ReaderEngineHandle {
     private var configuredBookUuid: String? = null
     private var configuredChapterCount: Int = -1
     private var configuredExpandedPreload: Boolean = false
+    private var configuredConservativePreload: Boolean = false
 
     internal val lastPaletteCommand: ReaderInboundCommand.ApplyPalette? get() = appliedStyleSnapshot?.paletteCommand
     internal val lastTypographyCommand: ReaderInboundCommand.ApplyTypography? get() = appliedStyleSnapshot?.typographyCommand
@@ -420,6 +422,7 @@ class WebEngineController : ReaderEngineHandle {
         initialProgress: Float,
         initialCharOffset: Int,
         targetImagePath: String? = null,
+        conservativePreload: Boolean = false,
     ) {
         val minIdx = ReaderSeekMath.resolveMinChapterIndex(chapters)
         if (chapter.isCover || chapter.index < minIdx) {
@@ -436,10 +439,11 @@ class WebEngineController : ReaderEngineHandle {
             initialProgress = initialProgress,
             initialCharOffset = initialCharOffset,
             targetImagePath = targetImagePath,
+            conservativePreload = conservativePreload,
         )
         val toEnd = initialCharOffset == Int.MAX_VALUE
         val isAtFirstPage = !toEnd && initialProgress <= 0.05f
-        val configureCmd = buildConfigureCommandIfNeeded(bookUuid, chapters, minIdx)
+        val configureCmd = buildConfigureCommandIfNeeded(bookUuid, chapters, minIdx, conservativePreload)
 
         when (val current = _phase.value) {
             is WebEnginePhase.Detached -> {
@@ -533,10 +537,11 @@ class WebEngineController : ReaderEngineHandle {
         initialProgress: Float,
         initialCharOffset: Int,
         targetImagePath: String? = null,
+        conservativePreload: Boolean = false,
     ) {
         val current = _phase.value
         if (current is WebEnginePhase.Ready && current.activeBookUuid == bookUuid && seekRequestId <= 0L) return
-        performSeek(bookUuid, chapter, chapters, seekRequestId, initialProgress, initialCharOffset, targetImagePath)
+        performSeek(bookUuid, chapter, chapters, seekRequestId, initialProgress, initialCharOffset, targetImagePath, conservativePreload)
     }
 
     fun turnPage(forward: Boolean, instant: Boolean = false, silent: Boolean = false) =
@@ -645,7 +650,12 @@ class WebEngineController : ReaderEngineHandle {
             appendActiveHighlights()
             if (pendingNav != null) {
                 val minIdx = ReaderSeekMath.resolveMinChapterIndex(pendingNav.chapters)
-                buildConfigureCommandIfNeeded(pendingNav.bookUuid, pendingNav.chapters, minIdx)?.let { cfg ->
+                buildConfigureCommandIfNeeded(
+                    pendingNav.bookUuid,
+                    pendingNav.chapters,
+                    minIdx,
+                    pendingNav.conservativePreload
+                )?.let { cfg ->
                     removeAll { it is ReaderInboundCommand.ConfigureBook }
                     add(cfg)
                 }
@@ -702,6 +712,7 @@ class WebEngineController : ReaderEngineHandle {
             initialProgress = pending.initialProgress,
             initialCharOffset = pending.initialCharOffset,
             targetImagePath = pending.targetImagePath,
+            conservativePreload = pending.conservativePreload,
         )
     }
 
@@ -717,6 +728,7 @@ class WebEngineController : ReaderEngineHandle {
         configuredBookUuid = null
         configuredChapterCount = -1
         configuredExpandedPreload = false
+        configuredConservativePreload = false
     }
 
     private fun buildStyleSnapshot(
@@ -739,24 +751,26 @@ class WebEngineController : ReaderEngineHandle {
         bookUuid: String,
         chapters: List<Chapter>,
         minIdx: Int,
+        conservativePreload: Boolean = false,
     ): ReaderInboundCommand.ConfigureBook? {
-        val expandedPreload = BookAssetProvider.expandedPreloadWindowEnabled
-        if (
-            configuredBookUuid == bookUuid &&
-            configuredChapterCount == chapters.size &&
-            configuredExpandedPreload == expandedPreload
-        ) {
+        val expandedPreload = !conservativePreload && BookAssetProvider.expandedPreloadWindowEnabled
+        val isSameBook = configuredBookUuid == bookUuid && configuredChapterCount == chapters.size
+        val isSamePreload = configuredExpandedPreload == expandedPreload &&
+            configuredConservativePreload == conservativePreload
+        if (isSameBook && isSamePreload) {
             return null
         }
         configuredBookUuid = bookUuid
         configuredChapterCount = chapters.size
         configuredExpandedPreload = expandedPreload
+        configuredConservativePreload = conservativePreload
         return ReaderInboundCommand.ConfigureBook(
             bookUuid = bookUuid,
             totalChapters = chapters.size,
             minChapterIndex = minIdx,
             chapterUrls = BookAssetProvider.resolveChapterUrls(bookUuid, chapters),
             expandedPreloadWindow = expandedPreload,
+            conservativePreload = conservativePreload,
         )
     }
 
