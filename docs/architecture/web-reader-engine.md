@@ -2,7 +2,7 @@
 
 [← 返回架构总览](overview.md)
 
-本文档遵循信息金字塔编排规范，详细阐述 Aperire 的 **Web 富文本与纯文本统一阅读引擎与跨端渲染架构**。该系统将 **Android 原生宿主中枢**（`ReaderCanvas`, `ReaderWebCanvas`, `ReaderCoverCanvas`, `BookAssetProvider`, `WebEngineController`, `WebEngineBridge`）与 **Web 渲染微内核**（`web-reader/src/` 编译产物 `reader-bridge.js`）熔铸为一个完整的闭环系统，实现全格式文本（EPUB / MOBI / AZW3 / TXT）的高性能光栅化渲染、分页/滚动/竖排 RTL 无刷新实时热重排与无缝手势交互。
+本文档遵循信息金字塔编排规范，详细阐述 Aperire 的 **Web 富文本与纯文本统一阅读引擎与跨端渲染架构**。该系统将 **Android 原生宿主中枢**（`ReaderCanvas`, `ReaderWebCanvas`, `ReaderCoverCanvas`, `BookAssetProvider`, `WebEngineController`, `WebEngineBridge`）与 **Web 渲染微内核**（`web-reader/src/` 编译产物 `reader-bridge.js`）熔铸为一个完整的闭环系统，实现全格式本地图书（EPUB / MOBI / AZW3 / TXT）与官方扩展在线连载的高性能光栅化渲染、分页/滚动/竖排 RTL 无刷新实时热重排与无缝手势交互。
 
 ---
 
@@ -49,6 +49,9 @@
   - *零拷贝字节寻址*：依据章节起始偏移量与长度，利用 `FileChannel` 直接读取字节切片。
   - *HTML 快速流式包装*：首行匹配标题转义为 `<h2>`，后续非空行转义为 `<p>`，外层包裹 `<section class="mr-chapter">`。
   - *确定性资源路径*：自动赋予虚拟相对路径 `chapter_${index}.html`，无缝接入虚拟域名拦截网关。
+- **在线连载管道 (`ExtensionHtmlBridge` + `BookAssetProvider`)**：
+  - *按需拉取与本地缓存命中*：阅读远程作品时，优先读取 `remote_chapter_cache` 命中的本地缓存文件；未命中时经 `ExtensionRepositoryManager` 拉取远程章节、通过 `ExtensionHtmlBridge` 清洗危险标签并保留 `<ruby>` 与着重号语义，包装为标准 `<section class="mr-chapter">` 写入缓存并返回。
+  - *保守预加载策略*：对在线流式书籍限制激进的相邻章节并发预取，避免触发源站限流或浪费流量。
 
 ---
 

@@ -25,7 +25,35 @@ data class ExtensionManifest(
 @Serializable
 data class ExtensionRepositoryManifest(
     val schemaVersion: Int = 1,
+    val repositoryName: String? = null,
     val extensions: List<ExtensionManifest> = emptyList(),
+)
+
+@Serializable
+data class ExtensionRepositoryConfig(
+    val url: String,
+    val name: String = "",
+    val addedAtMs: Long = 0L,
+)
+
+@Serializable
+data class InstalledExtensionMetadata(
+    val manifest: ExtensionManifest,
+    val sourceRepoUrl: String,
+    val installedAtMs: Long = 0L,
+)
+
+data class ExtensionRepositorySnapshot(
+    val repo: ExtensionRepositoryConfig,
+    val manifest: ExtensionRepositoryManifest?,
+    val errorMessage: String? = null,
+)
+
+data class ExtensionUpdateCandidate(
+    val repoUrl: String,
+    val remote: ExtensionManifest,
+    val current: ExtensionManifest,
+    val newlyAddedDomains: List<String>,
 )
 
 @Serializable

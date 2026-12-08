@@ -14,7 +14,7 @@
     <string name="discover_account_manage">管理账号</string>
     <string name="discover_account_sign_out">退出登录</string>
     <string name="discover_account_signed_out">已退出登录</string>
-    <string name="discover_manage_extensions">官方书源</string>
+    <string name="discover_manage_extensions">扩展</string>
 
     <!-- WebView 登录 (WebView Login) -->
     <string name="discover_login_title">登录 %1$s</string>
@@ -75,8 +75,9 @@
     <string name="discover_refresh">刷新</string>
 
     <!-- 空状态与错误提示 (Empty & Error States) -->
-    <string name="discover_empty_extensions_title">暂无可用书源</string>
-    <string name="discover_empty_extensions_desc">安装官方书源后即可在此浏览与下载作品</string>
+    <string name="discover_empty_extensions_title">尚未安装扩展</string>
+    <string name="discover_empty_extensions_desc">请在设置中添加第三方扩展仓库并按需安装书源</string>
+    <string name="discover_empty_extensions_action">管理扩展</string>
     <string name="discover_empty_results_title">未找到作品</string>
     <string name="discover_empty_results_desc">请尝试调整关键词或筛选条件</string>
     <string name="discover_error_title">加载失败</string>
@@ -152,18 +153,61 @@
     <string name="discover_remote_cache_cleared">已清空离线缓存</string>
     <string name="bookshelf_remote_update_indicator">有新章节可更新</string>
 
-    <!-- 设置页官方书源管理 (Settings Official Extensions Management) -->
-    <string name="extensions_management_title">官方书源</string>
-    <string name="extensions_management_desc">管理内置书源插件并检查解析器热更新</string>
-    <string name="extensions_management_section_installed">已安装书源</string>
-    <string name="extensions_management_section_updates">更新</string>
-    <string name="extensions_management_check_updates">检查书源更新</string>
+    <!-- 设置页扩展与发现标签页 (Settings Extensions & Discover Tab) -->
+    <string name="extensions_management_title">扩展</string>
+    <string name="extensions_management_desc">添加外部扩展仓库并管理已安装的书源插件</string>
+    <string name="extensions_discover_tab_title">发现标签页</string>
+    <string name="extensions_discover_tab_desc">默认在安装扩展后自动显示于底部导航栏</string>
+    <string name="extensions_discover_tab_auto">自动</string>
+    <string name="extensions_discover_tab_always_show">始终显示</string>
+    <string name="extensions_discover_tab_always_hide">始终隐藏</string>
+    <string name="extensions_management_section_installed">已安装</string>
+    <string name="extensions_management_section_repositories">扩展仓库</string>
+    <string name="extensions_management_section_available">可安装</string>
+    <string name="extensions_management_add_repo">添加仓库</string>
+    <string name="extensions_management_add_repo_title">添加扩展仓库</string>
+    <string name="extensions_management_add_repo_desc">输入指向仓库 manifest.json 或所在目录的 HTTPS 链接</string>
+    <string name="extensions_management_add_repo_hint">https://example.github.io/aperire-extensions/manifest.json</string>
+    <string name="extensions_management_add_repo_confirm">添加</string>
+    <string name="extensions_management_adding_repo">正在添加…</string>
+    <string name="extensions_management_repo_added">已添加扩展仓库</string>
+    <string name="extensions_management_repo_removed">已移除扩展仓库</string>
+    <string name="extensions_management_repo_remove_title">移除仓库</string>
+    <string name="extensions_management_repo_remove_desc">确定从仓库列表中移除 %1$s？已从该仓库安装的扩展将保留，直到你手动卸载。</string>
+    <string name="extensions_management_repo_remove_confirm">移除</string>
+    <string name="extensions_management_repos_empty_title">尚未添加扩展仓库</string>
+    <string name="extensions_management_repos_empty_desc">Aperire 默认不包含任何在线书源。添加第三方扩展仓库链接后，即可按需浏览并安装扩展</string>
+    <string name="extensions_management_repo_error">加载失败：%1$s</string>
+    <plurals name="extensions_management_repo_count">
+        <item quantity="other">%1$d 个扩展</item>
+    </plurals>
+    <string name="extensions_management_refresh">刷新</string>
+    <string name="extensions_management_check_updates">检查更新</string>
     <string name="extensions_management_checking_updates">正在检查更新…</string>
-    <string name="extensions_management_badge_bundled">内置</string>
-    <string name="extensions_management_badge_hot_updated">热更新</string>
-    <string name="extensions_management_up_to_date">所有官方书源均为最新</string>
+    <string name="extensions_management_install">安装</string>
+    <string name="extensions_management_update">更新</string>
+    <string name="extensions_management_uninstall">卸载</string>
+    <string name="extensions_management_installed_toast">已安装 %1$s</string>
+    <string name="extensions_management_updated_toast">已更新 %1$s</string>
+    <string name="extensions_management_uninstalled_toast">已卸载 %1$s</string>
+    <string name="extensions_management_install_dialog_title">安装 %1$s</string>
+    <string name="extensions_management_update_dialog_title">更新 %1$s</string>
+    <string name="extensions_management_install_dialog_desc">该扩展运行于受控沙箱内，仅被允许访问下方声明的域名。</string>
+    <string name="extensions_management_update_domains_warning">此次更新请求新增访问以下域名：</string>
+    <string name="extensions_management_install_dialog_domains">允许访问的域名</string>
+    <string name="extensions_management_install_dialog_source">来源仓库：%1$s</string>
+    <string name="extensions_management_install_dialog_confirm">安装</string>
+    <string name="extensions_management_update_dialog_confirm">信任并更新</string>
+    <string name="extensions_management_uninstall_dialog_title">卸载 %1$s</string>
+    <string name="extensions_management_uninstall_dialog_desc">确定移除此扩展及其本地配置与已登录的会话 Cookie？</string>
+    <string name="extensions_management_uninstall_dialog_confirm">卸载</string>
+    <string name="extensions_management_up_to_date">所有已安装扩展均为最新</string>
     <string name="extensions_management_check_failed">检查更新失败：%1$s</string>
+    <string name="extensions_management_action_failed">操作失败：%1$s</string>
     <plurals name="extensions_management_updated_count">
-        <item quantity="other">已更新 %1$d 个书源</item>
+        <item quantity="other">已更新 %1$d 个扩展</item>
+    </plurals>
+    <plurals name="extensions_management_updates_found">
+        <item quantity="other">发现 %1$d 个扩展可更新</item>
     </plurals>
 </resources>

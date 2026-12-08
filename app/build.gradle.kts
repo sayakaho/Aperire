@@ -465,16 +465,15 @@ android.sourceSets.named("main") {
 }
 
 val extensionsDir = rootProject.file("extensions")
-val generatedExtensionAssetsDir = layout.buildDirectory.dir("generated/extensionAssets")
 
 tasks.register<Exec>("checkExtensions") {
     group = "verification"
-    description = "Run TypeScript static typecheck for extensions."
+    description = "Run TypeScript static typecheck for the neutral extension SDK contract."
     workingDir = extensionsDir
     inputs.files(
         fileTree(extensionsDir) {
-            include("sdk/src/**/*.ts", "*/src/**/*.ts", "*/manifest.json", "package.json", "tsconfig.json", "bun.lock")
-            exclude("**/node_modules/**", "**/*.test.ts")
+            include("sdk/src/**/*.ts", "package.json", "tsconfig.json", "bun.lock")
+            exclude("**/node_modules/**")
         }
     ).withPathSensitivity(PathSensitivity.RELATIVE)
     val stampFile = layout.buildDirectory.file("verification/checkExtensions.stamp")
@@ -489,60 +488,13 @@ tasks.register<Exec>("checkExtensions") {
     }
 }
 
-tasks.register<Exec>("testExtensions") {
-    group = "verification"
-    description = "Run Bun unit tests for extensions."
-    workingDir = extensionsDir
-    inputs.files(
-        fileTree(extensionsDir) {
-            include("sdk/src/**/*.ts", "*/src/**/*.ts", "*/manifest.json", "package.json", "tsconfig.json", "bun.lock")
-            exclude("**/node_modules/**")
-        }
-    ).withPathSensitivity(PathSensitivity.RELATIVE)
-    val stampFile = layout.buildDirectory.file("verification/testExtensions.stamp")
-    outputs.file(stampFile)
-    outputs.cacheIf { true }
-    commandLine("bun", "test")
-    doLast {
-        stampFile.get().asFile.apply {
-            parentFile.mkdirs()
-            writeText("ok\n")
-        }
-    }
-}
-
-val buildExtensions = tasks.register<Exec>("buildExtensions") {
-    group = "build"
-    description = "Bundle official extensions into generated APK assets (extensions/*)."
-    workingDir = extensionsDir
-    inputs.files(
-        fileTree(extensionsDir) {
-            include("build.ts", "sdk/src/**/*.ts", "*/src/**/*.ts", "*/manifest.json", "package.json", "tsconfig.json")
-            exclude("**/node_modules/**", "**/*.test.ts")
-        }
-    ).withPathSensitivity(PathSensitivity.RELATIVE)
-    val outDir = generatedExtensionAssetsDir.map { it.dir("extensions") }
-    outputs.dir(outDir)
-    outputs.cacheIf { true }
-    commandLine(
-        "bun",
-        "run",
-        "build.ts",
-        "--out-dir=${outDir.get().asFile.absolutePath}",
-    )
-}
-
-android.sourceSets.named("main") {
-    assets.directories.add(generatedExtensionAssetsDir.get().asFile.absolutePath)
-}
-
 // Asset-merging and Lint model/analysis/report tasks consume generated asset directories via main.assets.directories.
 tasks.matching {
     (it.name.startsWith("merge") && it.name.endsWith("Assets")) ||
         (it.name.startsWith("generate") && it.name.contains("Lint") && it.name.endsWith("Model")) ||
         (it.name.startsWith("lint") && (it.name.contains("Analyze") || it.name.contains("Report")))
 }.configureEach {
-    dependsOn(syncLegalDocuments, buildWebReader, buildExtensions)
+    dependsOn(syncLegalDocuments, buildWebReader)
 }
 
 tasks.register<Exec>("checkIcons") {

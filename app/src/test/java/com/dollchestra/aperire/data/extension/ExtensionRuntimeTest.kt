@@ -1,7 +1,12 @@
 package com.dollchestra.aperire.data.extension
 
 import com.dollchestra.aperire.data.extension.repo.compareExtensionVersions
+import com.dollchestra.aperire.data.extension.repo.computeAddedDomains
+import com.dollchestra.aperire.data.extension.repo.normalizeExtensionRepoUrl
+import com.dollchestra.aperire.data.extension.repo.resolveExtensionScriptUrl
 import com.dollchestra.aperire.data.extension.repo.sha256Hex
+import com.dollchestra.aperire.data.extension.repo.validateManifestForInstall
+import com.dollchestra.aperire.domain.extension.ExtensionManifest
 import com.dollchestra.aperire.data.extension.runtime.ExtensionCookiePersistence
 import com.dollchestra.aperire.data.extension.runtime.ExtensionHtmlBridge
 import com.dollchestra.aperire.data.extension.runtime.ExtensionHttpBridge
@@ -66,18 +71,18 @@ class ExtensionRuntimeTest {
     @Test
     fun `http bridge enforces declared domain whitelist`() = runBlocking {
         val bridge = ExtensionHttpBridge(
-            extensionId = "jp.kakuyomu",
-            allowedDomains = setOf("kakuyomu.jp"),
+            extensionId = "com.example.source",
+            allowedDomains = setOf("source.example"),
             baseClient = OkHttpClient(),
         )
 
-        assertTrue(bridge.isHostAllowed("kakuyomu.jp"))
-        assertTrue(bridge.isHostAllowed("m.kakuyomu.jp"))
-        assertFalse(bridge.isHostAllowed("evil-kakuyomu.jp"))
-        assertFalse(bridge.isHostAllowed("example.com"))
+        assertTrue(bridge.isHostAllowed("source.example"))
+        assertTrue(bridge.isHostAllowed("m.source.example"))
+        assertFalse(bridge.isHostAllowed("evil-source.example"))
+        assertFalse(bridge.isHostAllowed("other.example"))
 
         try {
-            bridge.fetch(HostHttpRequestDto(url = "https://example.com/steal"))
+            bridge.fetch(HostHttpRequestDto(url = "https://other.example/steal"))
             fail("Expected ExtensionDomainBlockedException")
         } catch (_: ExtensionDomainBlockedException) {
             // Expected
@@ -111,14 +116,14 @@ class ExtensionRuntimeTest {
             .build()
 
         val bridge = ExtensionHttpBridge(
-            extensionId = "jp.kakuyomu",
-            allowedDomains = setOf("kakuyomu.jp"),
+            extensionId = "com.example.source",
+            allowedDomains = setOf("source.example"),
             baseClient = fakeClient,
             rateLimiter = HostRateLimiter(minIntervalMs = 0L),
         )
 
         val responseRaw = bridge.fetchJson(
-            """{"url":"https://kakuyomu.jp/works/1","headers":{"User-Agent":"spoof","X-Test":"yes"}}"""
+            """{"url":"https://source.example/works/1","headers":{"User-Agent":"spoof","X-Test":"yes"}}"""
         )
         val response = json.decodeFromString<HostHttpResponseDto>(responseRaw)
         assertEquals(200, response.status)
@@ -128,7 +133,7 @@ class ExtensionRuntimeTest {
         assertTrue(observedUserAgent.orEmpty().contains("Aperire/"))
 
         try {
-            bridge.fetch(HostHttpRequestDto(url = "https://kakuyomu.jp/redirect-outside"))
+            bridge.fetch(HostHttpRequestDto(url = "https://source.example/redirect-outside"))
             fail("Expected ExtensionDomainBlockedException on cross-domain redirect")
         } catch (_: ExtensionDomainBlockedException) {
             // Expected
@@ -141,11 +146,11 @@ class ExtensionRuntimeTest {
         val fakeCookieJar = object : CookieJar {
             override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = Unit
             override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                if (url.host != "kakuyomu.jp") {
+                if (url.host != "source.example") {
                     cookieJarReadForExternal = true
                 }
                 return listOf(
-                    Cookie.Builder().name("session").value("secret").domain("kakuyomu.jp").path("/").build(),
+                    Cookie.Builder().name("session").value("secret").domain("source.example").path("/").build(),
                 )
             }
         }
@@ -170,19 +175,19 @@ class ExtensionRuntimeTest {
             .build()
 
         val bridge = ExtensionHttpBridge(
-            extensionId = "jp.kakuyomu",
-            allowedDomains = setOf("kakuyomu.jp"),
+            extensionId = "com.example.source",
+            allowedDomains = setOf("source.example"),
             baseClient = fakeClient,
             cookieJar = fakeCookieJar,
             rateLimiter = HostRateLimiter(minIntervalMs = 0L),
         )
 
-        val downloaded = bridge.downloadBytes("https://cdn.kdkw.jp/cover.webp")
+        val downloaded = bridge.downloadBytes("https://cdn.images.example/cover.webp")
         assertEquals(4, downloaded.size)
         assertFalse(cookieJarReadForExternal)
 
         for (blockedUrl in listOf(
-            "http://cdn.kdkw.jp/cover.webp",
+            "http://cdn.images.example/cover.webp",
             "https://localhost/cover.webp",
             "https://127.0.0.1/cover.webp",
             "https://internal.local/cover.webp",
@@ -196,7 +201,7 @@ class ExtensionRuntimeTest {
         }
 
         try {
-            bridge.downloadBytes("https://cdn.kdkw.jp/not-an-image")
+            bridge.downloadBytes("https://cdn.images.example/not-an-image")
             fail("Expected IOException for non-image external Content-Type")
         } catch (_: IOException) {
             // Expected
@@ -226,33 +231,33 @@ class ExtensionRuntimeTest {
             }
         }
 
-        val jar = ExtensionScopedCookieJar("jp.kakuyomu", persistence)
-        val kakuyomuUrl = "https://kakuyomu.jp/my".toHttpUrl()
+        val jar = ExtensionScopedCookieJar("com.example.source", persistence)
+        val sourceUrl = "https://source.example/my".toHttpUrl()
         val otherUrl = "https://other.example/my".toHttpUrl()
         val future = System.currentTimeMillis() + 3_600_000L
         val past = System.currentTimeMillis() - 1_000L
 
         jar.saveFromResponse(
-            kakuyomuUrl,
+            sourceUrl,
             listOf(
-                Cookie.Builder().name("session").value("v1").domain("kakuyomu.jp").path("/").expiresAt(future).build(),
-                Cookie.Builder().name("expired").value("old").domain("kakuyomu.jp").path("/").expiresAt(past).build(),
+                Cookie.Builder().name("session").value("v1").domain("source.example").path("/").expiresAt(future).build(),
+                Cookie.Builder().name("expired").value("old").domain("source.example").path("/").expiresAt(past).build(),
             ),
         )
 
-        assertEquals(listOf("session=v1"), jar.loadForRequest(kakuyomuUrl).map { "${it.name}=${it.value}" })
+        assertEquals(listOf("session=v1"), jar.loadForRequest(sourceUrl).map { "${it.name}=${it.value}" })
         assertTrue(jar.loadForRequest(otherUrl).isEmpty())
 
         // External sync writes a refreshed session cookie; invalidating the cache must observe it.
         persistence.saveCookies(
-            "jp.kakuyomu",
+            "com.example.source",
             listOf(
-                Cookie.Builder().name("session").value("v2").domain("kakuyomu.jp").path("/").expiresAt(future).build(),
+                Cookie.Builder().name("session").value("v2").domain("source.example").path("/").expiresAt(future).build(),
             ),
         )
-        assertEquals(listOf("session=v1"), jar.loadForRequest(kakuyomuUrl).map { "${it.name}=${it.value}" })
+        assertEquals(listOf("session=v1"), jar.loadForRequest(sourceUrl).map { "${it.name}=${it.value}" })
         jar.invalidateCache()
-        assertEquals(listOf("session=v2"), jar.loadForRequest(kakuyomuUrl).map { "${it.name}=${it.value}" })
+        assertEquals(listOf("session=v2"), jar.loadForRequest(sourceUrl).map { "${it.name}=${it.value}" })
     }
 
     @Test
@@ -267,11 +272,89 @@ class ExtensionRuntimeTest {
     }
 
     @Test
+    fun `external repository URL normalization and script resolution enforce HTTPS and block traversal`() {
+        assertEquals(
+            "https://org.github.io/aperire-extensions/manifest.json",
+            normalizeExtensionRepoUrl("https://org.github.io/aperire-extensions/"),
+        )
+        assertEquals(
+            "https://org.github.io/aperire-extensions/index.json",
+            normalizeExtensionRepoUrl("https://org.github.io/aperire-extensions/index.json#frag"),
+        )
+        assertEquals(
+            "https://org.github.io/aperire-extensions/com.example.source.js",
+            resolveExtensionScriptUrl(
+                "https://org.github.io/aperire-extensions/manifest.json",
+                "com.example.source.js",
+            ),
+        )
+
+        for (badRepo in listOf(
+            "http://org.github.io/aperire-extensions/manifest.json",
+            "https://localhost/manifest.json",
+            "https://127.0.0.1/manifest.json",
+            "https://internal.local/manifest.json",
+            "not-a-url",
+        )) {
+            try {
+                normalizeExtensionRepoUrl(badRepo)
+                fail("Expected IllegalArgumentException for $badRepo")
+            } catch (_: IllegalArgumentException) {
+                // Expected
+            }
+        }
+
+        for (badEntry in listOf("../evil.js", "sub/evil.js", "evil.txt", "https://evil.example/a.js")) {
+            try {
+                resolveExtensionScriptUrl("https://org.github.io/repo/manifest.json", badEntry)
+                fail("Expected IOException for $badEntry")
+            } catch (_: IOException) {
+                // Expected
+            }
+        }
+    }
+
+    @Test
+    fun `manifest validation and added domain detection enforce digest and domain boundaries`() {
+        val validDigest = "a".repeat(64)
+        val valid = ExtensionManifest(
+            id = "com.example.source",
+            name = "Example Source",
+            version = "1.0.0",
+            lang = "en",
+            domains = listOf("source.example"),
+            entry = "com.example.source.js",
+            sha256 = validDigest,
+        )
+        validateManifestForInstall(valid)
+
+        assertEquals(
+            listOf("extra.example"),
+            computeAddedDomains(listOf("source.example"), listOf("SOURCE.EXAMPLE", "extra.example")),
+        )
+
+        for (invalid in listOf(
+            valid.copy(sha256 = ""),
+            valid.copy(sha256 = "not-hex"),
+            valid.copy(domains = emptyList()),
+            valid.copy(domains = listOf("localhost")),
+            valid.copy(apiVersion = 99),
+        )) {
+            try {
+                validateManifestForInstall(invalid)
+                fail("Expected IOException for invalid manifest: $invalid")
+            } catch (_: IOException) {
+                // Expected
+            }
+        }
+    }
+
+    @Test
     fun `session cookie precondition rejects empty expired blank or wrong-domain cookies`() {
         val now = 1_700_000_000_000L
         val authAnyCookie = ExtensionAuthSpec(
-            loginUrl = "https://kakuyomu.jp/auth/login",
-            cookieDomains = listOf("kakuyomu.jp"),
+            loginUrl = "https://source.example/auth/login",
+            cookieDomains = listOf("source.example"),
             requiredCookieNames = emptyList(),
         )
         val authNamedCookie = authAnyCookie.copy(requiredCookieNames = listOf("session_id"))
@@ -279,21 +362,21 @@ class ExtensionRuntimeTest {
         assertFalse(hasSatisfiedSessionCookies(emptyList(), authAnyCookie, nowMs = now))
 
         val expired = listOf(
-            Cookie.Builder().name("session_id").value("abc").domain("kakuyomu.jp").path("/").expiresAt(now - 1L).build(),
+            Cookie.Builder().name("session_id").value("abc").domain("source.example").path("/").expiresAt(now - 1L).build(),
         )
         assertFalse(hasSatisfiedSessionCookies(expired, authAnyCookie, nowMs = now))
 
-        val blankValue = parseWebViewDomainCookies(mapOf("kakuyomu.jp" to "session_id=; empty="), nowMs = now)
+        val blankValue = parseWebViewDomainCookies(mapOf("source.example" to "session_id=; empty="), nowMs = now)
         assertFalse(hasSatisfiedSessionCookies(blankValue, authAnyCookie, nowMs = now))
 
-        val wrongDomain = parseWebViewDomainCookies(mapOf("evil-kakuyomu.jp" to "session_id=abc"), nowMs = now)
+        val wrongDomain = parseWebViewDomainCookies(mapOf("evil-source.example" to "session_id=abc"), nowMs = now)
         assertFalse(hasSatisfiedSessionCookies(wrongDomain, authAnyCookie, nowMs = now))
 
-        val otherCookie = parseWebViewDomainCookies(mapOf("kakuyomu.jp" to "ga=123"), nowMs = now)
+        val otherCookie = parseWebViewDomainCookies(mapOf("source.example" to "ga=123"), nowMs = now)
         assertTrue(hasSatisfiedSessionCookies(otherCookie, authAnyCookie, nowMs = now))
         assertFalse(hasSatisfiedSessionCookies(otherCookie, authNamedCookie, nowMs = now))
 
-        val subdomainSession = parseWebViewDomainCookies(mapOf("m.kakuyomu.jp" to "session_id=tok"), nowMs = now)
+        val subdomainSession = parseWebViewDomainCookies(mapOf("m.source.example" to "session_id=tok"), nowMs = now)
         assertTrue(hasSatisfiedSessionCookies(subdomainSession, authNamedCookie, nowMs = now))
     }
 }

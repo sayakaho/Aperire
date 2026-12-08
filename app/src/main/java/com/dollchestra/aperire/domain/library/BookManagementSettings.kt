@@ -64,6 +64,12 @@ data class FileSizeOption(
     }
 }
 
+enum class DiscoverTabVisibility {
+    Auto,
+    AlwaysShow,
+    AlwaysHide,
+}
+
 /**
  * 书籍管理全局配置模型。
  */
@@ -80,7 +86,8 @@ data class BookManagementSettings(
     val importGroupByDirectory: Boolean = true,
     val importSortBy: ImportSortBy = ImportSortBy.Name,
     val importSortOrder: ImportSortOrder = ImportSortOrder.Ascending,
-    val hideImportedBooks: Boolean = false
+    val hideImportedBooks: Boolean = false,
+    val discoverTabVisibility: DiscoverTabVisibility = DiscoverTabVisibility.Auto,
 ) {
     companion object {
         val DEFAULT = BookManagementSettings()

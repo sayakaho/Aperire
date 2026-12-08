@@ -338,7 +338,7 @@
 
     <!-- 关于与许可 (About & Legal) -->
     <string name="about_title">关于</string>
-    <string name="about_app_summary">本地优先电子书阅读器</string>
+    <string name="about_app_summary">本地优先、可扩展的电子书阅读器</string>
     <string name="about_version_format">版本 %1$s (%2$d)</string>
     <string name="about_version_copied">版本信息已复制到剪贴板</string>
     <string name="about_section_version">版本与更新</string>
@@ -392,7 +392,7 @@
     <string name="about_project_license">开源协议</string>
     <string name="about_project_license_desc">GNU GPL v3.0</string>
     <string name="about_privacy_policy">隐私政策</string>
-    <string name="about_privacy_policy_desc">本地数据存储与云端同步权限说明</string>
+    <string name="about_privacy_policy_desc">本地数据、在线书源扩展与云端同步权限说明</string>
     <string name="about_licenses">开源许可</string>
     <string name="about_licenses_desc">第三方开源库与组件依赖</string>
     <string name="about_licenses_error">加载开源许可失败</string>

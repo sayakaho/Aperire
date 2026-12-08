@@ -28,7 +28,9 @@ import com.dollchestra.aperire.domain.library.CloudTransferDirection
 import com.dollchestra.aperire.domain.library.CloudTransferSnapshot
 import com.dollchestra.aperire.domain.library.CloudTransferStatus
 import com.dollchestra.aperire.domain.library.CloudTransferTask
+import com.dollchestra.aperire.domain.library.DiscoverTabVisibility
 import com.dollchestra.aperire.ui.navigation.extractFirstHttpUrl
+import com.dollchestra.aperire.ui.resolveShowDiscoverTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -154,21 +156,21 @@ class DiscoverUiLogicTest {
 
     @Test
     fun extractFirstHttpUrl_parsesSharedJapaneseTextAndStripsTrailingPunctuation() {
-        val shared = "『星降る夜に』 - カクヨム https://kakuyomu.jp/works/16818093074123456789。"
+        val shared = "『星降る夜に』 - Example https://source.example/works/16818093074123456789。"
         assertEquals(
-            "https://kakuyomu.jp/works/16818093074123456789",
+            "https://source.example/works/16818093074123456789",
             extractFirstHttpUrl(shared),
         )
         assertEquals(
-            "https://kakuyomu.jp/works/123/episodes/456",
-            extractFirstHttpUrl("Check this out: https://kakuyomu.jp/works/123/episodes/456!"),
+            "https://source.example/works/123/episodes/456",
+            extractFirstHttpUrl("Check this out: https://source.example/works/123/episodes/456!"),
         )
         assertNull(extractFirstHttpUrl("just plain text without a link"))
     }
 
     @Test
     fun extensionSourceUri_resolvesToOnlinePluginOriginWithoutLocalSubdirs() {
-        val uri = "ext://jp.kakuyomu/16818093074123456789"
+        val uri = "ext://com.example.source/16818093074123456789"
         assertEquals(BookSourceOrigin.ONLINE_PLUGIN, BookSourceOrigin.inferFromUri(uri))
 
         val book = Book(
@@ -204,14 +206,14 @@ class DiscoverUiLogicTest {
                 )
             ),
             auth = ExtensionAuthSpec(
-                loginUrl = "https://kakuyomu.jp/login",
-                cookieDomains = listOf("kakuyomu.jp"),
+                loginUrl = "https://source.example/login",
+                cookieDomains = listOf("source.example"),
                 collections = listOf(UserCollectionSpec("following", "Following")),
             ),
         )
 
         val unauthenticatedCollection = DiscoverUiState(
-            selectedExtensionId = "jp.kakuyomu",
+            selectedExtensionId = "com.example.source",
             capabilities = caps,
             activeFeedId = "rankings",
             activeCollectionId = "following",
@@ -231,9 +233,9 @@ class DiscoverUiLogicTest {
     @Test
     fun shouldProbeSession_respectsDomainsLoginPathAndCookies() {
         val strictSpec = ExtensionAuthSpec(
-            loginUrl = "https://kakuyomu.jp/auth/login",
-            cookieDomains = listOf("kakuyomu.jp"),
-            requiredCookieNames = listOf("_kakuyomu_session"),
+            loginUrl = "https://source.example/auth/login",
+            cookieDomains = listOf("source.example"),
+            requiredCookieNames = listOf("_source_session"),
         )
         val openCookieSpec = strictSpec.copy(requiredCookieNames = emptyList())
 
@@ -241,70 +243,70 @@ class DiscoverUiLogicTest {
             shouldProbeSession(
                 finishedUrl = "https://accounts.google.com/o/oauth2/auth",
                 authSpec = strictSpec,
-                domainCookies = mapOf("kakuyomu.jp" to "_kakuyomu_session=abc"),
+                domainCookies = mapOf("source.example" to "_source_session=abc"),
             )
         )
         assertFalse(
             shouldProbeSession(
-                finishedUrl = "https://kakuyomu.jp.evil.com/my",
+                finishedUrl = "https://source.example.evil.com/my",
                 authSpec = openCookieSpec,
-                domainCookies = mapOf("kakuyomu.jp" to "session=abc"),
+                domainCookies = mapOf("source.example" to "session=abc"),
             )
         )
         assertFalse(
             shouldProbeSession(
-                finishedUrl = "https://kakuyomu.jp/auth/login?location=%2F",
+                finishedUrl = "https://source.example/auth/login?location=%2F",
                 authSpec = openCookieSpec,
-                domainCookies = mapOf("kakuyomu.jp" to "session=abc"),
+                domainCookies = mapOf("source.example" to "session=abc"),
             )
         )
         assertFalse(
             shouldProbeSession(
-                finishedUrl = "https://kakuyomu.jp/login?next=%2Fmy",
+                finishedUrl = "https://source.example/login?next=%2Fmy",
                 authSpec = strictSpec,
-                domainCookies = mapOf("kakuyomu.jp" to "_kakuyomu_session=abc"),
+                domainCookies = mapOf("source.example" to "_source_session=abc"),
             )
         )
         assertFalse(
             shouldProbeSession(
-                finishedUrl = "https://kakuyomu.jp/my",
+                finishedUrl = "https://source.example/my",
                 authSpec = openCookieSpec,
                 domainCookies = emptyMap(),
             )
         )
         assertFalse(
             shouldProbeSession(
-                finishedUrl = "https://kakuyomu.jp/my",
+                finishedUrl = "https://source.example/my",
                 authSpec = strictSpec,
-                domainCookies = mapOf("kakuyomu.jp" to "other_cookie=1"),
+                domainCookies = mapOf("source.example" to "other_cookie=1"),
             )
         )
         assertFalse(
             shouldProbeSession(
-                finishedUrl = "https://kakuyomu.jp/my",
+                finishedUrl = "https://source.example/my",
                 authSpec = strictSpec,
-                domainCookies = mapOf("kakuyomu.jp" to "_kakuyomu_session="),
+                domainCookies = mapOf("source.example" to "_source_session="),
             )
         )
         assertTrue(
             shouldProbeSession(
-                finishedUrl = "https://kakuyomu.jp/oauth/login_complete",
+                finishedUrl = "https://source.example/oauth/login_complete",
                 authSpec = strictSpec,
-                domainCookies = mapOf("kakuyomu.jp" to "_kakuyomu_session=xyz"),
+                domainCookies = mapOf("source.example" to "_source_session=xyz"),
             )
         )
         assertTrue(
             shouldProbeSession(
-                finishedUrl = "https://kakuyomu.jp/",
+                finishedUrl = "https://source.example/",
                 authSpec = openCookieSpec,
-                domainCookies = mapOf("kakuyomu.jp" to "session=xyz"),
+                domainCookies = mapOf("source.example" to "session=xyz"),
             )
         )
         assertTrue(
             shouldProbeSession(
-                finishedUrl = "https://m.kakuyomu.jp/my",
+                finishedUrl = "https://m.source.example/my",
                 authSpec = openCookieSpec,
-                domainCookies = mapOf("kakuyomu.jp" to "session=xyz"),
+                domainCookies = mapOf("source.example" to "session=xyz"),
             )
         )
     }
@@ -312,10 +314,10 @@ class DiscoverUiLogicTest {
     @Test
     fun cloudTransferUnitProgress_computesTaskAndMixedSnapshotProgress() {
         val spec = ExtensionDownloadSpec(
-            extensionId = "jp.kakuyomu",
-            extensionName = "Kakuyomu",
+            extensionId = "com.example.source",
+            extensionName = "Example Source",
             remoteWorkId = "999",
-            remoteUrl = "https://kakuyomu.jp/works/999",
+            remoteUrl = "https://source.example/works/999",
         )
         val unitTask = CloudTransferTask(
             taskId = "t-ext",
@@ -329,7 +331,7 @@ class DiscoverUiLogicTest {
         )
         assertTrue(unitTask.isUnitProgress)
         assertEquals(0.4f, unitTask.progress!!, 0.001f)
-        assertEquals("https://kakuyomu.jp/works/999", unitTask.remoteDisplayPath)
+        assertEquals("https://source.example/works/999", unitTask.remoteDisplayPath)
         assertEquals(1f, unitTask.copy(status = CloudTransferStatus.Importing).progress!!, 0.001f)
 
         val bytesTask = CloudTransferTask(
@@ -358,7 +360,7 @@ class DiscoverUiLogicTest {
             source = BookSource(
                 bookId = 10L,
                 originType = BookSourceOrigin.ONLINE_PLUGIN,
-                originUri = "ext://jp.kakuyomu/work/16818093074123456789",
+                originUri = "ext://com.example.source/work/16818093074123456789",
                 localFileUri = null,
             ),
         )
@@ -366,17 +368,25 @@ class DiscoverUiLogicTest {
         assertTrue(canonicalBook.isOnlineStreamable)
         assertTrue(canonicalBook.isReadable)
         assertTrue(canonicalBook.canExportEpub)
-        assertEquals("jp.kakuyomu" to "16818093074123456789", canonicalBook.parseOnlineExtensionKey())
+        assertEquals("com.example.source" to "16818093074123456789", canonicalBook.parseOnlineExtensionKey())
         assertFalse(canonicalBook.isOpeningAsCover(0))
 
         val legacyUriBook = canonicalBook.copy(
-            source = canonicalBook.source!!.copy(originUri = "ext://jp.kakuyomu/16818093074123456789"),
+            source = canonicalBook.source!!.copy(originUri = "ext://com.example.source/16818093074123456789"),
         )
-        assertEquals("jp.kakuyomu" to "16818093074123456789", legacyUriBook.parseOnlineExtensionKey())
+        assertEquals("com.example.source" to "16818093074123456789", legacyUriBook.parseOnlineExtensionKey())
 
         val archivedOnlineBook = canonicalBook.copy(shelfState = ShelfState.ARCHIVED)
         assertFalse(archivedOnlineBook.isOnlineStreamable)
         assertFalse(archivedOnlineBook.isReadable)
         assertFalse(archivedOnlineBook.canExportEpub)
+    }
+
+    @Test
+    fun resolveShowDiscoverTab_autoHidesWithoutInstalledExtensionsAndRespectsOverrides() {
+        assertFalse(resolveShowDiscoverTab(DiscoverTabVisibility.Auto, hasInstalledExtensions = false))
+        assertTrue(resolveShowDiscoverTab(DiscoverTabVisibility.Auto, hasInstalledExtensions = true))
+        assertTrue(resolveShowDiscoverTab(DiscoverTabVisibility.AlwaysShow, hasInstalledExtensions = false))
+        assertFalse(resolveShowDiscoverTab(DiscoverTabVisibility.AlwaysHide, hasInstalledExtensions = true))
     }
 }

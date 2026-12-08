@@ -195,7 +195,16 @@ private val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
         descRes = R.string.extensions_management_desc,
         icon = AperireIcons.Explore,
         target = SettingsSearchTarget.OpenRoute(ExtensionManagementRoute),
-        extraKeywords = listOf("extension", "plugin", "kakuyomu", "source", "插件", "书源", "ソース"),
+        extraKeywords = listOf("extension", "plugin", "repository", "repo", "source", "插件", "扩展", "书源", "仓库", "拡張", "ソース"),
+    ),
+    SettingsSearchEntry(
+        id = "book_mgmt_discover_tab",
+        group = SettingsSearchGroup.BookManagement,
+        titleRes = R.string.extensions_discover_tab_title,
+        descRes = R.string.extensions_discover_tab_desc,
+        icon = AperireIcons.Visibility,
+        target = SettingsSearchTarget.OpenCategory(SettingsCategory.BookManagement),
+        extraKeywords = listOf("discover", "tab", "dock", "navigation", "发现", "标签页", "导航", "探す"),
     ),
     SettingsSearchEntry(
         id = "book_mgmt_import",

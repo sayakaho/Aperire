@@ -8,20 +8,22 @@
 
 ## 1. 全局物理目录拓扑全景
 
-项目源码在物理上划分为纯领域内核 (`domain/`)、数据与持久化 (`data/`)、原生声明式交互 (`ui/`) 以及虚拟域排版微内核 (`web-reader/`)：
+项目源码在物理上划分为纯领域内核 (`domain/`)、数据与持久化 (`data/`)、原生声明式交互 (`ui/`)、虚拟域排版微内核 (`web-reader/`) 以及中立扩展协议 SDK (`extensions/sdk/`)：
 
 ```text
 app/src/main/java/com/dollchestra/aperire/
 ├── domain/                  # 纯领域内核（100% 纯 Kotlin，零 Android SDK 与零 Compose 依赖）
 │   ├── book/                # 图书客观内容模型与存储异常
+│   ├── extension/           # 扩展能力契约、远程作品/章节模型与域异常
 │   ├── library/             # 藏书馆、书架分类与阅读历史
 │   ├── reader/              # 阅读器排版配置、无状态物理/寻址算子与跨端协议
 │   ├── stats/               # 阅读统计领域模型与汇聚计算
 │   └── system/              # 全局系统偏好与云同步配置
 │
-├── data/                    # 单一真相源 (SSOT)、本地持久化、归档解析与网络同步
-│   ├── db/                  # Room 数据库配置、DAO 与 Entity
+├── data/                    # 单一真相源 (SSOT)、本地持久化、归档解析、扩展运行时与网络同步
+│   ├── db/                  # Room 数据库配置、DAO 与 Entity（含远程书目与章节缓存表）
 │   ├── diagnostics/         # 诊断日志采集与导出
+│   ├── extension/           # QuickJS 沙箱运行时、域名白名单 HTTP 桥、HTML 清洗、加密 Cookie、热更新与离线下载
 │   ├── parser/              # EPUB / MOBI / AZW3 / TXT 物理文件底层解码与章节清洗管道
 │   ├── preferences/         # DataStore Preferences 响应式偏好设置与硬件加密存储
 │   ├── remote/              # Google Drive / OneDrive / WebDAV / S3 云端同步、传输与封面搜索
@@ -31,21 +33,26 @@ app/src/main/java/com/dollchestra/aperire/
 │
 ├── ui/                      # 100% 原生 Jetpack Compose 界面与交互外壳
 │   ├── components/          # MD3E 表现层通用组件库（书籍卡片、按钮组等）
+│   ├── discover/            # 发现页、作品详情、作者页、筛选抽屉与书源 WebView 登录
 │   ├── history/             # 阅读历史时间轴与统计页面
 │   ├── library/             # 书架、书籍详情与导入扫描界面及 ViewModel
 │   ├── onboarding/          # 首次启动引导流程
 │   ├── reader/              # 单轨阅读器顶层容器、沉浸外壳（chrome）与排版画板（engine）
-│   ├── settings/            # 外观主题、存储备份、云同步账户与关于页面
+│   ├── settings/            # 外观主题、存储备份、云同步账户、外部扩展仓库管理与关于页面
 │   ├── navigation/          # 强类型安全路由拓扑（基于 kotlinx.serialization）与转场
 │   └── designsystem/        # Material 3 Expressive 动态颜色引擎、形状与物理动效
 │
-web-reader/                  # EPUB / MOBI / AZW3 / TXT WebView 渲染微内核（TypeScript 实现，自动打包）
+web-reader/                  # EPUB / MOBI / AZW3 / TXT / 在线连载 WebView 渲染微内核（TypeScript 实现，自动打包）
 ├── src/
 │   ├── bridge.ts            # Chromium JavaBridge 跨端事件收发调度
 │   ├── gestures.ts          # 水平多指触摸拦截与阻尼手势平滑处理
 │   ├── stage/               # 单章原子化排版舞台、两级内存缓存与分页/滚动/竖排 RTL 布局
 │   ├── store.ts             # 响应式全局状态机
 │   └── theme.ts             # CSS 变量动态注入与图片暗色自适应压暗
+└── package.json
+
+extensions/                  # 中立扩展协议 SDK（零内置站点解析代码）
+├── sdk/                     # 强类型扩展 SDK、宿主桥接类型与能力定义
 └── package.json
 ```
 
@@ -60,6 +67,8 @@ web-reader/                  # EPUB / MOBI / AZW3 / TXT WebView 渲染微内核�
   - 严禁引入任何 Android 平台框架类（无 `Context`、无 `View`、无 `Bitmap`、无任何 Compose UI 类型）。
 - **`domain/book/*`（图书客观内容领域）**：
   - 图书实体、章节、目录树、阅读进度、批注与文件存储具象异常。
+- **`domain/extension/*`（书源扩展契约领域）**：
+  - 扩展清单、能力声明、筛选器/作品/章节 DTO、远程书目绑定模型与域名白名单/限流异常。
 - **`domain/library/*`（藏书馆与书架领域）**：
   - 书架分类与展示设置（`Bookshelf.kt`）、书籍扫描与目录监控（`BookManagementSettings.kt`）、阅读会话与历史时间轴（`ReadingHistory.kt`）。
 - **`domain/reader/*`（阅读器引擎全闭环领域）**：
@@ -100,6 +109,7 @@ flowchart TD
     IsPureKotlin -- "否 (100% 纯 Kotlin)" --> DomainRouter{"业务所属领域上下文？"}
 
     DomainRouter -- "图书内容 / 章节 / 大纲 / 进度 / 存储异常" --> D_Book["<b>domain/book/</b><br/>Book, Chapter, Annotation, BookStorageException"]
+    DomainRouter -- "书源扩展契约 / 远程作品与章节模型" --> D_Ext["<b>domain/extension/</b><br/>ExtensionContracts, ExtensionModels"]
     DomainRouter -- "藏书馆 / 书架与分类 / 扫描导入 / 历史" --> D_Library["<b>domain/library/</b><br/>Bookshelf, BookManagementSettings, ReadingHistory"]
     DomainRouter -- "阅读引擎专属 (输入配置 / 算子 / 协议)" --> ReaderRouter{"阅读器内部职责细分？"}
     ReaderRouter -- "排版配置" --> D_ReaderCore["<b>domain/reader/</b><br/>ReadingSettings"]
@@ -117,6 +127,7 @@ flowchart TD
     DataRouter -- "文件解码与 DOM 清洗管道" --> D_Parser["<b>data/parser/</b><br/>TxtParser, EpubParser, MobiParser, EpubChapterPipeline"]
     DataRouter -- "业务聚合与 StateFlow 供给" --> D_Repo["<b>data/repository/</b><br/>BookRepository, BookLibraryService"]
     DataRouter -- "云端同步与传输" --> D_Remote["<b>data/remote/</b><br/>Google Drive / OneDrive / WebDAV / S3"]
+    DataRouter -- "QuickJS 扩展运行时与热更下载" --> D_ExtData["<b>data/extension/</b><br/>ExtensionJsRuntime, ExtensionHttpBridge, ExtensionRepositoryManager"]
 
     PlatformRouter -- "否 (界面呈现 / 交互动效)" --> UiRouter{"视图呈现形态与层级？"}
     UiRouter -- "全屏业务界面与 ViewModel" --> U_Screen["<b>ui/library/ · ui/reader/ · ui/settings/</b><br/>Screens, ViewModels"]

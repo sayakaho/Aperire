@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.library.BookManagementSettings
+import com.dollchestra.aperire.domain.library.DiscoverTabVisibility
 import com.dollchestra.aperire.domain.library.FileSizeOption
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.ui.components.cloud.BookFormatFilterGrid
@@ -71,6 +72,7 @@ sealed interface BookManagementAction {
     data class ToggleAutoSyncOnLaunch(val enabled: Boolean) : BookManagementAction
     data class ToggleSyncCloudOnRefresh(val enabled: Boolean) : BookManagementAction
     data class ToggleSingleFileDirectImport(val enabled: Boolean) : BookManagementAction
+    data class SetDiscoverTabVisibility(val visibility: DiscoverTabVisibility) : BookManagementAction
     data object NavigateToImport : BookManagementAction
     data object NavigateToAccounts : BookManagementAction
     data object NavigateToExtensions : BookManagementAction
@@ -149,6 +151,7 @@ fun BookManagementSettingsScreen(
                 is BookManagementAction.ToggleAutoSyncOnLaunch -> viewModel.setAutoSyncOnLaunch(action.enabled)
                 is BookManagementAction.ToggleSyncCloudOnRefresh -> viewModel.setSyncCloudOnRefresh(action.enabled)
                 is BookManagementAction.ToggleSingleFileDirectImport -> viewModel.setSingleFileDirectImport(action.enabled)
+                is BookManagementAction.SetDiscoverTabVisibility -> viewModel.setDiscoverTabVisibility(action.visibility)
                 BookManagementAction.NavigateToImport -> onNavigateToImport()
                 BookManagementAction.NavigateToAccounts -> onNavigateToAccounts()
                 BookManagementAction.NavigateToExtensions -> onNavigateToExtensions()
@@ -296,7 +299,7 @@ fun BookManagementSettingsContent(
                 }
 
                 section(
-                    keyPrefix = "official_extensions",
+                    keyPrefix = "extensions",
                     titleRes = R.string.extensions_management_title,
                 ) {
                     segmentedGroup {
@@ -306,6 +309,26 @@ fun BookManagementSettingsContent(
                                 subtitle = stringResource(R.string.extensions_management_desc),
                                 icon = AperireIcons.Explore,
                                 onClick = { onAction(BookManagementAction.NavigateToExtensions) },
+                            )
+                        }
+                        item(key = "discover_tab_visibility") {
+                            val labelAuto = stringResource(R.string.extensions_discover_tab_auto)
+                            val labelAlwaysShow = stringResource(R.string.extensions_discover_tab_always_show)
+                            val labelAlwaysHide = stringResource(R.string.extensions_discover_tab_always_hide)
+                            SegmentedDropdownItem(
+                                title = stringResource(R.string.extensions_discover_tab_title),
+                                subtitle = stringResource(R.string.extensions_discover_tab_desc),
+                                icon = AperireIcons.Visibility,
+                                selectedValue = settings.discoverTabVisibility,
+                                options = DiscoverTabVisibility.entries,
+                                onOptionSelected = { onAction(BookManagementAction.SetDiscoverTabVisibility(it)) },
+                                labelProvider = { visibility ->
+                                    when (visibility) {
+                                        DiscoverTabVisibility.Auto -> labelAuto
+                                        DiscoverTabVisibility.AlwaysShow -> labelAlwaysShow
+                                        DiscoverTabVisibility.AlwaysHide -> labelAlwaysHide
+                                    }
+                                },
                             )
                         }
                     }

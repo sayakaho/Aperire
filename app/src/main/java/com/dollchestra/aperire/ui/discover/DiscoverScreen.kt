@@ -234,6 +234,7 @@ fun DiscoverScreen(
                     if (state.isSelectionMode) viewModel.exitSelectionMode() else viewModel.enterSelectionMode()
                 },
                 onOpenExtensionLogin = onOpenExtensionLogin,
+                onOpenExtensionManagement = onOpenExtensionManagement,
                 onRefresh = viewModel::refresh,
                 onResetFilters = viewModel::resetActiveFilters,
                 onLoadNextPage = viewModel::loadNextPage,
@@ -653,6 +654,7 @@ private fun DiscoverMainContent(
     onOpenFilterSheet: () -> Unit,
     onToggleSelectionMode: () -> Unit,
     onOpenExtensionLogin: (String) -> Unit,
+    onOpenExtensionManagement: () -> Unit,
     onRefresh: () -> Unit,
     onResetFilters: () -> Unit,
     onLoadNextPage: () -> Unit,
@@ -673,6 +675,14 @@ private fun DiscoverMainContent(
                 description = stringResource(R.string.discover_empty_extensions_desc),
                 icon = AperireIcons.Explore,
                 decoration = EmptyStateDecoration.Radar,
+                action = {
+                    FilledTonalButton(
+                        onClick = onOpenExtensionManagement,
+                        shape = PillShape,
+                    ) {
+                        Text(text = stringResource(R.string.discover_empty_extensions_action))
+                    }
+                },
             )
         }
         return

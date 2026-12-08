@@ -15,6 +15,7 @@
 | **02** | **统一 Web 阅读引擎** | [web-reader-engine.md](web-reader-engine.md) | 跨端 WebView 渲染微内核、单章原子舞台、双层缓存、终端结构契约与全双工手势阻尼 | `web-reader/src/`<br/>`ui/reader/` |
 | **03** | **数据持久化与存储** | [data-persistence.md](data-persistence.md) | SAF 沙箱隔离存储、Room 响应式数据库 (伴生表/双轨进度/全量 ER)、DataStore 与硬件加密 | `data/repository/`<br/>`data/db/`, `data/parser/` |
 | **04** | **多设备云同步网络** | [cloud-sync.md](cloud-sync.md) | 弱网多端最终一致性、时钟漂移保护 LWW、双轨进度收敛与 Google Drive / OneDrive / WebDAV / S3 协同 | `data/remote/`<br/>`domain/system/` |
+| **05** | **官方扩展与发现引擎** | [extensions.md](extensions.md) | TypeScript 扩展 SDK、QuickJS 沙箱运行时、域名白名单、加密 Cookie 登录、EPUB3 离线缓存与 CDN 热更新 | `extensions/`<br/>`data/extension/`, `ui/discover/` |
 
 ---
 
@@ -57,6 +58,7 @@
 flowchart LR
     Host["Host Env<br/>(MainActivity)"]
     WebReader["Web Reader Engine<br/>(TS / WebView)"]
+    Extensions["Extension Engine<br/>(SDK / QuickJS)"]
 
     subgraph App ["Aperire App"]
         direction TB
@@ -73,6 +75,7 @@ flowchart LR
     Host --> UI
     Host -.->|"Pre-warm & Bridge"| WebReader
     UI -.->|"Virtual Domain Bridge"| WebReader
+    Data <-->|"Sandboxed Host Bridge"| Extensions
 ```
 
 ### 1.2 内部模块分层架构图
@@ -160,8 +163,9 @@ sequenceDiagram
 | **Presentation** | `app/src/main/.../ui/` | 声明式渲染，路由分发，StateFlow 订阅 | 输入: ViewModel StateFlow<br/>输出: User Intent Events | 严禁直接访问 DAO 或底层文件 I/O。动画与物理交互 100% 由原生 Compose 统管。 |
 | **Navigation** | `ui/navigation/` | 安全类型路由定义，转场动画 | 输入: Navigation Events<br/>输出: Route / Screen | 严格使用 `kotlinx.serialization` 定义 Route，维护 SharedTransitionLayout 拓扑。 |
 | **Domain** | `app/src/main/.../domain/` | 纯业务领域模型 (`book/`, `library/`, `system/`)、数学与手势算子 (`reader/math/`)、领域服务 (`reader/service/`)、跨端通信契约 (`reader/protocol/`) | 输入: Data Layer Entities<br/>输出: Pure Kotlin Models / Math Results | **100% 纯 Kotlin**，零 Android SDK 平台依赖（无 Context、无 View、无 Bitmap）。 |
-| **Data** | `app/src/main/.../data/` | SSOT 真相源，Room / DataStore 持久化，文件解析与清洗管道 | 输入: Domain Intent<br/>输出: StateFlow / Terminal Structures | 严禁输出半成品结构。解析管道 (EpubChapterPipeline, TxtParser) 必须产出开箱即用的终端结构 (`<section class="mr-chapter">`)。外部 SAF 文件导入时强制复制到沙盒私有存储。 |
-| **Web Reader** | `web-reader/src/` | 全格式 (EPUB / MOBI / AZW3 / TXT) 排版栅格化与虚拟画布 | 输入: TS Protocol Message<br/>输出: DOM Rendering / Scroll Events | 不维护持久化状态源。纯受控组件，完全听从 Native 调度，零运行期 DOM 节点洗牌。 |
+| **Data** | `app/src/main/.../data/` | SSOT 真相源，Room / DataStore 持久化，文件解析与清洗管道，QuickJS 扩展运行时与热更管理 | 输入: Domain Intent<br/>输出: StateFlow / Terminal Structures | 严禁输出半成品结构。解析管道 (EpubChapterPipeline, TxtParser, ExtensionHtmlBridge) 必须产出开箱即用的终端结构 (`<section class="mr-chapter">`)。外部 SAF 文件导入时强制复制到沙盒私有存储；扩展请求严格受清单域名白名单限制。 |
+| **Web Reader** | `web-reader/src/` | 全格式 (EPUB / MOBI / AZW3 / TXT / 在线连载) 排版栅格化与虚拟画布 | 输入: TS Protocol Message<br/>输出: DOM Rendering / Scroll Events | 不维护持久化状态源。纯受控组件，完全听从 Native 调度，零运行期 DOM 节点洗牌。 |
+| **Extensions** | `extensions/` | 官方开源书源扩展与 TypeScript SDK（构建期打包 IIFE + SHA-256 清单，支持 CDN 热更） | 输入: Manifest & Source Site HTML/JSON<br/>输出: Typed RemoteWork / Chapter DTO | 零直接网络或存储权限，所有 HTTP / HTML / KV 操作必须经 Native 宿主桥接与域名白名单审查。 |
 
 ### 1.5 宿主环境与边到边全屏避让
 

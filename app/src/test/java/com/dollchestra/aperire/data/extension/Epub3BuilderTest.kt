@@ -27,7 +27,7 @@ class Epub3BuilderTest {
 
     @Test
     fun `builds valid vertical-rl EPUB 3 with stable chapter paths and nested nav`() {
-        val output = File(tempFolder.root, "kakuyomu_sample.epub")
+        val output = File(tempFolder.root, "sample_source.epub")
         val spec = Epub3BuildSpec(
             bookUuid = "test-uuid-1234",
             detail = RemoteWorkDetail(
@@ -40,7 +40,7 @@ class Epub3BuilderTest {
                 writingMode = WritingModeHint.VerticalRl,
                 status = WorkSerialStatus.Ongoing,
                 tags = listOf(ClickableTag("異世界")),
-                webUrl = "https://kakuyomu.jp/works/999",
+                webUrl = "https://source.example/works/999",
             ),
             chapters = listOf(
                 Epub3ChapterInput(

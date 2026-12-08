@@ -346,7 +346,7 @@
 
     <!-- About & Legal -->
     <string name="about_title">About</string>
-    <string name="about_app_summary">Local-first e-book reader</string>
+    <string name="about_app_summary">Local-first &amp; extensible e-book reader</string>
     <string name="about_version_format">Version %1$s (%2$d)</string>
     <string name="about_version_copied">Version info copied to clipboard</string>
     <string name="about_section_version">Release &amp; updates</string>
@@ -400,7 +400,7 @@
     <string name="about_project_license">Project license</string>
     <string name="about_project_license_desc">GNU GPL v3.0</string>
     <string name="about_privacy_policy">Privacy policy</string>
-    <string name="about_privacy_policy_desc">How local data and cloud sync permissions are handled</string>
+    <string name="about_privacy_policy_desc">How local data, online sources, and cloud sync permissions are handled</string>
     <string name="about_licenses">Open-source licenses</string>
     <string name="about_licenses_desc">Third-party software libraries and dependencies</string>
     <string name="about_licenses_error">Unable to load licenses</string>

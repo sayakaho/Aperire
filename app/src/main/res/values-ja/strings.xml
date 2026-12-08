@@ -76,7 +76,7 @@
 
     <!-- 初回セットアップ (Onboarding) -->
     <string name="onboarding_welcome_title">Aperire へようこそ</string>
-    <string name="onboarding_welcome_subtitle">ローカル優先で集中して読める電子書籍リーダー</string>
+    <string name="onboarding_welcome_subtitle">ローカル優先で拡張性も備えた、集中して読める電子書籍リーダー</string>
     <string name="onboarding_welcome_restore_desc">本棚・読書履歴・設定をそのまま復元</string>
     <string name="onboarding_step_label_welcome">序章</string>
     <string name="onboarding_step_label_appearance">光と色</string>

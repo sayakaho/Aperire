@@ -195,7 +195,7 @@ jobs:
           bun build web-reader/src/index.ts --outfile="${RUNNER_TEMP}/reader-bridge.js" --target=browser --format=iife --minify
 
   extensions:
-    name: Official Extensions (Typecheck, Tests & Bundle)
+    name: Extension SDK (Typecheck)
     needs: changes
     if: needs.changes.outputs.extensions == 'true'
     runs-on: ubuntu-latest
@@ -213,11 +213,8 @@ jobs:
         working-directory: extensions
         run: bun install --frozen-lockfile
 
-      - name: Typecheck, test & bundle check
-        run: |
-          bun run --cwd extensions typecheck
-          bun test --cwd extensions
-          bun run --cwd extensions build -- --out-dir="${RUNNER_TEMP}/extensions-dist"
+      - name: Typecheck SDK contract
+        run: bun run --cwd extensions typecheck
 
   android-tests:
     name: Android (Detekt & Unit Tests)

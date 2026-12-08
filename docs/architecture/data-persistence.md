@@ -2,7 +2,7 @@
 
 [← 返回架构总览](overview.md)
 
-本文档详述 **Aperire** 的核心数据持久层与存储体系，围绕 **“书目档案（Work-First SSOT）与多形态阅读源解耦”** 架构构建，涵盖 12 张 Room 物理实体表、内容寻址封面库（`covers/{coverHash}.webp`）、历史指纹表（`book_fingerprints`）、双轨阅读进度、删除墓碑（`book_tombstones`）、硬件级凭证加密（`CryptoEngine`）以及统一 `.aperire` 备份与多端云同步底座。
+本文档详述 **Aperire** 的核心数据持久层与存储体系，围绕 **“书目档案（Work-First SSOT）与多形态阅读源解耦”** 架构构建，涵盖 14 张 Room 物理实体表（含远程书源绑定与章节缓存）、内容寻址封面库（`covers/{coverHash}.webp`）、历史指纹表（`book_fingerprints`）、双轨阅读进度、删除墓碑（`book_tombstones`）、硬件级凭证与 Cookie 加密（`CryptoEngine`）以及统一 `.aperire` 备份与多端云同步底座。
 
 ---
 
@@ -10,7 +10,7 @@
 
 1. **书目即一等公民（Work-First SSOT）**：`books` 表仅表达书目档案本身（稳定 `bookUuid`、书架意图 `shelfState`、出版元数据、封面资产与阅读快照），彻底脱离本地物理文件生命周期。
 2. **阅读行为永不随源文件蒸发**：`reading_progress`、`reading_history`、`bookmarks`、`book_category_cross_ref` 均归属书目档案 `books(id)`，且历史与书签在落库时固化章节标题快照。释放本地缓存、移出书架（归档）、换版本或无源文件恢复 `.aperire` 备份时，全部记录与封面 100% 完整保留。
-3. **阅读源即插拔附件（`book_sources`）**：本地沙箱文件、SAF 原位引用、Google Drive、OneDrive、WebDAV、S3 兼容存储及未来的外部网站插件统一抽象在 `book_sources`（1:0..1 伴生表）中；`chapters` 与 `book_manifests` 属于当前已挂载源的可重建解析缓存。
+3. **阅读源即插拔附件（`book_sources`）**：本地沙箱文件、SAF 原位引用、Google Drive、OneDrive、WebDAV、S3 兼容存储及官方扩展在线书源统一抽象在 `book_sources`（1:0..1 伴生表）中；`chapters` 与 `book_manifests` 属于当前已挂载源的可重建解析缓存，远程作品的追踪状态与在线章节缓存则由 `remote_book_bindings` 与 `remote_chapter_cache` 按 `bookUuid` 关联托管。
 4. **意图与可用性正交**：
    - 书架意图：`ShelfState`（`ON_SHELF` / `ARCHIVED`）
    - 源可用性：`SourceAvailability`（`READY_LOCAL` / `REMOTE_AVAILABLE` / `MISSING_LOCAL` / `UNATTACHED`）
@@ -19,7 +19,7 @@
 
 ---
 
-## 2. 数据库 ER 拓扑图（12 张实体表 · Room v1）
+## 2. 数据库 ER 拓扑图（14 张实体表 · Room v1）
 
 ```mermaid
 erDiagram
@@ -31,6 +31,8 @@ erDiagram
     books ||--o{ reading_history : "1:N (CASCADE 阅读会话明细)"
     books ||--o{ bookmarks : "1:N (CASCADE 书签)"
     books ||--o{ book_category_cross_ref : "1:N (CASCADE 多对多关联)"
+    books ||--o| remote_book_bindings : "1:0..1 (bookUuid 关联在线书源绑定)"
+    remote_book_bindings ||--o{ remote_chapter_cache : "1:N (bookUuid 在线章节缓存)"
     categories ||--o{ book_category_cross_ref : "1:N (CASCADE)"
     categories ||--o| bookshelf_state : "SET_NULL 当前选中分类"
 
@@ -144,6 +146,32 @@ erDiagram
         TEXT autoRuleJson
         INTEGER updatedAt
     }
+
+    remote_book_bindings {
+        TEXT bookUuid PK
+        TEXT extensionId UK
+        TEXT remoteWorkId UK
+        TEXT remoteUrl
+        TEXT authorId
+        TEXT workStatus
+        TEXT remoteUpdatedAt
+        INTEGER lastSyncedAt
+        INTEGER latestKnownChapterCount
+        INTEGER hasUnreadRemoteUpdate
+    }
+
+    remote_chapter_cache {
+        TEXT bookUuid PK
+        TEXT chapterId PK
+        INTEGER orderIndex
+        TEXT groupId
+        TEXT groupTitle
+        TEXT title
+        TEXT remoteUpdatedAt
+        TEXT localFileName
+        TEXT contentHash
+        INTEGER fetchedAt
+    }
 ```
 
 ---
@@ -163,8 +191,9 @@ erDiagram
 
 | 组件 | 源码文件 | 职责 |
 | :--- | :--- | :--- |
-| **Database** | [`AppDatabase.kt`](../../app/src/main/java/com/dollchestra/aperire/data/db/AppDatabase.kt) | Room v1 数据库，托管 12 个实体表与 4 个 DAO。 |
+| **Database** | [`AppDatabase.kt`](../../app/src/main/java/com/dollchestra/aperire/data/db/AppDatabase.kt) | Room v1 数据库，托管 14 个实体表与 5 个 DAO。 |
 | **Book DB** | [`BookDb.kt`](../../app/src/main/java/com/dollchestra/aperire/data/db/BookDb.kt) | `books`、`book_sources`、`book_fingerprints`、`book_tombstones`、`book_manifests`、`chapters`、`reading_progress` 与 `BookWithSource` 投影。 |
+| **Remote Book DB** | [`RemoteBookDb.kt`](../../app/src/main/java/com/dollchestra/aperire/data/db/RemoteBookDb.kt) | `remote_book_bindings`（远程作品映射与追更角标）与 `remote_chapter_cache`（章节本地文件缓存与内容哈希）。 |
 | **Book Repository** | [`BookRepository.kt`](../../app/src/main/java/com/dollchestra/aperire/data/repository/BookRepository.kt) | 书目生命周期事务、一级热缓存、内容寻址封面读写、双轨进度节流与阅读会话持久化。 |
 | **Library Service** | [`BookLibraryService.kt`](../../app/src/main/java/com/dollchestra/aperire/data/repository/BookLibraryService.kt) | 并发导入管线、指纹自动复活、`attachLocalSourceToBook` 手动关联、`addCloudBookToShelf` 免下载入架与原位自愈。 |
 | **Storage Helper** | [`BookStorageHelper.kt`](../../app/src/main/java/com/dollchestra/aperire/data/storage/BookStorageHelper.kt) | 内容寻址 WebP 封面提交、`640px` 备份缩略图编码、SAF/沙箱流读写与物理文件探针。 |

@@ -12,7 +12,7 @@ Ensure the following tools are installed on your workstation:
 | :--- | :--- | :--- |
 | **JDK** | JDK 21+ (Gradle Daemon; targets Java 17 bytecode) | Kotlin / Android compilation |
 | **Android SDK** | `compileSdk 37`, `targetSdk 36`, `minSdk 31` | Android framework runtime |
-| **Bun** | `>= 1.0` | TypeScript compilation & Web Reader testing |
+| **Bun** | `>= 1.0` | TypeScript compilation & testing for `web-reader` and `extensions` |
 | **Android Studio** | Narwhal / Otter or newer recommended | Recommended IDE |
 
 Configure your local Android SDK location in `local.properties`:
@@ -49,6 +49,7 @@ All build, test, and static analysis tasks run directly via `./gradlew` and `bun
 | **Web Reader Typecheck** | `bun run --cwd web-reader typecheck` | Typechecks Web Reader TypeScript code (~0.3s) |
 | **Bundle Web Reader JS** | `./gradlew buildWebReader` | Automatically invoked by APK builds into `app/build/generated/webReaderAssets/reader/reader-bridge.js` |
 | **Web Reader Unit Tests** | `bun test --cwd web-reader` | Runs TypeScript test suite with `bun test` (~50ms) |
+| **Extension SDK Typecheck** | `bun run --cwd extensions typecheck` | Typechecks the neutral extension SDK contract (~0.3s) |
 | **All Kotlin Tests** | `./gradlew testDebugUnitTest` | Runs all JUnit / Robolectric unit tests |
 | **Targeted Kotlin Test** | `./gradlew testDebugUnitTest --tests "*<Name>*"` | Runs specific test class, e.g. `--tests "*TxtParserTest*"` |
 | **Build Debug APK** | `./gradlew assembleDebug` | Automatically bundles Web Reader assets and packages Debug APK |
@@ -118,6 +119,7 @@ Aperire follows the [Conventional Commits](https://www.conventionalcommits.org/)
 2. **Implement & Validate**:
    - Run `./gradlew compileDebugKotlin` to verify static compilation.
    - Run `bun run --cwd web-reader typecheck` and `bun test --cwd web-reader` if modifying `web-reader/`.
+   - Run `bun run --cwd extensions typecheck`, `bun test --cwd extensions`, and `bun run --cwd extensions build` if modifying `extensions/`.
    - Run relevant unit tests (`./gradlew testDebugUnitTest --tests "*<Name>*"` or `./gradlew testDebugUnitTest`).
 3. **Ensure Clean History**: Rebase against the latest `main`. Squash noisy checkpoint commits into logical, well-described commits.
 4. **Submit PR**: Provide a clear summary of changes, rationale, and manual test steps completed.

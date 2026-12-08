@@ -102,6 +102,7 @@ import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.LocalStartupSplashCleared
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.domain.library.DiscoverTabVisibility
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.GoogleAccountProfile
@@ -200,6 +201,15 @@ private val DOCK_SELECTION_HIDE_SLIDE = 20.dp
 
 // region 1. Contracts & Navigation Policy
 
+internal fun resolveShowDiscoverTab(
+    visibility: DiscoverTabVisibility,
+    hasInstalledExtensions: Boolean,
+): Boolean = when (visibility) {
+    DiscoverTabVisibility.Auto -> hasInstalledExtensions
+    DiscoverTabVisibility.AlwaysShow -> true
+    DiscoverTabVisibility.AlwaysHide -> false
+}
+
 enum class MainNavTab(
     @get:StringRes val titleRes: Int,
     val icon: ImageVector,
@@ -273,6 +283,32 @@ fun MainScreen(
     val currentSearchQuery by rememberUpdatedState(searchBarState.query)
     val currentSelectedTab by rememberUpdatedState(selectedTab)
     val context = LocalContext.current
+    val bookManagementSettings by remember(context) {
+        AppDataRegistry.bookManagementSettingsStore(context).settingsState
+    }.collectAsStateWithLifecycle()
+    val installedExtensions by remember(context) {
+        AppDataRegistry.extensionRepositoryManager(context).installedExtensions
+    }.collectAsStateWithLifecycle()
+    val showDiscoverTab = resolveShowDiscoverTab(
+        visibility = bookManagementSettings.discoverTabVisibility,
+        hasInstalledExtensions = installedExtensions.isNotEmpty(),
+    )
+    val visibleTabs = remember(showDiscoverTab) {
+        if (showDiscoverTab) {
+            MainNavTab.entries
+        } else {
+            MainNavTab.entries.filter { it != MainNavTab.Discover }
+        }
+    }
+    LaunchedEffect(showDiscoverTab) {
+        if (!showDiscoverTab && selectedTab == MainNavTab.Discover) {
+            if (isSearchActive) {
+                discoverViewModel.exitSearchMode()
+                isSearchActive = false
+            }
+            selectedTab = MainNavTab.Bookshelf
+        }
+    }
     // 冷启动首帧仅挂载当前 Tab；待启动揭幕落稳后再释放 WebView 预热并分帧挂载其余 Tab，确保揭幕全程满帧。
     var mountedTabs by remember { mutableStateOf(setOf(selectedTab)) }
     val isSplashCleared = LocalStartupSplashCleared.current
@@ -283,11 +319,11 @@ fun MainScreen(
         { isBookshelfInitialRevealDone = true }
     }
 
-    LaunchedEffect(isSplashCleared, isBookshelfInitialRevealDone) {
+    LaunchedEffect(isSplashCleared, isBookshelfInitialRevealDone, visibleTabs) {
         if (!isSplashCleared || !isBookshelfInitialRevealDone) return@LaunchedEffect
         AppWarmupCoordinator.onStartupRevealCompleted(context)
         withFrameNanos { }
-        MainNavTab.entries.forEach { tab ->
+        visibleTabs.forEach { tab ->
             if (tab !in mountedTabs) {
                 mountedTabs = mountedTabs + tab
                 withFrameNanos { }
@@ -720,6 +756,7 @@ fun MainScreen(
 
     MainScreenContent(
         selectedTab = selectedTab,
+        visibleTabs = visibleTabs,
         isSearchActive = isSearchActive,
         autoFocusSearchOnOpen = autoFocusSearchOnOpen,
         searchState = dockSearchState,
@@ -874,6 +911,7 @@ fun MainScreenContent(
     searchState: DockSearchInputState,
     onTabSelected: (MainNavTab) -> Unit,
     modifier: Modifier = Modifier,
+    visibleTabs: List<MainNavTab> = MainNavTab.entries,
     searchTrailingContent: (@Composable RowScope.() -> Unit)? = null,
     searchAccessoryContent: (@Composable RowScope.() -> Unit)? = null,
     onTabPrewarm: (MainNavTab) -> Unit = {},
@@ -937,6 +975,7 @@ fun MainScreenContent(
 
         MainFloatingNavBar(
             selectedTab = selectedTab,
+            visibleTabs = visibleTabs,
             isSearchActive = isSearchActive,
             autoFocusSearchOnOpen = autoFocusSearchOnOpen,
             searchState = searchState,
@@ -1138,6 +1177,7 @@ fun MainFloatingNavBar(
     searchState: DockSearchInputState,
     onTabSelected: (MainNavTab) -> Unit,
     modifier: Modifier = Modifier,
+    visibleTabs: List<MainNavTab> = MainNavTab.entries,
     searchTrailingContent: (@Composable RowScope.() -> Unit)? = null,
     searchAccessoryContent: (@Composable RowScope.() -> Unit)? = null,
     onTabPrewarm: (MainNavTab) -> Unit = {},
@@ -1169,6 +1209,7 @@ fun MainFloatingNavBar(
         content = {
             DockTabsPill(
                 selectedTab = selectedTab,
+                visibleTabs = visibleTabs,
                 isSearchActive = isSearchActive,
                 expansionProvider = expansionProvider,
                 onTabSelected = onTabSelected,
@@ -1263,6 +1304,7 @@ fun MainFloatingNavBar(
 @Composable
 private fun DockTabsPill(
     selectedTab: MainNavTab,
+    visibleTabs: List<MainNavTab>,
     isSearchActive: Boolean,
     expansionProvider: () -> Float,
     onTabSelected: (MainNavTab) -> Unit,
@@ -1288,7 +1330,7 @@ private fun DockTabsPill(
                 .height(DockMetrics.Height)
                 .padding(horizontal = DOCK_TABS_HORIZONTAL_PADDING),
         ) {
-            MainNavTab.entries.forEach { tab ->
+            visibleTabs.forEach { tab ->
                 val tabTitle = stringResource(tab.titleRes)
                 val isTabSelected = tab == selectedTab
                 ExpressiveDockTabItem(

@@ -4,7 +4,7 @@
 
 # Aperire
 
-**A local-first EPUB, MOBI, AZW3 & TXT reader for Android built with Jetpack Compose, Navigation 3, and Material 3 Expressive, powered by a unified TypeScript reading stage.**
+**A local-first, extensible EPUB, MOBI, AZW3 & TXT reader for Android built with Jetpack Compose, Navigation 3, and Material 3 Expressive, powered by a unified TypeScript reading stage and sandboxed QuickJS source extensions.**
 
 [![Release](https://img.shields.io/github/v/release/sayakaho/Aperire?sort=semver&label=Release)](https://github.com/sayakaho/Aperire/releases/latest)
 [![Nightly](https://img.shields.io/badge/Nightly-Pre--release-0F766E)](https://github.com/sayakaho/Aperire/releases/tag/nightly)
@@ -24,7 +24,7 @@
 
 ## Overview
 
-**Aperire** is an offline-first Android e-book reader designed around clean typography, tactile motion, and deterministic rendering. `EPUB`, `MOBI`, `AZW3`, and `TXT` books can be imported via folder scanning, cloud storage, or directly from other apps via Android's **Open with** / **Share** sheet. Files are parsed in the data layer into pre-structured chapter HTML with extracted covers and hierarchical TOCs, then rendered inside a persistent virtual-domain WebView running a TypeScript reading stage—while native Jetpack Compose orchestrates chrome, cover transitions, library management, TTS, and persistence.
+**Aperire** is a local-first, extensible Android e-book reader designed around clean typography, tactile motion, and deterministic rendering. Local `EPUB`, `MOBI`, `AZW3`, and `TXT` books can be imported via folder scanning, cloud storage, or Android's **Open with** / **Share** sheet. Aperire ships with zero built-in online stores or content sources; if desired, users can optionally add external third-party extension repositories to power the sandboxed **Discover** engine (streaming and offline EPUB3 caching). Local and remote chapters alike flow through pre-structured HTML pipelines into a persistent virtual-domain WebView running a TypeScript reading stage—while native Jetpack Compose orchestrates chrome, cover transitions, library management, TTS, and persistence.
 
 ## Screenshots
 
@@ -77,13 +77,15 @@
 
 ## Features
 
-- **Unified Web Reading Stage (`EPUB` / `MOBI` / `AZW3` / `TXT`)**: Smooth chapter rendering backed by a dedicated TypeScript engine (`web-reader`) with zero client-side DOM reshuffling.
+- **Unified Web Reading Stage (`EPUB` / `MOBI` / `AZW3` / `TXT` / Online Serials)**: Smooth chapter rendering backed by a dedicated TypeScript engine (`web-reader`) with zero client-side DOM reshuffling, supporting both local archives and on-demand online streaming with conservative preloading.
   - **Paged, Vertical Scroll & Vertical-RTL Modes**: Switch between horizontal multi-column pagination, continuous vertical scrolling, and vertical right-to-left typography with damped pull-to-switch chapter transitions and two-tier chapter caching.
   - **Reading & Study Tools**: Hierarchical TOC tree, illustration gallery, full-text search, bookmarks, text selection actions (copy, search, share, read aloud, and system text actions), system Text-to-Speech (TTS) playback, auto page-turn, and Simplified/Traditional Chinese script conversion.
+- **Optional Extension Engine & Discover**: Ships with zero built-in online sources; the **Discover** tab stays hidden by default until you install an extension (configurable under **Settings → Book Management → Discover tab**).
+  - **Sandboxed QuickJS Runtime**: Add external HTTPS extension repositories and install third-party extensions on demand with explicit domain permission confirmation, manifest-enforced domain whitelists, host rate limiting, cookieless public asset fetching, optional Keystore-encrypted WebView login cookies, and mandatory SHA-256 verification.
 - **Material 3 Expressive UI & Custom Styling**: Built with Jetpack Compose, Material 3 Expressive tokens, and Jetpack Navigation 3 (see [`gradle/libs.versions.toml`](gradle/libs.versions.toml)) with predictive back and cover-to-reader transitions.
-  - **Adaptive Surfaces & Motion**: Edge-to-edge layout, floating navigation dock, segmented settings lists, dynamic color extraction (`material-kolor`), tonal palette preview, and spring-driven transitions.
+  - **Adaptive Surfaces & Motion**: Edge-to-edge layout, floating navigation dock with unified search, segmented settings lists, dynamic color extraction (`material-kolor`), tonal palette preview, and spring-driven transitions.
   - **Curated Palettes & Typography**: Built-in paired light/dark reading themes, custom theme creation, custom font import (`TTF`/`OTF`), and an integrated Sora-powered custom CSS editor.
-- **Library, External Import, History & Statistics**: Open or share books directly from file managers and messaging apps (`ACTION_VIEW` / `ACTION_SEND`), organize with custom categories & auto-rules, smart TXT charset detection and regex chapter splitting, reading history timeline, and reading statistics.
+- **Library, External Import, History & Statistics**: Open or share books directly from file managers and messaging apps (`ACTION_VIEW` / `ACTION_SEND`), organize local and remote books together with custom categories & auto-rules, smart TXT charset detection and regex chapter splitting, reading history timeline, and reading statistics.
 - **Storage Management, Local Backup & Cloud Sync**: Inspect per-book storage breakdown, schedule automatic local backups, and optionally sync reading data or transfer books via **Google Drive**, **OneDrive**, **WebDAV** (supporting both `HTTPS` and local-network/NAS `HTTP` + user-installed CA certificates), or **S3-compatible storage**.
 - **Multilingual Interface**: Available in English, Simplified Chinese (`zh-rCN`), and Japanese (`ja`).
 
@@ -94,7 +96,7 @@
 | **Android Device / Emulator** | Android 12+ (`minSdk 31`, `targetSdk 36`, `compileSdk 37`) | Runtime |
 | **JDK** | JDK 21+ (Gradle Daemon; `compileOptions` targets Java 17) | Build |
 | **Android Studio** | Narwhal / Otter or newer recommended | IDE |
-| **Bun** | `>= 1.x` | Bundling `web-reader` (invoked automatically by Gradle) |
+| **Bun** | `>= 1.x` | Bundling `web-reader` (invoked automatically by Gradle) & typechecking `extensions/sdk` |
 
 ## Build & Run
 
@@ -110,11 +112,10 @@ cd Aperire
    ```bash
    ./gradlew installDebug
    ```
-3. *(Optional)* If you want to run TypeScript typechecking or unit tests on `web-reader/src/`, install its dev dependencies once:
+3. *(Optional)* If you want to run TypeScript typechecking or unit tests on `web-reader/` or `extensions/` SDK contracts, install their dev dependencies once:
    ```bash
-   bun install --cwd web-reader
-   bun run --cwd web-reader typecheck
-   bun test --cwd web-reader
+   bun install --cwd web-reader && bun run --cwd web-reader typecheck && bun test --cwd web-reader
+   bun install --cwd extensions && bun run --cwd extensions typecheck
    ```
 
 ### Development Commands
@@ -130,6 +131,7 @@ All build, check, and test tasks run directly via `./gradlew` and `bun`:
 | **Web Reader typecheck** | `bun run --cwd web-reader typecheck` *(or `./gradlew checkWebReader`)* |
 | **Bundle Web Reader JS** | `./gradlew buildWebReader` *(runs automatically during APK builds)* |
 | **Run Web Reader tests** | `bun test --cwd web-reader` *(or `./gradlew testWebReader`)* |
+| **Extension SDK typecheck** | `bun run --cwd extensions typecheck` *(or `./gradlew checkExtensions`)* |
 | **Run all Kotlin unit tests** | `./gradlew testDebugUnitTest` |
 | **Run targeted test** | `./gradlew testDebugUnitTest --tests "*<Name>*"` |
 | **Build Debug APK** | `./gradlew assembleDebug` |
@@ -149,19 +151,22 @@ Aperire enforces strict unidirectional boundaries across three Kotlin layers pai
 app/ (Single-Module Layered Architecture)
    │
    ├──► ui/ — Jetpack Compose Presentation & Chrome
-   │       ├── Material 3 Expressive screens, floating dock & segmented lists
+   │       ├── Material 3 Expressive screens, floating dock, unified search & segmented lists
    │       ├── Navigation 3 routes, predictive back, cover transitions & external import
+   │       ├── Discover feeds, remote work detail, WebView site login & extension management
    │       └── ReaderWebCanvas, WebEngineController, BookAssetProvider & TTS/search chrome
    │
    ├──► domain/ — 100% Pure Kotlin Domain Core
    │       ├── Book, BookFormat, Chapter, Bookmark & storage exceptions
    │       ├── ReadingSettings, SeekMath, GestureMath & BridgeProtocol
+   │       ├── ExtensionContracts, ExtensionModels & RemoteBookBinding
    │       └── Bookshelf categories, ReadingStatistics, CloudSync & VersionMath
    │
    └──► data/ — Single Source of Truth (SSOT)
            ├── Room (KSP) + DataStore Preferences + Keystore AES-GCM encryption
            ├── App-private sandbox storage, local auto-backup & system TTS
            ├── TXT (TxtParser), EPUB (EpubParser) & MOBI/AZW3 (MobiParser) pipelines
+           ├── QuickJS extension runtime, domain-whitelisted HTTP bridge, encrypted cookies & EPUB3 builder
            └── Google Drive, OneDrive, WebDAV & S3-compatible remote sync / transfer gateways
 
 web-reader/ — TypeScript Reading Stage (Bundled automatically via Gradle + Bun)
@@ -169,6 +174,10 @@ web-reader/ — TypeScript Reading Stage (Bundled automatically via Gradle + Bun
            ├── Persistent App Shell, two-tier ChapterCache & stage lifecycle
            ├── Paged multi-column, continuous vertical scroll & vertical-RTL layouts
            └── Touch gestures, damped overscroll, search/TTS highlights & selection bridge
+
+extensions/ — Neutral Extension SDK TypeScript Contracts (Zero built-in sources)
+   └──► sdk/src/index.ts
+           └── Typed host bridge, manifest schema, feed/search/detail/chapter & auth interfaces
 ```
 
 <details>
@@ -192,6 +201,9 @@ Aperire/
 ├── web-reader/
 │   ├── src/                        # Stage orchestrator, layouts, cache, gestures, selection, bridge & tests
 │   └── package.json
+├── extensions/
+│   ├── sdk/                        # Neutral extension TypeScript SDK & protocol contracts
+│   └── package.json
 ├── gradle/libs.versions.toml       # Centralized dependency catalog (Compose BOM, M3E, Nav3, Room, etc.)
 ├── PRIVACY.md                      # Privacy policy & Google API Limited Use disclosure
 ├── AGENTS.md                       # AI coding agent architectural rules & verification policy
@@ -204,13 +216,13 @@ Aperire/
 
 Comprehensive architectural documentation, technical specifications, and contributor guides are cataloged in the [Documentation Portal](docs/README.md):
 
-- **Architecture**: [System Overview](docs/architecture/overview.md) · [Directory Structure](docs/architecture/directory-structure.md) · [Web Reader Engine](docs/architecture/web-reader-engine.md) · [TXT Pipeline](docs/architecture/txt-pipeline.md) · [Data Persistence](docs/architecture/data-persistence.md) · [Cloud Sync](docs/architecture/cloud-sync.md)
+- **Architecture**: [System Overview](docs/architecture/overview.md) · [Directory Structure](docs/architecture/directory-structure.md) · [Web Reader Engine](docs/architecture/web-reader-engine.md) · [Extension Engine](docs/architecture/extensions.md) · [TXT Pipeline](docs/architecture/txt-pipeline.md) · [Data Persistence](docs/architecture/data-persistence.md) · [Cloud Sync](docs/architecture/cloud-sync.md)
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution guidelines and [`AGENTS.md`](AGENTS.md) for coding agent rules and invariants.
 
 ## Privacy
 
-Aperire is local-first and collects no analytics or telemetry. See [`PRIVACY.md`](PRIVACY.md) for full details on local storage, optional cloud sync providers (Google Drive, OneDrive, WebDAV, and S3-compatible storage), online cover search, and update checks.
+Aperire is local-first, ships zero built-in online sources, operates zero developer backend servers, and collects no analytics or telemetry. See [`PRIVACY.md`](PRIVACY.md) for full details on local storage, optional user-installed third-party extensions (HTTPS repository fetches, domain-whitelisted QuickJS sandbox, optional Keystore-encrypted WebView login cookies, and mandatory SHA-256 verification), optional cloud sync providers (Google Drive, OneDrive, WebDAV, and S3-compatible storage), online cover search, and app update checks.
 
 ## License
 

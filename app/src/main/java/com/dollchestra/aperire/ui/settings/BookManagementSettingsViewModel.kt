@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
+import com.dollchestra.aperire.domain.library.DiscoverTabVisibility
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -134,6 +135,9 @@ class BookManagementSettingsViewModel(application: Application) : AndroidViewMod
 
     fun setSingleFileDirectImport(enabled: Boolean) =
         launchStoreWrite("setSingleFileDirectImport") { settingsStore.updateSingleFileDirectImport(enabled) }
+
+    fun setDiscoverTabVisibility(visibility: DiscoverTabVisibility) =
+        launchStoreWrite("setDiscoverTabVisibility") { settingsStore.updateDiscoverTabVisibility(visibility) }
 
     private suspend fun loadPersistedUris(): Set<String> = withContext(Dispatchers.IO) {
         try {

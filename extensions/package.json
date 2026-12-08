@@ -1,12 +1,10 @@
 {
-  "name": "aperire-extensions",
+  "name": "aperire-extension-sdk",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "test": "bun test",
-    "build": "bun run build.ts"
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

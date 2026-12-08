@@ -14,7 +14,7 @@
     <string name="discover_account_manage">Manage account</string>
     <string name="discover_account_sign_out">Sign out</string>
     <string name="discover_account_signed_out">Signed out</string>
-    <string name="discover_manage_extensions">Official book sources</string>
+    <string name="discover_manage_extensions">Extensions</string>
 
     <!-- WebView Login -->
     <string name="discover_login_title">Sign in to %1$s</string>
@@ -77,8 +77,9 @@
     <string name="discover_refresh">Refresh</string>
 
     <!-- Empty & Error States -->
-    <string name="discover_empty_extensions_title">No book sources available</string>
-    <string name="discover_empty_extensions_desc">Official book sources will appear here once installed</string>
+    <string name="discover_empty_extensions_title">No extensions installed</string>
+    <string name="discover_empty_extensions_desc">Add a third-party extension repository in Settings to install sources</string>
+    <string name="discover_empty_extensions_action">Manage extensions</string>
     <string name="discover_empty_results_title">No works found</string>
     <string name="discover_empty_results_desc">Try adjusting keywords or filter criteria</string>
     <string name="discover_error_title">Unable to load</string>
@@ -156,19 +157,64 @@
     <string name="discover_remote_cache_cleared">Offline cache cleared</string>
     <string name="bookshelf_remote_update_indicator">New chapters available</string>
 
-    <!-- Settings Official Extensions Management -->
-    <string name="extensions_management_title">Official book sources</string>
-    <string name="extensions_management_desc">Manage built-in book sources and check for parser updates</string>
-    <string name="extensions_management_section_installed">Installed sources</string>
-    <string name="extensions_management_section_updates">Updates</string>
-    <string name="extensions_management_check_updates">Check for source updates</string>
+    <!-- Settings Extensions & Discover Tab -->
+    <string name="extensions_management_title">Extensions</string>
+    <string name="extensions_management_desc">Add external repositories and manage installed extensions</string>
+    <string name="extensions_discover_tab_title">Discover tab</string>
+    <string name="extensions_discover_tab_desc">Show in bottom navigation bar when extensions are installed</string>
+    <string name="extensions_discover_tab_auto">Auto</string>
+    <string name="extensions_discover_tab_always_show">Always show</string>
+    <string name="extensions_discover_tab_always_hide">Always hide</string>
+    <string name="extensions_management_section_installed">Installed</string>
+    <string name="extensions_management_section_repositories">Repositories</string>
+    <string name="extensions_management_section_available">Available</string>
+    <string name="extensions_management_add_repo">Add repository</string>
+    <string name="extensions_management_add_repo_title">Add extension repository</string>
+    <string name="extensions_management_add_repo_desc">Enter an HTTPS URL pointing to a repository manifest.json or its base directory</string>
+    <string name="extensions_management_add_repo_hint">https://example.github.io/aperire-extensions/manifest.json</string>
+    <string name="extensions_management_add_repo_confirm">Add</string>
+    <string name="extensions_management_adding_repo">Adding…</string>
+    <string name="extensions_management_repo_added">Repository added</string>
+    <string name="extensions_management_repo_removed">Repository removed</string>
+    <string name="extensions_management_repo_remove_title">Remove repository</string>
+    <string name="extensions_management_repo_remove_desc">Remove %1$s from your repository list? Installed extensions from this repository will remain until uninstalled.</string>
+    <string name="extensions_management_repo_remove_confirm">Remove</string>
+    <string name="extensions_management_repos_empty_title">No repositories added</string>
+    <string name="extensions_management_repos_empty_desc">Aperire includes no built-in online sources. Add a third-party repository URL to browse and install extensions</string>
+    <string name="extensions_management_repo_error">Failed to load: %1$s</string>
+    <plurals name="extensions_management_repo_count">
+        <item quantity="one">%1$d extension</item>
+        <item quantity="other">%1$d extensions</item>
+    </plurals>
+    <string name="extensions_management_refresh">Refresh</string>
+    <string name="extensions_management_check_updates">Check for updates</string>
     <string name="extensions_management_checking_updates">Checking for updates…</string>
-    <string name="extensions_management_badge_bundled">Built-in</string>
-    <string name="extensions_management_badge_hot_updated">Hot-updated</string>
-    <string name="extensions_management_up_to_date">All official sources are up to date</string>
+    <string name="extensions_management_install">Install</string>
+    <string name="extensions_management_update">Update</string>
+    <string name="extensions_management_uninstall">Uninstall</string>
+    <string name="extensions_management_installed_toast">Installed %1$s</string>
+    <string name="extensions_management_updated_toast">Updated %1$s</string>
+    <string name="extensions_management_uninstalled_toast">Uninstalled %1$s</string>
+    <string name="extensions_management_install_dialog_title">Install %1$s</string>
+    <string name="extensions_management_update_dialog_title">Update %1$s</string>
+    <string name="extensions_management_install_dialog_desc">This extension runs in a sandbox and will be allowed to connect only to the domains listed below.</string>
+    <string name="extensions_management_update_domains_warning">This update requests access to additional domains:</string>
+    <string name="extensions_management_install_dialog_domains">Allowed domains</string>
+    <string name="extensions_management_install_dialog_source">Repository: %1$s</string>
+    <string name="extensions_management_install_dialog_confirm">Install</string>
+    <string name="extensions_management_update_dialog_confirm">Trust &amp; update</string>
+    <string name="extensions_management_uninstall_dialog_title">Uninstall %1$s</string>
+    <string name="extensions_management_uninstall_dialog_desc">Remove this extension, its local settings, and signed-in session cookies from this device?</string>
+    <string name="extensions_management_uninstall_dialog_confirm">Uninstall</string>
+    <string name="extensions_management_up_to_date">All installed extensions are up to date</string>
     <string name="extensions_management_check_failed">Update check failed: %1$s</string>
+    <string name="extensions_management_action_failed">Operation failed: %1$s</string>
     <plurals name="extensions_management_updated_count">
-        <item quantity="one">Updated %1$d source</item>
-        <item quantity="other">Updated %1$d sources</item>
+        <item quantity="one">Updated %1$d extension</item>
+        <item quantity="other">Updated %1$d extensions</item>
+    </plurals>
+    <plurals name="extensions_management_updates_found">
+        <item quantity="one">%1$d update available</item>
+        <item quantity="other">%1$d updates available</item>
     </plurals>
 </resources>

@@ -79,7 +79,7 @@
 
     <!-- Onboarding -->
     <string name="onboarding_welcome_title">Welcome to Aperire</string>
-    <string name="onboarding_welcome_subtitle">A local-first e-book reader built for calm, focused reading</string>
+    <string name="onboarding_welcome_subtitle">A local-first, extensible e-book reader built for calm, focused reading</string>
     <string name="onboarding_welcome_restore_desc">Bring back your shelf, reading history, and preferences</string>
     <string name="onboarding_step_label_welcome">Prologue</string>
     <string name="onboarding_step_label_appearance">Atmosphere</string>

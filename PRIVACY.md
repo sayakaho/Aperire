@@ -2,7 +2,7 @@
 
 <!-- LAST_UPDATED -->
 
-**Aperire** is an open-source, local-first Android e-book reader. We respect your privacy and design the app so that your books, reading habits, and notes remain under your control.
+**Aperire** is an open-source, local-first Android e-book reader with optional cloud sync and an optional sandboxed extension engine. We respect your privacy and design the app so that your books, reading habits, credentials, and notes remain under your control.
 
 ## 1. Data We Do Not Collect
 
@@ -12,15 +12,25 @@ Aperire does **not** operate any backend servers, analytics pipelines, crash tel
 
 All application data is stored locally on your device inside Aperire's private storage:
 
-- Imported e-book files (`EPUB`, `MOBI`, `AZW3`, `TXT`), custom fonts, and extracted book covers.
-- Reading progress, bookmarks, bookshelf categories, reading history, and preferences (stored in a local Room database and DataStore).
-- Optional cloud credentials and tokens (WebDAV passwords, S3 secret access keys, and Google / OneDrive OAuth tokens), encrypted at rest using Android Keystore (`AES-GCM`).
+- Imported e-book files (`EPUB`, `MOBI`, `AZW3`, `TXT`), custom fonts, extracted book covers, and offline-cached chapters or EPUB3 archives saved from online source extensions.
+- Reading progress, bookmarks, bookshelf categories, reading history, remote book bindings, and preferences (stored in a local Room database and DataStore).
+- Optional cloud credentials and tokens (WebDAV passwords, S3 secret access keys, and Google / OneDrive OAuth tokens) as well as optional third-party source session cookies, all encrypted at rest using Android Keystore (`AES-GCM`).
+- User-added third-party extension repository URLs, installed extension scripts (verified via SHA-256), and extension-scoped key-value state stored under Aperire's private app storage.
 
 You can inspect, back up, or clear this data at any time from **Settings → Storage & Backup**, or remove all local data by uninstalling the app.
 
-## 3. Optional Cloud Sync & Third-Party Services
+## 3. Optional Online Sources, Cloud Sync & Third-Party Services
 
-Cloud sync is completely optional and disabled by default. When you explicitly enable a sync service, Aperire communicates directly from your device to the provider you choose:
+Online browsing, cloud sync, and other network features are optional and only communicate directly from your device to the services you choose. Aperire operates no developer backend or proxy servers for your reading activity:
+
+### Optional User-Installed Extensions (Discover)
+
+Aperire ships with **zero built-in online sources** and makes **no default extension network requests**. By default, the Discover tab remains hidden until you install an extension (configurable under **Settings → Book Management → Discover tab**). Only when you explicitly add a third-party HTTPS extension repository URL and install an extension in **Settings → Book Management → Extensions** does Aperire perform extension network activity:
+
+- **Explicit Permission & Integrity Verification**: Before installing an extension—or applying an update that expands its declared domain scope—Aperire displays the extension's allowed `domains` whitelist for your confirmation and verifies every downloaded script against its declared SHA-256 digest.
+- **Direct Domain-Restricted Requests**: Installed extensions execute inside a local QuickJS sandbox and can only send requests to the public domains declared in their manifest (enforced by `ExtensionHttpBridge`). Cover artwork and public illustrations hosted on external HTTPS CDNs are fetched using a separate cookieless HTTP client so session cookies never leak.
+- **Optional Source Account Sign-In**: If you choose to sign in to a site supported by an installed extension, authentication happens directly with that website inside an in-app WebView. Resulting session cookies are encrypted at rest on your device using Android Keystore (`AES-GCM`) and are sent only to that extension's declared domains. You can sign out, delete cookies, or uninstall the extension at any time.
+- **Third-Party Responsibility**: Aperire does not host, audit, or endorse third-party extension repositories or external websites. Any repository URL you add is contacted directly from your device.
 
 ### Google Drive
 
@@ -76,8 +86,8 @@ When you manually tap **Check for updates** or open **Changelog** in **Settings 
 ## 4. Permissions
 
 - **Storage / SAF (`ACTION_OPEN_DOCUMENT`, `ACTION_VIEW`, `ACTION_SEND`)**: Used only to read book files, custom fonts, or backup folders you explicitly select or share into Aperire.
-- **Network (`INTERNET`, `ACCESS_NETWORK_STATE`)**: Used only for user-initiated cloud sync, cloud folder transfers, online cover search, and manual update/changelog checks.
-- **Notifications & Foreground Services (`POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`)**: Used only to display active Text-to-Speech (TTS) playback controls and cloud book transfer progress.
+- **Network (`INTERNET`, `ACCESS_NETWORK_STATE`)**: Used only for user-initiated third-party extension repository fetches, Discover browsing and offline caching (if you install extensions), cloud sync, cloud folder transfers, online cover search, and manual app update/changelog checks.
+- **Notifications & Foreground Services (`POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`)**: Used only to display active Text-to-Speech (TTS) playback controls and book transfer/download progress.
 - **App Updates (`REQUEST_INSTALL_PACKAGES`)**: Used only when you explicitly download a new Aperire release in **Settings → About** and tap to launch Android's package installer for that APK.
 
 ## 5. Children's Privacy
