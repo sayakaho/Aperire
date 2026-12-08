@@ -1,6 +1,8 @@
 package com.dollchestra.aperire.ui.history
 
 import android.text.format.DateFormat as AndroidDateFormat
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,11 +21,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -41,6 +49,7 @@ import com.dollchestra.aperire.domain.library.ReadingDayCluster
 import com.dollchestra.aperire.domain.library.ReadingTimelineNode
 import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.components.currentJavaLocale
 import java.time.Instant
@@ -91,6 +100,8 @@ fun LazyListScope.historyZineItems(
     showProgressIndicator: Boolean,
     formatters: ZineDateFormatters,
     callbacks: HistoryZineCallbacks,
+    highlightedEpochDay: Long? = null,
+    highlightPulseEpoch: Long = 0L,
 ) {
     val displayConfig = ZineDisplayConfig(
         skeuomorphicCover = skeuomorphicCover,
@@ -102,6 +113,7 @@ fun LazyListScope.historyZineItems(
         val companionNodes = cluster.nodes.drop(1)
         val spreadKey = "zine_spread_${cluster.dateEpochDay}"
         val isMirroredEven = clusterIndex % 2 == 1
+        val isHighlighted = highlightedEpochDay == cluster.dateEpochDay
 
         item(
             key = spreadKey,
@@ -117,6 +129,8 @@ fun LazyListScope.historyZineItems(
                 companionNodes = companionNodes,
                 itemKey = spreadKey,
                 isMirroredEven = isMirroredEven,
+                isHighlighted = isHighlighted,
+                highlightPulseEpoch = highlightPulseEpoch,
                 listState = listState,
                 horizontalContentPadding = horizontalContentPadding,
                 formatters = formatters,
@@ -134,6 +148,8 @@ private fun HistoryDayZineSpread(
     companionNodes: List<ReadingTimelineNode>,
     itemKey: String,
     isMirroredEven: Boolean,
+    isHighlighted: Boolean,
+    highlightPulseEpoch: Long,
     listState: LazyListState,
     horizontalContentPadding: Dp,
     formatters: ZineDateFormatters,
@@ -141,6 +157,20 @@ private fun HistoryDayZineSpread(
     callbacks: HistoryZineCallbacks,
 ) {
     val leadPair = rememberTimeOfDayPair(leadNode.timeOfDay)
+    val highlightColor = MaterialTheme.colorScheme.primary
+    val highlightContainer = MaterialTheme.colorScheme.primaryContainer
+    val highlightAlphaState = animateFloatAsState(
+        targetValue = if (isHighlighted) 1f else 0f,
+        animationSpec = MotionTokens.SmoothPlacementFloat,
+        label = "history_locator_highlight",
+    )
+    val pulseAnim = remember { Animatable(0f) }
+    LaunchedEffect(isHighlighted, highlightPulseEpoch) {
+        if (isHighlighted && highlightPulseEpoch > 0L) {
+            pulseAnim.snapTo(1f)
+            pulseAnim.animateTo(0f, animationSpec = MotionTokens.SmoothPlacementFloat)
+        }
+    }
     val localDate = remember(cluster.dateEpochDay) { LocalDate.ofEpochDay(cluster.dateEpochDay) }
     val today = LocalDate.now(formatters.zone)
     val todayEpochDay = today.toEpochDay()
@@ -167,7 +197,34 @@ private fun HistoryDayZineSpread(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 14.dp, bottom = 22.dp),
+            .padding(top = 14.dp, bottom = 22.dp)
+            .drawBehind {
+                val baseAlpha = highlightAlphaState.value
+                val pulse = pulseAnim.value
+                if (baseAlpha > 0.01f) {
+                    val insetX = (horizontalContentPadding - 8.dp).coerceAtLeast(4.dp).toPx()
+                    val radiusPx = 22.dp.toPx()
+                    val strokePx = 1.5.dp.toPx()
+                    val rectTopLeft = Offset(insetX, 0f)
+                    val rectSize = Size(
+                        width = (size.width - insetX * 2f).coerceAtLeast(0f),
+                        height = size.height,
+                    )
+                    drawRoundRect(
+                        color = highlightContainer.copy(alpha = (0.28f + 0.24f * pulse) * baseAlpha),
+                        topLeft = rectTopLeft,
+                        size = rectSize,
+                        cornerRadius = CornerRadius(radiusPx, radiusPx),
+                    )
+                    drawRoundRect(
+                        color = highlightColor.copy(alpha = (0.55f + 0.35f * pulse) * baseAlpha),
+                        topLeft = rectTopLeft,
+                        size = rectSize,
+                        cornerRadius = CornerRadius(radiusPx, radiusPx),
+                        style = Stroke(width = strokePx),
+                    )
+                }
+            },
     ) {
         Image(
             painter = painterResource(R.drawable.ic_aperire_flower_silhouette),
@@ -345,7 +402,7 @@ private fun HistoryZineCallbacks.resolveNodeBinding(
     node: ReadingTimelineNode,
 ): Pair<Boolean, SpecimenNodeCallbacks> {
     val bookId = node.book.id
-    if (!node.book.hasLocalSource) {
+    if (!node.book.isReadable) {
         val nodeCallbacks = SpecimenNodeCallbacks(
             onPressDown = null,
             onClick = { onOpenBookDetail(bookId) },

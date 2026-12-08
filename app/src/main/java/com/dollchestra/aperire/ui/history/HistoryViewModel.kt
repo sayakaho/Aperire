@@ -6,8 +6,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.ReadingProgress
+import com.dollchestra.aperire.domain.library.HistoryDurationFilter
+import com.dollchestra.aperire.domain.library.HistoryLocatorCriteria
+import com.dollchestra.aperire.domain.library.HistoryMilestoneFilter
+import com.dollchestra.aperire.domain.library.HistoryTimelineMatch
 import com.dollchestra.aperire.domain.library.ReadingDayCluster
+import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
 import com.dollchestra.aperire.domain.library.buildReadingTimeline
+import com.dollchestra.aperire.domain.library.locateHistoryTimelineMatches
 import com.dollchestra.aperire.domain.stats.ReadingStatisticsSummary
 import com.dollchestra.aperire.domain.stats.StatsPeriod
 import com.dollchestra.aperire.domain.stats.calculateReadingStatistics
@@ -30,6 +36,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 @Immutable
+data class HistoryLocatorState(
+    val criteria: HistoryLocatorCriteria = HistoryLocatorCriteria(),
+    val matches: List<HistoryTimelineMatch> = emptyList(),
+    val currentMatchIndex: Int = 0,
+    val jumpEpoch: Long = 0L,
+    val calendarOpenEpoch: Long = 0L,
+) {
+    val isActive: Boolean
+        get() = criteria.isActive
+
+    val currentMatch: HistoryTimelineMatch?
+        get() = matches.getOrNull(currentMatchIndex)
+}
+
+@Immutable
 data class HistoryUiState(
     val timeline: List<ReadingDayCluster> = emptyList(),
     val statistics: ReadingStatisticsSummary = ReadingStatisticsSummary(),
@@ -46,6 +67,11 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
 
     private val _statsAnchorDate = MutableStateFlow(LocalDate.now())
     val statsAnchorDate: StateFlow<LocalDate> = _statsAnchorDate.asStateFlow()
+
+    private val _locatorCriteria = MutableStateFlow(HistoryLocatorCriteria())
+    private val _locatorMatchIndex = MutableStateFlow(0)
+    private val _locatorJumpEpoch = MutableStateFlow(0L)
+    private val _calendarOpenEpoch = MutableStateFlow(0L)
 
     val uiState: StateFlow<HistoryUiState> = combine(
         bookRepository.observeAllBooksIncludingArchived(),
@@ -83,6 +109,28 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
             started = SharingStarted.WhileSubscribed(SUBSCRIPTION_STOP_TIMEOUT_MS),
             initialValue = HistoryUiState(),
         )
+
+    val locatorState: StateFlow<HistoryLocatorState> = combine(
+        uiState,
+        _locatorCriteria,
+        _locatorMatchIndex,
+        _locatorJumpEpoch,
+        _calendarOpenEpoch,
+    ) { state, criteria, matchIndex, jumpEpoch, calendarOpenEpoch ->
+        val matches = locateHistoryTimelineMatches(state.timeline, criteria)
+        val clampedIndex = if (matches.isEmpty()) 0 else matchIndex.coerceIn(0, matches.lastIndex)
+        HistoryLocatorState(
+            criteria = criteria,
+            matches = matches,
+            currentMatchIndex = clampedIndex,
+            jumpEpoch = jumpEpoch,
+            calendarOpenEpoch = calendarOpenEpoch,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(SUBSCRIPTION_STOP_TIMEOUT_MS),
+        initialValue = HistoryLocatorState(),
+    )
 
     // 独立于时间线构建的带锚点统计流，避免翻阅历史周期时重复计算全量阅读时间线。
     val statsSummary: StateFlow<ReadingStatisticsSummary> = combine(
@@ -162,6 +210,59 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
 
     fun resetStatsAnchorToToday() {
         _statsAnchorDate.value = LocalDate.now()
+    }
+
+    fun updateLocatorQuery(query: String) {
+        _locatorCriteria.update { it.copy(query = query) }
+        _locatorMatchIndex.value = 0
+        if (query.isNotBlank() || _locatorCriteria.value.isActive) {
+            _locatorJumpEpoch.update { it + 1L }
+        }
+    }
+
+    fun setLocatorTimeOfDay(timeOfDay: ReadingTimeOfDay?) {
+        _locatorCriteria.update { it.copy(timeOfDay = timeOfDay) }
+        _locatorMatchIndex.value = 0
+        if (_locatorCriteria.value.isActive) {
+            _locatorJumpEpoch.update { it + 1L }
+        }
+    }
+
+    fun setLocatorMilestone(milestone: HistoryMilestoneFilter?) {
+        _locatorCriteria.update { it.copy(milestone = milestone) }
+        _locatorMatchIndex.value = 0
+        if (_locatorCriteria.value.isActive) {
+            _locatorJumpEpoch.update { it + 1L }
+        }
+    }
+
+    fun setLocatorMinDuration(duration: HistoryDurationFilter?) {
+        _locatorCriteria.update { it.copy(minDuration = duration) }
+        _locatorMatchIndex.value = 0
+        if (_locatorCriteria.value.isActive) {
+            _locatorJumpEpoch.update { it + 1L }
+        }
+    }
+
+    fun stepLocatorMatch(delta: Int) {
+        val total = locatorState.value.matches.size
+        if (total == 0) return
+        _locatorMatchIndex.update { current -> (current + delta).mod(total) }
+        _locatorJumpEpoch.update { it + 1L }
+    }
+
+    fun jumpToCurrentLocatorMatch() {
+        if (locatorState.value.matches.isEmpty()) return
+        _locatorJumpEpoch.update { it + 1L }
+    }
+
+    fun requestOpenCalendar() {
+        _calendarOpenEpoch.update { it + 1L }
+    }
+
+    fun clearLocator() {
+        _locatorCriteria.value = HistoryLocatorCriteria()
+        _locatorMatchIndex.value = 0
     }
 
     fun purgeBook(bookId: Long) {
