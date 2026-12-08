@@ -226,6 +226,97 @@ fun AnimatedHistoryIcon(
 }
 
 /**
+ * 发现图标：罗盘外环稳重舒张，内部菱形指南针选中或复点时顺滑旋转定格，中心以 EvenOdd 留出精致轴孔。
+ */
+@Composable
+fun AnimatedDiscoverIcon(
+    isSelected: Boolean,
+    tintProvider: () -> Color,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    size: Dp = 22.dp,
+    pulseTick: Int = 0,
+) {
+    val state = rememberAnimatedIconState(isSelected = isSelected, pulseTick = pulseTick)
+    val needleSpin = remember { Animatable(0f) }
+    var initialized by remember { mutableStateOf(false) }
+    var wasSelected by remember { mutableStateOf(isSelected) }
+    var targetSpin by remember { mutableIntStateOf(0) }
+    val needlePath = remember { Path() }
+    val needleEvenOddPath = remember { Path().apply { fillType = PathFillType.EvenOdd } }
+
+    LaunchedEffect(isSelected, pulseTick) {
+        val isRetriggered = !wasSelected || pulseTick > 0
+        if (initialized && isSelected && isRetriggered) {
+            targetSpin += 360
+            needleSpin.animateTo(
+                targetValue = targetSpin.toFloat(),
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 210f),
+            )
+        }
+        initialized = true
+        wasSelected = isSelected
+    }
+
+    AnimatedVectorIconCanvas(
+        contentDescription = contentDescription,
+        modifier = modifier,
+        size = size,
+    ) {
+        val color = tintProvider()
+        val p = state.progress
+        val emphasis = state.emphasis
+        val center = Offset(12f, 12f)
+        val outerRadius = 8.4f + emphasis * 0.35f
+        val strokeWidth = lerp(ICON_STROKE_WIDTH, ICON_ACTIVE_STROKE_WIDTH, p)
+
+        drawCircle(
+            color = color,
+            radius = outerRadius,
+            center = center,
+            style = Stroke(width = strokeWidth),
+        )
+
+        val needleLen = lerp(4.75f, 5.25f, p) + emphasis * 0.35f
+        val needleHalfW = lerp(1.95f, 2.25f, p)
+        val pivotRadius = lerp(0.85f, 1.15f, p)
+
+        needlePath.reset()
+        needlePath.moveTo(center.x, center.y - needleLen)
+        needlePath.lineTo(center.x + needleHalfW, center.y)
+        needlePath.lineTo(center.x, center.y + needleLen)
+        needlePath.lineTo(center.x - needleHalfW, center.y)
+        needlePath.close()
+
+        rotate(degrees = 45f + needleSpin.value, pivot = center) {
+            if (p > 0.01f) {
+                needleEvenOddPath.reset()
+                needleEvenOddPath.addPath(needlePath)
+                needleEvenOddPath.addOval(
+                    androidx.compose.ui.geometry.Rect(
+                        center = center,
+                        radius = pivotRadius,
+                    )
+                )
+                drawPath(
+                    path = needleEvenOddPath,
+                    color = color.withMultipliedAlpha(p),
+                    style = Fill,
+                )
+            }
+            if (p < 0.99f) {
+                val outlineAlpha = 1f - p * 0.75f
+                drawPath(
+                    path = needlePath,
+                    color = color.withMultipliedAlpha(outlineAlpha),
+                    style = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
+        }
+    }
+}
+
+/**
  * 设置图标：6 齿外环围绕圆心顺滑累加咬合旋转 60°，齿体由空心轮廓平滑填实，中心轴孔独立微幅舒张。
  */
 @Composable

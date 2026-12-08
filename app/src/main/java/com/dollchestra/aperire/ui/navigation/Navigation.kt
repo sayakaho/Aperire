@@ -58,6 +58,8 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.preferences.OnboardingSettingsStore
 import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.extension.ClickableTag
+import com.dollchestra.aperire.domain.extension.MatchedTargetType
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.ui.MainScreen
@@ -65,6 +67,13 @@ import com.dollchestra.aperire.ui.components.cloud.CloudTransferTopBarAction
 import com.dollchestra.aperire.ui.designsystem.kit.LocalScaffoldTopBarLeadingAction
 import com.dollchestra.aperire.ui.designsystem.kit.NavigationBackScope
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
+import com.dollchestra.aperire.ui.discover.DiscoverAuthorScreen
+import com.dollchestra.aperire.ui.discover.DiscoverAuthorViewModel
+import com.dollchestra.aperire.ui.discover.DiscoverViewModel
+import com.dollchestra.aperire.ui.discover.DiscoverWorkDetailScreen
+import com.dollchestra.aperire.ui.discover.DiscoverWorkDetailViewModel
+import com.dollchestra.aperire.ui.discover.ExtensionLoginScreen
+import com.dollchestra.aperire.ui.discover.ExtensionLoginViewModel
 import com.dollchestra.aperire.ui.library.BookDetailScreen
 import com.dollchestra.aperire.ui.library.BookDetailViewModel
 import com.dollchestra.aperire.ui.library.BookImportScreen
@@ -93,6 +102,8 @@ import com.dollchestra.aperire.ui.settings.CategoryManagementViewModel
 import com.dollchestra.aperire.ui.settings.CustomCssEditorScreen
 import com.dollchestra.aperire.ui.settings.DeveloperOptionsScreen
 import com.dollchestra.aperire.ui.settings.DiagnosticLogsScreen
+import com.dollchestra.aperire.ui.settings.ExtensionManagementScreen
+import com.dollchestra.aperire.ui.settings.ExtensionManagementViewModel
 import com.dollchestra.aperire.ui.settings.GroupAliasManagementScreen
 import com.dollchestra.aperire.ui.settings.GroupAliasManagementViewModel
 import com.dollchestra.aperire.ui.settings.LicensesScreen
@@ -123,10 +134,13 @@ private const val Z_COVER_FLIGHT = 3f
 fun AperireNavigation(
     bookshelfViewModel: BookshelfViewModel = viewModel(),
     historyViewModel: HistoryViewModel = viewModel(),
+    discoverViewModel: DiscoverViewModel = viewModel(),
     appearanceSettings: AppearanceSettings = AppearanceSettings(),
     openCloudTransfersTrigger: Int = 0,
     pendingExternalBookRequest: ExternalBookRequest? = null,
     onConsumeExternalBookRequest: (Long) -> Unit = {},
+    pendingExternalUrlRequest: ExternalUrlRequest? = null,
+    onConsumeExternalUrlRequest: (Long) -> Unit = {},
     onReaderFullscreenChanged: (Boolean) -> Unit = {},
     onStartupResumeReady: () -> Unit = {},
 ) {
@@ -139,17 +153,18 @@ fun AperireNavigation(
     }
 
     val onboardingStore = remember(application) { AppDataRegistry.onboardingSettingsStore(application) }
+    val hasExternalLaunchTarget = openCloudTransfersTrigger != 0 ||
+        pendingExternalBookRequest != null ||
+        pendingExternalUrlRequest != null
     val shouldStartWithOnboarding = remember {
-        !OnboardingSettingsStore.isCompletedSync(application) &&
-            openCloudTransfersTrigger == 0 &&
-            pendingExternalBookRequest == null
+        !OnboardingSettingsStore.isCompletedSync(application) && !hasExternalLaunchTarget
     }
 
     val regularBackStack = rememberNavBackStack(
         if (shouldStartWithOnboarding) OnboardingRoute else BookshelfRoute
     )
     val initialReaderKeys = remember {
-        val resumeBookId = if (!shouldStartWithOnboarding && openCloudTransfersTrigger == 0 && pendingExternalBookRequest == null) {
+        val resumeBookId = if (!shouldStartWithOnboarding && !hasExternalLaunchTarget) {
             BookshelfSettingsStore.getStartupResumeReaderBookIdSync(application)
         } else {
             null
@@ -182,6 +197,7 @@ fun AperireNavigation(
     val latestOnReaderFullscreenChanged by rememberUpdatedState(onReaderFullscreenChanged)
     val latestOnStartupResumeReady by rememberUpdatedState(onStartupResumeReady)
     val latestOnConsumeExternalBookRequest by rememberUpdatedState(onConsumeExternalBookRequest)
+    val latestOnConsumeExternalUrlRequest by rememberUpdatedState(onConsumeExternalUrlRequest)
     val currentAppearanceSettings by rememberUpdatedState(appearanceSettings)
 
     val isReaderFullscreen = navigator.activeRoute != null &&
@@ -259,6 +275,12 @@ fun AperireNavigation(
             navigator.popToBookshelfRoot(currentTransitionContext)
         }
     }
+    val onSearchDiscoverTag: (String, ClickableTag) -> Unit = remember(navigator, discoverViewModel) {
+        { extensionId, tag ->
+            discoverViewModel.openSearchWithTag(extensionId, tag)
+            navigator.popToBookshelfRoot(currentTransitionContext)
+        }
+    }
     val isMainScreenTopActiveProvider: () -> Boolean = remember(navigator) {
         { navigator.isMainScreenTopActive }
     }
@@ -271,6 +293,15 @@ fun AperireNavigation(
                         initialChapterIndex = action.chapterIndex,
                         isOpeningAsCover = action.isOpeningAsCover,
                         categoryKey = action.categoryKey,
+                    )
+                )
+                is MainNavAction.OpenOnlineBook -> navigateTo(
+                    ReaderRoute(
+                        bookId = 0L,
+                        onlineExtensionId = action.extensionId,
+                        onlineWorkId = action.workId,
+                        onlineChapterId = action.chapterId,
+                        onlineInitialTitle = action.initialTitle,
                     )
                 )
                 is MainNavAction.OpenBookDetail -> navigateTo(
@@ -358,6 +389,51 @@ fun AperireNavigation(
         }
     }
 
+    LaunchedEffect(pendingExternalUrlRequest?.id) {
+        val request = pendingExternalUrlRequest ?: return@LaunchedEffect
+        if (regularBackStack.firstOrNull() == OnboardingRoute) {
+            completeOnboarding(null)
+        }
+        val matched = try {
+            runCatching {
+                AppDataRegistry.extensionRepositoryManager(application).matchUrl(request.url)
+            }.getOrNull()
+        } finally {
+            latestOnConsumeExternalUrlRequest(request.id)
+        }
+        when (matched?.target?.type) {
+            MatchedTargetType.Work -> {
+                val workId = matched.target.workId
+                if (!workId.isNullOrBlank()) {
+                    navigateTo(DiscoverWorkDetailRoute(extensionId = matched.extensionId, workId = workId))
+                }
+            }
+            MatchedTargetType.Episode -> {
+                val workId = matched.target.workId
+                val chapterId = matched.target.chapterId
+                if (!workId.isNullOrBlank() && !chapterId.isNullOrBlank()) {
+                    navigateTo(
+                        ReaderRoute(
+                            bookId = 0L,
+                            onlineExtensionId = matched.extensionId,
+                            onlineWorkId = workId,
+                            onlineChapterId = chapterId,
+                        )
+                    )
+                }
+            }
+            MatchedTargetType.Author -> {
+                val authorId = matched.target.authorId
+                if (!authorId.isNullOrBlank()) {
+                    navigateTo(DiscoverAuthorRoute(extensionId = matched.extensionId, authorId = authorId))
+                }
+            }
+            null -> {
+                Toast.makeText(application, R.string.discover_url_unrecognized, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     val settingsTopBarTransferAction: @Composable RowScope.() -> Unit = remember(navigateTo) {
         { CloudTransferTopBarAction(onClick = { navigateTo(CloudTransfersRoute) }) }
     }
@@ -366,6 +442,7 @@ fun AperireNavigation(
         application,
         bookshelfViewModel,
         historyViewModel,
+        discoverViewModel,
         navigator,
         coverController,
         onMainAction,
@@ -373,6 +450,7 @@ fun AperireNavigation(
         popBackStack,
         completeOnboarding,
         onSearchBookshelfByEntity,
+        onSearchDiscoverTag,
         isMainScreenTopActiveProvider,
         settingsTopBarTransferAction,
     ) {
@@ -396,6 +474,7 @@ fun AperireNavigation(
                 application = application,
                 bookshelfViewModel = bookshelfViewModel,
                 historyViewModel = historyViewModel,
+                discoverViewModel = discoverViewModel,
                 navigator = navigator,
                 coverController = coverController,
                 appearanceSettingsProvider = { currentAppearanceSettings },
@@ -404,6 +483,13 @@ fun AperireNavigation(
                 navigateTo = navigateTo,
                 popBackStack = popBackStack,
                 onSearchBookshelfByEntity = onSearchBookshelfByEntity,
+            )
+            discoverEntries(
+                application = application,
+                discoverViewModel = discoverViewModel,
+                navigateTo = navigateTo,
+                popBackStack = popBackStack,
+                onSearchDiscoverTag = onSearchDiscoverTag,
             )
             settingsEntries(
                 topBarTransferAction = settingsTopBarTransferAction,
@@ -1314,6 +1400,7 @@ private fun EntryProviderScope<NavKey>.libraryEntries(
     application: Application,
     bookshelfViewModel: BookshelfViewModel,
     historyViewModel: HistoryViewModel,
+    discoverViewModel: DiscoverViewModel,
     navigator: NavigationState,
     coverController: CoverTransitionController,
     appearanceSettingsProvider: () -> AppearanceSettings,
@@ -1328,6 +1415,7 @@ private fun EntryProviderScope<NavKey>.libraryEntries(
             onAction = onMainAction,
             bookshelfViewModel = bookshelfViewModel,
             historyViewModel = historyViewModel,
+            discoverViewModel = discoverViewModel,
             appearanceSettings = appearanceSettingsProvider(),
             isTopActiveProvider = isMainScreenTopActiveProvider,
             mainScreenAlphaProvider = {
@@ -1412,7 +1500,85 @@ private fun EntryProviderScope<NavKey>.libraryEntries(
             onSearchByEntity = onSearchBookshelfByEntity,
             onOpenCloudTransfers = { navigateTo(CloudTransfersRoute) },
             onOpenAccounts = { navigateTo(AccountsSettingsRoute) },
+            onOpenDiscoverWorkDetail = { extId, workId, title ->
+                navigateTo(DiscoverWorkDetailRoute(extId, workId, title))
+            },
             isEnteringTransitionProvider = isEnteringTransitionProvider,
+        )
+    }
+}
+
+private fun EntryProviderScope<NavKey>.discoverEntries(
+    application: Application,
+    discoverViewModel: DiscoverViewModel,
+    navigateTo: (AperireRoute) -> Unit,
+    popBackStack: () -> Unit,
+    onSearchDiscoverTag: (String, ClickableTag) -> Unit,
+) {
+    entry<DiscoverWorkDetailRoute> { route ->
+        val detailViewModel: DiscoverWorkDetailViewModel = viewModel(
+            key = "DiscoverWorkDetail_${route.extensionId}_${route.workId}",
+            factory = DiscoverWorkDetailViewModel.provideFactory(
+                application = application,
+                extensionId = route.extensionId,
+                workId = route.workId,
+                initialTitle = route.initialTitle,
+            ),
+        )
+        DiscoverWorkDetailScreen(
+            viewModel = detailViewModel,
+            onBack = popBackStack,
+            onOpenBook = { bookId -> navigateTo(ReaderRoute(bookId)) },
+            onOpenOnlineReader = { extId, workId, chapterId, workTitle ->
+                navigateTo(
+                    ReaderRoute(
+                        bookId = 0L,
+                        onlineExtensionId = extId,
+                        onlineWorkId = workId,
+                        onlineChapterId = chapterId,
+                        onlineInitialTitle = workTitle,
+                    )
+                )
+            },
+            onOpenCloudTransfers = { navigateTo(CloudTransfersRoute) },
+            onOpenAuthor = { extId, authorId, authorName ->
+                navigateTo(DiscoverAuthorRoute(extId, authorId, authorName))
+            },
+            onSearchTag = onSearchDiscoverTag,
+        )
+    }
+
+    entry<DiscoverAuthorRoute> { route ->
+        val authorViewModel: DiscoverAuthorViewModel = viewModel(
+            key = "DiscoverAuthor_${route.extensionId}_${route.authorId}",
+            factory = DiscoverAuthorViewModel.provideFactory(
+                application = application,
+                extensionId = route.extensionId,
+                authorId = route.authorId,
+                initialAuthorName = route.initialAuthorName,
+            ),
+        )
+        DiscoverAuthorScreen(
+            viewModel = authorViewModel,
+            onBack = popBackStack,
+            onOpenWorkDetail = { extId, workId, title ->
+                navigateTo(DiscoverWorkDetailRoute(extId, workId, title))
+            },
+        )
+    }
+
+    entry<ExtensionLoginRoute> { route ->
+        val loginViewModel: ExtensionLoginViewModel = viewModel(
+            key = "ExtensionLogin_${route.extensionId}",
+            factory = ExtensionLoginViewModel.provideFactory(
+                application = application,
+                extensionId = route.extensionId,
+            ),
+        )
+        ExtensionLoginScreen(
+            viewModel = loginViewModel,
+            onBack = popBackStack,
+            onAuthChange = { discoverViewModel.refreshAuthStatus(route.extensionId) },
         )
     }
 }
@@ -1456,6 +1622,14 @@ private fun EntryProviderScope<NavKey>.settingsEntries(
             onBack = popBackStack,
             onNavigateToImport = { navigateTo(BookshelfImportRoute) },
             onNavigateToAccounts = { navigateTo(AccountsSettingsRoute) },
+            onNavigateToExtensions = { navigateTo(ExtensionManagementRoute) },
+        )
+    }
+    settingsEntry<ExtensionManagementRoute>(topBarTransferAction) {
+        ExtensionManagementScreen(
+            viewModel = viewModel<ExtensionManagementViewModel>(),
+            onBack = popBackStack,
+            onOpenExtensionLogin = { extId -> navigateTo(ExtensionLoginRoute(extId)) },
         )
     }
     settingsEntry<ReaderSettingsRoute>(topBarTransferAction) {
@@ -1504,13 +1678,23 @@ private fun EntryProviderScope<NavKey>.readerEntry(
     onInitialContentReady: () -> Unit,
 ) {
     entry<ReaderRoute> { route ->
+        val readerViewModelKey = buildString {
+            append("ReaderViewModel_${route.bookId}_")
+            append("${route.onlineExtensionId.orEmpty()}_${route.onlineWorkId.orEmpty()}_")
+            append("${route.onlineChapterId.orEmpty()}_${route.initialChapterIndex}_")
+            append("${route.categoryKey.orEmpty()}_${route.sessionId}")
+        }
         val readerViewModel: ReaderViewModel = viewModel(
-            key = "ReaderViewModel_${route.bookId}_${route.initialChapterIndex}_${route.categoryKey.orEmpty()}",
+            key = readerViewModelKey,
             factory = ReaderViewModel.provideFactory(
                 application = application,
                 bookId = route.bookId,
                 initialChapterIndex = route.initialChapterIndex,
                 bookshelfCategoryKey = route.categoryKey,
+                onlineExtensionId = route.onlineExtensionId,
+                onlineWorkId = route.onlineWorkId,
+                onlineChapterId = route.onlineChapterId,
+                onlineInitialTitle = route.onlineInitialTitle.takeIf { it.isNotBlank() },
             ),
         )
         val isCoverHost = navigator.isReaderInCoverHost
@@ -1522,6 +1706,18 @@ private fun EntryProviderScope<NavKey>.readerEntry(
             onNavigateToBookDetail = { bookId ->
                 navigator.suspendReaderAndNavigate(
                     BookDetailRoute(bookId, route.categoryKey),
+                    transitionContextProvider(),
+                )
+            },
+            onNavigateToDiscoverWorkDetail = { extId, workId ->
+                navigator.suspendReaderAndNavigate(
+                    DiscoverWorkDetailRoute(extId, workId),
+                    transitionContextProvider(),
+                )
+            },
+            onOpenExtensionLogin = { extId ->
+                navigator.suspendReaderAndNavigate(
+                    ExtensionLoginRoute(extId),
                     transitionContextProvider(),
                 )
             },

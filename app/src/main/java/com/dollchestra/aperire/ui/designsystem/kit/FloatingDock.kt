@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -80,9 +81,9 @@ object DockMetrics {
 }
 
 private val DockTabHeight = 40.dp
-private val DockTabHorizontalPadding = 14.dp
+private val DockTabHorizontalPadding = 12.dp
 private val DockTabIconSize = 22.dp
-private val DockTabLabelStartPadding = 8.dp
+private val DockTabLabelStartPadding = 7.dp
 
 private const val SCROLL_TO_TOP_SPRING_OMEGA = 13.5f
 private const val SCROLL_TO_TOP_MAX_FRAME_DT_SEC = 0.033f
@@ -241,6 +242,9 @@ fun ExpressiveDockTabItem(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = activeContent,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = DockTabLabelStartPadding)
                 )
             }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private const val TAG = "ExternalBookImport"
+private val HTTP_URL_REGEX = Regex("""https?://[^\s<>"'\]）)】」』]+""", RegexOption.IGNORE_CASE)
 
 private val MIME_TO_FORMAT: Map<String, BookFormat> = mapOf(
     "application/epub+zip" to BookFormat.EPUB,
@@ -32,6 +33,11 @@ data class ExternalBookRequest(
     val uris: List<Uri>,
     val mimeType: String?,
     val openImmediately: Boolean,
+)
+
+data class ExternalUrlRequest(
+    val id: Long,
+    val url: String,
 )
 
 sealed interface ExternalBookImportOutcome {
@@ -99,6 +105,26 @@ internal fun extractExternalBookRequest(
         openImmediately = openImmediately,
     )
 }
+
+internal fun extractExternalUrlRequest(
+    intent: Intent?,
+    requestId: Long,
+): ExternalUrlRequest? {
+    if (intent == null || intent.action != Intent.ACTION_SEND) return null
+    val hasStream = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) != null
+    if (hasStream) return null
+    val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+        ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+        ?: return null
+    val matchedUrl = extractFirstHttpUrl(sharedText) ?: return null
+    intent.action = null
+    intent.removeExtra(Intent.EXTRA_TEXT)
+    intent.clipData = null
+    return ExternalUrlRequest(id = requestId, url = matchedUrl)
+}
+
+internal fun extractFirstHttpUrl(rawText: String): String? =
+    HTTP_URL_REGEX.find(rawText)?.value?.trimEnd('.', ',', ';', '!', '?', '。', '、')
 
 internal fun isSafeExternalBookUri(uri: Uri, context: Context): Boolean {
     return when (uri.scheme?.lowercase(Locale.ROOT)) {
