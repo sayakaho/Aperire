@@ -392,7 +392,7 @@
     <string name="about_developer_options_desc">Diagnostic logs, crash reports, and engine tools</string>
     <string name="about_section_legal">Licenses &amp; legal</string>
     <string name="about_project_license">Project license</string>
-    <string name="about_project_license_desc">Apache License 2.0</string>
+    <string name="about_project_license_desc">GNU GPL v3.0</string>
     <string name="about_privacy_policy">Privacy policy</string>
     <string name="about_privacy_policy_desc">How local data and cloud sync permissions are handled</string>
     <string name="about_licenses">Open-source licenses</string>

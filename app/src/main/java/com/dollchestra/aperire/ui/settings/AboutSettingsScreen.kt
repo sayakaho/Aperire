@@ -125,7 +125,7 @@ import java.io.File
 private object AboutSettingsDefaults {
     const val TAG = "AboutSettingsScreen"
     const val GITHUB_REPO_HANDLE = "sayakaho/Aperire"
-    const val LICENSE_BADGE_LABEL = "Apache-2.0"
+    const val LICENSE_BADGE_LABEL = "GPL-3.0"
     val SUPPORTED_FORMATS = listOf("EPUB", "MOBI", "AZW3", "TXT")
 
     const val HERO_WATERMARK_INITIAL_DEG = -14f

@@ -384,7 +384,7 @@
     <string name="about_developer_options_desc">診断ログ、クラッシュレポート、エンジンツール</string>
     <string name="about_section_legal">ライセンスと規約</string>
     <string name="about_project_license">プロジェクトライセンス</string>
-    <string name="about_project_license_desc">Apache License 2.0</string>
+    <string name="about_project_license_desc">GNU GPL v3.0</string>
     <string name="about_privacy_policy">プライバシーポリシー</string>
     <string name="about_privacy_policy_desc">ローカルデータとクラウド同期権限の取り扱い</string>
     <string name="about_licenses">オープンソースライセンス</string>

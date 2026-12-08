@@ -384,7 +384,7 @@
     <string name="about_developer_options_desc">调试日志、崩溃报告与阅读引擎诊断</string>
     <string name="about_section_legal">许可与协议</string>
     <string name="about_project_license">开源协议</string>
-    <string name="about_project_license_desc">Apache License 2.0</string>
+    <string name="about_project_license_desc">GNU GPL v3.0</string>
     <string name="about_privacy_policy">隐私政策</string>
     <string name="about_privacy_policy_desc">本地数据存储与云端同步权限说明</string>
     <string name="about_licenses">开源许可</string>

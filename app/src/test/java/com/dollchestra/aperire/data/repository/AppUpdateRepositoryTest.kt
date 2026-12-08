@@ -396,7 +396,7 @@ class AppUpdateRepositoryTest {
         val license = context.assets.open("legal/LICENSE").bufferedReader().use { it.readText() }
         val privacy = context.assets.open("legal/PRIVACY.md").bufferedReader().use { it.readText() }
 
-        assertTrue(license.contains("Apache License"))
+        assertTrue(license.contains("GNU GENERAL PUBLIC LICENSE"))
         assertTrue(privacy.contains("Privacy Policy for Aperire"))
     }
 
