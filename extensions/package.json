@@ -1,0 +1,14 @@
+{
+  "name": "aperire-extensions",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "build": "bun run build.ts"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}
