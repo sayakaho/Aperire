@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.AppWarmupCoordinator
@@ -78,6 +79,7 @@ fun HistoryScreen(
     scrollToTopController: DockScrollToTopController? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val locatorState by viewModel.locatorState.collectAsState()
 
     HistoryContent(
         timeline = uiState.timeline,
@@ -85,6 +87,7 @@ fun HistoryScreen(
         progressMap = uiState.progressMap,
         skeuomorphicCover = uiState.skeuomorphicCover,
         showProgressIndicator = uiState.showProgressIndicator,
+        locatorState = locatorState,
         onOpenBook = onOpenBook,
         onOpenBookDetail = onOpenBookDetail,
         onOpenStats = onOpenStats,
@@ -106,6 +109,7 @@ fun HistoryContent(
     showProgressIndicator: Boolean,
     onOpenBook: (Long, Int?, Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    locatorState: HistoryLocatorState = HistoryLocatorState(),
     onOpenBookDetail: (Long) -> Unit = {},
     onOpenStats: () -> Unit = {},
     onPrewarmStats: (() -> Unit)? = null,
@@ -134,10 +138,30 @@ fun HistoryContent(
     val itemHeightsPx = remember { mutableMapOf<Int, Int>() }
     val scrollParallaxState = remember { mutableFloatStateOf(0f) }
     val ambientSecondsState = rememberHistoryAtmosphereClock(isAmbientActive = isAmbientActive)
-    val latestTimeOfDay = timeline.firstOrNull()?.nodes?.firstOrNull()?.timeOfDay
-        ?: ReadingTimeOfDay.Day
+    val latestTimeOfDay = remember(timeline) {
+        timeline.firstOrNull()?.nodes?.firstOrNull()?.timeOfDay ?: ReadingTimeOfDay.Day
+    }
     var showCalendarSheet by remember { mutableStateOf(false) }
     var calendarFocusedEpochDay by remember { mutableStateOf<Long?>(null) }
+    var handledCalendarOpenEpoch by remember { mutableStateOf(locatorState.calendarOpenEpoch) }
+
+    LaunchedEffect(locatorState.calendarOpenEpoch) {
+        if (locatorState.calendarOpenEpoch > handledCalendarOpenEpoch) {
+            handledCalendarOpenEpoch = locatorState.calendarOpenEpoch
+            calendarFocusedEpochDay = resolveFocusedEpochDay(listState, timeline)
+            showCalendarSheet = true
+        }
+    }
+
+    LaunchedEffect(locatorState.jumpEpoch, locatorState.currentMatch?.dateEpochDay) {
+        val targetMatch = locatorState.currentMatch ?: return@LaunchedEffect
+        if (locatorState.jumpEpoch <= 0L) return@LaunchedEffect
+        scrollToTimelineCluster(
+            listState = listState,
+            targetClusterIndex = targetMatch.clusterIndex,
+            totalClusters = timeline.size,
+        )
+    }
 
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -145,7 +169,7 @@ fun HistoryContent(
         resolveCoverTargetSizePx(96.dp, density)
     }
     val latestActiveBookId = remember(timeline) {
-        timeline.firstOrNull()?.nodes?.firstOrNull { it.book.hasLocalSource }?.book?.id
+        timeline.firstOrNull()?.nodes?.firstOrNull { it.book.isReadable }?.book?.id
     }
     LaunchedEffect(latestActiveBookId) {
         if (latestActiveBookId != null) {
@@ -153,29 +177,11 @@ fun HistoryContent(
         }
     }
 
-    LaunchedEffect(listState, timeline, historyCoverTargetSizePx) {
-        if (timeline.isEmpty()) return@LaunchedEffect
-        var highestPrefetchedCluster = -1
-        snapshotFlow {
-            val lastVisibleItemIdx = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 2
-            (lastVisibleItemIdx - HERO_CARD_ITEM_COUNT).coerceAtLeast(0)
-        }.collect { visibleClusterIdx ->
-            val endExclusive = (visibleClusterIdx + HISTORY_COVER_LOOKAHEAD_CLUSTERS).coerceAtMost(timeline.size)
-            if (endExclusive <= highestPrefetchedCluster + 1) return@collect
-            val startCluster = (highestPrefetchedCluster + 1).coerceAtLeast(0)
-            val coverFiles = buildList {
-                for (clusterIdx in startCluster until endExclusive) {
-                    timeline[clusterIdx].nodes.forEach { node ->
-                        resolveCoverFileHandle(context, node.book.coverPath)?.let(::add)
-                    }
-                }
-            }
-            highestPrefetchedCluster = endExclusive - 1
-            if (coverFiles.isNotEmpty()) {
-                preloadBookCovers(context, coverFiles, targetSizePx = historyCoverTargetSizePx)
-            }
-        }
-    }
+    HistoryCoverPrefetchEffect(
+        listState = listState,
+        timeline = timeline,
+        coverTargetSizePx = historyCoverTargetSizePx,
+    )
 
     // 缓存已滚过条目的实测像素高度，确保变高 Zine 跨栏滚动视差连续平滑且不触发重组。
     LaunchedEffect(listState, timeline) {
@@ -275,6 +281,8 @@ fun HistoryContent(
                         showProgressIndicator = showProgressIndicator,
                         formatters = formatters,
                         callbacks = zineCallbacks,
+                        highlightedEpochDay = locatorState.currentMatch?.dateEpochDay,
+                        highlightPulseEpoch = locatorState.jumpEpoch,
                     )
 
                     item(key = "history_zine_bottom_spacer") {
@@ -305,18 +313,12 @@ fun HistoryContent(
                     .filter { it.nodes.isNotEmpty() }
                     .indexOfFirst { it.dateEpochDay == targetEpochDay }
                 if (targetClusterIndex >= 0) {
-                    val targetItemIndex = HERO_CARD_ITEM_COUNT + targetClusterIndex
                     coroutineScope.launch {
-                        val currentIndex = listState.firstVisibleItemIndex
-                        if (abs(currentIndex - targetItemIndex) > SMOOTH_JUMP_MAX_DISTANCE) {
-                            val preSnapIndex = if (targetItemIndex > currentIndex) {
-                                (targetItemIndex - PRE_SNAP_ITEM_OFFSET).coerceAtLeast(0)
-                            } else {
-                                (targetItemIndex + PRE_SNAP_ITEM_OFFSET).coerceAtMost(timeline.size)
-                            }
-                            listState.scrollToItem(preSnapIndex)
-                        }
-                        listState.animateScrollToItem(index = targetItemIndex)
+                        scrollToTimelineCluster(
+                            listState = listState,
+                            targetClusterIndex = targetClusterIndex,
+                            totalClusters = timeline.size,
+                        )
                     }
                 }
             },
@@ -339,6 +341,24 @@ fun HistoryContent(
     }
 }
 
+private suspend fun scrollToTimelineCluster(
+    listState: LazyListState,
+    targetClusterIndex: Int,
+    totalClusters: Int,
+) {
+    val targetItemIndex = HERO_CARD_ITEM_COUNT + targetClusterIndex
+    val currentIndex = listState.firstVisibleItemIndex
+    if (abs(currentIndex - targetItemIndex) > SMOOTH_JUMP_MAX_DISTANCE) {
+        val preSnapIndex = if (targetItemIndex > currentIndex) {
+            (targetItemIndex - PRE_SNAP_ITEM_OFFSET).coerceAtLeast(0)
+        } else {
+            (targetItemIndex + PRE_SNAP_ITEM_OFFSET).coerceAtMost(totalClusters)
+        }
+        listState.scrollToItem(preSnapIndex)
+    }
+    listState.animateScrollToItem(index = targetItemIndex)
+}
+
 private fun resolveFocusedEpochDay(
     listState: LazyListState,
     timeline: List<ReadingDayCluster>,
@@ -355,6 +375,38 @@ private fun resolveFocusedEpochDay(
         ?.removePrefix(ZINE_SPREAD_KEY_PREFIX)
         ?.toLongOrNull()
     return parsedEpochDay ?: timeline.firstOrNull()?.dateEpochDay
+}
+
+@Composable
+private fun HistoryCoverPrefetchEffect(
+    listState: LazyListState,
+    timeline: List<ReadingDayCluster>,
+    coverTargetSizePx: IntSize,
+) {
+    val context = LocalContext.current
+    LaunchedEffect(listState, timeline, coverTargetSizePx) {
+        if (timeline.isEmpty()) return@LaunchedEffect
+        var highestPrefetchedCluster = -1
+        snapshotFlow {
+            val lastVisibleItemIdx = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 2
+            (lastVisibleItemIdx - HERO_CARD_ITEM_COUNT).coerceAtLeast(0)
+        }.collect { visibleClusterIdx ->
+            val endExclusive = (visibleClusterIdx + HISTORY_COVER_LOOKAHEAD_CLUSTERS).coerceAtMost(timeline.size)
+            if (endExclusive <= highestPrefetchedCluster + 1) return@collect
+            val startCluster = (highestPrefetchedCluster + 1).coerceAtLeast(0)
+            val coverFiles = buildList {
+                for (clusterIdx in startCluster until endExclusive) {
+                    timeline[clusterIdx].nodes.forEach { node ->
+                        resolveCoverFileHandle(context, node.book.coverPath)?.let(::add)
+                    }
+                }
+            }
+            highestPrefetchedCluster = endExclusive - 1
+            if (coverFiles.isNotEmpty()) {
+                preloadBookCovers(context, coverFiles, targetSizePx = coverTargetSizePx)
+            }
+        }
+    }
 }
 
 @Preview(showBackground = true)

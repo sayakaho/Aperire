@@ -35,6 +35,23 @@
     <string name="history_calendar_next_month">Next month</string>
     <string name="history_calendar_jump_month">Select month</string>
     <string name="history_calendar_day_summary">%1$s · %2$s</string>
+    <string name="history_locator_placeholder">Locate book, chapter, date…</string>
+    <string name="history_locator_filter_time">Time of day</string>
+    <string name="history_locator_time_dawn">Dawn</string>
+    <string name="history_locator_time_day">Daytime</string>
+    <string name="history_locator_time_dusk">Dusk</string>
+    <string name="history_locator_time_night">Night</string>
+    <string name="history_locator_filter_milestone">Milestone</string>
+    <string name="history_locator_milestone_any">Any milestone</string>
+    <string name="history_locator_filter_duration">Duration</string>
+    <string name="history_locator_duration_15m">≥ 15m</string>
+    <string name="history_locator_duration_45m">≥ 45m</string>
+    <string name="history_locator_duration_90m">≥ 90m</string>
+    <string name="history_locator_prev_match">Previous match</string>
+    <string name="history_locator_next_match">Next match</string>
+    <string name="history_locator_match_position">%1$d / %2$d</string>
+    <string name="history_locator_no_match">0 / 0</string>
+    <string name="history_locator_calendar_chip">Calendar</string>
 
     <!-- Reading Statistics -->
     <string name="stats_title">Reading statistics</string>
