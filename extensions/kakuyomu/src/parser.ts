@@ -561,62 +561,156 @@ function parseWorkListFromApollo(apollo: JsonRecord): RemoteWorkSummary[] {
   return works;
 }
 
+const WORK_CARD_SELECTOR = [
+  ".widget-antennaList-item",
+  ".js-antenna-work-list-item",
+  ".js-reading-history",
+  "#historyList .history",
+  ".widget-work",
+  ".widget-workCard",
+  ".widget-antennaWork",
+  "article",
+].join(", ");
+
+const WORK_ID_FROM_HREF_REGEX = /(?:^|\/\/[^/]+)\/works\/(\d+)(?:$|[/?#])/;
+
+function extractWorkIdFromCard(scopeHtml: string, fullCardHtml: string): string | undefined {
+  const linkCandidates = [
+    host.htmlSelectFirst(scopeHtml, "a.widget-antennaList-workInfo[href*='/works/']"),
+    host.htmlSelectFirst(scopeHtml, "a.history-workLink[href*='/works/']"),
+    host.htmlSelectFirst(scopeHtml, "a.history-episodeLink[href*='/works/']"),
+    host.htmlSelectFirst(scopeHtml, "a.widget-workCard-titleLabel[href*='/works/']"),
+    host.htmlSelectFirst(scopeHtml, "a[href*='/works/']"),
+  ];
+  for (const link of linkCandidates) {
+    const href = link?.attrs?.href ?? "";
+    const match = href.match(WORK_ID_FROM_HREF_REGEX);
+    if (match) return match[1];
+  }
+  const dataIdEl = host.htmlSelectFirst(fullCardHtml, "[data-antenna-work-id]");
+  const dataWorkId = dataIdEl?.attrs?.["data-antenna-work-id"]?.trim();
+  if (dataWorkId && /^\d+$/.test(dataWorkId)) {
+    return dataWorkId;
+  }
+  return undefined;
+}
+
+function extractTitleFromCard(scopeHtml: string): string | undefined {
+  const dedicatedTitle =
+    host.htmlSelectFirst(scopeHtml, ".widget-antennaList-title")?.text?.trim() ??
+    host.htmlSelectFirst(scopeHtml, ".historyList-workTitle")?.text?.trim() ??
+    host.htmlSelectFirst(scopeHtml, "a.widget-workCard-titleLabel")?.text?.trim();
+  if (dedicatedTitle) return dedicatedTitle;
+
+  const fallbackLink = host.htmlSelectFirst(scopeHtml, "a[href*='/works/']");
+  const linkClass = fallbackLink?.attrs?.class ?? "";
+  // Container links wrap title, author, and metadata together; only use text from dedicated title links.
+  if (
+    fallbackLink &&
+    !linkClass.includes("widget-antennaList-workInfo") &&
+    !linkClass.includes("widget-antennaList-continueReading") &&
+    !linkClass.includes("history-episodeLink")
+  ) {
+    const text = fallbackLink.text.trim();
+    if (text) return text;
+  }
+  return undefined;
+}
+
 function parseWorkListFromDom(html: string): RemoteWorkSummary[] {
-  const cards = host.htmlSelectAll(
-    html,
-    ".widget-work, .widget-workCard, .widget-antennaWork, article",
-  );
+  const cards = host.htmlSelectAll(html, WORK_CARD_SELECTOR);
   const results: RemoteWorkSummary[] = [];
   const seen = new Set<string>();
 
   for (const card of cards) {
-    const titleLink =
-      host.htmlSelectFirst(card.outerHtml, "a.widget-workCard-titleLabel") ??
-      host.htmlSelectFirst(card.outerHtml, "a[href^='/works/']");
-    const href = titleLink?.attrs?.href ?? "";
-    const idMatch = href.match(/^\/works\/(\d+)(?:$|[/?#])/);
-    if (!idMatch) continue;
-    const workId = idMatch[1];
-    if (seen.has(workId)) continue;
+    // Antenna items embed both default and hidden edit layers; scope extraction to the default layer.
+    const scopeHtml =
+      host.htmlSelectFirst(card.outerHtml, ".widget-antennaList-itemDefault")?.outerHtml ??
+      card.outerHtml;
 
-    const title = titleLink?.text?.trim();
+    const workId = extractWorkIdFromCard(scopeHtml, card.outerHtml);
+    if (!workId || seen.has(workId)) continue;
+
+    const title = extractTitleFromCard(scopeHtml);
     if (!title) continue;
     seen.add(workId);
 
     const authorLink = host.htmlSelectFirst(
-      card.outerHtml,
-      "a.widget-workCard-authorLabel, a[href^='/users/']",
+      scopeHtml,
+      "a.widget-workCard-authorLabel, .widget-antennaList-author a, a[href^='/users/']",
     );
-    const authorName = authorLink?.text?.trim() ?? "不明な作者";
+    const authorName =
+      authorLink?.text?.trim() ||
+      host.htmlSelectFirst(scopeHtml, ".widget-antennaList-author")?.text?.trim() ||
+      "不明な作者";
     const authorId = authorLink?.attrs?.href?.match(/\/users\/([^/?#]+)/)?.[1];
-    const genre = host.htmlSelectFirst(card.outerHtml, ".widget-workCard-genre")?.text?.trim();
+    const genre = host.htmlSelectFirst(scopeHtml, ".widget-workCard-genre")?.text?.trim();
     const synopsis =
-      host.htmlSelectFirst(card.outerHtml, ".widget-workCard-introduction")?.text?.trim() ??
-      host.htmlSelectFirst(card.outerHtml, ".widget-work-introduction")?.text?.trim();
-    const reviewText = host.htmlSelectFirst(card.outerHtml, ".widget-workCard-reviewPoints")?.text?.trim();
-    const statusText = host.htmlSelectFirst(card.outerHtml, ".widget-workCard-statusLabel")?.text?.trim();
+      host.htmlSelectFirst(scopeHtml, ".widget-workCard-introduction")?.text?.trim() ??
+      host.htmlSelectFirst(scopeHtml, ".widget-work-introduction")?.text?.trim();
+    const reviewText = host
+      .htmlSelectFirst(scopeHtml, ".widget-workCard-reviewPoints")
+      ?.text?.trim();
+    const statusText = host
+      .htmlSelectFirst(scopeHtml, ".widget-workCard-statusLabel")
+      ?.text?.trim();
 
     const metrics: SemanticMetric[] = [];
     if (reviewText) {
       metrics.push({ icon: "star", label: "★", value: reviewText.replace(/^★\s*/, "") });
     }
 
-    const tags = host
-      .htmlSelectAll(card.outerHtml, ".widget-workCard-tags a, a[href^='/tags/']")
+    const badges: SemanticBadge[] = [];
+    const unreadText = host
+      .htmlSelectFirst(scopeHtml, ".widget-antennaList-unreadEpisodeCount")
+      ?.text?.trim();
+    if (unreadText) {
+      badges.push({ text: unreadText, tone: "accent" });
+    }
+
+    const eventParts = host
+      .htmlSelectAll(scopeHtml, ".widget-antennaList-event li")
+      .filter((el) => !(el.attrs.class ?? "").includes("widget-antennaList-unreadEpisodeCount"))
       .map((el) => el.text.trim())
-      .filter((t) => t.length > 0);
+      .filter((text) => text.length > 0);
+    const historyEpisodeTitle = host
+      .htmlSelectFirst(scopeHtml, ".historyList-episodeTitle")
+      ?.text?.trim();
+    const subtitle =
+      historyEpisodeTitle || (eventParts.length > 0 ? eventParts.join(" · ") : undefined);
+
+    const timeEl = host.htmlSelectFirst(scopeHtml, "time[datetime]");
+    const updatedAt =
+      timeEl?.attrs?.datetime?.trim() ||
+      host.htmlSelectFirst(scopeHtml, ".historyList-workShownDate")?.text?.trim() ||
+      undefined;
+
+    const tags: string[] = [];
+    const seenTags = new Set<string>();
+    for (const el of host.htmlSelectAll(
+      scopeHtml,
+      ".widget-workCard-tags a, a[href^='/tags/'], .widget-antennaList-followingLabels li",
+    )) {
+      const tag = el.text.trim();
+      if (tag && !seenTags.has(tag)) {
+        seenTags.add(tag);
+        tags.push(tag);
+      }
+    }
 
     results.push({
       workId,
       title,
       authorName,
       authorId,
+      subtitle,
       synopsis,
       genre,
       status: mapSerialStatus(statusText),
       metrics,
-      badges: [],
+      badges,
       tags,
+      updatedAt,
       webUrl: `${KAKUYOMU_ORIGIN}/works/${workId}`,
     });
   }
@@ -625,10 +719,17 @@ function parseWorkListFromDom(html: string): RemoteWorkSummary[] {
 }
 
 function detectHasNextPage(html: string, page: number): boolean {
-  const nextRel = host.htmlSelectFirst(html, "a[rel='next']");
-  if (nextRel) return true;
+  if (host.htmlSelectFirst(html, "a[rel='next']")) return true;
+  const nextPattern = new RegExp(`(?:[?&])page=${page + 1}(?:[&#]|$)`);
+  const pagerNext = host.htmlSelectFirst(
+    html,
+    ".widget-pagerNext a[href], .widget-pagerOlder a[href]",
+  );
+  if (pagerNext?.attrs?.href && nextPattern.test(pagerNext.attrs.href)) {
+    return true;
+  }
   const nextPageLink = host.htmlSelectFirst(html, `a[href*='page=${page + 1}']`);
-  return nextPageLink !== null;
+  return nextPageLink?.attrs?.href ? nextPattern.test(nextPageLink.attrs.href) : false;
 }
 
 export function parseWorkListPage(html: string, page: number): PagedResult<RemoteWorkSummary> {

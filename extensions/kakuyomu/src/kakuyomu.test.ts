@@ -95,52 +95,180 @@ const SAMPLE_EPISODE_HTML = `<!doctype html>
   </body>
 </html>`;
 
-function mockHtmlSelectFirst(html: string, selector: string): HtmlElementSnapshot | null {
-  if (selector === "html") {
-    const match = html.match(/<html([^>]*)>/i);
-    if (!match) return null;
-    const attrs: Record<string, string> = {};
-    for (const attrMatch of match[1].matchAll(/([a-zA-Z0-9_-]+)="([^"]*)"/g)) {
-      attrs[attrMatch[1]] = attrMatch[2];
+interface SimpleNode {
+  tag: string;
+  attrs: Record<string, string>;
+  innerHtml: string;
+  outerHtml: string;
+  text: string;
+  children: SimpleNode[];
+  parent: SimpleNode | null;
+}
+
+const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+
+function stripHtmlTags(raw: string): string {
+  return raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function parseAttributes(rawAttrs: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  for (const match of rawAttrs.matchAll(/([a-zA-Z0-9_:-]+)(?:=(?:"([^"]*)"|'([^']*)'))?/g)) {
+    attrs[match[1]] = match[2] ?? match[3] ?? "";
+  }
+  return attrs;
+}
+
+function parseSimpleDom(html: string): SimpleNode[] {
+  const roots: SimpleNode[] = [];
+  const stack: Array<{ node: SimpleNode; start: number; contentStart: number }> = [];
+  const tagRegex = /<\/?([a-zA-Z][a-zA-Z0-9-]*)([^>]*?)(\/?)>/g;
+
+  for (const match of html.matchAll(tagRegex)) {
+    const full = match[0];
+    const index = match.index ?? 0;
+    const isClose = full.startsWith("</");
+    const tag = match[1].toLowerCase();
+    const rawAttrs = match[2] ?? "";
+    const isSelfClose = match[3] === "/" || VOID_TAGS.has(tag);
+
+    if (isClose) {
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].node.tag === tag) {
+          const popped = stack.splice(i)[0];
+          popped.node.innerHtml = html.slice(popped.contentStart, index);
+          popped.node.outerHtml = html.slice(popped.start, index + full.length);
+          popped.node.text =
+            tag === "script" || tag === "style"
+              ? popped.node.innerHtml
+              : stripHtmlTags(popped.node.innerHtml);
+          break;
+        }
+      }
+      continue;
     }
-    return { tag: "html", text: "", html, outerHtml: html, attrs };
+
+    const parent = stack.length > 0 ? stack[stack.length - 1].node : null;
+    const node: SimpleNode = {
+      tag,
+      attrs: parseAttributes(rawAttrs),
+      innerHtml: "",
+      outerHtml: full,
+      text: "",
+      children: [],
+      parent,
+    };
+    if (parent) {
+      parent.children.push(node);
+    } else {
+      roots.push(node);
+    }
+    if (!isSelfClose) {
+      stack.push({ node, start: index, contentStart: index + full.length });
+    }
   }
-  if (selector === ".isGuestUser") {
-    const match = html.match(/<[^>]*class="[^"]*\bisGuestUser\b[^"]*"[^>]*>/);
-    if (!match) return null;
-    return { tag: "header", text: "", html: "", outerHtml: match[0], attrs: { class: "isGuestUser" } };
+
+  for (const open of stack) {
+    open.node.innerHtml = html.slice(open.contentStart);
+    open.node.outerHtml = html.slice(open.start);
+    open.node.text =
+      open.node.tag === "script" || open.node.tag === "style"
+        ? open.node.innerHtml
+        : stripHtmlTags(open.node.innerHtml);
   }
-  if (selector === "script#__NEXT_DATA__") {
-    const match = html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-    if (!match) return null;
-    return { tag: "script", text: match[1], html: match[1], outerHtml: match[0], attrs: { id: "__NEXT_DATA__" } };
+
+  return roots;
+}
+
+function matchesSimplePart(node: SimpleNode, part: string): boolean {
+  let rest = part.trim();
+  if (!rest) return false;
+
+  const attrMatches = [...rest.matchAll(/\[([a-zA-Z0-9_-]+)(?:(\^|\*)?=(?:'([^']*)'|"([^"]*)"))?\]/g)];
+  rest = rest.replace(/\[[^\]]+\]/g, "");
+
+  const idMatch = rest.match(/#([a-zA-Z0-9_-]+)/);
+  if (idMatch) {
+    if (node.attrs.id !== idMatch[1]) return false;
+    rest = rest.replace(idMatch[0], "");
   }
-  if (selector.includes(".header-userMenu-name")) {
-    const match = html.match(/<[^>]*class="header-userMenu-name"[^>]*>([\s\S]*?)<\/[^>]+>/);
-    if (!match) return null;
-    return { tag: "span", text: match[1], html: match[1], outerHtml: match[0], attrs: {} };
+
+  const classes = [...rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)].map((m) => m[1]);
+  rest = rest.replace(/\.[a-zA-Z0-9_-]+/g, "");
+
+  const tag = rest.trim().toLowerCase();
+  if (tag && node.tag !== tag) return false;
+
+  const nodeClasses = (node.attrs.class ?? "").split(/\s+/).filter(Boolean);
+  for (const cls of classes) {
+    if (!nodeClasses.includes(cls)) return false;
   }
-  if (selector === ".widget-episodeTitle") {
-    const match = html.match(/<p class="widget-episodeTitle">([\s\S]*?)<\/p>/);
-    if (!match) return null;
-    return { tag: "p", text: match[1], html: match[1], outerHtml: match[0], attrs: {} };
+
+  for (const am of attrMatches) {
+    const attrName = am[1];
+    const op = am[2];
+    const expected = am[3] ?? am[4];
+    const actual = node.attrs[attrName];
+    if (actual === undefined) return false;
+    if (expected !== undefined) {
+      if (op === "^" && !actual.startsWith(expected)) return false;
+      if (op === "*" && !actual.includes(expected)) return false;
+      if (!op && actual !== expected) return false;
+    }
   }
-  if (selector === ".chapterTitle") {
-    const match = html.match(/<p class="chapterTitle">([\s\S]*?)<\/p>/);
-    if (!match) return null;
-    return { tag: "p", text: match[1], html: match[1], outerHtml: match[0], attrs: {} };
+  return true;
+}
+
+function matchesCompoundSelector(node: SimpleNode, selector: string): boolean {
+  const parts = selector.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return false;
+  if (!matchesSimplePart(node, parts[parts.length - 1])) return false;
+
+  let cursor = node.parent;
+  for (let i = parts.length - 2; i >= 0; i--) {
+    let matched = false;
+    while (cursor) {
+      if (matchesSimplePart(cursor, parts[i])) {
+        matched = true;
+        cursor = cursor.parent;
+        break;
+      }
+      cursor = cursor.parent;
+    }
+    if (!matched) return false;
   }
-  if (selector === ".widget-episodeBody") {
-    const match = html.match(/<div class="widget-episodeBody">([\s\S]*?)<\/div>/);
-    if (!match) return null;
-    return { tag: "div", text: match[1], html: match[1], outerHtml: match[0], attrs: {} };
-  }
-  if (selector.includes("time")) {
-    const match = html.match(/<time[^>]*datetime="([^"]+)"[^>]*>([\s\S]*?)<\/time>/);
-    if (!match) return null;
-    return { tag: "time", text: match[2], html: match[2], outerHtml: match[0], attrs: { datetime: match[1] } };
-  }
-  return null;
+  return true;
+}
+
+function toSnapshot(node: SimpleNode): HtmlElementSnapshot {
+  return {
+    tag: node.tag,
+    text: node.text,
+    html: node.innerHtml,
+    outerHtml: node.outerHtml,
+    attrs: node.attrs,
+  };
+}
+
+function mockHtmlSelectAll(html: string, selector: string): HtmlElementSnapshot[] {
+  const branches = selector.split(",").map((s) => s.trim()).filter(Boolean);
+  const roots = parseSimpleDom(html);
+  const matched: HtmlElementSnapshot[] = [];
+
+  const visit = (nodes: SimpleNode[]) => {
+    for (const node of nodes) {
+      if (branches.some((branch) => matchesCompoundSelector(node, branch))) {
+        matched.push(toSnapshot(node));
+      }
+      visit(node.children);
+    }
+  };
+  visit(roots);
+  return matched;
+}
+
+function mockHtmlSelectFirst(html: string, selector: string): HtmlElementSnapshot | null {
+  return mockHtmlSelectAll(html, selector)[0] ?? null;
 }
 
 let lastFetchedUrl = "";
@@ -170,7 +298,8 @@ beforeEach(() => {
     },
     htmlSelectFirst: (html: string, selector: string) =>
       JSON.stringify(mockHtmlSelectFirst(html, selector)),
-    htmlSelectAll: () => "[]",
+    htmlSelectAll: (html: string, selector: string) =>
+      JSON.stringify(mockHtmlSelectAll(html, selector)),
     htmlCleanChapter: (html: string) => html.trim(),
     storageGet: () => null,
     storageSet: () => {},
@@ -298,6 +427,143 @@ describe("Kakuyomu extension", () => {
 
     await expect(kakuyomu.getUserCollection!("history", 1)).rejects.toThrow("AUTH_REQUIRED");
     expect(lastFetchedUrl).toBe("https://kakuyomu.jp/my/antenna/reading_histories");
+  });
+
+  test("getUserCollection parses following works from /my/antenna/works/all antenna DOM", async () => {
+    const followingHtml = `<!DOCTYPE html>
+<html lang="ja" data-route="public:my:antenna:works" data-is-guest="0">
+  <body id="page-my-antenna-works" class="wrapper-antenna isTouch">
+    <main>
+      <ul class="widget-antennaList js-antenna-work-list">
+        <li class="widget-antennaList-item js-antenna-work-list-item isUnread">
+          <div class="widget-antennaList-itemInner widget-antennaList-itemDefault">
+            <a class="widget-antennaList-workInfo" href="/works/16818093081111111111">
+              <div class="widget-antennaList-workInfoDetail">
+                <p class="widget-antennaList-title">月夜の錬金術師</p>
+                <p class="widget-antennaList-author">白銀ユウ</p>
+                <ul class="widget-antennaList-event">
+                  <li class="widget-antennaList-unreadEpisodeCount">未読<b>3</b>話</li>
+                  <li><time datetime="2026-12-08T10:00:00Z">2026年12月8日</time>更新</li>
+                </ul>
+                <ul class="widget-antennaList-followingLabels">
+                  <li>お気に入り</li>
+                  <li>通勤用</li>
+                </ul>
+              </div>
+            </a>
+            <a class="widget-antennaList-continueReading" href="/works/16818093081111111111/episodes/9001">
+              <span>続きを読む</span>
+            </a>
+          </div>
+          <div class="widget-antennaList-itemInner widget-antennaList-itemEdit isHidden">
+            <input type="checkbox" class="js-antenna-work-list-item-checkbox" data-antenna-work-id="16818093081111111111" />
+            <p class="widget-antennaList-title">月夜の錬金術師</p>
+            <ul class="widget-antennaList-followingLabels"><li>お気に入り</li></ul>
+          </div>
+        </li>
+        <li class="widget-antennaList-item js-antenna-work-list-item">
+          <div class="widget-antennaList-itemInner widget-antennaList-itemDefault">
+            <a class="widget-antennaList-workInfo" href="/works/16818093082222222222">
+              <div class="widget-antennaList-workInfoDetail">
+                <p class="widget-antennaList-title">星屑の記録係</p>
+                <p class="widget-antennaList-author"><a href="/users/hoshikuzu_writer">星屑太郎</a></p>
+                <ul class="widget-antennaList-event">
+                  <li>完結済</li>
+                </ul>
+              </div>
+            </a>
+          </div>
+        </li>
+      </ul>
+      <div class="widget-pager js-antenna-works-pager">
+        <p class="widget-pagerNext">
+          <a href="/my/antenna/works/all?page=2">次へ</a>
+        </p>
+      </div>
+    </main>
+  </body>
+</html>`;
+
+    customFetchHandler = (req) => ({
+      status: 200,
+      finalUrl: req.url,
+      body: followingHtml,
+      headers: {},
+    });
+
+    const page1 = await kakuyomu.getUserCollection!("following", 1);
+    expect(lastFetchedUrl).toBe("https://kakuyomu.jp/my/antenna/works/all");
+    expect(page1.hasNextPage).toBe(true);
+    expect(page1.items).toHaveLength(2);
+    expect(page1.items[0]).toMatchObject({
+      workId: "16818093081111111111",
+      title: "月夜の錬金術師",
+      authorName: "白銀ユウ",
+      subtitle: "2026年12月8日 更新",
+      updatedAt: "2026-12-08T10:00:00Z",
+      badges: [{ text: "未読 3 話", tone: "accent" }],
+      tags: ["お気に入り", "通勤用"],
+      webUrl: "https://kakuyomu.jp/works/16818093081111111111",
+    });
+    expect(page1.items[1]).toMatchObject({
+      workId: "16818093082222222222",
+      title: "星屑の記録係",
+      authorName: "星屑太郎",
+      authorId: "hoshikuzu_writer",
+      subtitle: "完結済",
+    });
+
+    await kakuyomu.getUserCollection!("following", 2);
+    expect(lastFetchedUrl).toBe("https://kakuyomu.jp/my/antenna/works/all?page=2");
+  });
+
+  test("getUserCollection parses reading histories from /my/antenna/reading_histories DOM", async () => {
+    const historyHtml = `<!DOCTYPE html>
+<html lang="ja" data-route="public:my:antenna:reading_histories" data-is-guest="0">
+  <body id="page-my-antenna-readingHistories" class="wrapper-antenna isTouch">
+    <main class="js-reading-histories-container">
+      <ul class="widget-antennaList">
+        <li class="widget-antennaList-item js-reading-history">
+          <div class="widget-antennaList-itemInner widget-antennaList-itemDefault">
+            <a class="widget-antennaList-workInfo" href="/works/16818093083333333333/episodes/55555">
+              <div class="widget-antennaList-workInfoDetail">
+                <p class="widget-antennaList-title">蒼穹の図書館司書</p>
+                <p class="widget-antennaList-author">蒼井ミナ</p>
+                <ul class="widget-antennaList-event">
+                  <li>第12話 静かな夜明け</li>
+                  <li><time datetime="2026-12-08T12:30:00Z">2時間前</time></li>
+                </ul>
+              </div>
+            </a>
+            <a class="widget-antennaList-continueReading" href="/works/16818093083333333333/episodes/55555">
+              <span>続きを読む</span>
+            </a>
+          </div>
+        </li>
+      </ul>
+    </main>
+  </body>
+</html>`;
+
+    customFetchHandler = (req) => ({
+      status: 200,
+      finalUrl: req.url,
+      body: historyHtml,
+      headers: {},
+    });
+
+    const result = await kakuyomu.getUserCollection!("history", 1);
+    expect(lastFetchedUrl).toBe("https://kakuyomu.jp/my/antenna/reading_histories");
+    expect(result.hasNextPage).toBe(false);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({
+      workId: "16818093083333333333",
+      title: "蒼穹の図書館司書",
+      authorName: "蒼井ミナ",
+      subtitle: "第12話 静かな夜明け · 2時間前",
+      updatedAt: "2026-12-08T12:30:00Z",
+      webUrl: "https://kakuyomu.jp/works/16818093083333333333",
+    });
   });
 
   test("parses work detail and multi-level TOC from __NEXT_DATA__", async () => {

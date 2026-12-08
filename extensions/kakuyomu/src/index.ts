@@ -614,7 +614,7 @@ const kakuyomuPlugin: ExtensionPlugin = {
     const path =
       collectionId === "history"
         ? "/my/antenna/reading_histories"
-        : "/my/antenna/works";
+        : "/my/antenna/works/all";
     const response = await host.fetch({
       url: `${ORIGIN}${path}${buildQuery({ page: safePage > 1 ? String(safePage) : undefined })}`,
       method: "GET",
