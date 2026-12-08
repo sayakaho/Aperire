@@ -411,7 +411,12 @@ android.sourceSets.named("main") {
     assets.directories.add(generatedWebReaderAssetsDir.get().asFile.absolutePath)
 }
 
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+// Both asset-merging and Lint model/analysis tasks consume generated/legalAssets and generated/webReaderAssets via main.assets.directories.
+tasks.matching {
+    (it.name.startsWith("merge") && it.name.endsWith("Assets")) ||
+        (it.name.startsWith("generate") && it.name.contains("Lint") && it.name.endsWith("Model")) ||
+        (it.name.startsWith("lint") && it.name.contains("Analyze"))
+}.configureEach {
     dependsOn(syncLegalDocuments, buildWebReader)
 }
 
