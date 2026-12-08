@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "web-reader/src/**"
+      - "extensions/**/*.ts"
       - ".github/workflows/**"
       - ".github/actions/**"
   schedule:

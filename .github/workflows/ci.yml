@@ -69,6 +69,7 @@ jobs:
       actions: read
     outputs:
       web_reader: ${{ steps.filter.outputs.web_reader }}
+      extensions: ${{ steps.filter.outputs.extensions }}
       android: ${{ steps.filter.outputs.android }}
       android_release: ${{ steps.filter.outputs.android_release }}
     steps:
@@ -120,11 +121,13 @@ jobs:
           fi
 
           WEB_READER="false"
+          EXTENSIONS="false"
           ANDROID="false"
           ANDROID_RELEASE="false"
 
           if [ "$RUN_ALL" = "true" ]; then
             WEB_READER="true"
+            EXTENSIONS="true"
             ANDROID="true"
             ANDROID_RELEASE="true"
           else
@@ -133,11 +136,15 @@ jobs:
               case "$file" in
                 .github/workflows/ci.yml|.github/actions/*)
                   WEB_READER="true"
+                  EXTENSIONS="true"
                   ANDROID="true"
                   ANDROID_RELEASE="true"
                   ;;
                 web-reader/*)
                   WEB_READER="true"
+                  ;;
+                extensions/*)
+                  EXTENSIONS="true"
                   ;;
                 app/proguard-rules.pro|app/compose_compiler_config.conf|app/src/main/AndroidManifest.xml|app/build.gradle.kts|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/*|scripts/apk-size-report.py)
                   ANDROID="true"
@@ -156,10 +163,11 @@ jobs:
 
           {
             echo "web_reader=$WEB_READER"
+            echo "extensions=$EXTENSIONS"
             echo "android=$ANDROID"
             echo "android_release=$ANDROID_RELEASE"
           } >> "$GITHUB_OUTPUT"
-          echo "Detected scope (event=$EVENT_NAME, base=${BASE_SHA:-full}): web_reader=$WEB_READER android=$ANDROID android_release=$ANDROID_RELEASE"
+          echo "Detected scope (event=$EVENT_NAME, base=${BASE_SHA:-full}): web_reader=$WEB_READER extensions=$EXTENSIONS android=$ANDROID android_release=$ANDROID_RELEASE"
 
   web-reader:
     name: Web Reader (Typecheck, Tests & Bundle)
@@ -185,6 +193,31 @@ jobs:
           bun run --cwd web-reader typecheck
           bun test --cwd web-reader
           bun build web-reader/src/index.ts --outfile="${RUNNER_TEMP}/reader-bridge.js" --target=browser --format=iife --minify
+
+  extensions:
+    name: Official Extensions (Typecheck, Tests & Bundle)
+    needs: changes
+    if: needs.changes.outputs.extensions == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: Install dependencies
+        working-directory: extensions
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck, test & bundle check
+        run: |
+          bun run --cwd extensions typecheck
+          bun test --cwd extensions
+          bun run --cwd extensions build -- --out-dir="${RUNNER_TEMP}/extensions-dist"
 
   android-tests:
     name: Android (Detekt & Unit Tests)
@@ -243,6 +276,7 @@ jobs:
       - name: Build unsigned Release APK (R8)
         run: |
           bun install --cwd web-reader --frozen-lockfile
+          bun install --cwd extensions --frozen-lockfile
           ./gradlew assembleRelease --stacktrace
 
       - name: Report APK size breakdown
@@ -255,7 +289,7 @@ jobs:
 
   ci-gate:
     name: CI Gate
-    needs: [pr-checks, changes, web-reader, android-tests, android-release]
+    needs: [pr-checks, changes, web-reader, extensions, android-tests, android-release]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
