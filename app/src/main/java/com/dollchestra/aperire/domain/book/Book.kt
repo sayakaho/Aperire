@@ -130,7 +130,8 @@ enum class BookSourceOrigin {
                 uri.startsWith("s3://", ignoreCase = true) -> S3
                 uri.startsWith("gdrive://", ignoreCase = true) -> GOOGLE_DRIVE
                 uri.startsWith("onedrive://", ignoreCase = true) -> ONEDRIVE
-                uri.startsWith("plugin://", ignoreCase = true) -> ONLINE_PLUGIN
+                uri.startsWith("plugin://", ignoreCase = true) ||
+                    uri.startsWith("ext://", ignoreCase = true) -> ONLINE_PLUGIN
                 isSandbox -> LOCAL_SANDBOX
                 else -> LOCAL_SAF
             }
@@ -253,6 +254,38 @@ data class Book(
     val hasRemoteSource: Boolean
         get() = source?.isRemoteOrigin == true
 
+    val isOnlineStreamable: Boolean
+        get() = isOnShelf &&
+            source?.originType == BookSourceOrigin.ONLINE_PLUGIN &&
+            !source.originUri.isNullOrBlank()
+
+    val isReadable: Boolean
+        get() = hasLocalSource || isOnlineStreamable
+
+    val canExportEpub: Boolean
+        get() = hasLocalSource || isOnlineStreamable
+
+    fun parseOnlineExtensionKey(): Pair<String, String>? {
+        if (!isOnlineStreamable) return null
+        val uri = source?.originUri?.trim().orEmpty()
+        val body = when {
+            uri.startsWith("ext://", ignoreCase = true) -> uri.substring(6)
+            uri.startsWith("plugin://", ignoreCase = true) -> uri.substring(9)
+            else -> return null
+        }
+        val segments = body.split('/').map { it.trim() }.filter { it.isNotEmpty() }
+        val extensionId = segments.firstOrNull() ?: return null
+        val workId = when {
+            segments.size >= 3 && segments[1].equals("work", ignoreCase = true) ->
+                segments.drop(2).joinToString("/")
+            segments.size >= 2 ->
+                segments.drop(1).joinToString("/")
+            else -> return null
+        }
+        if (workId.isEmpty()) return null
+        return extensionId to workId
+    }
+
     val fileUri: String
         get() = source?.localFileUri.orEmpty()
 
@@ -365,7 +398,8 @@ fun Book.resolveImportOrigin(): BookImportOrigin {
         uri.startsWith("s3://", ignoreCase = true) -> BookImportOrigin.S3
         uri.startsWith("gdrive://", ignoreCase = true) -> BookImportOrigin.GoogleDrive
         uri.startsWith("onedrive://", ignoreCase = true) -> BookImportOrigin.OneDrive
-        uri.startsWith("plugin://", ignoreCase = true) -> BookImportOrigin.OnlinePlugin
+        uri.startsWith("plugin://", ignoreCase = true) ||
+            uri.startsWith("ext://", ignoreCase = true) -> BookImportOrigin.OnlinePlugin
         else -> BookImportOrigin.Local
     }
 }
@@ -394,7 +428,7 @@ fun Book.extractOriginalDirectoryName(): String? {
 fun Book.extractLocalRelativeSubdirectories(
     scanDirectories: List<String> = emptyList()
 ): List<String> {
-    if (resolveImportOrigin().isCloud) return emptyList()
+    if (resolveImportOrigin().isRemote) return emptyList()
     return extractLocalRelativeSubdirectories(
         sourceUri = sourceUri,
         scanDirectories = scanDirectories

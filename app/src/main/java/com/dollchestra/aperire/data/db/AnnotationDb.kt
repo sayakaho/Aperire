@@ -84,6 +84,12 @@ interface BookmarkDao {
     @Query("SELECT * FROM bookmarks WHERE bookId = :bookId ORDER BY chapterIndex ASC, charOffset ASC")
     fun getBookmarksForBook(bookId: Long): Flow<List<BookmarkEntity>>
 
+    @Query("SELECT * FROM bookmarks WHERE bookId = :bookId ORDER BY chapterIndex ASC, charOffset ASC")
+    suspend fun getBookmarksForBookSnapshot(bookId: Long): List<BookmarkEntity>
+
+    @Query("DELETE FROM bookmarks WHERE bookId = :bookId")
+    suspend fun deleteBookmarksForBook(bookId: Long): Int
+
     @Query("SELECT COUNT(*) FROM bookmarks WHERE bookId = :bookId")
     suspend fun getBookmarkCountForBook(bookId: Long): Int
 }

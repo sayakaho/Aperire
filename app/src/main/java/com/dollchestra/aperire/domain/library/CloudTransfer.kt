@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.domain.library
 
+import com.dollchestra.aperire.domain.extension.ExtensionDownloadSpec
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import kotlinx.serialization.Serializable
 
@@ -152,6 +153,7 @@ data class CloudTransferTask(
     val displayTitle: String,
     val serviceType: CloudServiceType? = null,
     val source: CloudImportSource? = null,
+    val extensionDownload: ExtensionDownloadSpec? = null,
     val uploadDestination: CloudUploadDestination? = null,
     val bookId: Long? = null,
     val localFileUri: String? = null,
@@ -160,30 +162,34 @@ data class CloudTransferTask(
     val targetCategoryIds: List<Long> = emptyList(),
     val totalBytes: Long = -1L,
     val transferredBytes: Long = 0L,
+    val totalUnits: Int = -1,
+    val completedUnits: Int = 0,
     val status: CloudTransferStatus = CloudTransferStatus.Queued,
     val errorMessage: String? = null,
     val createdAtMillis: Long = 0L,
     val updatedAtMillis: Long = 0L,
 ) {
+    val isUnitProgress: Boolean
+        get() = totalUnits > 0
+
     val progress: Float?
         get() = when (status) {
             CloudTransferStatus.Completed -> 1f
             CloudTransferStatus.Importing -> if (direction == CloudTransferDirection.LocalImport) null else 1f
             CloudTransferStatus.Downloading,
             CloudTransferStatus.Uploading -> {
-                if (totalBytes > 0L) {
-                    (transferredBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    null
+                when {
+                    totalUnits > 0 -> (completedUnits.toFloat() / totalUnits.toFloat()).coerceIn(0f, 1f)
+                    totalBytes > 0L -> (transferredBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                    else -> null
                 }
             }
             CloudTransferStatus.Paused -> {
-                if (direction == CloudTransferDirection.LocalImport) {
-                    0f
-                } else if (totalBytes > 0L) {
-                    (transferredBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    null
+                when {
+                    direction == CloudTransferDirection.LocalImport -> 0f
+                    totalUnits > 0 -> (completedUnits.toFloat() / totalUnits.toFloat()).coerceIn(0f, 1f)
+                    totalBytes > 0L -> (transferredBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                    else -> null
                 }
             }
             CloudTransferStatus.Queued,
@@ -192,7 +198,9 @@ data class CloudTransferTask(
         }
 
     val remoteDisplayPath: String?
-        get() = source?.displayPath ?: uploadDestination?.resolveDisplayPath(fileName)
+        get() = source?.displayPath
+            ?: extensionDownload?.remoteUrl
+            ?: uploadDestination?.resolveDisplayPath(fileName)
 }
 
 enum class CloudTopBarIndicatorState {
@@ -297,7 +305,7 @@ data class CloudTransferSnapshot(
         get() {
             val batch = activeBatchTasks.filter { it.status != CloudTransferStatus.Cancelled }
             if (batch.isEmpty()) return null
-            if (batch.all { it.totalBytes > 0L }) {
+            if (batch.all { it.totalBytes > 0L && !it.isUnitProgress }) {
                 val total = batch.sumOf { it.totalBytes }.coerceAtLeast(1L)
                 val done = batch.sumOf { task ->
                     when (task.status) {
@@ -329,10 +337,12 @@ data class CloudTransferSnapshot(
                     CloudTransferStatus.Uploading,
                     CloudTransferStatus.Paused -> (task.progress ?: 0f).toDouble()
                     CloudTransferStatus.Failed -> {
-                        if (task.totalBytes > 0L) {
-                            (task.transferredBytes.toDouble() / task.totalBytes.toDouble()).coerceIn(0.0, 1.0)
-                        } else {
-                            0.0
+                        when {
+                            task.totalUnits > 0 ->
+                                (task.completedUnits.toDouble() / task.totalUnits.toDouble()).coerceIn(0.0, 1.0)
+                            task.totalBytes > 0L ->
+                                (task.transferredBytes.toDouble() / task.totalBytes.toDouble()).coerceIn(0.0, 1.0)
+                            else -> 0.0
                         }
                     }
                     CloudTransferStatus.Queued,

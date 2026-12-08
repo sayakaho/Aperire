@@ -1,6 +1,9 @@
 package com.dollchestra.aperire.data
 
 import android.content.Context
+import com.dollchestra.aperire.data.extension.repo.ExtensionDownloadExecutor
+import com.dollchestra.aperire.data.extension.repo.ExtensionRepositoryManager
+import com.dollchestra.aperire.data.extension.repo.OnlineChapterAssetLoader
 import com.dollchestra.aperire.data.preferences.AppLanguageStore
 import com.dollchestra.aperire.data.preferences.AppearanceSettingsStore
 import com.dollchestra.aperire.data.preferences.BookManagementSettingsStore
@@ -191,6 +194,27 @@ object AppDataRegistry {
                 s3Client = s3Client
             )
         }
+        val extensionRepositoryManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            ExtensionRepositoryManager(
+                context = context,
+                httpClient = sharedOkHttpClient,
+            )
+        }
+        val onlineChapterAssetLoader by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            OnlineChapterAssetLoader(
+                context = context,
+                extensionRepository = extensionRepositoryManager,
+                bookRepository = bookRepository,
+            )
+        }
+        val extensionDownloadExecutor by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            ExtensionDownloadExecutor(
+                context = context,
+                extensionRepository = extensionRepositoryManager,
+                bookRepository = bookRepository,
+                onlineChapterLoader = onlineChapterAssetLoader,
+            )
+        }
         val cloudTransferManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             CloudTransferManager(
                 context = context,
@@ -207,7 +231,8 @@ object AppDataRegistry {
                 oneDriveAuthManager = oneDriveAuthManager,
                 oneDriveClient = oneDriveClient,
                 s3ConfigStore = s3ConfigStore,
-                s3Client = s3Client
+                s3Client = s3Client,
+                extensionDownloadExecutor = extensionDownloadExecutor,
             )
         }
     }
@@ -281,4 +306,13 @@ object AppDataRegistry {
     fun cloudDirectoryScanner(context: Context): CloudDirectoryScanner = holder(context).cloudDirectoryScanner
 
     fun cloudTransferManager(context: Context): CloudTransferManager = holder(context).cloudTransferManager
+
+    fun extensionRepositoryManager(context: Context): ExtensionRepositoryManager =
+        holder(context).extensionRepositoryManager
+
+    fun onlineChapterAssetLoader(context: Context): OnlineChapterAssetLoader =
+        holder(context).onlineChapterAssetLoader
+
+    fun extensionDownloadExecutor(context: Context): ExtensionDownloadExecutor =
+        holder(context).extensionDownloadExecutor
 }

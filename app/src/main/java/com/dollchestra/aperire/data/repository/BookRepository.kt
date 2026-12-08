@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.collection.LruCache
 import androidx.room.withTransaction
+import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.db.AppDatabase
 import com.dollchestra.aperire.data.db.BookDao
 import com.dollchestra.aperire.data.db.BookEntity
@@ -18,6 +19,9 @@ import com.dollchestra.aperire.data.db.BookWithSource
 import com.dollchestra.aperire.data.db.ReadingHistoryDao
 import com.dollchestra.aperire.data.db.ReadingHistoryEntity
 import com.dollchestra.aperire.data.db.ReadingProgressEntity
+import com.dollchestra.aperire.data.db.RemoteBookDao
+import com.dollchestra.aperire.data.extension.builder.OnlineChapterBundleFormatter
+import com.dollchestra.aperire.data.extension.repo.OnlineChapterAssetLoader
 import com.dollchestra.aperire.data.parser.BookArchiveOpener
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubParser
@@ -36,6 +40,7 @@ import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.book.CoverProbeState
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.ShelfState
+import com.dollchestra.aperire.domain.extension.OnlineTocMapper
 import com.dollchestra.aperire.domain.library.ReadingSession
 import com.dollchestra.aperire.domain.reader.BookSearchMatch
 import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
@@ -74,6 +79,7 @@ class BookRepository internal constructor(
     private val db: AppDatabase,
     private val bookDao: BookDao = db.bookDao(),
     private val readingHistoryDao: ReadingHistoryDao = db.readingHistoryDao(),
+    private val remoteBookDao: RemoteBookDao = db.remoteBookDao(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
@@ -211,6 +217,14 @@ class BookRepository internal constructor(
         domain
     }
 
+    suspend fun getBookByUuid(uuid: String): Book? = withContext(ioDispatcher) {
+        val row = bookDao.getBookByUuid(uuid) ?: return@withContext null
+        val manifest = bookDao.getManifest(row.book.id)
+        val domain = row.toDomain(manifest)
+        cache.putBook(domain, includesManifest = true)
+        domain
+    }
+
     fun observeBook(bookId: Long): Flow<Book?> {
         return bookDao.observeBookWithManifest(bookId)
             .map { relation ->
@@ -262,6 +276,7 @@ class BookRepository internal constructor(
                     BookSessionPool.evict(row.book.id)
                 }
                 deleteSandboxBookFile(row.source)
+                OnlineChapterAssetLoader.deletePersistentBookCacheFiles(context, row.book.bookUuid)
             }
         }
     }
@@ -287,8 +302,13 @@ class BookRepository internal constructor(
             readingHistoryDao.backfillChapterTitlesForBooks(existingIds)
             bookDao.updateShelfState(existingIds, ShelfState.ARCHIVED, now)
             if (releaseLocalFile) {
-                bookDao.deleteChaptersByBookIds(existingIds)
-                bookDao.deleteManifestsByBookIds(existingIds)
+                val nonOnlineIds = existing
+                    .filter { it.source?.originType != BookSourceOrigin.ONLINE_PLUGIN }
+                    .map { it.book.id }
+                if (nonOnlineIds.isNotEmpty()) {
+                    bookDao.deleteChaptersByBookIds(nonOnlineIds)
+                    bookDao.deleteManifestsByBookIds(nonOnlineIds)
+                }
                 val remoteIds = existing.filter { it.source?.toDomain()?.isRemoteOrigin == true }.map { it.book.id }
                 val localOnlyIds = existing.filter { it.source?.toDomain()?.isRemoteOrigin != true }.map { it.book.id }
                 if (remoteIds.isNotEmpty()) {
@@ -343,12 +363,14 @@ class BookRepository internal constructor(
         val (purgedRows, unusedCoverPaths) = db.withTransaction {
             val existing = distinctIds.mapNotNull { bookDao.getBookById(it) }
             if (existing.isEmpty()) return@withTransaction emptyList<BookWithSource>() to emptyList<String>()
-            val tombstones = existing
+            val purgedUuids = existing
                 .mapNotNull { it.book.bookUuid.takeIf(String::isNotBlank) }
                 .distinct()
-                .map { uuid -> BookTombstoneEntity(bookUuid = uuid, purgedAt = now) }
+            val tombstones = purgedUuids.map { uuid -> BookTombstoneEntity(bookUuid = uuid, purgedAt = now) }
             if (tombstones.isNotEmpty()) {
                 bookDao.upsertTombstones(tombstones)
+                remoteBookDao.deleteBindings(purgedUuids)
+                remoteBookDao.deleteChaptersForBooks(purgedUuids)
             }
             bookDao.deleteBooks(existing.map { it.book.id })
             val candidateCovers = existing
@@ -376,6 +398,7 @@ class BookRepository internal constructor(
                     BookSessionPool.evict(row.book.id)
                 }
                 deleteSandboxBookFile(row.source)
+                OnlineChapterAssetLoader.deletePersistentBookCacheFiles(context, row.book.bookUuid)
             }
             for (coverPath in unusedCoverPaths) {
                 BookStorageHelper.deleteCoverFileIfUnused(context, coverPath, remainingRefCount = 0)
@@ -630,31 +653,37 @@ class BookRepository internal constructor(
     suspend fun exportBookToUri(bookId: Long, destinationUri: Uri): Result<Unit> = withContext(ioDispatcher) {
         runCatching {
             val book = getBook(bookId) ?: throw BookFileNotFoundException("book:$bookId")
-            if (!book.hasLocalSource) {
-                throw BookFileNotFoundException(book.fileUri.ifBlank { "book:$bookId" })
+            when {
+                book.hasLocalSource -> BookStorageHelper.exportBookToUri(context, book.fileUri, destinationUri)
+                book.isOnlineStreamable -> AppDataRegistry.extensionDownloadExecutor(context)
+                    .exportBookAsEpub(bookId, destinationUri)
+                else -> throw BookFileNotFoundException(book.fileUri.ifBlank { "book:$bookId" })
             }
-            BookStorageHelper.exportBookToUri(context, book.fileUri, destinationUri)
         }
     }
 
     suspend fun prepareShareableBookFile(bookId: Long): Result<PreparedShareBook> = withContext(ioDispatcher) {
         runCatching {
             val book = getBook(bookId) ?: throw BookFileNotFoundException("book:$bookId")
-            if (!book.hasLocalSource) {
-                throw BookFileNotFoundException(book.fileUri.ifBlank { "book:$bookId" })
+            when {
+                book.hasLocalSource -> {
+                    val fileName = BookStorageHelper.resolveExportFileName(
+                        title = book.title,
+                        originalFileName = book.originalFileName,
+                        format = book.format
+                    )
+                    val mimeType = BookStorageHelper.resolveBookMimeType(book.format)
+                    val stagedFile = BookStorageHelper.stageShareableBookFile(context, book.fileUri, fileName)
+                    PreparedShareBook(
+                        file = stagedFile,
+                        fileName = fileName,
+                        mimeType = mimeType
+                    )
+                }
+                book.isOnlineStreamable -> AppDataRegistry.extensionDownloadExecutor(context)
+                    .prepareShareableOnlineEpub(bookId)
+                else -> throw BookFileNotFoundException(book.fileUri.ifBlank { "book:$bookId" })
             }
-            val fileName = BookStorageHelper.resolveExportFileName(
-                title = book.title,
-                originalFileName = book.originalFileName,
-                format = book.format
-            )
-            val mimeType = BookStorageHelper.resolveBookMimeType(book.format)
-            val stagedFile = BookStorageHelper.stageShareableBookFile(context, book.fileUri, fileName)
-            PreparedShareBook(
-                file = stagedFile,
-                fileName = fileName,
-                mimeType = mimeType
-            )
         }
     }
 
@@ -1092,6 +1121,14 @@ class BookRepository internal constructor(
     ): String = withContext(ioDispatcher) {
         val (book, chapter) = resolveBookAndChapter(bookId, chapterIndex) ?: return@withContext ""
 
+        if (!book.hasLocalSource && book.isOnlineStreamable) {
+            val remoteChapterId = OnlineTocMapper.extractRemoteChapterId(chapter) ?: return@withContext ""
+            val content = AppDataRegistry.onlineChapterAssetLoader(context)
+                .readCachedChapterContent(book.bookUuid, remoteChapterId, isEphemeral = false)
+                ?: return@withContext ""
+            return@withContext OnlineChapterBundleFormatter.extractSnippet(content, maxLength)
+        }
+
         if (BookFormat.isArchiveFormat(book.format)) {
             val paths = chapter.resourcePaths.ifEmpty {
                 listOf(chapter.primaryResourcePath)
@@ -1123,6 +1160,25 @@ class BookRepository internal constructor(
         val (book, chapter) = resolveBookAndChapter(bookId, chapterIndex) ?: return@withContext emptyList()
         if (chapter.isCover) return@withContext emptyList()
 
+        if (!book.hasLocalSource && book.isOnlineStreamable) {
+            val remoteChapterId = OnlineTocMapper.extractRemoteChapterId(chapter) ?: return@withContext emptyList()
+            val (extensionId, workId) = book.parseOnlineExtensionKey() ?: return@withContext emptyList()
+            val loader = AppDataRegistry.onlineChapterAssetLoader(context)
+            val content = runCatching {
+                loader.loadChapterContent(
+                    extensionId = extensionId,
+                    workId = workId,
+                    bookId = bookId,
+                    bookUuid = book.bookUuid,
+                    chapterId = remoteChapterId,
+                    chapterIndex = chapter.index,
+                    fallbackTitle = chapter.title,
+                    isEphemeral = false,
+                )
+            }.getOrNull() ?: return@withContext emptyList()
+            return@withContext OnlineChapterBundleFormatter.extractBlocks(content)
+        }
+
         if (BookFormat.isArchiveFormat(book.format)) {
             BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
                 EpubParser.extractChapterBlocks(archive, chapter)
@@ -1147,7 +1203,8 @@ class BookRepository internal constructor(
         val searchedChapters: Int,
         val totalChapters: Int,
         val matches: List<BookSearchMatch>,
-        val truncated: Boolean
+        val truncated: Boolean,
+        val skippedUncachedChapters: Int = 0
     )
 
     suspend fun searchBook(
@@ -1168,6 +1225,7 @@ class BookRepository internal constructor(
 
         val collected = ArrayList<BookSearchMatch>()
         var truncated = false
+        var skippedUncached = 0
         val total = chapters.size
         val emitInterval = (total / 12).coerceIn(1, 20)
 
@@ -1179,13 +1237,50 @@ class BookRepository internal constructor(
                         searchedChapters = scanned,
                         totalChapters = total,
                         matches = collected.toList(),
-                        truncated = truncated
+                        truncated = truncated,
+                        skippedUncachedChapters = skippedUncached
                     )
                 )
             }
         }
 
-        if (BookFormat.isArchiveFormat(book.format)) {
+        if (!book.hasLocalSource && book.isOnlineStreamable) {
+            val loader = AppDataRegistry.onlineChapterAssetLoader(context)
+            for ((idx, chapter) in chapters.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                val remaining = maxResults - collected.size
+                if (remaining <= 0) {
+                    truncated = true
+                    break
+                }
+                val remoteChapterId = OnlineTocMapper.extractRemoteChapterId(chapter)
+                val cachedContent = remoteChapterId?.let {
+                    loader.readCachedChapterContent(book.bookUuid, it, isEphemeral = false)
+                }
+                if (cachedContent == null) {
+                    skippedUncached++
+                    reportIfNeeded(idx + 1)
+                    continue
+                }
+                val chapterMatches = OnlineChapterBundleFormatter.searchChapter(
+                    chapter = chapter,
+                    content = cachedContent,
+                    query = trimmed,
+                    maxMatches = remaining + 1,
+                )
+                if (chapterMatches.size > remaining) {
+                    collected.addAll(chapterMatches.take(remaining))
+                    truncated = true
+                    reportIfNeeded(idx + 1, force = true)
+                    break
+                } else if (chapterMatches.isNotEmpty()) {
+                    collected.addAll(chapterMatches)
+                    reportIfNeeded(idx + 1, force = true)
+                } else {
+                    reportIfNeeded(idx + 1)
+                }
+            }
+        } else if (BookFormat.isArchiveFormat(book.format)) {
             BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
                 for ((idx, chapter) in chapters.withIndex()) {
                     currentCoroutineContext().ensureActive()
@@ -1245,7 +1340,8 @@ class BookRepository internal constructor(
             searchedChapters = total,
             totalChapters = total,
             matches = collected,
-            truncated = truncated
+            truncated = truncated,
+            skippedUncachedChapters = skippedUncached
         ).also { onProgress?.invoke(it) }
     }
 
@@ -1284,7 +1380,7 @@ class BookRepository internal constructor(
         val book = cache.getBook(bookId)
             ?: bookDao.getBookById(bookId)?.toDomain()?.also { cache.putBook(it, includesManifest = false) }
             ?: return null
-        if (!book.hasLocalSource) return null
+        if (!book.isReadable) return null
         val chapter = cache.getChapters(bookId)?.getOrNull(chapterIndex)
             ?: bookDao.getChapter(bookId, chapterIndex)?.toDomain()
             ?: return null
