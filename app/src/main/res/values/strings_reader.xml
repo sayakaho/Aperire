@@ -527,4 +527,19 @@
     <string name="reader_cover_updated">Cover updated</string>
     <string name="reader_cover_restored">Original cover restored</string>
     <string name="reader_cover_update_failed">Failed to update cover</string>
+
+    <!-- Online Streaming Reader -->
+    <string name="reader_add_to_shelf">Add to shelf</string>
+    <string name="reader_added_to_shelf_toast">Added to bookshelf</string>
+    <string name="reader_add_to_shelf_failed_toast">Failed to add to bookshelf</string>
+    <string name="reader_online_loading_chapter">Loading chapter…</string>
+    <string name="reader_online_error_auth_title">Sign-in required</string>
+    <string name="reader_online_error_auth_desc">Sign in to read this chapter.</string>
+    <string name="reader_online_error_rate_limit_title">Too many requests</string>
+    <string name="reader_online_error_rate_limit_desc">The source temporarily limited requests. Try again shortly.</string>
+    <string name="reader_online_error_network_title">Unable to load chapter</string>
+    <string name="reader_online_error_network_desc">Check your connection and try again.</string>
+    <string name="reader_online_action_retry">Retry</string>
+    <string name="reader_online_action_login">Sign in</string>
+    <string name="reader_search_cached_only_hint">Cached chapters only (%1$d uncached skipped)</string>
 </resources>

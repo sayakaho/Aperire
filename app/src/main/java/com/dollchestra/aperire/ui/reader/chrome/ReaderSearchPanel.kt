@@ -159,6 +159,20 @@ fun ReaderSearchPanel(
             )
         }
 
+        if (hasQuery && searchState.skippedUncachedChapters > 0) {
+            Text(
+                text = stringResource(
+                    R.string.reader_search_cached_only_hint,
+                    searchState.skippedUncachedChapters
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+
         if (hasQuery) {
             when {
                 !searchState.isSearching && searchState.results.isEmpty() -> {

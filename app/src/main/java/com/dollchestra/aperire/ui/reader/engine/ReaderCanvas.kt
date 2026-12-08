@@ -116,21 +116,22 @@ fun ReaderCanvas(
     if (!hasChapters && !isCover) return
     if (isLoading && !isCover) return
 
-    val dampedPullController = remember(book.id) { DampedPullController() }
+    val sessionKey = book.bookUuid.ifBlank { book.id.toString() }
+    val dampedPullController = remember(sessionKey) { DampedPullController() }
     LaunchedEffect(state.uiState.currentChapterIndex, state.settings.pageMode, isCover) {
         dampedPullController.reset()
     }
 
     // 封面飞书结束后挂载底层 WebView 静默就绪；封面盖在上方时保持 0.01f 避免 HWUI 节流 rAF。
-    var isWebMounted by remember(book.id) { mutableStateOf(!isCover) }
+    var isWebMounted by remember(sessionKey) { mutableStateOf(!isCover) }
     val shouldMountWeb = !isCover || (!isLoading && !isCoverFlightActive)
-    LaunchedEffect(book.id, hasChapters, shouldMountWeb) {
+    LaunchedEffect(sessionKey, hasChapters, shouldMountWeb) {
         if (!isWebMounted && hasChapters && shouldMountWeb) {
             isWebMounted = true
         }
     }
 
-    var isCoverOverlayMounted by remember(book.id) { mutableStateOf(isCover) }
+    var isCoverOverlayMounted by remember(sessionKey) { mutableStateOf(isCover) }
     val isCoverOverlayActive = isCover || isCoverOverlayMounted
 
     Box(modifier = modifier.fillMaxSize()) {

@@ -39,9 +39,29 @@ sealed interface ReaderNavigationPhase {
     ) : ReaderNavigationPhase
 }
 
+enum class ReaderOnlineErrorKind {
+    AUTH_REQUIRED,
+    RATE_LIMITED,
+    NETWORK_ERROR,
+    UNKNOWN
+}
+
+sealed interface ReaderChapterLoadStatus {
+    data object Idle : ReaderChapterLoadStatus
+    data class Loading(val chapterIndex: Int) : ReaderChapterLoadStatus
+    data class Error(
+        val chapterIndex: Int,
+        val kind: ReaderOnlineErrorKind,
+        val message: String? = null
+    ) : ReaderChapterLoadStatus
+}
+
 sealed interface BookContentErrorReason {
     data object NotFound : BookContentErrorReason
-    data class LoadFailed(val message: String?) : BookContentErrorReason
+    data class LoadFailed(
+        val message: String?,
+        val onlineErrorKind: ReaderOnlineErrorKind? = null
+    ) : BookContentErrorReason
 }
 
 sealed interface BookContentState {
@@ -73,10 +93,19 @@ data class ReaderUiState(
     val isSkeuomorphicCover: Boolean = true,
     val chapterBreakpoints: FloatArray = FloatArray(0),
     val visibleDividers: List<Float> = emptyList(),
-    val jumpHistory: List<ReadingAnchor> = emptyList()
+    val jumpHistory: List<ReadingAnchor> = emptyList(),
+    val isEphemeralOnline: Boolean = false,
+    val isAddingToShelf: Boolean = false,
+    val onlineExtensionId: String? = null,
+    val onlineWorkId: String? = null,
+    val chapterLoadStatus: ReaderChapterLoadStatus = ReaderChapterLoadStatus.Idle
 ) {
     val canJumpBack: Boolean
         get() = jumpHistory.isNotEmpty()
+
+    val isOnlineStreaming: Boolean
+        get() = book?.let { !it.hasLocalSource && it.isOnlineStreamable } == true ||
+            (onlineExtensionId != null && onlineWorkId != null)
 
     val seekRequestId: Long
         get() = (navigationPhase as? ReaderNavigationPhase.Seeking)?.epoch ?: 0L
@@ -87,6 +116,9 @@ data class ReaderUiState(
     fun isChapterCover(chapterIndex: Int): Boolean {
         val activeBook = book ?: return false
         val chapter = chapters.getOrNull(chapterIndex) ?: return false
+        if (activeBook.isOnlineStreamable && !activeBook.hasLocalSource) {
+            return chapter.isCover
+        }
         return chapter.isCover || (chapterIndex == 0 && activeBook.coverPath != null)
     }
 
@@ -121,6 +153,11 @@ data class ReaderUiState(
         if (!chapterBreakpoints.contentEquals(other.chapterBreakpoints)) return false
         if (visibleDividers != other.visibleDividers) return false
         if (jumpHistory != other.jumpHistory) return false
+        if (isEphemeralOnline != other.isEphemeralOnline) return false
+        if (isAddingToShelf != other.isAddingToShelf) return false
+        if (onlineExtensionId != other.onlineExtensionId) return false
+        if (onlineWorkId != other.onlineWorkId) return false
+        if (chapterLoadStatus != other.chapterLoadStatus) return false
 
         return true
     }
@@ -148,6 +185,11 @@ data class ReaderUiState(
         result = 31 * result + chapterBreakpoints.contentHashCode()
         result = 31 * result + visibleDividers.hashCode()
         result = 31 * result + jumpHistory.hashCode()
+        result = 31 * result + isEphemeralOnline.hashCode()
+        result = 31 * result + isAddingToShelf.hashCode()
+        result = 31 * result + (onlineExtensionId?.hashCode() ?: 0)
+        result = 31 * result + (onlineWorkId?.hashCode() ?: 0)
+        result = 31 * result + chapterLoadStatus.hashCode()
         return result
     }
 }

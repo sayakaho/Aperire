@@ -28,6 +28,7 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 minChapterIndex: cmd.minChapterIndex,
                 chapterUrls: cmd.chapterUrls,
                 expandedPreloadWindow: Boolean(cmd.expandedPreloadWindow),
+                conservativePreload: Boolean(cmd.conservativePreload),
                 ...(isBookChanged ? { canPullPrevBook: false, canPullNextBook: false } : {}),
             });
             break;
@@ -49,6 +50,7 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                     chapterUrls: [],
                     canPullPrevBook: false,
                     canPullNextBook: false,
+                    conservativePreload: false,
                 });
             }
             break;

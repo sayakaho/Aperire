@@ -72,4 +72,38 @@ describe('ChapterCache Architecture', () => {
         }
         expect(expandedRetained).toBe(15);
     });
+
+    it('should only preload [centerIndex + 1] when conservativePreload is enabled', async () => {
+        const fetchedUrls: string[] = [];
+        const originalFetch = globalThis.fetch;
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+            const url = String(input);
+            fetchedUrls.push(url);
+            const idx = Number(url.split('/').pop());
+            return {
+                ok: true,
+                status: 200,
+                json: async () => makeBundle(idx),
+                text: async () => JSON.stringify(makeBundle(idx)),
+            } as Response;
+        }) as unknown as typeof fetch;
+
+        try {
+            setMetadata({
+                bookUuid: 'online-book',
+                totalChapters: 10,
+                minChapterIndex: 0,
+                chapterUrls: Array.from({ length: 10 }, (_, i) => `https://reader.aperire.local/ch/${i}`),
+                expandedPreloadWindow: true,
+                conservativePreload: true,
+            });
+            cache.scheduleWindowPreload(3);
+            await new Promise((resolve) => setTimeout(resolve, 40));
+
+            expect(fetchedUrls).toEqual(['https://reader.aperire.local/ch/4']);
+        } finally {
+            globalThis.fetch = originalFetch;
+            cache.clear();
+        }
+    });
 });
