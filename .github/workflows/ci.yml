@@ -150,6 +150,10 @@ jobs:
             done <<< "$CHANGED_FILES"
           fi
 
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            ANDROID_RELEASE="false"
+          fi
+
           {
             echo "web_reader=$WEB_READER"
             echo "android=$ANDROID"
@@ -219,7 +223,7 @@ jobs:
   android-release:
     name: Android (Release R8 Verification)
     needs: changes
-    if: needs.changes.outputs.android_release == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.android_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

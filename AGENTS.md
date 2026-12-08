@@ -77,7 +77,7 @@ All local Gradle invocations MUST run through `./scripts/gradlew-serial.sh` (cro
 | **L0: Web Reader & Icons** (<2s) | `bun run --cwd web-reader typecheck` / `bun test --cwd web-reader` / `bun run scripts/icons.ts check` | **Local** — negligible memory/CPU |
 | **L1: Fast Kotlin Compile Gate** (~1–3s) | `./scripts/gradlew-serial.sh compileDebugKotlin` *(add `compileDebugUnitTestKotlin` when editing tests)* | **Local (serialized)** — syntax/type gate only |
 | **L2: Targeted Cloud Verify** (~2m) | `safe-ship` (`shadow-push` → `ci/verify-<slug>` → `gh run watch` → `shadow-clean`) | **GitHub Actions** ([`agent-verify.yml`](.github/workflows/agent-verify.yml)) — runs `detektDiff -PdetektBase=HEAD~1`, targeted `testDebugUnitTest` (auto-mapped or via `--trailer "Verify-Tests: *Name*"`), and `web-reader` |
-| **L3: Mainline Regression** | Push / PR to `main` | **GitHub Actions** ([`ci.yml`](.github/workflows/ci.yml)) — full `detekt`, full `testDebugUnitTest`, single-writer `main` cache hydration, conditional R8 |
+| **L3: Mainline Regression** | Push / PR to `main` | **GitHub Actions** ([`ci.yml`](.github/workflows/ci.yml)) — full `detekt`, full `testDebugUnitTest`, single-writer `main` cache hydration, PR-only conditional R8 |
 | **L4: Nightly Full Audit & Build** | Daily 02:00 UTC+8 / manual dispatch | **GitHub Actions** ([`nightly.yml`](.github/workflows/nightly.yml)) — full `lintDebug`, full `detekt`, full `testDebugUnitTest`, signed `assembleNightly` + failure bundle |
 | **Device Run & Preview** | `./scripts/gradlew-serial.sh runDebug` / `android preview render` | **Local** — delta-install APK deployment & Compose previews |
 
