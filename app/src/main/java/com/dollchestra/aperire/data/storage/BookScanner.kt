@@ -31,6 +31,13 @@ class BookScanner(private val context: Context) {
     companion object {
         private const val TAG = "BookScanner"
         private const val PROGRESS_EMIT_INTERVAL_MS = 100L
+        private val SCAN_PROJECTION = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        )
 
         fun extractDocumentId(uriString: String): String {
             val trimmed = uriString.trim()
@@ -61,7 +68,8 @@ class BookScanner(private val context: Context) {
 
         private fun isExcludedCompiled(docId: String, compiled: List<NormalizedExclusion>): Boolean {
             if (compiled.isEmpty()) return false
-            val cleanDocId = decodePercent(docId).trimEnd('/')
+            val decoded = if ('%' in docId) decodePercent(docId) else docId
+            val cleanDocId = decoded.trimEnd('/')
             return compiled.any { rule ->
                 cleanDocId.equals(rule.exact, ignoreCase = true) ||
                     cleanDocId.startsWith(rule.prefix, ignoreCase = true)
@@ -132,13 +140,7 @@ class BookScanner(private val context: Context) {
                 try {
                     context.contentResolver.query(
                         childrenUri,
-                        arrayOf(
-                            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                            DocumentsContract.Document.COLUMN_MIME_TYPE,
-                            DocumentsContract.Document.COLUMN_SIZE,
-                            DocumentsContract.Document.COLUMN_LAST_MODIFIED
-                        ),
+                        SCAN_PROJECTION,
                         null,
                         null,
                         null

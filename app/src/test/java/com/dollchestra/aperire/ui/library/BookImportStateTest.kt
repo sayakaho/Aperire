@@ -41,10 +41,9 @@ class BookImportStateTest {
     )
 
     @Test
-    fun collectGatedScans_canScanTransitionTrueFalseTrue_cancelsInFlightAndResumesPipeline() = runBlocking {
+    fun collectScanTriggers_newConfigOrRefresh_cancelsInFlightAndRunsLatest() = runBlocking {
         val scanConfigFlow = MutableStateFlow(testScanConfig())
         val refreshTrigger = MutableStateFlow(0L)
-        val canScanFlow = MutableStateFlow(true)
 
         val scan1Started = CompletableDeferred<Unit>()
         val scan1Cancelled = CompletableDeferred<Unit>()
@@ -53,10 +52,9 @@ class BookImportStateTest {
         val invocationCount = AtomicInteger(0)
 
         val collectorJob = launch {
-            collectGatedScans(
+            collectScanTriggers(
                 scanConfigFlow = scanConfigFlow,
                 refreshTrigger = refreshTrigger,
-                canScanFlow = canScanFlow
             ) { config ->
                 when (invocationCount.incrementAndGet()) {
                     1 -> {
@@ -76,19 +74,12 @@ class BookImportStateTest {
         try {
             withTimeout(2_000L) { scan1Started.await() }
 
-            canScanFlow.value = false
+            scanConfigFlow.value = testScanConfig(minSizeKb = 128)
             withTimeout(2_000L) { scan1Cancelled.await() }
+            val updatedConfig = withTimeout(2_000L) { scan2Started.await() }
+            assertEquals(128, updatedConfig.minFileSizeKb)
 
             refreshTrigger.value = 1L
-            scanConfigFlow.value = testScanConfig(minSizeKb = 128)
-            repeat(8) { yield() }
-            assertEquals(1, invocationCount.get())
-
-            canScanFlow.value = true
-            val resumedConfig = withTimeout(2_000L) { scan2Started.await() }
-            assertEquals(128, resumedConfig.minFileSizeKb)
-
-            refreshTrigger.value = 2L
             val refreshedConfig = withTimeout(2_000L) { scan3Started.await() }
             assertEquals(128, refreshedConfig.minFileSizeKb)
             assertEquals(3, invocationCount.get())
@@ -99,22 +90,20 @@ class BookImportStateTest {
     }
 
     @Test
-    fun collectGatedScans_identicalConfigEmission_suppressesDuplicateScan() = runBlocking {
+    fun collectScanTriggers_identicalConfigEmission_suppressesDuplicateScan() = runBlocking {
         val outerSettingsFlow = MutableStateFlow("Name" to 10)
         val refreshTrigger = MutableStateFlow(0L)
-        val canScanFlow = MutableStateFlow(true)
 
         val firstScan = CompletableDeferred<Unit>()
         val secondScan = CompletableDeferred<Int>()
         val invocationCount = AtomicInteger(0)
 
         val collectorJob = launch {
-            collectGatedScans(
+            collectScanTriggers(
                 scanConfigFlow = outerSettingsFlow.map { (_, minSizeKb) ->
                     testScanConfig(minSizeKb = minSizeKb)
                 },
                 refreshTrigger = refreshTrigger,
-                canScanFlow = canScanFlow
             ) { config ->
                 when (invocationCount.incrementAndGet()) {
                     1 -> firstScan.complete(Unit)
@@ -266,19 +255,17 @@ class BookImportStateTest {
             )
         )
 
-        coordinator.clearSelection()
+        val allVisible = setOf("dir://1", "dir://2", "dir://3")
+        coordinator.toggleSelectAllForVisible(allVisible)
         assertTrue(coordinator.snapshot.value.selectedUris.isEmpty())
 
         coordinator.toggleGroup(setOf("dir://3", "dir://imported", "dir://missing"), selectAll = true)
         assertEquals(setOf("dir://3"), coordinator.snapshot.value.selectedUris)
 
-        coordinator.invertSelection()
-        assertEquals(setOf("dir://1", "dir://2"), coordinator.snapshot.value.selectedUris)
-
         coordinator.toggleBook("dir://imported", checked = true)
         assertFalse("dir://imported" in coordinator.snapshot.value.selectedUris)
 
-        coordinator.selectAll()
+        coordinator.toggleSelectAllForVisible(allVisible)
         assertEquals(setOf("dir://1", "dir://2", "dir://3"), coordinator.snapshot.value.selectedUris)
     }
 

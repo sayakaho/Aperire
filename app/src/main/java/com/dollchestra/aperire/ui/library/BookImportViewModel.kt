@@ -54,7 +54,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -164,10 +163,7 @@ data class BookImportUiState(
     val isCloudScanning: Boolean = false,
     val cloudScanErrors: Map<CloudServiceType, String> = emptyMap(),
     val pendingDriveAuthIntent: PendingIntent? = null,
-    val isWebDavConfigured: Boolean = false,
-    val isS3Configured: Boolean = false,
-    val isGoogleDriveConfigured: Boolean = false,
-    val isOneDriveConfigured: Boolean = false,
+    val configuredCloudServices: Set<CloudServiceType> = emptySet(),
 ) {
     val isBusy: Boolean
         get() = stage is ImportWorkspaceStage.Scanning
@@ -225,19 +221,11 @@ internal fun buildImportCandidateComparator(
                 val cmp = textComparator.compare(a.sortTitleText(), b.sortTitleText())
                 if (descending) -cmp else cmp
             }
-            ImportSortBy.Date -> {
-                val aHasDate = a.lastModified > 0L
-                val bHasDate = b.lastModified > 0L
-                when {
-                    !aHasDate && !bHasDate -> 0
-                    !aHasDate -> 1
-                    !bHasDate -> -1
-                    else -> {
-                        val cmp = a.lastModified.compareTo(b.lastModified)
-                        if (descending) -cmp else cmp
-                    }
-                }
-            }
+            ImportSortBy.Date -> compareDirectedOptionalDate(
+                aDate = a.lastModified,
+                bDate = b.lastModified,
+                descending = descending,
+            )
             ImportSortBy.Size -> {
                 val cmp = a.size.compareTo(b.size)
                 if (descending) -cmp else cmp
@@ -262,29 +250,45 @@ internal fun importGroupStatusTier(books: List<ImportCandidateBook>): Int = when
 internal fun isImportGroupAllImported(books: List<ImportCandidateBook>): Boolean =
     books.isNotEmpty() && books.all { it.isAlreadyInBookshelf }
 
-private fun groupRelevantBooks(group: ImportCandidateGroup): List<ImportCandidateBook> {
-    val unimported = group.books.filter { !it.isAlreadyInBookshelf }
-    return unimported.ifEmpty { group.books }
-}
-
 private fun groupSortDate(group: ImportCandidateGroup, descending: Boolean): Long {
-    var best = 0L
-    for (book in groupRelevantBooks(group)) {
+    var hasUnimported = false
+    var unimportedBest = 0L
+    var allBest = 0L
+    for (book in group.books) {
         val ts = book.lastModified
-        if (ts <= 0L) continue
-        best = when {
-            best == 0L -> ts
-            descending -> maxOf(best, ts)
-            else -> minOf(best, ts)
+        if (!book.isAlreadyInBookshelf) {
+            hasUnimported = true
+            if (ts > 0L) {
+                unimportedBest = when {
+                    unimportedBest == 0L -> ts
+                    descending -> maxOf(unimportedBest, ts)
+                    else -> minOf(unimportedBest, ts)
+                }
+            }
+        }
+        if (ts > 0L) {
+            allBest = when {
+                allBest == 0L -> ts
+                descending -> maxOf(allBest, ts)
+                else -> minOf(allBest, ts)
+            }
         }
     }
-    return best
+    return if (hasUnimported) unimportedBest else allBest
 }
 
 private fun groupSortSize(group: ImportCandidateGroup): Long {
-    var total = 0L
-    for (book in groupRelevantBooks(group)) total += book.size
-    return total
+    var hasUnimported = false
+    var unimportedTotal = 0L
+    var allTotal = 0L
+    for (book in group.books) {
+        if (!book.isAlreadyInBookshelf) {
+            hasUnimported = true
+            unimportedTotal += book.size
+        }
+        allTotal += book.size
+    }
+    return if (hasUnimported) unimportedTotal else allTotal
 }
 
 private fun compareDirectedOptionalDate(aDate: Long, bDate: Long, descending: Boolean): Int = when {
@@ -297,6 +301,70 @@ private fun compareDirectedOptionalDate(aDate: Long, bDate: Long, descending: Bo
     }
 }
 
+private data class SortableImportGroup(
+    val group: ImportCandidateGroup,
+    val statusTier: Int,
+    val sortMetric: Long,
+)
+
+private fun compareGroupEntries(
+    a: SortableImportGroup,
+    b: SortableImportGroup,
+    sortBy: ImportSortBy,
+    descending: Boolean,
+    textComparator: Comparator<String>,
+): Int {
+    val tierCmp = a.statusTier.compareTo(b.statusTier)
+    if (tierCmp != 0) return tierCmp
+
+    val primary = when (sortBy) {
+        ImportSortBy.Name -> {
+            val cmp = textComparator.compare(a.group.directoryName, b.group.directoryName)
+            if (descending) -cmp else cmp
+        }
+        ImportSortBy.Date -> compareDirectedOptionalDate(a.sortMetric, b.sortMetric, descending)
+        ImportSortBy.Size -> {
+            val cmp = a.sortMetric.compareTo(b.sortMetric)
+            if (descending) -cmp else cmp
+        }
+    }
+    if (primary != 0) return primary
+
+    val dirTie = textComparator.compare(a.group.directoryName, b.group.directoryName)
+    if (dirTie != 0) return dirTie
+    return (a.group.serviceType?.ordinal ?: -1).compareTo(b.group.serviceType?.ordinal ?: -1)
+}
+
+private fun toSortableGroup(
+    group: ImportCandidateGroup,
+    sortBy: ImportSortBy,
+    descending: Boolean,
+): SortableImportGroup = SortableImportGroup(
+    group = group,
+    statusTier = importGroupStatusTier(group.books),
+    sortMetric = when (sortBy) {
+        ImportSortBy.Name -> 0L
+        ImportSortBy.Date -> groupSortDate(group, descending)
+        ImportSortBy.Size -> groupSortSize(group)
+    },
+)
+
+internal fun sortImportGroups(
+    groups: List<ImportCandidateGroup>,
+    sortBy: ImportSortBy,
+    sortOrder: ImportSortOrder,
+    indexLocale: BookshelfIndexLocale = resolveBookshelfIndexLocale(),
+    bucketResolver: BookshelfTextBucketResolver = androidBookshelfTextBucketResolver(indexLocale),
+): List<ImportCandidateGroup> {
+    if (groups.size <= 1) return groups
+    val textComparator = bookshelfTextComparator(indexLocale, bucketResolver)
+    val descending = sortOrder == ImportSortOrder.Descending
+    return groups
+        .map { toSortableGroup(it, sortBy, descending) }
+        .sortedWith { a, b -> compareGroupEntries(a, b, sortBy, descending, textComparator) }
+        .map { it.group }
+}
+
 internal fun buildImportGroupComparator(
     sortBy: ImportSortBy,
     sortOrder: ImportSortOrder,
@@ -305,49 +373,22 @@ internal fun buildImportGroupComparator(
 ): Comparator<ImportCandidateGroup> {
     val textComparator = bookshelfTextComparator(indexLocale, bucketResolver)
     val descending = sortOrder == ImportSortOrder.Descending
-
     return Comparator { a, b ->
-        val tierCmp = importGroupStatusTier(a.books).compareTo(importGroupStatusTier(b.books))
-        if (tierCmp != 0) return@Comparator tierCmp
-
-        val primary = when (sortBy) {
-            ImportSortBy.Name -> {
-                val cmp = textComparator.compare(a.directoryName, b.directoryName)
-                if (descending) -cmp else cmp
-            }
-            ImportSortBy.Date -> compareDirectedOptionalDate(
-                aDate = groupSortDate(a, descending),
-                bDate = groupSortDate(b, descending),
-                descending = descending,
-            )
-            ImportSortBy.Size -> {
-                val cmp = groupSortSize(a).compareTo(groupSortSize(b))
-                if (descending) -cmp else cmp
-            }
-        }
-        if (primary != 0) return@Comparator primary
-
-        val dirTie = textComparator.compare(a.directoryName, b.directoryName)
-        if (dirTie != 0) return@Comparator dirTie
-        (a.serviceType?.ordinal ?: -1).compareTo(b.serviceType?.ordinal ?: -1)
+        compareGroupEntries(
+            a = toSortableGroup(a, sortBy, descending),
+            b = toSortableGroup(b, sortBy, descending),
+            sortBy = sortBy,
+            descending = descending,
+            textComparator = textComparator,
+        )
     }
 }
 
-private data class CloudStatusMeta(
+private data class CloudScanStatus(
     val isCloudScanning: Boolean,
     val cloudScanErrors: Map<CloudServiceType, String>,
     val pendingDriveAuthIntent: PendingIntent?,
-    val isWebDavConfigured: Boolean,
-    val isS3Configured: Boolean,
-    val isGoogleDriveConfigured: Boolean,
-    val isOneDriveConfigured: Boolean,
-)
-
-private data class ConfiguredCloudServices(
-    val isWebDavConfigured: Boolean,
-    val isS3Configured: Boolean,
-    val isGoogleDriveConfigured: Boolean,
-    val isOneDriveConfigured: Boolean,
+    val configuredCloudServices: Set<CloudServiceType>,
 )
 
 internal data class ResolvedStageWithVisible(
@@ -499,20 +540,17 @@ internal fun computeAllSelectable(
         .distinctBy { it.uriString }
 }
 
-internal suspend fun collectGatedScans(
+internal suspend fun collectScanTriggers(
     scanConfigFlow: Flow<ScanConfig>,
     refreshTrigger: Flow<Long>,
-    canScanFlow: Flow<Boolean>,
     onScan: suspend (ScanConfig) -> Unit
 ) {
     combine(
         scanConfigFlow.distinctUntilChanged(),
         refreshTrigger,
-        canScanFlow.distinctUntilChanged()
-    ) { config, _, canScan ->
-        config to canScan
-    }.collectLatest { (config, canScan) ->
-        if (!canScan) return@collectLatest
+    ) { config, _ ->
+        config
+    }.collectLatest { config ->
         onScan(config)
     }
 }
@@ -596,29 +634,6 @@ internal class BookImportSelectionCoordinator {
             selectedUris = selectedUris intersect validSelectableUris
             previousSelectableUris = validSelectableUris
             refreshSelectableCacheLocked()
-            publishLocked()
-        }
-    }
-
-    fun selectAll() {
-        synchronized(lock) {
-            if (selectedUris == cachedSelectableUriSet) return
-            selectedUris = cachedSelectableUriSet
-            publishLocked()
-        }
-    }
-
-    fun invertSelection() {
-        synchronized(lock) {
-            selectedUris = cachedSelectableUriSet - selectedUris
-            publishLocked()
-        }
-    }
-
-    fun clearSelection() {
-        synchronized(lock) {
-            if (selectedUris.isEmpty()) return
-            selectedUris = emptySet()
             publishLocked()
         }
     }
@@ -771,7 +786,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             buildCloudTransferOverlayMap(cloudTransferManager.snapshot.value)
         )
 
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             cloudTransferManager.snapshot
                 .map(::buildCloudTransferOverlayMap)
                 .distinctUntilChanged()
@@ -789,8 +804,8 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
-        viewModelScope.launch {
-            collectGatedScans(
+        viewModelScope.launch(Dispatchers.Default) {
+            collectScanTriggers(
                 scanConfigFlow = bookManagementStore.settingsState.map { settings ->
                     ScanConfig(
                         scanDirectories = settings.scanDirectories,
@@ -801,7 +816,6 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                     )
                 },
                 refreshTrigger = _refreshTrigger,
-                canScanFlow = flowOf(true),
                 onScan = { config ->
                     val forceCloudRefresh = forceCloudRefreshPending.getAndSet(false)
                     performScan(config, forceCloudRefresh = forceCloudRefresh)
@@ -836,34 +850,31 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         .map { it.selectedUris }
         .distinctUntilChanged()
 
-    private val configuredCloudServicesFlow: Flow<ConfiguredCloudServices> = combine(
+    private val configuredCloudServicesFlow: Flow<Set<CloudServiceType>> = combine(
         webDavConfigStore.configFlow.map { it.isValid }.distinctUntilChanged(),
         s3ConfigStore.configFlow.map { it.isValid }.distinctUntilChanged(),
         googleAccountStore.profileFlow.map { it.isConfigured }.distinctUntilChanged(),
         oneDriveAccountStore.profileFlow.map { it.isConfigured }.distinctUntilChanged(),
     ) { webDav, s3, google, oneDrive ->
-        ConfiguredCloudServices(
-            isWebDavConfigured = webDav,
-            isS3Configured = s3,
-            isGoogleDriveConfigured = google,
-            isOneDriveConfigured = oneDrive,
-        )
+        buildSet {
+            if (webDav) add(CloudServiceType.WebDAV)
+            if (s3) add(CloudServiceType.S3)
+            if (google) add(CloudServiceType.GoogleDrive)
+            if (oneDrive) add(CloudServiceType.OneDrive)
+        }
     }.distinctUntilChanged()
 
-    private val cloudStatusMetaFlow: Flow<CloudStatusMeta> = combine(
+    private val cloudScanStatusFlow: Flow<CloudScanStatus> = combine(
         _isCloudScanning,
         _cloudScanErrors,
         _pendingDriveAuthIntent,
         configuredCloudServicesFlow,
     ) { isCloudScanning, errors, pendingAuth, configured ->
-        CloudStatusMeta(
+        CloudScanStatus(
             isCloudScanning = isCloudScanning,
             cloudScanErrors = errors,
             pendingDriveAuthIntent = pendingAuth,
-            isWebDavConfigured = configured.isWebDavConfigured,
-            isS3Configured = configured.isS3Configured,
-            isGoogleDriveConfigured = configured.isGoogleDriveConfigured,
-            isOneDriveConfigured = configured.isOneDriveConfigured,
+            configuredCloudServices = configured,
         )
     }.distinctUntilChanged()
 
@@ -885,18 +896,15 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         workspaceCoreFlow,
         categoryRepository.getAllCategories(),
         _selectedCategoryIds,
-        cloudStatusMetaFlow
-    ) { core, categories, selectedCategoryIds, cloudMeta ->
+        cloudScanStatusFlow
+    ) { core, categories, selectedCategoryIds, cloudStatus ->
         core.copy(
             selectedCategoryIds = selectedCategoryIds,
             allCategories = categories,
-            isCloudScanning = cloudMeta.isCloudScanning,
-            cloudScanErrors = cloudMeta.cloudScanErrors,
-            pendingDriveAuthIntent = cloudMeta.pendingDriveAuthIntent,
-            isWebDavConfigured = cloudMeta.isWebDavConfigured,
-            isS3Configured = cloudMeta.isS3Configured,
-            isGoogleDriveConfigured = cloudMeta.isGoogleDriveConfigured,
-            isOneDriveConfigured = cloudMeta.isOneDriveConfigured,
+            isCloudScanning = cloudStatus.isCloudScanning,
+            cloudScanErrors = cloudStatus.cloudScanErrors,
+            pendingDriveAuthIntent = cloudStatus.pendingDriveAuthIntent,
+            configuredCloudServices = cloudStatus.configuredCloudServices,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -922,12 +930,6 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                     indexLocale = options.indexLocale,
                     bucketResolver = bucketResolver,
                 )
-                val groupComparator = buildImportGroupComparator(
-                    sortBy = options.sortBy,
-                    sortOrder = options.sortOrder,
-                    indexLocale = options.indexLocale,
-                    bucketResolver = bucketResolver,
-                )
 
                 fun filterAndSort(books: List<ImportCandidateBook>): List<ImportCandidateBook> {
                     val filtered = books.filter { book ->
@@ -937,31 +939,41 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                     return filtered.sortedWith(bookComparator)
                 }
 
-                val displayManual = filterAndSort(input.manualBooks)
                 val readyStage = dirStage as? DirectoryScanInternalStage.Ready
-                val displayStandalone = readyStage?.standaloneBooks?.let { filterAndSort(it) }.orEmpty()
-                val displayGroups = readyStage?.groups?.mapNotNull { group ->
-                    val sorted = filterAndSort(group.books)
-                    if (sorted.isNotEmpty()) {
-                        ImportCandidateGroup(
-                            directoryName = group.directoryName,
-                            books = sorted,
-                            serviceType = group.serviceType
-                        )
-                    } else {
-                        null
-                    }
-                }?.sortedWith(groupComparator).orEmpty()
-
                 val layout = if (options.groupByDirectory) {
+                    val displayManual = filterAndSort(input.manualBooks)
+                    val displayStandalone = readyStage?.standaloneBooks?.let(::filterAndSort).orEmpty()
+                    val filteredGroups = readyStage?.groups?.mapNotNull { group ->
+                        val sorted = filterAndSort(group.books)
+                        if (sorted.isNotEmpty()) {
+                            ImportCandidateGroup(
+                                directoryName = group.directoryName,
+                                books = sorted,
+                                serviceType = group.serviceType
+                            )
+                        } else {
+                            null
+                        }
+                    }.orEmpty()
                     ImportListLayout.Grouped(
                         manualBooks = displayManual,
                         standaloneBooks = displayStandalone,
-                        groups = displayGroups
+                        groups = sortImportGroups(
+                            groups = filteredGroups,
+                            sortBy = options.sortBy,
+                            sortOrder = options.sortOrder,
+                            indexLocale = options.indexLocale,
+                            bucketResolver = bucketResolver,
+                        )
                     )
                 } else {
-                    val allRaw = input.manualBooks +
-                        (readyStage?.let { it.standaloneBooks + it.groups.flatMap { g -> g.books } }.orEmpty())
+                    val allRaw = buildList {
+                        addAll(input.manualBooks)
+                        if (readyStage != null) {
+                            addAll(readyStage.standaloneBooks)
+                            readyStage.groups.forEach { addAll(it.books) }
+                        }
+                    }
                     ImportListLayout.Flat(books = filterAndSort(allRaw))
                 }
 

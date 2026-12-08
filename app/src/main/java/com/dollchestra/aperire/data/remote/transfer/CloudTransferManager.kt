@@ -19,6 +19,7 @@ import com.dollchestra.aperire.data.remote.webdav.WebDavClient
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.data.repository.CategoryRepository
+import com.dollchestra.aperire.data.repository.ImportBookRequest
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
 import com.dollchestra.aperire.domain.library.CloudDownloadRequest
@@ -88,7 +89,7 @@ class CloudTransferManager(
     companion object {
         private const val TAG = "CloudTransferManager"
         private const val MAX_CONCURRENT_TRANSFERS = 2
-        private const val MAX_CONCURRENT_LOCAL_IMPORTS = 2
+        private const val LOCAL_IMPORT_MICRO_BATCH_SIZE = 16
         private const val LEGACY_CACHE_DIR = "cloud_imports"
         private const val PROGRESS_PERSIST_INTERVAL_MS = 800L
     }
@@ -102,11 +103,11 @@ class CloudTransferManager(
     private val appContext = context.applicationContext
     private val persistDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val transferSemaphore = Semaphore(MAX_CONCURRENT_TRANSFERS)
-    private val localImportSemaphore = Semaphore(MAX_CONCURRENT_LOCAL_IMPORTS)
     private val stateLock = Any()
 
     private val tasksById = LinkedHashMap<String, CloudTransferTask>()
     private val activeJobs = HashMap<String, Job>()
+    private var localImportDrainJob: Job? = null
     private val pausedTaskIds = HashSet<String>()
     private val activeBatchTaskIds = LinkedHashSet<String>()
     private var batchCompletionToken = 0L
@@ -338,7 +339,6 @@ class CloudTransferManager(
 
     fun enqueueLocalImports(requests: List<LocalImportRequest>): Int {
         if (requests.isEmpty()) return 0
-        val toLaunch = mutableListOf<String>()
         val now = System.currentTimeMillis()
         var acceptedCount = 0
 
@@ -351,52 +351,32 @@ class CloudTransferManager(
                         it.localFileUri == request.uriString &&
                         it.status.isUnfinished
                 }
-                if (existingUnfinished != null) {
-                    if (existingUnfinished.status == CloudTransferStatus.Paused) {
-                        pausedTaskIds.remove(existingUnfinished.taskId)
-                        tasksById[existingUnfinished.taskId] = existingUnfinished.copy(
-                            fileName = request.fileName,
-                            displayTitle = request.displayTitle.ifBlank { existingUnfinished.displayTitle },
-                            knownLastModified = request.knownLastModified.takeIf { it > 0L }
-                                ?: existingUnfinished.knownLastModified,
-                            isReference = request.isReference,
-                            totalBytes = request.fileSize.takeIf { it > 0L } ?: existingUnfinished.totalBytes,
-                            transferredBytes = 0L,
-                            status = CloudTransferStatus.Queued,
-                            targetCategoryIds = request.targetCategoryIds.distinct(),
-                            errorMessage = null,
-                            updatedAtMillis = now
-                        )
-                        activeBatchTaskIds.add(existingUnfinished.taskId)
-                        toLaunch.add(existingUnfinished.taskId)
-                        acceptedCount += 1
-                    }
+                if (existingUnfinished != null && existingUnfinished.status != CloudTransferStatus.Paused) {
                     continue
                 }
-
-                val existingRetryable = tasksById.values.lastOrNull {
+                val reusable = existingUnfinished ?: tasksById.values.lastOrNull {
                     it.direction == CloudTransferDirection.LocalImport &&
                         it.localFileUri == request.uriString &&
                         (it.status == CloudTransferStatus.Failed || it.status == CloudTransferStatus.Cancelled)
                 }
-                if (existingRetryable != null) {
-                    pausedTaskIds.remove(existingRetryable.taskId)
-                    tasksById[existingRetryable.taskId] = existingRetryable.copy(
+                if (reusable != null) {
+                    val wasRetryable = reusable.status != CloudTransferStatus.Paused
+                    pausedTaskIds.remove(reusable.taskId)
+                    tasksById[reusable.taskId] = reusable.copy(
                         fileName = request.fileName,
-                        displayTitle = request.displayTitle.ifBlank { existingRetryable.displayTitle },
+                        displayTitle = request.displayTitle.ifBlank { reusable.displayTitle },
                         knownLastModified = request.knownLastModified.takeIf { it > 0L }
-                            ?: existingRetryable.knownLastModified,
+                            ?: reusable.knownLastModified,
                         isReference = request.isReference,
-                        totalBytes = request.fileSize.takeIf { it > 0L } ?: existingRetryable.totalBytes,
+                        totalBytes = request.fileSize.takeIf { it > 0L } ?: reusable.totalBytes,
                         transferredBytes = 0L,
                         status = CloudTransferStatus.Queued,
                         targetCategoryIds = request.targetCategoryIds.distinct(),
                         errorMessage = null,
                         updatedAtMillis = now
                     )
-                    activeBatchTaskIds.add(existingRetryable.taskId)
-                    toLaunch.add(existingRetryable.taskId)
-                    clearErrorFlagIfNoFailedLocked()
+                    activeBatchTaskIds.add(reusable.taskId)
+                    if (wasRetryable) clearErrorFlagIfNoFailedLocked()
                     acceptedCount += 1
                     continue
                 }
@@ -422,13 +402,14 @@ class CloudTransferManager(
                 )
                 tasksById[taskId] = task
                 activeBatchTaskIds.add(taskId)
-                toLaunch.add(taskId)
                 acceptedCount += 1
             }
             publishLocked()
         }
 
-        toLaunch.forEach(::launchTaskWorker)
+        if (acceptedCount > 0) {
+            ensureLocalImportDrainRunning()
+        }
         return acceptedCount
     }
 
@@ -564,6 +545,10 @@ class CloudTransferManager(
                 }
             }
             reconcileBatchCompletionLocked()
+            localImportDrainJob?.let {
+                jobsToCancel.add(it)
+                localImportDrainJob = null
+            }
             publishLocked()
         }
         jobsToCancel.forEach { it.cancel() }
@@ -713,12 +698,16 @@ class CloudTransferManager(
     }
 
     private fun launchTaskWorker(taskId: String) {
+        val direction = synchronized(stateLock) { tasksById[taskId]?.direction } ?: return
+        if (direction == CloudTransferDirection.LocalImport) {
+            ensureLocalImportDrainRunning()
+            return
+        }
         val job = scope.launch {
-            val direction = synchronized(stateLock) { tasksById[taskId]?.direction } ?: return@launch
             when (direction) {
                 CloudTransferDirection.Download -> executeDownloadTask(taskId)
                 CloudTransferDirection.Upload -> executeUploadTask(taskId)
-                CloudTransferDirection.LocalImport -> executeLocalImportTask(taskId)
+                CloudTransferDirection.LocalImport -> Unit
             }
         }
         synchronized(stateLock) {
@@ -731,61 +720,171 @@ class CloudTransferManager(
         }
     }
 
-    private suspend fun executeLocalImportTask(taskId: String) {
-        try {
-            localImportSemaphore.withPermit {
-                val task = synchronized(stateLock) {
-                    val current = tasksById[taskId] ?: return@withPermit
-                    if (current.status != CloudTransferStatus.Queued) return@withPermit
-                    val updated = current.copy(
-                        status = CloudTransferStatus.Importing,
-                        updatedAtMillis = System.currentTimeMillis()
-                    )
-                    tasksById[taskId] = updated
-                    publishLocked(PersistMode.Throttled)
-                    updated
-                }
-
-                val localFileUri = task.localFileUri?.takeIf { it.isNotBlank() } ?: run {
-                    markTaskFailed(taskId, "Missing local file URI")
-                    return@withPermit
-                }
-
-                val bookId = bookLibraryService.importBook(
-                    uri = localFileUri.toUri(),
-                    displayName = task.fileName,
-                    categoryIds = task.targetCategoryIds,
-                    isReference = task.isReference,
-                    knownLastModified = task.knownLastModified
-                )
-
-                synchronized(stateLock) {
-                    val current = tasksById[taskId] ?: return@withPermit
-                    tasksById[taskId] = current.copy(
-                        status = CloudTransferStatus.Completed,
-                        bookId = bookId,
-                        transferredBytes = current.totalBytes.coerceAtLeast(0L),
-                        errorMessage = null,
-                        updatedAtMillis = System.currentTimeMillis()
-                    )
-                    activeJobs.remove(taskId)
-                    reconcileBatchCompletionLocked()
-                    val batchSettled = tasksById.values.none { it.status.isUnfinished }
-                    publishLocked(if (batchSettled) PersistMode.Immediate else PersistMode.Throttled)
+    private fun ensureLocalImportDrainRunning() {
+        synchronized(stateLock) {
+            if (localImportDrainJob?.isActive == true) return
+            var launchedJob: Job? = null
+            launchedJob = scope.launch {
+                try {
+                    drainLocalImportQueue()
+                } finally {
+                    synchronized(stateLock) {
+                        if (localImportDrainJob === launchedJob) {
+                            localImportDrainJob = null
+                        }
+                    }
                 }
             }
-        } catch (ce: CancellationException) {
-            handleTaskCancellation(taskId, partFile = null)
-            throw ce
-        } catch (se: SecurityException) {
-            Log.w(TAG, "Local book import permission revoked for task $taskId", se)
-            markTaskFailed(taskId, appContext.getString(R.string.cloud_transfers_error_permission_expired))
-        } catch (e: StoragePermissionRevokedException) {
-            Log.w(TAG, "Local book import permission revoked for task $taskId", e)
-            markTaskFailed(taskId, appContext.getString(R.string.cloud_transfers_error_permission_expired))
-        } catch (e: Exception) {
-            Log.w(TAG, "Local book import failed for task $taskId", e)
-            markTaskFailed(taskId, e.message ?: e.javaClass.simpleName)
+            localImportDrainJob = launchedJob
+        }
+    }
+
+    private suspend fun drainLocalImportQueue() {
+        while (true) {
+            val batch = synchronized(stateLock) { claimNextLocalImportBatchLocked() } ?: return
+            if (batch.isEmpty()) continue
+
+            val categoryIds = batch.first().targetCategoryIds
+            val isReference = batch.first().isReference
+            val requests = batch.map { task ->
+                ImportBookRequest(
+                    uri = requireNotNull(task.localFileUri).toUri(),
+                    displayName = task.fileName,
+                    knownLastModified = task.knownLastModified
+                )
+            }
+
+            try {
+                val results = bookLibraryService.importBooksBatchResilient(
+                    requests = requests,
+                    categoryIds = categoryIds,
+                    isReference = isReference
+                )
+                applyLocalImportBatchResults(batch, results)
+            } catch (ce: CancellationException) {
+                batch.forEach { task -> handleTaskCancellation(task.taskId, partFile = null) }
+                throw ce
+            } catch (e: Exception) {
+                failLocalImportBatch(batch, e)
+            }
+        }
+    }
+
+    private fun claimNextLocalImportBatchLocked(): List<CloudTransferTask>? {
+        val anchor = tasksById.values.firstOrNull {
+            it.direction == CloudTransferDirection.LocalImport &&
+                it.status == CloudTransferStatus.Queued
+        }
+        if (anchor == null) {
+            localImportDrainJob = null
+            return null
+        }
+
+        val now = System.currentTimeMillis()
+        val selected = ArrayList<CloudTransferTask>(LOCAL_IMPORT_MICRO_BATCH_SIZE)
+        var hasStateChanges = false
+        for (candidate in tasksById.values) {
+            if (selected.size >= LOCAL_IMPORT_MICRO_BATCH_SIZE) break
+            if (!matchesLocalBatchAnchor(candidate, anchor)) continue
+
+            if (candidate.localFileUri.isNullOrBlank()) {
+                tasksById[candidate.taskId] = candidate.copy(
+                    status = CloudTransferStatus.Failed,
+                    errorMessage = "Missing local file URI",
+                    updatedAtMillis = now
+                )
+                hasUnacknowledgedErrors = true
+                hasStateChanges = true
+                continue
+            }
+
+            val updated = candidate.copy(
+                status = CloudTransferStatus.Importing,
+                updatedAtMillis = now
+            )
+            tasksById[candidate.taskId] = updated
+            selected.add(updated)
+            hasStateChanges = true
+        }
+        if (hasStateChanges) {
+            reconcileBatchCompletionLocked()
+            publishLocked(PersistMode.Throttled)
+        }
+        return selected
+    }
+
+    private fun matchesLocalBatchAnchor(
+        candidate: CloudTransferTask,
+        anchor: CloudTransferTask
+    ): Boolean = candidate.direction == CloudTransferDirection.LocalImport &&
+        candidate.status == CloudTransferStatus.Queued &&
+        candidate.targetCategoryIds == anchor.targetCategoryIds &&
+        candidate.isReference == anchor.isReference
+
+    private fun applyLocalImportBatchResults(
+        batch: List<CloudTransferTask>,
+        results: List<Result<Long>>
+    ) {
+        val now = System.currentTimeMillis()
+        synchronized(stateLock) {
+            batch.forEachIndexed { index, task ->
+                val current = tasksById[task.taskId] ?: return@forEachIndexed
+                if (current.status != CloudTransferStatus.Importing) return@forEachIndexed
+                results[index].fold(
+                    onSuccess = { bookId ->
+                        tasksById[task.taskId] = current.copy(
+                            status = CloudTransferStatus.Completed,
+                            bookId = bookId,
+                            transferredBytes = current.totalBytes.coerceAtLeast(0L),
+                            errorMessage = null,
+                            updatedAtMillis = now
+                        )
+                    },
+                    onFailure = { error ->
+                        tasksById[task.taskId] = current.copy(
+                            status = CloudTransferStatus.Failed,
+                            errorMessage = formatLocalImportError(task.taskId, error),
+                            updatedAtMillis = now
+                        )
+                        hasUnacknowledgedErrors = true
+                    }
+                )
+            }
+            reconcileBatchCompletionLocked()
+            val batchSettled = tasksById.values.none { it.status.isUnfinished }
+            publishLocked(if (batchSettled) PersistMode.Immediate else PersistMode.Throttled)
+        }
+    }
+
+    private fun failLocalImportBatch(batch: List<CloudTransferTask>, error: Exception) {
+        val now = System.currentTimeMillis()
+        val message = formatLocalImportError("batch(${batch.size})", error)
+        synchronized(stateLock) {
+            batch.forEach { task ->
+                val current = tasksById[task.taskId] ?: return@forEach
+                if (current.status == CloudTransferStatus.Importing) {
+                    tasksById[task.taskId] = current.copy(
+                        status = CloudTransferStatus.Failed,
+                        errorMessage = message,
+                        updatedAtMillis = now
+                    )
+                }
+            }
+            hasUnacknowledgedErrors = true
+            reconcileBatchCompletionLocked()
+            publishLocked()
+        }
+    }
+
+    private fun formatLocalImportError(taskId: String, error: Throwable): String = when (error) {
+        is SecurityException,
+        is StoragePermissionRevokedException -> {
+            Log.w(TAG, "Local book import permission revoked for task $taskId", error)
+            appContext.getString(R.string.cloud_transfers_error_permission_expired)
+        }
+        else -> {
+            Log.w(TAG, "Local book import failed for task $taskId", error)
+            error.message ?: error.javaClass.simpleName
         }
     }
 
@@ -851,10 +950,11 @@ class CloudTransferManager(
                     categoryIds = importTask.targetCategoryIds,
                     sourceUri = source.canonicalUri,
                     sourceDisplayPath = source.displayPath,
-                    isReference = false
+                    isReference = false,
+                    consumeSourceFile = true
                 )
             } finally {
-                partFile.delete()
+                if (partFile.exists()) partFile.delete()
             }
 
             synchronized(stateLock) {

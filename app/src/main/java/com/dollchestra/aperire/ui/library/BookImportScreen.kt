@@ -130,6 +130,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
 import com.dollchestra.aperire.ui.designsystem.kit.rememberLazyListFastScrollState
+import com.dollchestra.aperire.ui.designsystem.kit.segmentedShape
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -155,28 +156,6 @@ private val BUILTIN_DRIVE_ROOT_LABELS = setOf(
     "マイ ファイル"
 )
 
-private val ImportSegmentSingleShape: Shape = RoundedCornerShape(16.dp)
-private val ImportSegmentTopShape: Shape = RoundedCornerShape(
-    topStart = 16.dp,
-    topEnd = 16.dp,
-    bottomStart = 4.dp,
-    bottomEnd = 4.dp,
-)
-private val ImportSegmentMiddleShape: Shape = RoundedCornerShape(4.dp)
-private val ImportSegmentBottomShape: Shape = RoundedCornerShape(
-    topStart = 4.dp,
-    topEnd = 4.dp,
-    bottomStart = 16.dp,
-    bottomEnd = 16.dp,
-)
-
-private fun resolveImportSegmentShape(index: Int, count: Int): Shape = when {
-    count <= 1 -> ImportSegmentSingleShape
-    index <= 0 -> ImportSegmentTopShape
-    index >= count - 1 -> ImportSegmentBottomShape
-    else -> ImportSegmentMiddleShape
-}
-
 internal sealed interface BookImportModal {
     data object None : BookImportModal
     data class Settings(
@@ -186,18 +165,6 @@ internal sealed interface BookImportModal {
     data class PickCloudDirectory(
         val serviceType: CloudServiceType
     ) : BookImportModal
-}
-
-private enum class ImportStageKind {
-    Scanning,
-    NoDirectories,
-    Empty,
-    Ready
-}
-
-private class RetainedStagePayload {
-    var scanning: ImportWorkspaceStage.Scanning = ImportWorkspaceStage.Scanning()
-    var ready: ImportWorkspaceStage.Ready? = null
 }
 
 internal fun openBookImportModal(
@@ -313,14 +280,6 @@ fun BookImportScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
-            uris.forEach { uri ->
-                try {
-                    context.contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION
-                    )
-                } catch (_: SecurityException) {}
-            }
             viewModel.onFilesPicked(uris)
         }
     }
@@ -426,20 +385,6 @@ fun BookImportContent(
     var groupExpandOverrides by remember { mutableStateOf(emptyMap<String, Boolean>()) }
     var activeModal by remember { mutableStateOf<BookImportModal>(BookImportModal.None) }
 
-    val retainedPayload = remember { RetainedStagePayload() }
-    val stageKind = when (val current = state.stage) {
-        is ImportWorkspaceStage.Scanning -> {
-            retainedPayload.scanning = current
-            ImportStageKind.Scanning
-        }
-        ImportWorkspaceStage.NoDirectories -> ImportStageKind.NoDirectories
-        ImportWorkspaceStage.Empty -> ImportStageKind.Empty
-        is ImportWorkspaceStage.Ready -> {
-            retainedPayload.ready = current
-            ImportStageKind.Ready
-        }
-    }
-
     AperireScaffold(
         title = stringResource(R.string.bookshelf_import_cd),
         onBack = onBack,
@@ -482,9 +427,10 @@ fun BookImportContent(
         modifier = modifier,
     ) { contentPadding ->
         AnimatedContent(
-            targetState = stageKind,
+            targetState = state.stage,
+            contentKey = { it::class },
             transitionSpec = {
-                val enter = if (targetState == ImportStageKind.Ready) {
+                val enter = if (targetState is ImportWorkspaceStage.Ready) {
                     fadeIn(animationSpec = MotionTokens.smoothPlacement()) +
                         slideInVertically(animationSpec = MotionTokens.smoothPlacement()) { it / 20 }
                 } else {
@@ -496,21 +442,19 @@ fun BookImportContent(
             },
             label = "import_stage_transition",
             modifier = Modifier.fillMaxSize()
-        ) { targetKind ->
-            when (targetKind) {
-                ImportStageKind.Scanning -> {
+        ) { targetStage ->
+            when (targetStage) {
+                is ImportWorkspaceStage.Scanning -> {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(contentPadding)
                     ) {
-                        WorkspaceLoadingIndicator(
-                            stage = (state.stage as? ImportWorkspaceStage.Scanning) ?: retainedPayload.scanning
-                        )
+                        WorkspaceLoadingIndicator(stage = targetStage)
                     }
                 }
-                ImportStageKind.NoDirectories -> {
+                ImportWorkspaceStage.NoDirectories -> {
                     ImportEmptyStageContainer(
                         contentPadding = contentPadding,
                         title = stringResource(R.string.book_management_scan_dirs_empty),
@@ -527,7 +471,7 @@ fun BookImportContent(
                         onOpenFilePicker = onOpenFilePicker
                     )
                 }
-                ImportStageKind.Empty -> {
+                ImportWorkspaceStage.Empty -> {
                     val emptySpec = resolveEmptyStageSpec(state)
                     ImportEmptyStageContainer(
                         contentPadding = contentPadding,
@@ -551,36 +495,32 @@ fun BookImportContent(
                         onOpenFilePicker = onOpenFilePicker
                     )
                 }
-                ImportStageKind.Ready -> {
-                    val readyStage = (state.stage as? ImportWorkspaceStage.Ready) ?: retainedPayload.ready
-                    if (readyStage != null) {
-                        ImportCandidateList(
-                            layout = readyStage.layout,
+                is ImportWorkspaceStage.Ready -> {
+                    ImportCandidateList(
+                        layout = targetStage.layout,
+                        sortBy = mgmtSettings.importSortBy,
+                        scrollResetKey = ImportListScrollResetKey(
+                            sourceFilter = state.selectedSourceFilter,
+                            groupByDirectory = mgmtSettings.importGroupByDirectory,
                             sortBy = mgmtSettings.importSortBy,
-                            scrollResetKey = ImportListScrollResetKey(
-                                sourceFilter = state.selectedSourceFilter,
-                                groupByDirectory = mgmtSettings.importGroupByDirectory,
-                                sortBy = mgmtSettings.importSortBy,
-                                sortOrder = mgmtSettings.importSortOrder,
-                            ),
-                            selectedUris = state.selectedUris,
-                            groupExpandOverrides = groupExpandOverrides,
-                            filePickerEnabled = !state.isBusy,
-                            fastScrollerEnabled = true,
-                            isCloudScanning = state.isCloudScanning,
-                            hasPendingDriveAuth = state.pendingDriveAuthIntent != null,
-                            cloudScanErrors = state.cloudScanErrors,
-                            contentPadding = contentPadding,
-                            onOpenFilePicker = onOpenFilePicker,
-                            onLaunchDriveAuth = onLaunchDriveAuth,
-                            onToggleExpandGroup = { key, currentlyExpanded ->
-                                groupExpandOverrides = groupExpandOverrides + (key to !currentlyExpanded)
-                            },
-                            onToggleBook = onToggleBook,
-                            onToggleGroup = onToggleGroup,
-                            onOpenCloudTransfers = onOpenCloudTransfers
-                        )
-                    }
+                            sortOrder = mgmtSettings.importSortOrder,
+                        ),
+                        selectedUris = state.selectedUris,
+                        groupExpandOverrides = groupExpandOverrides,
+                        filePickerEnabled = !state.isBusy,
+                        isCloudScanning = state.isCloudScanning,
+                        hasPendingDriveAuth = state.pendingDriveAuthIntent != null,
+                        cloudScanErrors = state.cloudScanErrors,
+                        contentPadding = contentPadding,
+                        onOpenFilePicker = onOpenFilePicker,
+                        onLaunchDriveAuth = onLaunchDriveAuth,
+                        onToggleExpandGroup = { key, currentlyExpanded ->
+                            groupExpandOverrides = groupExpandOverrides + (key to !currentlyExpanded)
+                        },
+                        onToggleBook = onToggleBook,
+                        onToggleGroup = onToggleGroup,
+                        onOpenCloudTransfers = onOpenCloudTransfers
+                    )
                 }
             }
         }
@@ -619,10 +559,7 @@ fun BookImportContent(
                 settings = mgmtSettings,
                 initialTab = modal.initialTab,
                 persistedUris = resolvedPersistedUris,
-                isWebDavConfigured = state.isWebDavConfigured,
-                isS3Configured = state.isS3Configured,
-                isGoogleConfigured = state.isGoogleDriveConfigured,
-                isOneDriveConfigured = state.isOneDriveConfigured,
+                configuredCloudServices = state.configuredCloudServices,
                 onImportGroupByDirectoryChange = onUpdateImportGroupByDirectory,
                 onImportSortByChange = onUpdateImportSortBy,
                 onImportSortOrderChange = onUpdateImportSortOrder,
@@ -822,13 +759,17 @@ private fun ImportSourceMenuButton(
     }
 }
 
+private fun CloudServiceType.labelRes(): Int = when (this) {
+    CloudServiceType.WebDAV -> R.string.cloud_import_source_webdav
+    CloudServiceType.S3 -> R.string.cloud_import_source_s3
+    CloudServiceType.GoogleDrive -> R.string.cloud_import_source_google_drive
+    CloudServiceType.OneDrive -> R.string.cloud_import_source_onedrive
+}
+
 private fun ImportSourceFilter.labelRes(): Int = when (this) {
     ImportSourceFilter.All -> R.string.cloud_import_source_all
     ImportSourceFilter.Local -> R.string.cloud_import_source_local
-    ImportSourceFilter.WebDAV -> R.string.cloud_import_source_webdav
-    ImportSourceFilter.S3 -> R.string.cloud_import_source_s3
-    ImportSourceFilter.GoogleDrive -> R.string.cloud_import_source_google_drive
-    ImportSourceFilter.OneDrive -> R.string.cloud_import_source_onedrive
+    else -> requireNotNull(toCloudServiceTypeOrNull()).labelRes()
 }
 
 @Composable
@@ -836,56 +777,45 @@ private fun ImportSourceFilterIcon(
     filter: ImportSourceFilter,
     modifier: Modifier = Modifier
 ) {
-    when (filter) {
-        ImportSourceFilter.All -> Icon(
-            imageVector = AperireIcons.AllInbox,
+    val cloudService = filter.toCloudServiceTypeOrNull()
+    if (cloudService != null) {
+        CloudServiceTypeIcon(
+            serviceType = cloudService,
             contentDescription = null,
+            useDefaultTint = true,
             modifier = modifier
         )
-        ImportSourceFilter.Local -> Icon(
-            imageVector = AperireIcons.Smartphone,
-            contentDescription = null,
-            modifier = modifier
-        )
-        ImportSourceFilter.WebDAV -> Icon(
-            imageVector = AperireIcons.Cloud,
-            contentDescription = null,
-            modifier = modifier
-        )
-        ImportSourceFilter.S3 -> Icon(
-            painter = painterResource(R.drawable.ic_s3),
-            contentDescription = null,
-            tint = Color.Unspecified,
-            modifier = modifier
-        )
-        ImportSourceFilter.GoogleDrive -> Icon(
-            painter = painterResource(R.drawable.ic_google_drive),
-            contentDescription = null,
-            tint = Color.Unspecified,
-            modifier = modifier
-        )
-        ImportSourceFilter.OneDrive -> Icon(
-            painter = painterResource(R.drawable.ic_onedrive),
-            contentDescription = null,
-            tint = Color.Unspecified,
-            modifier = modifier
-        )
+        return
     }
+    Icon(
+        imageVector = if (filter == ImportSourceFilter.All) AperireIcons.AllInbox else AperireIcons.Smartphone,
+        contentDescription = null,
+        modifier = modifier
+    )
 }
 
 @Composable
 private fun CloudServiceTypeIcon(
     serviceType: CloudServiceType,
     contentDescription: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    useDefaultTint: Boolean = false
 ) {
     when (serviceType) {
-        CloudServiceType.WebDAV -> Icon(
-            imageVector = AperireIcons.Cloud,
-            contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = modifier
-        )
+        CloudServiceType.WebDAV -> if (useDefaultTint) {
+            Icon(
+                imageVector = AperireIcons.Cloud,
+                contentDescription = contentDescription,
+                modifier = modifier
+            )
+        } else {
+            Icon(
+                imageVector = AperireIcons.Cloud,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = modifier
+            )
+        }
         CloudServiceType.S3 -> Icon(
             painter = painterResource(R.drawable.ic_s3),
             contentDescription = contentDescription,
@@ -930,13 +860,6 @@ private fun ImportSourceFilter.toCloudServiceTypeOrNull(): CloudServiceType? = w
     ImportSourceFilter.Local -> null
 }
 
-private fun BookImportUiState.isServiceConfigured(service: CloudServiceType): Boolean = when (service) {
-    CloudServiceType.WebDAV -> isWebDavConfigured
-    CloudServiceType.S3 -> isS3Configured
-    CloudServiceType.GoogleDrive -> isGoogleDriveConfigured
-    CloudServiceType.OneDrive -> isOneDriveConfigured
-}
-
 private fun CloudServiceType.addDirLabelRes(): Int = when (this) {
     CloudServiceType.WebDAV -> R.string.cloud_import_add_webdav_dir
     CloudServiceType.S3 -> R.string.cloud_import_add_s3_dir
@@ -959,7 +882,7 @@ private fun resolveEmptyStageSpec(state: BookImportUiState): EmptyStageSpec {
     }
     val cloudService = filter.toCloudServiceTypeOrNull()
     return when {
-        cloudService != null && !state.isServiceConfigured(cloudService) -> EmptyStageSpec(
+        cloudService != null && cloudService !in state.configuredCloudServices -> EmptyStageSpec(
             titleRes = R.string.bookshelf_import_scan_none,
             icon = AperireIcons.Search,
             primaryLabelRes = R.string.cloud_import_configure_accounts,
@@ -1071,7 +994,6 @@ private fun ImportCandidateList(
     selectedUris: Set<String>,
     groupExpandOverrides: Map<String, Boolean>,
     filePickerEnabled: Boolean,
-    fastScrollerEnabled: Boolean,
     isCloudScanning: Boolean,
     hasPendingDriveAuth: Boolean,
     cloudScanErrors: Map<CloudServiceType, String>,
@@ -1085,10 +1007,7 @@ private fun ImportCandidateList(
 ) {
     val manualGroupLabel = stringResource(R.string.book_import_files_group)
     val driveRootLabel = stringResource(R.string.cloud_import_drive_root)
-    val webDavLabel = stringResource(R.string.cloud_import_source_webdav)
-    val s3Label = stringResource(R.string.cloud_import_source_s3)
-    val googleDriveLabel = stringResource(R.string.cloud_import_source_google_drive)
-    val oneDriveLabel = stringResource(R.string.cloud_import_source_onedrive)
+    val serviceLabels = CloudServiceType.entries.associateWith { stringResource(it.labelRes()) }
     val downloadFailedLabel = stringResource(R.string.cloud_transfers_status_download_failed)
     val importFailedLabel = stringResource(R.string.cloud_transfers_status_import_failed)
     val containerColor = defaultSegmentedContainerColor()
@@ -1146,16 +1065,10 @@ private fun ImportCandidateList(
             ) { row ->
                 when (row) {
                     is ImportDisplayRow.FolderHeader -> {
-                        var selectedCount = 0
-                        for (uri in row.selectableUris) {
-                            if (uri in selectedUris) selectedCount++
-                        }
-                        val serviceLabel = when (row.serviceType) {
-                            CloudServiceType.WebDAV -> webDavLabel
-                            CloudServiceType.S3 -> s3Label
-                            CloudServiceType.GoogleDrive -> googleDriveLabel
-                            CloudServiceType.OneDrive -> oneDriveLabel
-                            null -> null
+                        val selectedCount = if (selectedUris.isEmpty()) {
+                            0
+                        } else {
+                            row.selectableUris.count { it in selectedUris }
                         }
                         ImportFolderHeaderItem(
                             headerDisplay = row.headerDisplay,
@@ -1163,7 +1076,7 @@ private fun ImportCandidateList(
                             selectableCount = row.selectableUris.size,
                             selectedCount = selectedCount,
                             serviceType = row.serviceType,
-                            serviceLabel = serviceLabel,
+                            serviceLabel = row.serviceType?.let(serviceLabels::get),
                             isAllImported = row.isAllImported,
                             isExpanded = row.isExpanded,
                             containerColor = containerColor,
@@ -1177,22 +1090,15 @@ private fun ImportCandidateList(
                         )
                     }
                     is ImportDisplayRow.BookItem -> {
-                        val cloudLabel = when (row.book.cloudSource?.serviceType) {
-                            CloudServiceType.WebDAV -> webDavLabel
-                            CloudServiceType.S3 -> s3Label
-                            CloudServiceType.GoogleDrive -> googleDriveLabel
-                            CloudServiceType.OneDrive -> oneDriveLabel
-                            null -> null
-                        }
                         BookCandidateListItem(
                             book = row.book,
                             isChecked = row.book.uriString in selectedUris,
-                            shape = resolveImportSegmentShape(
+                            shape = segmentedShape(
                                 index = row.shapeIndex,
                                 count = row.shapeCount,
                             ),
                             containerColor = containerColor,
-                            cloudServiceLabel = cloudLabel,
+                            cloudServiceLabel = row.book.cloudSource?.serviceType?.let(serviceLabels::get),
                             failedTransferLabel = if (row.book.cloudSource != null) {
                                 downloadFailedLabel
                             } else {
@@ -1213,7 +1119,7 @@ private fun ImportCandidateList(
 
         AperireFastScrollerOverlay(
             state = fastScrollState,
-            enabled = fastScrollerEnabled && displayRows.isNotEmpty(),
+            enabled = displayRows.isNotEmpty(),
             trackPadding = contentPadding,
             labelForIndex = labelForIndex,
         )
@@ -1362,7 +1268,7 @@ private fun FilePickerButton(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WorkspaceLoadingIndicator(
-    stage: ImportWorkspaceStage,
+    stage: ImportWorkspaceStage.Scanning,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -1376,25 +1282,15 @@ private fun WorkspaceLoadingIndicator(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        val titleText = when (stage) {
-            is ImportWorkspaceStage.Scanning -> stringResource(R.string.bookshelf_sync_scanning)
-            else -> ""
-        }
-
         Text(
-            text = titleText,
+            text = stringResource(R.string.bookshelf_sync_scanning),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface
         )
 
-        val showCountPill = when (stage) {
-            is ImportWorkspaceStage.Scanning -> stage.scannedCount > 0
-            else -> false
-        }
-
         AnimatedVisibility(
-            visible = showCountPill,
+            visible = stage.scannedCount > 0,
             enter = fadeIn(animationSpec = MotionTokens.smoothPlacement()) +
                 scaleIn(
                     initialScale = 0.8f,
@@ -1417,36 +1313,34 @@ private fun WorkspaceLoadingIndicator(
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    if (stage is ImportWorkspaceStage.Scanning) {
-                        val token = "\u0000"
-                        val formatted = pluralStringResource(
-                            R.plurals.bookshelf_sync_scanned_count,
-                            stage.scannedCount,
-                            token
-                        )
-                        val parts = formatted.split(token, limit = 2)
-                        val prefix = parts.getOrNull(0).orEmpty()
-                        val suffix = parts.getOrNull(1).orEmpty()
-                        if (prefix.isNotEmpty()) {
-                            Text(
-                                text = prefix,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                        NumberTickerText(
-                            count = stage.scannedCount,
+                    val token = "\u0000"
+                    val formatted = pluralStringResource(
+                        R.plurals.bookshelf_sync_scanned_count,
+                        stage.scannedCount,
+                        token
+                    )
+                    val parts = formatted.split(token, limit = 2)
+                    val prefix = parts.getOrNull(0).orEmpty()
+                    val suffix = parts.getOrNull(1).orEmpty()
+                    if (prefix.isNotEmpty()) {
+                        Text(
+                            text = prefix,
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            label = "workspace_scanning_number_ticker"
+                            fontWeight = FontWeight.Medium
                         )
-                        if (suffix.isNotEmpty()) {
-                            Text(
-                                text = suffix,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                    }
+                    NumberTickerText(
+                        count = stage.scannedCount,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        label = "workspace_scanning_number_ticker"
+                    )
+                    if (suffix.isNotEmpty()) {
+                        Text(
+                            text = suffix,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
             }
@@ -1481,7 +1375,7 @@ private fun ImportFolderHeaderItem(
     val canToggle = selectableCount > 0
     val toggleFolder = { onToggleAll(toggleState != ToggleableState.On) }
     val subtitleText = headerDisplay.parentPath ?: serviceLabel
-    val headerShape = if (isExpanded && totalBookCount > 0) ImportSegmentTopShape else ImportSegmentSingleShape
+    val headerShape = if (isExpanded && totalBookCount > 0) segmentedShape(index = 0, count = 2) else segmentedShape(index = 0, count = 1)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,

@@ -388,6 +388,18 @@ class BookImportFastScrollTest {
             listOf("D_全新目录", "C_部分导入", "B_下载中", "A_已全导", "Z_已全导"),
             bySizeDesc.map { it.directoryName },
         )
+        assertEquals(
+            byNameAsc.map { it.directoryName },
+            sortImportGroups(groups, ImportSortBy.Name, ImportSortOrder.Ascending).map { it.directoryName },
+        )
+        assertEquals(
+            byDateDesc.map { it.directoryName },
+            sortImportGroups(groups, ImportSortBy.Date, ImportSortOrder.Descending).map { it.directoryName },
+        )
+        assertEquals(
+            bySizeDesc.map { it.directoryName },
+            sortImportGroups(groups, ImportSortBy.Size, ImportSortOrder.Descending).map { it.directoryName },
+        )
     }
 
     @Test

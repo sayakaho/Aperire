@@ -41,9 +41,6 @@ import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryListSection
 import com.dollchestra.aperire.ui.components.cloud.DirectoryListSection
 import com.dollchestra.aperire.ui.components.cloud.formatFileSizeLabel
 
-/**
- * 书籍导入设置底部抽屉三大功能 Tab 枚举。
- */
 enum class BookImportSettingsTab(
     @get:StringRes val titleRes: Int
 ) {
@@ -65,19 +62,13 @@ val ImportSortOrder.labelRes: Int
         ImportSortOrder.Descending -> R.string.bookshelf_settings_sort_descending
     }
 
-/**
- * 书籍导入设置模态底部抽屉，聚合排序、过滤与目录管理三大面板。
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BookImportSettingsBottomSheet(
     settings: BookManagementSettings,
     initialTab: BookImportSettingsTab = BookImportSettingsTab.Sort,
     persistedUris: Set<String> = emptySet(),
-    isWebDavConfigured: Boolean = false,
-    isS3Configured: Boolean = false,
-    isGoogleConfigured: Boolean = false,
-    isOneDriveConfigured: Boolean = false,
+    configuredCloudServices: Set<CloudServiceType> = emptySet(),
     onImportGroupByDirectoryChange: (Boolean) -> Unit,
     onImportSortByChange: (ImportSortBy) -> Unit,
     onImportSortOrderChange: (ImportSortOrder) -> Unit,
@@ -155,10 +146,7 @@ fun BookImportSettingsBottomSheet(
                                 cloudScanDirectories = settings.cloudScanDirectories,
                                 excludedDirectories = settings.excludedDirectories,
                                 persistedUris = persistedUris,
-                                isWebDavConfigured = isWebDavConfigured,
-                                isS3Configured = isS3Configured,
-                                isGoogleConfigured = isGoogleConfigured,
-                                isOneDriveConfigured = isOneDriveConfigured,
+                                configuredCloudServices = configuredCloudServices,
                                 onRequestAddScanDirectory = onRequestAddScanDirectory,
                                 onRemoveScanDirectory = onRemoveScanDirectory,
                                 onRequestAddCloudScanDirectory = onRequestAddCloudScanDirectory,
@@ -175,9 +163,6 @@ fun BookImportSettingsBottomSheet(
     }
 }
 
-/**
- * 排序与分组 Tab 内容。
- */
 @Composable
 private fun ImportSortSettingsTabContent(
     importGroupByDirectory: Boolean,
@@ -216,9 +201,6 @@ private fun ImportSortSettingsTabContent(
     )
 }
 
-/**
- * 过滤规则 Tab 内容。
- */
 @Composable
 private fun ImportFilterSettingsTabContent(
     hideImportedBooks: Boolean,
@@ -273,19 +255,13 @@ private fun ImportFilterSettingsTabContent(
     }
 }
 
-/**
- * 目录管理 Tab 内容。
- */
 @Composable
 private fun ImportDirectoriesSettingsTabContent(
     scanDirectories: List<String>,
     cloudScanDirectories: List<CloudScanDirectory>,
     excludedDirectories: List<String>,
     persistedUris: Set<String>,
-    isWebDavConfigured: Boolean,
-    isS3Configured: Boolean,
-    isGoogleConfigured: Boolean,
-    isOneDriveConfigured: Boolean,
+    configuredCloudServices: Set<CloudServiceType>,
     onRequestAddScanDirectory: () -> Unit,
     onRemoveScanDirectory: (String) -> Unit,
     onRequestAddCloudScanDirectory: (CloudServiceType) -> Unit,
@@ -310,10 +286,10 @@ private fun ImportDirectoriesSettingsTabContent(
 
     CloudDirectoryListSection(
         directories = cloudScanDirectories,
-        isWebDavConfigured = isWebDavConfigured,
-        isS3Configured = isS3Configured,
-        isGoogleConfigured = isGoogleConfigured,
-        isOneDriveConfigured = isOneDriveConfigured,
+        isWebDavConfigured = CloudServiceType.WebDAV in configuredCloudServices,
+        isS3Configured = CloudServiceType.S3 in configuredCloudServices,
+        isGoogleConfigured = CloudServiceType.GoogleDrive in configuredCloudServices,
+        isOneDriveConfigured = CloudServiceType.OneDrive in configuredCloudServices,
         onAddWebDavClick = { onRequestAddCloudScanDirectory(CloudServiceType.WebDAV) },
         onAddS3Click = { onRequestAddCloudScanDirectory(CloudServiceType.S3) },
         onAddGoogleDriveClick = { onRequestAddCloudScanDirectory(CloudServiceType.GoogleDrive) },

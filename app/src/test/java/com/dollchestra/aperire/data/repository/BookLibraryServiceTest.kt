@@ -994,6 +994,59 @@ class BookLibraryServiceTest {
         assertEquals(2 to 2, progressEvents.last())
     }
 
+    @Test
+    fun importBooksBatchResilient_isolatesInvalidItemsAndCommitsValidBooks() = runBlocking {
+        val validTxt = File(tempDir, "valid_batch.txt").apply {
+            writeText("第一章 起点\n这是一段合法正文。\n")
+        }
+        val emptyTxt = File(tempDir, "empty_batch.txt").apply {
+            writeBytes(ByteArray(0))
+        }
+        val validEpub = File(tempDir, "valid_batch.epub")
+        createValidEpubWithCover(
+            targetFile = validEpub,
+            bookUuid = UUID.randomUUID().toString(),
+            title = "容错批导有效书",
+            coverBytes = createSamplePngBytes(width = 80, height = 120, color = android.graphics.Color.rgb(30, 90, 150)),
+            chapters = listOf("序章" to "正文")
+        )
+
+        val results = service.importBooksBatchResilient(
+            requests = listOf(
+                ImportBookRequest(Uri.fromFile(validTxt), "valid_batch.txt"),
+                ImportBookRequest(Uri.fromFile(emptyTxt), "empty_batch.txt"),
+                ImportBookRequest(Uri.fromFile(validEpub), "valid_batch.epub"),
+            ),
+            isReference = false
+        )
+
+        assertEquals(3, results.size)
+        assertTrue(results[0].isSuccess)
+        assertTrue(results[1].isFailure)
+        assertTrue(results[2].isSuccess)
+        assertEquals(2, database.bookDao().getInitialBooks().size)
+    }
+
+    @Test
+    fun importBook_consumeSourceFileMovesStagingFileIntoSandbox() = runBlocking {
+        val stagingFile = File(context.filesDir, "cloud_staging_move.txt").apply {
+            writeText("第一章 零拷贝\n内容直接原子移入沙盒。\n")
+        }
+
+        val bookId = service.importBook(
+            uri = Uri.fromFile(stagingFile),
+            displayName = "cloud_staging_move.txt",
+            isReference = false,
+            consumeSourceFile = true
+        )
+
+        assertFalse(stagingFile.exists())
+        val saved = requireNotNull(bookRepository.getBook(bookId))
+        val sandboxFile = requireNotNull(BookStorageHelper.getSandboxFileOrNull(context, saved.fileUri))
+        assertTrue(sandboxFile.isFile)
+        assertTrue(sandboxFile.length() > 0L)
+    }
+
     private suspend fun seedBook(
         bookUuid: String = UUID.randomUUID().toString(),
         title: String,

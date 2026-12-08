@@ -125,6 +125,8 @@ class BookLibraryService(
             val sandboxFile: File? = null,
             val reviveTarget: BookWithSource? = null
         ) : PreparedImportItem
+
+        data class Failed(val error: Throwable) : PreparedImportItem
     }
 
     private interface ExistingBookLookup {
@@ -198,7 +200,8 @@ class BookLibraryService(
         sourceUri: String? = null,
         sourceDisplayPath: String? = null,
         isReference: Boolean = true,
-        knownLastModified: Long = 0L
+        knownLastModified: Long = 0L,
+        consumeSourceFile: Boolean = false
     ): Long = withContext(Dispatchers.IO) {
         importMutex.withLock {
             importBookLocked(
@@ -209,7 +212,8 @@ class BookLibraryService(
                 sourceUri = sourceUri,
                 sourceDisplayPath = sourceDisplayPath,
                 isReference = isReference,
-                knownLastModified = knownLastModified
+                knownLastModified = knownLastModified,
+                consumeSourceFile = consumeSourceFile
             )
         }
     }
@@ -320,6 +324,31 @@ class BookLibraryService(
                 categoryIds = categoryIds,
                 categoryName = categoryName,
                 isReference = isReference,
+                failFast = true,
+                onProgress = onProgress
+            ).map { it.getOrThrow() }
+        }
+    }
+
+    /**
+     * 单项容错批量导入管线：4 路并发解析阶段按项隔离异常，成功项在单次 Room 事务内原子落库，
+     * 供后台队列微批调度使用。
+     */
+    suspend fun importBooksBatchResilient(
+        requests: List<ImportBookRequest>,
+        categoryIds: List<Long> = emptyList(),
+        categoryName: String? = null,
+        isReference: Boolean = true,
+        onProgress: ((processed: Int, total: Int) -> Unit)? = null
+    ): List<Result<Long>> = withContext(Dispatchers.IO) {
+        if (requests.isEmpty()) return@withContext emptyList()
+        importMutex.withLock {
+            importBooksBatchLocked(
+                requests = requests,
+                categoryIds = categoryIds,
+                categoryName = categoryName,
+                isReference = isReference,
+                failFast = false,
                 onProgress = onProgress
             )
         }
@@ -737,10 +766,18 @@ class BookLibraryService(
         uri: Uri,
         extension: String,
         effectiveOriginUri: String,
-        sandboxBooksDir: File
+        sandboxBooksDir: File,
+        consumeSourceFile: Boolean = false
     ): File {
         val targetFile = File(sandboxBooksDir, "${UUID.randomUUID()}.$extension")
         try {
+            if (consumeSourceFile && uri.scheme == "file") {
+                val sourceFile = File(requireNotNull(uri.path))
+                require(sourceFile.isFile && sourceFile.length() > 0L) { "Imported file is empty" }
+                if (BookStorageHelper.commitStagingFile(sourceFile, targetFile)) {
+                    return targetFile
+                }
+            }
             val rawInput = if (uri.scheme == "file") {
                 FileInputStream(File(requireNotNull(uri.path)))
             } else {
@@ -753,6 +790,9 @@ class BookLibraryService(
                 }
             }
             require(targetFile.length() > 0L) { "Imported file is empty" }
+            if (consumeSourceFile && uri.scheme == "file") {
+                File(requireNotNull(uri.path)).delete()
+            }
             return targetFile
         } catch (t: Throwable) {
             if (targetFile.exists()) targetFile.delete()
@@ -991,7 +1031,8 @@ class BookLibraryService(
         sourceUri: String?,
         sourceDisplayPath: String?,
         isReference: Boolean,
-        knownLastModified: Long = 0L
+        knownLastModified: Long = 0L,
+        consumeSourceFile: Boolean = false
     ): Long {
         val normalizedDisplayPath = sourceDisplayPath?.trim()?.takeIf { it.isNotEmpty() }
         val sandboxBooksDir = if (isReference) null else ensureSandboxBooksDir()
@@ -1005,12 +1046,14 @@ class BookLibraryService(
             sandboxBooksDir = sandboxBooksDir,
             lookup = singleBookLookup,
             overrideSourceUri = sourceUri,
-            sourceDisplayPath = normalizedDisplayPath
+            sourceDisplayPath = normalizedDisplayPath,
+            consumeSourceFile = consumeSourceFile
         )
 
         val effectiveCategoryIds = resolveEffectiveCategoryIds(categoryIds, categoryName)
 
         when (prepared) {
+            is PreparedImportItem.Failed -> throw prepared.error
             is PreparedImportItem.Existing -> {
                 val bookId = prepared.row.book.id
                 prepared.updatedSource?.let { updatedSource ->
@@ -1058,15 +1101,49 @@ class BookLibraryService(
         }
     }
 
+    private class DeduplicatedBatchRequests(
+        val uniqueRequests: List<ImportBookRequest>,
+        val uniqueWeights: IntArray,
+        val requestToUniqueIdx: IntArray,
+    )
+
+    private class BatchInsertPlan(
+        val duplicateOfIndex: IntArray,
+        val uniqueInserts: List<Pair<Int, PreparedImportItem.ReadyToInsert>>,
+    )
+
     private suspend fun importBooksBatchLocked(
         requests: List<ImportBookRequest>,
         categoryIds: List<Long>,
         categoryName: String?,
         isReference: Boolean,
+        failFast: Boolean,
         onProgress: ((processed: Int, total: Int) -> Unit)?
-    ): List<Long> {
+    ): List<Result<Long>> {
+        val dedup = deduplicateBatchRequests(requests)
+        val batchLookup = buildBatchBookLookup(dedup.uniqueRequests.size)
+        File(context.filesDir, BookStorageHelper.COVERS_DIR).mkdirs()
+        val sandboxBooksDir = if (isReference) null else ensureSandboxBooksDir()
+
+        val preparedItems = prepareBatchItemsConcurrently(
+            dedup = dedup,
+            total = requests.size,
+            isReference = isReference,
+            sandboxBooksDir = sandboxBooksDir,
+            lookup = batchLookup,
+            failFast = failFast,
+            onProgress = onProgress
+        )
+        val uniqueResults = commitPreparedBatchItems(
+            preparedItems = preparedItems,
+            categoryIds = categoryIds,
+            categoryName = categoryName
+        )
+        return List(requests.size) { idx -> uniqueResults[dedup.requestToUniqueIdx[idx]] }
+    }
+
+    private fun deduplicateBatchRequests(requests: List<ImportBookRequest>): DeduplicatedBatchRequests {
         val total = requests.size
-        // 并发前按源 URI 预去重，避免同批次重复条目产生无谓的文件拷贝与解析。
         val uniqueRequests = ArrayList<ImportBookRequest>(total)
         val uniqueWeights = IntArray(total)
         val requestToUniqueIdx = IntArray(total)
@@ -1085,57 +1162,56 @@ class BookLibraryService(
                 uniqueWeights[newIdx] = 1
             }
         }
+        return DeduplicatedBatchRequests(uniqueRequests, uniqueWeights, requestToUniqueIdx)
+    }
 
+    private suspend fun buildBatchBookLookup(incomingCount: Int): BatchBookLookup {
         val existingBooks = bookDao.getAllBooksIncludingArchivedSnapshot()
         val existingFingerprints = bookDao.getAllFingerprints()
         val existingById = existingBooks.associateBy { it.book.id }
         val existingBySource = HashMap<String, BookWithSource>(existingBooks.size)
         val existingByFile = HashMap<Pair<String, Long>, BookWithSource>(existingBooks.size)
         val existingByHash = HashMap<String, BookWithSource>(existingBooks.size + existingFingerprints.size)
-        val reservedUuids = ConcurrentHashMap.newKeySet<String>(existingBooks.size + uniqueRequests.size)
+        val reservedUuids = ConcurrentHashMap.newKeySet<String>(existingBooks.size + incomingCount)
 
-        fun isBetterCandidate(candidate: BookWithSource, current: BookWithSource?): Boolean {
-            if (current == null) return true
-            return candidate.isActiveLocalOnShelf && !current.isActiveLocalOnShelf
+        fun <K> putIfBetter(map: MutableMap<K, BookWithSource>, key: K, candidate: BookWithSource) {
+            val current = map[key]
+            if (current == null || (candidate.isActiveLocalOnShelf && !current.isActiveLocalOnShelf)) {
+                map[key] = candidate
+            }
         }
 
         for (row in existingBooks) {
             val source = row.source
-            if (source?.originUri != null && isBetterCandidate(row, existingBySource[source.originUri])) {
-                existingBySource[source.originUri] = row
-            }
+            source?.originUri?.let { putIfBetter(existingBySource, it, row) }
             if (source != null && source.originalFileName.isNotBlank() && source.fileSize > 0L) {
-                val fileKey = source.originalFileName to source.fileSize
-                if (isBetterCandidate(row, existingByFile[fileKey])) {
-                    existingByFile[fileKey] = row
-                }
+                putIfBetter(existingByFile, source.originalFileName to source.fileSize, row)
             }
-            source?.fileHash?.takeIf(String::isNotBlank)?.let { hash ->
-                if (isBetterCandidate(row, existingByHash[hash])) {
-                    existingByHash[hash] = row
-                }
-            }
-            if (row.book.bookUuid.isNotBlank()) {
-                reservedUuids.add(row.book.bookUuid)
-            }
+            source?.fileHash?.takeIf(String::isNotBlank)?.let { putIfBetter(existingByHash, it, row) }
+            if (row.book.bookUuid.isNotBlank()) reservedUuids.add(row.book.bookUuid)
         }
         for (fp in existingFingerprints) {
             val owner = existingById[fp.bookId] ?: continue
-            if (isBetterCandidate(owner, existingByHash[fp.fileHash])) {
-                existingByHash[fp.fileHash] = owner
-            }
+            putIfBetter(existingByHash, fp.fileHash, owner)
         }
 
-        val batchLookup = BatchBookLookup(
+        return BatchBookLookup(
             existingBySource = existingBySource,
             existingByFile = existingByFile,
             existingByHash = existingByHash,
             reservedUuids = reservedUuids
         )
+    }
 
-        File(context.filesDir, BookStorageHelper.COVERS_DIR).mkdirs()
-        val sandboxBooksDir = if (isReference) null else ensureSandboxBooksDir()
-
+    private suspend fun prepareBatchItemsConcurrently(
+        dedup: DeduplicatedBatchRequests,
+        total: Int,
+        isReference: Boolean,
+        sandboxBooksDir: File?,
+        lookup: ExistingBookLookup,
+        failFast: Boolean,
+        onProgress: ((processed: Int, total: Int) -> Unit)?
+    ): List<PreparedImportItem> {
         val concurrency = minOf(
             BATCH_PARSE_CONCURRENCY_MAX,
             Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
@@ -1145,29 +1221,28 @@ class BookLibraryService(
         val lastProgressEmitAt = AtomicLong(0L)
         val preparedToClean = Collections.synchronizedList(mutableListOf<PreparedImportItem.ReadyToInsert>())
 
-        val preparedItems: List<PreparedImportItem> = try {
+        return try {
             coroutineScope {
-                uniqueRequests.mapIndexed { uniqueIdx, request ->
+                dedup.uniqueRequests.mapIndexed { uniqueIdx, request ->
                     async(Dispatchers.IO) {
                         parseSemaphore.withPermit {
                             currentCoroutineContext().ensureActive()
-                            val item = prepareImportItem(
+                            val item = prepareBatchSingleItem(
                                 request = request,
                                 isReference = isReference,
                                 sandboxBooksDir = sandboxBooksDir,
-                                lookup = batchLookup
+                                lookup = lookup,
+                                failFast = failFast
                             )
                             if (item is PreparedImportItem.ReadyToInsert) {
                                 preparedToClean.add(item)
                             }
-                            val done = completedCounter.addAndGet(uniqueWeights[uniqueIdx])
-                            if (onProgress != null) {
-                                val now = SystemClock.uptimeMillis()
-                                val prev = lastProgressEmitAt.get()
-                                if (done == total || (now - prev >= PROGRESS_EMIT_INTERVAL_MS && lastProgressEmitAt.compareAndSet(prev, now))) {
-                                    onProgress(done, total)
-                                }
-                            }
+                            emitThrottledBatchProgress(
+                                done = completedCounter.addAndGet(dedup.uniqueWeights[uniqueIdx]),
+                                total = total,
+                                lastProgressEmitAt = lastProgressEmitAt,
+                                onProgress = onProgress
+                            )
                             item
                         }
                     }
@@ -1177,7 +1252,51 @@ class BookLibraryService(
             cleanupPreparedBatchItems(preparedToClean)
             throw t
         }
+    }
 
+    private suspend fun prepareBatchSingleItem(
+        request: ImportBookRequest,
+        isReference: Boolean,
+        sandboxBooksDir: File?,
+        lookup: ExistingBookLookup,
+        failFast: Boolean
+    ): PreparedImportItem = if (failFast) {
+        prepareImportItem(
+            request = request,
+            isReference = isReference,
+            sandboxBooksDir = sandboxBooksDir,
+            lookup = lookup
+        )
+    } else {
+        try {
+            prepareImportItem(
+                request = request,
+                isReference = isReference,
+                sandboxBooksDir = sandboxBooksDir,
+                lookup = lookup
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            PreparedImportItem.Failed(t)
+        }
+    }
+
+    private fun emitThrottledBatchProgress(
+        done: Int,
+        total: Int,
+        lastProgressEmitAt: AtomicLong,
+        onProgress: ((processed: Int, total: Int) -> Unit)?
+    ) {
+        if (onProgress == null) return
+        val now = SystemClock.uptimeMillis()
+        val prev = lastProgressEmitAt.get()
+        if (done == total || (now - prev >= PROGRESS_EMIT_INTERVAL_MS && lastProgressEmitAt.compareAndSet(prev, now))) {
+            onProgress(done, total)
+        }
+    }
+
+    private fun planBatchInserts(preparedItems: List<PreparedImportItem>): BatchInsertPlan {
         val batchSourceOwner = HashMap<String, Int>()
         val batchFileOwner = HashMap<Pair<String, Long>, Int>()
         val batchHashOwner = HashMap<String, Int>()
@@ -1185,30 +1304,41 @@ class BookLibraryService(
         val uniqueInserts = mutableListOf<Pair<Int, PreparedImportItem.ReadyToInsert>>()
 
         preparedItems.forEachIndexed { index, item ->
-            if (item is PreparedImportItem.ReadyToInsert) {
-                val existingIdx = batchSourceOwner[item.effectiveSourceUri]
-                    ?: batchFileOwner[item.displayName to item.fileSize]
-                    ?: batchHashOwner[item.fileHash]
-                if (existingIdx != null) {
-                    duplicateOfIndex[index] = existingIdx
-                    cleanupPendingCover(item.payload)
-                    item.sandboxFile?.let { if (it.exists()) it.delete() }
-                } else {
-                    batchSourceOwner[item.effectiveSourceUri] = index
-                    batchFileOwner[item.displayName to item.fileSize] = index
-                    batchHashOwner[item.fileHash] = index
-                    uniqueInserts.add(index to item)
-                }
+            if (item !is PreparedImportItem.ReadyToInsert) return@forEachIndexed
+            val existingIdx = batchSourceOwner[item.effectiveSourceUri]
+                ?: batchFileOwner[item.displayName to item.fileSize]
+                ?: batchHashOwner[item.fileHash]
+            if (existingIdx != null) {
+                duplicateOfIndex[index] = existingIdx
+                cleanupPendingCover(item.payload)
+                item.sandboxFile?.let { if (it.exists()) it.delete() }
+            } else {
+                batchSourceOwner[item.effectiveSourceUri] = index
+                batchFileOwner[item.displayName to item.fileSize] = index
+                batchHashOwner[item.fileHash] = index
+                uniqueInserts.add(index to item)
             }
         }
+        return BatchInsertPlan(duplicateOfIndex, uniqueInserts)
+    }
 
+    private suspend fun commitPreparedBatchItems(
+        preparedItems: List<PreparedImportItem>,
+        categoryIds: List<Long>,
+        categoryName: String?
+    ): List<Result<Long>> {
+        if (preparedItems.all { it is PreparedImportItem.Failed }) {
+            return preparedItems.map { Result.failure((it as PreparedImportItem.Failed).error) }
+        }
+
+        val plan = planBatchInserts(preparedItems)
         val committedCoverFiles = mutableListOf<File>()
-        val committedInserts = LinkedHashMap<Int, PreparedImportItem.ReadyToInsert>(uniqueInserts.size)
+        val committedInserts = LinkedHashMap<Int, PreparedImportItem.ReadyToInsert>(plan.uniqueInserts.size)
         val committedRecords = mutableListOf<CommittedBookRecord>()
-        val uniqueResultIds = LongArray(preparedItems.size)
+        val uniqueResults = arrayOfNulls<Result<Long>>(preparedItems.size)
 
         try {
-            for ((index, item) in uniqueInserts) {
+            for ((index, item) in plan.uniqueInserts) {
                 val previousCoverPath = item.reviveTarget?.book?.coverPath?.takeIf { File(context.filesDir, it).isFile }
                 val committedCover = finalizeCover(
                     payload = item.payload,
@@ -1220,54 +1350,66 @@ class BookLibraryService(
             }
 
             val effectiveCategoryIds = resolveEffectiveCategoryIds(categoryIds, categoryName)
-
             db.withTransaction {
-                preparedItems.forEachIndexed { index, item ->
-                    when (item) {
-                        is PreparedImportItem.Existing -> {
-                            val bookId = item.row.book.id
-                            item.updatedSource?.let { updatedSource ->
-                                bookDao.upsertSource(updatedSource)
-                                val manifest = bookDao.getManifest(bookId)
-                                committedRecords.add(CommittedBookRecord(item.row.book.toDomain(updatedSource, manifest)))
-                            }
-                            if (effectiveCategoryIds.isNotEmpty()) {
-                                categoryDao.insertBookCategoryCrossRefs(
-                                    effectiveCategoryIds.map { BookCategoryCrossRef(bookId = bookId, categoryId = it) }
-                                )
-                            }
-                            uniqueResultIds[index] = bookId
-                        }
-                        is PreparedImportItem.ReadyToInsert -> {
-                            val dupOwner = duplicateOfIndex[index]
-                            if (dupOwner >= 0) {
-                                uniqueResultIds[index] = uniqueResultIds[dupOwner]
-                            } else {
-                                val ready = committedInserts.getValue(index)
-                                val record = insertPreparedBookInTransaction(
-                                    item = ready,
-                                    explicitCategoryIds = effectiveCategoryIds
-                                )
-                                committedRecords.add(record)
-                                uniqueResultIds[index] = record.book.id
-                            }
-                        }
-                    }
-                }
+                persistPreparedBatchInTransaction(
+                    preparedItems = preparedItems,
+                    duplicateOfIndex = plan.duplicateOfIndex,
+                    committedInserts = committedInserts,
+                    effectiveCategoryIds = effectiveCategoryIds,
+                    committedRecords = committedRecords,
+                    uniqueResults = uniqueResults
+                )
             }
         } catch (t: Throwable) {
-            cleanupPreparedBatchItems(uniqueInserts.map { it.second })
-            committedCoverFiles.forEach { file ->
-                if (file.exists()) file.delete()
-            }
+            cleanupPreparedBatchItems(plan.uniqueInserts.map { it.second })
+            committedCoverFiles.forEach { file -> if (file.exists()) file.delete() }
             throw t
         }
 
-        for (record in committedRecords) {
-            publishCommittedRecord(record)
-        }
+        committedRecords.forEach(::publishCommittedRecord)
+        return List(preparedItems.size) { index -> requireNotNull(uniqueResults[index]) }
+    }
 
-        return List(total) { idx -> uniqueResultIds[requestToUniqueIdx[idx]] }
+    private suspend fun persistPreparedBatchInTransaction(
+        preparedItems: List<PreparedImportItem>,
+        duplicateOfIndex: IntArray,
+        committedInserts: Map<Int, PreparedImportItem.ReadyToInsert>,
+        effectiveCategoryIds: List<Long>,
+        committedRecords: MutableList<CommittedBookRecord>,
+        uniqueResults: Array<Result<Long>?>
+    ) {
+        preparedItems.forEachIndexed { index, item ->
+            when (item) {
+                is PreparedImportItem.Failed -> uniqueResults[index] = Result.failure(item.error)
+                is PreparedImportItem.Existing -> {
+                    val bookId = item.row.book.id
+                    item.updatedSource?.let { updatedSource ->
+                        bookDao.upsertSource(updatedSource)
+                        val manifest = bookDao.getManifest(bookId)
+                        committedRecords.add(CommittedBookRecord(item.row.book.toDomain(updatedSource, manifest)))
+                    }
+                    if (effectiveCategoryIds.isNotEmpty()) {
+                        categoryDao.insertBookCategoryCrossRefs(
+                            effectiveCategoryIds.map { BookCategoryCrossRef(bookId = bookId, categoryId = it) }
+                        )
+                    }
+                    uniqueResults[index] = Result.success(bookId)
+                }
+                is PreparedImportItem.ReadyToInsert -> {
+                    val dupOwner = duplicateOfIndex[index]
+                    if (dupOwner >= 0) {
+                        uniqueResults[index] = uniqueResults[dupOwner]
+                    } else {
+                        val record = insertPreparedBookInTransaction(
+                            item = committedInserts.getValue(index),
+                            explicitCategoryIds = effectiveCategoryIds
+                        )
+                        committedRecords.add(record)
+                        uniqueResults[index] = Result.success(record.book.id)
+                    }
+                }
+            }
+        }
     }
 
     private suspend fun prepareImportItem(
@@ -1276,7 +1418,8 @@ class BookLibraryService(
         sandboxBooksDir: File?,
         lookup: ExistingBookLookup,
         overrideSourceUri: String? = null,
-        sourceDisplayPath: String? = null
+        sourceDisplayPath: String? = null,
+        consumeSourceFile: Boolean = false
     ): PreparedImportItem {
         val uri = request.uri
         val displayName = request.displayName
@@ -1319,7 +1462,8 @@ class BookLibraryService(
                 sourceDisplayPath = sourceDisplayPath,
                 sandboxBooksDir = requireNotNull(sandboxBooksDir),
                 preMatchedOrigin = existingByOrigin,
-                lookup = lookup
+                lookup = lookup,
+                consumeSourceFile = consumeSourceFile
             )
         }
     }
@@ -1418,9 +1562,10 @@ class BookLibraryService(
         sourceDisplayPath: String?,
         sandboxBooksDir: File,
         preMatchedOrigin: BookWithSource?,
-        lookup: ExistingBookLookup
+        lookup: ExistingBookLookup,
+        consumeSourceFile: Boolean = false
     ): PreparedImportItem {
-        // 本地 file:// 源文件先原位算指纹判重，已存在时 0 字节拷贝直接秒返。
+        // 先原位采样算指纹判重，已存在时 0 字节拷贝直接秒返。
         var precomputedSize = -1L
         var precomputedHash: String? = null
         if (uri.scheme == "file") {
@@ -1437,13 +1582,33 @@ class BookLibraryService(
             }
             precomputedSize = sourceSize
             precomputedHash = sourceHash
+        } else if (uri.scheme == "content") {
+            val probed = runCatching {
+                openReadOnlyPfd(uri, effectiveSourceUri).use { pfd ->
+                    val size = pfd.statSize
+                    if (size > 0L) size to BookStorageHelper.calculateFastFingerprint(pfd) else null
+                }
+            }.getOrNull()
+            if (probed != null) {
+                val (sourceSize, sourceHash) = probed
+                val existing = preMatchedOrigin ?: lookup.findByFile(sourceHash, displayName, sourceSize)
+                if (existing != null && existing.isActiveLocalOnShelf) {
+                    return PreparedImportItem.Existing(
+                        row = existing,
+                        updatedSource = buildSandboxDisplayPathUpdate(existing, effectiveSourceUri, sourceDisplayPath)
+                    )
+                }
+                precomputedSize = sourceSize
+                precomputedHash = sourceHash
+            }
         }
 
         val targetFile = copyUriToSandboxFile(
             uri = uri,
             extension = extension,
             effectiveOriginUri = effectiveSourceUri,
-            sandboxBooksDir = sandboxBooksDir
+            sandboxBooksDir = sandboxBooksDir,
+            consumeSourceFile = consumeSourceFile
         )
         var payload: ParsedBookPayload? = null
         try {
