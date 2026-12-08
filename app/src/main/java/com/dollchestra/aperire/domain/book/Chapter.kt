@@ -63,7 +63,8 @@ data class Chapter(
     val byteLength: Long = 0L,
     val resourcePath: String? = null,
     val charCount: Long = 0L,
-    val anchorId: String? = null
+    val anchorId: String? = null,
+    val remoteChapterId: String? = null
 ) {
     val resourcePaths: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         parseResourcePaths(resourcePath)

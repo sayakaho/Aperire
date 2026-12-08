@@ -339,7 +339,8 @@ data class ChapterEntity(
     val byteLength: Long,
     val resourcePath: String? = null,
     val charCount: Long = 0L,
-    val anchorId: String? = null
+    val anchorId: String? = null,
+    val remoteChapterId: String? = null
 ) {
     fun toDomain(): Chapter = Chapter(
         bookId = bookId,
@@ -349,7 +350,8 @@ data class ChapterEntity(
         byteLength = byteLength,
         resourcePath = resourcePath,
         charCount = charCount,
-        anchorId = anchorId
+        anchorId = anchorId,
+        remoteChapterId = remoteChapterId
     )
 
     companion object {
@@ -361,7 +363,8 @@ data class ChapterEntity(
             byteLength = chapter.byteLength,
             resourcePath = chapter.resourcePath,
             charCount = chapter.charCount,
-            anchorId = chapter.anchorId
+            anchorId = chapter.anchorId,
+            remoteChapterId = chapter.remoteChapterId
         )
     }
 }
@@ -664,6 +667,15 @@ interface BookDao {
 
     @Query("SELECT * FROM chapters WHERE bookId = :bookId AND `index` = :index LIMIT 1")
     suspend fun getChapter(bookId: Long, index: Int): ChapterEntity?
+
+    @Query("UPDATE chapters SET charCount = :charCount WHERE bookId = :bookId AND `index` = :index")
+    suspend fun updateChapterCharCount(bookId: Long, index: Int, charCount: Long): Int
+
+    @Query("UPDATE books SET wordCount = :wordCount WHERE id = :bookId")
+    suspend fun updateBookWordCount(bookId: Long, wordCount: Long): Int
+
+    @Query("SELECT COALESCE(SUM(charCount), 0) FROM chapters WHERE bookId = :bookId")
+    suspend fun sumChapterCharCount(bookId: Long): Long
 
     @Query("SELECT bookId, `index`, title FROM chapters")
     fun observeAllChapterTitles(): Flow<List<BookChapterTitleProjection>>

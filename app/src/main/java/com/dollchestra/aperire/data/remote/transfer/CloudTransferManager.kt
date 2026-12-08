@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.net.toUri
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.extension.repo.ExtensionDownloadExecutor
 import com.dollchestra.aperire.data.preferences.GoogleAccountStore
 import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
 import com.dollchestra.aperire.data.preferences.S3ConfigStore
@@ -21,6 +22,7 @@ import com.dollchestra.aperire.data.repository.CategoryRepository
 import com.dollchestra.aperire.data.repository.ImportBookRequest
 import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.StoragePermissionRevokedException
+import com.dollchestra.aperire.domain.extension.ExtensionDownloadRequest
 import com.dollchestra.aperire.domain.library.CloudDownloadRequest
 import com.dollchestra.aperire.domain.library.CloudImportSource
 import com.dollchestra.aperire.domain.library.CloudTransferDirection
@@ -84,6 +86,7 @@ class CloudTransferManager(
     private val oneDriveClient: OneDriveClient = OneDriveClient(),
     private val s3ConfigStore: S3ConfigStore? = null,
     private val s3Client: S3Client = S3Client(),
+    private val extensionDownloadExecutor: ExtensionDownloadExecutor? = null,
 ) {
     companion object {
         private const val TAG = "CloudTransferManager"
@@ -160,6 +163,66 @@ class CloudTransferManager(
             }
             publishLocked(if (shouldResave) PersistMode.Immediate else PersistMode.None)
         }
+    }
+
+    fun enqueueExtensionDownload(request: ExtensionDownloadRequest): String {
+        val toLaunch: String?
+        val resultTaskId: String
+        val now = System.currentTimeMillis()
+        val canonicalKey = request.spec.canonicalKey
+
+        synchronized(stateLock) {
+            resetCompletedBatchIfIdleLocked()
+
+            val existingUnfinished = tasksById.values.firstOrNull {
+                it.direction == CloudTransferDirection.Download &&
+                    it.extensionDownload?.canonicalKey == canonicalKey &&
+                    it.status.isUnfinished
+            }
+            if (existingUnfinished != null) {
+                resultTaskId = existingUnfinished.taskId
+                if (existingUnfinished.status == CloudTransferStatus.Paused) {
+                    pausedTaskIds.remove(existingUnfinished.taskId)
+                    tasksById[existingUnfinished.taskId] = existingUnfinished.copy(
+                        status = CloudTransferStatus.Queued,
+                        extensionDownload = request.spec,
+                        targetCategoryIds = request.targetCategoryIds.distinct(),
+                        bookId = request.existingBookId ?: existingUnfinished.bookId,
+                        errorMessage = null,
+                        updatedAtMillis = now,
+                    )
+                    activeBatchTaskIds.add(existingUnfinished.taskId)
+                    toLaunch = existingUnfinished.taskId
+                } else {
+                    toLaunch = null
+                }
+            } else {
+                val taskId = UUID.randomUUID().toString()
+                val safeTitle = request.displayTitle.trim().ifBlank { request.spec.remoteWorkId }
+                val task = CloudTransferTask(
+                    taskId = taskId,
+                    direction = CloudTransferDirection.Download,
+                    fileName = "$safeTitle.epub",
+                    displayTitle = safeTitle,
+                    extensionDownload = request.spec,
+                    bookId = request.existingBookId,
+                    targetCategoryIds = request.targetCategoryIds.distinct(),
+                    status = CloudTransferStatus.Queued,
+                    createdAtMillis = now,
+                    updatedAtMillis = now,
+                )
+                tasksById[taskId] = task
+                activeBatchTaskIds.add(taskId)
+                resultTaskId = taskId
+                toLaunch = taskId
+            }
+
+            clearErrorFlagIfNoFailedLocked()
+            publishLocked()
+        }
+
+        toLaunch?.let(::launchTaskWorker)
+        return resultTaskId
     }
 
     fun enqueueDownloads(requests: List<CloudDownloadRequest>) {
@@ -704,7 +767,16 @@ class CloudTransferManager(
         }
         val job = scope.launch {
             when (direction) {
-                CloudTransferDirection.Download -> executeDownloadTask(taskId)
+                CloudTransferDirection.Download -> {
+                    val isExtension = synchronized(stateLock) {
+                        tasksById[taskId]?.extensionDownload != null
+                    }
+                    if (isExtension) {
+                        executeExtensionDownloadTask(taskId)
+                    } else {
+                        executeDownloadTask(taskId)
+                    }
+                }
                 CloudTransferDirection.Upload -> executeUploadTask(taskId)
                 CloudTransferDirection.LocalImport -> Unit
             }
@@ -975,6 +1047,83 @@ class CloudTransferManager(
         } catch (e: Exception) {
             Log.w(TAG, "Cloud book download failed for task $taskId", e)
             partFile.delete()
+            markTaskFailed(taskId, e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    private suspend fun executeExtensionDownloadTask(taskId: String) {
+        try {
+            val executor = extensionDownloadExecutor ?: run {
+                markTaskFailed(taskId, "Extension download executor is unavailable")
+                return
+            }
+
+            val bookId = transferSemaphore.withPermit {
+                val task = synchronized(stateLock) {
+                    val current = tasksById[taskId] ?: return@withPermit null
+                    if (current.status != CloudTransferStatus.Queued) return@withPermit null
+                    val updated = current.copy(
+                        status = CloudTransferStatus.Downloading,
+                        updatedAtMillis = System.currentTimeMillis(),
+                    )
+                    tasksById[taskId] = updated
+                    publishLocked()
+                    updated
+                }
+
+                val spec = task.extensionDownload ?: run {
+                    markTaskFailed(taskId, "Missing extension download spec")
+                    return@withPermit null
+                }
+
+                executor.executeDownload(
+                    spec = spec,
+                    targetCategoryIds = task.targetCategoryIds,
+                    existingBookId = task.bookId,
+                ) { progress ->
+                    val targetStatus = if (progress.isBuildingEpub) {
+                        CloudTransferStatus.Importing
+                    } else {
+                        CloudTransferStatus.Downloading
+                    }
+                    synchronized(stateLock) {
+                        val current = tasksById[taskId] ?: return@synchronized
+                        if (current.status != CloudTransferStatus.Downloading &&
+                            current.status != CloudTransferStatus.Importing
+                        ) {
+                            return@synchronized
+                        }
+                        tasksById[taskId] = current.copy(
+                            status = targetStatus,
+                            completedUnits = progress.completedChapters,
+                            totalUnits = progress.totalChapters,
+                            updatedAtMillis = System.currentTimeMillis(),
+                        )
+                        publishLocked(
+                            if (progress.isBuildingEpub) PersistMode.Immediate else PersistMode.Throttled
+                        )
+                    }
+                }
+            } ?: return
+
+            synchronized(stateLock) {
+                val current = tasksById[taskId] ?: return
+                tasksById[taskId] = current.copy(
+                    status = CloudTransferStatus.Completed,
+                    bookId = bookId,
+                    completedUnits = current.totalUnits.coerceAtLeast(current.completedUnits),
+                    errorMessage = null,
+                    updatedAtMillis = System.currentTimeMillis(),
+                )
+                activeJobs.remove(taskId)
+                reconcileBatchCompletionLocked()
+                publishLocked()
+            }
+        } catch (ce: CancellationException) {
+            handleTaskCancellation(taskId, partFile = null)
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "Extension book download failed for task $taskId", e)
             markTaskFailed(taskId, e.message ?: e.javaClass.simpleName)
         }
     }
