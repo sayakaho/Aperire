@@ -1,9 +1,5 @@
 package com.dollchestra.aperire.ui.components.cloud
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,17 +32,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.remote.GoogleAuthCancelledException
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
 import com.dollchestra.aperire.data.remote.RemoteFileEntry
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
@@ -58,6 +59,8 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.navigation.findActivity
+import kotlinx.coroutines.launch
 
 private data class CloudPathCrumb(
     val idOrPath: String,
@@ -82,9 +85,15 @@ fun CloudDirectoryPickerSheet(
     onDismissRequest: () -> Unit,
 ) {
     val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
+    val coroutineScope = rememberCoroutineScope()
     val scanner = remember(context) { AppDataRegistry.cloudDirectoryScanner(context.applicationContext) }
-    val isGoogleDriveReadOnlyEnabled = remember(context) {
-        AppDataRegistry.googleAuthManager(context.applicationContext).isDriveReadOnlyEnabled
+    val googleAuthManager = remember(context) { AppDataRegistry.googleAuthManager(context.applicationContext) }
+    val isGoogleDriveReadOnlyEnabled = remember(googleAuthManager) { googleAuthManager.isDriveReadOnlyEnabled }
+
+    LifecycleResumeEffect(googleAuthManager) {
+        googleAuthManager.cancelAwaitingBrowserOnResume()
+        onPauseOrDispose {}
     }
 
     val rootName = when (serviceType) {
@@ -113,14 +122,6 @@ fun CloudDirectoryPickerSheet(
     }
     var reloadNonce by remember { mutableIntStateOf(0) }
     var loadState by remember { mutableStateOf<PickerLoadState>(PickerLoadState.Loading) }
-
-    val authLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            reloadNonce += 1
-        }
-    }
 
     val currentCrumb = pathStack.last()
     val currentDisplayPath = remember(pathStack, serviceType) {
@@ -282,10 +283,30 @@ fun CloudDirectoryPickerSheet(
                                 )
                                 FilledTonalButton(
                                     onClick = {
-                                        val request = IntentSenderRequest.Builder(
-                                            state.resolution.pendingIntent.intentSender
-                                        ).build()
-                                        authLauncher.launch(request)
+                                        val activity = context.findActivity()
+                                        if (activity == null) {
+                                            loadState = PickerLoadState.Error(
+                                                currentResources.getString(R.string.accounts_error_unknown)
+                                            )
+                                        } else {
+                                            loadState = PickerLoadState.Loading
+                                            coroutineScope.launch {
+                                                googleAuthManager.authorizeScopes(
+                                                    activity = activity,
+                                                    scopes = state.resolution.requiredScopes
+                                                ).onSuccess {
+                                                    reloadNonce += 1
+                                                }.onFailure { err ->
+                                                    loadState = if (err is GoogleAuthCancelledException) {
+                                                        PickerLoadState.NeedsGoogleAuth(state.resolution)
+                                                    } else {
+                                                        PickerLoadState.Error(
+                                                            err.message ?: currentResources.getString(R.string.accounts_error_unknown)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                     },
                                     shape = PillShape
                                 ) {

@@ -14,7 +14,7 @@ All application data is stored locally on your device inside Aperire's private s
 
 - Imported e-book files (`EPUB`, `MOBI`, `AZW3`, `TXT`), custom fonts, and extracted book covers.
 - Reading progress, bookmarks, bookshelf categories, reading history, and preferences (stored in a local Room database and DataStore).
-- Optional cloud credentials and tokens (WebDAV passwords, S3 secret access keys, and OneDrive OAuth tokens), encrypted at rest using Android Keystore (`AES-GCM`).
+- Optional cloud credentials and tokens (WebDAV passwords, S3 secret access keys, and Google / OneDrive OAuth tokens), encrypted at rest using Android Keystore (`AES-GCM`).
 
 You can inspect, back up, or clear this data at any time from **Settings → Storage & Backup**, or remove all local data by uninstalling the app.
 
@@ -26,11 +26,11 @@ Cloud sync is completely optional and disabled by default. When you explicitly e
 
 If you choose to sign in with Google and connect Google Drive:
 
-- **Profile Information**: Aperire reads your basic Google account profile (display name, email address, and profile photo) solely to display your signed-in status inside the app.
+- **Authentication & Profile Information**: Aperire uses standard OAuth 2.0 Authorization Code Flow with PKCE directly against Google's identity endpoints (`accounts.google.com`, `oauth2.googleapis.com`, and `openidconnect.googleapis.com`) without Google Play Services. It reads your basic Google account profile (display name, email address, and profile photo) solely to display your signed-in status inside the app.
 - **Google Drive Access (Incremental Permissions)**:
   - **App-private storage (`https://www.googleapis.com/auth/drive.appdata`)**: Requested upon enabling Google Drive sync, used exclusively to store and synchronize your reading progress, bookmarks, bookshelf categories, reading history, and app settings inside Aperire's hidden AppData folder.
   - **App-managed book folder (`https://www.googleapis.com/auth/drive.file`)**: Requested incrementally only when you explicitly upload local e-books to Google Drive or browse/download books from Aperire's dedicated `Aperire` folder. This scope only grants access to files and folders created by Aperire and cannot view or modify any other files in your Google Drive.
-- **Direct On-Device Communication (No Backend Servers)**: Aperire is a purely client-side Android application. All Google API requests are made directly from your device to Google's APIs (`googleapis.com`). OAuth tokens and downloaded book files remain strictly on your device and are never transmitted to, processed by, or stored on any server operated by the developers or any third party.
+- **Local Token Storage & Direct Communication (No Backend Servers)**: Aperire is a purely client-side Android application. Access and refresh tokens are encrypted at rest on your device using Android Keystore (`AES-GCM`). All Google API requests are made directly from your device to Google's APIs (`googleapis.com`) without any intermediate server controlled by the developers or any third party.
 - **Limited Use Disclosure**: Aperire's use and transfer to any other app of information received from Google APIs will adhere to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. We do not use Google user data for advertising, profiling, or training AI/ML models, and we never share it with third parties.
 - **Revoking Access**: You can sign out in **Settings → Cloud Sync** at any time, and revoke Aperire's permissions or delete its AppData folder from your [Google Account Permissions](https://myaccount.google.com/permissions).
 

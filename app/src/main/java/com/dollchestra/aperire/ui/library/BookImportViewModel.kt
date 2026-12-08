@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.ui.library
 
+import android.app.Activity
 import android.app.Application
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.remote.transfer.CloudScannedBook
+import com.dollchestra.aperire.data.remote.GoogleAuthCancelledException
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
 import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
 import com.dollchestra.aperire.domain.book.Book
@@ -162,7 +163,7 @@ data class BookImportUiState(
     val visibleSelectableUris: Set<String> = emptySet(),
     val isCloudScanning: Boolean = false,
     val cloudScanErrors: Map<CloudServiceType, String> = emptyMap(),
-    val pendingDriveAuthIntent: PendingIntent? = null,
+    val pendingDriveAuthScopes: List<String>? = null,
     val configuredCloudServices: Set<CloudServiceType> = emptySet(),
 ) {
     val isBusy: Boolean
@@ -387,7 +388,7 @@ internal fun buildImportGroupComparator(
 private data class CloudScanStatus(
     val isCloudScanning: Boolean,
     val cloudScanErrors: Map<CloudServiceType, String>,
-    val pendingDriveAuthIntent: PendingIntent?,
+    val pendingDriveAuthScopes: List<String>?,
     val configuredCloudServices: Set<CloudServiceType>,
 )
 
@@ -760,6 +761,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
     private val s3ConfigStore = AppDataRegistry.s3ConfigStore(application)
     private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
+    private val googleAuthManager = AppDataRegistry.googleAuthManager(application)
     private val oneDriveAccountStore = AppDataRegistry.oneDriveAccountStore(application)
     private val cloudDirectoryScanner = AppDataRegistry.cloudDirectoryScanner(application)
     private val cloudTransferManager = AppDataRegistry.cloudTransferManager(application)
@@ -777,7 +779,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     private val _indexLocale = MutableStateFlow(resolveBookshelfIndexLocale())
     private val _isCloudScanning = MutableStateFlow(false)
     private val _cloudScanErrors = MutableStateFlow<Map<CloudServiceType, String>>(emptyMap())
-    private val _pendingDriveAuthIntent = MutableStateFlow<PendingIntent?>(null)
+    private val _pendingDriveAuthScopes = MutableStateFlow<List<String>?>(null)
     private val _refreshTrigger = MutableStateFlow(0L)
     private val forceCloudRefreshPending = AtomicBoolean(false)
 
@@ -867,13 +869,13 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     private val cloudScanStatusFlow: Flow<CloudScanStatus> = combine(
         _isCloudScanning,
         _cloudScanErrors,
-        _pendingDriveAuthIntent,
+        _pendingDriveAuthScopes,
         configuredCloudServicesFlow,
-    ) { isCloudScanning, errors, pendingAuth, configured ->
+    ) { isCloudScanning, errors, pendingScopes, configured ->
         CloudScanStatus(
             isCloudScanning = isCloudScanning,
             cloudScanErrors = errors,
-            pendingDriveAuthIntent = pendingAuth,
+            pendingDriveAuthScopes = pendingScopes,
             configuredCloudServices = configured,
         )
     }.distinctUntilChanged()
@@ -903,7 +905,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             allCategories = categories,
             isCloudScanning = cloudStatus.isCloudScanning,
             cloudScanErrors = cloudStatus.cloudScanErrors,
-            pendingDriveAuthIntent = cloudStatus.pendingDriveAuthIntent,
+            pendingDriveAuthScopes = cloudStatus.pendingDriveAuthScopes,
             configuredCloudServices = cloudStatus.configuredCloudServices,
         )
     }.stateIn(
@@ -1111,7 +1113,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         val hasCloudDirs = config.cloudScanDirectories.isNotEmpty()
 
         _cloudScanErrors.value = emptyMap()
-        _pendingDriveAuthIntent.value = null
+        _pendingDriveAuthScopes.value = null
         _isCloudScanning.value = false
 
         if (!hasLocalDirs && !hasCloudDirs) {
@@ -1261,15 +1263,15 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                     currentCoroutineContext().ensureActive()
 
                     val errorMessages = mutableMapOf<CloudServiceType, String>()
-                    var driveResolution: PendingIntent? = null
+                    var driveResolutionScopes: List<String>? = null
                     for ((service, error) in report.errorsByService) {
                         if (service == CloudServiceType.GoogleDrive && error is GoogleAuthResolutionRequiredException) {
-                            driveResolution = error.pendingIntent
+                            driveResolutionScopes = error.requiredScopes
                         } else {
                             errorMessages[service] = error.message ?: error.javaClass.simpleName
                         }
                     }
-                    _pendingDriveAuthIntent.value = driveResolution
+                    _pendingDriveAuthScopes.value = driveResolutionScopes
                     _cloudScanErrors.value = errorMessages
 
                     val freshCloudGroups = if (report.books.isNotEmpty()) {
@@ -1288,6 +1290,26 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         } catch (e: CancellationException) {
             _isCloudScanning.value = false
             throw e
+        }
+    }
+
+    fun onHostResumed() {
+        googleAuthManager.cancelAwaitingBrowserOnResume()
+    }
+
+    fun authorizeGoogleDrive(activity: Activity) {
+        val scopes = _pendingDriveAuthScopes.value ?: return
+        viewModelScope.launch {
+            googleAuthManager.authorizeScopes(activity, scopes)
+                .onSuccess { refreshScan() }
+                .onFailure { err ->
+                    if (err is CancellationException) throw err
+                    if (err !is GoogleAuthCancelledException) {
+                        _cloudScanErrors.update { current ->
+                            current + (CloudServiceType.GoogleDrive to (err.message ?: err.javaClass.simpleName))
+                        }
+                    }
+                }
         }
     }
 

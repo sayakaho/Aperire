@@ -1,9 +1,5 @@
 package com.dollchestra.aperire.ui.components.cloud
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,9 +44,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.remote.GoogleAuthCancelledException
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
 import com.dollchestra.aperire.data.remote.google.GoogleDriveClient
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveClient
@@ -74,6 +72,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.navigation.findActivity
 import kotlinx.coroutines.launch
 
 /**
@@ -244,14 +243,9 @@ fun CloudUploadDestinationSheet(
         onEnqueued(accepted)
     }
 
-    val googleAuthLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        isAuthorizing = false
-        val target = selectedDirectory
-        if (result.resultCode == Activity.RESULT_OK && target != null) {
-            submitUpload(target)
-        }
+    LifecycleResumeEffect(googleAuthManager) {
+        googleAuthManager.cancelAwaitingBrowserOnResume()
+        onPauseOrDispose {}
     }
 
     AperireModalBottomSheet(
@@ -630,15 +624,31 @@ fun CloudUploadDestinationSheet(
                             isAuthorizing = true
                             errorMessage = null
                             coroutineScope.launch {
-                                val tokenResult = googleAuthManager.getDriveWriteAccessToken(googleProfile.email)
+                                val tokenResult = googleAuthManager.getDriveWriteAccessToken()
                                 if (tokenResult.isSuccess) {
                                     isAuthorizing = false
                                     submitUpload(target)
                                 } else {
                                     val err = tokenResult.exceptionOrNull()
                                     if (err is GoogleAuthResolutionRequiredException) {
-                                        val req = IntentSenderRequest.Builder(err.pendingIntent.intentSender).build()
-                                        googleAuthLauncher.launch(req)
+                                        val activity = context.findActivity()
+                                        if (activity == null) {
+                                            isAuthorizing = false
+                                            errorMessage = currentResources.getString(R.string.accounts_error_unknown)
+                                        } else {
+                                            googleAuthManager.authorizeScopes(activity, err.requiredScopes)
+                                                .onSuccess {
+                                                    isAuthorizing = false
+                                                    submitUpload(target)
+                                                }
+                                                .onFailure { authErr ->
+                                                    isAuthorizing = false
+                                                    if (authErr !is GoogleAuthCancelledException) {
+                                                        errorMessage = authErr.message
+                                                            ?: currentResources.getString(R.string.cloud_transfers_status_upload_failed)
+                                                    }
+                                                }
+                                        }
                                     } else {
                                         isAuthorizing = false
                                         errorMessage = err?.message

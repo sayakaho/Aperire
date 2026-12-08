@@ -24,9 +24,10 @@ Copy the certificate **SHA-1** fingerprint.
 
 1. Create a Google Cloud project and enable **Google Drive API**.
 2. In **Google Auth Platform â†’ Audience**, choose **External** and keep it in **Testing** mode, adding your own Google account under **Test users** (no OAuth verification or CASA required).
-3. In **Clients**, create two OAuth 2.0 Client IDs:
-   - **Web application**: copy the generated **Client ID** (used for Android Credential Manager sign-in).
-   - **Android**: set package name to `com.dollchestra.aperire` and paste your keystore's **SHA-1** fingerprint.
+3. In **Clients**, create an **Android** OAuth 2.0 Client ID:
+   - Set package name to `com.dollchestra.aperire` and paste your keystore's **SHA-1** fingerprint.
+   - Open **Advanced settings** on that Android client, enable **Enable custom URI scheme**, and save.
+   - Copy the generated **Android Client ID** (Aperire uses OAuth 2.0 Authorization Code Flow + PKCE with reverse client-ID redirect scheme `com.googleusercontent.apps.<CLIENT_ID_PREFIX>:/oauth2redirect` and requires no Google Play Services).
 
 ## 3. Build Automatically via GitHub Actions (Fork Friendly)
 
@@ -38,7 +39,7 @@ Fork this repository and add the following **Repository Secrets** in `Settings â
 | `PERSONAL_SIGNING_STORE_PASSWORD` | Yes | Keystore password |
 | `PERSONAL_SIGNING_KEY_ALIAS` | Yes | Key alias (e.g. `aperire-personal`) |
 | `PERSONAL_SIGNING_KEY_PASSWORD` | Yes | Key password |
-| `PERSONAL_GOOGLE_SERVER_CLIENT_ID` | Yes | Web Client ID from step 2 |
+| `PERSONAL_GOOGLE_OAUTH_CLIENT_ID` | Yes | Android OAuth Client ID from step 2 (with custom URI scheme enabled) |
 | `PERSONAL_RELEASE_TOKEN` | Optional | Fine-grained PAT (`Contents: Read and write`) if publishing to a separate/private repo |
 | `PERSONAL_UPDATE_READ_TOKEN` | Optional | Fine-grained PAT (`Contents: Read-only`) if your update target repo is private |
 
@@ -59,6 +60,6 @@ SIGNING_STORE_PASSWORD="<password>" \
 SIGNING_KEY_ALIAS="aperire-personal" \
 SIGNING_KEY_PASSWORD="<password>" \
 GOOGLE_DRIVE_READONLY_ENABLED=true \
-GOOGLE_SERVER_CLIENT_ID="<your-web-client-id>" \
+GOOGLE_OAUTH_CLIENT_ID="<your-android-client-id>" \
 ./gradlew assembleRelease
 ```

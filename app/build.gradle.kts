@@ -25,12 +25,37 @@ android {
             ?: localProperties.getProperty("onedrive.clientId")
             ?: "1d54159e-a1fe-4bdb-a6ba-0f2270f4c543"
     ).trim()
-    val googleServerClientId = (
-        providers.environmentVariable("GOOGLE_SERVER_CLIENT_ID").orNull
-            ?: providers.gradleProperty("GOOGLE_SERVER_CLIENT_ID").orNull
-            ?: localProperties.getProperty("google.serverClientId")
-            ?: "1046992832918-glcokvg4v56si3qhe7ie2dndfc0drgmq.apps.googleusercontent.com"
+    val explicitGoogleOAuthClientId = (
+        providers.environmentVariable("GOOGLE_OAUTH_CLIENT_ID").orNull
+            ?: providers.gradleProperty("GOOGLE_OAUTH_CLIENT_ID").orNull
+            ?: localProperties.getProperty("google.oauthClientId")
+    )?.trim()
+    val googleReleaseOAuthClientId = explicitGoogleOAuthClientId
+        ?: "1046992832918-9lvpiqbbu0nbspgjfvcust3a0b4o4i9q.apps.googleusercontent.com"
+    val googleDebugOAuthClientId = (
+        providers.environmentVariable("GOOGLE_OAUTH_CLIENT_ID_DEBUG").orNull
+            ?: providers.gradleProperty("GOOGLE_OAUTH_CLIENT_ID_DEBUG").orNull
+            ?: localProperties.getProperty("google.oauthClientId.debug")
+            ?: explicitGoogleOAuthClientId
+            ?: "1046992832918-i2cuaau8r5fnl5rmqm29pfbmk3me35di.apps.googleusercontent.com"
     ).trim()
+    val googleNightlyOAuthClientId = (
+        providers.environmentVariable("GOOGLE_OAUTH_CLIENT_ID_NIGHTLY").orNull
+            ?: providers.gradleProperty("GOOGLE_OAUTH_CLIENT_ID_NIGHTLY").orNull
+            ?: localProperties.getProperty("google.oauthClientId.nightly")
+            ?: explicitGoogleOAuthClientId
+            ?: "1046992832918-psf10hf0d83ivv46hiio8ib0uj8remc2.apps.googleusercontent.com"
+    ).trim()
+    fun googleAuthSchemeFor(clientId: String, fallbackSuffix: String): String {
+        val suffix = ".apps.googleusercontent.com"
+        return if (clientId.endsWith(suffix) && clientId.length > suffix.length) {
+            "com.googleusercontent.apps.${clientId.removeSuffix(suffix)}"
+        } else {
+            "aperire-google-$fallbackSuffix"
+        }
+    }
+    fun googleRedirectUriFor(clientId: String, fallbackSuffix: String): String =
+        if (clientId.isBlank()) "" else "${googleAuthSchemeFor(clientId, fallbackSuffix)}:/oauth2redirect"
     val googleDriveReadOnlyEnabled = (
         providers.environmentVariable("GOOGLE_DRIVE_READONLY_ENABLED").orNull
             ?: providers.gradleProperty("GOOGLE_DRIVE_READONLY_ENABLED").orNull
@@ -59,12 +84,18 @@ android {
             ?: "0.1.1" // x-release-please-version
         manifestPlaceholders["appName"] = "@string/app_name"
         manifestPlaceholders["oneDriveAuthScheme"] = "aperire"
+        manifestPlaceholders["googleAuthScheme"] = googleAuthSchemeFor(googleReleaseOAuthClientId, "release")
         buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"${oneDriveClientId.replace("\"", "\\\"")}\"")
         buildConfigField("String", "ONEDRIVE_REDIRECT_URI", "\"aperire://auth/onedrive\"")
         buildConfigField(
             "String",
-            "GOOGLE_SERVER_CLIENT_ID",
-            "\"${googleServerClientId.replace("\"", "\\\"")}\""
+            "GOOGLE_OAUTH_CLIENT_ID",
+            "\"${googleReleaseOAuthClientId.replace("\"", "\\\"")}\""
+        )
+        buildConfigField(
+            "String",
+            "GOOGLE_OAUTH_REDIRECT_URI",
+            "\"${googleRedirectUriFor(googleReleaseOAuthClientId, "release").replace("\"", "\\\"")}\""
         )
         buildConfigField("boolean", "GOOGLE_DRIVE_READONLY_ENABLED", googleDriveReadOnlyEnabled.toString())
         buildConfigField(
@@ -149,7 +180,18 @@ android {
             versionNameSuffix = "-debug"
             manifestPlaceholders["appName"] = "Aperire Debug"
             manifestPlaceholders["oneDriveAuthScheme"] = "aperire-debug"
+            manifestPlaceholders["googleAuthScheme"] = googleAuthSchemeFor(googleDebugOAuthClientId, "debug")
             buildConfigField("String", "ONEDRIVE_REDIRECT_URI", "\"aperire-debug://auth/onedrive\"")
+            buildConfigField(
+                "String",
+                "GOOGLE_OAUTH_CLIENT_ID",
+                "\"${googleDebugOAuthClientId.replace("\"", "\\\"")}\""
+            )
+            buildConfigField(
+                "String",
+                "GOOGLE_OAUTH_REDIRECT_URI",
+                "\"${googleRedirectUriFor(googleDebugOAuthClientId, "debug").replace("\"", "\\\"")}\""
+            )
         }
         release {
             isMinifyEnabled = true
@@ -167,7 +209,18 @@ android {
             applicationIdSuffix = ".nightly"
             manifestPlaceholders["appName"] = "Aperire Nightly"
             manifestPlaceholders["oneDriveAuthScheme"] = "aperire-nightly"
+            manifestPlaceholders["googleAuthScheme"] = googleAuthSchemeFor(googleNightlyOAuthClientId, "nightly")
             buildConfigField("String", "ONEDRIVE_REDIRECT_URI", "\"aperire-nightly://auth/onedrive\"")
+            buildConfigField(
+                "String",
+                "GOOGLE_OAUTH_CLIENT_ID",
+                "\"${googleNightlyOAuthClientId.replace("\"", "\\\"")}\""
+            )
+            buildConfigField(
+                "String",
+                "GOOGLE_OAUTH_REDIRECT_URI",
+                "\"${googleRedirectUriFor(googleNightlyOAuthClientId, "nightly").replace("\"", "\\\"")}\""
+            )
             buildConfigField("boolean", "IS_NIGHTLY", "true")
             matchingFallbacks += listOf("release")
             // Explicitly override release signing so nightly never falls back to the production key.
@@ -505,10 +558,6 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.okhttp)
     implementation(libs.aboutlibraries.compose.m3)
-    implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services.auth)
-    implementation(libs.google.identity.googleid)
-    implementation(libs.play.services.auth)
     implementation(libs.androidx.profileinstaller)
 
     testImplementation(libs.junit)

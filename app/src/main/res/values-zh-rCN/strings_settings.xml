@@ -255,6 +255,7 @@
     <string name="accounts_google_account_label">当前账号</string>
     <string name="accounts_google_scope_label">存储位置</string>
     <string name="accounts_google_scope_value">Google Drive / AppData / Aperire /</string>
+    <string name="accounts_google_not_configured">尚未在构建配置中填写 Google OAuth Client ID</string>
     <string name="accounts_onedrive_sign_in">使用 Microsoft 账号登录</string>
     <string name="accounts_onedrive_sign_out">退出 OneDrive 账号</string>
     <string name="accounts_onedrive_signing_in">正在登录…</string>

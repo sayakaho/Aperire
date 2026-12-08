@@ -263,6 +263,7 @@
     <string name="accounts_google_account_label">Current account</string>
     <string name="accounts_google_scope_label">Storage location</string>
     <string name="accounts_google_scope_value">Google Drive / AppData / Aperire /</string>
+    <string name="accounts_google_not_configured">Google OAuth Client ID is not configured in build settings</string>
     <string name="accounts_onedrive_sign_in">Sign in with Microsoft</string>
     <string name="accounts_onedrive_sign_out">Sign out of OneDrive</string>
     <string name="accounts_onedrive_signing_in">Signing in…</string>

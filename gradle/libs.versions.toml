@@ -24,9 +24,6 @@ commonsCompress = "1.28.0"
 androidsvg = "1.4"
 aboutlibraries = "15.3.0"
 okhttp = "5.5.1"
-credentials = "1.3.0"
-googleid = "1.2.1"
-playServicesAuth = "22.0.0"
 coil3 = "3.6.3"
 kotlinxCollectionsImmutable = "0.5.2"
 profileinstaller = "1.4.1"
@@ -35,10 +32,6 @@ detekt = "2.0.0-alpha.7"
 composeRules = "0.6.10"
 
 [libraries]
-androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
-androidx-credentials-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
-google-identity-googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
-play-services-auth = { group = "com.google.android.gms", name = "play-services-auth", version.ref = "playServicesAuth" }
 aboutlibraries-compose-m3 = { group = "com.mikepenz", name = "aboutlibraries-compose-m3", version.ref = "aboutlibraries" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 androidsvg = { group = "com.caverock", name = "androidsvg-aar", version.ref = "androidsvg" }

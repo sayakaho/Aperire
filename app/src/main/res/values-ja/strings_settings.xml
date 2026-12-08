@@ -255,6 +255,7 @@
     <string name="accounts_google_account_label">現在のアカウント</string>
     <string name="accounts_google_scope_label">保存先</string>
     <string name="accounts_google_scope_value">Google Drive / AppData / Aperire /</string>
+    <string name="accounts_google_not_configured">ビルド設定に Google OAuth Client ID が設定されていません</string>
     <string name="accounts_onedrive_sign_in">Microsoft でサインイン</string>
     <string name="accounts_onedrive_sign_out">OneDrive からサインアウト</string>
     <string name="accounts_onedrive_signing_in">サインイン中…</string>

@@ -3,7 +3,6 @@ package com.dollchestra.aperire.ui.settings
 import android.content.Context
 import android.net.Uri
 import android.os.Looper
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -139,7 +138,7 @@ class AccountsSettingsViewModelTest {
             googleAccountStore = googleAccountStore,
             webDavConfigStore = webDavConfigStore,
             syncCoordinator = AppDataRegistry.syncCoordinator(context),
-            googleAuthManager = GoogleAuthManager(context),
+            googleAuthManager = GoogleAuthManager(accountStore = googleAccountStore),
             webDavClient = WebDavClient(okHttpClient)
         )
     }
@@ -152,13 +151,12 @@ class AccountsSettingsViewModelTest {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return AccountsSettingsViewModel(
                     application = RuntimeEnvironment.getApplication(),
-                    savedStateHandle = SavedStateHandle(),
                     repository = repository,
                     webDavConfigStore = webDavConfigStore,
                     googleAccountStore = googleAccountStore,
                     userAvatarRepository = userAvatarRepository,
                     syncSettingsStore = syncSettingsStore,
-                    googleAuthManager = GoogleAuthManager(context)
+                    googleAuthManager = GoogleAuthManager(accountStore = googleAccountStore)
                 ) as T
             }
         }
@@ -298,7 +296,7 @@ class AccountsSettingsViewModelTest {
         assertEquals(SyncServiceState.Disconnected, viewModel.uiState.value.currentServiceState)
         assertTrue(viewModel.uiState.value.webDavState is SyncServiceState.Error)
 
-        viewModel.onDriveAuthorizationResult(false)
+        viewModel.reportGoogleSignInUnavailable()
         pumpUntil { viewModel.uiState.value.googleDriveState is SyncServiceState.Error }
 
         assertTrue(viewModel.uiState.value.googleDriveState is SyncServiceState.Error)

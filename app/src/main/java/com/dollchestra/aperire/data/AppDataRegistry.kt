@@ -126,7 +126,12 @@ object AppDataRegistry {
                 bookManagementSettingsStore = bookManagementSettingsStore
             )
         }
-        val googleAuthManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { GoogleAuthManager(context) }
+        val googleAuthManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            GoogleAuthManager(
+                accountStore = googleAccountStore,
+                okHttpClient = GoogleAuthManager.defaultOkHttpClient(sharedOkHttpClient)
+            )
+        }
         val storageInspector by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { StorageInspector(context, bookRepository) }
         val cloudSyncRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             CloudSyncRepository(

@@ -251,7 +251,7 @@ class CloudSyncOptimizationTest {
             googleAccountStore = googleAccountStore,
             webDavConfigStore = webDavConfigStore,
             syncCoordinator = syncCoordinator,
-            googleAuthManager = GoogleAuthManager(context),
+            googleAuthManager = GoogleAuthManager(accountStore = googleAccountStore),
             googleDriveClient = GoogleDriveClient(okHttpClient { req -> jsonResponse(req, 500, "{}") }),
             webDavClient = WebDavClient(okHttpClient(server::handle)),
             context = context

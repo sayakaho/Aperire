@@ -33,7 +33,7 @@ on:
         required: true
       PERSONAL_SIGNING_KEY_PASSWORD:
         required: true
-      PERSONAL_GOOGLE_SERVER_CLIENT_ID:
+      PERSONAL_GOOGLE_OAUTH_CLIENT_ID:
         required: true
       PERSONAL_RELEASE_TOKEN:
         required: false
@@ -140,13 +140,13 @@ jobs:
           STORE_PASSWORD: ${{ secrets.PERSONAL_SIGNING_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.PERSONAL_SIGNING_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.PERSONAL_SIGNING_KEY_PASSWORD }}
-          GOOGLE_CLIENT_ID: ${{ secrets.PERSONAL_GOOGLE_SERVER_CLIENT_ID }}
+          GOOGLE_CLIENT_ID: ${{ secrets.PERSONAL_GOOGLE_OAUTH_CLIENT_ID }}
           CROSS_REPO: ${{ steps.meta.outputs.cross_repo }}
           RELEASE_TOKEN: ${{ secrets.PERSONAL_RELEASE_TOKEN }}
         run: |
           for VAR_NAME in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD GOOGLE_CLIENT_ID; do
             if [ -z "${!VAR_NAME}" ]; then
-              echo "Missing required secret for $VAR_NAME (expected PERSONAL_SIGNING_* and PERSONAL_GOOGLE_SERVER_CLIENT_ID)." >&2
+              echo "Missing required secret for $VAR_NAME (expected PERSONAL_SIGNING_* and PERSONAL_GOOGLE_OAUTH_CLIENT_ID)." >&2
               exit 1
             fi
           done
@@ -182,7 +182,7 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.PERSONAL_SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.PERSONAL_SIGNING_KEY_PASSWORD }}
           GOOGLE_DRIVE_READONLY_ENABLED: "true"
-          GOOGLE_SERVER_CLIENT_ID: ${{ secrets.PERSONAL_GOOGLE_SERVER_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.PERSONAL_GOOGLE_OAUTH_CLIENT_ID }}
           UPDATE_GITHUB_REPO: ${{ steps.meta.outputs.target_repo }}
           UPDATE_GITHUB_TOKEN: ${{ secrets.PERSONAL_UPDATE_READ_TOKEN }}
           VERSION_NAME: ${{ steps.meta.outputs.name }}

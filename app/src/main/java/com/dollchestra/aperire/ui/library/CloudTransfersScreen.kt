@@ -1,9 +1,5 @@
 package com.dollchestra.aperire.ui.library
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dollchestra.aperire.AppWarmupCoordinator
 import com.dollchestra.aperire.R
@@ -64,6 +61,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.navigation.findActivity
 import kotlin.math.roundToInt
 
 private val LINEAR_DETERMINATE_WAVELENGTH = 36.dp
@@ -89,21 +87,24 @@ fun CloudTransfersScreen(
     val transferManager = remember(context) {
         AppDataRegistry.cloudTransferManager(context.applicationContext)
     }
+    val googleAuthManager = remember(context) {
+        AppDataRegistry.googleAuthManager(context.applicationContext)
+    }
     val snapshot by transferManager.snapshot.collectAsStateWithLifecycle()
-    val pendingAuthIntent by transferManager.pendingGoogleAuthIntent.collectAsStateWithLifecycle()
+    val pendingAuthScopes by transferManager.pendingGoogleAuthScopes.collectAsStateWithLifecycle()
 
-    val authLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            transferManager.retryAllFailed()
-        }
+    LifecycleResumeEffect(googleAuthManager) {
+        googleAuthManager.cancelAwaitingBrowserOnResume()
+        onPauseOrDispose {}
     }
 
-    LaunchedEffect(pendingAuthIntent) {
-        val intent = pendingAuthIntent ?: return@LaunchedEffect
-        transferManager.consumePendingGoogleAuthIntent()
-        authLauncher.launch(IntentSenderRequest.Builder(intent.intentSender).build())
+    LaunchedEffect(pendingAuthScopes) {
+        val scopes = pendingAuthScopes ?: return@LaunchedEffect
+        transferManager.consumePendingGoogleAuthScopes()
+        val activity = context.findActivity() ?: return@LaunchedEffect
+        if (googleAuthManager.authorizeScopes(activity, scopes).isSuccess) {
+            transferManager.retryAllFailed()
+        }
     }
 
     CloudTransfersContent(

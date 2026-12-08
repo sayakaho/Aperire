@@ -2,13 +2,10 @@ package com.dollchestra.aperire.ui.settings
 
 import android.app.Activity
 import android.app.Application
-import android.app.PendingIntent
 import android.net.Uri
 import android.util.Log
 import androidx.annotation.StringRes
-import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
@@ -17,13 +14,15 @@ import com.dollchestra.aperire.data.preferences.OneDriveAccountStore
 import com.dollchestra.aperire.data.preferences.S3ConfigStore
 import com.dollchestra.aperire.data.preferences.SyncSettingsStore
 import com.dollchestra.aperire.data.preferences.WebDavConfigStore
+import com.dollchestra.aperire.data.remote.GoogleAuthCancelledException
+import com.dollchestra.aperire.data.remote.GoogleAuthIncompleteException
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
+import com.dollchestra.aperire.data.remote.GoogleNotConfiguredException
 import com.dollchestra.aperire.data.remote.OneDriveAuthCancelledException
 import com.dollchestra.aperire.data.remote.OneDriveNotConfiguredException
 import com.dollchestra.aperire.data.remote.RemoteHttpException
 import com.dollchestra.aperire.data.remote.RemoteSyncException
 import com.dollchestra.aperire.data.remote.google.GoogleAuthManager
-import com.dollchestra.aperire.data.remote.google.GoogleSignInResult
 import com.dollchestra.aperire.data.remote.onedrive.OneDriveAuthManager
 import com.dollchestra.aperire.data.remote.sync.CloudAutoSyncManager
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
@@ -40,7 +39,6 @@ import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.domain.system.WebDavProtocol
 import com.dollchestra.aperire.domain.system.resolveUserProfile
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,9 +52,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
 
 // region 1. Contracts & UI State
 
@@ -100,7 +95,7 @@ data class AccountsUiState(
     val lastSyncTime: Long = 0L,
     val taskState: AccountTaskState = AccountTaskState.Idle,
     val isUpdatingAvatar: Boolean = false,
-    val pendingAuthIntent: PendingIntent? = null
+    val pendingGoogleAuthScopes: List<String>? = null
 ) {
     val currentServiceState: SyncServiceState
         get() = when (selectedService) {
@@ -132,7 +127,7 @@ private data class LocalAccountsState(
     val manualStates: Map<CloudServiceType, SyncServiceState> = emptyMap(),
     val taskState: AccountTaskState = AccountTaskState.Idle,
     val isUpdatingAvatar: Boolean = false,
-    val pendingAuthIntent: PendingIntent? = null
+    val pendingGoogleAuthScopes: List<String>? = null
 )
 
 private data class PersistedCloudConfigs(
@@ -145,7 +140,6 @@ private data class PersistedCloudConfigs(
 
 class AccountsSettingsViewModel(
     application: Application,
-    private val savedStateHandle: SavedStateHandle,
     private val repository: CloudSyncRepository,
     private val webDavConfigStore: WebDavConfigStore = AppDataRegistry.webDavConfigStore(application),
     private val googleAccountStore: GoogleAccountStore = AppDataRegistry.googleAccountStore(application),
@@ -158,12 +152,8 @@ class AccountsSettingsViewModel(
     private val s3ConfigStore: S3ConfigStore = AppDataRegistry.s3ConfigStore(application)
 ) : AndroidViewModel(application) {
 
-    constructor(
-        application: Application,
-        savedStateHandle: SavedStateHandle
-    ) : this(
+    constructor(application: Application) : this(
         application = application,
-        savedStateHandle = savedStateHandle,
         repository = AppDataRegistry.cloudSyncRepository(application)
     )
 
@@ -178,19 +168,6 @@ class AccountsSettingsViewModel(
 
     @Volatile
     private var hasUserEditedS3Draft = false
-
-    private var pendingGoogleProfile: GoogleAccountProfile?
-        get() = savedStateHandle.get<String>(KEY_PENDING_GOOGLE_PROFILE)?.let { raw ->
-            runCatching { stateJson.decodeFromString(GoogleAccountProfile.serializer(), raw) }.getOrNull()
-        }
-        set(value) {
-            if (value == null) {
-                savedStateHandle.remove<String>(KEY_PENDING_GOOGLE_PROFILE)
-            } else {
-                savedStateHandle[KEY_PENDING_GOOGLE_PROFILE] =
-                    stateJson.encodeToString(GoogleAccountProfile.serializer(), value)
-            }
-        }
 
     init {
         viewModelScope.launch {
@@ -274,7 +251,7 @@ class AccountsSettingsViewModel(
             lastSyncTime = lastSync,
             taskState = local.taskState,
             isUpdatingAvatar = local.isUpdatingAvatar,
-            pendingAuthIntent = local.pendingAuthIntent
+            pendingGoogleAuthScopes = local.pendingGoogleAuthScopes
         )
     }.stateIn(
         scope = viewModelScope,
@@ -476,7 +453,16 @@ class AccountsSettingsViewModel(
         setManualState(CloudServiceType.GoogleDrive, SyncServiceState.Connecting)
         viewModelScope.launch {
             try {
-                handleGoogleSignInResult(googleAuthManager.signIn(activity))
+                googleAuthManager.signIn(activity)
+                    .onSuccess {
+                        setManualState(CloudServiceType.GoogleDrive, null)
+                        emitMessage(R.string.accounts_msg_google_signed_in)
+                        syncAutoSyncSchedule()
+                        viewModelScope.launch { userAvatarRepository.syncGoogleAvatarIfNeeded() }
+                    }
+                    .onFailure { err ->
+                        handleGoogleAuthFailure(err)
+                    }
             } catch (e: CancellationException) {
                 setManualState(CloudServiceType.GoogleDrive, null)
                 throw e
@@ -486,55 +472,45 @@ class AccountsSettingsViewModel(
         }
     }
 
+    fun authorizeGoogleScopes(activity: Activity, scopes: List<String>) {
+        _localState.update { it.copy(pendingGoogleAuthScopes = null) }
+        if (!tryStartTask(AccountTaskState.GoogleSigningIn)) return
+        setManualState(CloudServiceType.GoogleDrive, SyncServiceState.Connecting)
+        viewModelScope.launch {
+            try {
+                googleAuthManager.authorizeScopes(activity, scopes)
+                    .onSuccess {
+                        setManualState(CloudServiceType.GoogleDrive, null)
+                        emitMessage(R.string.accounts_msg_google_signed_in)
+                        syncAutoSyncSchedule()
+                    }
+                    .onFailure { err ->
+                        handleGoogleAuthFailure(err)
+                    }
+            } catch (e: CancellationException) {
+                setManualState(CloudServiceType.GoogleDrive, null)
+                throw e
+            } finally {
+                resetTaskIdle()
+            }
+        }
+    }
+
+    fun consumePendingGoogleAuthScopes() {
+        _localState.update { it.copy(pendingGoogleAuthScopes = null) }
+    }
+
     fun reportGoogleSignInUnavailable() {
         val errorMsg = getStringRes(R.string.accounts_error_unknown)
         setManualState(CloudServiceType.GoogleDrive, SyncServiceState.Error(errorMsg))
         emitMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
     }
 
-    fun onDriveAuthorizationResult(isSuccess: Boolean) {
-        val profile = pendingGoogleProfile
-        pendingGoogleProfile = null
-        _localState.update { it.copy(pendingAuthIntent = null) }
-
-        viewModelScope.launch {
-            if (isSuccess) {
-                if (profile != null) {
-                    googleAccountStore.saveProfile(profile)
-                }
-                setManualState(CloudServiceType.GoogleDrive, null)
-                emitMessage(R.string.accounts_msg_google_signed_in)
-                syncAutoSyncSchedule()
-            } else {
-                val errorMsg = getStringRes(R.string.accounts_error_google_auth_incomplete)
-                setManualState(CloudServiceType.GoogleDrive, SyncServiceState.Error(errorMsg))
-                emitMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
-            }
-        }
-    }
-
-    fun onPendingAuthIntentConsumed() {
-        _localState.update { it.copy(pendingAuthIntent = null) }
-    }
-
-    fun signOutGoogle() {
-        if (_localState.value.taskState != AccountTaskState.Idle) return
-        viewModelScope.launch {
-            configMutationMutex.withLock {
-                if (_localState.value.taskState != AccountTaskState.Idle) return@withLock
-                pendingGoogleProfile = null
-                googleAccountStore.clearProfile()
-                setManualState(CloudServiceType.GoogleDrive, null)
-                emitMessage(R.string.accounts_msg_google_signed_out)
-                syncAutoSyncSchedule()
-            }
-            // Release local state and lock before external CredentialManager IPC; run timeout on IO so it is independent of Main Looper.
-            withContext(Dispatchers.IO) {
-                withTimeoutOrNull(CREDENTIAL_SIGN_OUT_TIMEOUT_MS) {
-                    googleAuthManager.signOut()
-                }
-            }
-        }
+    fun signOutGoogle() = mutateIdleConfig {
+        googleAuthManager.signOut()
+        setManualState(CloudServiceType.GoogleDrive, null)
+        emitMessage(R.string.accounts_msg_google_signed_out)
+        syncAutoSyncSchedule()
     }
 
     fun signInOneDrive(activity: Activity) {
@@ -580,6 +556,7 @@ class AccountsSettingsViewModel(
     }
 
     fun onHostResumed() {
+        googleAuthManager.cancelAwaitingBrowserOnResume()
         oneDriveAuthManager.cancelAwaitingBrowserOnResume()
     }
 
@@ -710,29 +687,24 @@ class AccountsSettingsViewModel(
         _events.trySend(AccountsUiEvent.ShowSnackbar(resId, arg))
     }
 
-    private suspend fun handleGoogleSignInResult(result: Result<GoogleSignInResult>) {
-        result.onSuccess { signInResult ->
-            when (signInResult) {
-                is GoogleSignInResult.Success -> {
-                    pendingGoogleProfile = null
-                    googleAccountStore.saveProfile(signInResult.profile)
-                    setManualState(CloudServiceType.GoogleDrive, null)
-                    emitMessage(R.string.accounts_msg_google_signed_in)
-                    syncAutoSyncSchedule()
-                }
-                is GoogleSignInResult.NeedsResolution -> {
-                    pendingGoogleProfile = signInResult.profile
-                    _localState.update { it.copy(pendingAuthIntent = signInResult.pendingIntent) }
-                }
+    private fun handleGoogleAuthFailure(err: Throwable) {
+        if (err is CancellationException) throw err
+        when (err) {
+            is GoogleAuthCancelledException -> setManualState(CloudServiceType.GoogleDrive, null)
+            is GoogleNotConfiguredException -> {
+                val errorMsg = getStringRes(R.string.accounts_google_not_configured)
+                setManualState(CloudServiceType.GoogleDrive, SyncServiceState.Error(errorMsg))
+                emitMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
             }
-        }.onFailure { err ->
-            if (err is CancellationException) throw err
-            if (err !is GetCredentialCancellationException) {
+            is GoogleAuthIncompleteException -> {
+                val errorMsg = getStringRes(R.string.accounts_error_google_auth_incomplete)
+                setManualState(CloudServiceType.GoogleDrive, SyncServiceState.Error(errorMsg))
+                emitMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
+            }
+            else -> {
                 val errorMsg = resolveErrorMessage(err)
                 setManualState(CloudServiceType.GoogleDrive, SyncServiceState.Error(errorMsg))
                 emitMessage(R.string.accounts_msg_google_sign_in_failed, errorMsg)
-            } else {
-                setManualState(CloudServiceType.GoogleDrive, null)
             }
         }
     }
@@ -771,7 +743,7 @@ class AccountsSettingsViewModel(
     private fun handleTransferAuthResolution(err: Throwable): Boolean {
         if (err is CancellationException) throw err
         if (err is GoogleAuthResolutionRequiredException) {
-            _localState.update { it.copy(pendingAuthIntent = err.pendingIntent) }
+            _localState.update { it.copy(pendingGoogleAuthScopes = err.requiredScopes) }
             return true
         }
         return false
@@ -795,9 +767,6 @@ class AccountsSettingsViewModel(
 
     private companion object {
         const val TAG = "AccountsSettingsVM"
-        const val KEY_PENDING_GOOGLE_PROFILE = "pending_google_profile"
-        const val CREDENTIAL_SIGN_OUT_TIMEOUT_MS = 2_000L
-        val stateJson = Json { ignoreUnknownKeys = true }
 
         fun resolveServiceState(
             isConfigured: Boolean,

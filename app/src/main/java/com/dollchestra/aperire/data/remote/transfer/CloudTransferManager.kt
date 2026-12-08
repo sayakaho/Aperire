@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.data.remote.transfer
 
-import android.app.PendingIntent
 import android.content.Context
 import android.net.Uri
 import android.util.Log
@@ -119,8 +118,8 @@ class CloudTransferManager(
     private val _snapshot = MutableStateFlow(CloudTransferSnapshot())
     val snapshot: StateFlow<CloudTransferSnapshot> = _snapshot.asStateFlow()
 
-    private val _pendingGoogleAuthIntent = MutableStateFlow<PendingIntent?>(null)
-    val pendingGoogleAuthIntent: StateFlow<PendingIntent?> = _pendingGoogleAuthIntent.asStateFlow()
+    private val _pendingGoogleAuthScopes = MutableStateFlow<List<String>?>(null)
+    val pendingGoogleAuthScopes: StateFlow<List<String>?> = _pendingGoogleAuthScopes.asStateFlow()
 
     init {
         scope.launch(persistDispatcher) {
@@ -128,8 +127,8 @@ class CloudTransferManager(
         }
     }
 
-    fun consumePendingGoogleAuthIntent() {
-        _pendingGoogleAuthIntent.value = null
+    fun consumePendingGoogleAuthScopes() {
+        _pendingGoogleAuthScopes.value = null
     }
 
     private fun restorePersistedState() {
@@ -921,7 +920,7 @@ class CloudTransferManager(
                         val error = downloadResult.exceptionOrNull()
                         if (error is CancellationException) throw error
                         if (error is GoogleAuthResolutionRequiredException) {
-                            _pendingGoogleAuthIntent.value = error.pendingIntent
+                            _pendingGoogleAuthScopes.value = error.requiredScopes
                         }
                         markTaskFailed(taskId, error?.message ?: "Download failed")
                         return@withPermit
@@ -1031,7 +1030,7 @@ class CloudTransferManager(
                     val error = uploadResult.exceptionOrNull()
                     if (error is CancellationException) throw error
                     if (error is GoogleAuthResolutionRequiredException) {
-                        _pendingGoogleAuthIntent.value = error.pendingIntent
+                        _pendingGoogleAuthScopes.value = error.requiredScopes
                     }
                     markTaskFailed(taskId, error?.message ?: "Upload failed")
                     return@withPermit null
@@ -1121,12 +1120,9 @@ class CloudTransferManager(
             if (!profile.isConfigured) {
                 Result.failure(RemoteBodyException("Google account is not connected"))
             } else {
-                val tokenResult = googleAuthManager.getDriveBrowseAccessToken(profile.email)
-                if (tokenResult.isFailure) {
-                    Result.failure(requireNotNull(tokenResult.exceptionOrNull()))
-                } else {
+                withGoogleTokenRetry(googleAuthManager::getDriveBrowseAccessToken) { accessToken ->
                     googleDriveClient.downloadDriveFileWithProgress(
-                        accessToken = tokenResult.getOrThrow(),
+                        accessToken = accessToken,
                         fileId = source.remoteIdOrPath,
                         targetFile = partFile,
                         resumeFromExisting = true,
@@ -1307,47 +1303,60 @@ class CloudTransferManager(
         if (!profile.isConfigured) {
             return Result.failure(RemoteBodyException("Google account is not connected"))
         }
-        val accessToken = googleAuthManager.getDriveWriteAccessToken(profile.email)
-            .getOrElse { return Result.failure(it) }
         val cacheNamespace = profile.email.trim().lowercase()
         val rawParentId = destination.parentRemoteIdOrPath
         val needsAppLibraryRoot = rawParentId == GoogleDriveClient.APP_LIBRARY_ROOT_SENTINEL_ID ||
             (!googleAuthManager.isDriveReadOnlyEnabled &&
                 (rawParentId.isBlank() || rawParentId == GoogleDriveClient.DRIVE_ROOT_FOLDER_ID))
-        val rootParentId = if (needsAppLibraryRoot) {
-            googleDriveClient.ensureAppLibraryRootFolderId(
-                accessToken = accessToken,
-                cacheNamespace = cacheNamespace
-            ).getOrElse { return Result.failure(it) }
-        } else {
-            rawParentId.ifBlank { GoogleDriveClient.DRIVE_ROOT_FOLDER_ID }
-        }
-        val targetFolderId = googleDriveClient.ensureDriveFolderPath(
-            accessToken = accessToken,
-            rootParentFolderId = rootParentId,
-            relativeSubdirectories = destination.relativeSubdirectories,
-            cacheNamespace = cacheNamespace
-        ).getOrElse { return Result.failure(it) }
-        return googleDriveClient.uploadDriveFileWithProgress(
-            accessToken = accessToken,
-            parentFolderId = targetFolderId,
-            fileName = fileName,
-            contentLength = contentLength,
-            inputStreamProvider = { BookStorageHelper.openInputStream(appContext, localFileUri) },
-            onProgress = onProgress
-        ).onFailure { err ->
-            if ((err as? RemoteHttpException)?.statusCode == 404 &&
-                (needsAppLibraryRoot || destination.relativeSubdirectories.isNotEmpty())
-            ) {
-                googleDriveClient.invalidateFolderCache(cacheNamespace)
+        return withGoogleTokenRetry(googleAuthManager::getDriveWriteAccessToken) { accessToken ->
+            val rootParentId = if (needsAppLibraryRoot) {
+                googleDriveClient.ensureAppLibraryRootFolderId(
+                    accessToken = accessToken,
+                    cacheNamespace = cacheNamespace
+                ).getOrElse { return@withGoogleTokenRetry Result.failure(it) }
+            } else {
+                rawParentId.ifBlank { GoogleDriveClient.DRIVE_ROOT_FOLDER_ID }
             }
-        }.map { uploadedFileId ->
-            CloudImportSource(
-                serviceType = CloudServiceType.GoogleDrive,
-                remoteIdOrPath = uploadedFileId,
-                displayPath = destination.resolveDisplayPath(fileName)
-            )
+            val targetFolderId = googleDriveClient.ensureDriveFolderPath(
+                accessToken = accessToken,
+                rootParentFolderId = rootParentId,
+                relativeSubdirectories = destination.relativeSubdirectories,
+                cacheNamespace = cacheNamespace
+            ).getOrElse { return@withGoogleTokenRetry Result.failure(it) }
+            googleDriveClient.uploadDriveFileWithProgress(
+                accessToken = accessToken,
+                parentFolderId = targetFolderId,
+                fileName = fileName,
+                contentLength = contentLength,
+                inputStreamProvider = { BookStorageHelper.openInputStream(appContext, localFileUri) },
+                onProgress = onProgress
+            ).onFailure { err ->
+                if ((err as? RemoteHttpException)?.statusCode == 404 &&
+                    (needsAppLibraryRoot || destination.relativeSubdirectories.isNotEmpty())
+                ) {
+                    googleDriveClient.invalidateFolderCache(cacheNamespace)
+                }
+            }.map { uploadedFileId ->
+                CloudImportSource(
+                    serviceType = CloudServiceType.GoogleDrive,
+                    remoteIdOrPath = uploadedFileId,
+                    displayPath = destination.resolveDisplayPath(fileName)
+                )
+            }
         }
+    }
+
+    private suspend fun <T> withGoogleTokenRetry(
+        acquireToken: suspend (forceRefresh: Boolean) -> Result<String>,
+        block: suspend (accessToken: String) -> Result<T>
+    ): Result<T> {
+        val token = acquireToken(false).getOrElse { return Result.failure(it) }
+        val first = block(token)
+        if (first.isFailure && first.exceptionOrNull() is RemoteAuthException) {
+            val refreshed = acquireToken(true).getOrElse { return Result.failure(it) }
+            return block(refreshed)
+        }
+        return first
     }
 
     private suspend fun <T> withOneDriveTokenRetry(

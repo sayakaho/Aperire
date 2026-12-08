@@ -1,11 +1,9 @@
 package com.dollchestra.aperire.ui.library
 
-import android.app.Activity
 import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -101,6 +99,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookManagementSettings
@@ -135,6 +134,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.navigation.findActivity
 
 private val SECTION_GROUP_GAP = 8.dp
 private val IMPORT_ROW_MIN_HEIGHT = 56.dp
@@ -284,12 +284,9 @@ fun BookImportScreen(
         }
     }
 
-    val driveAuthLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            viewModel.refreshScan()
-        }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.onHostResumed()
+        onPauseOrDispose {}
     }
 
     BookImportContent(
@@ -338,9 +335,7 @@ fun BookImportScreen(
         onNavigateToAccounts = onNavigateToAccounts,
         onOpenCloudTransfers = onOpenCloudTransfers,
         onLaunchDriveAuth = {
-            state.pendingDriveAuthIntent?.let { pending ->
-                driveAuthLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
-            }
+            context.findActivity()?.let(viewModel::authorizeGoogleDrive)
         }
     )
 }
@@ -509,7 +504,7 @@ fun BookImportContent(
                         groupExpandOverrides = groupExpandOverrides,
                         filePickerEnabled = !state.isBusy,
                         isCloudScanning = state.isCloudScanning,
-                        hasPendingDriveAuth = state.pendingDriveAuthIntent != null,
+                        hasPendingDriveAuth = state.pendingDriveAuthScopes != null,
                         cloudScanErrors = state.cloudScanErrors,
                         contentPadding = contentPadding,
                         onOpenFilePicker = onOpenFilePicker,
@@ -869,7 +864,7 @@ private fun CloudServiceType.addDirLabelRes(): Int = when (this) {
 
 private fun resolveEmptyStageSpec(state: BookImportUiState): EmptyStageSpec {
     val filter = state.selectedSourceFilter
-    val isDriveAuthNeeded = state.pendingDriveAuthIntent != null &&
+    val isDriveAuthNeeded = state.pendingDriveAuthScopes != null &&
         (filter == ImportSourceFilter.All || filter == ImportSourceFilter.GoogleDrive)
     if (isDriveAuthNeeded) {
         return EmptyStageSpec(

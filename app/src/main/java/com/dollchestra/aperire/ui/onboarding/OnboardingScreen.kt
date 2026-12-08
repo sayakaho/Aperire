@@ -1,12 +1,10 @@
 package com.dollchestra.aperire.ui.onboarding
 
 import android.Manifest
-import android.app.Activity
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -329,17 +327,12 @@ fun OnboardingScreen(
         }
     }
 
-    val driveAuthLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult(),
-    ) { result ->
-        accountsViewModel.onDriveAuthorizationResult(result.resultCode == Activity.RESULT_OK)
-    }
-
-    LaunchedEffect(accountsState.pendingAuthIntent) {
-        accountsState.pendingAuthIntent?.let { pendingIntent ->
-            driveAuthLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
-            accountsViewModel.onPendingAuthIntentConsumed()
-        }
+    LaunchedEffect(accountsState.pendingGoogleAuthScopes) {
+        handlePendingGoogleAuthScopes(
+            context = context,
+            scopes = accountsState.pendingGoogleAuthScopes,
+            accountsViewModel = accountsViewModel,
+        )
     }
 
     val scanDirLauncher = rememberLauncherForActivityResult(
@@ -1082,6 +1075,21 @@ private fun dispatchOnboardingAppearanceAction(
         }
         is OnboardingAction.SelectSeedColor -> appearanceViewModel.setSeedColor(action.hex)
         is OnboardingAction.ToggleSkeuomorphicCover -> bookshelfSettingsViewModel.setSkeuomorphicCover(action.enabled)
+    }
+}
+
+private fun handlePendingGoogleAuthScopes(
+    context: android.content.Context,
+    scopes: List<String>?,
+    accountsViewModel: AccountsSettingsViewModel,
+) {
+    if (scopes == null) return
+    val activity = context.findActivity()
+    if (activity == null) {
+        accountsViewModel.consumePendingGoogleAuthScopes()
+        accountsViewModel.reportGoogleSignInUnavailable()
+    } else {
+        accountsViewModel.authorizeGoogleScopes(activity, scopes)
     }
 }
 

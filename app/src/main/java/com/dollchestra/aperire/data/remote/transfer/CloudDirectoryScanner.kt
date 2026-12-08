@@ -299,25 +299,38 @@ class CloudDirectoryScanner(
         if (!profile.isConfigured) {
             return Result.failure(RemoteBodyException("Google account is not connected"))
         }
-        val tokenResult = googleAuthManager.getDriveBrowseAccessToken(profile.email)
-        if (tokenResult.isFailure) {
-            return Result.failure(requireNotNull(tokenResult.exceptionOrNull()))
+        return withGoogleBrowseTokenRetry { token ->
+            if (!shouldUseGoogleAppLibraryRoot(folderIdOrPath)) {
+                val parentId = folderIdOrPath.ifBlank { GoogleDriveClient.DRIVE_ROOT_FOLDER_ID }
+                googleDriveClient.listDriveChildren(token, parentId)
+            } else {
+                val appRootResult = googleDriveClient.findAppLibraryRootFolderId(token, profile.email.trim().lowercase())
+                if (appRootResult.isFailure) {
+                    Result.failure(requireNotNull(appRootResult.exceptionOrNull()))
+                } else {
+                    val appRootId = appRootResult.getOrNull()
+                    if (appRootId.isNullOrBlank()) {
+                        Result.success(emptyList())
+                    } else {
+                        googleDriveClient.listDriveChildren(token, appRootId)
+                    }
+                }
+            }
         }
-        val token = tokenResult.getOrThrow()
-        if (!shouldUseGoogleAppLibraryRoot(folderIdOrPath)) {
-            val parentId = folderIdOrPath.ifBlank { GoogleDriveClient.DRIVE_ROOT_FOLDER_ID }
-            return googleDriveClient.listDriveChildren(token, parentId)
+    }
+
+    private suspend fun <T> withGoogleBrowseTokenRetry(
+        block: suspend (accessToken: String) -> Result<T>
+    ): Result<T> {
+        val token = googleAuthManager.getDriveBrowseAccessToken(forceRefresh = false)
+            .getOrElse { return Result.failure(it) }
+        val first = block(token)
+        if (first.isFailure && first.exceptionOrNull() is RemoteAuthException) {
+            val refreshed = googleAuthManager.getDriveBrowseAccessToken(forceRefresh = true)
+                .getOrElse { return Result.failure(it) }
+            return block(refreshed)
         }
-        val appRootResult = googleDriveClient.findAppLibraryRootFolderId(token, profile.email.trim().lowercase())
-        if (appRootResult.isFailure) {
-            return Result.failure(requireNotNull(appRootResult.exceptionOrNull()))
-        }
-        val appRootId = appRootResult.getOrNull()
-        return if (appRootId.isNullOrBlank()) {
-            Result.success(emptyList())
-        } else {
-            googleDriveClient.listDriveChildren(token, appRootId)
-        }
+        return first
     }
 
     suspend fun readCachedScanState(
@@ -703,57 +716,71 @@ class CloudDirectoryScanner(
             errors[CloudServiceType.GoogleDrive] = RemoteBodyException("Google account is not connected")
             return
         }
-        val tokenResult = googleAuthManager.getDriveBrowseAccessToken(profile.email)
+        val tokenResult = googleAuthManager.getDriveBrowseAccessToken(forceRefresh = false)
         if (tokenResult.isFailure) {
             val error = tokenResult.exceptionOrNull()
             if (error is CancellationException) throw error
             if (error != null) errors[CloudServiceType.GoogleDrive] = error
             return
         }
-        val accessToken = tokenResult.getOrThrow()
         val cacheNamespace = profile.email.trim().lowercase()
         val semaphore = Semaphore(MAX_CONCURRENT_REQUESTS_PER_SERVICE)
-        val sharedChangesByToken = ConcurrentHashMap<String, Result<DriveChangesPage>>()
 
-        coroutineScope {
-            directories.map { rootDir ->
-                async {
-                    val existingBucket = memoryCache.getBucket(rootDir.id)
-                    val deltaSynced = if (existingBucket != null && canUseDriveDeltaSync(existingBucket, rootDir, accountFingerprint)) {
-                        tryIncrementalDriveSync(
-                            accessToken = accessToken,
-                            cacheNamespace = cacheNamespace,
-                            rootDir = rootDir,
-                            existingBucket = existingBucket,
-                            accountFingerprint = accountFingerprint,
-                            semaphore = semaphore,
-                            sharedChangesByToken = sharedChangesByToken,
-                            supportedExtensions = supportedExtensions,
-                            minBytes = minBytes,
-                            foundCount = foundCount,
-                            errors = errors,
-                            onProgress = onProgress,
-                        )
-                    } else {
-                        false
+        suspend fun runScanPass(accessToken: String) {
+            val sharedChangesByToken = ConcurrentHashMap<String, Result<DriveChangesPage>>()
+            coroutineScope {
+                directories.map { rootDir ->
+                    async {
+                        val existingBucket = memoryCache.getBucket(rootDir.id)
+                        val deltaSynced = if (existingBucket != null && canUseDriveDeltaSync(existingBucket, rootDir, accountFingerprint)) {
+                            tryIncrementalDriveSync(
+                                accessToken = accessToken,
+                                cacheNamespace = cacheNamespace,
+                                rootDir = rootDir,
+                                existingBucket = existingBucket,
+                                accountFingerprint = accountFingerprint,
+                                semaphore = semaphore,
+                                sharedChangesByToken = sharedChangesByToken,
+                                supportedExtensions = supportedExtensions,
+                                minBytes = minBytes,
+                                foundCount = foundCount,
+                                errors = errors,
+                                onProgress = onProgress,
+                            )
+                        } else {
+                            false
+                        }
+                        if (!deltaSynced && errors[CloudServiceType.GoogleDrive] !is RemoteAuthException) {
+                            scanGoogleDriveDirectoryCold(
+                                accessToken = accessToken,
+                                cacheNamespace = cacheNamespace,
+                                rootDir = rootDir,
+                                accountFingerprint = accountFingerprint,
+                                semaphore = semaphore,
+                                supportedExtensions = supportedExtensions,
+                                minBytes = minBytes,
+                                foundCount = foundCount,
+                                errors = errors,
+                                onProgress = onProgress,
+                                onPartialDirSnapshot = onPartialDirSnapshot,
+                            )
+                        }
                     }
-                    if (!deltaSynced && errors[CloudServiceType.GoogleDrive] !is RemoteAuthException) {
-                        scanGoogleDriveDirectoryCold(
-                            accessToken = accessToken,
-                            cacheNamespace = cacheNamespace,
-                            rootDir = rootDir,
-                            accountFingerprint = accountFingerprint,
-                            semaphore = semaphore,
-                            supportedExtensions = supportedExtensions,
-                            minBytes = minBytes,
-                            foundCount = foundCount,
-                            errors = errors,
-                            onProgress = onProgress,
-                            onPartialDirSnapshot = onPartialDirSnapshot,
-                        )
-                    }
-                }
-            }.awaitAll()
+                }.awaitAll()
+            }
+        }
+
+        runScanPass(tokenResult.getOrThrow())
+        if (errors[CloudServiceType.GoogleDrive] is RemoteAuthException) {
+            errors.remove(CloudServiceType.GoogleDrive)
+            val refreshedResult = googleAuthManager.getDriveBrowseAccessToken(forceRefresh = true)
+            if (refreshedResult.isFailure) {
+                val error = refreshedResult.exceptionOrNull()
+                if (error is CancellationException) throw error
+                if (error != null) errors[CloudServiceType.GoogleDrive] = error
+                return
+            }
+            runScanPass(refreshedResult.getOrThrow())
         }
     }
 

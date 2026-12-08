@@ -1,10 +1,8 @@
 package com.dollchestra.aperire.ui.settings
 
-import android.app.Activity
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
@@ -149,8 +147,6 @@ sealed interface AccountsAction {
     data object SignOutGoogle : AccountsAction
     data object SignInOneDrive : AccountsAction
     data object SignOutOneDrive : AccountsAction
-    data class DriveAuthorizationResult(val isSuccess: Boolean) : AccountsAction
-    data object PendingAuthIntentConsumed : AccountsAction
     data class UpdateSyncScope(val scope: DataScopeOptions) : AccountsAction
     data class ToggleAutoSyncEnabled(val enabled: Boolean) : AccountsAction
     data class UpdateAutoSyncScope(val scope: DataScopeOptions) : AccountsAction
@@ -177,6 +173,17 @@ fun AccountsSettingsScreen(
     LifecycleResumeEffect(viewModel) {
         viewModel.onHostResumed()
         onPauseOrDispose {}
+    }
+
+    LaunchedEffect(uiState.pendingGoogleAuthScopes) {
+        val scopes = uiState.pendingGoogleAuthScopes ?: return@LaunchedEffect
+        val activity = context.findActivity()
+        if (activity == null) {
+            viewModel.consumePendingGoogleAuthScopes()
+            viewModel.reportGoogleSignInUnavailable()
+        } else {
+            viewModel.authorizeGoogleScopes(activity, scopes)
+        }
     }
 
     LaunchedEffect(viewModel) {
@@ -241,8 +248,6 @@ fun AccountsSettingsScreen(
                     }
                 }
                 AccountsAction.SignOutOneDrive -> viewModel.signOutOneDrive()
-                is AccountsAction.DriveAuthorizationResult -> viewModel.onDriveAuthorizationResult(action.isSuccess)
-                AccountsAction.PendingAuthIntentConsumed -> viewModel.onPendingAuthIntentConsumed()
                 is AccountsAction.UpdateSyncScope -> viewModel.updateSyncScope(action.scope)
                 is AccountsAction.ToggleAutoSyncEnabled -> viewModel.setAutoSyncEnabled(action.enabled)
                 is AccountsAction.UpdateAutoSyncScope -> viewModel.updateAutoSyncScope(action.scope)
@@ -277,19 +282,6 @@ fun AccountsSettingsContent(
         avatarPickerLauncher.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
         )
-    }
-
-    val driveAuthLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        onAction(AccountsAction.DriveAuthorizationResult(result.resultCode == Activity.RESULT_OK))
-    }
-
-    LaunchedEffect(uiState.pendingAuthIntent) {
-        uiState.pendingAuthIntent?.let { pendingIntent ->
-            driveAuthLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
-            onAction(AccountsAction.PendingAuthIntentConsumed)
-        }
     }
 
     val isTaskIdle = uiState.taskState == AccountTaskState.Idle

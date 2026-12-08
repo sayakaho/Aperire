@@ -306,31 +306,61 @@ open class CloudSyncRepository(
     private suspend fun openGoogleChannel(): Result<CloudSyncChannel> {
         val profile = googleAccountStore.profileFlow.first()
         if (!profile.isConfigured) return Result.failure(RemoteBodyException("Missing Google account"))
-        val token = googleAuthManager.getAccessToken(profile.email).getOrElse { return Result.failure(it) }
+        val tokenMutex = Mutex()
+        var cachedToken: String? = null
+
+        suspend fun <T> withToken(block: suspend (String) -> Result<T>): Result<T> {
+            val token = cachedToken ?: tokenMutex.withLock {
+                cachedToken ?: googleAuthManager.getAccessToken(forceRefresh = false)
+                    .getOrElse { return Result.failure(it) }
+                    .also { cachedToken = it }
+            }
+            val firstResult = block(token)
+            if (firstResult.isFailure && firstResult.exceptionOrNull() is RemoteAuthException) {
+                val refreshed = tokenMutex.withLock {
+                    cachedToken?.takeIf { it != token }
+                        ?: googleAuthManager.getAccessToken(forceRefresh = true)
+                            .getOrElse { return Result.failure(it) }
+                            .also { cachedToken = it }
+                }
+                return block(refreshed)
+            }
+            return firstResult
+        }
+
+        // Eagerly verify/refresh token before opening channel so missing scopes fail fast.
+        googleAuthManager.getAccessToken(forceRefresh = false)
+            .onSuccess { cachedToken = it }
+            .onFailure { return Result.failure(it) }
+
         return Result.success(
             CloudSyncChannel(
                 label = "Google Drive",
-                uploadText = { name, content -> googleDriveClient.uploadText(token, name, content) },
-                downloadText = { name -> googleDriveClient.downloadText(token, name) },
+                uploadText = { name, content -> withToken { googleDriveClient.uploadText(it, name, content) } },
+                downloadText = { name -> withToken { googleDriveClient.downloadText(it, name) } },
                 listRemoteCovers = {
-                    googleDriveClient.listFileIdsByName(token).map { idsByName ->
+                    withToken { googleDriveClient.listFileIdsByName(it) }.map { idsByName ->
                         mapCoverRefs(idsByName.entries, APP_FOLDER_COVER_PREFIX, { it.key }, { it.value })
                     }
                 },
                 uploadCover = { hash, bytes ->
-                    googleDriveClient.uploadBinary(
-                        accessToken = token,
-                        fileName = coverFileName(hash, APP_FOLDER_COVER_PREFIX),
-                        contentLength = bytes.size.toLong(),
-                        knownMissing = true,
-                        inputStreamProvider = { ByteArrayInputStream(bytes) }
-                    )
+                    withToken { token ->
+                        googleDriveClient.uploadBinary(
+                            accessToken = token,
+                            fileName = coverFileName(hash, APP_FOLDER_COVER_PREFIX),
+                            contentLength = bytes.size.toLong(),
+                            knownMissing = true,
+                            inputStreamProvider = { ByteArrayInputStream(bytes) }
+                        )
+                    }
                 },
                 downloadCover = { hash, fileId, target ->
-                    if (fileId.isNotBlank()) {
-                        googleDriveClient.downloadBinaryById(token, fileId, target)
-                    } else {
-                        googleDriveClient.downloadBinary(token, coverFileName(hash, APP_FOLDER_COVER_PREFIX), target)
+                    withToken { token ->
+                        if (fileId.isNotBlank()) {
+                            googleDriveClient.downloadBinaryById(token, fileId, target)
+                        } else {
+                            googleDriveClient.downloadBinary(token, coverFileName(hash, APP_FOLDER_COVER_PREFIX), target)
+                        }
                     }
                 },
                 recordUpload = googleAccountStore::recordUpload,
