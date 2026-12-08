@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       web_reader: ${{ steps.classify.outputs.web_reader }}
+      extensions: ${{ steps.classify.outputs.extensions }}
       android: ${{ steps.classify.outputs.android }}
       icons: ${{ steps.classify.outputs.icons }}
       run_lint: ${{ steps.classify.outputs.run_lint }}
@@ -54,12 +55,15 @@ jobs:
           changed = [line.strip() for line in changed_raw.splitlines() if line.strip()]
 
           web_reader = False
+          extensions = False
           android = False
           icons = False
 
           for path in changed:
               if path.startswith("web-reader/"):
                   web_reader = True
+              if path.startswith("extensions/"):
+                  extensions = True
               if path in ("scripts/icons.ts", "scripts/icons-manifest.json") or path.startswith(
                   "app/src/main/java/com/dollchestra/aperire/ui/designsystem/icons/"
               ):
@@ -134,10 +138,11 @@ jobs:
 
           test_filters_str = ",".join(filters)
           print(f"Changed files ({len(changed)}): {', '.join(changed) or '(none)'}")
-          print(f"Plan: web_reader={web_reader} android={android} icons={icons} run_lint={run_lint} test_filters={test_filters_str or '(compile-only)'}")
+          print(f"Plan: web_reader={web_reader} extensions={extensions} android={android} icons={icons} run_lint={run_lint} test_filters={test_filters_str or '(compile-only)'}")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"web_reader={'true' if web_reader else 'false'}\n")
+              out.write(f"extensions={'true' if extensions else 'false'}\n")
               out.write(f"android={'true' if android else 'false'}\n")
               out.write(f"icons={'true' if icons else 'false'}\n")
               out.write(f"run_lint={'true' if run_lint else 'false'}\n")
@@ -168,6 +173,31 @@ jobs:
           bun run --cwd web-reader typecheck
           bun test --cwd web-reader
           bun build web-reader/src/index.ts --outfile="${RUNNER_TEMP}/reader-bridge.js" --target=browser --format=iife --minify
+
+  extensions:
+    name: Official Extensions (Typecheck, Tests & Bundle)
+    needs: plan
+    if: needs.plan.outputs.extensions == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: Install dependencies
+        working-directory: extensions
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck, test & bundle check
+        run: |
+          bun run --cwd extensions typecheck
+          bun test --cwd extensions
+          bun run --cwd extensions build -- --out-dir="${RUNNER_TEMP}/extensions-dist"
 
   android-targeted:
     name: Android (Targeted Detekt & Unit Tests)

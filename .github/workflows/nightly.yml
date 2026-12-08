@@ -93,7 +93,7 @@ jobs:
           setup-bun: "true"
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
-      - name: Verify Web Reader & AperireIcons
+      - name: Verify Web Reader, Extensions & AperireIcons
         id: web-icons
         continue-on-error: true
         run: |
@@ -103,6 +103,9 @@ jobs:
             bun install --cwd web-reader --frozen-lockfile
             bun run --cwd web-reader typecheck
             bun test --cwd web-reader
+            bun install --cwd extensions --frozen-lockfile
+            bun run --cwd extensions typecheck
+            bun test --cwd extensions
             bun run scripts/icons.ts check
           } 2>&1 | tee "${RUNNER_TEMP}/nightly-audit/web-icons.log"
 

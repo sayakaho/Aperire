@@ -142,11 +142,14 @@ jobs:
           cache-read-only: "true"
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
-      - name: Typecheck & test web-reader
+      - name: Typecheck & test web-reader and extensions
         run: |
           bun install --cwd web-reader --frozen-lockfile
           bun run --cwd web-reader typecheck
           bun test --cwd web-reader
+          bun install --cwd extensions --frozen-lockfile
+          bun run --cwd extensions typecheck
+          bun test --cwd extensions
           bun run scripts/icons.ts check
 
       - name: Run pre-release Android verification (Detekt, Unit Tests & Lint)
