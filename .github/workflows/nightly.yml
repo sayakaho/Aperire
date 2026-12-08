@@ -2,8 +2,8 @@ name: Nightly Audit & Release
 
 on:
   schedule:
-    # Daily at 18:00 UTC (02:00 UTC+8 / 03:00 JST)
-    - cron: "0 18 * * *"
+    # Daily at 18:17 UTC (02:17 UTC+8 / 03:17 JST; off-the-hour to avoid GitHub cron peak queueing)
+    - cron: "17 18 * * *"
   workflow_dispatch:
     inputs:
       force:

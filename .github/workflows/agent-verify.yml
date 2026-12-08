@@ -21,6 +21,7 @@ jobs:
       web_reader: ${{ steps.classify.outputs.web_reader }}
       android: ${{ steps.classify.outputs.android }}
       icons: ${{ steps.classify.outputs.icons }}
+      run_lint: ${{ steps.classify.outputs.run_lint }}
       test_filters: ${{ steps.classify.outputs.test_filters }}
     steps:
       - name: Checkout shadow commit and parent
@@ -72,7 +73,12 @@ jobs:
               ):
                   android = True
 
-          # 1. Explicit Verify-Tests commit trailer takes precedence (e.g., "Verify-Tests: *FooTest*,*BarTest*", "none", or "all")
+          # 1. Explicit Verify-Lint / Verify-Tests commit trailers take precedence.
+          lint_trailer = run_git("log", "-1", "--format=%(trailers:key=Verify-Lint,valueonly)", "HEAD").strip().lower()
+          run_lint = lint_trailer in ("true", "1", "yes", "debug")
+          if run_lint:
+              android = True
+
           trailer = run_git("log", "-1", "--format=%(trailers:key=Verify-Tests,valueonly)", "HEAD").strip()
           filters = []
           filter_re = re.compile(r"^[A-Za-z0-9._*$]+$")
@@ -128,12 +134,13 @@ jobs:
 
           test_filters_str = ",".join(filters)
           print(f"Changed files ({len(changed)}): {', '.join(changed) or '(none)'}")
-          print(f"Plan: web_reader={web_reader} android={android} icons={icons} test_filters={test_filters_str or '(compile-only)'}")
+          print(f"Plan: web_reader={web_reader} android={android} icons={icons} run_lint={run_lint} test_filters={test_filters_str or '(compile-only)'}")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"web_reader={'true' if web_reader else 'false'}\n")
               out.write(f"android={'true' if android else 'false'}\n")
               out.write(f"icons={'true' if icons else 'false'}\n")
+              out.write(f"run_lint={'true' if run_lint else 'false'}\n")
               out.write(f"test_filters={test_filters_str}\n")
           PY
 
@@ -167,7 +174,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.android == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Checkout shadow commit and parent
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -178,7 +185,7 @@ jobs:
       - name: Set up Android & Gradle environment (read-only cache)
         uses: ./.github/actions/setup-android-env
         with:
-          setup-bun: ${{ needs.plan.outputs.icons }}
+          setup-bun: "true"
           cache-read-only: "true"
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
@@ -190,6 +197,7 @@ jobs:
         shell: bash
         env:
           TEST_FILTERS: ${{ needs.plan.outputs.test_filters }}
+          RUN_LINT: ${{ needs.plan.outputs.run_lint }}
         run: |
           ARGS=(compileDebugKotlin compileDebugUnitTestKotlin detektDiff -PdetektBase=HEAD~1)
           if [ "$TEST_FILTERS" = "ALL" ]; then
@@ -201,14 +209,19 @@ jobs:
               [ -n "$f" ] && ARGS+=(--tests "$f")
             done
           fi
+          if [ "$RUN_LINT" = "true" ]; then
+            ARGS+=(lintDebug)
+          fi
           echo "Running: ./gradlew ${ARGS[*]} --continue --stacktrace"
           ./gradlew "${ARGS[@]}" --continue --stacktrace
 
-      - name: Upload unit test report on failure
+      - name: Upload failure reports
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: agent-verify-test-report-${{ github.sha }}
-          path: app/build/reports/tests/testDebugUnitTest
+          name: agent-verify-reports-${{ github.sha }}
+          path: |
+            app/build/reports/tests/testDebugUnitTest
+            app/build/reports/lint-results-debug.txt
           retention-days: 3
           if-no-files-found: ignore
