@@ -1,0 +1,174 @@
+<resources>
+    <!-- Top Bar & Source Switcher -->
+    <string name="discover_title">Discover</string>
+    <string name="discover_source_switch">Switch source</string>
+    <string name="discover_open_url">Open link</string>
+    <string name="discover_search">Search</string>
+    <string name="discover_close_search">Close search</string>
+    <string name="discover_search_placeholder">Search works, authors, tags…</string>
+    <string name="discover_account">Account</string>
+    <string name="discover_account_sign_in">Sign in</string>
+    <string name="discover_account_signed_in">Signed in</string>
+    <string name="discover_account_signed_in_as">Signed in as %1$s</string>
+    <string name="discover_account_not_signed_in">Not signed in</string>
+    <string name="discover_account_manage">Manage account</string>
+    <string name="discover_account_sign_out">Sign out</string>
+    <string name="discover_account_signed_out">Signed out</string>
+    <string name="discover_manage_extensions">Official book sources</string>
+
+    <!-- WebView Login -->
+    <string name="discover_login_title">Sign in to %1$s</string>
+    <string name="discover_login_sync_done">Done</string>
+    <string name="discover_login_verify_session">Check sign-in</string>
+    <string name="discover_login_verifying">Verifying sign-in…</string>
+    <string name="discover_login_synced">Sign-in synced</string>
+    <string name="discover_login_synced_as">Signed in as %1$s</string>
+    <string name="discover_login_not_detected">No active session detected yet. Complete sign-in on the page first</string>
+    <string name="discover_login_unsupported">This source does not support sign-in</string>
+
+    <!-- User Collections & Batch Download -->
+    <string name="discover_collection_sign_in_title">Sign in required</string>
+    <string name="discover_collection_sign_in_desc">Sign in to view and batch-download works from this collection</string>
+    <string name="discover_batch_select">Select</string>
+    <string name="discover_batch_download">Download (%1$d)</string>
+    <plurals name="discover_batch_selected_works">
+        <item quantity="one">%1$d work selected</item>
+        <item quantity="other">%1$d works selected</item>
+    </plurals>
+    <plurals name="discover_batch_queued_count">
+        <item quantity="one">Added %1$d work to download queue</item>
+        <item quantity="other">Added %1$d works to download queue</item>
+    </plurals>
+
+    <!-- Filters -->
+    <string name="discover_filters">Filters</string>
+    <string name="discover_filters_active_count">Filters (%1$d)</string>
+    <string name="discover_filters_reset">Reset</string>
+    <string name="discover_filters_apply">Apply</string>
+    <string name="discover_filters_apply_count">Apply (%1$d)</string>
+    <string name="discover_filters_all">All</string>
+    <string name="discover_filter_include_hint">Tap to include; tap again to exclude</string>
+    <string name="discover_filter_search_options">Filter options…</string>
+    <string name="discover_filter_clear">Clear</string>
+    <string name="discover_filter_done">Done</string>
+    <string name="discover_filter_any">Any</string>
+    <string name="discover_filter_min">Min</string>
+    <string name="discover_filter_max">Max</string>
+    <string name="discover_filter_date_start">Start date</string>
+    <string name="discover_filter_date_end">End date</string>
+    <string name="discover_filter_exclude_prefix">Exclude: %1$s</string>
+    <string name="discover_filter_selected_more">%1$s +%2$d</string>
+    <string name="discover_filter_excluded_count">Excluded %1$d</string>
+    <string name="discover_filter_options_loading">Loading options…</string>
+    <string name="discover_filter_options_empty">No matching options</string>
+    <string name="discover_filter_options_error">Unable to load options</string>
+    <string name="discover_filter_remove">Remove %1$s</string>
+
+    <!-- Work Status & Feed List -->
+    <string name="discover_in_library">In library</string>
+    <string name="discover_update_available">Update available</string>
+    <string name="discover_status_ongoing">Ongoing</string>
+    <string name="discover_status_completed">Completed</string>
+    <string name="discover_status_short">Short</string>
+    <string name="discover_status_hiatus">Hiatus</string>
+    <string name="discover_load_more">Load more</string>
+    <string name="discover_loading">Loading…</string>
+    <string name="discover_retry">Retry</string>
+    <string name="discover_refresh">Refresh</string>
+
+    <!-- Empty & Error States -->
+    <string name="discover_empty_extensions_title">No book sources available</string>
+    <string name="discover_empty_extensions_desc">Official book sources will appear here once installed</string>
+    <string name="discover_empty_results_title">No works found</string>
+    <string name="discover_empty_results_desc">Try adjusting keywords or filter criteria</string>
+    <string name="discover_error_title">Unable to load</string>
+    <string name="discover_error_rate_limited">Too many requests, please try again shortly</string>
+    <string name="discover_error_auth_required">Sign in required to access this content</string>
+    <string name="discover_error_network">Network error, please check your connection</string>
+
+    <!-- URL Resolver Dialog -->
+    <string name="discover_url_dialog_title">Open link</string>
+    <string name="discover_url_dialog_placeholder">Paste a work, episode, or author URL…</string>
+    <string name="discover_url_dialog_paste">Paste</string>
+    <string name="discover_url_dialog_open">Open</string>
+    <string name="discover_url_unrecognized">No installed source supports this link</string>
+
+    <!-- Work Detail & Chapter Selection -->
+    <string name="discover_work_download_all">Download all</string>
+    <string name="discover_work_download_selected">Download selected (%1$d)</string>
+    <string name="discover_work_open_book">Read</string>
+    <string name="discover_work_continue_reading">Continue</string>
+    <string name="discover_work_add_to_shelf">Add to shelf</string>
+    <string name="discover_work_added_to_shelf">Added to bookshelf</string>
+    <string name="discover_work_add_to_shelf_failed">Failed to add to bookshelf</string>
+    <string name="discover_work_cache_offline">Cache offline</string>
+    <string name="discover_work_cache_selected">Cache selected (%1$d)</string>
+    <string name="discover_work_cache_queued">Added to cache queue</string>
+    <string name="discover_work_chapter_cached">Cached offline</string>
+    <string name="discover_work_update_book">Update</string>
+    <string name="discover_work_open_in_browser">Open in browser</string>
+    <string name="discover_work_copy_link">Copy link</string>
+    <string name="discover_work_link_copied">Link copied</string>
+    <string name="discover_work_download_queued">Added to download queue</string>
+    <string name="discover_work_view_transfers">View transfers</string>
+    <string name="discover_transfer_units_progress">%1$d / %2$d ch</string>
+    <string name="discover_transfer_building_epub">Building EPUB…</string>
+    <string name="discover_work_section_info">Overview</string>
+    <string name="discover_work_expand">Show more</string>
+    <string name="discover_work_collapse">Show less</string>
+    <string name="discover_work_tags">Tags</string>
+    <string name="discover_work_toc">Table of contents</string>
+    <string name="discover_work_toc_empty">No chapters available</string>
+    <string name="discover_work_select_chapters">Select chapters</string>
+    <string name="discover_work_done_selection">Done</string>
+    <string name="discover_work_select_all">Select all</string>
+    <string name="discover_work_clear_selection">Clear</string>
+    <string name="discover_work_select_volume">Select section</string>
+    <string name="discover_work_reverse_order">Reverse order</string>
+    <string name="discover_work_episode_auth_required">Sign-in required</string>
+    <plurals name="discover_work_chapters_count">
+        <item quantity="one">%1$d chapter</item>
+        <item quantity="other">%1$d chapters</item>
+    </plurals>
+    <plurals name="discover_work_selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+
+    <!-- Author Profile -->
+    <string name="discover_author_title">Author</string>
+    <string name="discover_author_works">Works</string>
+    <string name="discover_author_empty_works">No published works</string>
+
+    <!-- Book Detail Remote Sync & Bookshelf Update Dot -->
+    <string name="discover_remote_source_section">Online source</string>
+    <string name="discover_remote_source_view">View source page</string>
+    <string name="discover_remote_check_updates">Check updates</string>
+    <string name="discover_remote_checking_updates">Checking…</string>
+    <string name="discover_remote_up_to_date">Already up to date</string>
+    <string name="discover_remote_updates_found">Updates available (+%1$d)</string>
+    <string name="discover_remote_update_now">Update chapters</string>
+    <string name="discover_remote_update_now_count">Update (+%1$d)</string>
+    <string name="discover_remote_check_failed">Update check failed</string>
+    <string name="discover_remote_cache_progress">Cached %1$d / %2$d chapters</string>
+    <string name="discover_remote_cache_all">Cache all offline</string>
+    <string name="discover_remote_clear_cache">Clear offline cache</string>
+    <string name="discover_remote_cache_cleared">Offline cache cleared</string>
+    <string name="bookshelf_remote_update_indicator">New chapters available</string>
+
+    <!-- Settings Official Extensions Management -->
+    <string name="extensions_management_title">Official book sources</string>
+    <string name="extensions_management_desc">Manage built-in book sources and check for parser updates</string>
+    <string name="extensions_management_section_installed">Installed sources</string>
+    <string name="extensions_management_section_updates">Updates</string>
+    <string name="extensions_management_check_updates">Check for source updates</string>
+    <string name="extensions_management_checking_updates">Checking for updates…</string>
+    <string name="extensions_management_badge_bundled">Built-in</string>
+    <string name="extensions_management_badge_hot_updated">Hot-updated</string>
+    <string name="extensions_management_up_to_date">All official sources are up to date</string>
+    <string name="extensions_management_check_failed">Update check failed: %1$s</string>
+    <plurals name="extensions_management_updated_count">
+        <item quantity="one">Updated %1$d source</item>
+        <item quantity="other">Updated %1$d sources</item>
+    </plurals>
+</resources>

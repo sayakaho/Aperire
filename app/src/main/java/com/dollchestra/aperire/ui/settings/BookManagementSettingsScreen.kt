@@ -45,6 +45,7 @@ import com.dollchestra.aperire.ui.components.cloud.formatFileSizeLabel
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.settingsSections
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -72,6 +73,7 @@ sealed interface BookManagementAction {
     data class ToggleSingleFileDirectImport(val enabled: Boolean) : BookManagementAction
     data object NavigateToImport : BookManagementAction
     data object NavigateToAccounts : BookManagementAction
+    data object NavigateToExtensions : BookManagementAction
     data object NavigateBack : BookManagementAction
 }
 
@@ -82,6 +84,7 @@ fun BookManagementSettingsScreen(
     modifier: Modifier = Modifier,
     onNavigateToImport: () -> Unit = {},
     onNavigateToAccounts: () -> Unit = {},
+    onNavigateToExtensions: () -> Unit = {},
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val persistedUris by viewModel.persistedUris.collectAsStateWithLifecycle()
@@ -148,6 +151,7 @@ fun BookManagementSettingsScreen(
                 is BookManagementAction.ToggleSingleFileDirectImport -> viewModel.setSingleFileDirectImport(action.enabled)
                 BookManagementAction.NavigateToImport -> onNavigateToImport()
                 BookManagementAction.NavigateToAccounts -> onNavigateToAccounts()
+                BookManagementAction.NavigateToExtensions -> onNavigateToExtensions()
             }
         }
     )
@@ -286,6 +290,22 @@ fun BookManagementSettingsContent(
                                 options = FILE_SIZE_OPTIONS,
                                 onOptionSelected = { onAction(BookManagementAction.SetMinFileSizeKb(it)) },
                                 labelProvider = { formatFileSizeLabel(it) }
+                            )
+                        }
+                    }
+                }
+
+                section(
+                    keyPrefix = "official_extensions",
+                    titleRes = R.string.extensions_management_title,
+                ) {
+                    segmentedGroup {
+                        item(key = "manage_extensions") {
+                            SegmentedNavigationItem(
+                                title = stringResource(R.string.extensions_management_title),
+                                subtitle = stringResource(R.string.extensions_management_desc),
+                                icon = AperireIcons.Explore,
+                                onClick = { onAction(BookManagementAction.NavigateToExtensions) },
                             )
                         }
                     }

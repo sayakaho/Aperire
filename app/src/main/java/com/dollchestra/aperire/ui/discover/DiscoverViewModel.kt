@@ -1,0 +1,845 @@
+package com.dollchestra.aperire.ui.discover
+
+import android.app.Application
+import androidx.compose.runtime.Immutable
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.extension.repo.InstalledExtensionRecord
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.ShelfState
+import com.dollchestra.aperire.domain.extension.ClickableTag
+import com.dollchestra.aperire.domain.extension.ExtensionAuthRequiredException
+import com.dollchestra.aperire.domain.extension.ExtensionAuthStatus
+import com.dollchestra.aperire.domain.extension.ExtensionCapabilities
+import com.dollchestra.aperire.domain.extension.ExtensionDownloadRequest
+import com.dollchestra.aperire.domain.extension.ExtensionDownloadSpec
+import com.dollchestra.aperire.domain.extension.FeedRequest
+import com.dollchestra.aperire.domain.extension.FeedSpec
+import com.dollchestra.aperire.domain.extension.FilterFieldSpec
+import com.dollchestra.aperire.domain.extension.FilterGroupSpec
+import com.dollchestra.aperire.domain.extension.FilterValueMap
+import com.dollchestra.aperire.domain.extension.PagedResult
+import com.dollchestra.aperire.domain.extension.RemoteBookBinding
+import com.dollchestra.aperire.domain.extension.RemoteWorkSummary
+import com.dollchestra.aperire.domain.extension.ResolvedUrlMatch
+import com.dollchestra.aperire.domain.extension.SearchRequest
+import com.dollchestra.aperire.domain.extension.UserCollectionSpec
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Immutable
+data class RemoteWorkLibraryStatus(
+    val bookId: Long,
+    val hasUnreadUpdate: Boolean,
+)
+
+@Immutable
+data class DiscoverTabActivationRequest(
+    val openSearch: Boolean = false,
+    val focusKeyboard: Boolean = false,
+)
+
+@Immutable
+data class DiscoverUiState(
+    val extensions: List<InstalledExtensionRecord> = emptyList(),
+    val selectedExtensionId: String? = null,
+    val capabilities: ExtensionCapabilities? = null,
+    val authStatus: ExtensionAuthStatus? = null,
+    val activeFeedId: String? = null,
+    val activeCollectionId: String? = null,
+    val isSearchMode: Boolean = false,
+    val searchQuery: String = "",
+    val feedFilters: Map<String, FilterValueMap> = emptyMap(),
+    val searchFilters: FilterValueMap = FilterValueMap(),
+    val dynamicFilterOptions: Map<String, DynamicFilterOptionsState> = emptyMap(),
+    val isFilterSheetVisible: Boolean = false,
+    val filterSheetInitialFieldKey: String? = null,
+    val works: List<RemoteWorkSummary> = emptyList(),
+    val page: Int = 1,
+    val hasNextPage: Boolean = false,
+    val isLoading: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val error: Throwable? = null,
+    val loadMoreError: Throwable? = null,
+    val libraryStatusByWorkKey: Map<String, RemoteWorkLibraryStatus> = emptyMap(),
+    val isSelectionMode: Boolean = false,
+    val selectedWorkIds: Set<String> = emptySet(),
+) {
+    val selectedExtension: InstalledExtensionRecord?
+        get() = extensions.firstOrNull { it.manifest.id == selectedExtensionId }
+
+    val activeFeed: FeedSpec?
+        get() = if (activeCollectionId == null) {
+            capabilities?.feeds?.firstOrNull { it.id == activeFeedId }
+        } else {
+            null
+        }
+
+    val activeCollection: UserCollectionSpec?
+        get() = activeCollectionId?.let { id ->
+            capabilities?.auth?.collections?.firstOrNull { it.id == id }
+        }
+
+    val isCollectionSignInRequired: Boolean
+        get() = !isSearchMode && activeCollectionId != null && authStatus?.isLoggedIn != true
+
+    val activeFilterSpecs: List<FilterFieldSpec>
+        get() = when {
+            isSearchMode -> capabilities?.searchFilters.orEmpty()
+            activeCollectionId != null -> emptyList()
+            else -> activeFeed?.filters.orEmpty()
+        }
+
+    val activeFilterGroups: List<FilterGroupSpec>
+        get() = when {
+            isSearchMode -> capabilities?.searchFilterGroups.orEmpty()
+            activeCollectionId != null -> emptyList()
+            else -> activeFeed?.filterGroups.orEmpty()
+        }
+
+    val activeFilterValues: FilterValueMap
+        get() = if (isSearchMode) {
+            searchFilters
+        } else {
+            activeFeedId?.let { feedFilters[it] } ?: buildDefaultFilters(activeFilterSpecs)
+        }
+
+    val activeFilterCount: Int
+        get() = countActiveFilters(activeFilterSpecs, activeFilterValues, includeSort = false)
+
+    val hasSheetFilters: Boolean
+        get() = activeFilterSpecs.any { it.showsInSheet() }
+
+    val activeFilterSummaries: List<ActiveFilterChipSummary>
+        get() = buildActiveFilterSummaries(activeFilterSpecs, activeFilterValues, dynamicFilterOptions)
+
+    fun libraryStatusFor(workId: String): RemoteWorkLibraryStatus? {
+        val extId = selectedExtensionId ?: return null
+        return libraryStatusByWorkKey[remoteWorkKey(extId, workId)]
+    }
+}
+
+fun remoteWorkKey(extensionId: String, workId: String): String = "$extensionId::$workId"
+
+class DiscoverViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val extensionRepository = AppDataRegistry.extensionRepositoryManager(application)
+    private val downloadExecutor = AppDataRegistry.extensionDownloadExecutor(application)
+    private val bookRepository = AppDataRegistry.bookRepository(application)
+    private val cloudTransferManager = AppDataRegistry.cloudTransferManager(application)
+
+    private val _uiState = MutableStateFlow(DiscoverUiState())
+    val uiState: StateFlow<DiscoverUiState> = _uiState.asStateFlow()
+
+    private val _tabActivationRequests = MutableSharedFlow<DiscoverTabActivationRequest>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val tabActivationRequests: SharedFlow<DiscoverTabActivationRequest> = _tabActivationRequests.asSharedFlow()
+
+    private val requestEpoch = AtomicLong(0L)
+    private val authEpoch = AtomicLong(0L)
+    private var loadJob: Job? = null
+    private var authJob: Job? = null
+    private val dynamicOptionJobs = HashMap<String, Job>()
+    private var initializedExtension = false
+
+    init {
+        observeExtensions()
+        observeLibraryBindings()
+    }
+
+    fun ensureLoaded() {
+        val state = _uiState.value
+        if (state.selectedExtensionId != null && state.capabilities == null && !state.isLoading) {
+            loadExtensionCapabilities(state.selectedExtensionId)
+        }
+    }
+
+    fun selectExtension(extensionId: String) {
+        if (_uiState.value.selectedExtensionId == extensionId && _uiState.value.capabilities != null) {
+            return
+        }
+        loadJob?.cancel()
+        authJob?.cancel()
+        dynamicOptionJobs.values.forEach { it.cancel() }
+        dynamicOptionJobs.clear()
+        _uiState.update {
+            it.copy(
+                selectedExtensionId = extensionId,
+                capabilities = null,
+                authStatus = null,
+                activeFeedId = null,
+                activeCollectionId = null,
+                isSearchMode = false,
+                searchQuery = "",
+                feedFilters = emptyMap(),
+                searchFilters = FilterValueMap(),
+                dynamicFilterOptions = emptyMap(),
+                isFilterSheetVisible = false,
+                filterSheetInitialFieldKey = null,
+                works = emptyList(),
+                page = 1,
+                hasNextPage = false,
+                error = null,
+                loadMoreError = null,
+                isSelectionMode = false,
+                selectedWorkIds = emptySet(),
+            )
+        }
+        loadExtensionCapabilities(extensionId)
+    }
+
+    fun selectFeed(feedId: String) {
+        val state = _uiState.value
+        val isSameFeedActive = !state.isSearchMode && state.activeCollectionId == null && state.activeFeedId == feedId
+        if (isSameFeedActive && state.works.isNotEmpty() && state.error == null) {
+            return
+        }
+        val feedSpec = state.capabilities?.feeds?.firstOrNull { it.id == feedId } ?: return
+        val existingFilters = state.feedFilters[feedId] ?: buildDefaultFilters(feedSpec.filters)
+        _uiState.update {
+            it.copy(
+                isSearchMode = false,
+                activeCollectionId = null,
+                activeFeedId = feedId,
+                feedFilters = it.feedFilters + (feedId to existingFilters),
+                error = null,
+                loadMoreError = null,
+                isSelectionMode = false,
+                selectedWorkIds = emptySet(),
+            )
+        }
+        loadFirstPage()
+    }
+
+    fun selectCollection(collectionId: String) {
+        val state = _uiState.value
+        val isSameCollectionActive = !state.isSearchMode && state.activeCollectionId == collectionId
+        if (isSameCollectionActive && state.works.isNotEmpty() && state.error == null) {
+            return
+        }
+        val collectionSpec = state.capabilities?.auth?.collections?.firstOrNull { it.id == collectionId } ?: return
+        loadJob?.cancel()
+        _uiState.update {
+            it.copy(
+                isSearchMode = false,
+                activeCollectionId = collectionSpec.id,
+                works = emptyList(),
+                page = 1,
+                hasNextPage = false,
+                isLoading = false,
+                isLoadingMore = false,
+                error = null,
+                loadMoreError = null,
+                isSelectionMode = false,
+                selectedWorkIds = emptySet(),
+            )
+        }
+        if (state.authStatus?.isLoggedIn == true) {
+            loadFirstPage()
+        } else {
+            refreshAuthStatus(loadCollectionIfAuthenticated = true)
+        }
+    }
+
+    fun refreshAuthStatus(
+        targetExtensionId: String? = _uiState.value.selectedExtensionId,
+        loadCollectionIfAuthenticated: Boolean = true,
+    ) {
+        val extId = targetExtensionId ?: return
+        if (_uiState.value.selectedExtensionId != extId) return
+        if (_uiState.value.capabilities?.auth == null) return
+        authJob?.cancel()
+        val epoch = authEpoch.incrementAndGet()
+        authJob = viewModelScope.launch {
+            val status = runCatching { extensionRepository.checkAuthStatus(extId) }
+                .getOrElse { ExtensionAuthStatus(isLoggedIn = false) }
+            if (epoch != authEpoch.get() || _uiState.value.selectedExtensionId != extId) return@launch
+            val wasLoggedIn = _uiState.value.authStatus?.isLoggedIn == true
+            _uiState.update { it.copy(authStatus = status) }
+            val current = _uiState.value
+            val shouldLoadCollection = status.isLoggedIn &&
+                loadCollectionIfAuthenticated &&
+                current.activeCollectionId != null
+            if (shouldLoadCollection && (!wasLoggedIn || current.works.isEmpty())) {
+                loadFirstPage()
+            } else if (!status.isLoggedIn && current.activeCollectionId != null) {
+                _uiState.update {
+                    it.copy(
+                        works = emptyList(),
+                        page = 1,
+                        hasNextPage = false,
+                        isLoading = false,
+                        error = null,
+                        isSelectionMode = false,
+                        selectedWorkIds = emptySet(),
+                    )
+                }
+            }
+        }
+    }
+
+    fun signOutCurrentExtension() {
+        val state = _uiState.value
+        val extId = state.selectedExtensionId ?: return
+        val domains = state.capabilities?.auth?.cookieDomains.orEmpty()
+        authJob?.cancel()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                extensionRepository.clearCookies(extId)
+            }
+            if (domains.isNotEmpty()) {
+                clearWebViewCookiesForDomains(domains)
+            }
+            if (_uiState.value.selectedExtensionId != extId) return@launch
+            _uiState.update { current ->
+                val clearList = current.activeCollectionId != null
+                current.copy(
+                    authStatus = ExtensionAuthStatus(isLoggedIn = false),
+                    works = if (clearList) emptyList() else current.works,
+                    page = if (clearList) 1 else current.page,
+                    hasNextPage = if (clearList) false else current.hasNextPage,
+                    error = if (clearList) null else current.error,
+                    isSelectionMode = if (clearList) false else current.isSelectionMode,
+                    selectedWorkIds = if (clearList) emptySet() else current.selectedWorkIds,
+                )
+            }
+        }
+    }
+
+    fun enterSearchMode() {
+        val state = _uiState.value
+        if (state.capabilities?.supportsSearch != true) return
+        val defaultSearchFilters = if (state.searchFilters == FilterValueMap()) {
+            buildDefaultFilters(state.capabilities.searchFilters)
+        } else {
+            state.searchFilters
+        }
+        _uiState.update {
+            it.copy(
+                isSearchMode = true,
+                searchFilters = defaultSearchFilters,
+                error = null,
+                loadMoreError = null,
+                isSelectionMode = false,
+                selectedWorkIds = emptySet(),
+            )
+        }
+        loadFirstPage()
+    }
+
+    fun exitSearchMode() {
+        val state = _uiState.value
+        if (!state.isSearchMode) return
+        _uiState.update {
+            it.copy(
+                isSearchMode = false,
+                isFilterSheetVisible = false,
+                filterSheetInitialFieldKey = null,
+                error = null,
+                loadMoreError = null,
+                isSelectionMode = false,
+                selectedWorkIds = emptySet(),
+            )
+        }
+        if (state.activeCollectionId != null && state.authStatus?.isLoggedIn != true) {
+            _uiState.update { it.copy(works = emptyList(), page = 1, hasNextPage = false, isLoading = false) }
+        } else {
+            loadFirstPage()
+        }
+    }
+
+    fun openFilterSheet(initialFieldKey: String? = null) {
+        if (!_uiState.value.hasSheetFilters) return
+        _uiState.update {
+            it.copy(
+                isFilterSheetVisible = true,
+                filterSheetInitialFieldKey = initialFieldKey,
+            )
+        }
+    }
+
+    fun dismissFilterSheet() {
+        _uiState.update {
+            it.copy(
+                isFilterSheetVisible = false,
+                filterSheetInitialFieldKey = null,
+            )
+        }
+    }
+
+    fun loadDynamicFilterOptions(fieldKey: String, forceRefresh: Boolean = false) {
+        val state = _uiState.value
+        val extensionId = state.selectedExtensionId ?: return
+        val existing = state.dynamicFilterOptions[fieldKey]
+        val hasCachedOrLoading = existing != null && (existing.isLoading || existing.groups.isNotEmpty())
+        if (!forceRefresh && hasCachedOrLoading) {
+            return
+        }
+        val scope = if (state.isSearchMode) "search" else (state.activeFeedId ?: "search")
+        dynamicOptionJobs[fieldKey]?.cancel()
+        _uiState.update { current ->
+            current.withDynamicFilterState(
+                fieldKey,
+                DynamicFilterOptionsState(groups = existing?.groups.orEmpty(), isLoading = true, error = null),
+            )
+        }
+        dynamicOptionJobs[fieldKey] = viewModelScope.launch {
+            val result = runCatching {
+                extensionRepository.getFilterOptions(
+                    extensionId = extensionId,
+                    scope = scope,
+                    fieldKey = fieldKey,
+                )
+            }
+            if (_uiState.value.selectedExtensionId != extensionId) return@launch
+            result.onSuccess { groups ->
+                _uiState.update { current ->
+                    current.withDynamicFilterState(
+                        fieldKey,
+                        DynamicFilterOptionsState(groups = groups, isLoading = false, error = null),
+                    )
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _uiState.update { current ->
+                    current.withDynamicFilterState(
+                        fieldKey,
+                        DynamicFilterOptionsState(
+                            groups = current.dynamicFilterOptions[fieldKey]?.groups.orEmpty(),
+                            isLoading = false,
+                            error = err.message ?: err.javaClass.simpleName,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun removeActiveFilterChip(summary: ActiveFilterChipSummary) {
+        val state = _uiState.value
+        val next = removeActiveFilterChip(
+            specs = state.activeFilterSpecs,
+            values = state.activeFilterValues,
+            summary = summary,
+        )
+        applyFilters(next)
+    }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+    }
+
+    fun submitSearch() {
+        if (!_uiState.value.isSearchMode) {
+            _uiState.update { it.copy(isSearchMode = true) }
+        }
+        loadFirstPage()
+    }
+
+    fun updateSelectFilter(key: String, value: String) {
+        val state = _uiState.value
+        if (state.isSearchMode) {
+            val next = state.searchFilters.copy(select = state.searchFilters.select + (key to value))
+            _uiState.update { it.copy(searchFilters = next) }
+        } else {
+            val feedId = state.activeFeedId ?: return
+            val current = state.activeFilterValues
+            val next = current.copy(select = current.select + (key to value))
+            _uiState.update { it.copy(feedFilters = it.feedFilters + (feedId to next)) }
+        }
+        loadFirstPage()
+    }
+
+    fun applyFilters(values: FilterValueMap) {
+        val state = _uiState.value
+        if (state.isSearchMode) {
+            _uiState.update { it.copy(searchFilters = values) }
+        } else {
+            val feedId = state.activeFeedId ?: return
+            _uiState.update { it.copy(feedFilters = it.feedFilters + (feedId to values)) }
+        }
+        loadFirstPage()
+    }
+
+    fun resetActiveFilters() {
+        val state = _uiState.value
+        applyFilters(resetFilterValuesPreservingSort(state.activeFilterSpecs, state.activeFilterValues))
+    }
+
+    fun enterSelectionMode(initialWorkId: String? = null) {
+        if (_uiState.value.works.isEmpty()) return
+        _uiState.update { current ->
+            val nextSelected = if (initialWorkId != null) {
+                current.selectedWorkIds + initialWorkId
+            } else {
+                current.selectedWorkIds
+            }
+            current.copy(isSelectionMode = true, selectedWorkIds = nextSelected)
+        }
+    }
+
+    fun toggleWorkSelection(workId: String) {
+        _uiState.update { current ->
+            val next = if (workId in current.selectedWorkIds) {
+                current.selectedWorkIds - workId
+            } else {
+                current.selectedWorkIds + workId
+            }
+            current.copy(
+                isSelectionMode = next.isNotEmpty() || current.isSelectionMode,
+                selectedWorkIds = next,
+            )
+        }
+    }
+
+    fun selectAllLoadedWorks() {
+        _uiState.update { current ->
+            val allIds = current.works.mapTo(LinkedHashSet(current.works.size)) { it.workId }
+            current.copy(isSelectionMode = allIds.isNotEmpty(), selectedWorkIds = allIds)
+        }
+    }
+
+    fun clearSelection() {
+        _uiState.update { it.copy(selectedWorkIds = emptySet()) }
+    }
+
+    fun exitSelectionMode() {
+        _uiState.update { it.copy(isSelectionMode = false, selectedWorkIds = emptySet()) }
+    }
+
+    fun enqueueSelectedWorks(): Int {
+        val state = _uiState.value
+        val extId = state.selectedExtensionId ?: return 0
+        if (state.selectedWorkIds.isEmpty()) return 0
+        val selectedWorks = state.works.filter { it.workId in state.selectedWorkIds }
+        if (selectedWorks.isEmpty()) return 0
+        val extName = state.selectedExtension?.manifest?.name ?: extId
+        for (work in selectedWorks) {
+            cloudTransferManager.enqueueExtensionDownload(
+                buildWorkDownloadRequest(
+                    work = work,
+                    extensionId = extId,
+                    extensionName = extName,
+                    existingBookId = state.libraryStatusFor(work.workId)?.bookId,
+                )
+            )
+        }
+        exitSelectionMode()
+        return selectedWorks.size
+    }
+
+    fun openSearchWithTag(extensionId: String, tag: ClickableTag) {
+        _tabActivationRequests.tryEmit(
+            DiscoverTabActivationRequest(openSearch = true, focusKeyboard = false),
+        )
+        loadJob?.cancel()
+        val epoch = requestEpoch.incrementAndGet()
+        loadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    selectedExtensionId = extensionId,
+                    isLoading = true,
+                    error = null,
+                    loadMoreError = null,
+                    isSelectionMode = false,
+                    selectedWorkIds = emptySet(),
+                )
+            }
+            val caps = runCatching { extensionRepository.getCapabilities(extensionId) }.getOrNull()
+            if (epoch != requestEpoch.get()) return@launch
+            if (caps == null) {
+                _uiState.update { it.copy(isLoading = false) }
+                return@launch
+            }
+            val (query, resolvedFilters) = resolveTagSearchQueryAndFilters(tag, caps.searchFilters)
+            _uiState.update {
+                it.copy(
+                    selectedExtensionId = extensionId,
+                    capabilities = caps,
+                    activeFeedId = it.activeFeedId ?: caps.feeds.firstOrNull()?.id,
+                    activeCollectionId = null,
+                    isSearchMode = true,
+                    searchQuery = query,
+                    searchFilters = resolvedFilters,
+                    works = emptyList(),
+                    page = 1,
+                    hasNextPage = false,
+                )
+            }
+            if (caps.auth != null) {
+                refreshAuthStatus(extensionId, loadCollectionIfAuthenticated = false)
+            }
+            fetchPageInternal(page = 1, append = false, epoch = epoch)
+        }
+    }
+
+    fun refresh() {
+        val state = _uiState.value
+        val extId = state.selectedExtensionId ?: return
+        if (state.capabilities == null) {
+            loadExtensionCapabilities(extId)
+        } else if (state.activeCollectionId != null && state.authStatus?.isLoggedIn != true) {
+            refreshAuthStatus(extId, loadCollectionIfAuthenticated = true)
+        } else {
+            loadFirstPage()
+        }
+    }
+
+    fun loadNextPage() {
+        val state = _uiState.value
+        if (state.isLoading || state.isLoadingMore || !state.hasNextPage) return
+        val epoch = requestEpoch.get()
+        val nextPage = state.page + 1
+        loadJob = viewModelScope.launch {
+            fetchPageInternal(page = nextPage, append = true, epoch = epoch)
+        }
+    }
+
+    suspend fun resolveUrl(url: String): ResolvedUrlMatch? =
+        runCatching { extensionRepository.matchUrl(url) }.getOrNull()
+
+    private fun observeExtensions() {
+        viewModelScope.launch {
+            extensionRepository.installedExtensions.collect { list ->
+                val currentSelected = _uiState.value.selectedExtensionId
+                val nextSelected = when {
+                    currentSelected != null && list.any { it.manifest.id == currentSelected } -> currentSelected
+                    else -> list.firstOrNull()?.manifest?.id
+                }
+                _uiState.update {
+                    it.copy(
+                        extensions = list,
+                        selectedExtensionId = nextSelected,
+                    )
+                }
+                if (!initializedExtension && nextSelected != null) {
+                    initializedExtension = true
+                    loadExtensionCapabilities(nextSelected)
+                }
+            }
+        }
+    }
+
+    private fun observeLibraryBindings() {
+        viewModelScope.launch {
+            combine(
+                downloadExecutor.observeAllBindings(),
+                bookRepository.observeAllBooksIncludingArchived(),
+                ::buildLibraryStatusByWorkKey,
+            ).collect { map ->
+                _uiState.update { it.copy(libraryStatusByWorkKey = map) }
+            }
+        }
+    }
+
+    private fun loadExtensionCapabilities(extensionId: String) {
+        loadJob?.cancel()
+        val epoch = requestEpoch.incrementAndGet()
+        loadJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, error = null, loadMoreError = null) }
+            val result = runCatching { extensionRepository.getCapabilities(extensionId) }
+            if (epoch != requestEpoch.get()) return@launch
+            result.onSuccess { caps ->
+                val initialFeed = caps.feeds.firstOrNull()
+                val initialFeedFilters = initialFeed?.let { mapOf(it.id to buildDefaultFilters(it.filters)) }.orEmpty()
+                val initialSearchFilters = buildDefaultFilters(caps.searchFilters)
+                _uiState.update {
+                    it.copy(
+                        capabilities = caps,
+                        activeFeedId = initialFeed?.id,
+                        activeCollectionId = null,
+                        feedFilters = initialFeedFilters,
+                        searchFilters = initialSearchFilters,
+                        isSearchMode = initialFeed == null && caps.supportsSearch,
+                    )
+                }
+                if (caps.auth != null) {
+                    refreshAuthStatus(extensionId, loadCollectionIfAuthenticated = false)
+                }
+                fetchPageInternal(page = 1, append = false, epoch = epoch)
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _uiState.update { it.copy(isLoading = false, error = err) }
+            }
+        }
+    }
+
+    private fun loadFirstPage() {
+        loadJob?.cancel()
+        val epoch = requestEpoch.incrementAndGet()
+        loadJob = viewModelScope.launch {
+            fetchPageInternal(page = 1, append = false, epoch = epoch)
+        }
+    }
+
+    private suspend fun fetchPageInternal(
+        page: Int,
+        append: Boolean,
+        epoch: Long,
+    ) {
+        val state = _uiState.value
+        val extensionId = state.selectedExtensionId ?: return
+        _uiState.update {
+            if (append) {
+                it.copy(isLoadingMore = true, loadMoreError = null)
+            } else {
+                it.copy(isLoading = true, isLoadingMore = false, error = null, loadMoreError = null)
+            }
+        }
+        val result = runCatching {
+            when {
+                state.isSearchMode -> {
+                    extensionRepository.search(
+                        extensionId = extensionId,
+                        request = SearchRequest(
+                            query = state.searchQuery.trim(),
+                            page = page,
+                            filters = state.searchFilters,
+                        ),
+                    )
+                }
+                state.activeCollectionId != null -> {
+                    extensionRepository.getUserCollection(
+                        extensionId = extensionId,
+                        collectionId = state.activeCollectionId,
+                        page = page,
+                    )
+                }
+                else -> {
+                    val feedId = state.activeFeedId
+                        ?: state.capabilities?.feeds?.firstOrNull()?.id
+                        ?: return
+                    extensionRepository.getFeed(
+                        extensionId = extensionId,
+                        request = FeedRequest(
+                            feedId = feedId,
+                            page = page,
+                            filters = state.feedFilters[feedId] ?: buildDefaultFilters(state.activeFilterSpecs),
+                        ),
+                    )
+                }
+            }
+        }
+        if (epoch != requestEpoch.get()) return
+        result.onSuccess { paged ->
+            _uiState.update { current -> current.withPageSuccess(paged, append) }
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+            _uiState.update { current -> current.withPageFailure(err, append) }
+        }
+    }
+}
+
+private fun DiscoverUiState.withDynamicFilterState(
+    fieldKey: String,
+    state: DynamicFilterOptionsState,
+): DiscoverUiState = copy(dynamicFilterOptions = dynamicFilterOptions + (fieldKey to state))
+
+private fun DiscoverUiState.withPageSuccess(
+    paged: PagedResult<RemoteWorkSummary>,
+    append: Boolean,
+): DiscoverUiState {
+    val merged = if (append) {
+        val seen = works.mapTo(HashSet(works.size)) { it.workId }
+        works + paged.items.filter { seen.add(it.workId) }
+    } else {
+        paged.items
+    }
+    return copy(
+        works = merged,
+        page = paged.page,
+        hasNextPage = paged.hasNextPage,
+        isLoading = false,
+        isLoadingMore = false,
+        error = null,
+        loadMoreError = null,
+    )
+}
+
+private fun DiscoverUiState.withPageFailure(
+    err: Throwable,
+    append: Boolean,
+): DiscoverUiState {
+    val updatedAuth = if (err is ExtensionAuthRequiredException) {
+        ExtensionAuthStatus(isLoggedIn = false)
+    } else {
+        authStatus
+    }
+    return if (append) {
+        copy(authStatus = updatedAuth, isLoadingMore = false, loadMoreError = err)
+    } else {
+        copy(authStatus = updatedAuth, isLoading = false, error = err)
+    }
+}
+
+private fun buildWorkDownloadRequest(
+    work: RemoteWorkSummary,
+    extensionId: String,
+    extensionName: String,
+    existingBookId: Long?,
+): ExtensionDownloadRequest = ExtensionDownloadRequest(
+    spec = ExtensionDownloadSpec(
+        extensionId = extensionId,
+        extensionName = extensionName,
+        remoteWorkId = work.workId,
+        remoteUrl = work.webUrl,
+        isIncrementalUpdate = existingBookId != null,
+    ),
+    displayTitle = work.title,
+    existingBookId = existingBookId,
+)
+
+private fun resolveTagSearchQueryAndFilters(
+    tag: ClickableTag,
+    searchFilters: List<FilterFieldSpec>,
+): Pair<String, FilterValueMap> {
+    val defaultFilters = buildDefaultFilters(searchFilters)
+    val key = tag.filterKey
+    val value = tag.filterValue
+    if (key.isNullOrBlank() || value.isNullOrBlank()) {
+        return tag.label to defaultFilters
+    }
+    return when (searchFilters.firstOrNull { it.key == key }) {
+        is FilterFieldSpec.Select -> "" to defaultFilters.copy(select = defaultFilters.select + (key to value))
+        is FilterFieldSpec.Text -> "" to defaultFilters.copy(text = defaultFilters.text + (key to value))
+        is FilterFieldSpec.Multi -> "" to defaultFilters.copy(include = defaultFilters.include + (key to listOf(value)))
+        else -> value to defaultFilters
+    }
+}
+
+private fun buildLibraryStatusByWorkKey(
+    bindings: List<RemoteBookBinding>,
+    books: List<Book>,
+): Map<String, RemoteWorkLibraryStatus> {
+    val bookIdByUuid = HashMap<String, Long>(books.size)
+    for (book in books) {
+        if (book.shelfState == ShelfState.ON_SHELF) {
+            bookIdByUuid[book.bookUuid] = book.id
+        }
+    }
+    val map = HashMap<String, RemoteWorkLibraryStatus>(bindings.size)
+    for (binding in bindings) {
+        val bookId = bookIdByUuid[binding.bookUuid] ?: continue
+        map[remoteWorkKey(binding.extensionId, binding.remoteWorkId)] = RemoteWorkLibraryStatus(
+            bookId = bookId,
+            hasUnreadUpdate = binding.hasUnreadRemoteUpdate,
+        )
+    }
+    return map
+}

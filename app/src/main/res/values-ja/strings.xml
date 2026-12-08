@@ -5,6 +5,7 @@
     <!-- ナビゲーション (Navigation) -->
     <string name="nav_bookshelf">本棚</string>
     <string name="nav_history">履歴</string>
+    <string name="nav_discover">探す</string>
     <string name="nav_settings">設定</string>
     <string name="nav_search">検索</string>
 

@@ -68,6 +68,7 @@ import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolErrorOutli
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolExpandLess
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolExpandMore
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolExplore
+import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolFavorite
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolFileDownload
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolFileOpen
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolFilterAlt
@@ -100,6 +101,7 @@ import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolLayers
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolLibraryBooks
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolLightMode
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolLightbulb
+import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolLink
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolLocalFlorist
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolLock
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolLockOpen
@@ -142,6 +144,7 @@ import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolSkipNext
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolSkipPrevious
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolSmartphone
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolSort
+import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolStar
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolStop
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolStorage
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolStyle
@@ -167,6 +170,7 @@ import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolVolumeUp
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolWarning
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolWeb
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolWifi
+import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolWorkspacePremium
 
 object AperireIcons {
     val AccountCircle: ImageVector get() = getSymbolAccountCircle()
@@ -227,6 +231,7 @@ object AperireIcons {
     val ExpandLess: ImageVector get() = getSymbolExpandLess()
     val ExpandMore: ImageVector get() = getSymbolExpandMore()
     val Explore: ImageVector get() = getSymbolExplore()
+    val Favorite: ImageVector get() = getSymbolFavorite()
     val FileDownload: ImageVector get() = getSymbolFileDownload()
     val FileOpen: ImageVector get() = getSymbolFileOpen()
     val FilterAlt: ImageVector get() = getSymbolFilterAlt()
@@ -259,6 +264,7 @@ object AperireIcons {
     val LibraryBooks: ImageVector get() = getSymbolLibraryBooks()
     val LightMode: ImageVector get() = getSymbolLightMode()
     val Lightbulb: ImageVector get() = getSymbolLightbulb()
+    val Link: ImageVector get() = getSymbolLink()
     val LocalFlorist: ImageVector get() = getSymbolLocalFlorist()
     val Lock: ImageVector get() = getSymbolLock()
     val LockOpen: ImageVector get() = getSymbolLockOpen()
@@ -301,6 +307,7 @@ object AperireIcons {
     val SkipPrevious: ImageVector get() = getSymbolSkipPrevious()
     val Smartphone: ImageVector get() = getSymbolSmartphone()
     val Sort: ImageVector get() = getSymbolSort()
+    val Star: ImageVector get() = getSymbolStar()
     val Stop: ImageVector get() = getSymbolStop()
     val Storage: ImageVector get() = getSymbolStorage()
     val Style: ImageVector get() = getSymbolStyle()
@@ -326,6 +333,7 @@ object AperireIcons {
     val Warning: ImageVector get() = getSymbolWarning()
     val Web: ImageVector get() = getSymbolWeb()
     val Wifi: ImageVector get() = getSymbolWifi()
+    val WorkspacePremium: ImageVector get() = getSymbolWorkspacePremium()
 }
 
 internal inline fun materialSymbol(

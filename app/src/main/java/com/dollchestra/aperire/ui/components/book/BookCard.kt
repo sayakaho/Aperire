@@ -69,6 +69,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -159,6 +161,7 @@ fun BookCard(
     progressPercent: Float = 0f,
     isUploading: Boolean = false,
     uploadProgress: Float? = null,
+    hasRemoteUpdate: Boolean = false,
     isOpeningAsCover: Boolean = false,
     isPinned: Boolean = false,
     isSelected: Boolean = false,
@@ -176,6 +179,7 @@ fun BookCard(
             progressPercent = progressPercent,
             isUploading = isUploading,
             uploadProgress = uploadProgress,
+            hasRemoteUpdate = hasRemoteUpdate,
             isSelected = isSelected,
             isInSelectionMode = isInSelectionMode,
             onLongClick = onLongClick,
@@ -190,6 +194,7 @@ fun BookCard(
             progressPercent = progressPercent,
             isUploading = isUploading,
             uploadProgress = uploadProgress,
+            hasRemoteUpdate = hasRemoteUpdate,
             isOpeningAsCover = isOpeningAsCover,
             isPinned = isPinned,
             isSelected = isSelected,
@@ -261,6 +266,7 @@ fun BookGroupCard(
     viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
     style: BookCardStyle = BookCardStyle.Default,
     uploadingBookProgressMap: Map<Long, Float?> = emptyMap(),
+    unreadUpdateBookUuids: Set<String> = emptySet(),
     coverTargetSizePx: IntSize? = null
 ) {
     when (viewMode) {
@@ -273,6 +279,7 @@ fun BookGroupCard(
             selectionState = selection.state,
             isInSelectionMode = isInSelectionMode,
             style = style,
+            hasRemoteUpdate = unreadUpdateBookUuids.isNotEmpty() && group.books.any { it.bookUuid in unreadUpdateBookUuids },
             coverTargetSizePx = coverTargetSizePx
         )
         BookshelfViewMode.List -> ListBookGroupCard(
@@ -287,7 +294,8 @@ fun BookGroupCard(
             selection = selection,
             isInSelectionMode = isInSelectionMode,
             style = style,
-            uploadingBookProgressMap = uploadingBookProgressMap
+            uploadingBookProgressMap = uploadingBookProgressMap,
+            unreadUpdateBookUuids = unreadUpdateBookUuids
         )
     }
 }
@@ -355,6 +363,7 @@ private fun GridBookCard(
     progressPercent: Float = 0f,
     isUploading: Boolean = false,
     uploadProgress: Float? = null,
+    hasRemoteUpdate: Boolean = false,
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
     onLongClick: (() -> Unit)? = null,
@@ -363,6 +372,7 @@ private fun GridBookCard(
 ) {
     val importOrigin = remember(book.sourceUri) { book.resolveImportOrigin() }
     val showOriginBadge = style.showImportOriginBadge || isUploading
+    val showUpdateDot = hasRemoteUpdate && !isInSelectionMode
 
     GridCardShell(
         onClick = onClick,
@@ -383,16 +393,25 @@ private fun GridBookCard(
                 targetSizePx = coverTargetSizePx
             )
         },
-        coverFaceOverlay = if (showOriginBadge) {
+        coverFaceOverlay = if (showOriginBadge || showUpdateDot) {
             {
-                BookCoverOriginBadge(
-                    origin = importOrigin,
-                    isUploading = isUploading,
-                    uploadProgress = uploadProgress,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                )
+                if (showUpdateDot) {
+                    RemoteUpdateIndicatorDot(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                    )
+                }
+                if (showOriginBadge) {
+                    BookCoverOriginBadge(
+                        origin = importOrigin,
+                        isUploading = isUploading,
+                        uploadProgress = uploadProgress,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                    )
+                }
             }
         } else {
             null
@@ -429,6 +448,7 @@ private fun ListBookCard(
     progressPercent: Float = 0f,
     isUploading: Boolean = false,
     uploadProgress: Float? = null,
+    hasRemoteUpdate: Boolean = false,
     isOpeningAsCover: Boolean = false,
     isPinned: Boolean = false,
     isSelected: Boolean = false,
@@ -474,6 +494,13 @@ private fun ListBookCard(
                     isOpeningAsCover = isOpeningAsCover,
                     targetSizePx = resolvedCoverSizePx
                 )
+                if (hasRemoteUpdate && !isInSelectionMode) {
+                    RemoteUpdateIndicatorDot(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(4.dp)
+                    )
+                }
                 if (showOriginBadge) {
                     BookCoverOriginBadge(
                         origin = importOrigin,
@@ -634,6 +661,7 @@ private fun GridBookGroupCard(
     selectionState: BookCardSelectionState = BookCardSelectionState.None,
     isInSelectionMode: Boolean = false,
     style: BookCardStyle = BookCardStyle.Default,
+    hasRemoteUpdate: Boolean = false,
     coverTargetSizePx: IntSize? = null
 ) {
     GridCardShell(
@@ -653,6 +681,17 @@ private fun GridBookGroupCard(
                 coverTargetSizePx = coverTargetSizePx,
                 modifier = Modifier.fillMaxWidth()
             )
+        },
+        coverFaceOverlay = if (hasRemoteUpdate && !isInSelectionMode) {
+            {
+                RemoteUpdateIndicatorDot(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                )
+            }
+        } else {
+            null
         },
         subtitleContent = {
             Text(
@@ -679,7 +718,8 @@ private fun ListBookGroupCard(
     selection: BookGroupSelection = BookGroupSelection.None,
     isInSelectionMode: Boolean = false,
     style: BookCardStyle = BookCardStyle.Default,
-    uploadingBookProgressMap: Map<Long, Float?> = emptyMap()
+    uploadingBookProgressMap: Map<Long, Float?> = emptyMap(),
+    unreadUpdateBookUuids: Set<String> = emptySet()
 ) {
     val selectionState = selection.state
     val selectedBookIds = selection.selectedBookIds
@@ -796,6 +836,7 @@ private fun ListBookGroupCard(
                         showImportOriginBadge = style.showImportOriginBadge,
                         isUploading = isBookUploading,
                         uploadProgress = bookUploadProgress,
+                        hasRemoteUpdate = book.bookUuid in unreadUpdateBookUuids,
                         targetSizePx = galleryTargetSizePx,
                         modifier = Modifier.animateItem(
                             fadeInSpec = MotionTokens.SmoothPlacementFloat,
@@ -1089,7 +1130,8 @@ private fun GalleryBookItem(
     isUploading: Boolean,
     uploadProgress: Float?,
     targetSizePx: IntSize,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hasRemoteUpdate: Boolean = false,
 ) {
     val coverShape = bookCoverShape(skeuomorphic)
     val selectionState = BookCardSelectionState.fromBoolean(isSelected)
@@ -1145,6 +1187,14 @@ private fun GalleryBookItem(
                 }
         )
 
+        if (hasRemoteUpdate && !isInSelectionMode) {
+            RemoteUpdateIndicatorDot(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(4.dp)
+            )
+        }
+
         if (showOriginBadge) {
             BookCoverOriginBadge(
                 origin = importOrigin,
@@ -1178,6 +1228,19 @@ private fun resolveListBookBadgeEndInset(
     isSelectionActive -> 32.dp
     isPinned -> 28.dp
     else -> 0.dp
+}
+
+@Composable
+private fun RemoteUpdateIndicatorDot(modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.bookshelf_remote_update_indicator)
+    Box(
+        modifier = modifier
+            .size(9.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.tertiary)
+            .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
+            .semantics { contentDescription = label }
+    )
 }
 
 @Composable

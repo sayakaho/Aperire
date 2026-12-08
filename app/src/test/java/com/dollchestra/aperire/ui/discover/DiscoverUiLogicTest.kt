@@ -1,0 +1,382 @@
+package com.dollchestra.aperire.ui.discover
+
+import com.dollchestra.aperire.domain.book.Book
+import com.dollchestra.aperire.domain.book.BookImportOrigin
+import com.dollchestra.aperire.domain.book.BookSource
+import com.dollchestra.aperire.domain.book.BookSourceOrigin
+import com.dollchestra.aperire.domain.book.ShelfState
+import com.dollchestra.aperire.domain.book.extractLocalRelativeSubdirectories
+import com.dollchestra.aperire.domain.book.isOpeningAsCover
+import com.dollchestra.aperire.domain.book.resolveImportOrigin
+import com.dollchestra.aperire.domain.extension.DateRangeFilterValue
+import com.dollchestra.aperire.domain.extension.DateRangePreset
+import com.dollchestra.aperire.domain.extension.ExtensionAuthSpec
+import com.dollchestra.aperire.domain.extension.ExtensionAuthStatus
+import com.dollchestra.aperire.domain.extension.ExtensionCapabilities
+import com.dollchestra.aperire.domain.extension.ExtensionDownloadSpec
+import com.dollchestra.aperire.domain.extension.FeedSpec
+import com.dollchestra.aperire.domain.extension.FilterFieldSpec
+import com.dollchestra.aperire.domain.extension.FilterOption
+import com.dollchestra.aperire.domain.extension.FilterOptionGroup
+import com.dollchestra.aperire.domain.extension.FilterPlacement
+import com.dollchestra.aperire.domain.extension.FilterRole
+import com.dollchestra.aperire.domain.extension.FilterValueMap
+import com.dollchestra.aperire.domain.extension.RangeFilterValue
+import com.dollchestra.aperire.domain.extension.RangePreset
+import com.dollchestra.aperire.domain.extension.UserCollectionSpec
+import com.dollchestra.aperire.domain.library.CloudTransferDirection
+import com.dollchestra.aperire.domain.library.CloudTransferSnapshot
+import com.dollchestra.aperire.domain.library.CloudTransferStatus
+import com.dollchestra.aperire.domain.library.CloudTransferTask
+import com.dollchestra.aperire.ui.navigation.extractFirstHttpUrl
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DiscoverUiLogicTest {
+
+    @Test
+    fun buildDefaultFilters_populatesSelectAndTrueToggleDefaults() {
+        val specs = listOf(
+            FilterFieldSpec.Select(
+                key = "period",
+                label = "Period",
+                options = listOf(FilterOption("daily", "Daily"), FilterOption("weekly", "Weekly")),
+                defaultValue = "daily",
+                role = FilterRole.Sort,
+                placement = FilterPlacement.Bar,
+            ),
+            FilterFieldSpec.Toggle(
+                key = "exclude_r18",
+                label = "Exclude R18",
+                defaultValue = true,
+            ),
+            FilterFieldSpec.Toggle(
+                key = "only_completed",
+                label = "Completed",
+                defaultValue = false,
+            ),
+            FilterFieldSpec.Text(
+                key = "tag",
+                label = "Tag",
+            ),
+        )
+
+        val defaults = buildDefaultFilters(specs)
+        assertEquals(mapOf("period" to "daily"), defaults.select)
+        assertEquals(mapOf("exclude_r18" to true), defaults.toggle)
+        assertEquals(0, countActiveFilters(specs, defaults))
+    }
+
+    @Test
+    fun countActiveFilters_excludesSortAndCountsAllFilterTypesAndSupportsRemoval() {
+        val specs = listOf(
+            FilterFieldSpec.Select(
+                key = "order",
+                label = "Order",
+                options = listOf(FilterOption("weekly", "Weekly"), FilterOption("popular", "Popular")),
+                defaultValue = "weekly",
+                role = FilterRole.Sort,
+                placement = FilterPlacement.Bar,
+            ),
+            FilterFieldSpec.Select(
+                key = "status",
+                label = "Status",
+                options = listOf(FilterOption("all", "All"), FilterOption("completed", "Completed")),
+                defaultValue = "all",
+            ),
+            FilterFieldSpec.Multi(
+                key = "conditions",
+                label = "Conditions",
+                options = listOf(
+                    FilterOption("CRUEL", "Cruel"),
+                    FilterOption("HAS_PUBLICATION", "Published"),
+                ),
+                supportsExclude = true,
+            ),
+            FilterFieldSpec.Range(
+                key = "char_count",
+                label = "Length",
+                unit = "chars",
+                presets = listOf(RangePreset("100000-", "Long", min = 100000)),
+            ),
+            FilterFieldSpec.DateRange(
+                key = "published_date",
+                label = "Published",
+                presets = listOf(DateRangePreset("7days", "7 days")),
+            ),
+            FilterFieldSpec.Toggle(
+                key = "completed",
+                label = "Completed",
+                defaultValue = false,
+            ),
+            FilterFieldSpec.Text(
+                key = "tag",
+                label = "Tag",
+            ),
+        )
+
+        val modified = FilterValueMap(
+            select = mapOf("order" to "popular", "status" to "completed"),
+            include = mapOf("conditions" to listOf("HAS_PUBLICATION")),
+            exclude = mapOf("conditions" to listOf("CRUEL")),
+            range = mapOf("char_count" to RangeFilterValue(preset = "100000-", min = 100000)),
+            dateRange = mapOf("published_date" to DateRangeFilterValue(preset = "7days")),
+            toggle = mapOf("completed" to true),
+            text = mapOf("tag" to "異世界"),
+        )
+        // Sort field ("order") must not be counted in active filter count.
+        assertEquals(6, countActiveFilters(specs, modified))
+        assertFalse(specs[0].showsInSheet())
+        assertTrue(specs[0].showsInBar())
+
+        val reset = resetFilterValuesPreservingSort(specs, modified)
+        assertEquals("popular", reset.select["order"])
+        assertEquals("all", reset.select["status"])
+        assertEquals(0, countActiveFilters(specs, reset))
+
+        val summaries = buildActiveFilterSummaries(specs, modified)
+        val cruelChip = summaries.first { it.fieldKey == "conditions" && it.isExcluded }
+        val afterRemove = removeActiveFilterChip(specs, modified, cruelChip)
+        assertTrue(afterRemove.exclude["conditions"].isNullOrEmpty())
+        assertEquals(listOf("HAS_PUBLICATION"), afterRemove.include["conditions"])
+
+        val grouped = listOf(
+            FilterOptionGroup("职业", listOf(FilterOption("knight", "騎士"), FilterOption("mage", "賢者"))),
+            FilterOptionGroup("展开", listOf(FilterOption("isekai", "異世界転生"))),
+        )
+        val filtered = filterOptionGroupsByQuery(grouped, "騎士")
+        assertEquals(1, filtered.size)
+        assertEquals(listOf("knight"), filtered.first().options.map { it.value })
+    }
+
+    @Test
+    fun extractFirstHttpUrl_parsesSharedJapaneseTextAndStripsTrailingPunctuation() {
+        val shared = "『星降る夜に』 - カクヨム https://kakuyomu.jp/works/16818093074123456789。"
+        assertEquals(
+            "https://kakuyomu.jp/works/16818093074123456789",
+            extractFirstHttpUrl(shared),
+        )
+        assertEquals(
+            "https://kakuyomu.jp/works/123/episodes/456",
+            extractFirstHttpUrl("Check this out: https://kakuyomu.jp/works/123/episodes/456!"),
+        )
+        assertNull(extractFirstHttpUrl("just plain text without a link"))
+    }
+
+    @Test
+    fun extensionSourceUri_resolvesToOnlinePluginOriginWithoutLocalSubdirs() {
+        val uri = "ext://jp.kakuyomu/16818093074123456789"
+        assertEquals(BookSourceOrigin.ONLINE_PLUGIN, BookSourceOrigin.inferFromUri(uri))
+
+        val book = Book(
+            id = 1L,
+            bookUuid = "uuid-1",
+            title = "Sample",
+            source = BookSource(
+                bookId = 1L,
+                originType = BookSourceOrigin.inferFromUri(uri),
+                originUri = uri,
+                localFileUri = "/sandbox/sample.epub",
+            ),
+        )
+        assertEquals(BookImportOrigin.OnlinePlugin, book.resolveImportOrigin())
+        assertTrue(book.extractLocalRelativeSubdirectories().isEmpty())
+    }
+
+    @Test
+    fun discoverUiState_derivesCollectionSignInRequirementAndClearsFeedFilters() {
+        val caps = ExtensionCapabilities(
+            feeds = listOf(
+                FeedSpec(
+                    id = "rankings",
+                    label = "Rankings",
+                    filters = listOf(
+                        FilterFieldSpec.Select(
+                            key = "period",
+                            label = "Period",
+                            options = listOf(FilterOption("weekly", "Weekly")),
+                            defaultValue = "weekly",
+                        )
+                    ),
+                )
+            ),
+            auth = ExtensionAuthSpec(
+                loginUrl = "https://kakuyomu.jp/login",
+                cookieDomains = listOf("kakuyomu.jp"),
+                collections = listOf(UserCollectionSpec("following", "Following")),
+            ),
+        )
+
+        val unauthenticatedCollection = DiscoverUiState(
+            selectedExtensionId = "jp.kakuyomu",
+            capabilities = caps,
+            activeFeedId = "rankings",
+            activeCollectionId = "following",
+            authStatus = ExtensionAuthStatus(isLoggedIn = false),
+        )
+        assertTrue(unauthenticatedCollection.isCollectionSignInRequired)
+        assertEquals("following", unauthenticatedCollection.activeCollection?.id)
+        assertNull(unauthenticatedCollection.activeFeed)
+        assertTrue(unauthenticatedCollection.activeFilterSpecs.isEmpty())
+
+        val authenticatedCollection = unauthenticatedCollection.copy(
+            authStatus = ExtensionAuthStatus(isLoggedIn = true, displayName = "Reader"),
+        )
+        assertFalse(authenticatedCollection.isCollectionSignInRequired)
+    }
+
+    @Test
+    fun shouldProbeSession_respectsDomainsLoginPathAndCookies() {
+        val strictSpec = ExtensionAuthSpec(
+            loginUrl = "https://kakuyomu.jp/auth/login",
+            cookieDomains = listOf("kakuyomu.jp"),
+            requiredCookieNames = listOf("_kakuyomu_session"),
+        )
+        val openCookieSpec = strictSpec.copy(requiredCookieNames = emptyList())
+
+        assertFalse(
+            shouldProbeSession(
+                finishedUrl = "https://accounts.google.com/o/oauth2/auth",
+                authSpec = strictSpec,
+                domainCookies = mapOf("kakuyomu.jp" to "_kakuyomu_session=abc"),
+            )
+        )
+        assertFalse(
+            shouldProbeSession(
+                finishedUrl = "https://kakuyomu.jp.evil.com/my",
+                authSpec = openCookieSpec,
+                domainCookies = mapOf("kakuyomu.jp" to "session=abc"),
+            )
+        )
+        assertFalse(
+            shouldProbeSession(
+                finishedUrl = "https://kakuyomu.jp/auth/login?location=%2F",
+                authSpec = openCookieSpec,
+                domainCookies = mapOf("kakuyomu.jp" to "session=abc"),
+            )
+        )
+        assertFalse(
+            shouldProbeSession(
+                finishedUrl = "https://kakuyomu.jp/login?next=%2Fmy",
+                authSpec = strictSpec,
+                domainCookies = mapOf("kakuyomu.jp" to "_kakuyomu_session=abc"),
+            )
+        )
+        assertFalse(
+            shouldProbeSession(
+                finishedUrl = "https://kakuyomu.jp/my",
+                authSpec = openCookieSpec,
+                domainCookies = emptyMap(),
+            )
+        )
+        assertFalse(
+            shouldProbeSession(
+                finishedUrl = "https://kakuyomu.jp/my",
+                authSpec = strictSpec,
+                domainCookies = mapOf("kakuyomu.jp" to "other_cookie=1"),
+            )
+        )
+        assertFalse(
+            shouldProbeSession(
+                finishedUrl = "https://kakuyomu.jp/my",
+                authSpec = strictSpec,
+                domainCookies = mapOf("kakuyomu.jp" to "_kakuyomu_session="),
+            )
+        )
+        assertTrue(
+            shouldProbeSession(
+                finishedUrl = "https://kakuyomu.jp/oauth/login_complete",
+                authSpec = strictSpec,
+                domainCookies = mapOf("kakuyomu.jp" to "_kakuyomu_session=xyz"),
+            )
+        )
+        assertTrue(
+            shouldProbeSession(
+                finishedUrl = "https://kakuyomu.jp/",
+                authSpec = openCookieSpec,
+                domainCookies = mapOf("kakuyomu.jp" to "session=xyz"),
+            )
+        )
+        assertTrue(
+            shouldProbeSession(
+                finishedUrl = "https://m.kakuyomu.jp/my",
+                authSpec = openCookieSpec,
+                domainCookies = mapOf("kakuyomu.jp" to "session=xyz"),
+            )
+        )
+    }
+
+    @Test
+    fun cloudTransferUnitProgress_computesTaskAndMixedSnapshotProgress() {
+        val spec = ExtensionDownloadSpec(
+            extensionId = "jp.kakuyomu",
+            extensionName = "Kakuyomu",
+            remoteWorkId = "999",
+            remoteUrl = "https://kakuyomu.jp/works/999",
+        )
+        val unitTask = CloudTransferTask(
+            taskId = "t-ext",
+            direction = CloudTransferDirection.Download,
+            fileName = "Sample.epub",
+            displayTitle = "Sample",
+            extensionDownload = spec,
+            totalUnits = 10,
+            completedUnits = 4,
+            status = CloudTransferStatus.Downloading,
+        )
+        assertTrue(unitTask.isUnitProgress)
+        assertEquals(0.4f, unitTask.progress!!, 0.001f)
+        assertEquals("https://kakuyomu.jp/works/999", unitTask.remoteDisplayPath)
+        assertEquals(1f, unitTask.copy(status = CloudTransferStatus.Importing).progress!!, 0.001f)
+
+        val bytesTask = CloudTransferTask(
+            taskId = "t-cloud",
+            direction = CloudTransferDirection.Download,
+            fileName = "Cloud.epub",
+            displayTitle = "Cloud",
+            totalBytes = 1000L,
+            transferredBytes = 800L,
+            status = CloudTransferStatus.Downloading,
+        )
+        val snapshot = CloudTransferSnapshot(
+            tasks = listOf(unitTask, bytesTask),
+            activeBatchTaskIds = setOf("t-ext", "t-cloud"),
+        )
+        assertEquals(0.6f, snapshot.overallProgress!!, 0.001f)
+    }
+
+    @Test
+    fun zeroDownloadOnlineBook_isReadableExportableAndDoesNotOpenAsCover() {
+        val canonicalBook = Book(
+            id = 10L,
+            bookUuid = "online-uuid",
+            title = "Web Novel",
+            coverPath = "/covers/online.jpg",
+            source = BookSource(
+                bookId = 10L,
+                originType = BookSourceOrigin.ONLINE_PLUGIN,
+                originUri = "ext://jp.kakuyomu/work/16818093074123456789",
+                localFileUri = null,
+            ),
+        )
+        assertFalse(canonicalBook.hasLocalSource)
+        assertTrue(canonicalBook.isOnlineStreamable)
+        assertTrue(canonicalBook.isReadable)
+        assertTrue(canonicalBook.canExportEpub)
+        assertEquals("jp.kakuyomu" to "16818093074123456789", canonicalBook.parseOnlineExtensionKey())
+        assertFalse(canonicalBook.isOpeningAsCover(0))
+
+        val legacyUriBook = canonicalBook.copy(
+            source = canonicalBook.source!!.copy(originUri = "ext://jp.kakuyomu/16818093074123456789"),
+        )
+        assertEquals("jp.kakuyomu" to "16818093074123456789", legacyUriBook.parseOnlineExtensionKey())
+
+        val archivedOnlineBook = canonicalBook.copy(shelfState = ShelfState.ARCHIVED)
+        assertFalse(archivedOnlineBook.isOnlineStreamable)
+        assertFalse(archivedOnlineBook.isReadable)
+        assertFalse(archivedOnlineBook.canExportEpub)
+    }
+}

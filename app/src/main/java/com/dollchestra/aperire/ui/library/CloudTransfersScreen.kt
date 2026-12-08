@@ -630,7 +630,7 @@ private fun CloudTransferTaskRow(
 ) {
     val isUpload = task.direction == CloudTransferDirection.Upload
     val isLocalImport = task.direction == CloudTransferDirection.LocalImport
-    val serviceLabel = when (task.serviceType) {
+    val serviceLabel = task.extensionDownload?.extensionName ?: when (task.serviceType) {
         CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_source_webdav)
         CloudServiceType.S3 -> stringResource(R.string.cloud_import_source_s3)
         CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_source_google_drive)
@@ -648,12 +648,20 @@ private fun CloudTransferTaskRow(
             "$serviceLabel · $queuedText"
         }
         CloudTransferStatus.Downloading -> {
-            val bytesText = formatTransferBytesText(
-                transferred = task.transferredBytes,
-                total = task.totalBytes,
-                fallback = stringResource(R.string.cloud_transfers_status_downloading)
-            )
-            "$serviceLabel · $bytesText"
+            val progressText = if (task.isUnitProgress) {
+                stringResource(
+                    R.string.discover_transfer_units_progress,
+                    task.completedUnits,
+                    task.totalUnits,
+                )
+            } else {
+                formatTransferBytesText(
+                    transferred = task.transferredBytes,
+                    total = task.totalBytes,
+                    fallback = stringResource(R.string.cloud_transfers_status_downloading)
+                )
+            }
+            "$serviceLabel · $progressText"
         }
         CloudTransferStatus.Uploading -> {
             val bytesText = formatTransferBytesText(
@@ -663,13 +671,28 @@ private fun CloudTransferTaskRow(
             )
             "$serviceLabel · $bytesText"
         }
-        CloudTransferStatus.Importing -> "$serviceLabel · ${stringResource(R.string.cloud_transfers_status_importing)}"
+        CloudTransferStatus.Importing -> {
+            val importingLabel = if (task.extensionDownload != null) {
+                stringResource(R.string.discover_transfer_building_epub)
+            } else {
+                stringResource(R.string.cloud_transfers_status_importing)
+            }
+            "$serviceLabel · $importingLabel"
+        }
         CloudTransferStatus.Paused -> {
             val pausedLabel = stringResource(R.string.cloud_transfers_status_paused)
-            if (task.totalBytes > 0L && task.transferredBytes > 0L) {
-                "$serviceLabel · $pausedLabel · ${task.transferredBytes.formatFileSize()} / ${task.totalBytes.formatFileSize()}"
-            } else {
-                "$serviceLabel · $pausedLabel"
+            when {
+                task.isUnitProgress && task.completedUnits > 0 -> {
+                    val unitsText = stringResource(
+                        R.string.discover_transfer_units_progress,
+                        task.completedUnits,
+                        task.totalUnits,
+                    )
+                    "$serviceLabel · $pausedLabel · $unitsText"
+                }
+                task.totalBytes > 0L && task.transferredBytes > 0L ->
+                    "$serviceLabel · $pausedLabel · ${task.transferredBytes.formatFileSize()} / ${task.totalBytes.formatFileSize()}"
+                else -> "$serviceLabel · $pausedLabel"
             }
         }
         CloudTransferStatus.Completed -> {
