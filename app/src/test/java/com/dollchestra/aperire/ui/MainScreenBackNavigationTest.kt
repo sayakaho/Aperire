@@ -83,6 +83,15 @@ class MainScreenBackNavigationTest {
         assertFalse(policyHistory.isSearchBackEnabled)
         assertTrue(policyHistory.isTabBackEnabled)
 
+        val policyDiscover = MainBackNavigationPolicy(
+            selectedTab = MainNavTab.Discover,
+            isSearchOpen = false,
+        )
+
+        assertEquals(MainBackAction.NavigateToBookshelf, policyDiscover.resolveBackAction())
+        assertFalse(policyDiscover.isSearchBackEnabled)
+        assertTrue(policyDiscover.isTabBackEnabled)
+
         val policySettings = MainBackNavigationPolicy(
             selectedTab = MainNavTab.Settings,
             isSearchOpen = false,

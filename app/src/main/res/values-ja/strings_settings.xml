@@ -15,6 +15,11 @@
     <string name="settings_category_data_desc">ストレージ内訳、キャッシュ削除、バックアップ</string>
     <string name="settings_category_about">アプリについて</string>
     <string name="settings_category_about_desc">バージョン情報、オープンソースライセンス、更新確認</string>
+    <string name="settings_search_placeholder">設定を検索…</string>
+    <string name="settings_search_empty_title">該当する設定がありません</string>
+    <string name="settings_search_empty_desc">別のキーワードやカテゴリをお試しください</string>
+    <string name="settings_search_section_results">一致する設定 (%1$d)</string>
+    <string name="settings_search_breadcrumb">%1$s · %2$s</string>
 
     <!-- 外観とテーマ設定 (Appearance & Themes) -->
     <string name="appearance_title">外観</string>

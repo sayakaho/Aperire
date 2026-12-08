@@ -15,6 +15,11 @@
     <string name="settings_category_data_desc">空间占用明细、缓存清理与备份</string>
     <string name="settings_category_about">关于</string>
     <string name="settings_category_about_desc">版本信息、开源许可与检查更新</string>
+    <string name="settings_search_placeholder">搜索设置选项…</string>
+    <string name="settings_search_empty_title">未找到匹配的设置</string>
+    <string name="settings_search_empty_desc">请尝试其他关键词或切换分组</string>
+    <string name="settings_search_section_results">匹配的设置（%1$d）</string>
+    <string name="settings_search_breadcrumb">%1$s · %2$s</string>
 
     <!-- 外观与主题设置 (Appearance & Themes) -->
     <string name="appearance_title">外观</string>

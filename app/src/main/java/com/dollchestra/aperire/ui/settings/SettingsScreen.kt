@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,10 +59,13 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
+import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.designsystem.kit.LocalEmbeddedInDetailPane
 import com.dollchestra.aperire.ui.designsystem.kit.LocalScaffoldTopBarLeadingAction
+import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.aperireTopEdgeFade
 import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
@@ -71,6 +76,7 @@ import com.dollchestra.aperire.ui.navigation.BookshelfImportRoute
 import com.dollchestra.aperire.ui.navigation.CategoryManagementRoute
 import com.dollchestra.aperire.ui.navigation.CustomCssEditorRoute
 import com.dollchestra.aperire.ui.navigation.DeveloperOptionsRoute
+import com.dollchestra.aperire.ui.navigation.ExtensionManagementRoute
 import com.dollchestra.aperire.ui.navigation.GroupAliasManagementRoute
 import com.dollchestra.aperire.ui.navigation.LicensesRoute
 import com.dollchestra.aperire.ui.navigation.PalettePreviewRoute
@@ -160,6 +166,11 @@ fun SettingsScreen(
     onNavigateToCategory: (SettingsCategory) -> Unit = {},
     onAccountClick: () -> Unit = {},
     onOpenRoute: ((RegularRoute) -> Unit)? = null,
+    searchQuery: String = "",
+    searchGroup: SettingsSearchGroup? = null,
+    isSearchActive: Boolean = false,
+    onSearchMatchCountChange: (Int) -> Unit = {},
+    onSearchResultNavigate: () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     scrollToTopController: DockScrollToTopController? = null,
 ) {
@@ -167,6 +178,22 @@ fun SettingsScreen(
     val adaptiveLayout = currentAperireAdaptiveLayout()
     val useTwoPane = adaptiveLayout.isExpanded && onOpenRoute != null
     var selectedPane by rememberSaveable { mutableStateOf(SettingsPaneDestination.Appearance) }
+
+    val searchIndex = remember(context, context.resources.configuration.locales) {
+        buildResolvedSettingsSearchIndex(context)
+    }
+    val isShowingSearchResults = isSearchActive && (searchQuery.isNotBlank() || searchGroup != null)
+    val searchResults = remember(searchIndex, searchQuery, searchGroup, isShowingSearchResults) {
+        if (isShowingSearchResults) {
+            filterSettingsSearchItems(searchIndex, searchQuery, searchGroup)
+        } else {
+            emptyList()
+        }
+    }
+    val latestOnSearchMatchCountChange by rememberUpdatedState(onSearchMatchCountChange)
+    LaunchedEffect(searchResults.size, isShowingSearchResults) {
+        latestOnSearchMatchCountChange(if (isShowingSearchResults) searchResults.size else 0)
+    }
 
     LaunchedEffect(context) {
         AppWarmupCoordinator.warmupSettingsHub(context)
@@ -188,6 +215,19 @@ fun SettingsScreen(
         }
     }
 
+    val handleSearchTarget: (SettingsSearchTarget) -> Unit = remember(handleAction, onOpenRoute, onSearchResultNavigate) {
+        { target: SettingsSearchTarget ->
+            onSearchResultNavigate()
+            when (target) {
+                SettingsSearchTarget.OpenAccounts -> handleAction(SettingsAction.OpenAccount)
+                is SettingsSearchTarget.OpenCategory -> handleAction(SettingsAction.NavigateToCategory(target.category))
+                is SettingsSearchTarget.OpenRoute -> {
+                    onOpenRoute?.invoke(target.route)
+                }
+            }
+        }
+    }
+
     if (adaptiveLayout.isExpanded && onOpenRoute != null) {
         val openSubRoute = onOpenRoute
         Row(modifier = modifier.fillMaxSize()) {
@@ -199,6 +239,9 @@ fun SettingsScreen(
                 userAvatar = userAvatar,
                 onAction = handleAction,
                 selectedDestination = selectedPane,
+                isShowingSearchResults = isShowingSearchResults,
+                searchResults = searchResults,
+                onSearchResultClick = handleSearchTarget,
                 contentWidth = AperireContentWidth.FullBleed,
                 actions = actions,
                 scrollToTopController = scrollToTopController,
@@ -243,6 +286,9 @@ fun SettingsScreen(
             s3Config = s3Config,
             userAvatar = userAvatar,
             onAction = handleAction,
+            isShowingSearchResults = isShowingSearchResults,
+            searchResults = searchResults,
+            onSearchResultClick = handleSearchTarget,
             actions = actions,
             scrollToTopController = scrollToTopController,
             modifier = modifier,
@@ -276,6 +322,7 @@ private fun SettingsEmbeddedDetailPane(
                 onBack = {},
                 onNavigateToImport = { onOpenRoute(BookshelfImportRoute) },
                 onNavigateToAccounts = { onSelectDestination(SettingsPaneDestination.Accounts) },
+                onNavigateToExtensions = { onOpenRoute(ExtensionManagementRoute) },
             )
         }
         SettingsPaneDestination.Bookshelf -> {
@@ -316,6 +363,9 @@ fun SettingsContent(
     s3Config: S3Config = S3Config(),
     userAvatar: UserAvatar = UserAvatar.DEFAULT,
     selectedDestination: SettingsPaneDestination? = null,
+    isShowingSearchResults: Boolean = false,
+    searchResults: List<ResolvedSettingsSearchItem> = emptyList(),
+    onSearchResultClick: (SettingsSearchTarget) -> Unit = {},
     contentWidth: AperireContentWidth = AperireContentWidth.Readable,
     actions: @Composable RowScope.() -> Unit = {},
     scrollToTopController: DockScrollToTopController? = null,
@@ -346,41 +396,88 @@ fun SettingsContent(
                     scrollOffsetPxProvider = { listState.headerFeatherScrollOffsetPx() },
                 )
         ) {
-            segmentedGroup(
-                keyPrefix = "account_section",
-                bottomSpacing = SettingsDefaults.AccountSectionSpacing,
-            ) {
-                item(key = "account_card", contentType = "account_card") {
-                    SettingsAccountCard(
-                        googleProfile = googleProfile,
-                        oneDriveProfile = oneDriveProfile,
-                        webDavConfig = webDavConfig,
-                        s3Config = s3Config,
-                        userAvatar = userAvatar,
-                        selected = selectedDestination == SettingsPaneDestination.Accounts,
-                        showTrailingChevron = !isTwoPaneMaster,
-                        onClick = { onAction(SettingsAction.OpenAccount) }
-                    )
+            if (isShowingSearchResults) {
+                if (searchResults.isEmpty()) {
+                    item(key = "settings_search_empty", contentType = "empty_state") {
+                        ExpressiveEmptyState(
+                            icon = AperireIcons.SearchOff,
+                            title = stringResource(R.string.settings_search_empty_title),
+                            description = stringResource(R.string.settings_search_empty_desc),
+                            decoration = EmptyStateDecoration.Sparkles,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 48.dp),
+                        )
+                    }
+                } else {
+                    item(key = "settings_search_header", contentType = "section_header") {
+                        SectionHeader(
+                            title = stringResource(R.string.settings_search_section_results, searchResults.size),
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    segmentedGroup(keyPrefix = "settings_search_results") {
+                        items(
+                            items = searchResults,
+                            key = { it.entry.id },
+                            contentType = { "settings_search_item" },
+                        ) { item ->
+                            val subtitleText = if (!item.description.isNullOrBlank()) {
+                                stringResource(
+                                    R.string.settings_search_breadcrumb,
+                                    item.groupLabel,
+                                    item.description,
+                                )
+                            } else {
+                                item.groupLabel
+                            }
+                            SegmentedNavigationItem(
+                                title = item.title,
+                                subtitle = subtitleText,
+                                icon = item.entry.icon,
+                                trailingIcon = AperireIcons.KeyboardArrowRight,
+                                onClick = { onSearchResultClick(item.entry.target) },
+                            )
+                        }
+                    }
                 }
-            }
+            } else {
+                segmentedGroup(
+                    keyPrefix = "account_section",
+                    bottomSpacing = SettingsDefaults.AccountSectionSpacing,
+                ) {
+                    item(key = "account_card", contentType = "account_card") {
+                        SettingsAccountCard(
+                            googleProfile = googleProfile,
+                            oneDriveProfile = oneDriveProfile,
+                            webDavConfig = webDavConfig,
+                            s3Config = s3Config,
+                            userAvatar = userAvatar,
+                            selected = selectedDestination == SettingsPaneDestination.Accounts,
+                            showTrailingChevron = !isTwoPaneMaster,
+                            onClick = { onAction(SettingsAction.OpenAccount) }
+                        )
+                    }
+                }
 
-            segmentedGroup(
-                keyPrefix = "settings_categories",
-            ) {
-                items(
-                    items = SettingsCategory.entries,
-                    key = { it.name },
-                    contentType = { "settings_category_item" },
-                ) { category ->
-                    val isSelected = selectedDestination == category.toPaneDestination()
-                    SegmentedNavigationItem(
-                        title = stringResource(category.titleRes),
-                        subtitle = stringResource(category.descRes),
-                        icon = category.icon,
-                        selected = isSelected,
-                        trailingIcon = if (isTwoPaneMaster) null else AperireIcons.KeyboardArrowRight,
-                        onClick = { onAction(SettingsAction.NavigateToCategory(category)) }
-                    )
+                segmentedGroup(
+                    keyPrefix = "settings_categories",
+                ) {
+                    items(
+                        items = SettingsCategory.entries,
+                        key = { it.name },
+                        contentType = { "settings_category_item" },
+                    ) { category ->
+                        val isSelected = selectedDestination == category.toPaneDestination()
+                        SegmentedNavigationItem(
+                            title = stringResource(category.titleRes),
+                            subtitle = stringResource(category.descRes),
+                            icon = category.icon,
+                            selected = isSelected,
+                            trailingIcon = if (isTwoPaneMaster) null else AperireIcons.KeyboardArrowRight,
+                            onClick = { onAction(SettingsAction.NavigateToCategory(category)) }
+                        )
+                    }
                 }
             }
         }
