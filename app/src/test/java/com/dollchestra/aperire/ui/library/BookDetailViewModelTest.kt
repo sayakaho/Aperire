@@ -255,7 +255,8 @@ class BookDetailViewModelTest {
                 bookRepository = bookRepository,
                 annotationRepository = annotationRepository,
                 bookLibraryService = bookLibraryService,
-                bookshelfSettingsStore = bookshelfSettingsStore
+                bookshelfSettingsStore = bookshelfSettingsStore,
+                ioDispatcher = SuspendedDispatcher
             )
         }
 
@@ -535,7 +536,8 @@ class BookDetailViewModelTest {
                 initialBook = gdriveBook,
                 bookRepository = bookRepository,
                 annotationRepository = annotationRepository,
-                bookLibraryService = bookLibraryService
+                bookLibraryService = bookLibraryService,
+                ioDispatcher = SuspendedDispatcher
             )
         }
         val gdriveReady = gdriveVm.uiState.value.loadState as BookDetailLoadState.Ready
