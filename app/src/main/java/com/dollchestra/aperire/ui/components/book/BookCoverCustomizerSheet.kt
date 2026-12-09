@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.dollchestra.aperire.ui.components.book
 
 import androidx.collection.LruCache
@@ -89,7 +91,6 @@ private sealed interface CoverSearchUiState {
     data class Error(val message: String?) : CoverSearchUiState
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BookCoverCustomizerSheet(
     visible: Boolean,

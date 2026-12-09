@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -296,10 +297,6 @@ private fun EmptyStateHero(
 
     val ambientTransition = rememberInfiniteTransition(label = "EmptyStateAmbient")
 
-    val needsSpin = decoration == AperireEmptyStateDecoration.Sparkles ||
-        decoration == AperireEmptyStateDecoration.Reading ||
-        decoration == AperireEmptyStateDecoration.Catalog
-
     val sinePhaseState = if (!animatorsEnabled) {
         remember { mutableFloatStateOf(0f) }
     } else {
@@ -314,7 +311,7 @@ private fun EmptyStateHero(
         )
     }
 
-    val slowSpinAngleState = if (!animatorsEnabled || !needsSpin) {
+    val slowSpinAngleState = if (!animatorsEnabled || !decoration.requiresSpin()) {
         remember { mutableFloatStateOf(0f) }
     } else {
         ambientTransition.animateFloat(
@@ -329,36 +326,8 @@ private fun EmptyStateHero(
     }
 
     val colors = MaterialTheme.colorScheme
-    val palette = remember(colors, tone) {
-        when (tone) {
-            AperireEmptyStateTone.Neutral -> DecorPalette(
-                primary = colors.primary,
-                secondary = colors.secondary,
-                tertiary = colors.tertiary,
-                primaryContainer = colors.primaryContainer,
-                tertiaryContainer = colors.tertiaryContainer,
-                onPrimaryContainer = colors.onPrimaryContainer,
-                surface = colors.surface,
-            )
-            AperireEmptyStateTone.Error -> DecorPalette(
-                primary = colors.error,
-                secondary = colors.onErrorContainer,
-                tertiary = colors.error.copy(alpha = 0.72f),
-                primaryContainer = colors.errorContainer,
-                tertiaryContainer = colors.errorContainer,
-                onPrimaryContainer = colors.onErrorContainer,
-                surface = colors.surface,
-            )
-        }
-    }
-    val heroColor = when (tone) {
-        AperireEmptyStateTone.Neutral -> colors.secondaryContainer
-        AperireEmptyStateTone.Error -> colors.errorContainer
-    }
-    val heroIconTint = when (tone) {
-        AperireEmptyStateTone.Neutral -> colors.onSecondaryContainer
-        AperireEmptyStateTone.Error -> colors.onErrorContainer
-    }
+    val palette = remember(colors, tone) { resolveDecorPalette(colors, tone) }
+    val (heroColor, heroIconTint) = resolveHeroColors(colors, tone)
     val heroShape = heroShapeFor(decoration)
     val reusableFrame = remember { DecorFrame() }
     val canvasSize = if (compact) CompactCanvasSize else FullCanvasSize
@@ -393,13 +362,7 @@ private fun EmptyStateHero(
                             spin = slowSpinAngleState.value,
                             impulse = clickImpulse.value,
                         )
-                        when (decoration) {
-                            AperireEmptyStateDecoration.Sparkles -> drawSparklesDecoration(palette, frame, cache)
-                            AperireEmptyStateDecoration.Reading -> drawReadingDecoration(palette, frame, cache)
-                            AperireEmptyStateDecoration.Catalog -> drawCatalogDecoration(palette, frame, cache)
-                            AperireEmptyStateDecoration.Stacked -> drawStackedDecoration(palette, frame, cache)
-                            AperireEmptyStateDecoration.Interrupted -> drawInterruptedDecoration(palette, frame, cache)
-                        }
+                        drawEmptyStateDecoration(decoration, palette, frame, cache)
                     }
                 },
         )
@@ -439,6 +402,58 @@ private fun EmptyStateHero(
                 )
             }
         }
+    }
+}
+
+private fun AperireEmptyStateDecoration.requiresSpin(): Boolean =
+    this == AperireEmptyStateDecoration.Sparkles ||
+        this == AperireEmptyStateDecoration.Reading ||
+        this == AperireEmptyStateDecoration.Catalog
+
+private fun resolveDecorPalette(
+    colors: ColorScheme,
+    tone: AperireEmptyStateTone,
+): DecorPalette = when (tone) {
+    AperireEmptyStateTone.Neutral -> DecorPalette(
+        primary = colors.primary,
+        secondary = colors.secondary,
+        tertiary = colors.tertiary,
+        primaryContainer = colors.primaryContainer,
+        tertiaryContainer = colors.tertiaryContainer,
+        onPrimaryContainer = colors.onPrimaryContainer,
+        surface = colors.surface,
+    )
+    AperireEmptyStateTone.Error -> DecorPalette(
+        primary = colors.error,
+        secondary = colors.onErrorContainer,
+        tertiary = colors.error.copy(alpha = 0.72f),
+        primaryContainer = colors.errorContainer,
+        tertiaryContainer = colors.errorContainer,
+        onPrimaryContainer = colors.onErrorContainer,
+        surface = colors.surface,
+    )
+}
+
+private fun resolveHeroColors(
+    colors: ColorScheme,
+    tone: AperireEmptyStateTone,
+): Pair<Color, Color> = when (tone) {
+    AperireEmptyStateTone.Neutral -> colors.secondaryContainer to colors.onSecondaryContainer
+    AperireEmptyStateTone.Error -> colors.errorContainer to colors.onErrorContainer
+}
+
+private fun DrawScope.drawEmptyStateDecoration(
+    decoration: AperireEmptyStateDecoration,
+    palette: DecorPalette,
+    frame: DecorFrame,
+    cache: DecorDrawCache,
+) {
+    when (decoration) {
+        AperireEmptyStateDecoration.Sparkles -> drawSparklesDecoration(palette, frame, cache)
+        AperireEmptyStateDecoration.Reading -> drawReadingDecoration(palette, frame, cache)
+        AperireEmptyStateDecoration.Catalog -> drawCatalogDecoration(palette, frame, cache)
+        AperireEmptyStateDecoration.Stacked -> drawStackedDecoration(palette, frame, cache)
+        AperireEmptyStateDecoration.Interrupted -> drawInterruptedDecoration(palette, frame, cache)
     }
 }
 

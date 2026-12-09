@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.dollchestra.aperire.ui.library
 
 import android.app.Activity
@@ -624,7 +626,6 @@ private fun resolveOpenChapterBookId(
     return targetBook?.id ?: requestedBookId ?: fallbackBookId
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BookDetailContent(
     uiState: BookDetailUiState,
