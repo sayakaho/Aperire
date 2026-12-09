@@ -186,6 +186,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
 
     init {
         observeExtensions()
+        observeAuthStatuses()
         observeLibraryBindings()
     }
 
@@ -209,7 +210,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
             it.resetForContextChange(loading = true).copy(
                 selectedExtensionId = extensionId,
                 capabilities = null,
-                authStatus = null,
+                authStatus = extensionRepository.cachedAuthStatus(extensionId),
                 activeFeedId = null,
                 activeCollectionId = null,
                 isSearchMode = false,
@@ -270,6 +271,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     fun refreshAuthStatus(
         targetExtensionId: String? = _uiState.value.selectedExtensionId,
         loadCollectionIfAuthenticated: Boolean = true,
+        force: Boolean = false,
     ) {
         val extId = targetExtensionId ?: return
         if (_uiState.value.selectedExtensionId != extId) return
@@ -277,20 +279,45 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         authJob?.cancel()
         val epoch = authEpoch.incrementAndGet()
         authJob = viewModelScope.launch {
-            val status = runCatching { extensionRepository.checkAuthStatus(extId) }
-                .getOrElse { ExtensionAuthStatus(isLoggedIn = false) }
+            val status = runCatching { extensionRepository.checkAuthStatus(extId, force = force) }
+                .getOrElse { _uiState.value.authStatus ?: ExtensionAuthStatus(isLoggedIn = false) }
             if (epoch != authEpoch.get() || _uiState.value.selectedExtensionId != extId) return@launch
-            val wasLoggedIn = _uiState.value.authStatus?.isLoggedIn == true
-            _uiState.update { it.copy(authStatus = status) }
-            val current = _uiState.value
-            val shouldLoadCollection = status.isLoggedIn &&
-                loadCollectionIfAuthenticated &&
-                current.activeCollectionId != null
-            if (shouldLoadCollection && (!wasLoggedIn || current.works.isEmpty())) {
-                loadFirstPage()
-            } else if (!status.isLoggedIn && current.activeCollectionId != null) {
-                _uiState.update { it.resetForContextChange(loading = false) }
+            applyObservedAuthStatus(status, loadCollectionIfAuthenticated)
+        }
+    }
+
+    private fun applyObservedAuthStatus(
+        status: ExtensionAuthStatus?,
+        loadCollectionIfAuthenticated: Boolean,
+    ) {
+        val prev = _uiState.value
+        val wasLoggedIn = prev.authStatus?.isLoggedIn == true
+        val nowLoggedIn = status?.isLoggedIn == true
+        if (prev.authStatus != status) {
+            if (!nowLoggedIn && wasLoggedIn && prev.activeCollectionId != null) {
+                _uiState.update { current ->
+                    current.copy(
+                        authStatus = ExtensionAuthStatus(isLoggedIn = false),
+                        works = emptyList(),
+                        page = 1,
+                        hasNextPage = false,
+                        error = null,
+                        isSelectionMode = false,
+                        selectedWorkIds = emptySet(),
+                    )
+                }
+            } else {
+                _uiState.update { it.copy(authStatus = status) }
             }
+        }
+        val current = _uiState.value
+        val shouldLoadCollection = nowLoggedIn &&
+            loadCollectionIfAuthenticated &&
+            current.activeCollectionId != null
+        if (shouldLoadCollection && (!wasLoggedIn || current.works.isEmpty())) {
+            loadFirstPage()
+        } else if (!nowLoggedIn && status != null && current.activeCollectionId != null && current.isLoading) {
+            _uiState.update { it.resetForContextChange(loading = false) }
         }
     }
 
@@ -648,6 +675,19 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun observeAuthStatuses() {
+        viewModelScope.launch {
+            extensionRepository.authStatuses.collect { statuses ->
+                val extId = _uiState.value.selectedExtensionId ?: return@collect
+                if (_uiState.value.capabilities?.auth == null) return@collect
+                applyObservedAuthStatus(
+                    status = statuses[extId],
+                    loadCollectionIfAuthenticated = true,
+                )
+            }
+        }
+    }
+
     private fun observeLibraryBindings() {
         viewModelScope.launch {
             combine(
@@ -674,6 +714,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update {
                     it.copy(
                         capabilities = caps,
+                        authStatus = if (caps.auth != null) extensionRepository.cachedAuthStatus(extensionId) else null,
                         activeFeedId = initialFeed?.id,
                         activeCollectionId = null,
                         feedFilters = initialFeedFilters,
@@ -766,6 +807,9 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { current -> current.withPageSuccess(paged, append) }
         }.onFailure { err ->
             if (err is CancellationException) throw err
+            if (err is ExtensionAuthRequiredException) {
+                extensionRepository.markAuthExpired(extensionId)
+            }
             val notifyRefreshError = isPullRefresh &&
                 _uiState.value.works.isNotEmpty() &&
                 err !is ExtensionAuthRequiredException

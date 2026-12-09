@@ -39,10 +39,14 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -77,6 +81,7 @@ class ExtensionRepositoryManager(
         private const val KV_DIR = "extensions/kv"
         private const val REPOS_FILENAME = "repos.json"
         private const val INSTALLED_MANIFEST_FILENAME = "installed.json"
+        private const val AUTH_CACHE_FILENAME = "auth_status.json"
         private const val DEFAULT_MANIFEST_FILENAME = "manifest.json"
         private const val MAX_MANIFEST_BYTES = 1 * 1024 * 1024
         private const val MAX_SCRIPT_BYTES = 8 * 1024 * 1024
@@ -98,6 +103,8 @@ class ExtensionRepositoryManager(
     }
 
     private val storageMutex = Mutex()
+    private val authCachePersistMutex = Mutex()
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val runtimes = ConcurrentHashMap<String, ExtensionJsRuntime>()
     private val cookieJars = ConcurrentHashMap<String, ExtensionScopedCookieJar>()
     private val httpBridges = ConcurrentHashMap<String, ExtensionHttpBridge>()
@@ -111,9 +118,37 @@ class ExtensionRepositoryManager(
     private val _installedExtensions = MutableStateFlow<List<InstalledExtensionRecord>>(emptyList())
     val installedExtensions: StateFlow<List<InstalledExtensionRecord>> = _installedExtensions.asStateFlow()
 
+    private val authStateCache: ExtensionAuthStateCache
+
+    val authStatuses: StateFlow<Map<String, ExtensionAuthStatus>>
+        get() = authStateCache.authStatuses
+
     init {
         refreshRepositories()
-        refreshInstalledList()
+        val installed = refreshInstalledList()
+        val validIds = installed.mapTo(HashSet()) { it.manifest.id }
+        val loadedAuth = loadAuthCache().filterKeys { it in validIds }
+        authStateCache = ExtensionAuthStateCache(
+            initialEntries = loadedAuth,
+            scope = backgroundScope,
+            onPersist = { snapshot ->
+                backgroundScope.launch {
+                    authCachePersistMutex.withLock {
+                        saveAuthCache(snapshot)
+                    }
+                }
+            },
+        )
+    }
+
+    fun cachedAuthStatus(extensionId: String): ExtensionAuthStatus? =
+        authStateCache.cachedStatus(extensionId)
+
+    fun cachedCapabilities(extensionId: String): ExtensionCapabilities? =
+        capabilityCache[extensionId]
+
+    fun markAuthExpired(extensionId: String) {
+        authStateCache.recordSignedOut(extensionId)
     }
 
     fun listRepositories(): List<ExtensionRepositoryConfig> = _repositories.value
@@ -304,6 +339,7 @@ class ExtensionRepositoryManager(
             reloadRuntime(extensionId)
             cookieJars.remove(extensionId)
             cookieStore.clearCookies(extensionId)
+            authStateCache.remove(extensionId)
             settingsStore.clear(extensionId)
             installedScriptFile(extensionId).delete()
             kvFileFor(extensionId).delete()
@@ -321,6 +357,7 @@ class ExtensionRepositoryManager(
     fun clearCookies(extensionId: String) {
         cookieStore.clearCookies(extensionId)
         cookieJars[extensionId]?.invalidateCache()
+        authStateCache.recordSignedOut(extensionId)
     }
 
     fun httpBridgeFor(extensionId: String): ExtensionHttpBridge {
@@ -452,16 +489,31 @@ class ExtensionRepositoryManager(
         )
     }
 
-    override suspend fun checkAuthStatus(extensionId: String): ExtensionAuthStatus {
+    override suspend fun checkAuthStatus(extensionId: String): ExtensionAuthStatus =
+        checkAuthStatus(extensionId, force = false)
+
+    suspend fun checkAuthStatus(extensionId: String, force: Boolean): ExtensionAuthStatus {
         val authSpec = getCapabilities(extensionId).auth
             ?: return ExtensionAuthStatus(isLoggedIn = false)
-        val mutex = authSyncMutexes.computeIfAbsent(extensionId) { Mutex() }
-        return mutex.withLock {
-            val storedCookies = withContext(Dispatchers.IO) { cookieStore.loadCookies(extensionId) }
-            if (!hasSatisfiedSessionCookies(storedCookies, authSpec)) {
-                return@withLock ExtensionAuthStatus(isLoggedIn = false)
+        return authStateCache.coalesceCheck(extensionId, force = force) {
+            val mutex = authSyncMutexes.computeIfAbsent(extensionId) { Mutex() }
+            mutex.withLock {
+                val storedCookies = withContext(Dispatchers.IO) { cookieStore.loadCookies(extensionId) }
+                if (!hasSatisfiedSessionCookies(storedCookies, authSpec)) {
+                    return@withLock ExtensionAuthStatus(isLoggedIn = false)
+                }
+                dispatchCheckAuthStatus(extensionId)
             }
-            dispatchCheckAuthStatus(extensionId)
+        }
+    }
+
+    suspend fun revalidateAuthStatus(extensionId: String) {
+        try {
+            checkAuthStatus(extensionId, force = false)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            Log.d(TAG, "Background auth revalidation failed for $extensionId", error)
         }
     }
 
@@ -493,6 +545,8 @@ class ExtensionRepositoryManager(
             }
             if (!verified.isLoggedIn) {
                 withContext(Dispatchers.IO) { restoreCookiesLocked(extensionId, previousCookies) }
+            } else {
+                authStateCache.recordVerified(extensionId, verified)
             }
             verified
         }
@@ -612,6 +666,21 @@ class ExtensionRepositoryManager(
     private fun saveInstalledMetadata(items: List<InstalledExtensionMetadata>) {
         installedDir.mkdirs()
         atomicWriteBytes(File(installedDir, INSTALLED_MANIFEST_FILENAME), json.encodeToString(items).toByteArray())
+    }
+
+    private fun loadAuthCache(): Map<String, CachedExtensionAuthEntry> {
+        val file = File(extensionsRootDir, AUTH_CACHE_FILENAME)
+        if (!file.isFile) return emptyMap()
+        return runCatching {
+            json.decodeFromString<Map<String, CachedExtensionAuthEntry>>(file.readText())
+        }.onFailure { error ->
+            Log.w(TAG, "Failed to read cached extension auth statuses", error)
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun saveAuthCache(entries: Map<String, CachedExtensionAuthEntry>) {
+        extensionsRootDir.mkdirs()
+        atomicWriteBytes(File(extensionsRootDir, AUTH_CACHE_FILENAME), json.encodeToString(entries).toByteArray())
     }
 
     private fun isValidInstalledScript(manifest: ExtensionManifest): Boolean =

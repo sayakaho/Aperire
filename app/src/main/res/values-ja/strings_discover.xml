@@ -10,7 +10,6 @@
     <string name="discover_account_signed_in">ログイン済み</string>
     <string name="discover_account_signed_in_as">ログイン中：%1$s</string>
     <string name="discover_account_not_signed_in">未ログイン</string>
-    <string name="discover_account_manage">アカウント管理</string>
     <string name="discover_account_sign_out">ログアウト</string>
     <string name="discover_account_signed_out">ログアウトしました</string>
     <string name="discover_manage_extensions">拡張機能</string>
@@ -242,6 +241,10 @@
     <string name="extensions_detail_enable_title">この拡張機能を有効にする</string>
     <string name="extensions_detail_enable_desc">「探す」タブに表示し、リンクの認識を有効にします</string>
     <string name="extensions_detail_domains_title">許可ドメイン</string>
+    <plurals name="extensions_detail_domains_summary">
+        <item quantity="other">%1$s など %2$d 件</item>
+    </plurals>
+    <string name="extensions_detail_domains_sheet_desc">各ドメインのサブドメインも許可されます</string>
     <string name="extensions_detail_source_title">リポジトリ</string>
     <string name="extensions_detail_homepage_title">ホームページ</string>
     <string name="extensions_detail_update_to">v%1$s に更新</string>

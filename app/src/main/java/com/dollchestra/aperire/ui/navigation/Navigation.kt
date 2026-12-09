@@ -1580,7 +1580,6 @@ private fun EntryProviderScope<NavKey>.discoverEntries(
         ExtensionLoginScreen(
             viewModel = loginViewModel,
             onBack = popBackStack,
-            onAuthChange = { discoverViewModel.refreshAuthStatus(route.extensionId) },
         )
     }
 }

@@ -143,10 +143,20 @@ class ExtensionLoginViewModel(
 
     private val extensionRepository = AppDataRegistry.extensionRepositoryManager(application)
 
-    private val _uiState = MutableStateFlow(ExtensionLoginUiState(extensionId = extensionId))
+    private val _uiState = MutableStateFlow(
+        ExtensionLoginUiState(
+            extensionId = extensionId,
+            authStatus = extensionRepository.cachedAuthStatus(extensionId),
+        )
+    )
     val uiState: StateFlow<ExtensionLoginUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            extensionRepository.authStatuses.collect { statuses ->
+                _uiState.update { it.copy(authStatus = statuses[extensionId]) }
+            }
+        }
         loadSpec()
     }
 
@@ -156,20 +166,18 @@ class ExtensionLoginViewModel(
             runCatching {
                 val manifest = extensionRepository.getManifest(extensionId)
                 val caps = extensionRepository.getCapabilities(extensionId)
-                val initialAuth = if (caps.auth != null) {
-                    runCatching { extensionRepository.checkAuthStatus(extensionId) }.getOrNull()
-                } else {
-                    null
-                }
-                Triple(manifest.name, caps.auth, initialAuth)
-            }.onSuccess { (name, authSpec, initialAuth) ->
+                manifest.name to caps.auth
+            }.onSuccess { (name, authSpec) ->
                 _uiState.update {
                     it.copy(
                         extensionName = name,
                         authSpec = authSpec,
-                        authStatus = initialAuth,
+                        authStatus = if (authSpec != null) extensionRepository.cachedAuthStatus(extensionId) else null,
                         isLoadingSpec = false,
                     )
+                }
+                if (authSpec != null) {
+                    launch { extensionRepository.revalidateAuthStatus(extensionId) }
                 }
             }.onFailure { error ->
                 if (error is CancellationException) throw error
@@ -210,7 +218,6 @@ class ExtensionLoginViewModel(
 fun ExtensionLoginScreen(
     viewModel: ExtensionLoginViewModel,
     onBack: () -> Unit,
-    onAuthChange: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -261,7 +268,6 @@ fun ExtensionLoginScreen(
                     .onSuccess { status ->
                         if (status.isLoggedIn) {
                             autoVerifiedOnce = true
-                            onAuthChange()
                         } else {
                             snackbarHostState.showSnackbar(
                                 currentResources.getString(R.string.discover_login_not_detected)
@@ -287,7 +293,6 @@ fun ExtensionLoginScreen(
                     viewModel.syncCookiesAndVerify(cookies).onSuccess { verified ->
                         if (verified.isLoggedIn) {
                             autoVerifiedOnce = true
-                            onAuthChange()
                         }
                     }
                 }
@@ -399,15 +404,11 @@ fun ExtensionLoginScreen(
                             viewModel.signOut(spec.cookieDomains)
                             autoVerifiedOnce = false
                             lastProbedSignature = null
-                            onAuthChange()
                             currentUrl = spec.loginUrl
                             webViewRef?.loadUrl(spec.loginUrl)
                         }
                     },
-                    onDone = {
-                        onAuthChange()
-                        onBack()
-                    },
+                    onDone = onBack,
                 )
             }
         }

@@ -10,7 +10,6 @@
     <string name="discover_account_signed_in">已登录</string>
     <string name="discover_account_signed_in_as">已登录：%1$s</string>
     <string name="discover_account_not_signed_in">未登录</string>
-    <string name="discover_account_manage">管理账号</string>
     <string name="discover_account_sign_out">退出登录</string>
     <string name="discover_account_signed_out">已退出登录</string>
     <string name="discover_manage_extensions">扩展</string>
@@ -242,6 +241,10 @@
     <string name="extensions_detail_enable_title">启用此扩展</string>
     <string name="extensions_detail_enable_desc">在发现页显示并参与链接识别</string>
     <string name="extensions_detail_domains_title">允许访问的域名</string>
+    <plurals name="extensions_detail_domains_summary">
+        <item quantity="other">%1$s 等 %2$d 个域名</item>
+    </plurals>
+    <string name="extensions_detail_domains_sheet_desc">同时允许访问这些域名的子域名</string>
     <string name="extensions_detail_source_title">来源仓库</string>
     <string name="extensions_detail_homepage_title">主页</string>
     <string name="extensions_detail_update_to">更新至 v%1$s</string>

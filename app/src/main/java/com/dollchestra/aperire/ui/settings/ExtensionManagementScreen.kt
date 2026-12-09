@@ -79,6 +79,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -155,16 +156,22 @@ class ExtensionManagementViewModel(application: Application) : AndroidViewModel(
             }
         }
         viewModelScope.launch {
-            extensionRepository.installedExtensions.collect { records ->
+            var lastRecords: List<InstalledExtensionRecord>? = null
+            combine(
+                extensionRepository.installedExtensions,
+                extensionRepository.authStatuses,
+            ) { records, authMap -> records to authMap }.collect { (records, authMap) ->
                 val prevById = _uiState.value.installedItems.associateBy { it.record.manifest.id }
                 val validIds = records.mapTo(HashSet()) { it.manifest.id }
                 _uiState.update { current ->
                     val items = records.map { rec ->
-                        val existing = prevById[rec.manifest.id]
+                        val extId = rec.manifest.id
+                        val existing = prevById[extId]
+                        val cachedSupportsAuth = extensionRepository.cachedCapabilities(extId)?.auth != null
                         ExtensionManagementItem(
                             record = rec,
-                            supportsAuth = existing?.supportsAuth ?: false,
-                            authStatus = existing?.authStatus,
+                            supportsAuth = existing?.supportsAuth ?: cachedSupportsAuth,
+                            authStatus = authMap[extId],
                         )
                     }
                     recomputeCatalogState(
@@ -174,7 +181,10 @@ class ExtensionManagementViewModel(application: Application) : AndroidViewModel(
                         )
                     )
                 }
-                refreshAuthStatuses(records)
+                if (records != lastRecords) {
+                    lastRecords = records
+                    refreshAuthStatuses(records)
+                }
             }
         }
         if (extensionRepository.listRepositories().isNotEmpty()) {
@@ -296,22 +306,19 @@ class ExtensionManagementViewModel(application: Application) : AndroidViewModel(
             viewModelScope.launch {
                 val caps = runCatching { extensionRepository.getCapabilities(extId) }.getOrNull()
                 val supportsAuth = caps?.auth != null
-                val authStatus = if (supportsAuth) {
-                    runCatching { extensionRepository.checkAuthStatus(extId) }
-                        .getOrElse { ExtensionAuthStatus(isLoggedIn = false) }
-                } else {
-                    null
-                }
                 _uiState.update { current ->
                     current.copy(
                         installedItems = current.installedItems.map { item ->
-                            if (item.record.manifest.id == extId) {
-                                item.copy(supportsAuth = supportsAuth, authStatus = authStatus)
+                            if (item.record.manifest.id == extId && item.supportsAuth != supportsAuth) {
+                                item.copy(supportsAuth = supportsAuth)
                             } else {
                                 item
                             }
                         }
                     )
+                }
+                if (supportsAuth) {
+                    extensionRepository.revalidateAuthStatus(extId)
                 }
             }
         }

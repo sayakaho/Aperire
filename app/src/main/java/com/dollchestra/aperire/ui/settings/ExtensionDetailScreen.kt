@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -39,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,8 +69,10 @@ import com.dollchestra.aperire.domain.extension.SettingGroupSpec
 import com.dollchestra.aperire.domain.extension.SettingSelectStyle
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.settingsSections
@@ -74,12 +80,15 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.discover.CompactMetaPill
 import com.dollchestra.aperire.ui.discover.ExtensionAvatar
+import com.dollchestra.aperire.ui.discover.clearWebViewCookiesForDomains
 import com.dollchestra.aperire.ui.discover.openExternalBrowser
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // region 1. State & ViewModel
 
@@ -115,7 +124,7 @@ class ExtensionDetailViewModel(
 
     private val extensionRepository = AppDataRegistry.extensionRepositoryManager(application)
 
-    private val _uiState = MutableStateFlow(ExtensionDetailUiState())
+    private val _uiState = MutableStateFlow(buildInitialState())
     val uiState: StateFlow<ExtensionDetailUiState> = _uiState.asStateFlow()
 
     init {
@@ -125,32 +134,62 @@ class ExtensionDetailViewModel(
                 val stored = if (record != null) extensionRepository.getExtensionSettings(extensionId) else emptyMap()
                 _uiState.update { it.copy(record = record, storedSettings = stored) }
                 if (record != null) {
-                    refreshRuntimeState()
+                    refreshCapabilities(revalidateAuth = true)
+                }
+            }
+        }
+        viewModelScope.launch {
+            extensionRepository.authStatuses.collect { statuses ->
+                _uiState.update { current ->
+                    current.copy(authStatus = statuses[extensionId])
                 }
             }
         }
         viewModelScope.launch { checkPendingUpdate() }
     }
 
-    fun refreshRuntimeState() {
+    private fun buildInitialState(): ExtensionDetailUiState {
+        val record = extensionRepository.listInstalledExtensions()
+            .firstOrNull { it.manifest.id == extensionId }
+        val cachedCaps = extensionRepository.cachedCapabilities(extensionId)
+        val stored = if (record != null) extensionRepository.getExtensionSettings(extensionId) else emptyMap()
+        return ExtensionDetailUiState(
+            record = record,
+            supportsAuth = cachedCaps?.auth != null,
+            authStatus = extensionRepository.cachedAuthStatus(extensionId),
+            settingSpecs = cachedCaps?.settings.orEmpty(),
+            settingGroups = cachedCaps?.settingGroups.orEmpty(),
+            storedSettings = stored,
+        )
+    }
+
+    fun revalidateAuthIfNeeded() {
+        val record = _uiState.value.record ?: return
+        if (!record.enabled) return
+        viewModelScope.launch {
+            val caps = extensionRepository.cachedCapabilities(extensionId)
+                ?: runCatching { extensionRepository.getCapabilities(extensionId) }.getOrNull()
+            if (caps?.auth == null) return@launch
+            extensionRepository.revalidateAuthStatus(extensionId)
+        }
+    }
+
+    private fun refreshCapabilities(revalidateAuth: Boolean = false) {
         viewModelScope.launch {
             val caps = runCatching { extensionRepository.getCapabilities(extensionId) }.getOrNull()
             val supportsAuth = caps?.auth != null
-            val authStatus = if (supportsAuth) {
-                runCatching { extensionRepository.checkAuthStatus(extensionId) }
-                    .getOrElse { ExtensionAuthStatus(isLoggedIn = false) }
-            } else {
-                null
-            }
             val stored = extensionRepository.getExtensionSettings(extensionId)
             _uiState.update {
                 it.copy(
                     supportsAuth = supportsAuth,
-                    authStatus = authStatus,
+                    authStatus = if (supportsAuth) extensionRepository.cachedAuthStatus(extensionId) else null,
                     settingSpecs = caps?.settings.orEmpty(),
                     settingGroups = caps?.settingGroups.orEmpty(),
                     storedSettings = stored,
                 )
+            }
+            if (revalidateAuth && supportsAuth && _uiState.value.record?.enabled == true) {
+                extensionRepository.revalidateAuthStatus(extensionId)
             }
         }
     }
@@ -174,7 +213,7 @@ class ExtensionDetailViewModel(
             extensionRepository.updateExtensionSettings(extensionId, changed)
             val latest = extensionRepository.getExtensionSettings(extensionId)
             _uiState.update { it.copy(storedSettings = latest) }
-            refreshRuntimeState()
+            refreshCapabilities()
         }
     }
 
@@ -185,13 +224,20 @@ class ExtensionDetailViewModel(
         return runCatchingCancellable {
             extensionRepository.updateExtensionSettings(extensionId, clearMap)
             _uiState.update { it.copy(storedSettings = emptyMap()) }
-            refreshRuntimeState()
+            refreshCapabilities()
         }
     }
 
     fun signOut() {
-        extensionRepository.clearCookies(extensionId)
-        _uiState.update { it.copy(authStatus = ExtensionAuthStatus(isLoggedIn = false)) }
+        viewModelScope.launch {
+            val domains = extensionRepository.cachedCapabilities(extensionId)?.auth?.cookieDomains.orEmpty()
+            withContext(Dispatchers.IO) {
+                extensionRepository.clearCookies(extensionId)
+            }
+            if (domains.isNotEmpty()) {
+                clearWebViewCookiesForDomains(domains)
+            }
+        }
     }
 
     suspend fun installUpdate(): Result<Unit> {
@@ -262,12 +308,13 @@ fun ExtensionDetailScreen(
     val coroutineScope = rememberCoroutineScope()
 
     var activeDialog by remember { mutableStateOf<ActiveSettingDialog?>(null) }
+    var showAllowedDomainsSheet by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showUninstallConfirm by remember { mutableStateOf(false) }
     var pendingUpdateApproval by remember { mutableStateOf<PendingInstallApproval?>(null) }
 
     LifecycleResumeEffect(viewModel) {
-        viewModel.refreshRuntimeState()
+        viewModel.revalidateAuthIfNeeded()
         onPauseOrDispose {}
     }
 
@@ -275,6 +322,11 @@ fun ExtensionDetailScreen(
         coroutineScope.launch {
             snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
         }
+    }
+
+    fun copyToClipboard(text: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("extension_info", text))
     }
 
     fun executeUpdate() {
@@ -319,6 +371,7 @@ fun ExtensionDetailScreen(
             }
         },
         onOpenHomepage = { url -> openExternalBrowser(context, url) },
+        onShowAllowedDomains = { showAllowedDomainsSheet = true },
         onCommitSetting = { spec, value ->
             coroutineScope.launch {
                 viewModel.commitSetting(spec, value)
@@ -331,8 +384,7 @@ fun ExtensionDetailScreen(
         },
         onOpenSettingDialog = { activeDialog = it },
         onCopyInfo = { text ->
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            clipboard?.setPrimaryClip(ClipData.newPlainText("extension_info", text))
+            copyToClipboard(text)
             showToast(currentResources.getString(R.string.extensions_detail_copied))
         },
         onRequestResetSettings = { showResetConfirm = true },
@@ -340,6 +392,19 @@ fun ExtensionDetailScreen(
         modifier = modifier,
         snackbarHostState = snackbarHostState,
     )
+
+    if (showAllowedDomainsSheet) {
+        val domains = state.record?.manifest?.domains.orEmpty()
+        if (domains.size > 1) {
+            ExtensionAllowedDomainsSheet(
+                domains = domains,
+                onCopyDomain = ::copyToClipboard,
+                onDismiss = { showAllowedDomainsSheet = false },
+            )
+        } else {
+            showAllowedDomainsSheet = false
+        }
+    }
 
     activeDialog?.let { dialog ->
         ExtensionSettingEditDialog(
@@ -419,6 +484,7 @@ fun ExtensionDetailContent(
     onSignOut: () -> Unit,
     onRequestUpdate: () -> Unit,
     onOpenHomepage: (String) -> Unit,
+    onShowAllowedDomains: () -> Unit,
     onCommitSetting: (SettingFieldSpec, String?) -> Unit,
     onOpenSettingDialog: (ActiveSettingDialog) -> Unit,
     onCopyInfo: (String) -> Unit,
@@ -474,7 +540,7 @@ fun ExtensionDetailContent(
             item(key = "extension_hero") {
                 ExtensionDetailHero(
                     record = record,
-                    showSignInAction = state.supportsAuth && !isSignedIn && record.enabled,
+                    showSignInAction = state.supportsAuth && state.authStatus?.isLoggedIn == false && record.enabled,
                     pendingUpdate = state.pendingUpdate,
                     isUpdating = state.isUpdating,
                     onOpenLogin = onOpenLogin,
@@ -509,11 +575,25 @@ fun ExtensionDetailContent(
                         }
                         if (manifest.domains.isNotEmpty()) {
                             item(key = "domains_info") {
-                                ExtensionMetadataRow(
-                                    title = stringResource(R.string.extensions_detail_domains_title),
-                                    subtitle = manifest.domains.joinToString(", "),
-                                    icon = AperireIcons.Public,
-                                )
+                                if (manifest.domains.size == 1) {
+                                    ExtensionMetadataRow(
+                                        title = stringResource(R.string.extensions_detail_domains_title),
+                                        subtitle = manifest.domains.first(),
+                                        icon = AperireIcons.Public,
+                                    )
+                                } else {
+                                    SegmentedNavigationItem(
+                                        title = stringResource(R.string.extensions_detail_domains_title),
+                                        subtitle = pluralStringResource(
+                                            R.plurals.extensions_detail_domains_summary,
+                                            manifest.domains.size,
+                                            manifest.domains.first(),
+                                            manifest.domains.size,
+                                        ),
+                                        icon = AperireIcons.Public,
+                                        onClick = onShowAllowedDomains,
+                                    )
+                                }
                             }
                         }
                         if (record.sourceRepoUrl.isNotBlank()) {
@@ -716,12 +796,8 @@ private fun ExtensionAccountRow(
     onManageAccount: () -> Unit,
     onSignOut: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val trimmedName = displayName?.takeIf { it.isNotBlank() }
-    val title = trimmedName ?: stringResource(R.string.discover_account_signed_in)
-    val subtitle = stringResource(
-        if (trimmedName != null) R.string.discover_account_signed_in else R.string.discover_account_manage
-    )
+    val title = displayName?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.discover_account_signed_in)
     ExpressiveSegmentedListItem(
         selected = false,
         onClick = onManageAccount,
@@ -729,23 +805,14 @@ private fun ExtensionAccountRow(
             ExtensionSettingLeadingIcon(icon = AperireIcons.Person)
         },
         content = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         },
         trailingContent = {
             TextButton(
@@ -796,6 +863,97 @@ private fun ExtensionMetadataRow(
             }
         },
     )
+}
+
+@Composable
+private fun ExtensionAllowedDomainsSheet(
+    domains: List<String>,
+    onCopyDomain: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val uniqueDomains = remember(domains) { domains.distinct() }
+    var copiedDomain by remember { mutableStateOf<String?>(null) }
+
+    AperireModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 14.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.extensions_detail_domains_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.extensions_detail_domains_sheet_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
+                    uniqueDomains.forEach { domain ->
+                        item(key = domain) {
+                            val isCopied = copiedDomain == domain
+                            ExpressiveSegmentedListItem(
+                                selected = false,
+                                onClick = {
+                                    onCopyDomain(domain)
+                                    copiedDomain = domain
+                                },
+                                leadingContent = {
+                                    ExtensionSettingLeadingIcon(
+                                        icon = AperireIcons.Public,
+                                        containerColor = colors.surfaceContainerHigh,
+                                        contentColor = colors.onSurfaceVariant,
+                                    )
+                                },
+                                content = {
+                                    Text(
+                                        text = domain,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        imageVector = if (isCopied) AperireIcons.Check else AperireIcons.ContentCopy,
+                                        contentDescription = if (isCopied) {
+                                            stringResource(R.string.extensions_detail_copied)
+                                        } else {
+                                            null
+                                        },
+                                        tint = if (isCopied) colors.primary else colors.outline,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
 }
 
 // endregion
@@ -946,6 +1104,7 @@ private fun ExtensionDetailPreview() {
             onSignOut = {},
             onRequestUpdate = {},
             onOpenHomepage = {},
+            onShowAllowedDomains = {},
             onCommitSetting = { _, _ -> },
             onOpenSettingDialog = {},
             onCopyInfo = {},
