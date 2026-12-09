@@ -90,6 +90,7 @@ data class DiscoverAuthorUiState(
     val profile: RemoteAuthorProfile? = null,
     val works: List<RemoteWorkSummary> = emptyList(),
     val page: Int = 1,
+    val nextCursor: String? = null,
     val hasNextPage: Boolean = false,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -151,10 +152,20 @@ class DiscoverAuthorViewModel(
 
     fun loadNextPage() {
         if (!_uiState.value.canLoadNextPage) return
-        loadPage(page = _uiState.value.page + 1, append = true, isPullRefresh = false)
+        loadPage(
+            page = _uiState.value.page + 1,
+            cursor = _uiState.value.nextCursor,
+            append = true,
+            isPullRefresh = false,
+        )
     }
 
-    private fun loadPage(page: Int, append: Boolean, isPullRefresh: Boolean) {
+    private fun loadPage(
+        page: Int,
+        cursor: String? = null,
+        append: Boolean,
+        isPullRefresh: Boolean,
+    ) {
         val epoch = if (append) {
             requestEpoch.get()
         } else {
@@ -169,7 +180,14 @@ class DiscoverAuthorViewModel(
                     else -> it.copy(isLoading = true, isRefreshing = false, error = null)
                 }
             }
-            val result = runCatching { extensionRepository.getAuthor(extensionId, authorId, page) }
+            val result = runCatching {
+                extensionRepository.getAuthor(
+                    extensionId = extensionId,
+                    authorId = authorId,
+                    page = page,
+                    cursor = cursor,
+                )
+            }
             if (epoch != requestEpoch.get()) return@launch
             result.onSuccess { profile ->
                 _uiState.update { current ->
@@ -183,6 +201,7 @@ class DiscoverAuthorViewModel(
                         profile = profile,
                         works = merged,
                         page = page,
+                        nextCursor = profile.nextCursor,
                         hasNextPage = profile.hasNextPage,
                         isLoading = false,
                         isRefreshing = false,

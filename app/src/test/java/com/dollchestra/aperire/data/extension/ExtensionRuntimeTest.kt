@@ -9,6 +9,8 @@ import com.dollchestra.aperire.data.extension.repo.sha256Hex
 import com.dollchestra.aperire.data.extension.repo.validateManifestForInstall
 import com.dollchestra.aperire.domain.extension.ExtensionCapabilities
 import com.dollchestra.aperire.domain.extension.ExtensionManifest
+import com.dollchestra.aperire.domain.extension.PagedResult
+import com.dollchestra.aperire.domain.extension.RemoteTocNode
 import com.dollchestra.aperire.domain.extension.SettingFieldSpec
 import com.dollchestra.aperire.data.extension.runtime.ExtensionCookiePersistence
 import com.dollchestra.aperire.data.extension.runtime.ExtensionHtmlBridge
@@ -514,6 +516,13 @@ class ExtensionRuntimeTest {
         assertNull(resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "../secret.png"))
         assertNull(resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "http://insecure.example/a.png"))
         assertNull(resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "https://127.0.0.1/a.png"))
+
+        val pagedToc = json.decodeFromString(
+            PagedResult.serializer(RemoteTocNode.serializer()),
+            """{"items":[{"id":"ep1","title":"Ch 1","isGroup":false}],"page":1,"hasNextPage":true,"nextCursor":"cur-2"}""",
+        )
+        assertEquals("cur-2", pagedToc.nextCursor)
+        assertTrue(pagedToc.hasNextPage)
 
         val accessor = InMemoryExtensionSettingsAccessor(mapOf("mirror" to "main"))
         assertEquals(listOf("token"), accessor.update(mapOf("mirror" to "main", "token" to "s3cr3t")))

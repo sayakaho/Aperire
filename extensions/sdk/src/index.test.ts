@@ -79,8 +79,12 @@ function createPlugin(overrides: Partial<ExtensionPlugin> = {}): ExtensionPlugin
         webUrl: `https://example.com/works/${workId}`,
       };
     },
-    async getToc() {
-      return [{ id: "ch1", title: "Chapter 1", isGroup: false }];
+    async getToc(_workId, page) {
+      return {
+        items: [{ id: "ch1", title: "Chapter 1", isGroup: false }],
+        page,
+        hasNextPage: false,
+      };
     },
     async getChapterContent(_workId, chapterId): Promise<RemoteChapterContent> {
       return {
@@ -118,7 +122,11 @@ describe("Extension SDK contract", () => {
       page: 2,
       hasNextPage: false,
     });
-    expect(JSON.parse(await dispatch("getToc", JSON.stringify({ workId: "w1" })))).toHaveLength(1);
+    expect(JSON.parse(await dispatch("getToc", JSON.stringify({ workId: "w1", page: 1 })))).toEqual({
+      items: [{ id: "ch1", title: "Chapter 1", isGroup: false }],
+      page: 1,
+      hasNextPage: false,
+    });
     expect(
       JSON.parse(await dispatch("getChapterContent", JSON.stringify({ workId: "w1", chapterId: "ch1" }))),
     ).toMatchObject({
@@ -245,7 +253,7 @@ describe("Extension SDK contract", () => {
         extraSections: [],
         webUrl: "https://example.com/w",
       }),
-      getToc: async () => [],
+      getToc: async (_workId, page) => ({ items: [], page, hasNextPage: false }),
       getChapterContent: async () => ({ chapterId: "c", title: "C", bodyHtml: "", imageUrls: [] }),
       onSettingsChanged(changedKeys: string[]) {
         observedChangedKeys = changedKeys;
@@ -259,5 +267,53 @@ describe("Extension SDK contract", () => {
     const dispatch = globalThis.__aperireDispatch!;
     await dispatch("onSettingsChanged", JSON.stringify({ changedKeys: ["r18", "proxy_host"] }));
     expect(observedChangedKeys).toEqual(["r18", "proxy_host"]);
+  });
+
+  it("supports cursor pagination and paginated getToc dispatch", async () => {
+    const observedCursors: Array<string | undefined> = [];
+
+    defineExtension(
+      createPlugin({
+        async getAuthor(authorId, page, cursor) {
+          observedCursors.push(cursor);
+          return {
+            authorId,
+            name: "Author",
+            webUrl: `https://example.com/authors/${authorId}`,
+            works: [],
+            hasNextPage: false,
+            nextCursor: cursor ? undefined : "author-c2",
+          };
+        },
+        async getToc(_workId, page, cursor) {
+          observedCursors.push(cursor);
+          return {
+            items: [{ id: `ch-${page}`, title: `Chapter ${page}`, isGroup: false }],
+            page,
+            hasNextPage: page === 1,
+            nextCursor: page === 1 ? "toc-c2" : undefined,
+          };
+        },
+        async getUserCollection(_collectionId, page, cursor) {
+          observedCursors.push(cursor);
+          return { items: [], page, hasNextPage: false, nextCursor: undefined };
+        },
+      }),
+    );
+
+    const dispatch = globalThis.__aperireDispatch!;
+    const tocPage1 = JSON.parse(
+      await dispatch("getToc", JSON.stringify({ workId: "w1", page: 1 })),
+    );
+    expect(tocPage1).toMatchObject({ page: 1, hasNextPage: true, nextCursor: "toc-c2" });
+
+    const tocPage2 = JSON.parse(
+      await dispatch("getToc", JSON.stringify({ workId: "w1", page: 2, cursor: "toc-c2" })),
+    );
+    expect(tocPage2).toMatchObject({ page: 2, hasNextPage: false });
+
+    await dispatch("getAuthor", JSON.stringify({ authorId: "a1", page: 2, cursor: "author-c2" }));
+    await dispatch("getUserCollection", JSON.stringify({ collectionId: "fav", page: 2, cursor: "col-c2" }));
+    expect(observedCursors).toEqual([undefined, "toc-c2", "author-c2", "col-c2"]);
   });
 });

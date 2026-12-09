@@ -13,12 +13,15 @@ import com.dollchestra.aperire.domain.extension.ExtensionCapabilities
 import com.dollchestra.aperire.domain.extension.ExtensionDownloadRequest
 import com.dollchestra.aperire.domain.extension.ExtensionDownloadSpec
 import com.dollchestra.aperire.domain.extension.ExtensionManifest
+import com.dollchestra.aperire.domain.extension.PagedResult
 import com.dollchestra.aperire.domain.extension.RemoteTocNode
 import com.dollchestra.aperire.domain.extension.RemoteWorkDetail
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +43,11 @@ data class DiscoverWorkDetailUiState(
     val capabilities: ExtensionCapabilities? = null,
     val detail: RemoteWorkDetail? = null,
     val toc: List<RemoteTocNode> = emptyList(),
+    val tocPage: Int = 1,
+    val tocNextCursor: String? = null,
+    val hasMoreToc: Boolean = false,
+    val isLoadingMoreToc: Boolean = false,
+    val tocLoadMoreError: Throwable? = null,
     val isLoading: Boolean = true,
     val error: Throwable? = null,
     val localBookId: Long? = null,
@@ -67,7 +75,7 @@ data class DiscoverWorkDetailUiState(
         get() = episodes.count { it.id in cachedChapterIds }
 
     val isAllCachedOffline: Boolean
-        get() = episodes.isNotEmpty() && cachedEpisodeCount == episodes.size
+        get() = !hasMoreToc && episodes.isNotEmpty() && cachedEpisodeCount == episodes.size
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -96,6 +104,10 @@ class DiscoverWorkDetailViewModel(
     val shelfBooksFlow: Flow<List<Book>>
         get() = bookRepository.getAllBooks()
 
+    private val loadEpoch = AtomicLong(0L)
+    private var loadJob: Job? = null
+    private var tocLoadMoreJob: Job? = null
+
     init {
         observeCategories()
         observeLocalBookStatus()
@@ -103,29 +115,47 @@ class DiscoverWorkDetailViewModel(
     }
 
     fun load() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
+        loadJob?.cancel()
+        tocLoadMoreJob?.cancel()
+        val epoch = loadEpoch.incrementAndGet()
+        loadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    isLoadingMoreToc = false,
+                    tocLoadMoreError = null,
+                    error = null,
+                )
+            }
             val result = runCatching {
                 coroutineScope {
                     val manifestDeferred = async { extensionRepository.getManifest(extensionId) }
                     val capsDeferred = async { extensionRepository.getCapabilities(extensionId) }
                     val detailDeferred = async { extensionRepository.getWorkDetail(extensionId, workId) }
-                    val tocDeferred = async { extensionRepository.getToc(extensionId, workId) }
+                    val tocPageDeferred = async {
+                        extensionRepository.getTocPage(extensionId, workId, page = 1, cursor = null)
+                    }
                     LoadedWorkBundle(
                         manifest = manifestDeferred.await(),
                         capabilities = capsDeferred.await(),
                         detail = detailDeferred.await(),
-                        toc = tocDeferred.await(),
+                        tocPage = tocPageDeferred.await(),
                     )
                 }
             }
+            if (epoch != loadEpoch.get()) return@launch
             result.onSuccess { bundle ->
                 _uiState.update {
                     it.copy(
                         manifest = bundle.manifest,
                         capabilities = bundle.capabilities,
                         detail = bundle.detail,
-                        toc = bundle.toc,
+                        toc = bundle.tocPage.items,
+                        tocPage = bundle.tocPage.page,
+                        tocNextCursor = bundle.tocPage.nextCursor,
+                        hasMoreToc = bundle.tocPage.hasNextPage,
+                        isLoadingMoreToc = false,
+                        tocLoadMoreError = null,
                         isLoading = false,
                         error = null,
                     )
@@ -133,6 +163,49 @@ class DiscoverWorkDetailViewModel(
             }.onFailure { err ->
                 if (err is CancellationException) throw err
                 _uiState.update { it.copy(isLoading = false, error = err) }
+            }
+        }
+    }
+
+    fun loadMoreToc() {
+        val state = _uiState.value
+        if (state.isLoading || state.isLoadingMoreToc || !state.hasMoreToc) return
+        val epoch = loadEpoch.get()
+        val nextPage = state.tocPage + 1
+        val cursor = state.tocNextCursor
+        tocLoadMoreJob?.cancel()
+        tocLoadMoreJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreToc = true, tocLoadMoreError = null) }
+            val result = runCatching {
+                extensionRepository.getTocPage(
+                    extensionId = extensionId,
+                    workId = workId,
+                    page = nextPage,
+                    cursor = cursor,
+                )
+            }
+            if (epoch != loadEpoch.get()) return@launch
+            result.onSuccess { paged ->
+                _uiState.update { current ->
+                    val seen = current.toc.mapTo(HashSet(current.toc.size)) { node ->
+                        if (node.isGroup) "group:${node.id}" else "ep:${node.id}"
+                    }
+                    val merged = current.toc + paged.items.filter { node ->
+                        val key = if (node.isGroup) "group:${node.id}" else "ep:${node.id}"
+                        seen.add(key)
+                    }
+                    current.copy(
+                        toc = merged,
+                        tocPage = maxOf(paged.page, nextPage),
+                        tocNextCursor = paged.nextCursor,
+                        hasMoreToc = paged.hasNextPage,
+                        isLoadingMoreToc = false,
+                        tocLoadMoreError = null,
+                    )
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                _uiState.update { it.copy(isLoadingMoreToc = false, tocLoadMoreError = err) }
             }
         }
     }
@@ -206,7 +279,7 @@ class DiscoverWorkDetailViewModel(
                 extensionId = extensionId,
                 workId = workId,
                 preloadedDetail = state.detail,
-                preloadedToc = state.toc.takeIf { it.isNotEmpty() },
+                preloadedToc = state.toc.takeIf { it.isNotEmpty() && !state.hasMoreToc },
                 targetCategoryIds = categoryIds,
             )
             categoryRepository.setBookCategories(bookId, categoryIds)
@@ -373,7 +446,7 @@ class DiscoverWorkDetailViewModel(
         val manifest: ExtensionManifest,
         val capabilities: ExtensionCapabilities,
         val detail: RemoteWorkDetail,
-        val toc: List<RemoteTocNode>,
+        val tocPage: PagedResult<RemoteTocNode>,
     )
 
     companion object {

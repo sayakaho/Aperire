@@ -370,12 +370,14 @@ export interface RemoteAuthorProfile {
   webUrl: string;
   works: RemoteWorkSummary[];
   hasNextPage: boolean;
+  nextCursor?: string;
 }
 
 export interface PagedResult<T> {
   items: T[];
   page: number;
   hasNextPage: boolean;
+  nextCursor?: string;
 }
 
 export interface FilterValueMap {
@@ -391,12 +393,14 @@ export interface FilterValueMap {
 export interface FeedRequest {
   feedId: string;
   page: number;
+  cursor?: string;
   filters?: FilterValueMap;
 }
 
 export interface SearchRequest {
   query: string;
   page: number;
+  cursor?: string;
   filters?: FilterValueMap;
 }
 
@@ -414,12 +418,16 @@ export interface ExtensionPlugin {
   getFilterOptions?(scope: string, fieldKey: string): Promise<FilterOptionGroup[]>;
   getFeed(request: FeedRequest): Promise<PagedResult<RemoteWorkSummary>>;
   search(request: SearchRequest): Promise<PagedResult<RemoteWorkSummary>>;
-  getAuthor(authorId: string, page: number): Promise<RemoteAuthorProfile>;
+  getAuthor(authorId: string, page: number, cursor?: string): Promise<RemoteAuthorProfile>;
   getWorkDetail(workId: string): Promise<RemoteWorkDetail>;
-  getToc(workId: string): Promise<RemoteTocNode[]>;
+  getToc(workId: string, page: number, cursor?: string): Promise<PagedResult<RemoteTocNode>>;
   getChapterContent(workId: string, chapterId: string): Promise<RemoteChapterContent>;
   checkAuthStatus?(): Promise<ExtensionAuthStatus>;
-  getUserCollection?(collectionId: string, page: number): Promise<PagedResult<RemoteWorkSummary>>;
+  getUserCollection?(
+    collectionId: string,
+    page: number,
+    cursor?: string,
+  ): Promise<PagedResult<RemoteWorkSummary>>;
   onSettingsChanged?(changedKeys: string[]): Promise<void> | void;
 }
 
@@ -566,13 +574,21 @@ export function defineExtension(plugin: ExtensionPlugin): ExtensionPlugin {
         result = await plugin.search(payload as unknown as SearchRequest);
         break;
       case "getAuthor":
-        result = await plugin.getAuthor(String(payload.authorId ?? ""), Number(payload.page ?? 1));
+        result = await plugin.getAuthor(
+          String(payload.authorId ?? ""),
+          Number(payload.page ?? 1),
+          typeof payload.cursor === "string" ? payload.cursor : undefined,
+        );
         break;
       case "getWorkDetail":
         result = await plugin.getWorkDetail(String(payload.workId ?? ""));
         break;
       case "getToc":
-        result = await plugin.getToc(String(payload.workId ?? ""));
+        result = await plugin.getToc(
+          String(payload.workId ?? ""),
+          Number(payload.page ?? 1),
+          typeof payload.cursor === "string" ? payload.cursor : undefined,
+        );
         break;
       case "getChapterContent":
         result = await plugin.getChapterContent(
@@ -590,6 +606,7 @@ export function defineExtension(plugin: ExtensionPlugin): ExtensionPlugin {
           ? await plugin.getUserCollection(
               String(payload.collectionId ?? ""),
               Number(payload.page ?? 1),
+              typeof payload.cursor === "string" ? payload.cursor : undefined,
             )
           : { items: [], page: Number(payload.page ?? 1), hasNextPage: false };
         break;

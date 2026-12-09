@@ -125,6 +125,7 @@
         <item quantity="other">Table of contents (%1$d · %2$d cached)</item>
     </plurals>
     <string name="discover_work_toc_empty">No chapters available</string>
+    <string name="discover_work_toc_load_more">Load more chapters</string>
     <string name="discover_work_select_chapters">Select chapters</string>
     <string name="discover_work_done_selection">Done</string>
     <string name="discover_work_select_all">Select all</string>

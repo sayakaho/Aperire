@@ -3,6 +3,7 @@ package com.dollchestra.aperire.ui.discover
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,6 +53,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +73,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -104,6 +108,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.CardShape
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -355,6 +360,7 @@ fun DiscoverWorkDetailScreen(
                     onToggleReverseOrder = viewModel::toggleReverseOrder,
                     onToggleVolumeSelection = viewModel::toggleVolumeSelection,
                     onToggleChapterSelection = viewModel::toggleChapterSelection,
+                    onLoadMoreToc = viewModel::loadMoreToc,
                     onCopyText = { label, text -> copyValueWithFeedback(context, label, text) },
                 )
             }
@@ -418,9 +424,11 @@ private fun WorkDetailLoadedContent(
     onToggleReverseOrder: () -> Unit,
     onToggleVolumeSelection: (groupId: String) -> Unit,
     onToggleChapterSelection: (chapterId: String) -> Unit,
+    onLoadMoreToc: () -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
+    val currentOnLoadMoreToc by rememberUpdatedState(onLoadMoreToc)
     val orderedToc = remember(state.toc, state.isReversedOrder) {
         if (state.isReversedOrder) reverseTocPreservingGroups(state.toc) else state.toc
     }
@@ -517,65 +525,153 @@ private fun WorkDetailLoadedContent(
             )
         }
 
-        if (orderedToc.isEmpty()) {
-            item(key = "work_toc_empty") {
-                AperireEmptySectionCard(
-                    title = stringResource(R.string.discover_work_toc_empty),
-                    icon = AperireIcons.MenuBook,
+        workDetailTocItems(
+            state = state,
+            detailTitle = detail.title,
+            orderedToc = orderedToc,
+            onOpenOnlineReader = onOpenOnlineReader,
+            onToggleSelectionMode = onToggleSelectionMode,
+            onToggleVolumeSelection = onToggleVolumeSelection,
+            onToggleChapterSelection = onToggleChapterSelection,
+            onLoadMoreToc = { currentOnLoadMoreToc() },
+        )
+    }
+}
+
+private fun LazyListScope.workDetailTocItems(
+    state: DiscoverWorkDetailUiState,
+    detailTitle: String,
+    orderedToc: List<RemoteTocNode>,
+    onOpenOnlineReader: (extensionId: String, workId: String, chapterId: String?, workTitle: String) -> Unit,
+    onToggleSelectionMode: (preselectChapterId: String?) -> Unit,
+    onToggleVolumeSelection: (groupId: String) -> Unit,
+    onToggleChapterSelection: (chapterId: String) -> Unit,
+    onLoadMoreToc: () -> Unit,
+) {
+    if (orderedToc.isEmpty()) {
+        item(key = "work_toc_empty") {
+            AperireEmptySectionCard(
+                title = stringResource(R.string.discover_work_toc_empty),
+                icon = AperireIcons.MenuBook,
+            )
+        }
+        return
+    }
+    val groups = splitTocIntoVisualSegments(orderedToc)
+    val canAutoLoadMoreToc = state.hasMoreToc &&
+        !state.isLoading &&
+        !state.isLoadingMoreToc &&
+        state.tocLoadMoreError == null &&
+        !state.isReversedOrder
+    groups.forEachIndexed { segIdx, segment ->
+        segment.groupHeader?.let { header ->
+            item(key = "toc_group_${header.id}_$segIdx") {
+                TocGroupHeaderRow(
+                    title = header.title,
+                    isSelectionMode = state.isSelectionMode,
+                    onSelectVolume = { onToggleVolumeSelection(header.id) },
+                    modifier = Modifier.padding(
+                        top = if (segIdx == 0) 2.dp else 6.dp,
+                        bottom = 6.dp,
+                    ),
                 )
             }
-        } else {
-            val groups = splitTocIntoVisualSegments(orderedToc)
-            groups.forEachIndexed { segIdx, segment ->
-                if (segment.groupHeader != null) {
-                    val header = segment.groupHeader
-                    item(key = "toc_group_${header.id}_$segIdx") {
-                        TocGroupHeaderRow(
-                            title = header.title,
+        }
+        if (segment.episodes.isNotEmpty()) {
+            val isLastSegment = segIdx == groups.lastIndex
+            segmentedGroup(
+                keyPrefix = "toc_seg_$segIdx",
+                bottomSpacing = if (segIdx < groups.lastIndex) AperireListSpacing.BlockGap else 0.dp,
+            ) {
+                segment.episodes.forEachIndexed { epIdx, episode ->
+                    item(key = episode.id) {
+                        if (isLastSegment && canAutoLoadMoreToc && epIdx >= segment.episodes.lastIndex - 3) {
+                            LaunchedEffect(state.tocPage, state.toc.size) {
+                                onLoadMoreToc()
+                            }
+                        }
+                        TocEpisodeSegmentedRow(
+                            episode = episode,
+                            isCached = episode.id in state.cachedChapterIds,
                             isSelectionMode = state.isSelectionMode,
-                            onSelectVolume = { onToggleVolumeSelection(header.id) },
-                            modifier = Modifier.padding(
-                                top = if (segIdx == 0) 2.dp else 6.dp,
-                                bottom = 6.dp,
-                            ),
+                            isSelected = episode.id in state.selectedChapterIds,
+                            onClick = {
+                                if (state.isSelectionMode) {
+                                    onToggleChapterSelection(episode.id)
+                                } else {
+                                    onOpenOnlineReader(
+                                        state.extensionId,
+                                        state.workId,
+                                        episode.id,
+                                        detailTitle,
+                                    )
+                                }
+                            },
+                            onLongClick = {
+                                if (!state.isSelectionMode) {
+                                    onToggleSelectionMode(episode.id)
+                                } else {
+                                    onToggleChapterSelection(episode.id)
+                                }
+                            },
                         )
                     }
                 }
-                if (segment.episodes.isNotEmpty()) {
-                    segmentedGroup(
-                        keyPrefix = "toc_seg_$segIdx",
-                        bottomSpacing = if (segIdx < groups.lastIndex) AperireListSpacing.BlockGap else 0.dp,
-                    ) {
-                        segment.episodes.forEach { episode ->
-                            item(key = episode.id) {
-                                TocEpisodeSegmentedRow(
-                                    episode = episode,
-                                    isCached = episode.id in state.cachedChapterIds,
-                                    isSelectionMode = state.isSelectionMode,
-                                    isSelected = episode.id in state.selectedChapterIds,
-                                    onClick = {
-                                        if (state.isSelectionMode) {
-                                            onToggleChapterSelection(episode.id)
-                                        } else {
-                                            onOpenOnlineReader(
-                                                state.extensionId,
-                                                state.workId,
-                                                episode.id,
-                                                detail.title,
-                                            )
-                                        }
-                                    },
-                                    onLongClick = {
-                                        if (!state.isSelectionMode) {
-                                            onToggleSelectionMode(episode.id)
-                                        } else {
-                                            onToggleChapterSelection(episode.id)
-                                        }
-                                    },
-                                )
-                            }
-                        }
+            }
+        }
+    }
+
+    if (state.isLoadingMoreToc || state.hasMoreToc || state.tocLoadMoreError != null) {
+        item(key = "work_toc_footer") {
+            WorkDetailTocFooter(
+                isLoadingMore = state.isLoadingMoreToc,
+                hasMore = state.hasMoreToc,
+                error = state.tocLoadMoreError,
+                onLoadMore = onLoadMoreToc,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkDetailTocFooter(
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    error: Throwable?,
+    onLoadMore: () -> Unit,
+) {
+    val context = LocalContext.current
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+    ) {
+        when {
+            isLoadingMore -> {
+                CircularProgressIndicator(
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            error != null -> {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = resolveDiscoverErrorMessage(context, error),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(onClick = onLoadMore, shape = PillShape) {
+                        Text(stringResource(R.string.discover_retry))
                     }
+                }
+            }
+            hasMore -> {
+                TextButton(onClick = onLoadMore, shape = PillShape) {
+                    Text(stringResource(R.string.discover_work_toc_load_more))
                 }
             }
         }
@@ -1458,5 +1554,45 @@ private fun copyValueWithFeedback(context: Context, label: String, text: String)
     copyToClipboard(context, label, text)
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         Toast.makeText(context, context.getString(R.string.book_detail_copied), Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Preview(name = "TOC Pagination Footer - Light", showBackground = true, widthDp = 411)
+@Preview(
+    name = "TOC Pagination Footer - Dark",
+    showBackground = true,
+    widthDp = 411,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun WorkDetailTocFooterPreview() {
+    AperireTheme {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            ) {
+                WorkDetailTocFooter(
+                    isLoadingMore = false,
+                    hasMore = true,
+                    error = null,
+                    onLoadMore = {},
+                )
+                WorkDetailTocFooter(
+                    isLoadingMore = true,
+                    hasMore = true,
+                    error = null,
+                    onLoadMore = {},
+                )
+                WorkDetailTocFooter(
+                    isLoadingMore = false,
+                    hasMore = true,
+                    error = IllegalStateException("Network timeout"),
+                    onLoadMore = {},
+                )
+            }
+        }
     }
 }

@@ -31,9 +31,20 @@ interface ExtensionEngine {
     suspend fun matchUrl(url: String): ResolvedUrlMatch?
     suspend fun getFeed(extensionId: String, request: FeedRequest): PagedResult<RemoteWorkSummary>
     suspend fun search(extensionId: String, request: SearchRequest): PagedResult<RemoteWorkSummary>
-    suspend fun getAuthor(extensionId: String, authorId: String, page: Int = 1): RemoteAuthorProfile
+    suspend fun getAuthor(
+        extensionId: String,
+        authorId: String,
+        page: Int = 1,
+        cursor: String? = null,
+    ): RemoteAuthorProfile
     suspend fun getWorkDetail(extensionId: String, workId: String): RemoteWorkDetail
     suspend fun getToc(extensionId: String, workId: String): List<RemoteTocNode>
+    suspend fun getTocPage(
+        extensionId: String,
+        workId: String,
+        page: Int = 1,
+        cursor: String? = null,
+    ): PagedResult<RemoteTocNode>
     suspend fun getChapterContent(
         extensionId: String,
         workId: String,
@@ -44,6 +55,7 @@ interface ExtensionEngine {
         extensionId: String,
         collectionId: String,
         page: Int = 1,
+        cursor: String? = null,
     ): PagedResult<RemoteWorkSummary>
     fun getExtensionSettings(extensionId: String): Map<String, String>
     suspend fun updateExtensionSettings(

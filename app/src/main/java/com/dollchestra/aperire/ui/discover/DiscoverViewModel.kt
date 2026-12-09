@@ -70,6 +70,7 @@ data class DiscoverUiState(
     val filterSheetInitialFieldKey: String? = null,
     val works: List<RemoteWorkSummary> = emptyList(),
     val page: Int = 1,
+    val nextCursor: String? = null,
     val hasNextPage: Boolean = false,
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -300,6 +301,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                         authStatus = ExtensionAuthStatus(isLoggedIn = false),
                         works = emptyList(),
                         page = 1,
+                        nextCursor = null,
                         hasNextPage = false,
                         error = null,
                         isSelectionMode = false,
@@ -340,6 +342,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                     authStatus = ExtensionAuthStatus(isLoggedIn = false),
                     works = if (clearList) emptyList() else current.works,
                     page = if (clearList) 1 else current.page,
+                    nextCursor = if (clearList) null else current.nextCursor,
                     hasNextPage = if (clearList) false else current.hasNextPage,
                     error = if (clearList) null else current.error,
                     isSelectionMode = if (clearList) false else current.isSelectionMode,
@@ -592,6 +595,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                     searchFilters = resolvedFilters,
                     works = emptyList(),
                     page = 1,
+                    nextCursor = null,
                     hasNextPage = false,
                 )
             }
@@ -630,8 +634,15 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         if (!state.canLoadNextPage) return
         val epoch = requestEpoch.get()
         val nextPage = state.page + 1
+        val cursor = state.nextCursor
         loadJob = viewModelScope.launch {
-            fetchPageInternal(page = nextPage, append = true, isPullRefresh = false, epoch = epoch)
+            fetchPageInternal(
+                page = nextPage,
+                cursor = cursor,
+                append = true,
+                isPullRefresh = false,
+                epoch = epoch,
+            )
         }
     }
 
@@ -743,6 +754,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
 
     private suspend fun fetchPageInternal(
         page: Int,
+        cursor: String? = null,
         append: Boolean,
         isPullRefresh: Boolean = false,
         epoch: Long,
@@ -776,6 +788,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                         request = SearchRequest(
                             query = state.searchQuery.trim(),
                             page = page,
+                            cursor = cursor,
                             filters = state.searchFilters,
                         ),
                     )
@@ -785,6 +798,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                         extensionId = extensionId,
                         collectionId = state.activeCollectionId,
                         page = page,
+                        cursor = cursor,
                     )
                 }
                 else -> {
@@ -796,6 +810,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                         request = FeedRequest(
                             feedId = feedId,
                             page = page,
+                            cursor = cursor,
                             filters = state.feedFilters[feedId] ?: buildDefaultFilters(state.activeFilterSpecs),
                         ),
                     )
@@ -824,6 +839,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
 internal fun DiscoverUiState.resetForContextChange(loading: Boolean = false): DiscoverUiState = copy(
     works = emptyList(),
     page = 1,
+    nextCursor = null,
     hasNextPage = false,
     isLoading = loading,
     isRefreshing = false,
@@ -852,6 +868,7 @@ internal fun DiscoverUiState.withPageSuccess(
     return copy(
         works = merged,
         page = paged.page,
+        nextCursor = paged.nextCursor,
         hasNextPage = paged.hasNextPage,
         isLoading = false,
         isRefreshing = false,
@@ -877,6 +894,7 @@ internal fun DiscoverUiState.withPageFailure(
             authStatus = updatedAuth,
             works = emptyList(),
             page = 1,
+            nextCursor = null,
             hasNextPage = false,
             isLoading = false,
             isRefreshing = false,

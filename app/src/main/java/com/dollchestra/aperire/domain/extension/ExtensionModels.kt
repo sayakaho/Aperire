@@ -604,6 +604,7 @@ data class RemoteAuthorProfile(
     val webUrl: String,
     val works: List<RemoteWorkSummary> = emptyList(),
     val hasNextPage: Boolean = false,
+    val nextCursor: String? = null,
 )
 
 @Serializable
@@ -611,6 +612,7 @@ data class PagedResult<T>(
     val items: List<T> = emptyList(),
     val page: Int = 1,
     val hasNextPage: Boolean = false,
+    val nextCursor: String? = null,
 )
 
 @Serializable
@@ -628,6 +630,7 @@ data class FilterValueMap(
 data class FeedRequest(
     val feedId: String,
     val page: Int = 1,
+    val cursor: String? = null,
     val filters: FilterValueMap = FilterValueMap(),
 )
 
@@ -635,6 +638,7 @@ data class FeedRequest(
 data class SearchRequest(
     val query: String,
     val page: Int = 1,
+    val cursor: String? = null,
     val filters: FilterValueMap = FilterValueMap(),
 )
 

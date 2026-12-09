@@ -85,6 +85,7 @@ class ExtensionRepositoryManager(
         private const val DEFAULT_MANIFEST_FILENAME = "manifest.json"
         private const val MAX_MANIFEST_BYTES = 1 * 1024 * 1024
         private const val MAX_SCRIPT_BYTES = 8 * 1024 * 1024
+        private const val MAX_TOC_PAGES = 200
     }
 
     private val appContext = context.applicationContext
@@ -443,8 +444,15 @@ class ExtensionRepositoryManager(
         extensionId: String,
         authorId: String,
         page: Int,
+        cursor: String?,
     ): RemoteAuthorProfile {
-        val payload = """{"authorId":${json.encodeToString(authorId)},"page":$page}"""
+        val payload = json.encodeToString(
+            AuthorRequestPayload(
+                authorId = authorId,
+                page = page,
+                cursor = cursor,
+            )
+        )
         return runtimeFor(extensionId).dispatch(
             method = "getAuthor",
             payloadJson = payload,
@@ -467,12 +475,27 @@ class ExtensionRepositoryManager(
     override suspend fun getToc(
         extensionId: String,
         workId: String,
-    ): List<RemoteTocNode> {
-        val payload = """{"workId":${json.encodeToString(workId)}}"""
+    ): List<RemoteTocNode> = collectAllTocPages(MAX_TOC_PAGES) { page, cursor ->
+        getTocPage(extensionId, workId, page = page, cursor = cursor)
+    }
+
+    override suspend fun getTocPage(
+        extensionId: String,
+        workId: String,
+        page: Int,
+        cursor: String?,
+    ): PagedResult<RemoteTocNode> {
+        val payload = json.encodeToString(
+            TocRequestPayload(
+                workId = workId,
+                page = page,
+                cursor = cursor,
+            )
+        )
         return runtimeFor(extensionId).dispatch(
             method = "getToc",
             payloadJson = payload,
-            deserializer = ListSerializer(RemoteTocNode.serializer()),
+            deserializer = PagedResult.serializer(RemoteTocNode.serializer()),
         )
     }
 
@@ -556,8 +579,15 @@ class ExtensionRepositoryManager(
         extensionId: String,
         collectionId: String,
         page: Int,
+        cursor: String?,
     ): PagedResult<RemoteWorkSummary> {
-        val payload = """{"collectionId":${json.encodeToString(collectionId)},"page":$page}"""
+        val payload = json.encodeToString(
+            CollectionRequestPayload(
+                collectionId = collectionId,
+                page = page,
+                cursor = cursor,
+            )
+        )
         return runtimeFor(extensionId).dispatch(
             method = "getUserCollection",
             payloadJson = payload,
@@ -781,6 +811,35 @@ private fun isVerifiedInstalledScript(file: File, manifest: ExtensionManifest, t
     return true
 }
 
+private suspend fun collectAllTocPages(
+    maxPages: Int,
+    fetchPage: suspend (page: Int, cursor: String?) -> PagedResult<RemoteTocNode>,
+): List<RemoteTocNode> {
+    val collected = ArrayList<RemoteTocNode>()
+    val seenIds = HashSet<String>()
+    val seenCursors = HashSet<String>()
+    var page = 1
+    var cursor: String? = null
+    var hasMore = true
+    while (hasMore && page <= maxPages) {
+        val result = fetchPage(page, cursor)
+        var added = 0
+        for (node in result.items) {
+            val uniqueKey = if (node.isGroup) "group:${node.id}" else "ep:${node.id}"
+            if (seenIds.add(uniqueKey)) {
+                collected.add(node)
+                added++
+            }
+        }
+        val nextCursor = result.nextCursor?.takeIf { it.isNotBlank() }
+        val cursorRepeated = nextCursor != null && !seenCursors.add(nextCursor)
+        hasMore = result.hasNextPage && result.items.isNotEmpty() && added > 0 && !cursorRepeated
+        cursor = nextCursor
+        page = maxOf(result.page + 1, page + 1)
+    }
+    return collected
+}
+
 private inline fun <reified T> readJsonListFile(
     file: File,
     json: Json,
@@ -806,6 +865,27 @@ private fun atomicWriteBytes(target: File, bytes: ByteArray) {
         tmp.delete()
     }
 }
+
+@Serializable
+private data class AuthorRequestPayload(
+    val authorId: String,
+    val page: Int,
+    val cursor: String? = null,
+)
+
+@Serializable
+private data class TocRequestPayload(
+    val workId: String,
+    val page: Int,
+    val cursor: String? = null,
+)
+
+@Serializable
+private data class CollectionRequestPayload(
+    val collectionId: String,
+    val page: Int,
+    val cursor: String? = null,
+)
 
 @Serializable
 private data class SettingsChangedPayload(

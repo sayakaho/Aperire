@@ -122,6 +122,7 @@
         <item quantity="other">目次 (%1$d · %2$d 件保存済み)</item>
     </plurals>
     <string name="discover_work_toc_empty">エピソードがありません</string>
+    <string name="discover_work_toc_load_more">次のエピソードを読み込む</string>
     <string name="discover_work_select_chapters">話を選択</string>
     <string name="discover_work_done_selection">完了</string>
     <string name="discover_work_select_all">すべて選択</string>

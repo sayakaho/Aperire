@@ -122,6 +122,7 @@
         <item quantity="other">目录 (%1$d · 已缓存 %2$d)</item>
     </plurals>
     <string name="discover_work_toc_empty">暂无章节</string>
+    <string name="discover_work_toc_load_more">加载更多章节</string>
     <string name="discover_work_select_chapters">选章下载</string>
     <string name="discover_work_done_selection">完成</string>
     <string name="discover_work_select_all">全选</string>
