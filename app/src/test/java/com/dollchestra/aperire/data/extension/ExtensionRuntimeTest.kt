@@ -20,6 +20,9 @@ import com.dollchestra.aperire.data.extension.runtime.parseWebViewDomainCookies
 import com.dollchestra.aperire.domain.extension.ExtensionAuthSpec
 import com.dollchestra.aperire.domain.extension.ExtensionDomainBlockedException
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.Cookie
@@ -378,5 +381,73 @@ class ExtensionRuntimeTest {
 
         val subdomainSession = parseWebViewDomainCookies(mapOf("m.source.example" to "session_id=tok"), nowMs = now)
         assertTrue(hasSatisfiedSessionCookies(subdomainSession, authNamedCookie, nowMs = now))
+    }
+
+    @Test
+    fun `http bridge retries transient connection closed once for GET but not for POST`() = runBlocking {
+        val getAttempts = AtomicInteger(0)
+        val postAttempts = AtomicInteger(0)
+
+        val flakyClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                if (req.method == "GET") {
+                    if (getAttempts.incrementAndGet() == 1) {
+                        throw IOException("connection closed")
+                    }
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("recovered".toResponseBody("text/plain".toMediaType()))
+                        .build()
+                } else {
+                    postAttempts.incrementAndGet()
+                    throw IOException("connection closed")
+                }
+            }
+            .build()
+
+        val bridge = ExtensionHttpBridge(
+            extensionId = "com.example.source",
+            allowedDomains = setOf("source.example"),
+            baseClient = flakyClient,
+            rateLimiter = HostRateLimiter(minIntervalMs = 0L),
+        )
+
+        val getRes = bridge.fetch(HostHttpRequestDto(url = "https://source.example/rankings/all/weekly", method = "GET"))
+        assertEquals(200, getRes.status)
+        assertEquals("recovered", getRes.body)
+        assertEquals(2, getAttempts.get())
+
+        try {
+            bridge.fetch(HostHttpRequestDto(url = "https://source.example/action", method = "POST", body = "{}"))
+            fail("Expected IOException for non-idempotent POST")
+        } catch (_: IOException) {
+            assertEquals(1, postAttempts.get())
+        }
+    }
+
+    @Test
+    fun `rate limiter skips cooldown penalty when caller is cancelled`() = runBlocking {
+        val clock = AtomicLong(1_000L)
+        val limiter = HostRateLimiter(minIntervalMs = 5_000L, clockMillis = { clock.get() })
+
+        try {
+            limiter.withPermit("source.example") {
+                throw CancellationException("switched tab")
+            }
+            fail("Expected CancellationException")
+        } catch (_: CancellationException) {
+            // Expected
+        }
+
+        // If cooldown had been applied, the next call would wait 5_000ms.
+        val started = System.nanoTime()
+        val result = limiter.withPermit("source.example") { "ok" }
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000L
+        assertEquals("ok", result)
+        assertTrue("Expected immediate permit without cooldown, took ${elapsedMs}ms", elapsedMs < 1_000L)
     }
 }

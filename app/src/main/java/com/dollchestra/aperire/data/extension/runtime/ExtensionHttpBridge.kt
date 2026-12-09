@@ -4,23 +4,33 @@ import com.dollchestra.aperire.domain.extension.ExtensionDomainBlockedException
 import com.dollchestra.aperire.domain.extension.ExtensionRateLimitException
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import okhttp3.ResponseBody
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Serializable
 internal data class HostHttpRequestDto(
@@ -61,10 +71,16 @@ class HostRateLimiter(
             if (waitMs > 0L) {
                 delay(waitMs)
             }
+            var cancelled = false
             try {
                 block()
+            } catch (e: CancellationException) {
+                cancelled = true
+                throw e
             } finally {
-                slot.nextAllowedAtMs = maxOf(slot.nextAllowedAtMs, clockMillis() + minIntervalMs)
+                if (!cancelled) {
+                    slot.nextAllowedAtMs = maxOf(slot.nextAllowedAtMs, clockMillis() + minIntervalMs)
+                }
             }
         }
     }
@@ -88,6 +104,8 @@ class ExtensionHttpBridge(
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36 Aperire/1.0"
         private const val MAX_RATE_LIMIT_RETRIES = 3
+        private const val MAX_TRANSIENT_IO_RETRIES = 1
+        private const val TRANSIENT_IO_RETRY_DELAY_MS = 250L
         private const val INITIAL_BACKOFF_MS = 1_500L
         private const val MAX_BACKOFF_MS = 15_000L
         private const val CONNECT_TIMEOUT_SEC = 15L
@@ -155,48 +173,63 @@ class ExtensionHttpBridge(
                 throw ExtensionDomainBlockedException(extensionId, parsedUrl.host)
             }
 
-            var attempt = 0
+            val isIdempotent = req.method.equals("GET", ignoreCase = true) ||
+                req.method.equals("HEAD", ignoreCase = true)
+            var rateLimitAttempt = 0
+            var transientIoAttempt = 0
             var backoffMs = INITIAL_BACKOFF_MS
 
             var finalResponse: HostHttpResponseDto? = null
             while (finalResponse == null) {
                 val httpRequest = buildOkHttpRequest(req)
-                val outcome = rateLimiter.withPermit(parsedUrl.host) {
-                    client.newCall(httpRequest).execute().use { response ->
-                        val finalHost = response.request.url.host
-                        if (!isHostAllowed(finalHost)) {
-                            throw ExtensionDomainBlockedException(extensionId, finalHost)
-                        }
-                        if (response.code == 429) {
-                            val retryAfterSec = response.header("Retry-After")?.trim()?.toLongOrNull()
-                            val waitMs = if (retryAfterSec != null && retryAfterSec > 0L) {
-                                (retryAfterSec * 1_000L).coerceAtMost(MAX_BACKOFF_MS)
-                            } else {
-                                backoffMs
+                val outcome = try {
+                    rateLimiter.withPermit(parsedUrl.host) {
+                        client.newCall(httpRequest).executeCancellable { response ->
+                            val finalHost = response.request.url.host
+                            if (!isHostAllowed(finalHost)) {
+                                throw ExtensionDomainBlockedException(extensionId, finalHost)
                             }
-                            return@use FetchAttempt.RateLimited(waitMs)
-                        }
-                        val responseHeaders = LinkedHashMap<String, String>()
-                        for (i in 0 until response.headers.size) {
-                            responseHeaders[response.headers.name(i).lowercase()] = response.headers.value(i)
-                        }
-                        val bodyString = response.body.string()
-                        FetchAttempt.Done(
-                            HostHttpResponseDto(
-                                status = response.code,
-                                finalUrl = response.request.url.toString(),
-                                body = bodyString,
-                                headers = responseHeaders,
+                            if (response.code == 429) {
+                                val retryAfterSec = response.header("Retry-After")?.trim()?.toLongOrNull()
+                                val waitMs = if (retryAfterSec != null && retryAfterSec > 0L) {
+                                    (retryAfterSec * 1_000L).coerceAtMost(MAX_BACKOFF_MS)
+                                } else {
+                                    backoffMs
+                                }
+                                return@executeCancellable FetchAttempt.RateLimited(waitMs)
+                            }
+                            val responseHeaders = LinkedHashMap<String, String>()
+                            for (i in 0 until response.headers.size) {
+                                responseHeaders[response.headers.name(i).lowercase()] = response.headers.value(i)
+                            }
+                            val bodyString = response.body.string()
+                            FetchAttempt.Done(
+                                HostHttpResponseDto(
+                                    status = response.code,
+                                    finalUrl = response.request.url.toString(),
+                                    body = bodyString,
+                                    headers = responseHeaders,
+                                )
                             )
-                        )
+                        }
                     }
+                } catch (e: IOException) {
+                    if (isIdempotent &&
+                        isRetryableTransientIo(e) &&
+                        transientIoAttempt < MAX_TRANSIENT_IO_RETRIES
+                    ) {
+                        transientIoAttempt++
+                        delay(TRANSIENT_IO_RETRY_DELAY_MS)
+                        continue
+                    }
+                    throw e
                 }
 
                 when (outcome) {
                     is FetchAttempt.Done -> finalResponse = outcome.response
                     is FetchAttempt.RateLimited -> {
-                        attempt++
-                        if (attempt > MAX_RATE_LIMIT_RETRIES) {
+                        rateLimitAttempt++
+                        if (rateLimitAttempt > MAX_RATE_LIMIT_RETRIES) {
                             throw ExtensionRateLimitException(extensionId, outcome.retryAfterMs)
                         }
                         rateLimiter.recordBackoff(parsedUrl.host, outcome.retryAfterMs)
@@ -227,7 +260,7 @@ class ExtensionHttpBridge(
             .get()
             .build()
         rateLimiter.withPermit(parsedUrl.host) {
-            activeClient.newCall(request).execute().use { response ->
+            activeClient.newCall(request).executeCancellable { response ->
                 val finalUrl = response.request.url
                 val finalInAllowedDomain = isHostAllowed(finalUrl.host)
                 if (!finalInAllowedDomain &&
@@ -302,6 +335,35 @@ class ExtensionHttpBridge(
             builder.get()
         }
         return builder.build()
+    }
+
+    private fun isRetryableTransientIo(error: IOException): Boolean =
+        error !is UnknownHostException &&
+            error !is SSLHandshakeException &&
+            error !is SSLPeerUnverifiedException
+
+    private suspend fun <T> Call.executeCancellable(transform: (Response) -> T): T {
+        val response = suspendCancellableCoroutine<Response> { cont ->
+            cont.invokeOnCancellation { cancel() }
+            enqueue(
+                object : Callback {
+                    override fun onFailure(call: Call, e: IOException) {
+                        if (cont.isActive) {
+                            cont.resumeWithException(e)
+                        }
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        if (cont.isActive) {
+                            cont.resume(response)
+                        } else {
+                            response.close()
+                        }
+                    }
+                }
+            )
+        }
+        return response.use(transform)
     }
 
     private sealed interface FetchAttempt {

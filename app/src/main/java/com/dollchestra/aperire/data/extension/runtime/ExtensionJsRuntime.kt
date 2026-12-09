@@ -14,6 +14,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -60,11 +62,25 @@ class ExtensionJsRuntime(
         isLenient = false
     }
 
+    private class PendingDispatch(
+        val deferred: CompletableDeferred<String> = CompletableDeferred(),
+    ) {
+        val inFlightFetchJobs: MutableSet<Job> = ConcurrentHashMap.newKeySet()
+        @Volatile
+        var lastBridgeError: Throwable? = null
+
+        fun cancelAll() {
+            inFlightFetchJobs.forEach { it.cancel() }
+            inFlightFetchJobs.clear()
+            deferred.cancel()
+        }
+    }
+
     private val mutex = Mutex()
-    private val pendingCalls = ConcurrentHashMap<String, CompletableDeferred<String>>()
+    private val pendingCalls = ConcurrentHashMap<String, PendingDispatch>()
     private val nextCallId = AtomicLong(0L)
     @Volatile
-    private var lastBridgeError: Throwable? = null
+    private var activeCallId: String? = null
     private var quickJs: QuickJs? = null
     private var closed = false
 
@@ -96,9 +112,9 @@ class ExtensionJsRuntime(
                 val encodedCallId = json.encodeToString(callId)
                 val encodedMethod = json.encodeToString(method)
                 val encodedPayload = json.encodeToString(payloadJson)
-                val deferred = CompletableDeferred<String>()
-                pendingCalls[callId] = deferred
-                lastBridgeError = null
+                val pending = PendingDispatch()
+                pendingCalls[callId] = pending
+                activeCallId = callId
                 try {
                     runCatching {
                         withTimeout(executionTimeoutMs) {
@@ -118,7 +134,7 @@ class ExtensionJsRuntime(
                                 })();
                                 """.trimIndent()
                             )
-                            deferred.await()
+                            pending.deferred.await()
                         }
                     }.getOrElse { error ->
                         val mapped = mapDispatchError(method, error)
@@ -128,7 +144,10 @@ class ExtensionJsRuntime(
                         throw mapped
                     }
                 } finally {
-                    pendingCalls.remove(callId)?.cancel()
+                    if (activeCallId == callId) {
+                        activeCallId = null
+                    }
+                    pendingCalls.remove(callId)?.cancelAll()
                 }
             }
         }
@@ -170,30 +189,42 @@ class ExtensionJsRuntime(
                 val requestJson = requireNotNull(args.firstOrNull()) {
                     "Missing requestJson argument"
                 }.toString()
-                runCatching { httpBridge.fetchJson(requestJson) }
-                    .onSuccess { lastBridgeError = null }
-                    .onFailure { error ->
-                        if (error !is CancellationException) {
-                            lastBridgeError = error
+                val ownerPending = activeCallId?.let { pendingCalls[it] }
+                val fetchJob = currentCoroutineContext()[Job]
+                if (ownerPending != null && fetchJob != null) {
+                    ownerPending.inFlightFetchJobs.add(fetchJob)
+                }
+                try {
+                    runCatching { httpBridge.fetchJson(requestJson) }
+                        .onSuccess { ownerPending?.lastBridgeError = null }
+                        .onFailure { error ->
+                            if (error !is CancellationException) {
+                                ownerPending?.lastBridgeError = error
+                            }
                         }
+                        .getOrThrow()
+                } finally {
+                    if (ownerPending != null && fetchJob != null) {
+                        ownerPending.inFlightFetchJobs.remove(fetchJob)
                     }
-                    .getOrThrow()
+                }
             }
             function("__onResult") { args ->
                 val callId = args.getOrNull(0)?.toString() ?: return@function
                 val payload = args.getOrNull(1)?.toString() ?: "null"
-                pendingCalls.remove(callId)?.complete(payload)
+                pendingCalls.remove(callId)?.deferred?.complete(payload)
             }
             function("__onError") { args ->
                 val callId = args.getOrNull(0)?.toString() ?: return@function
                 val message = args.getOrNull(1)?.toString().orEmpty().ifBlank { "Unknown JS error" }
-                val bridged = lastBridgeError
+                val pending = pendingCalls.remove(callId) ?: return@function
+                val bridged = pending.lastBridgeError
                 val error = when {
                     message.contains("AUTH_REQUIRED") -> ExtensionAuthRequiredException(manifest.id)
                     bridged is ExtensionException || bridged is IOException -> bridged
                     else -> ExtensionRuntimeException("Extension '${manifest.id}' failed: $message")
                 }
-                pendingCalls.remove(callId)?.completeExceptionally(error)
+                pending.deferred.completeExceptionally(error)
             }
             function("htmlSelectAll") { args ->
                 val html = args.getOrNull(0)?.toString().orEmpty()
@@ -228,7 +259,8 @@ class ExtensionJsRuntime(
 
     override fun close() {
         closed = true
-        pendingCalls.values.forEach { it.cancel() }
+        activeCallId = null
+        pendingCalls.values.forEach { it.cancelAll() }
         pendingCalls.clear()
         quickJs?.close()
         quickJs = null
