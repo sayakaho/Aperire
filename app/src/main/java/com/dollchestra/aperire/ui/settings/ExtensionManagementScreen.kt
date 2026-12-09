@@ -32,10 +32,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -303,7 +304,7 @@ fun ExtensionManagementScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
@@ -321,10 +322,10 @@ fun ExtensionManagementScreen(
 
     fun showErrorSnackbar(error: Throwable, formatRes: Int) {
         val reason = error.localizedMessage?.takeIf { it.isNotBlank() }
-            ?: context.getString(R.string.discover_error_network)
+            ?: currentResources.getString(R.string.discover_error_network)
         coroutineScope.launch {
             snackbarHostState.showSnackbar(
-                context.getString(formatRes, reason),
+                currentResources.getString(formatRes, reason),
                 duration = SnackbarDuration.Short,
             )
         }
@@ -340,7 +341,7 @@ fun ExtensionManagementScreen(
                         R.string.extensions_management_installed_toast
                     }
                     snackbarHostState.showSnackbar(
-                        context.getString(toastRes, approval.manifest.name),
+                        currentResources.getString(toastRes, approval.manifest.name),
                         duration = SnackbarDuration.Short,
                     )
                 }
@@ -363,13 +364,13 @@ fun ExtensionManagementScreen(
                 viewModel.refreshCatalogs()
                     .onSuccess { updatesCount ->
                         val msg = if (updatesCount > 0) {
-                            context.resources.getQuantityString(
+                            currentResources.getQuantityString(
                                 R.plurals.extensions_management_updates_found,
                                 updatesCount,
                                 updatesCount,
                             )
                         } else {
-                            context.getString(R.string.extensions_management_up_to_date)
+                            currentResources.getString(R.string.extensions_management_up_to_date)
                         }
                         snackbarHostState.showSnackbar(msg, duration = SnackbarDuration.Short)
                     }
@@ -421,13 +422,13 @@ fun ExtensionManagementScreen(
                             addRepoError = null
                             showAddRepoDialog = false
                             snackbarHostState.showSnackbar(
-                                context.getString(R.string.extensions_management_repo_added),
+                                currentResources.getString(R.string.extensions_management_repo_added),
                                 duration = SnackbarDuration.Short,
                             )
                         }
                         .onFailure { err ->
                             addRepoError = err.localizedMessage?.takeIf { it.isNotBlank() }
-                                ?: context.getString(R.string.discover_error_network)
+                                ?: currentResources.getString(R.string.discover_error_network)
                         }
                 }
             },
@@ -444,7 +445,7 @@ fun ExtensionManagementScreen(
                 coroutineScope.launch {
                     viewModel.removeRepository(targetUrl).onSuccess {
                         snackbarHostState.showSnackbar(
-                            context.getString(R.string.extensions_management_repo_removed),
+                            currentResources.getString(R.string.extensions_management_repo_removed),
                             duration = SnackbarDuration.Short,
                         )
                     }
@@ -474,7 +475,7 @@ fun ExtensionManagementScreen(
                     viewModel.uninstall(manifest.id)
                         .onSuccess {
                             snackbarHostState.showSnackbar(
-                                context.getString(R.string.extensions_management_uninstalled_toast, manifest.name),
+                                currentResources.getString(R.string.extensions_management_uninstalled_toast, manifest.name),
                                 duration = SnackbarDuration.Short,
                             )
                         }

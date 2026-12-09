@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -204,6 +205,7 @@ fun ExtensionLoginScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
     val layoutDirection = LocalLayoutDirection.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -245,7 +247,7 @@ fun ExtensionLoginScreen(
                             onAuthChange()
                         } else {
                             snackbarHostState.showSnackbar(
-                                context.getString(R.string.discover_login_not_detected)
+                                currentResources.getString(R.string.discover_login_not_detected)
                             )
                         }
                     }

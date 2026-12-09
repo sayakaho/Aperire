@@ -1,6 +1,6 @@
 package com.dollchestra.aperire.ui.settings
 
-import android.content.Context
+import android.content.res.Resources
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -440,11 +440,11 @@ private val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
     ),
 )
 
-fun buildResolvedSettingsSearchIndex(context: Context): List<ResolvedSettingsSearchItem> =
+fun buildResolvedSettingsSearchIndex(resources: Resources): List<ResolvedSettingsSearchItem> =
     SETTINGS_SEARCH_ENTRIES.map { entry ->
-        val title = context.getString(entry.titleRes)
-        val groupLabel = context.getString(entry.group.labelRes)
-        val desc = entry.descRes?.let { context.getString(it) }
+        val title = resources.getString(entry.titleRes)
+        val groupLabel = resources.getString(entry.group.labelRes)
+        val desc = entry.descRes?.let { resources.getString(it) }
         val haystack = buildString {
             append(title)
             append(' ')

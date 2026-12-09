@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -118,6 +120,7 @@ fun DiscoverWorkDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showOverflowMenu by remember { mutableStateOf(false) }
@@ -135,8 +138,8 @@ fun DiscoverWorkDetailScreen(
             coroutineScope.launch {
                 snackbarHostState.currentSnackbarData?.dismiss()
                 val res = snackbarHostState.showSnackbar(
-                    message = context.getString(R.string.discover_work_cache_queued),
-                    actionLabel = context.getString(R.string.discover_work_view_transfers),
+                    message = currentResources.getString(R.string.discover_work_cache_queued),
+                    actionLabel = currentResources.getString(R.string.discover_work_view_transfers),
                     duration = SnackbarDuration.Short,
                 )
                 if (res == SnackbarResult.ActionPerformed) {
@@ -150,9 +153,9 @@ fun DiscoverWorkDetailScreen(
         coroutineScope.launch {
             val result = viewModel.addToShelf()
             val message = if (result.isSuccess) {
-                context.getString(R.string.discover_work_added_to_shelf)
+                currentResources.getString(R.string.discover_work_added_to_shelf)
             } else {
-                context.getString(R.string.discover_work_add_to_shelf_failed)
+                currentResources.getString(R.string.discover_work_add_to_shelf_failed)
             }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
