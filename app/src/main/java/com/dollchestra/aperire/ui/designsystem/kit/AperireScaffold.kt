@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -52,6 +53,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -69,6 +72,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -100,9 +104,6 @@ private val CollapsingTitlePlaceholderHeight = 52.dp
 private val CollapsingTitleMaxHeight = 48.dp
 private val NavigationIconReservedOffset = 56.dp
 private val FabEdgeSpacing = 16.dp
-private const val OverscrollElasticDamping = 0.28f
-private const val OverscrollElasticScaleFactor = 0.0006f
-private const val OverscrollElasticScaleMax = 0.08f
 private const val ExtendedHeaderDetectionTolerancePx = 2
 private const val TopEdgeFadeMinAlpha = 0.001f
 
@@ -335,8 +336,11 @@ fun AperireScaffold(
                 measuredScaffoldWidthPx.intValue = size.width
             }
         }
+    val clampedScrollConnection = remember(scrollBehavior) {
+        scrollBehavior.clampedNestedScrollConnection()
+    }
     val scaffoldModifier = if (tracksScroll) {
-        baseScaffoldModifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+        baseScaffoldModifier.nestedScroll(clampedScrollConnection)
     } else {
         baseScaffoldModifier
     }
@@ -448,18 +452,8 @@ fun AperireScaffold(
                                 .graphicsLayer {
                                     val topBarHeightPx = topBarHeightPxProvider().toFloat()
                                     val startYPx = topBarHeightPx + (if (collapsingTitle) placeholderHeightPx else 0f)
-                                    val scrollOffset = -(scrollBehavior.state.contentOffset)
-                                    val overScrollPx = (-scrollOffset).coerceAtLeast(0f)
-                                    val elasticTranslationY = if (scrollOffset < 0f) {
-                                        overScrollPx * OverscrollElasticDamping
-                                    } else {
-                                        0f
-                                    }
-                                    translationY = if (scrollOffset < 0f) {
-                                        startYPx + elasticTranslationY
-                                    } else {
-                                        (startYPx - scrollOffset).coerceAtLeast(topBarHeightPx)
-                                    }
+                                    val scrollOffset = (-scrollBehavior.state.contentOffset).coerceAtLeast(0f)
+                                    translationY = (startYPx - scrollOffset).coerceAtLeast(topBarHeightPx)
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -668,7 +662,7 @@ fun Modifier.aperireTopEdgeFade(
         }
 }
 
-private fun resolveTopEdgeFadeAlpha(
+internal fun resolveTopEdgeFadeAlpha(
     enabled: Boolean,
     scrollOffsetPx: Float,
     thresholdPx: Float,
@@ -678,6 +672,50 @@ private fun resolveTopEdgeFadeAlpha(
         thresholdPx > 0f -> (scrollOffsetPx / thresholdPx).coerceIn(0f, 1f)
         scrollOffsetPx > 0f -> 1f
         else -> 0f
+    }
+}
+
+/**
+ * 约束 [TopAppBarScrollBehavior.state] 的 `contentOffset <= 0f`，防止嵌套的下拉刷新或越界手势
+ * 消费正向位移后产生无法经 NestedScroll 归零的正漂移。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+internal fun TopAppBarScrollBehavior.clampedNestedScrollConnection(): NestedScrollConnection {
+    val delegate = nestedScrollConnection
+    return object : NestedScrollConnection {
+        private fun clampContentOffset() {
+            if (state.contentOffset > 0f) {
+                state.contentOffset = 0f
+            }
+        }
+
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            val consumed = delegate.onPreScroll(available, source)
+            clampContentOffset()
+            return consumed
+        }
+
+        override fun onPostScroll(
+            consumed: Offset,
+            available: Offset,
+            source: NestedScrollSource,
+        ): Offset {
+            val result = delegate.onPostScroll(consumed, available, source)
+            clampContentOffset()
+            return result
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            val consumed = delegate.onPreFling(available)
+            clampContentOffset()
+            return consumed
+        }
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            val result = delegate.onPostFling(consumed, available)
+            clampContentOffset()
+            return result
+        }
     }
 }
 
@@ -873,26 +911,18 @@ private fun CollapsingMorphingTitle(
                     .coerceAtLeast(DefaultTopBarHeight.toPx())
                 val startYPx = measuredTotalTopBarPx + expandedSpacingPx
 
-                val scrollOffset = -(scrollBehavior.state.contentOffset)
-                val progress = if (scrollOffset >= 0f) (scrollOffset / rangePx).coerceIn(0f, 1f) else 0f
+                val scrollOffset = (-scrollBehavior.state.contentOffset).coerceAtLeast(0f)
+                val progress = (scrollOffset / rangePx).coerceIn(0f, 1f)
 
                 val centeredOffsetPx = ((barContentHeightPx - size.height) / 2f).coerceAtLeast(0f)
                 val endYPx = topBarInsetTopPx + centeredOffsetPx
-
-                val overScrollPx = (-scrollOffset).coerceAtLeast(0f)
-                val elasticTranslationY = if (scrollOffset < 0f) overScrollPx * OverscrollElasticDamping else 0f
-                val elasticScale = if (scrollOffset < 0f) {
-                    (overScrollPx * OverscrollElasticScaleFactor).coerceAtMost(OverscrollElasticScaleMax)
-                } else {
-                    0f
-                }
 
                 val currentStartX = if (isLtr) startXPx else -startXPx
                 val currentEndX = if (isLtr) endXPx else -endXPx
 
                 translationX = currentStartX + (currentEndX - currentStartX) * progress
-                translationY = (startYPx - (startYPx - endYPx) * progress) + elasticTranslationY
-                val scale = (1f + (CollapsingTitleExpandedScale - 1f) * (1f - progress)) + elasticScale
+                translationY = startYPx - (startYPx - endYPx) * progress
+                val scale = 1f + (CollapsingTitleExpandedScale - 1f) * (1f - progress)
                 scaleX = scale
                 scaleY = scale
                 transformOrigin = if (isLtr) TransformOrigin(0f, 0.5f) else TransformOrigin(1f, 0.5f)

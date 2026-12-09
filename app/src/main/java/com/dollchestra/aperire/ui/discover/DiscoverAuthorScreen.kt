@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -62,6 +63,8 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.aperireTopEdgeFade
+import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import java.util.concurrent.atomic.AtomicLong
@@ -258,6 +261,7 @@ fun DiscoverAuthorScreen(
     val currentResources by rememberUpdatedState(LocalResources.current)
     val snackbarHostState = remember { SnackbarHostState() }
     val pullRefreshState = rememberPullToRefreshState()
+    val listState = rememberLazyListState()
 
     LaunchedEffect(viewModel) {
         viewModel.refreshErrors.collect { err ->
@@ -276,6 +280,7 @@ fun DiscoverAuthorScreen(
         title = state.displayName.ifBlank { stringResource(R.string.discover_author_title) },
         modifier = modifier,
         onBack = onBack,
+        featherEnabled = false,
         contentWidth = AperireContentWidth.Readable,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         actions = {
@@ -345,8 +350,13 @@ fun DiscoverAuthorScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     LazyColumn(
+                        state = listState,
                         contentPadding = contentPadding,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .aperireTopEdgeFade(
+                                scrollOffsetPxProvider = { listState.headerFeatherScrollOffsetPx() },
+                            ),
                     ) {
                         if (profile != null) {
                             item(key = "author_header") {

@@ -99,6 +99,8 @@ import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
+import com.dollchestra.aperire.ui.designsystem.kit.aperireTopEdgeFade
+import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlinx.coroutines.launch
@@ -214,6 +216,7 @@ fun DiscoverScreen(
                 )
             },
             tier = AperireTopBarTier.Primary,
+            featherEnabled = false,
             bottomInset = AperireBottomInset.MainFloatingBar,
             contentWidth = AperireContentWidth.Wide,
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -737,7 +740,11 @@ private fun DiscoverMainContent(
         LazyColumn(
             state = listState,
             contentPadding = contentPadding,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .aperireTopEdgeFade(
+                    scrollOffsetPxProvider = { listState.headerFeatherScrollOffsetPx() },
+                ),
         ) {
             if (!state.isSearchMode) {
                 item(key = "discover_controls") {
