@@ -10,16 +10,16 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.GroupAliasMergeSnapshot
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.ReadingProgress
-import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.BookGroup
+import com.dollchestra.aperire.domain.library.BookshelfAvailableSearchFacets
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfIndexLocale
 import com.dollchestra.aperire.domain.library.BookshelfInspectionResult
-import com.dollchestra.aperire.domain.library.BookshelfOriginFilter
 import com.dollchestra.aperire.domain.library.BookshelfPinnedGroup
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.BookshelfRefreshSummary
@@ -44,8 +44,9 @@ import com.dollchestra.aperire.domain.library.bookshelfSearchScore
 import com.dollchestra.aperire.domain.library.buildBookshelfDisplayItems
 import com.dollchestra.aperire.domain.library.buildBookshelfSearchSuggestions
 import com.dollchestra.aperire.domain.library.buildSubGroupDisplayItems
-import com.dollchestra.aperire.domain.library.matchesSearchFilter
-import com.dollchestra.aperire.domain.library.resolveAvailableSearchScopes
+import com.dollchestra.aperire.domain.library.matchesDiscreteSearchFacets
+import com.dollchestra.aperire.domain.library.matchesSearchEntityFilters
+import com.dollchestra.aperire.domain.library.resolveAvailableSearchFacets
 import com.dollchestra.aperire.domain.library.resolveEffectiveCategoryBookMap
 import com.dollchestra.aperire.domain.library.resolveReadingStatus
 import com.dollchestra.aperire.domain.library.sanitizeSubGroupBy
@@ -95,9 +96,7 @@ data class BookshelfSearchBarState(
     val filter: BookshelfSearchFilter = BookshelfSearchFilter.EMPTY,
     val recentQueries: List<String> = emptyList(),
     val suggestions: List<BookshelfSearchSuggestion> = emptyList(),
-    val availableScopes: List<BookshelfSearchScope> = emptyList(),
-    val availableFormats: List<BookFormat> = emptyList(),
-    val availableOrigins: List<BookshelfOriginFilter> = emptyList(),
+    val availableFacets: BookshelfAvailableSearchFacets = BookshelfAvailableSearchFacets.EMPTY,
     val matchedCount: Int = 0
 ) {
     val isFiltering: Boolean
@@ -260,7 +259,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         _searchFilter.update { it.copy(format = format) }
     }
 
-    fun setOriginFilter(origin: BookshelfOriginFilter?) {
+    fun setOriginFilter(origin: BookImportOrigin?) {
         _searchFilter.update { it.copy(origin = origin) }
     }
 
@@ -323,20 +322,18 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             ) { (allBooks, readingStatusMap), categories, manualCategoryBookMap, criteria, currentSettings ->
                 val aliasIndex = GroupAliasIndex.build(rules = currentSettings.groupAliasRules)
                 val normalizedTerms = tokenizeSearchQuery(criteria.query)
+                val hasQueryOrEntity = normalizedTerms.isNotEmpty() || criteria.filter.entities.isNotEmpty()
+                val hasDiscreteFacetFilter = criteria.filter.readingStatus != null ||
+                    criteria.filter.format != null ||
+                    criteria.filter.origin != null
                 val isSearchFiltering = normalizedTerms.isNotEmpty() || criteria.filter.hasFacetFilter
 
                 val scoreMap = if (normalizedTerms.isNotEmpty()) HashMap<Long, Int>() else emptyMap()
-                val searchMatchedBooks = if (!isSearchFiltering) {
+                val queryAndEntityMatchedBooks = if (!hasQueryOrEntity) {
                     allBooks
                 } else {
                     allBooks.filter { book ->
-                        if (!book.matchesSearchFilter(
-                                filter = criteria.filter,
-                                progress = null,
-                                aliasIndex = aliasIndex,
-                                resolvedReadingStatus = readingStatusMap[book.id]
-                            )
-                        ) {
+                        if (!book.matchesSearchEntityFilters(criteria.filter.entities, aliasIndex = aliasIndex)) {
                             return@filter false
                         }
                         if (normalizedTerms.isEmpty()) return@filter true
@@ -351,6 +348,16 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         } else {
                             false
                         }
+                    }
+                }
+                val searchMatchedBooks = if (!hasDiscreteFacetFilter) {
+                    queryAndEntityMatchedBooks
+                } else {
+                    queryAndEntityMatchedBooks.filter { book ->
+                        book.matchesDiscreteSearchFacets(
+                            filter = criteria.filter,
+                            resolvedReadingStatus = readingStatusMap[book.id]
+                        )
                     }
                 }
 
@@ -393,40 +400,20 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     counts[category.key] = categoryBooks.size
                 }
 
-                val availableScopes = resolveAvailableSearchScopes(allBooks)
-                val availableFormats = allBooks
-                    .mapNotNull { BookFormat.fromExtension(it.format) }
-                    .distinct()
-                    .sortedBy { it.ordinal }
-                val availableOrigins = allBooks
-                    .map { BookshelfOriginFilter.fromImportOrigin(it.resolveImportOrigin()) }
-                    .distinct()
-                    .sortedBy { it.ordinal }
-                val querySuggestions = if (normalizedTerms.isNotEmpty()) {
-                    buildBookshelfSearchSuggestions(
-                        matchedBooks = searchMatchedBooks,
-                        query = criteria.query,
-                        aliasIndex = aliasIndex,
-                        scope = criteria.filter.scope,
-                        excludedEntities = criteria.filter.entities
-                    )
-                } else {
-                    emptyList()
-                }
-
                 BookshelfContentSnapshot(
+                    allBooks = allBooks,
+                    queryAndEntityMatchedBooks = queryAndEntityMatchedBooks,
+                    readingStatusMap = readingStatusMap,
+                    effectiveCategoryBookMap = effectiveCategoryBookMap,
                     categoryPages = categoryPages,
                     categoryBookCounts = counts,
                     totalBookCount = allBooks.size,
                     roomCategories = categories,
                     allCategories = allCategories,
                     baseSettings = currentSettings,
-                    availableScopes = availableScopes,
-                    availableFormats = availableFormats,
-                    availableOrigins = availableOrigins,
-                    querySuggestions = querySuggestions,
                     aliasIndex = aliasIndex,
                     searchFilter = criteria.filter,
+                    trimmedQuery = criteria.query,
                     hasNormalizedTerms = normalizedTerms.isNotEmpty(),
                 )
             }.flowOn(Dispatchers.Default)
@@ -456,8 +443,34 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     ?: BookshelfCategoryPageData(
                         settings = content.baseSettings.resolveForCategory(selectedCat),
                     )
+                val selectedCategoryBookIds = (selectedCat as? BookshelfCategory.Custom)
+                    ?.let { content.effectiveCategoryBookMap[it.id].orEmpty() }
+                val categoryAllBooks = if (selectedCategoryBookIds == null) {
+                    content.allBooks
+                } else {
+                    content.allBooks.filter { it.id in selectedCategoryBookIds }
+                }
+                val categoryFacetCandidates = if (content.queryAndEntityMatchedBooks === content.allBooks) {
+                    categoryAllBooks
+                } else if (selectedCategoryBookIds == null) {
+                    content.queryAndEntityMatchedBooks
+                } else {
+                    content.queryAndEntityMatchedBooks.filter { it.id in selectedCategoryBookIds }
+                }
+                val availableFacets = resolveAvailableSearchFacets(
+                    scopeBooks = categoryAllBooks,
+                    candidateBooks = categoryFacetCandidates,
+                    filter = content.searchFilter,
+                    readingStatusByBookId = content.readingStatusMap,
+                )
                 val suggestions = when {
-                    content.hasNormalizedTerms -> content.querySuggestions
+                    content.hasNormalizedTerms -> buildBookshelfSearchSuggestions(
+                        matchedBooks = selectedPage.books,
+                        query = content.trimmedQuery,
+                        aliasIndex = content.aliasIndex,
+                        scope = content.searchFilter.scope,
+                        excludedEntities = content.searchFilter.entities,
+                    )
                     content.searchFilter.scope != null && content.searchFilter.scope != BookshelfSearchScope.Title ->
                         buildBookshelfSearchSuggestions(
                             matchedBooks = selectedPage.books,
@@ -479,12 +492,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     selectedCategory = selectedCat,
                     settings = selectedPage.settings,
                     isInitialDataLoaded = true,
-                    availableScopes = content.availableScopes,
-                    availableFormats = content.availableFormats,
-                    availableOrigins = content.availableOrigins,
+                    availableFacets = availableFacets,
                     searchSuggestions = suggestions,
                 )
-            }.collect { snapshot ->
+            }.flowOn(Dispatchers.Default).collect { snapshot ->
                 _snapshot.value = snapshot
                 _activeGroupPath.update { path ->
                     reconcileActiveGroupPath(path, snapshot)
@@ -505,9 +516,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         _snapshot.map { snap ->
             SearchBarSnapshotSlice(
                 suggestions = snap.searchSuggestions,
-                availableScopes = snap.availableScopes,
-                availableFormats = snap.availableFormats,
-                availableOrigins = snap.availableOrigins,
+                availableFacets = snap.availableFacets,
                 matchedCount = snap.books.size
             )
         }.distinctUntilChanged()
@@ -517,9 +526,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             filter = filter,
             recentQueries = recent,
             suggestions = slice.suggestions,
-            availableScopes = slice.availableScopes,
-            availableFormats = slice.availableFormats,
-            availableOrigins = slice.availableOrigins,
+            availableFacets = slice.availableFacets,
             matchedCount = slice.matchedCount
         )
     }.distinctUntilChanged().stateIn(
@@ -988,26 +995,25 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     )
 
     private data class BookshelfContentSnapshot(
+        val allBooks: List<Book>,
+        val queryAndEntityMatchedBooks: List<Book>,
+        val readingStatusMap: Map<Long, BookshelfReadingStatusFilter>,
+        val effectiveCategoryBookMap: Map<Long, Set<Long>>,
         val categoryPages: Map<String, BookshelfCategoryPageData>,
         val categoryBookCounts: Map<String, Int>,
         val totalBookCount: Int,
         val roomCategories: List<Category>,
         val allCategories: List<BookshelfCategory>,
         val baseSettings: BookshelfSettings,
-        val availableScopes: List<BookshelfSearchScope>,
-        val availableFormats: List<BookFormat>,
-        val availableOrigins: List<BookshelfOriginFilter>,
-        val querySuggestions: List<BookshelfSearchSuggestion>,
         val aliasIndex: GroupAliasIndex,
         val searchFilter: BookshelfSearchFilter,
+        val trimmedQuery: String,
         val hasNormalizedTerms: Boolean,
     )
 
     private data class SearchBarSnapshotSlice(
         val suggestions: List<BookshelfSearchSuggestion>,
-        val availableScopes: List<BookshelfSearchScope>,
-        val availableFormats: List<BookFormat>,
-        val availableOrigins: List<BookshelfOriginFilter>,
+        val availableFacets: BookshelfAvailableSearchFacets,
         val matchedCount: Int
     )
 
@@ -1022,9 +1028,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val selectedCategory: BookshelfCategory = BookshelfCategory.All,
         val settings: BookshelfSettings = BookshelfSettings.DEFAULT,
         val isInitialDataLoaded: Boolean = false,
-        val availableScopes: List<BookshelfSearchScope> = emptyList(),
-        val availableFormats: List<BookFormat> = emptyList(),
-        val availableOrigins: List<BookshelfOriginFilter> = emptyList(),
+        val availableFacets: BookshelfAvailableSearchFacets = BookshelfAvailableSearchFacets.EMPTY,
         val searchSuggestions: List<BookshelfSearchSuggestion> = emptyList()
     )
 

@@ -3,12 +3,14 @@ package com.dollchestra.aperire.domain.library
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.BookSource
 import com.dollchestra.aperire.domain.book.BookSourceOrigin
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.placeholderRes
+import com.dollchestra.aperire.ui.components.searchFilterLabelRes
 import com.dollchestra.aperire.ui.components.ungroupedSectionLabelRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -396,13 +398,13 @@ class BookshelfTest {
 
         val webDavEpubFilter = BookshelfSearchFilter(
             format = BookFormat.EPUB,
-            origin = BookshelfOriginFilter.WebDAV
+            origin = BookImportOrigin.WebDAV
         )
         assertTrue(readingCloudEpub.matchesSearchFilter(webDavEpubFilter, readingProgress))
         assertFalse(finishedLocalEpub.matchesSearchFilter(webDavEpubFilter, finishedProgress))
         assertFalse(unreadLocalTxt.matchesSearchFilter(webDavEpubFilter, null))
 
-        val driveFilter = BookshelfSearchFilter(origin = BookshelfOriginFilter.GoogleDrive)
+        val driveFilter = BookshelfSearchFilter(origin = BookImportOrigin.GoogleDrive)
         assertFalse(readingCloudEpub.matchesSearchFilter(driveFilter, readingProgress))
         assertTrue(
             readingCloudEpub.copy(
@@ -411,6 +413,32 @@ class BookshelfTest {
                     originUri = "gdrive://file-123"
                 )
             ).matchesSearchFilter(driveFilter, readingProgress)
+        )
+
+        val onlineStreamBook = Book(
+            id = 4L,
+            title = "Online Novel",
+            totalChapters = 20,
+            source = BookSource(
+                bookId = 4L,
+                originType = BookSourceOrigin.ONLINE_PLUGIN,
+                originUri = "ext://demo/work/42",
+                localFileUri = null,
+                originalFileName = "Online Novel.epub",
+                format = BookFormat.EPUB.extension,
+                charset = "UTF-8"
+            )
+        )
+        assertEquals(null, onlineStreamBook.resolveFileFormat())
+        assertTrue(onlineStreamBook.matchesSearchFilter(BookshelfSearchFilter(origin = BookImportOrigin.OnlinePlugin), null))
+        assertFalse(onlineStreamBook.matchesSearchFilter(BookshelfSearchFilter(origin = BookImportOrigin.WebDAV), null))
+        assertFalse(onlineStreamBook.matchesSearchFilter(BookshelfSearchFilter(format = BookFormat.EPUB), null))
+        assertFalse(onlineStreamBook.matchesBookshelfQuery("epub"))
+        assertEquals(
+            BookFormat.EPUB,
+            onlineStreamBook.copy(
+                source = onlineStreamBook.source?.copy(localFileUri = "/local/online.epub")
+            ).resolveFileFormat()
         )
     }
 
@@ -455,9 +483,10 @@ class BookshelfTest {
         assertEquals(R.string.search_filter_status_reading, BookshelfReadingStatusFilter.Reading.labelRes)
         assertEquals(R.string.search_filter_status_unread, BookshelfReadingStatusFilter.Unread.labelRes)
         assertEquals(R.string.search_filter_status_finished, BookshelfReadingStatusFilter.Finished.labelRes)
-        assertEquals(R.string.search_filter_origin_local, BookshelfOriginFilter.Local.labelRes)
-        assertEquals(R.string.book_detail_import_source_webdav, BookshelfOriginFilter.WebDAV.labelRes)
-        assertEquals(R.string.book_detail_import_source_google_drive, BookshelfOriginFilter.GoogleDrive.labelRes)
+        assertEquals(R.string.search_filter_origin_local, BookImportOrigin.Local.searchFilterLabelRes)
+        assertEquals(R.string.book_detail_import_source_webdav, BookImportOrigin.WebDAV.searchFilterLabelRes)
+        assertEquals(R.string.book_detail_import_source_google_drive, BookImportOrigin.GoogleDrive.searchFilterLabelRes)
+        assertEquals(R.string.book_detail_import_source_online_plugin, BookImportOrigin.OnlinePlugin.searchFilterLabelRes)
         assertEquals(R.string.bookshelf_group_by_origin, BookshelfGroupBy.Origin.labelRes)
     }
 
@@ -781,6 +810,8 @@ class BookshelfTest {
 
     @Test
     fun resolveAvailableSearchScopes_onlyIncludesPopulatedMetadataScopes() {
+        assertTrue(resolveAvailableSearchScopes(emptyList()).isEmpty())
+
         val bareBooks = listOf(
             Book(id = 1L, title = "Only Title", totalChapters = 1)
         )
@@ -807,6 +838,92 @@ class BookshelfTest {
             ),
             resolveAvailableSearchScopes(richBooks)
         )
+    }
+
+    @Test
+    fun resolveAvailableSearchFacets_derivesRealOptionsWithoutOnlinePlaceholderFormatAndSupportsDisjunctiveFiltering() {
+        assertEquals(BookshelfAvailableSearchFacets.EMPTY, resolveAvailableSearchFacets(emptyList()))
+
+        val localTxt = Book(
+            id = 1L,
+            title = "Local TXT",
+            author = "Author A",
+            totalChapters = 3,
+            source = BookSource(
+                bookId = 1L,
+                originType = BookSourceOrigin.LOCAL_SANDBOX,
+                localFileUri = "/local/a.txt",
+                format = BookFormat.TXT.extension
+            )
+        )
+        val localEpub = Book(
+            id = 2L,
+            title = "Local EPUB",
+            author = "Author B",
+            totalChapters = 5,
+            source = BookSource(
+                bookId = 2L,
+                originType = BookSourceOrigin.LOCAL_SANDBOX,
+                localFileUri = "/local/b.epub",
+                format = BookFormat.EPUB.extension
+            )
+        )
+        val onlineStream = Book(
+            id = 3L,
+            title = "Online Stream",
+            author = "Author C",
+            totalChapters = 10,
+            source = BookSource(
+                bookId = 3L,
+                originType = BookSourceOrigin.ONLINE_PLUGIN,
+                originUri = "ext://syosetsu/work/1",
+                localFileUri = null,
+                format = BookFormat.EPUB.extension
+            )
+        )
+        val statusMap = mapOf(
+            localTxt.id to BookshelfReadingStatusFilter.Unread,
+            localEpub.id to BookshelfReadingStatusFilter.Reading,
+            onlineStream.id to BookshelfReadingStatusFilter.Unread,
+        )
+
+        val txtAndOnlineFacets = resolveAvailableSearchFacets(
+            scopeBooks = listOf(localTxt, onlineStream),
+            readingStatusByBookId = statusMap,
+        )
+        assertEquals(listOf(BookshelfReadingStatusFilter.Unread), txtAndOnlineFacets.readingStatuses)
+        assertEquals(listOf(BookFormat.TXT), txtAndOnlineFacets.formats)
+        assertEquals(listOf(BookImportOrigin.Local, BookImportOrigin.OnlinePlugin), txtAndOnlineFacets.origins)
+
+        val allBooks = listOf(localTxt, localEpub, onlineStream)
+        val initialFacets = resolveAvailableSearchFacets(
+            scopeBooks = allBooks,
+            readingStatusByBookId = statusMap,
+        )
+        assertEquals(
+            listOf(BookshelfReadingStatusFilter.Reading, BookshelfReadingStatusFilter.Unread),
+            initialFacets.readingStatuses
+        )
+        assertEquals(listOf(BookFormat.TXT, BookFormat.EPUB), initialFacets.formats)
+        assertEquals(listOf(BookImportOrigin.Local, BookImportOrigin.OnlinePlugin), initialFacets.origins)
+
+        val onlineSelectedFacets = resolveAvailableSearchFacets(
+            scopeBooks = allBooks,
+            filter = BookshelfSearchFilter(origin = BookImportOrigin.OnlinePlugin),
+            readingStatusByBookId = statusMap,
+        )
+        assertEquals(listOf(BookImportOrigin.Local, BookImportOrigin.OnlinePlugin), onlineSelectedFacets.origins)
+        assertTrue(onlineSelectedFacets.formats.isEmpty())
+        assertEquals(listOf(BookshelfReadingStatusFilter.Unread), onlineSelectedFacets.readingStatuses)
+
+        val epubSelectedFacets = resolveAvailableSearchFacets(
+            scopeBooks = allBooks,
+            filter = BookshelfSearchFilter(format = BookFormat.EPUB),
+            readingStatusByBookId = statusMap,
+        )
+        assertEquals(listOf(BookFormat.TXT, BookFormat.EPUB), epubSelectedFacets.formats)
+        assertEquals(listOf(BookImportOrigin.Local), epubSelectedFacets.origins)
+        assertEquals(listOf(BookshelfReadingStatusFilter.Reading), epubSelectedFacets.readingStatuses)
     }
 
     @Test

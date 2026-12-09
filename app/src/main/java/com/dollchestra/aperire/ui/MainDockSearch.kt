@@ -36,17 +36,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.extension.FilterFieldSpec
 import com.dollchestra.aperire.domain.extension.FilterRole
-import com.dollchestra.aperire.domain.library.BookshelfOriginFilter
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchEntityFilter
+import com.dollchestra.aperire.domain.library.BookshelfSearchScope
 import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestion
 import com.dollchestra.aperire.domain.library.BookshelfSearchSuggestionKind
 import com.dollchestra.aperire.domain.library.HistoryDurationFilter
 import com.dollchestra.aperire.domain.library.HistoryMilestoneFilter
 import com.dollchestra.aperire.domain.library.ReadingTimeOfDay
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.components.searchFilterLabelRes
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireChipSurfaceStyle
 import com.dollchestra.aperire.ui.designsystem.kit.AperireChipTone
@@ -91,12 +93,12 @@ data class DockSearchInputState(
 
 @Immutable
 data class BookshelfDockSearchCallbacks(
-    val onSelectScope: (com.dollchestra.aperire.domain.library.BookshelfSearchScope?) -> Unit = {},
+    val onSelectScope: (BookshelfSearchScope?) -> Unit = {},
     val onAddEntity: (BookshelfSearchEntityFilter) -> Unit = {},
     val onRemoveEntity: (BookshelfSearchEntityFilter) -> Unit = {},
     val onSelectReadingStatus: (BookshelfReadingStatusFilter?) -> Unit = {},
     val onSelectFormat: (BookFormat?) -> Unit = {},
-    val onSelectOrigin: (BookshelfOriginFilter?) -> Unit = {},
+    val onSelectOrigin: (BookImportOrigin?) -> Unit = {},
     val onSelectHistory: (String) -> Unit = {},
     val onRemoveHistory: (String) -> Unit = {},
 )
@@ -126,11 +128,9 @@ internal fun RowScope.BookshelfSearchAccessoryContent(
     val queryBlank = searchBarState.query.isBlank()
     val activeScope = searchBarState.filter.scope
     val lockedEntities = searchBarState.filter.entities
+    val facets = searchBarState.availableFacets
     val showTypedSuggestions = !queryBlank && searchBarState.suggestions.isNotEmpty()
     val showBrowseSuggestions = queryBlank && activeScope != null && searchBarState.suggestions.isNotEmpty()
-    val showScopes = searchBarState.availableScopes.isNotEmpty() || activeScope != null
-    val showFormats = searchBarState.availableFormats.size >= 2 || searchBarState.filter.format != null
-    val showOrigins = searchBarState.availableOrigins.size >= 2 || searchBarState.filter.origin != null
     val showHistory = queryBlank && searchBarState.recentQueries.isNotEmpty()
     val removeEntityLabel = stringResource(R.string.search_remove_entity)
     val onSelectSuggestion: (BookshelfSearchSuggestion) -> Unit = { suggestion ->
@@ -163,15 +163,14 @@ internal fun RowScope.BookshelfSearchAccessoryContent(
         DockSearchStripDivider()
     }
 
-    if (showScopes) {
-        DockSearchMenuFilterChip(
-            placeholderLabel = stringResource(R.string.search_filter_scope),
-            selectedValue = activeScope,
-            options = mergeActiveOption(searchBarState.availableScopes, activeScope),
-            optionLabel = { stringResource(it.labelRes) },
-            onSelect = callbacks.onSelectScope,
-        )
-    }
+    DockSearchFacetMenuChip(
+        placeholderLabel = stringResource(R.string.search_filter_scope),
+        selectedValue = activeScope,
+        availableOptions = facets.scopes,
+        minOptionsToShow = 1,
+        optionLabel = { stringResource(it.labelRes) },
+        onSelect = callbacks.onSelectScope,
+    )
 
     if (showBrowseSuggestions) {
         DockSearchStripDivider()
@@ -184,33 +183,29 @@ internal fun RowScope.BookshelfSearchAccessoryContent(
         DockSearchStripDivider()
     }
 
-    DockSearchMenuFilterChip(
+    DockSearchFacetMenuChip(
         placeholderLabel = stringResource(R.string.search_filter_status),
         selectedValue = searchBarState.filter.readingStatus,
-        options = BookshelfReadingStatusFilter.entries,
+        availableOptions = facets.readingStatuses,
         optionLabel = { stringResource(it.labelRes) },
         onSelect = callbacks.onSelectReadingStatus,
     )
 
-    if (showFormats) {
-        DockSearchMenuFilterChip(
-            placeholderLabel = stringResource(R.string.search_filter_format),
-            selectedValue = searchBarState.filter.format,
-            options = mergeActiveOption(searchBarState.availableFormats, searchBarState.filter.format),
-            optionLabel = { it.displayName },
-            onSelect = callbacks.onSelectFormat,
-        )
-    }
+    DockSearchFacetMenuChip(
+        placeholderLabel = stringResource(R.string.search_filter_format),
+        selectedValue = searchBarState.filter.format,
+        availableOptions = facets.formats,
+        optionLabel = { it.displayName },
+        onSelect = callbacks.onSelectFormat,
+    )
 
-    if (showOrigins) {
-        DockSearchMenuFilterChip(
-            placeholderLabel = stringResource(R.string.search_filter_origin),
-            selectedValue = searchBarState.filter.origin,
-            options = mergeActiveOption(searchBarState.availableOrigins, searchBarState.filter.origin),
-            optionLabel = { stringResource(it.labelRes) },
-            onSelect = callbacks.onSelectOrigin,
-        )
-    }
+    DockSearchFacetMenuChip(
+        placeholderLabel = stringResource(R.string.search_filter_origin),
+        selectedValue = searchBarState.filter.origin,
+        availableOptions = facets.origins,
+        optionLabel = { stringResource(it.searchFilterLabelRes) },
+        onSelect = callbacks.onSelectOrigin,
+    )
 
     if (showHistory) {
         DockSearchStripDivider()
@@ -586,6 +581,25 @@ private fun DockTrailingIconButton(
             modifier = Modifier.size(TRAILING_ACTION_ICON_SIZE),
         )
     }
+}
+
+@Composable
+private fun <T> DockSearchFacetMenuChip(
+    placeholderLabel: String,
+    selectedValue: T?,
+    availableOptions: List<T>,
+    optionLabel: @Composable (T) -> String,
+    onSelect: (T?) -> Unit,
+    minOptionsToShow: Int = 2,
+) {
+    if (availableOptions.size < minOptionsToShow && selectedValue == null) return
+    DockSearchMenuFilterChip(
+        placeholderLabel = placeholderLabel,
+        selectedValue = selectedValue,
+        options = mergeActiveOption(availableOptions, selectedValue),
+        optionLabel = optionLabel,
+        onSelect = onSelect,
+    )
 }
 
 @Composable

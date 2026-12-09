@@ -9,7 +9,6 @@ import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
-import com.dollchestra.aperire.domain.library.BookshelfOriginFilter
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchScope
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
@@ -180,13 +179,14 @@ val BookImportOrigin.labelRes: Int
     }
 
 @get:StringRes
-val BookshelfOriginFilter.labelRes: Int
+val BookImportOrigin.searchFilterLabelRes: Int
     get() = when (this) {
-        BookshelfOriginFilter.Local -> R.string.search_filter_origin_local
-        BookshelfOriginFilter.WebDAV -> R.string.book_detail_import_source_webdav
-        BookshelfOriginFilter.S3 -> R.string.book_detail_import_source_s3
-        BookshelfOriginFilter.GoogleDrive -> R.string.book_detail_import_source_google_drive
-        BookshelfOriginFilter.OneDrive -> R.string.book_detail_import_source_onedrive
+        BookImportOrigin.Local -> R.string.search_filter_origin_local
+        BookImportOrigin.WebDAV,
+        BookImportOrigin.S3,
+        BookImportOrigin.GoogleDrive,
+        BookImportOrigin.OneDrive,
+        BookImportOrigin.OnlinePlugin -> labelRes
     }
 
 @Composable

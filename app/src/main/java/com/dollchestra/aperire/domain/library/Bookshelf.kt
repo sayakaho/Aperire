@@ -2,6 +2,7 @@ package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
@@ -58,31 +59,17 @@ fun Book.resolveReadingStatus(progress: ReadingProgress?): BookshelfReadingStatu
     return if (hasStarted) BookshelfReadingStatusFilter.Reading else BookshelfReadingStatusFilter.Unread
 }
 
-enum class BookshelfOriginFilter {
-    Local,
-    WebDAV,
-    S3,
-    GoogleDrive,
-    OneDrive;
+private val Book.isStreamOnlyOnlineBook: Boolean
+    get() = resolveImportOrigin() == BookImportOrigin.OnlinePlugin && !hasLocalSource
 
-    fun matches(origin: com.dollchestra.aperire.domain.book.BookImportOrigin): Boolean = when (this) {
-        Local -> origin == com.dollchestra.aperire.domain.book.BookImportOrigin.Local
-        WebDAV -> origin == com.dollchestra.aperire.domain.book.BookImportOrigin.WebDAV
-        S3 -> origin == com.dollchestra.aperire.domain.book.BookImportOrigin.S3
-        GoogleDrive -> origin == com.dollchestra.aperire.domain.book.BookImportOrigin.GoogleDrive
-        OneDrive -> origin == com.dollchestra.aperire.domain.book.BookImportOrigin.OneDrive
-    }
-
-    companion object {
-        fun fromImportOrigin(origin: com.dollchestra.aperire.domain.book.BookImportOrigin): BookshelfOriginFilter = when (origin) {
-            com.dollchestra.aperire.domain.book.BookImportOrigin.Local -> Local
-            com.dollchestra.aperire.domain.book.BookImportOrigin.WebDAV -> WebDAV
-            com.dollchestra.aperire.domain.book.BookImportOrigin.S3 -> S3
-            com.dollchestra.aperire.domain.book.BookImportOrigin.GoogleDrive -> GoogleDrive
-            com.dollchestra.aperire.domain.book.BookImportOrigin.OneDrive -> OneDrive
-            com.dollchestra.aperire.domain.book.BookImportOrigin.OnlinePlugin -> WebDAV
-        }
-    }
+/**
+ * 解析书籍的实际物理文件格式。
+ * 无本地文件的在线流式书仅持有入库占位扩展名，不计入实体文件格式维度。
+ */
+fun Book.resolveFileFormat(): BookFormat? {
+    if (isStreamOnlyOnlineBook) return null
+    val cleaned = format.trim().removePrefix(".")
+    return if (cleaned.isEmpty()) null else BookFormat.fromExtension(cleaned)
 }
 
 enum class BookshelfSearchSuggestionKind {
@@ -107,7 +94,7 @@ data class BookshelfSearchFilter(
     val entities: List<BookshelfSearchEntityFilter> = emptyList(),
     val readingStatus: BookshelfReadingStatusFilter? = null,
     val format: BookFormat? = null,
-    val origin: BookshelfOriginFilter? = null
+    val origin: BookImportOrigin? = null
 ) {
     /** 仅统计会实际缩窄书库子集的筛选维度；单独切换搜索范围（无关键词）不触发过滤态。 */
     val hasFacetFilter: Boolean
@@ -118,6 +105,17 @@ data class BookshelfSearchFilter(
 
     companion object {
         val EMPTY = BookshelfSearchFilter()
+    }
+}
+
+data class BookshelfAvailableSearchFacets(
+    val scopes: List<BookshelfSearchScope> = emptyList(),
+    val readingStatuses: List<BookshelfReadingStatusFilter> = emptyList(),
+    val formats: List<BookFormat> = emptyList(),
+    val origins: List<BookImportOrigin> = emptyList(),
+) {
+    companion object {
+        val EMPTY = BookshelfAvailableSearchFacets()
     }
 }
 
@@ -186,8 +184,8 @@ internal fun Book.bookshelfSearchScore(
     val normPublisher = publisher?.let { normalizeSearchField(it, mergeCjkVariants) }
     val normSubjects = subjects?.let { normalizeSearchField(it, mergeCjkVariants) }
     val normIsbn = isbn?.let { normalizeSearchText(it, mergeCjkVariants = false) }
-    val normFormat = normalizeSearchText(format, mergeCjkVariants = false)
-    val normFileName = normalizeSearchField(originalFileName, mergeCjkVariants)
+    val normFormat = resolveFileFormat()?.extension
+    val normFileName = if (isStreamOnlyOnlineBook) "" else normalizeSearchField(originalFileName, mergeCjkVariants)
     val normDirectory = extractOriginalDirectoryName()?.let { normalizeSearchField(it, mergeCjkVariants) }
 
     var totalScore = 0
@@ -321,12 +319,35 @@ fun Book.matchesSearchFilter(
         if (!matchesEntityFilter(entity, mergeCjkVariants, aliasIndex)) return false
     }
 
+    return matchesDiscreteSearchFacets(
+        filter = filter,
+        progress = progress,
+        resolvedReadingStatus = resolvedReadingStatus
+    )
+}
+
+internal fun Book.matchesSearchEntityFilters(
+    entities: List<BookshelfSearchEntityFilter>,
+    mergeCjkVariants: Boolean = true,
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY
+): Boolean {
+    for (entity in entities) {
+        if (!matchesEntityFilter(entity, mergeCjkVariants, aliasIndex)) return false
+    }
+    return true
+}
+
+internal fun Book.matchesDiscreteSearchFacets(
+    filter: BookshelfSearchFilter,
+    progress: ReadingProgress? = null,
+    resolvedReadingStatus: BookshelfReadingStatusFilter? = null
+): Boolean {
     filter.format?.let { expectedFormat ->
-        if (BookFormat.fromExtension(format) != expectedFormat) return false
+        if (resolveFileFormat() != expectedFormat) return false
     }
 
     filter.origin?.let { expectedOrigin ->
-        if (!expectedOrigin.matches(resolveImportOrigin())) return false
+        if (resolveImportOrigin() != expectedOrigin) return false
     }
 
     filter.readingStatus?.let { expectedStatus ->
@@ -568,6 +589,7 @@ fun buildBookshelfSearchSuggestions(
  * 推导书库中可供筛选的搜索范围列表：书名始终可用，其余元数据维度仅在书库存在非空值时露出。
  */
 fun resolveAvailableSearchScopes(books: List<Book>): List<BookshelfSearchScope> {
+    if (books.isEmpty()) return emptyList()
     var hasAuthor = false
     var hasIllustrator = false
     var hasSeries = false
@@ -586,6 +608,57 @@ fun resolveAvailableSearchScopes(books: List<Book>): List<BookshelfSearchScope> 
         if (hasSeries) add(BookshelfSearchScope.Series)
         if (hasSubject) add(BookshelfSearchScope.Subject)
     }
+}
+
+/**
+ * 基于当前书集与已激活条件推导真实可选搜索维度（Disjunctive Faceting）：
+ * 计算单个离散维度的候选集时仅施加其余维度与关键词/实体约束，既屏蔽当前子集下必然为空的无效选项，
+ * 又保留同维度内的直接切换能力。
+ */
+fun resolveAvailableSearchFacets(
+    scopeBooks: List<Book>,
+    candidateBooks: List<Book> = scopeBooks,
+    filter: BookshelfSearchFilter = BookshelfSearchFilter.EMPTY,
+    readingStatusByBookId: Map<Long, BookshelfReadingStatusFilter> = emptyMap(),
+): BookshelfAvailableSearchFacets {
+    val scopes = resolveAvailableSearchScopes(scopeBooks)
+    if (candidateBooks.isEmpty()) {
+        return BookshelfAvailableSearchFacets(scopes = scopes)
+    }
+
+    var statusMask = 0
+    var formatMask = 0
+    var originMask = 0
+    val selectedStatus = filter.readingStatus
+    val selectedFormat = filter.format
+    val selectedOrigin = filter.origin
+
+    for (book in candidateBooks) {
+        val status = readingStatusByBookId[book.id] ?: book.resolveReadingStatus(null)
+        val format = book.resolveFileFormat()
+        val origin = book.resolveImportOrigin()
+
+        val statusMatches = selectedStatus == null || status == selectedStatus
+        val formatMatches = selectedFormat == null || format == selectedFormat
+        val originMatches = selectedOrigin == null || origin == selectedOrigin
+
+        if (formatMatches && originMatches) {
+            statusMask = statusMask or (1 shl status.ordinal)
+        }
+        if (statusMatches && originMatches && format != null) {
+            formatMask = formatMask or (1 shl format.ordinal)
+        }
+        if (statusMatches && formatMatches) {
+            originMask = originMask or (1 shl origin.ordinal)
+        }
+    }
+
+    return BookshelfAvailableSearchFacets(
+        scopes = scopes,
+        readingStatuses = BookshelfReadingStatusFilter.entries.filter { (statusMask and (1 shl it.ordinal)) != 0 },
+        formats = BookFormat.entries.filter { (formatMask and (1 shl it.ordinal)) != 0 },
+        origins = BookImportOrigin.entries.filter { (originMask and (1 shl it.ordinal)) != 0 },
+    )
 }
 
 fun appendRecentSearchQuery(
