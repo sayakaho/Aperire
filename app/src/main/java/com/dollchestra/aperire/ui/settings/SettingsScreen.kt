@@ -34,7 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -175,12 +177,14 @@ fun SettingsScreen(
     scrollToTopController: DockScrollToTopController? = null,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val configuration = LocalConfiguration.current
     val adaptiveLayout = currentAperireAdaptiveLayout()
     val useTwoPane = adaptiveLayout.isExpanded && onOpenRoute != null
     var selectedPane by rememberSaveable { mutableStateOf(SettingsPaneDestination.Appearance) }
 
-    val searchIndex = remember(context, context.resources.configuration.locales) {
-        buildResolvedSettingsSearchIndex(context)
+    val searchIndex = remember(resources, configuration.locales) {
+        buildResolvedSettingsSearchIndex(resources)
     }
     val isShowingSearchResults = isSearchActive && (searchQuery.isNotBlank() || searchGroup != null)
     val searchResults = remember(searchIndex, searchQuery, searchGroup, isShowingSearchResults) {

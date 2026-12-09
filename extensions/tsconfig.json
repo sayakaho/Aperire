@@ -9,5 +9,6 @@
     "noEmit": true,
     "isolatedModules": true
   },
-  "include": ["sdk/src/**/*"]
+  "include": ["sdk/src/**/*"],
+  "exclude": ["sdk/src/**/*.test.ts"]
 }

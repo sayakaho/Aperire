@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -125,7 +126,7 @@ fun DiscoverScreen(
     scrollToTopController: DockScrollToTopController? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -210,7 +211,7 @@ fun DiscoverScreen(
                         viewModel.signOutCurrentExtension()
                         coroutineScope.launch {
                             snackbarHostState.showSnackbar(
-                                context.getString(R.string.discover_account_signed_out)
+                                currentResources.getString(R.string.discover_account_signed_out)
                             )
                         }
                     },
@@ -280,12 +281,12 @@ fun DiscoverScreen(
                     if (count > 0) {
                         coroutineScope.launch {
                             val result = snackbarHostState.showSnackbar(
-                                message = context.resources.getQuantityString(
+                                message = currentResources.getQuantityString(
                                     R.plurals.discover_batch_queued_count,
                                     count,
                                     count,
                                 ),
-                                actionLabel = context.getString(R.string.discover_work_view_transfers),
+                                actionLabel = currentResources.getString(R.string.discover_work_view_transfers),
                                 duration = SnackbarDuration.Short,
                             )
                             if (result == SnackbarResult.ActionPerformed) {
@@ -324,7 +325,7 @@ fun DiscoverScreen(
                         showUrlDialog = false
                         dispatchResolvedUrl(match)
                     } else {
-                        urlResolveError = context.getString(R.string.discover_url_unrecognized)
+                        urlResolveError = currentResources.getString(R.string.discover_url_unrecognized)
                     }
                 }
             },
