@@ -33,7 +33,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -577,6 +579,7 @@ private fun ExtensionLoginBottomBar(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ExtensionLoginContentBody(
     state: ExtensionLoginUiState,
@@ -597,7 +600,7 @@ private fun ExtensionLoginContentBody(
     when {
         state.isLoadingSpec -> {
             Box(contentAlignment = Alignment.Center, modifier = modifier) {
-                CircularProgressIndicator()
+                ContainedLoadingIndicator()
             }
         }
 

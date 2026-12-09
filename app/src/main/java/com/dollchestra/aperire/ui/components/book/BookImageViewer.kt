@@ -56,9 +56,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1421,6 +1423,7 @@ private fun BookImageFlightOverlay(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun GalleryZoomablePage(
     item: GalleryImageItem,
@@ -1545,9 +1548,9 @@ private fun GalleryZoomablePage(
                     }
             )
         } else if (isLoading) {
-            CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.Center),
-                color = ViewerContentColor
+            LoadingIndicator(
+                color = ViewerContentColor,
+                modifier = Modifier.align(Alignment.Center)
             )
         } else if (item.isCover) {
             Column(

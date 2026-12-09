@@ -72,6 +72,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -622,6 +624,7 @@ private fun resolveOpenChapterBookId(
     return targetBook?.id ?: requestedBookId ?: fallbackBookId
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BookDetailContent(
     uiState: BookDetailUiState,
@@ -831,7 +834,7 @@ fun BookDetailContent(
                     .background(MaterialTheme.colorScheme.canvasContainer),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator()
+                ContainedLoadingIndicator()
             }
         }
         is BookDetailLoadState.Error -> {

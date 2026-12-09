@@ -28,13 +28,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -678,6 +679,7 @@ private fun DiscoverFilterSubPickerPage(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SubPickerOptionsBody(
     spec: FilterFieldSpec,
@@ -698,7 +700,7 @@ private fun SubPickerOptionsBody(
                     .fillMaxWidth()
                     .padding(vertical = 40.dp),
             ) {
-                CircularProgressIndicator(strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                LoadingIndicator()
                 Text(
                     text = stringResource(R.string.discover_filter_options_loading),
                     style = MaterialTheme.typography.bodySmall,

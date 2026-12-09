@@ -22,7 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,8 +81,6 @@ private object AboutSheetDefaults {
     val ReleaseCardShape = RoundedCornerShape(20.dp)
     val NotesCardShape = RoundedCornerShape(18.dp)
     val ButtonIconSize = 18.dp
-    val LoadingSpinnerSize = 32.dp
-    val LoadingSpinnerStroke = 3.dp
 }
 
 @Composable
@@ -599,6 +598,7 @@ private fun AboutSheetHeader(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AboutSheetLoading(label: String? = null) {
     Column(
@@ -608,11 +608,7 @@ private fun AboutSheetLoading(label: String? = null) {
             .fillMaxWidth()
             .padding(vertical = if (label != null) 48.dp else 56.dp),
     ) {
-        CircularProgressIndicator(
-            strokeWidth = AboutSheetDefaults.LoadingSpinnerStroke,
-            strokeCap = StrokeCap.Round,
-            modifier = Modifier.size(AboutSheetDefaults.LoadingSpinnerSize),
-        )
+        ContainedLoadingIndicator()
         if (label != null) {
             Text(
                 text = label,

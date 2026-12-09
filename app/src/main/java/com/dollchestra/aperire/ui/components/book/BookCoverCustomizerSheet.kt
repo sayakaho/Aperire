@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,6 +89,7 @@ private sealed interface CoverSearchUiState {
     data class Error(val message: String?) : CoverSearchUiState
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun BookCoverCustomizerSheet(
     visible: Boolean,
@@ -344,7 +347,7 @@ internal fun BookCoverCustomizerSheet(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            CircularProgressIndicator()
+                            ContainedLoadingIndicator()
                             Text(
                                 text = stringResource(R.string.reader_cover_search_loading),
                                 style = MaterialTheme.typography.bodyMedium,

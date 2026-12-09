@@ -8,9 +8,9 @@ import java.io.IOException
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -18,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -39,11 +38,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private object LicensesDefaults {
-    val LoadingIndicatorStroke = 3.dp
-    val LoadingIndicatorSize = 36.dp
-}
 
 sealed interface LicensesUiState {
     data object Loading : LicensesUiState
@@ -116,6 +110,7 @@ fun LicensesScreen(
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LicensesContent(
     uiState: LicensesUiState,
@@ -153,10 +148,7 @@ fun LicensesContent(
                         .fillMaxSize()
                         .padding(contentPadding)
                 ) {
-                    CircularProgressIndicator(
-                        strokeWidth = LicensesDefaults.LoadingIndicatorStroke,
-                        modifier = Modifier.size(LicensesDefaults.LoadingIndicatorSize)
-                    )
+                    ContainedLoadingIndicator()
                 }
             }
             is LicensesUiState.Loaded -> {
