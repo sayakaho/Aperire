@@ -4,6 +4,59 @@ All notable changes to **Aperire** are documented in this file. Subsequent relea
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2](https://github.com/sayakaho/Aperire/compare/v0.1.1...v0.1.2) (2026-12-09)
+
+
+### Features
+
+* **diagnostics:** add startup crash recovery prompt and GitHub/email reporting ([8d2458c](https://github.com/sayakaho/Aperire/commit/8d2458c1ce836de506dc449c1d1a0443e6460110))
+* **discover,sdk:** support cascading filter dependencies and remote option search ([6fa5362](https://github.com/sayakaho/Aperire/commit/6fa5362b3e313179e6d083e22972b1e7e279fdbe))
+* **discover:** add Discover UI, extension management, remote book details, and shelf badges ([89a85b4](https://github.com/sayakaho/Aperire/commit/89a85b4cbe67358111c8eedd52fb3528af04abbb))
+* **discover:** add pull-to-refresh and reset stale list state on context switch ([03b8a06](https://github.com/sayakaho/Aperire/commit/03b8a066577dc243b300c5ea89ea726fe5b4eba9))
+* **discover:** support shelf categories, shelf removal, and cached chapter counts in work detail ([8626b66](https://github.com/sayakaho/Aperire/commit/8626b661891cc496d7f7b714fc3220e42d82b448))
+* **extension-engine:** add QuickJS runtime, remote book DB schema, EPUB3 builder, and download pipeline ([6670e9b](https://github.com/sayakaho/Aperire/commit/6670e9b5983bebd0c935964a7d65fd7906b2bc8d))
+* **extension:** replace remote icon URLs with inline base64 data URIs ([d0a63a5](https://github.com/sayakaho/Aperire/commit/d0a63a57782f8f04a8c9f3f5de394ee410c9b4ce))
+* **extensions:** add cursor pagination and unify paginated getToc contract ([20b17c0](https://github.com/sayakaho/Aperire/commit/20b17c097c29537961a59fc623aeac03ce6fcbe3))
+* **extensions:** add official extension SDK, Kakuyomu source, and Gradle bundling ([ecd0c53](https://github.com/sayakaho/Aperire/commit/ecd0c53336c49bdb0cf76853fda700e9a5679fdb))
+* **extensions:** cache extension auth status as SSOT and polish detail UI ([79bd77a](https://github.com/sayakaho/Aperire/commit/79bd77ac23061c929d48835e7285accf6d27f57e))
+* **extensions:** redesign extension management and native detail settings ([edd7f19](https://github.com/sayakaho/Aperire/commit/edd7f19bf03b95e6035a17a2fd331f79610bea05))
+* **history:** add reading history timeline locator and filters ([59c3587](https://github.com/sayakaho/Aperire/commit/59c3587973fbac1ef492b51154ce0096e04d4e1f))
+* **library:** add independent book and group pinning on bookshelf ([0a17144](https://github.com/sayakaho/Aperire/commit/0a171447e7b99b84460c0ea98f2ac9de6297aa17))
+* **reader:** add online streaming chapters and conservative web-reader preloading ([9eb9fe7](https://github.com/sayakaho/Aperire/commit/9eb9fe7e782d0b0aca7dcd46bb2945ec3c511b47))
+* **release:** add nightly build channel and rolling CI/CD pre-release pipeline ([77beca4](https://github.com/sayakaho/Aperire/commit/77beca43a95bcb364f0a66c327088f7d86bc039b))
+* **search:** add unified Dock search bar, settings search index, and navigation wiring ([29a7da9](https://github.com/sayakaho/Aperire/commit/29a7da90bb2d91f92307b07eba5bbeb53a80b171))
+
+
+### Bug Fixes
+
+* **cover:** remove legacy resolveCoverFile and unify coverHash validation ([c0cc08b](https://github.com/sayakaho/Aperire/commit/c0cc08bf874e6001abfe6014daf2fa848f7ea709))
+* **discover:** use fixed 16dp corner and subtle tint for selected work rows ([43f16c4](https://github.com/sayakaho/Aperire/commit/43f16c4b561801ab788b3e2df2d7e9d79bd61a34))
+* **extension:** make HTTP bridge calls cancellable with transient IO retry and per-dispatch fetch tracking ([1d9a3b2](https://github.com/sayakaho/Aperire/commit/1d9a3b284068474e38a74c489a811e275f845ce8))
+* **extensions:** parse Kakuyomu antenna list DOM for following works and reading history ([03320fa](https://github.com/sayakaho/Aperire/commit/03320fa0fa450b8fc8d52404ff5b883e26c0f983))
+* **nightly:** auto-heal audit failures (5a4f7c9) ([#16](https://github.com/sayakaho/Aperire/issues/16)) ([ba145f6](https://github.com/sayakaho/Aperire/commit/ba145f68f388de8edd34a0f3a23502714b08e56f))
+* **nightly:** auto-heal audit failures (cccd2e3) ([#19](https://github.com/sayakaho/Aperire/issues/19)) ([f2fdba7](https://github.com/sayakaho/Aperire/commit/f2fdba74c4df21e97dba703305f83d76df80156e))
+* **ui:** clamp top app bar content offset and lift top edge fade inside pull-to-refresh ([0e7bac6](https://github.com/sayakaho/Aperire/commit/0e7bac6a8539acb62395e9d633053d175eb31da9))
+* **ui:** prevent Dock drop-shadow clipping during alpha transitions ([063f28a](https://github.com/sayakaho/Aperire/commit/063f28abead39d2571e4bf48ca3d86b6144127b5))
+* **ui:** restore MD3E corner morphing with official chip shapes across AperireChips ([be1e1a9](https://github.com/sayakaho/Aperire/commit/be1e1a9d08414a34db91e50caee6c025de84bd51))
+
+
+### Performance Improvements
+
+* **import:** batch resilient local book imports and streamline import UI state ([a3fab09](https://github.com/sayakaho/Aperire/commit/a3fab098fc71381fdb08e576c1b7be74f7bf87cc))
+* **sync:** unify cloud sync pipeline, parallelize cover delta & collapse accounts state ([880b6dc](https://github.com/sayakaho/Aperire/commit/880b6dc7963838a0197ddec561ebfeea4a24ca3b))
+
+
+### Refactoring
+
+* **about:** optimize AboutScreen rendering, sheets caching, and update state flow ([117b5e2](https://github.com/sayakaho/Aperire/commit/117b5e2007545c7746e068225b888c632c091d6f))
+* **auth:** replace Play Services Auth with open-source OAuth 2.0 PKCE ([862c0ff](https://github.com/sayakaho/Aperire/commit/862c0ff89ad2fe9ce1851ee61073345f9ea5aa46))
+* **bookshelf:** optimize bookshelf state flow, drill-down rendering, and item canvas ([b802c51](https://github.com/sayakaho/Aperire/commit/b802c51d0b3921b6b49ce185f731cd140e96cce7))
+* **designsystem:** rename and redesign AperireEmptyState with calm canvases and section cards ([af0ece5](https://github.com/sayakaho/Aperire/commit/af0ece5c7a6274755aec5b7c07606db143e1b734))
+* **discover:** dock extension login bottom bar and simplify top bar ([c8e0ff8](https://github.com/sayakaho/Aperire/commit/c8e0ff80e2be57f5c11d58148e009f083779c2c3))
+* **extensions:** decouple online extensions into external user-managed repositories ([cccd2e3](https://github.com/sayakaho/Aperire/commit/cccd2e38050a8f2ff77245799ae233830b5ca897))
+* **search:** derive bookshelf search facets dynamically and unify BookImportOrigin ([b018f0f](https://github.com/sayakaho/Aperire/commit/b018f0f53dd3c35d7166d7ada00de4c67558e426))
+* **ui:** unify page and sheet loading states with MD3E LoadingIndicator ([442cf7a](https://github.com/sayakaho/Aperire/commit/442cf7aeae22975f59796831f04e34a642521464))
+
 ## [0.1.1](https://github.com/sayakaho/Aperire/compare/v0.1.0...v0.1.1) (2026-12-07)
 
 
