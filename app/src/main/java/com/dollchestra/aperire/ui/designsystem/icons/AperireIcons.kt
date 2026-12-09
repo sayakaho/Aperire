@@ -161,6 +161,7 @@ import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolTranslate
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolTune
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolUndo
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolUnfoldMore
+import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolUpgrade
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolUpload
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolViewAgenda
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolViewList
@@ -324,6 +325,7 @@ object AperireIcons {
     val Tune: ImageVector get() = getSymbolTune()
     val Undo: ImageVector get() = getSymbolUndo()
     val UnfoldMore: ImageVector get() = getSymbolUnfoldMore()
+    val Upgrade: ImageVector get() = getSymbolUpgrade()
     val Upload: ImageVector get() = getSymbolUpload()
     val ViewAgenda: ImageVector get() = getSymbolViewAgenda()
     val ViewList: ImageVector get() = getSymbolViewList()

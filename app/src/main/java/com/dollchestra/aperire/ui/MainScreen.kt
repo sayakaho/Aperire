@@ -137,6 +137,7 @@ import com.dollchestra.aperire.ui.history.HistoryViewModel
 import com.dollchestra.aperire.ui.navigation.AospStageTransitionController
 import com.dollchestra.aperire.ui.navigation.DiscoverAuthorRoute
 import com.dollchestra.aperire.ui.navigation.DiscoverWorkDetailRoute
+import com.dollchestra.aperire.ui.navigation.ExtensionDetailRoute
 import com.dollchestra.aperire.ui.navigation.ExtensionLoginRoute
 import com.dollchestra.aperire.ui.navigation.ExtensionManagementRoute
 import com.dollchestra.aperire.ui.navigation.LocalCoverAnchorVisibleProvider
@@ -291,7 +292,7 @@ fun MainScreen(
     }.collectAsStateWithLifecycle()
     val showDiscoverTab = resolveShowDiscoverTab(
         visibility = bookManagementSettings.discoverTabVisibility,
-        hasInstalledExtensions = installedExtensions.isNotEmpty(),
+        hasInstalledExtensions = installedExtensions.any { it.enabled },
     )
     val visibleTabs = remember(showDiscoverTab) {
         if (showDiscoverTab) {
@@ -864,6 +865,9 @@ fun MainScreen(
                                             },
                                             onOpenExtensionLogin = { extId ->
                                                 onOpenRoute(ExtensionLoginRoute(extId))
+                                            },
+                                            onOpenExtensionDetail = { extId ->
+                                                onOpenRoute(ExtensionDetailRoute(extId))
                                             },
                                             onOpenExtensionManagement = {
                                                 onOpenRoute(ExtensionManagementRoute)

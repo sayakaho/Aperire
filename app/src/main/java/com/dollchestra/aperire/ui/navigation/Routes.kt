@@ -114,6 +114,11 @@ data class ExtensionLoginRoute(
 data object ExtensionManagementRoute : RegularRoute
 
 @Serializable
+data class ExtensionDetailRoute(
+    val extensionId: String,
+) : RegularRoute
+
+@Serializable
 data object AppearanceSettingsRoute : RegularRoute
 
 @Serializable

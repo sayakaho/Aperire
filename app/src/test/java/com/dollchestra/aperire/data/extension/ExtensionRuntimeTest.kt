@@ -3,10 +3,13 @@ package com.dollchestra.aperire.data.extension
 import com.dollchestra.aperire.data.extension.repo.compareExtensionVersions
 import com.dollchestra.aperire.data.extension.repo.computeAddedDomains
 import com.dollchestra.aperire.data.extension.repo.normalizeExtensionRepoUrl
+import com.dollchestra.aperire.data.extension.repo.resolveExtensionIconUrl
 import com.dollchestra.aperire.data.extension.repo.resolveExtensionScriptUrl
 import com.dollchestra.aperire.data.extension.repo.sha256Hex
 import com.dollchestra.aperire.data.extension.repo.validateManifestForInstall
+import com.dollchestra.aperire.domain.extension.ExtensionCapabilities
 import com.dollchestra.aperire.domain.extension.ExtensionManifest
+import com.dollchestra.aperire.domain.extension.SettingFieldSpec
 import com.dollchestra.aperire.data.extension.runtime.ExtensionCookiePersistence
 import com.dollchestra.aperire.data.extension.runtime.ExtensionHtmlBridge
 import com.dollchestra.aperire.data.extension.runtime.ExtensionHttpBridge
@@ -15,6 +18,7 @@ import com.dollchestra.aperire.data.extension.runtime.HostHttpRequestDto
 import com.dollchestra.aperire.data.extension.runtime.HostHttpResponseDto
 import com.dollchestra.aperire.data.extension.runtime.HostRateLimiter
 import com.dollchestra.aperire.data.extension.runtime.InMemoryExtensionKvStorage
+import com.dollchestra.aperire.data.extension.runtime.InMemoryExtensionSettingsAccessor
 import com.dollchestra.aperire.data.extension.runtime.hasSatisfiedSessionCookies
 import com.dollchestra.aperire.data.extension.runtime.parseWebViewDomainCookies
 import com.dollchestra.aperire.domain.extension.ExtensionAuthSpec
@@ -449,5 +453,72 @@ class ExtensionRuntimeTest {
         val elapsedMs = (System.nanoTime() - started) / 1_000_000L
         assertEquals("ok", result)
         assertTrue("Expected immediate permit without cooldown, took ${elapsedMs}ms", elapsedMs < 1_000L)
+    }
+
+    @Test
+    fun `extension settings models, icon URLs, and settings accessor work cleanly`() {
+        val rawCaps = """
+            {
+              "feeds": [],
+              "searchFilters": [],
+              "supportsSearch": true,
+              "supportsAuthorPage": true,
+              "supportsChapterPreview": false,
+              "settings": [
+                { "type": "toggle", "key": "r18", "label": "R18", "defaultValue": false, "icon": "visibility" },
+                { "type": "select", "key": "mirror", "label": "Mirror", "style": "segmented", "options": [{"value": "main", "label": "Main"}], "defaultValue": "main" },
+                { "type": "multi_select", "key": "muted", "label": "Muted", "options": [{"value": "a", "label": "A"}], "defaultValues": ["a"] },
+                { "type": "slider", "key": "concurrency", "label": "Concurrency", "defaultValue": 2, "min": 1, "max": 8, "step": 1 },
+                { "type": "text", "key": "proxy", "label": "Host", "defaultValue": "" },
+                { "type": "secret", "key": "token", "label": "API Token" },
+                { "type": "number", "key": "page_size", "label": "Page Size", "defaultValue": 20, "min": 10, "max": 100 },
+                { "type": "color", "key": "accent", "label": "Accent", "defaultValue": "#6750A4" },
+                { "type": "info", "key": "throttle", "label": "Throttle", "value": "2 req/s", "copyable": true },
+                {
+                  "type": "form",
+                  "key": "proxy",
+                  "label": "Proxy",
+                  "fields": [
+                    { "type": "text", "key": "proxy_host", "label": "Host", "required": true },
+                    { "type": "number", "key": "proxy_port", "label": "Port", "min": 1, "max": 65535 },
+                    { "type": "secret", "key": "proxy_pass", "label": "Password" },
+                    { "type": "toggle", "key": "proxy_tls", "label": "TLS", "defaultValue": true }
+                  ]
+                }
+              ],
+              "settingGroups": [
+                { "id": "network", "label": "Network" }
+              ]
+            }
+        """.trimIndent()
+
+        val caps = json.decodeFromString<ExtensionCapabilities>(rawCaps)
+        assertEquals(10, caps.settings.size)
+        assertTrue(caps.settings[0] is SettingFieldSpec.Toggle)
+        assertTrue(caps.settings[2] is SettingFieldSpec.MultiSelect)
+        assertTrue(caps.settings[3] is SettingFieldSpec.Slider)
+        assertTrue(caps.settings[5] is SettingFieldSpec.Secret)
+        assertTrue(caps.settings[7] is SettingFieldSpec.Color)
+        assertTrue(caps.settings[8] is SettingFieldSpec.Info)
+        val form = caps.settings[9] as SettingFieldSpec.Form
+        assertEquals(4, form.fields.size)
+
+        assertEquals(
+            "https://extensions.aperire.dev/icons/jp.kakuyomu.png",
+            resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "icons/jp.kakuyomu.png"),
+        )
+        assertEquals(
+            "https://cdn.example.com/logo.png",
+            resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "https://cdn.example.com/logo.png"),
+        )
+        assertNull(resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "../secret.png"))
+        assertNull(resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "http://insecure.example/a.png"))
+        assertNull(resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "https://127.0.0.1/a.png"))
+
+        val accessor = InMemoryExtensionSettingsAccessor(mapOf("mirror" to "main"))
+        assertEquals(listOf("token"), accessor.update(mapOf("mirror" to "main", "token" to "s3cr3t")))
+        assertEquals("s3cr3t", accessor.get("token"))
+        assertEquals(listOf("token"), accessor.update(mapOf("token" to null)))
+        assertNull(accessor.get("token"))
     }
 }

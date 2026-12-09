@@ -920,17 +920,27 @@ class SettingsSectionsScope {
     fun section(
         keyPrefix: String,
         @StringRes titleRes: Int? = null,
+        title: String? = null,
         header: (@Composable () -> Unit)? = null,
         content: SettingsSectionScope.() -> Unit,
     ) {
-        val resolvedHeader: (@Composable () -> Unit)? = header ?: titleRes?.let { res ->
-            {
-                SectionHeaderText(
-                    title = stringResource(res),
-                    modifier = Modifier.padding(start = 6.dp),
-                )
+        val resolvedHeader: (@Composable () -> Unit)? = header
+            ?: title?.let { text ->
+                {
+                    SectionHeaderText(
+                        title = text,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
             }
-        }
+            ?: titleRes?.let { res ->
+                {
+                    SectionHeaderText(
+                        title = stringResource(res),
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
+                }
+            }
         val sectionScope = SettingsSectionScope().apply(content)
         sections.add(
             SettingsSectionData(

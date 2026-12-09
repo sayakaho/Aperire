@@ -127,6 +127,7 @@ fun DiscoverScreen(
     onOpenAuthor: (extensionId: String, authorId: String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenExtensionLogin: (extensionId: String) -> Unit = {},
+    onOpenExtensionDetail: (extensionId: String) -> Unit = {},
     onOpenExtensionManagement: () -> Unit = {},
     onOpenCloudTransfers: () -> Unit = {},
     onSelectionModeChange: (Boolean) -> Unit = {},
@@ -243,6 +244,10 @@ fun DiscoverScreen(
                                 currentResources.getString(R.string.discover_account_signed_out)
                             )
                         }
+                    },
+                    onOpenExtensionDetail = { extId ->
+                        showAccountMenu = false
+                        onOpenExtensionDetail(extId)
                     },
                     onOpenExtensionManagement = {
                         showAccountMenu = false
@@ -373,10 +378,12 @@ private fun DiscoverAccountAction(
     onDismiss: () -> Unit,
     onOpenLogin: (String) -> Unit,
     onSignOut: () -> Unit,
+    onOpenExtensionDetail: (String) -> Unit,
     onOpenManagement: () -> Unit,
 ) {
     val isLoggedIn = authStatus?.isLoggedIn == true
     val colors = MaterialTheme.colorScheme
+    val hasPrimaryItems = extensionId != null
     Box {
         Box {
             ExpressiveToggleIconButton(
@@ -402,7 +409,7 @@ private fun DiscoverAccountAction(
             onDismissRequest = onDismiss,
             alignment = PopoverAlignment.End,
             width = 232.dp,
-            footer = if (supportsAuth && extensionId != null) {
+            footer = if (hasPrimaryItems) {
                 {
                     AperireMenuItem(
                         text = stringResource(R.string.discover_manage_extensions),
@@ -420,34 +427,50 @@ private fun DiscoverAccountAction(
                 null
             },
         ) {
-            if (supportsAuth && extensionId != null) {
-                if (isLoggedIn) {
-                    val userLabel = authStatus.displayName?.takeIf { it.isNotBlank() }?.let {
-                        stringResource(R.string.discover_account_signed_in_as, it)
-                    } ?: stringResource(R.string.discover_account_signed_in)
-                    AperireMenuItem(
-                        text = userLabel,
-                        leadingIcon = {
-                            Icon(
-                                imageVector = AperireIcons.Person,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                        selected = true,
-                        onClick = { onOpenLogin(extensionId) },
-                    )
-                    AperireMenuItem(
-                        text = stringResource(R.string.discover_account_manage),
-                        leadingIcon = {
-                            Icon(
-                                imageVector = AperireIcons.AccountCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                        onClick = { onOpenLogin(extensionId) },
-                    )
+            if (extensionId != null) {
+                if (supportsAuth) {
+                    if (isLoggedIn) {
+                        val userLabel = authStatus.displayName?.takeIf { it.isNotBlank() }?.let {
+                            stringResource(R.string.discover_account_signed_in_as, it)
+                        } ?: stringResource(R.string.discover_account_signed_in)
+                        AperireMenuItem(
+                            text = userLabel,
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = AperireIcons.Person,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            selected = true,
+                            onClick = { onOpenExtensionDetail(extensionId) },
+                        )
+                    } else {
+                        AperireMenuItem(
+                            text = stringResource(R.string.discover_account_sign_in),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = AperireIcons.AccountCircle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            onClick = { onOpenLogin(extensionId) },
+                        )
+                    }
+                }
+                AperireMenuItem(
+                    text = stringResource(R.string.discover_open_extension_detail),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AperireIcons.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    onClick = { onOpenExtensionDetail(extensionId) },
+                )
+                if (supportsAuth && isLoggedIn) {
                     AperireMenuItem(
                         text = stringResource(R.string.discover_account_sign_out),
                         leadingIcon = {
@@ -459,18 +482,6 @@ private fun DiscoverAccountAction(
                         },
                         variant = AperireMenuItemVariant.Destructive,
                         onClick = onSignOut,
-                    )
-                } else {
-                    AperireMenuItem(
-                        text = stringResource(R.string.discover_account_sign_in),
-                        leadingIcon = {
-                            Icon(
-                                imageVector = AperireIcons.AccountCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        },
-                        onClick = { onOpenLogin(extensionId) },
                     )
                 }
             } else {
@@ -539,6 +550,14 @@ private fun DiscoverTopBarTitle(
             extensions.forEach { record ->
                 AperireMenuItem(
                     text = record.manifest.name,
+                    leadingIcon = {
+                        ExtensionAvatar(
+                            name = record.manifest.name,
+                            iconUrl = record.resolvedIconUrl,
+                            size = 24.dp,
+                            cornerRadius = 6.dp,
+                        )
+                    },
                     selected = record.manifest.id == selectedId,
                     onClick = { onSelectExtension(record.manifest.id) },
                 )
@@ -653,6 +672,7 @@ private fun DiscoverTopBarActions(
     onDismissAccountMenu: () -> Unit,
     onOpenExtensionLogin: (String) -> Unit,
     onSignOut: () -> Unit,
+    onOpenExtensionDetail: (String) -> Unit,
     onOpenExtensionManagement: () -> Unit,
 ) {
     ExpressiveToggleIconButton(
@@ -670,6 +690,7 @@ private fun DiscoverTopBarActions(
         onDismiss = onDismissAccountMenu,
         onOpenLogin = onOpenExtensionLogin,
         onSignOut = onSignOut,
+        onOpenExtensionDetail = onOpenExtensionDetail,
         onOpenManagement = onOpenExtensionManagement,
     )
 }

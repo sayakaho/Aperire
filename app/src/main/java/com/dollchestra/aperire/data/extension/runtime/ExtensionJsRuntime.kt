@@ -46,6 +46,7 @@ class ExtensionJsRuntime(
     private val httpBridge: ExtensionHttpBridge,
     private val htmlBridge: ExtensionHtmlBridge = ExtensionHtmlBridge(),
     private val storage: ExtensionKvStorage = InMemoryExtensionKvStorage(),
+    private val settings: ExtensionSettingsAccessor = InMemoryExtensionSettingsAccessor(),
     private val onLog: (level: String, message: String) -> Unit = { _, _ -> },
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val executionTimeoutMs: Long = DEFAULT_EXECUTION_TIMEOUT_MS,
@@ -248,6 +249,13 @@ class ExtensionJsRuntime(
                 val key = args.getOrNull(0)?.toString().orEmpty()
                 val value = args.getOrNull(1)?.toString()
                 storage.set(key, value)
+            }
+            function("getSetting") { args ->
+                val key = args.getOrNull(0)?.toString().orEmpty()
+                settings.get(key)
+            }
+            function("getSettings") {
+                json.encodeToString(settings.getAll())
             }
             function("log") { args ->
                 val level = args.getOrNull(0)?.toString() ?: "info"

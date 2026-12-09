@@ -216,4 +216,53 @@
         <item quantity="one">%1$d update available</item>
         <item quantity="other">%1$d updates available</item>
     </plurals>
+
+    <!-- Extension Preferences & Detail -->
+    <string name="discover_extension_preferences">Source preferences</string>
+    <string name="discover_open_extension_detail">Extension settings</string>
+    <string name="discover_extension_preferences_reset">Restore defaults</string>
+    <string name="discover_extension_preferences_save">Save</string>
+    <string name="discover_extension_preferences_saved">Preferences saved</string>
+    <string name="discover_extension_preferences_secret_hint">Saved securely</string>
+    <string name="discover_extension_preferences_show_secret">Show value</string>
+    <string name="discover_extension_preferences_hide_secret">Hide value</string>
+    <string name="discover_extension_preferences_clear">Clear</string>
+    <string name="discover_extension_preferences_range_hint">Range: %1$s–%2$s</string>
+    <string name="extensions_management_disabled_badge">Disabled</string>
+    <string name="extensions_management_selected_count">%1$d selected</string>
+    <string name="extensions_management_enable">Enable</string>
+    <string name="extensions_management_disable">Disable</string>
+    <string name="extensions_management_select_all">Select all</string>
+    <string name="extensions_management_deselect_all">Deselect all</string>
+    <plurals name="extensions_management_batch_uninstall_title">
+        <item quantity="one">Uninstall %1$d extension</item>
+        <item quantity="other">Uninstall %1$d extensions</item>
+    </plurals>
+    <string name="extensions_management_batch_uninstall_desc">Remove the selected extensions, their local settings, and signed-in session cookies from this device?</string>
+    <plurals name="extensions_management_enabled_toast">
+        <item quantity="one">Enabled %1$d extension</item>
+        <item quantity="other">Enabled %1$d extensions</item>
+    </plurals>
+    <plurals name="extensions_management_disabled_toast">
+        <item quantity="one">Disabled %1$d extension</item>
+        <item quantity="other">Disabled %1$d extensions</item>
+    </plurals>
+    <string name="extensions_detail_section_general">General</string>
+    <string name="extensions_detail_section_preferences">Preferences</string>
+    <string name="extensions_detail_enable_title">Enable extension</string>
+    <string name="extensions_detail_enable_desc">Show in Discover and match shared links</string>
+    <string name="extensions_detail_domains_title">Allowed domains</string>
+    <string name="extensions_detail_source_title">Repository</string>
+    <string name="extensions_detail_homepage_title">Homepage</string>
+    <string name="extensions_detail_update_to">Update to v%1$s</string>
+    <string name="extensions_detail_not_set">Not set</string>
+    <string name="extensions_detail_secret_configured">Configured (encrypted)</string>
+    <string name="extensions_detail_copied">Copied to clipboard</string>
+    <string name="extensions_detail_reset_title">Restore defaults</string>
+    <string name="extensions_detail_reset_desc">Reset all extension preferences to their default values?</string>
+    <string name="extensions_detail_reset_done">Preferences restored to defaults</string>
+    <plurals name="extensions_detail_multi_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
 </resources>

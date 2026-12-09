@@ -102,6 +102,8 @@ import com.dollchestra.aperire.ui.settings.CategoryManagementViewModel
 import com.dollchestra.aperire.ui.settings.CustomCssEditorScreen
 import com.dollchestra.aperire.ui.settings.DeveloperOptionsScreen
 import com.dollchestra.aperire.ui.settings.DiagnosticLogsScreen
+import com.dollchestra.aperire.ui.settings.ExtensionDetailScreen
+import com.dollchestra.aperire.ui.settings.ExtensionDetailViewModel
 import com.dollchestra.aperire.ui.settings.ExtensionManagementScreen
 import com.dollchestra.aperire.ui.settings.ExtensionManagementViewModel
 import com.dollchestra.aperire.ui.settings.GroupAliasManagementScreen
@@ -1628,6 +1630,21 @@ private fun EntryProviderScope<NavKey>.settingsEntries(
     settingsEntry<ExtensionManagementRoute>(topBarTransferAction) {
         ExtensionManagementScreen(
             viewModel = viewModel<ExtensionManagementViewModel>(),
+            onBack = popBackStack,
+            onOpenExtensionDetail = { extId -> navigateTo(ExtensionDetailRoute(extId)) },
+        )
+    }
+    settingsEntry<ExtensionDetailRoute>(topBarTransferAction) { route ->
+        val app = LocalContext.current.applicationContext as Application
+        val detailViewModel: ExtensionDetailViewModel = viewModel(
+            key = "ExtensionDetail_${route.extensionId}",
+            factory = ExtensionDetailViewModel.provideFactory(
+                application = app,
+                extensionId = route.extensionId,
+            ),
+        )
+        ExtensionDetailScreen(
+            viewModel = detailViewModel,
             onBack = popBackStack,
             onOpenExtensionLogin = { extId -> navigateTo(ExtensionLoginRoute(extId)) },
         )

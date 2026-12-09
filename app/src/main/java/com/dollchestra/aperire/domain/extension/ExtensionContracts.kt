@@ -45,4 +45,9 @@ interface ExtensionEngine {
         collectionId: String,
         page: Int = 1,
     ): PagedResult<RemoteWorkSummary>
+    fun getExtensionSettings(extensionId: String): Map<String, String>
+    suspend fun updateExtensionSettings(
+        extensionId: String,
+        updates: Map<String, String?>,
+    ): List<String>
 }

@@ -55,7 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.animateFloatAsState
 import coil3.compose.AsyncImage
 import com.dollchestra.aperire.R
@@ -93,17 +95,92 @@ import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import java.io.IOException
 
-fun SemanticIcon.toImageVector(): ImageVector = when (this) {
-    SemanticIcon.Star -> AperireIcons.Star
-    SemanticIcon.Favorite -> AperireIcons.Favorite
-    SemanticIcon.Visibility -> AperireIcons.Visibility
-    SemanticIcon.Words -> AperireIcons.Article
-    SemanticIcon.Chapters -> AperireIcons.FormatListNumbered
-    SemanticIcon.Schedule -> AperireIcons.Schedule
-    SemanticIcon.Award -> AperireIcons.WorkspacePremium
-    SemanticIcon.Warning -> AperireIcons.Warning
-    SemanticIcon.Person -> AperireIcons.Person
-    SemanticIcon.Tag -> AperireIcons.Tag
+private val semanticIconLookup: Map<SemanticIcon, () -> ImageVector> = mapOf(
+    SemanticIcon.Star to { AperireIcons.Star },
+    SemanticIcon.Favorite to { AperireIcons.Favorite },
+    SemanticIcon.Visibility to { AperireIcons.Visibility },
+    SemanticIcon.Words to { AperireIcons.Article },
+    SemanticIcon.Chapters to { AperireIcons.FormatListNumbered },
+    SemanticIcon.Schedule to { AperireIcons.Schedule },
+    SemanticIcon.Award to { AperireIcons.WorkspacePremium },
+    SemanticIcon.Warning to { AperireIcons.Warning },
+    SemanticIcon.Person to { AperireIcons.Person },
+    SemanticIcon.Tag to { AperireIcons.Tag },
+    SemanticIcon.Tune to { AperireIcons.Tune },
+    SemanticIcon.Language to { AperireIcons.Language },
+    SemanticIcon.Lock to { AperireIcons.Lock },
+    SemanticIcon.Palette to { AperireIcons.Palette },
+    SemanticIcon.Link to { AperireIcons.Link },
+    SemanticIcon.Dns to { AperireIcons.Dns },
+    SemanticIcon.Bolt to { AperireIcons.Bolt },
+    SemanticIcon.Translate to { AperireIcons.Translate },
+    SemanticIcon.Storage to { AperireIcons.Storage },
+    SemanticIcon.Policy to { AperireIcons.Policy },
+)
+
+fun SemanticIcon.toImageVector(): ImageVector =
+    semanticIconLookup.getValue(this).invoke()
+
+@Composable
+fun ExtensionAvatar(
+    name: String,
+    iconUrl: String?,
+    modifier: Modifier = Modifier,
+    size: Dp = 42.dp,
+    cornerRadius: Dp = 12.dp,
+    dimmed: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(cornerRadius)
+    val toneIndex = remember(name) { kotlin.math.abs(name.hashCode()) % 3 }
+    val (containerColor, contentColor) = when {
+        dimmed -> colors.surfaceContainerHighest to colors.onSurfaceVariant
+        toneIndex == 0 -> colors.primaryContainer to colors.onPrimaryContainer
+        toneIndex == 1 -> colors.secondaryContainer to colors.onSecondaryContainer
+        else -> colors.tertiaryContainer to colors.onTertiaryContainer
+    }
+    var loadFailed by remember(iconUrl) { mutableStateOf(false) }
+    val monogram = remember(name) {
+        name.trim().firstOrNull()?.uppercaseChar()?.toString().orEmpty()
+    }
+
+    Surface(
+        shape = shape,
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = modifier
+            .size(size)
+            .graphicsLayer { alpha = if (dimmed) 0.55f else 1f },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (!iconUrl.isNullOrBlank() && !loadFailed) {
+                AsyncImage(
+                    model = iconUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    onError = { loadFailed = true },
+                    modifier = Modifier
+                        .size(size)
+                        .clip(shape),
+                )
+            } else if (monogram.isNotEmpty()) {
+                Text(
+                    text = monogram,
+                    fontSize = (size.value * 0.44f).sp,
+                    fontWeight = FontWeight.Bold,
+                    color = contentColor,
+                    maxLines = 1,
+                )
+            } else {
+                Icon(
+                    imageVector = AperireIcons.Explore,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(size * 0.52f),
+                )
+            }
+        }
+    }
 }
 
 @StringRes

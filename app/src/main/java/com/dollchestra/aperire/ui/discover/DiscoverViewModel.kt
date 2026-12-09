@@ -613,19 +613,34 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
 
     private fun observeExtensions() {
         viewModelScope.launch {
-            extensionRepository.installedExtensions.collect { list ->
+            extensionRepository.installedExtensions.collect { rawList ->
+                val list = rawList.filter { it.enabled }
                 val currentSelected = _uiState.value.selectedExtensionId
                 val nextSelected = when {
                     currentSelected != null && list.any { it.manifest.id == currentSelected } -> currentSelected
                     else -> list.firstOrNull()?.manifest?.id
                 }
+                val selectionChanged = nextSelected != currentSelected
                 _uiState.update {
-                    it.copy(
-                        extensions = list,
-                        selectedExtensionId = nextSelected,
-                    )
+                    if (nextSelected == null) {
+                        it.resetForContextChange(loading = false).copy(
+                            extensions = emptyList(),
+                            selectedExtensionId = null,
+                            capabilities = null,
+                            authStatus = null,
+                            activeFeedId = null,
+                            activeCollectionId = null,
+                        )
+                    } else {
+                        it.copy(
+                            extensions = list,
+                            selectedExtensionId = nextSelected,
+                        )
+                    }
                 }
-                if (!initializedExtension && nextSelected != null) {
+                if (nextSelected == null) {
+                    initializedExtension = false
+                } else if (!initializedExtension || selectionChanged) {
                     initializedExtension = true
                     loadExtensionCapabilities(nextSelected)
                 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.dollchestra.aperire.data.diagnostics.DiagnosticLogManager
 import com.dollchestra.aperire.data.extension.runtime.EncryptedExtensionCookieStore
+import com.dollchestra.aperire.data.extension.runtime.EncryptedExtensionSettingsStore
 import com.dollchestra.aperire.data.extension.runtime.ExtensionHtmlBridge
 import com.dollchestra.aperire.data.extension.runtime.ExtensionHttpBridge
 import com.dollchestra.aperire.data.extension.runtime.ExtensionJsRuntime
@@ -45,6 +46,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.encodeToString
@@ -57,7 +59,11 @@ import okhttp3.Request
 data class InstalledExtensionRecord(
     val manifest: ExtensionManifest,
     val sourceRepoUrl: String = "",
-)
+    val enabled: Boolean = true,
+) {
+    val resolvedIconUrl: String?
+        get() = resolveExtensionIconUrl(sourceRepoUrl, manifest.icon)
+}
 
 class ExtensionRepositoryManager(
     context: Context,
@@ -82,6 +88,7 @@ class ExtensionRepositoryManager(
     private val kvDir = File(appContext.filesDir, KV_DIR)
 
     val cookieStore = EncryptedExtensionCookieStore(appContext)
+    val settingsStore = EncryptedExtensionSettingsStore(appContext)
     private val sharedRateLimiter = HostRateLimiter()
     private val htmlBridge = ExtensionHtmlBridge()
 
@@ -133,6 +140,7 @@ class ExtensionRepositoryManager(
                 InstalledExtensionRecord(
                     manifest = meta.manifest,
                     sourceRepoUrl = meta.sourceRepoUrl,
+                    enabled = meta.enabled,
                 )
             }
         _installedExtensions.value = records
@@ -215,26 +223,7 @@ class ExtensionRepositoryManager(
     suspend fun checkInstalledUpdates(): List<ExtensionUpdateCandidate> = withContext(Dispatchers.IO) {
         val installedById = refreshInstalledList().associateBy { it.manifest.id }
         if (installedById.isEmpty()) return@withContext emptyList()
-        fetchAllRepositoryCatalogs().flatMap { snapshot ->
-            val manifest = snapshot.manifest ?: return@flatMap emptyList()
-            manifest.extensions.mapNotNull { remote ->
-                val current = installedById[remote.id] ?: return@mapNotNull null
-                val matchesRepo = current.sourceRepoUrl.equals(snapshot.repo.url, ignoreCase = true)
-                val isCompatibleUpdate = matchesRepo &&
-                    remote.apiVersion == SUPPORTED_EXTENSION_API_VERSION &&
-                    isRemoteUpdateAvailable(remote, current.manifest)
-                if (!isCompatibleUpdate) {
-                    null
-                } else {
-                    ExtensionUpdateCandidate(
-                        repoUrl = snapshot.repo.url,
-                        remote = remote,
-                        current = current.manifest,
-                        newlyAddedDomains = computeAddedDomains(current.manifest.domains, remote.domains),
-                    )
-                }
-            }
-        }
+        computeInstalledUpdates(installedById, fetchAllRepositoryCatalogs())
     }
 
     suspend fun installOrUpdateExtension(
@@ -253,24 +242,14 @@ class ExtensionRepositoryManager(
             "Extension '${manifest.id}' is already installed from another repository"
         }
 
-        val entry = manifest.entry.ifBlank { "${manifest.id}.js" }
-        val scriptUrl = resolveExtensionScriptUrl(normalizedRepoUrl, entry)
-        val scriptReq = Request.Builder().url(scriptUrl).get().build()
-        val scriptBytes = httpClient.newCall(scriptReq).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IOException("Extension script '${manifest.id}' HTTP ${resp.code}")
-            }
-            val bytes = resp.body.bytes()
-            if (bytes.size > MAX_SCRIPT_BYTES) {
-                throw IOException("Extension script '${manifest.id}' exceeds maximum allowed size")
-            }
-            bytes
-        }
+        val scriptBytes = downloadVerifiedExtensionScript(
+            httpClient = httpClient,
+            normalizedRepoUrl = normalizedRepoUrl,
+            manifest = manifest,
+            maxScriptBytes = MAX_SCRIPT_BYTES,
+        )
 
-        val actualHash = sha256Hex(scriptBytes)
-        if (!actualHash.equals(manifest.sha256, ignoreCase = true)) {
-            throw IOException("SHA-256 mismatch for extension '${manifest.id}'")
-        }
+        val preservedEnabled = currentInstalled?.enabled ?: true
 
         storageMutex.withLock {
             installedDir.mkdirs()
@@ -284,6 +263,7 @@ class ExtensionRepositoryManager(
                         manifest = manifest.copy(sizeBytes = scriptBytes.size.toLong()),
                         sourceRepoUrl = normalizedRepoUrl,
                         installedAtMs = System.currentTimeMillis(),
+                        enabled = preservedEnabled,
                     )
                 )
             saveInstalledMetadata(updatedList)
@@ -294,7 +274,29 @@ class ExtensionRepositoryManager(
         InstalledExtensionRecord(
             manifest = manifest.copy(sizeBytes = scriptBytes.size.toLong()),
             sourceRepoUrl = normalizedRepoUrl,
+            enabled = preservedEnabled,
         )
+    }
+
+    suspend fun setExtensionEnabled(extensionId: String, enabled: Boolean) {
+        setExtensionsEnabled(setOf(extensionId), enabled)
+    }
+
+    suspend fun setExtensionsEnabled(extensionIds: Set<String>, enabled: Boolean): Unit = withContext(Dispatchers.IO) {
+        if (extensionIds.isEmpty()) return@withContext
+        storageMutex.withLock {
+            val current = loadInstalledMetadata()
+            val updated = current.map { meta ->
+                if (meta.manifest.id in extensionIds) meta.copy(enabled = enabled) else meta
+            }
+            if (updated != current) {
+                saveInstalledMetadata(updated)
+                if (!enabled) {
+                    extensionIds.forEach(::reloadRuntime)
+                }
+                refreshInstalledList()
+            }
+        }
     }
 
     suspend fun uninstallExtension(extensionId: String): Unit = withContext(Dispatchers.IO) {
@@ -302,6 +304,7 @@ class ExtensionRepositoryManager(
             reloadRuntime(extensionId)
             cookieJars.remove(extensionId)
             cookieStore.clearCookies(extensionId)
+            settingsStore.clear(extensionId)
             installedScriptFile(extensionId).delete()
             kvFileFor(extensionId).delete()
             val remaining = loadInstalledMetadata().filterNot { it.manifest.id == extensionId }
@@ -368,6 +371,7 @@ class ExtensionRepositoryManager(
         if (trimmed.isEmpty()) return null
         val payload = json.encodeToString(mapOf("url" to trimmed))
         for (record in listInstalledExtensions()) {
+            if (!record.enabled) continue
             val matched = runtimeFor(record.manifest.id).dispatch(
                 method = "matchUrl",
                 payloadJson = payload,
@@ -507,6 +511,29 @@ class ExtensionRepositoryManager(
         )
     }
 
+    override fun getExtensionSettings(extensionId: String): Map<String, String> =
+        settingsStore.loadAll(extensionId)
+
+    override suspend fun updateExtensionSettings(
+        extensionId: String,
+        updates: Map<String, String?>,
+    ): List<String> {
+        val changedKeys = withContext(Dispatchers.IO) {
+            settingsStore.saveUpdates(extensionId, updates)
+        }
+        if (changedKeys.isEmpty()) return emptyList()
+        capabilityCache.remove(extensionId)
+        val prefix = "$extensionId::"
+        filterOptionsCache.keys.removeIf { it.startsWith(prefix) }
+        val payload = json.encodeToString(SettingsChangedPayload(changedKeys = changedKeys))
+        runCatching {
+            runtimeFor(extensionId).dispatchRaw("onSettingsChanged", payload)
+        }.onFailure { error ->
+            Log.w(TAG, "onSettingsChanged failed for $extensionId", error)
+        }
+        return changedKeys
+    }
+
     private suspend fun dispatchCheckAuthStatus(extensionId: String): ExtensionAuthStatus =
         runtimeFor(extensionId).dispatch(
             method = "checkAuthStatus",
@@ -533,6 +560,7 @@ class ExtensionRepositoryManager(
             httpBridge = httpBridgeFor(extensionId),
             htmlBridge = htmlBridge,
             storage = FileExtensionKvStorage(kvDir, extensionId),
+            settings = settingsStore.accessorFor(extensionId),
             onLog = { level, message ->
                 val androidLevel = when (level.lowercase()) {
                     "error" -> Log.ERROR
@@ -564,101 +592,156 @@ class ExtensionRepositoryManager(
         listInstalledExtensions().firstOrNull { it.manifest.id == extensionId }
             ?: throw ExtensionNotFoundException(extensionId)
 
-    private fun loadScriptSource(record: InstalledExtensionRecord): String {
-        val file = installedScriptFile(record.manifest.id)
-        if (!file.isFile) {
-            throw ExtensionNotFoundException(record.manifest.id)
-        }
-        val bytes = file.readBytes()
-        if (record.manifest.sha256.isBlank() ||
-            !sha256Hex(bytes).equals(record.manifest.sha256, ignoreCase = true)
-        ) {
-            throw IOException("Integrity check failed for extension '${record.manifest.id}'")
-        }
-        return bytes.decodeToString()
-    }
+    private fun loadScriptSource(record: InstalledExtensionRecord): String =
+        readVerifiedScriptSource(installedScriptFile(record.manifest.id), record.manifest)
 
-    private fun fetchManifestFromUrl(manifestUrl: String): ExtensionRepositoryManifest {
-        val req = Request.Builder().url(manifestUrl).get().build()
-        return httpClient.newCall(req).execute().use { resp ->
-            requireIo(resp.isSuccessful) { "Extension repository manifest HTTP ${resp.code}" }
-            val bytes = resp.body.bytes()
-            requireIo(bytes.size <= MAX_MANIFEST_BYTES) {
-                "Extension repository manifest exceeds maximum allowed size"
-            }
-            val parsed = json.decodeFromString<ExtensionRepositoryManifest>(bytes.decodeToString())
-            requireIo(parsed.schemaVersion == 1) {
-                "Unsupported repository schema version: ${parsed.schemaVersion}"
-            }
-            parsed
-        }
-    }
+    private fun fetchManifestFromUrl(manifestUrl: String): ExtensionRepositoryManifest =
+        fetchRepositoryManifest(httpClient, json, manifestUrl, MAX_MANIFEST_BYTES)
 
-    private fun loadRepositoryConfigs(): List<ExtensionRepositoryConfig> {
-        val file = File(extensionsRootDir, REPOS_FILENAME)
-        if (!file.isFile) return emptyList()
-        return runCatching {
-            json.decodeFromString<List<ExtensionRepositoryConfig>>(file.readText())
-        }.onFailure {
-            Log.w(TAG, "Failed to load extension repositories", it)
-        }.getOrDefault(emptyList())
-    }
+    private fun loadRepositoryConfigs(): List<ExtensionRepositoryConfig> =
+        readJsonListFile(File(extensionsRootDir, REPOS_FILENAME), json, TAG, "extension repositories")
 
     private fun saveRepositoryConfigs(repos: List<ExtensionRepositoryConfig>) {
         extensionsRootDir.mkdirs()
-        atomicWriteBytes(
-            File(extensionsRootDir, REPOS_FILENAME),
-            json.encodeToString(repos).toByteArray(),
-        )
+        atomicWriteBytes(File(extensionsRootDir, REPOS_FILENAME), json.encodeToString(repos).toByteArray())
     }
 
-    private fun loadInstalledMetadata(): List<InstalledExtensionMetadata> {
-        val file = File(installedDir, INSTALLED_MANIFEST_FILENAME)
-        if (!file.isFile) return emptyList()
-        return runCatching {
-            json.decodeFromString<List<InstalledExtensionMetadata>>(file.readText())
-        }.onFailure {
-            Log.w(TAG, "Failed to load installed extension metadata", it)
-        }.getOrDefault(emptyList())
-    }
+    private fun loadInstalledMetadata(): List<InstalledExtensionMetadata> =
+        readJsonListFile(File(installedDir, INSTALLED_MANIFEST_FILENAME), json, TAG, "installed extension metadata")
 
     private fun saveInstalledMetadata(items: List<InstalledExtensionMetadata>) {
         installedDir.mkdirs()
-        atomicWriteBytes(
-            File(installedDir, INSTALLED_MANIFEST_FILENAME),
-            json.encodeToString(items).toByteArray(),
-        )
+        atomicWriteBytes(File(installedDir, INSTALLED_MANIFEST_FILENAME), json.encodeToString(items).toByteArray())
     }
 
-    private fun isValidInstalledScript(manifest: ExtensionManifest): Boolean {
-        val scriptFile = installedScriptFile(manifest.id)
-        if (!scriptFile.isFile || manifest.sha256.isBlank()) return false
-        if (!sha256Hex(scriptFile.readBytes()).equals(manifest.sha256, ignoreCase = true)) {
-            Log.w(TAG, "Ignoring corrupted installed script for ${manifest.id}")
-            return false
-        }
-        return true
-    }
+    private fun isValidInstalledScript(manifest: ExtensionManifest): Boolean =
+        isVerifiedInstalledScript(installedScriptFile(manifest.id), manifest, TAG)
 
-    private fun installedScriptFile(extensionId: String): File {
-        val safe = extensionId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        return File(installedDir, "$safe.js")
-    }
+    private fun installedScriptFile(extensionId: String): File =
+        File(installedDir, "${sanitizeExtensionFilename(extensionId)}.js")
 
-    private fun kvFileFor(extensionId: String): File {
-        val safe = extensionId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-        return File(kvDir, "$safe.json")
-    }
+    private fun kvFileFor(extensionId: String): File =
+        File(kvDir, "${sanitizeExtensionFilename(extensionId)}.json")
+}
 
-    private fun atomicWriteBytes(target: File, bytes: ByteArray) {
-        val tmp = File(target.parentFile, "${target.name}.tmp")
-        tmp.writeBytes(bytes)
-        if (!tmp.renameTo(target)) {
-            target.writeBytes(bytes)
-            tmp.delete()
+private fun computeInstalledUpdates(
+    installedById: Map<String, InstalledExtensionRecord>,
+    snapshots: List<ExtensionRepositorySnapshot>,
+): List<ExtensionUpdateCandidate> = snapshots.flatMap { snapshot ->
+    val manifest = snapshot.manifest ?: return@flatMap emptyList()
+    manifest.extensions.mapNotNull { remote ->
+        val current = installedById[remote.id] ?: return@mapNotNull null
+        val matchesRepo = current.sourceRepoUrl.equals(snapshot.repo.url, ignoreCase = true)
+        val isCompatibleUpdate = matchesRepo &&
+            remote.apiVersion == SUPPORTED_EXTENSION_API_VERSION &&
+            isRemoteUpdateAvailable(remote, current.manifest)
+        if (!isCompatibleUpdate) {
+            null
+        } else {
+            ExtensionUpdateCandidate(
+                repoUrl = snapshot.repo.url,
+                remote = remote,
+                current = current.manifest,
+                newlyAddedDomains = computeAddedDomains(current.manifest.domains, remote.domains),
+            )
         }
     }
 }
+
+private fun downloadVerifiedExtensionScript(
+    httpClient: OkHttpClient,
+    normalizedRepoUrl: String,
+    manifest: ExtensionManifest,
+    maxScriptBytes: Int,
+): ByteArray {
+    val entry = manifest.entry.ifBlank { "${manifest.id}.js" }
+    val scriptUrl = resolveExtensionScriptUrl(normalizedRepoUrl, entry)
+    val scriptReq = Request.Builder().url(scriptUrl).get().build()
+    val scriptBytes = httpClient.newCall(scriptReq).execute().use { resp ->
+        requireIo(resp.isSuccessful) { "Extension script '${manifest.id}' HTTP ${resp.code}" }
+        val bytes = resp.body.bytes()
+        requireIo(bytes.size <= maxScriptBytes) {
+            "Extension script '${manifest.id}' exceeds maximum allowed size"
+        }
+        bytes
+    }
+    requireIo(sha256Hex(scriptBytes).equals(manifest.sha256, ignoreCase = true)) {
+        "SHA-256 mismatch for extension '${manifest.id}'"
+    }
+    return scriptBytes
+}
+
+private fun readVerifiedScriptSource(file: File, manifest: ExtensionManifest): String {
+    if (!file.isFile) {
+        throw ExtensionNotFoundException(manifest.id)
+    }
+    val bytes = file.readBytes()
+    if (manifest.sha256.isBlank() || !sha256Hex(bytes).equals(manifest.sha256, ignoreCase = true)) {
+        throw IOException("Integrity check failed for extension '${manifest.id}'")
+    }
+    return bytes.decodeToString()
+}
+
+private fun fetchRepositoryManifest(
+    httpClient: OkHttpClient,
+    json: Json,
+    manifestUrl: String,
+    maxManifestBytes: Int,
+): ExtensionRepositoryManifest {
+    val req = Request.Builder().url(manifestUrl).get().build()
+    return httpClient.newCall(req).execute().use { resp ->
+        requireIo(resp.isSuccessful) { "Extension repository manifest HTTP ${resp.code}" }
+        val bytes = resp.body.bytes()
+        requireIo(bytes.size <= maxManifestBytes) {
+            "Extension repository manifest exceeds maximum allowed size"
+        }
+        val parsed = json.decodeFromString<ExtensionRepositoryManifest>(bytes.decodeToString())
+        requireIo(parsed.schemaVersion == 1) {
+            "Unsupported repository schema version: ${parsed.schemaVersion}"
+        }
+        parsed
+    }
+}
+
+private fun isVerifiedInstalledScript(file: File, manifest: ExtensionManifest, tag: String): Boolean {
+    if (!file.isFile || manifest.sha256.isBlank()) return false
+    if (!sha256Hex(file.readBytes()).equals(manifest.sha256, ignoreCase = true)) {
+        Log.w(tag, "Ignoring corrupted installed script for ${manifest.id}")
+        return false
+    }
+    return true
+}
+
+private inline fun <reified T> readJsonListFile(
+    file: File,
+    json: Json,
+    tag: String,
+    label: String,
+): List<T> {
+    if (!file.isFile) return emptyList()
+    return runCatching {
+        json.decodeFromString<List<T>>(file.readText())
+    }.onFailure {
+        Log.w(tag, "Failed to load $label", it)
+    }.getOrDefault(emptyList())
+}
+
+private fun sanitizeExtensionFilename(extensionId: String): String =
+    extensionId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+
+private fun atomicWriteBytes(target: File, bytes: ByteArray) {
+    val tmp = File(target.parentFile, "${target.name}.tmp")
+    tmp.writeBytes(bytes)
+    if (!tmp.renameTo(target)) {
+        target.writeBytes(bytes)
+        tmp.delete()
+    }
+}
+
+@Serializable
+private data class SettingsChangedPayload(
+    val changedKeys: List<String>,
+)
 
 private val EXTENSION_ID_REGEX = Regex("""^[a-z0-9][a-z0-9._-]{1,63}$""")
 private val SAFE_ENTRY_JS_REGEX = Regex("""^[A-Za-z0-9._-]+\.js$""")
@@ -716,6 +799,20 @@ internal fun resolveExtensionScriptUrl(repoManifestUrl: String, entry: String): 
     }
     requireIo(resolved.scheme.equals("https", ignoreCase = true) && isPublicHostname(resolved.host)) {
         "Resolved script URL is not a valid public HTTPS endpoint"
+    }
+    return resolved.toString()
+}
+
+internal fun resolveExtensionIconUrl(repoManifestUrl: String, icon: String?): String? {
+    val trimmed = icon?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (trimmed.contains("..")) return null
+    val resolved = if (trimmed.contains("://")) {
+        trimmed.toHttpUrlOrNull()
+    } else {
+        repoManifestUrl.toHttpUrlOrNull()?.resolve(trimmed)
+    } ?: return null
+    if (!resolved.scheme.equals("https", ignoreCase = true) || !isPublicHostname(resolved.host)) {
+        return null
     }
     return resolved.toString()
 }

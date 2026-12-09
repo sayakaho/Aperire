@@ -471,6 +471,9 @@
     "UnfoldMore": {
       "symbol": "unfold_more"
     },
+    "Upgrade": {
+      "symbol": "upgrade"
+    },
     "Upload": {
       "symbol": "upload"
     },

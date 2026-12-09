@@ -17,6 +17,7 @@ data class ExtensionManifest(
     val domains: List<String>,
     val description: String = "",
     val homepageUrl: String? = null,
+    val icon: String? = null,
     val entry: String = "",
     val sha256: String = "",
     val sizeBytes: Long = 0L,
@@ -41,6 +42,7 @@ data class InstalledExtensionMetadata(
     val manifest: ExtensionManifest,
     val sourceRepoUrl: String,
     val installedAtMs: Long = 0L,
+    val enabled: Boolean = true,
 )
 
 data class ExtensionRepositorySnapshot(
@@ -68,6 +70,16 @@ enum class SemanticIcon {
     @SerialName("warning") Warning,
     @SerialName("person") Person,
     @SerialName("tag") Tag,
+    @SerialName("tune") Tune,
+    @SerialName("language") Language,
+    @SerialName("lock") Lock,
+    @SerialName("palette") Palette,
+    @SerialName("link") Link,
+    @SerialName("dns") Dns,
+    @SerialName("bolt") Bolt,
+    @SerialName("translate") Translate,
+    @SerialName("storage") Storage,
+    @SerialName("policy") Policy,
 }
 
 @Serializable
@@ -273,6 +285,205 @@ data class ExtensionAuthSpec(
 )
 
 @Serializable
+enum class SettingSelectStyle {
+    @SerialName("dropdown") Dropdown,
+    @SerialName("segmented") Segmented,
+    @SerialName("radio") Radio,
+}
+
+@Serializable
+data class SettingGroupSpec(
+    val id: String,
+    val label: String,
+    val description: String? = null,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+@JsonClassDiscriminator("type")
+sealed interface FormFieldSpec {
+    val key: String
+    val label: String
+
+    @Serializable
+    @SerialName("text")
+    data class Text(
+        override val key: String,
+        override val label: String,
+        val placeholder: String? = null,
+        val defaultValue: String? = null,
+        val required: Boolean = false,
+    ) : FormFieldSpec
+
+    @Serializable
+    @SerialName("secret")
+    data class Secret(
+        override val key: String,
+        override val label: String,
+        val placeholder: String? = null,
+        val required: Boolean = false,
+    ) : FormFieldSpec
+
+    @Serializable
+    @SerialName("number")
+    data class Number(
+        override val key: String,
+        override val label: String,
+        val defaultValue: Double? = null,
+        val min: Double? = null,
+        val max: Double? = null,
+        val unit: String? = null,
+        val placeholder: String? = null,
+        val required: Boolean = false,
+    ) : FormFieldSpec
+
+    @Serializable
+    @SerialName("toggle")
+    data class Toggle(
+        override val key: String,
+        override val label: String,
+        val defaultValue: Boolean = false,
+    ) : FormFieldSpec
+}
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+@JsonClassDiscriminator("type")
+sealed interface SettingFieldSpec {
+    val key: String
+    val label: String
+    val description: String?
+    val group: String?
+    val icon: SemanticIcon?
+
+    @Serializable
+    @SerialName("toggle")
+    data class Toggle(
+        override val key: String,
+        override val label: String,
+        val defaultValue: Boolean = false,
+        override val description: String? = null,
+        override val group: String? = null,
+        override val icon: SemanticIcon? = null,
+    ) : SettingFieldSpec
+
+    @Serializable
+    @SerialName("select")
+    data class Select(
+        override val key: String,
+        override val label: String,
+        val options: List<FilterOption> = emptyList(),
+        val defaultValue: String = "",
+        val style: SettingSelectStyle = SettingSelectStyle.Dropdown,
+        override val description: String? = null,
+        override val group: String? = null,
+        override val icon: SemanticIcon? = null,
+    ) : SettingFieldSpec
+
+    @Serializable
+    @SerialName("multi_select")
+    data class MultiSelect(
+        override val key: String,
+        override val label: String,
+        val options: List<FilterOption> = emptyList(),
+        val defaultValues: List<String> = emptyList(),
+        override val description: String? = null,
+        override val group: String? = null,
+        override val icon: SemanticIcon? = null,
+    ) : SettingFieldSpec
+
+    @Serializable
+    @SerialName("slider")
+    data class Slider(
+        override val key: String,
+        override val label: String,
+        val defaultValue: Double = 0.0,
+        val min: Double = 0.0,
+        val max: Double = 100.0,
+        val step: Double? = null,
+        val unit: String? = null,
+        val minLabel: String? = null,
+        val maxLabel: String? = null,
+        override val description: String? = null,
+        override val group: String? = null,
+        override val icon: SemanticIcon? = null,
+    ) : SettingFieldSpec
+
+    @Serializable
+    @SerialName("text")
+    data class Text(
+        override val key: String,
+        override val label: String,
+        val placeholder: String? = null,
+        val defaultValue: String? = null,
+        override val description: String? = null,
+        override val group: String? = null,
+        override val icon: SemanticIcon? = null,
+    ) : SettingFieldSpec
+
+    @Serializable
+    @SerialName("secret")
+    data class Secret(
+        override val key: String,
+        override val label: String,
+        val placeholder: String? = null,
+        override val description: String? = null,
+        override val group: String? = null,
+        override val icon: SemanticIcon? = null,
+    ) : SettingFieldSpec
+
+    @Serializable
+    @SerialName("number")
+    data class Number(
+        override val key: String,
+        override val label: String,
+        val defaultValue: Double? = null,
+        val min: Double? = null,
+        val max: Double? = null,
+        val unit: String? = null,
+        val placeholder: String? = null,
+        override val description: String? = null,
+        override val group: String? = null,
+        override val icon: SemanticIcon? = null,
+    ) : SettingFieldSpec
+
+    @Serializable
+    @SerialName("color")
+    data class Color(
+        override val key: String,
+        override val label: String,
+        val defaultValue: String? = null,
+        override val description: String? = null,
+        override val group: String? = null,
+        override val icon: SemanticIcon? = null,
+    ) : SettingFieldSpec
+
+    @Serializable
+    @SerialName("info")
+    data class Info(
+        override val key: String,
+        override val label: String,
+        val value: String? = null,
+        val copyable: Boolean = false,
+        override val description: String? = null,
+        override val group: String? = null,
+        override val icon: SemanticIcon? = null,
+    ) : SettingFieldSpec
+
+    @Serializable
+    @SerialName("form")
+    data class Form(
+        override val key: String,
+        override val label: String,
+        val fields: List<FormFieldSpec> = emptyList(),
+        val confirmLabel: String? = null,
+        override val description: String? = null,
+        override val group: String? = null,
+        override val icon: SemanticIcon? = null,
+    ) : SettingFieldSpec
+}
+
+@Serializable
 data class ExtensionCapabilities(
     val feeds: List<FeedSpec> = emptyList(),
     val searchFilters: List<FilterFieldSpec> = emptyList(),
@@ -281,6 +492,8 @@ data class ExtensionCapabilities(
     val supportsAuthorPage: Boolean = false,
     val supportsChapterPreview: Boolean = false,
     val auth: ExtensionAuthSpec? = null,
+    val settings: List<SettingFieldSpec> = emptyList(),
+    val settingGroups: List<SettingGroupSpec> = emptyList(),
 )
 
 @Serializable

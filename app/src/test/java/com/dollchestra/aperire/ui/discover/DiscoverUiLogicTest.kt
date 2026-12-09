@@ -24,11 +24,22 @@ import com.dollchestra.aperire.domain.extension.FilterOptionGroup
 import com.dollchestra.aperire.domain.extension.FilterPlacement
 import com.dollchestra.aperire.domain.extension.FilterRole
 import com.dollchestra.aperire.domain.extension.FilterValueMap
+import com.dollchestra.aperire.domain.extension.FormFieldSpec
 import com.dollchestra.aperire.domain.extension.PagedResult
 import com.dollchestra.aperire.domain.extension.RangeFilterValue
 import com.dollchestra.aperire.domain.extension.RangePreset
 import com.dollchestra.aperire.domain.extension.RemoteWorkSummary
+import com.dollchestra.aperire.domain.extension.SettingFieldSpec
+import com.dollchestra.aperire.domain.extension.SettingSelectStyle
 import com.dollchestra.aperire.domain.extension.UserCollectionSpec
+import com.dollchestra.aperire.ui.settings.buildExtensionSettingsDefaults
+import com.dollchestra.aperire.ui.settings.buildFormFieldUpdates
+import com.dollchestra.aperire.ui.settings.decodeMultiSelectSetting
+import com.dollchestra.aperire.ui.settings.encodeMultiSelectSetting
+import com.dollchestra.aperire.ui.settings.hasCustomExtensionSettings
+import com.dollchestra.aperire.ui.settings.isFormDraftValid
+import com.dollchestra.aperire.ui.settings.isValidNumberSettingInput
+import com.dollchestra.aperire.ui.settings.normalizeSettingUpdate
 import java.io.IOException
 import com.dollchestra.aperire.domain.library.CloudTransferDirection
 import com.dollchestra.aperire.domain.library.CloudTransferSnapshot
@@ -471,5 +482,101 @@ class DiscoverUiLogicTest {
         assertTrue(failedPullAuth.works.isEmpty())
         assertEquals(false, failedPullAuth.authStatus?.isLoggedIn)
         assertTrue(failedPullAuth.error is ExtensionAuthRequiredException)
+    }
+
+    @Test
+    fun extensionSettingsNormalization_handlesKitFieldsValidationAndDefaults() {
+        val toggleSpec = SettingFieldSpec.Toggle(key = "r18", label = "R18", defaultValue = false)
+        val selectSpec = SettingFieldSpec.Select(
+            key = "mirror",
+            label = "Mirror",
+            style = SettingSelectStyle.Segmented,
+            options = listOf(FilterOption("main", "Main"), FilterOption("alt", "Alt")),
+            defaultValue = "main",
+        )
+        val multiSpec = SettingFieldSpec.MultiSelect(
+            key = "muted",
+            label = "Muted",
+            options = listOf(FilterOption("a", "A"), FilterOption("b", "B")),
+            defaultValues = listOf("a"),
+        )
+        val sliderSpec = SettingFieldSpec.Slider(
+            key = "concurrency",
+            label = "Concurrency",
+            defaultValue = 2.0,
+            min = 1.0,
+            max = 8.0,
+            step = 1.0,
+        )
+        val secretSpec = SettingFieldSpec.Secret(key = "token", label = "API Token")
+        val numberSpec = SettingFieldSpec.Number(key = "limit", label = "Limit", defaultValue = 20.0, min = 5.0, max = 50.0)
+        val colorSpec = SettingFieldSpec.Color(key = "accent", label = "Accent", defaultValue = "#6750A4")
+        val infoSpec = SettingFieldSpec.Info(key = "note", label = "Note", value = "2 req/s")
+        val specs = listOf(toggleSpec, selectSpec, multiSpec, sliderSpec, secretSpec, numberSpec, colorSpec, infoSpec)
+
+        assertTrue(isValidNumberSettingInput(numberSpec, ""))
+        assertTrue(isValidNumberSettingInput(numberSpec, "25"))
+        assertFalse(isValidNumberSettingInput(numberSpec, "3"))
+        assertFalse(isValidNumberSettingInput(numberSpec, "99"))
+        assertFalse(isValidNumberSettingInput(numberSpec, "abc"))
+
+        val defaults = buildExtensionSettingsDefaults(specs)
+        assertEquals("false", defaults["r18"])
+        assertEquals("2", defaults["concurrency"])
+        assertEquals("#6750A4", defaults["accent"])
+        assertEquals(setOf("a"), decodeMultiSelectSetting(defaults["muted"], listOf("a")))
+
+        assertNull(normalizeSettingUpdate(toggleSpec, "false"))
+        assertEquals("true", normalizeSettingUpdate(toggleSpec, "true"))
+        assertEquals("alt", normalizeSettingUpdate(selectSpec, "alt"))
+        assertNull(normalizeSettingUpdate(selectSpec, "main"))
+        assertNull(normalizeSettingUpdate(sliderSpec, "2"))
+        assertEquals("8", normalizeSettingUpdate(sliderSpec, "99"))
+        assertNull(normalizeSettingUpdate(secretSpec, "   "))
+        assertEquals("tok_1", normalizeSettingUpdate(secretSpec, " tok_1 "))
+        assertEquals("30", normalizeSettingUpdate(numberSpec, "30"))
+        assertNull(normalizeSettingUpdate(colorSpec, "#6750a4"))
+        assertEquals("#3B82F6", normalizeSettingUpdate(colorSpec, "#3b82f6"))
+        assertNull(normalizeSettingUpdate(infoSpec, "ignored"))
+
+        val encodedMulti = encodeMultiSelectSetting(setOf("b", "a"))
+        assertEquals(setOf("a", "b"), decodeMultiSelectSetting(encodedMulti, emptyList()))
+        assertEquals(encodedMulti, normalizeSettingUpdate(multiSpec, encodedMulti))
+        assertNull(normalizeSettingUpdate(multiSpec, encodeMultiSelectSetting(setOf("a"))))
+
+        assertFalse(hasCustomExtensionSettings(specs, emptyMap()))
+        assertTrue(hasCustomExtensionSettings(specs, mapOf("r18" to "true")))
+
+        val formSpec = SettingFieldSpec.Form(
+            key = "proxy",
+            label = "Proxy",
+            fields = listOf(
+                FormFieldSpec.Text(key = "proxy_host", label = "Host", required = true),
+                FormFieldSpec.Number(key = "proxy_port", label = "Port", min = 1.0, max = 65535.0, required = true),
+                FormFieldSpec.Secret(key = "proxy_pass", label = "Password"),
+                FormFieldSpec.Toggle(key = "proxy_tls", label = "TLS", defaultValue = true),
+            ),
+        )
+        assertFalse(isFormDraftValid(formSpec, mapOf("proxy_host" to "", "proxy_port" to "7890")))
+        assertFalse(isFormDraftValid(formSpec, mapOf("proxy_host" to "127.0.0.1", "proxy_port" to "99999")))
+        assertTrue(isFormDraftValid(formSpec, mapOf("proxy_host" to "127.0.0.1", "proxy_port" to "7890")))
+        assertEquals(
+            mapOf(
+                "proxy_host" to "127.0.0.1",
+                "proxy_port" to "7890",
+                "proxy_pass" to null,
+                "proxy_tls" to "false",
+            ),
+            buildFormFieldUpdates(
+                formSpec,
+                mapOf(
+                    "proxy_host" to " 127.0.0.1 ",
+                    "proxy_port" to "7890",
+                    "proxy_pass" to "   ",
+                    "proxy_tls" to "false",
+                ),
+            ),
+        )
+        assertTrue(hasCustomExtensionSettings(listOf(formSpec), mapOf("proxy_host" to "127.0.0.1")))
     }
 }

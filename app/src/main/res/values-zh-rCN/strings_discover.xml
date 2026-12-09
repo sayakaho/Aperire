@@ -209,4 +209,49 @@
     <plurals name="extensions_management_updates_found">
         <item quantity="other">发现 %1$d 个扩展可更新</item>
     </plurals>
+
+    <!-- 扩展选项与详情 (Extension Preferences & Detail) -->
+    <string name="discover_extension_preferences">书源选项</string>
+    <string name="discover_open_extension_detail">当前扩展设置</string>
+    <string name="discover_extension_preferences_reset">恢复默认</string>
+    <string name="discover_extension_preferences_save">保存</string>
+    <string name="discover_extension_preferences_saved">选项已保存</string>
+    <string name="discover_extension_preferences_secret_hint">已加密保存</string>
+    <string name="discover_extension_preferences_show_secret">显示内容</string>
+    <string name="discover_extension_preferences_hide_secret">隐藏内容</string>
+    <string name="discover_extension_preferences_clear">清空</string>
+    <string name="discover_extension_preferences_range_hint">范围：%1$s–%2$s</string>
+    <string name="extensions_management_disabled_badge">已禁用</string>
+    <string name="extensions_management_selected_count">已选 %1$d 项</string>
+    <string name="extensions_management_enable">启用</string>
+    <string name="extensions_management_disable">禁用</string>
+    <string name="extensions_management_select_all">全选</string>
+    <string name="extensions_management_deselect_all">取消全选</string>
+    <plurals name="extensions_management_batch_uninstall_title">
+        <item quantity="other">卸载 %1$d 个扩展</item>
+    </plurals>
+    <string name="extensions_management_batch_uninstall_desc">确定移除所选扩展及其本地配置与已登录的会话 Cookie？</string>
+    <plurals name="extensions_management_enabled_toast">
+        <item quantity="other">已启用 %1$d 个扩展</item>
+    </plurals>
+    <plurals name="extensions_management_disabled_toast">
+        <item quantity="other">已禁用 %1$d 个扩展</item>
+    </plurals>
+    <string name="extensions_detail_section_general">通用</string>
+    <string name="extensions_detail_section_preferences">专属选项</string>
+    <string name="extensions_detail_enable_title">启用此扩展</string>
+    <string name="extensions_detail_enable_desc">在发现页显示并参与链接识别</string>
+    <string name="extensions_detail_domains_title">允许访问的域名</string>
+    <string name="extensions_detail_source_title">来源仓库</string>
+    <string name="extensions_detail_homepage_title">主页</string>
+    <string name="extensions_detail_update_to">更新至 v%1$s</string>
+    <string name="extensions_detail_not_set">未设置</string>
+    <string name="extensions_detail_secret_configured">已配置（加密存储）</string>
+    <string name="extensions_detail_copied">已复制到剪贴板</string>
+    <string name="extensions_detail_reset_title">恢复默认设置</string>
+    <string name="extensions_detail_reset_desc">确定将此扩展的所有专属选项恢复为默认值？</string>
+    <string name="extensions_detail_reset_done">已恢复默认设置</string>
+    <plurals name="extensions_detail_multi_selected">
+        <item quantity="other">已选 %1$d 项</item>
+    </plurals>
 </resources>

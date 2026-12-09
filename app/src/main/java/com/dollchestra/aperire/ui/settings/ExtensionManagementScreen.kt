@@ -1,8 +1,10 @@
 package com.dollchestra.aperire.ui.settings
 
 import android.app.Application
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,33 +38,43 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.extension.repo.InstalledExtensionRecord
 import com.dollchestra.aperire.data.extension.repo.computeAddedDomains
 import com.dollchestra.aperire.data.extension.repo.isRemoteUpdateAvailable
+import com.dollchestra.aperire.data.extension.repo.resolveExtensionIconUrl
 import com.dollchestra.aperire.domain.extension.ExtensionAuthStatus
 import com.dollchestra.aperire.domain.extension.ExtensionManifest
 import com.dollchestra.aperire.domain.extension.ExtensionRepositoryConfig
+import com.dollchestra.aperire.domain.extension.ExtensionRepositoryManifest
 import com.dollchestra.aperire.domain.extension.ExtensionRepositorySnapshot
 import com.dollchestra.aperire.domain.extension.SUPPORTED_EXTENSION_API_VERSION
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptySectionCard
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
+import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
 import com.dollchestra.aperire.ui.designsystem.kit.settingsSections
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.discover.CompactMetaPill
+import com.dollchestra.aperire.ui.discover.ExtensionAvatar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -104,10 +116,20 @@ data class ExtensionManagementUiState(
     val repositories: List<ExtensionRepositoryConfig> = emptyList(),
     val repoSnapshots: Map<String, ExtensionRepositorySnapshot> = emptyMap(),
     val availableItems: List<AvailableCatalogExtensionItem> = emptyList(),
+    val selectedExtensionIds: Set<String> = emptySet(),
     val isRefreshingCatalogs: Boolean = false,
     val isAddingRepo: Boolean = false,
     val busyExtensionIds: Set<String> = emptySet(),
-)
+) {
+    val isSelectionMode: Boolean
+        get() = selectedExtensionIds.isNotEmpty()
+
+    val selectedInstalledItems: List<ExtensionManagementItem>
+        get() = installedItems.filter { it.record.manifest.id in selectedExtensionIds }
+
+    val shouldDisableSelected: Boolean
+        get() = selectedInstalledItems.any { it.record.enabled }
+}
 
 class ExtensionManagementViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -135,6 +157,7 @@ class ExtensionManagementViewModel(application: Application) : AndroidViewModel(
         viewModelScope.launch {
             extensionRepository.installedExtensions.collect { records ->
                 val prevById = _uiState.value.installedItems.associateBy { it.record.manifest.id }
+                val validIds = records.mapTo(HashSet()) { it.manifest.id }
                 _uiState.update { current ->
                     val items = records.map { rec ->
                         val existing = prevById[rec.manifest.id]
@@ -144,7 +167,12 @@ class ExtensionManagementViewModel(application: Application) : AndroidViewModel(
                             authStatus = existing?.authStatus,
                         )
                     }
-                    recomputeCatalogState(current.copy(installedItems = items))
+                    recomputeCatalogState(
+                        current.copy(
+                            installedItems = items,
+                            selectedExtensionIds = current.selectedExtensionIds.filterTo(HashSet()) { it in validIds },
+                        )
+                    )
                 }
                 refreshAuthStatuses(records)
             }
@@ -156,6 +184,59 @@ class ExtensionManagementViewModel(application: Application) : AndroidViewModel(
 
     fun refreshStatuses() {
         refreshAuthStatuses(extensionRepository.listInstalledExtensions())
+    }
+
+    fun toggleSelection(extensionId: String) {
+        _uiState.update { current ->
+            val next = if (extensionId in current.selectedExtensionIds) {
+                current.selectedExtensionIds - extensionId
+            } else {
+                current.selectedExtensionIds + extensionId
+            }
+            current.copy(selectedExtensionIds = next)
+        }
+    }
+
+    fun toggleSelectAll() {
+        _uiState.update { current ->
+            val allIds = current.installedItems.mapTo(LinkedHashSet()) { it.record.manifest.id }
+            val next = if (current.selectedExtensionIds.size >= allIds.size) emptySet() else allIds
+            current.copy(selectedExtensionIds = next)
+        }
+    }
+
+    fun clearSelection() {
+        _uiState.update { it.copy(selectedExtensionIds = emptySet()) }
+    }
+
+    suspend fun setSelectedEnabled(enabled: Boolean): Result<Int> {
+        val ids = _uiState.value.selectedExtensionIds
+        if (ids.isEmpty()) return Result.success(0)
+        _uiState.update { it.copy(busyExtensionIds = it.busyExtensionIds + ids) }
+        return try {
+            runCatchingCancellable {
+                extensionRepository.setExtensionsEnabled(ids, enabled)
+                _uiState.update { it.copy(selectedExtensionIds = emptySet()) }
+                ids.size
+            }
+        } finally {
+            _uiState.update { it.copy(busyExtensionIds = it.busyExtensionIds - ids) }
+        }
+    }
+
+    suspend fun uninstallSelected(): Result<Int> {
+        val ids = _uiState.value.selectedExtensionIds.toList()
+        if (ids.isEmpty()) return Result.success(0)
+        _uiState.update { it.copy(busyExtensionIds = it.busyExtensionIds + ids) }
+        return try {
+            runCatchingCancellable {
+                ids.forEach { extensionRepository.uninstallExtension(it) }
+                _uiState.update { it.copy(selectedExtensionIds = emptySet()) }
+                ids.size
+            }
+        } finally {
+            _uiState.update { it.copy(busyExtensionIds = it.busyExtensionIds - ids.toSet()) }
+        }
     }
 
     suspend fun refreshCatalogs(): Result<Int> {
@@ -209,17 +290,8 @@ class ExtensionManagementViewModel(application: Application) : AndroidViewModel(
         }
     }
 
-    suspend fun uninstall(extensionId: String): Result<Unit> {
-        _uiState.update { it.copy(busyExtensionIds = it.busyExtensionIds + extensionId) }
-        return try {
-            runCatchingCancellable { extensionRepository.uninstallExtension(extensionId) }
-        } finally {
-            _uiState.update { it.copy(busyExtensionIds = it.busyExtensionIds - extensionId) }
-        }
-    }
-
     private fun refreshAuthStatuses(records: List<InstalledExtensionRecord>) {
-        records.forEach { rec ->
+        records.filter { it.enabled }.forEach { rec ->
             val extId = rec.manifest.id
             viewModelScope.launch {
                 val caps = runCatching { extensionRepository.getCapabilities(extId) }.getOrNull()
@@ -299,7 +371,7 @@ class ExtensionManagementViewModel(application: Application) : AndroidViewModel(
 fun ExtensionManagementScreen(
     viewModel: ExtensionManagementViewModel,
     onBack: () -> Unit,
-    onOpenExtensionLogin: (extensionId: String) -> Unit,
+    onOpenExtensionDetail: (extensionId: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -312,12 +384,19 @@ fun ExtensionManagementScreen(
     var addRepoError by remember { mutableStateOf<String?>(null) }
     var pendingRepoRemoval by remember { mutableStateOf<ExtensionRepositoryConfig?>(null) }
     var pendingInstallApproval by remember { mutableStateOf<PendingInstallApproval?>(null) }
-    var pendingUninstall by remember { mutableStateOf<ExtensionManifest?>(null) }
+    var showBatchUninstallDialog by remember { mutableStateOf(false) }
 
     LifecycleResumeEffect(viewModel) {
         viewModel.refreshStatuses()
         onPauseOrDispose {}
     }
+
+    val selectionBackState = rememberNavigationEventState(NavigationEventInfo.None)
+    ScopedNavigationBackHandler(
+        state = selectionBackState,
+        isBackEnabled = state.isSelectionMode,
+        onBackComplete = viewModel::clearSelection,
+    )
 
     fun showErrorSnackbar(error: Throwable, formatRes: Int) {
         val reason = error.localizedMessage?.takeIf { it.isNotBlank() }
@@ -350,9 +429,32 @@ fun ExtensionManagementScreen(
 
     ExtensionManagementContent(
         state = state,
-        snackbarHostState = snackbarHostState,
         onBack = onBack,
-        onOpenExtensionLogin = onOpenExtensionLogin,
+        onOpenExtensionDetail = onOpenExtensionDetail,
+        onToggleSelection = viewModel::toggleSelection,
+        onToggleSelectAll = viewModel::toggleSelectAll,
+        onClearSelection = viewModel::clearSelection,
+        onToggleSelectionActive = {
+            val targetEnabled = !state.shouldDisableSelected
+            coroutineScope.launch {
+                viewModel.setSelectedEnabled(targetEnabled)
+                    .onSuccess { count ->
+                        if (count > 0) {
+                            val pluralRes = if (targetEnabled) {
+                                R.plurals.extensions_management_enabled_toast
+                            } else {
+                                R.plurals.extensions_management_disabled_toast
+                            }
+                            snackbarHostState.showSnackbar(
+                                currentResources.getQuantityString(pluralRes, count, count),
+                                duration = SnackbarDuration.Short,
+                            )
+                        }
+                    }
+                    .onFailure { showErrorSnackbar(it, R.string.extensions_management_action_failed) }
+            }
+        },
+        onRequestBatchUninstall = { showBatchUninstallDialog = true },
         onRequestAddRepo = {
             addRepoError = null
             showAddRepoDialog = true
@@ -399,8 +501,8 @@ fun ExtensionManagementScreen(
                 executeInstallOrUpdate(approval)
             }
         },
-        onRequestUninstall = { pendingUninstall = it },
         modifier = modifier,
+        snackbarHostState = snackbarHostState,
     )
 
     if (showAddRepoDialog) {
@@ -464,20 +566,19 @@ fun ExtensionManagementScreen(
         )
     }
 
-    pendingUninstall?.let { manifest ->
-        UninstallExtensionDialog(
-            manifest = manifest,
-            onDismiss = { pendingUninstall = null },
+    if (showBatchUninstallDialog && state.selectedExtensionIds.isNotEmpty()) {
+        val count = state.selectedExtensionIds.size
+        AperireConfirmDialog(
+            title = pluralStringResource(R.plurals.extensions_management_batch_uninstall_title, count, count),
+            message = stringResource(R.string.extensions_management_batch_uninstall_desc),
+            icon = AperireIcons.Delete,
+            isDestructive = true,
+            confirmText = stringResource(R.string.extensions_management_uninstall_dialog_confirm),
+            onDismiss = { showBatchUninstallDialog = false },
             onConfirm = {
-                pendingUninstall = null
+                showBatchUninstallDialog = false
                 coroutineScope.launch {
-                    viewModel.uninstall(manifest.id)
-                        .onSuccess {
-                            snackbarHostState.showSnackbar(
-                                currentResources.getString(R.string.extensions_management_uninstalled_toast, manifest.name),
-                                duration = SnackbarDuration.Short,
-                            )
-                        }
+                    viewModel.uninstallSelected()
                         .onFailure { showErrorSnackbar(it, R.string.extensions_management_action_failed) }
                 }
             },
@@ -493,27 +594,89 @@ fun ExtensionManagementScreen(
 fun ExtensionManagementContent(
     state: ExtensionManagementUiState,
     onBack: () -> Unit,
-    onOpenExtensionLogin: (extensionId: String) -> Unit,
+    onOpenExtensionDetail: (extensionId: String) -> Unit,
+    onToggleSelection: (extensionId: String) -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    onToggleSelectionActive: () -> Unit,
+    onRequestBatchUninstall: () -> Unit,
     onRequestAddRepo: () -> Unit,
     onRequestRemoveRepo: (ExtensionRepositoryConfig) -> Unit,
     onRefreshCatalogs: () -> Unit,
     onRequestInstall: (AvailableCatalogExtensionItem) -> Unit,
     onRequestUpdate: (ExtensionManagementItem) -> Unit,
-    onRequestUninstall: (ExtensionManifest) -> Unit,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
+    val isSelectionMode = state.isSelectionMode
+    val allSelected = state.installedItems.isNotEmpty() &&
+        state.selectedExtensionIds.size >= state.installedItems.size
+
     AperireScaffold(
-        title = stringResource(R.string.extensions_management_title),
-        collapsingTitle = true,
-        onBack = onBack,
+        title = if (isSelectionMode) {
+            stringResource(R.string.extensions_management_selected_count, state.selectedExtensionIds.size)
+        } else {
+            stringResource(R.string.extensions_management_title)
+        },
+        collapsingTitle = !isSelectionMode,
+        onBack = if (isSelectionMode) null else onBack,
+        navigationIcon = if (isSelectionMode) {
+            {
+                IconButton(onClick = onClearSelection) {
+                    Icon(
+                        imageVector = AperireIcons.Close,
+                        contentDescription = stringResource(R.string.action_cancel),
+                    )
+                }
+            }
+        } else {
+            null
+        },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         actions = {
-            IconButton(onClick = onRequestAddRepo) {
-                Icon(
-                    imageVector = AperireIcons.Add,
-                    contentDescription = stringResource(R.string.extensions_management_add_repo),
-                )
+            if (isSelectionMode) {
+                IconButton(onClick = onToggleSelectAll) {
+                    Icon(
+                        imageVector = if (allSelected) AperireIcons.Deselect else AperireIcons.SelectAll,
+                        contentDescription = stringResource(
+                            if (allSelected) {
+                                R.string.extensions_management_deselect_all
+                            } else {
+                                R.string.extensions_management_select_all
+                            }
+                        ),
+                    )
+                }
+                IconButton(onClick = onToggleSelectionActive) {
+                    Icon(
+                        imageVector = if (state.shouldDisableSelected) {
+                            AperireIcons.Block
+                        } else {
+                            AperireIcons.CheckCircle
+                        },
+                        contentDescription = stringResource(
+                            if (state.shouldDisableSelected) {
+                                R.string.extensions_management_disable
+                            } else {
+                                R.string.extensions_management_enable
+                            }
+                        ),
+                    )
+                }
+                IconButton(onClick = onRequestBatchUninstall) {
+                    Icon(
+                        imageVector = AperireIcons.Delete,
+                        contentDescription = stringResource(R.string.extensions_management_uninstall),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
+            } else {
+                IconButton(onClick = onRequestAddRepo) {
+                    Icon(
+                        imageVector = AperireIcons.Add,
+                        contentDescription = stringResource(R.string.extensions_management_add_repo),
+                    )
+                }
             }
         },
         modifier = modifier,
@@ -524,35 +687,6 @@ fun ExtensionManagementContent(
             modifier = Modifier.fillMaxSize(),
         ) {
             settingsSections {
-                section(
-                    keyPrefix = "extensions_installed",
-                    titleRes = R.string.extensions_management_section_installed,
-                ) {
-                    if (state.installedItems.isEmpty()) {
-                        block(key = "extensions_empty") {
-                            AperireEmptySectionCard(
-                                title = stringResource(R.string.discover_empty_extensions_title),
-                                description = stringResource(R.string.discover_empty_extensions_desc),
-                                icon = AperireIcons.Explore,
-                            )
-                        }
-                    } else {
-                        segmentedGroup {
-                            state.installedItems.forEach { item ->
-                                item(key = item.record.manifest.id) {
-                                    InstalledExtensionRow(
-                                        item = item,
-                                        isBusy = item.record.manifest.id in state.busyExtensionIds,
-                                        onOpenLogin = { onOpenExtensionLogin(item.record.manifest.id) },
-                                        onRequestUpdate = { onRequestUpdate(item) },
-                                        onRequestUninstall = { onRequestUninstall(item.record.manifest) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 section(
                     keyPrefix = "extensions_repositories",
                     titleRes = R.string.extensions_management_section_repositories,
@@ -589,6 +723,44 @@ fun ExtensionManagementContent(
                     }
                 }
 
+                section(
+                    keyPrefix = "extensions_installed",
+                    titleRes = R.string.extensions_management_section_installed,
+                ) {
+                    if (state.installedItems.isEmpty()) {
+                        block(key = "extensions_empty") {
+                            AperireEmptySectionCard(
+                                title = stringResource(R.string.discover_empty_extensions_title),
+                                description = stringResource(R.string.discover_empty_extensions_desc),
+                                icon = AperireIcons.Explore,
+                            )
+                        }
+                    } else {
+                        segmentedGroup {
+                            state.installedItems.forEach { item ->
+                                val extId = item.record.manifest.id
+                                item(key = extId) {
+                                    InstalledExtensionRow(
+                                        item = item,
+                                        isSelectionMode = isSelectionMode,
+                                        isSelected = extId in state.selectedExtensionIds,
+                                        isBusy = extId in state.busyExtensionIds,
+                                        onClick = {
+                                            if (isSelectionMode) {
+                                                onToggleSelection(extId)
+                                            } else {
+                                                onOpenExtensionDetail(extId)
+                                            }
+                                        },
+                                        onLongClick = { onToggleSelection(extId) },
+                                        onRequestUpdate = { onRequestUpdate(item) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (state.availableItems.isNotEmpty()) {
                     section(
                         keyPrefix = "extensions_available",
@@ -615,28 +787,36 @@ fun ExtensionManagementContent(
 @Composable
 private fun InstalledExtensionRow(
     item: ExtensionManagementItem,
+    isSelectionMode: Boolean,
+    isSelected: Boolean,
     isBusy: Boolean,
-    onOpenLogin: () -> Unit,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onRequestUpdate: () -> Unit,
-    onRequestUninstall: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val manifest = item.record.manifest
+    val isDisabled = !item.record.enabled
+
     ExpressiveSegmentedListItem(
-        selected = false,
-        onClick = if (item.supportsAuth) onOpenLogin else null,
+        selected = isSelected,
+        onClick = onClick,
+        onLongClick = onLongClick,
         leadingContent = {
-            Icon(
-                imageVector = AperireIcons.Public,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(22.dp),
+            ExtensionAvatar(
+                name = manifest.name,
+                iconUrl = item.record.resolvedIconUrl,
+                size = 42.dp,
+                cornerRadius = 12.dp,
+                dimmed = isDisabled,
             )
         },
         content = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(vertical = 2.dp),
+                modifier = Modifier
+                    .padding(vertical = 2.dp)
+                    .graphicsLayer { alpha = if (isDisabled) 0.58f else 1f },
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -655,12 +835,20 @@ private fun InstalledExtensionRow(
                         containerColor = colors.surfaceContainerHigh,
                         contentColor = colors.onSurfaceVariant,
                     )
-                    item.pendingUpdate?.let { pending ->
+                    if (isDisabled) {
                         CompactMetaPill(
-                            text = "→ v${pending.version}",
-                            containerColor = colors.tertiaryContainer,
-                            contentColor = colors.onTertiaryContainer,
+                            text = stringResource(R.string.extensions_management_disabled_badge),
+                            containerColor = colors.surfaceContainerHighest,
+                            contentColor = colors.onSurfaceVariant,
                         )
+                    } else {
+                        item.pendingUpdate?.let { pending ->
+                            CompactMetaPill(
+                                text = "→ v${pending.version}",
+                                containerColor = colors.tertiaryContainer,
+                                contentColor = colors.onTertiaryContainer,
+                            )
+                        }
                     }
                 }
                 if (manifest.domains.isNotEmpty()) {
@@ -672,35 +860,49 @@ private fun InstalledExtensionRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (item.supportsAuth) {
+                if (item.supportsAuth && !isDisabled) {
                     ExtensionAuthStatusRow(auth = item.authStatus)
                 }
             }
         },
         trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (isBusy) {
+            when {
+                isSelectionMode -> {
+                    Icon(
+                        imageVector = if (isSelected) {
+                            AperireIcons.CheckCircle
+                        } else {
+                            AperireIcons.RadioButtonUnchecked
+                        },
+                        contentDescription = null,
+                        tint = if (isSelected) colors.primary else colors.outline,
+                    )
+                }
+                isBusy -> {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
                         modifier = Modifier
-                            .padding(end = 8.dp)
+                            .padding(end = 6.dp)
                             .size(18.dp),
                     )
-                } else if (item.pendingUpdate != null) {
-                    IconButton(onClick = onRequestUpdate) {
+                }
+                else -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (item.pendingUpdate != null) {
+                            IconButton(onClick = onRequestUpdate) {
+                                Icon(
+                                    imageVector = AperireIcons.Upgrade,
+                                    contentDescription = stringResource(R.string.extensions_management_update),
+                                    tint = colors.primary,
+                                )
+                            }
+                        }
                         Icon(
-                            imageVector = AperireIcons.SystemUpdate,
-                            contentDescription = stringResource(R.string.extensions_management_update),
-                            tint = colors.primary,
+                            imageVector = AperireIcons.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.outline,
                         )
                     }
-                }
-                IconButton(enabled = !isBusy, onClick = onRequestUninstall) {
-                    Icon(
-                        imageVector = AperireIcons.Delete,
-                        contentDescription = stringResource(R.string.extensions_management_uninstall),
-                        tint = colors.onSurfaceVariant,
-                    )
                 }
             }
         },
@@ -836,6 +1038,7 @@ private fun RepositoryActionBar(
         FilledTonalButton(
             onClick = onRequestAddRepo,
             shape = PillShape,
+            contentPadding = PaddingValues(horizontal = 12.dp),
             modifier = Modifier
                 .weight(1f)
                 .height(48.dp),
@@ -859,6 +1062,7 @@ private fun RepositoryActionBar(
                 onClick = onRefreshCatalogs,
                 enabled = !isRefreshing,
                 shape = PillShape,
+                contentPadding = PaddingValues(horizontal = 12.dp),
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp),
@@ -899,15 +1103,18 @@ private fun AvailableExtensionRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val manifest = item.manifest
+    val iconUrl = remember(item.repoUrl, manifest.icon) {
+        resolveExtensionIconUrl(item.repoUrl, manifest.icon)
+    }
     ExpressiveSegmentedListItem(
         selected = false,
         onClick = null,
         leadingContent = {
-            Icon(
-                imageVector = AperireIcons.Explore,
-                contentDescription = null,
-                tint = colors.secondary,
-                modifier = Modifier.size(22.dp),
+            ExtensionAvatar(
+                name = manifest.name,
+                iconUrl = iconUrl,
+                size = 42.dp,
+                cornerRadius = 12.dp,
             )
         },
         content = {
@@ -983,7 +1190,7 @@ private fun AvailableExtensionRow(
 
 // endregion
 
-// region 4. Confirmation Dialogs & Helpers
+// region 4. Confirmation Dialogs, Helpers & Previews
 
 @Composable
 private fun AddRepositoryDialog(
@@ -1048,28 +1255,19 @@ private fun RemoveRepositoryDialog(
     onConfirm: () -> Unit,
 ) {
     val label = repo.name.ifBlank { repoDisplayHost(repo.url) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.extensions_management_repo_remove_title)) },
-        text = { Text(stringResource(R.string.extensions_management_repo_remove_desc, label)) },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(
-                    text = stringResource(R.string.extensions_management_repo_remove_confirm),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
+    AperireConfirmDialog(
+        title = stringResource(R.string.extensions_management_repo_remove_title),
+        message = stringResource(R.string.extensions_management_repo_remove_desc, label),
+        icon = AperireIcons.Delete,
+        isDestructive = true,
+        confirmText = stringResource(R.string.extensions_management_repo_remove_confirm),
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
     )
 }
 
 @Composable
-private fun InstallApprovalDialog(
+internal fun InstallApprovalDialog(
     approval: PendingInstallApproval,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
@@ -1153,38 +1351,127 @@ private fun InstallApprovalDialog(
     )
 }
 
-@Composable
-private fun UninstallExtensionDialog(
-    manifest: ExtensionManifest,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.extensions_management_uninstall_dialog_title, manifest.name)) },
-        text = { Text(stringResource(R.string.extensions_management_uninstall_dialog_desc)) },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(
-                    text = stringResource(R.string.extensions_management_uninstall_dialog_confirm),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    )
-}
-
-private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
+internal inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
     runCatching(block).onFailure { error ->
         if (error is CancellationException) throw error
     }
 
-private fun repoDisplayHost(url: String): String =
+internal fun repoDisplayHost(url: String): String =
     url.toHttpUrlOrNull()?.host?.takeIf { it.isNotBlank() } ?: url
+
+private fun sampleExtensionManagementState(selectedIds: Set<String> = emptySet()): ExtensionManagementUiState {
+    val repoUrl = "https://extensions.aperire.dev/manifest.json"
+    val repo = ExtensionRepositoryConfig(url = repoUrl, name = "Community Sources")
+    val kakuyomu = ExtensionManifest(
+        id = "jp.kakuyomu",
+        name = "カクヨム",
+        version = "1.0.2",
+        lang = "ja",
+        domains = listOf("kakuyomu.jp"),
+        description = "KADOKAWA web novel rankings, search, and bookmarks",
+    )
+    val syosetu = ExtensionManifest(
+        id = "jp.syosetu",
+        name = "小説家になろう",
+        version = "1.2.0",
+        lang = "ja",
+        domains = listOf("ncode.syosetu.com"),
+        description = "Syosetu rankings and serial chapters",
+    )
+    val royalRoad = ExtensionManifest(
+        id = "com.royalroad",
+        name = "Royal Road",
+        version = "0.9.1",
+        lang = "en",
+        domains = listOf("www.royalroad.com"),
+        description = "English web fiction rankings, search, and series tracking",
+    )
+    return ExtensionManagementUiState(
+        repositories = listOf(repo),
+        repoSnapshots = mapOf(
+            repoUrl to ExtensionRepositorySnapshot(
+                repo = repo,
+                manifest = ExtensionRepositoryManifest(
+                    repositoryName = repo.name,
+                    extensions = listOf(kakuyomu, syosetu, royalRoad),
+                ),
+            )
+        ),
+        installedItems = listOf(
+            ExtensionManagementItem(
+                record = InstalledExtensionRecord(manifest = kakuyomu, sourceRepoUrl = repoUrl, enabled = true),
+                supportsAuth = true,
+                authStatus = ExtensionAuthStatus(isLoggedIn = true, displayName = "oren"),
+                pendingUpdate = kakuyomu.copy(version = "1.1.0"),
+            ),
+            ExtensionManagementItem(
+                record = InstalledExtensionRecord(manifest = syosetu, sourceRepoUrl = repoUrl, enabled = false),
+                supportsAuth = false,
+            ),
+        ),
+        availableItems = listOf(
+            AvailableCatalogExtensionItem(repoUrl = repoUrl, repoLabel = repo.name, manifest = royalRoad),
+        ),
+        selectedExtensionIds = selectedIds,
+    )
+}
+
+@Preview(name = "Extensions Management - Light", showBackground = true, widthDp = 411, heightDp = 880)
+@Preview(
+    name = "Extensions Management - Dark",
+    showBackground = true,
+    widthDp = 411,
+    heightDp = 880,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun ExtensionManagementPreview() {
+    AperireTheme {
+        ExtensionManagementContent(
+            state = sampleExtensionManagementState(),
+            onBack = {},
+            onOpenExtensionDetail = {},
+            onToggleSelection = {},
+            onToggleSelectAll = {},
+            onClearSelection = {},
+            onToggleSelectionActive = {},
+            onRequestBatchUninstall = {},
+            onRequestAddRepo = {},
+            onRequestRemoveRepo = {},
+            onRefreshCatalogs = {},
+            onRequestInstall = {},
+            onRequestUpdate = {},
+        )
+    }
+}
+
+@Preview(name = "Extensions Selection - Light", showBackground = true, widthDp = 411, heightDp = 880)
+@Preview(
+    name = "Extensions Selection - Dark",
+    showBackground = true,
+    widthDp = 411,
+    heightDp = 880,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun ExtensionManagementSelectionPreview() {
+    AperireTheme {
+        ExtensionManagementContent(
+            state = sampleExtensionManagementState(selectedIds = setOf("jp.kakuyomu")),
+            onBack = {},
+            onOpenExtensionDetail = {},
+            onToggleSelection = {},
+            onToggleSelectAll = {},
+            onClearSelection = {},
+            onToggleSelectionActive = {},
+            onRequestBatchUninstall = {},
+            onRequestAddRepo = {},
+            onRequestRemoveRepo = {},
+            onRefreshCatalogs = {},
+            onRequestInstall = {},
+            onRequestUpdate = {},
+        )
+    }
+}
 
 // endregion

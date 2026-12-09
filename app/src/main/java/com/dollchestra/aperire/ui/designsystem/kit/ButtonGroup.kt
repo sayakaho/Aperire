@@ -134,6 +134,7 @@ fun <T> ButtonGroup(
     recenterSignal: Int = 0,
     itemIcon: ((T) -> ImageVector?)? = null,
     customIcon: (@Composable (T) -> Unit)? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceBright,
     itemLabel: @Composable (T) -> String = { it.toString() },
 ) {
     if (items.isEmpty()) return
@@ -156,6 +157,7 @@ fun <T> ButtonGroup(
                 ConnectedButtonGroupRow(
                     items = itemDataList,
                     minItemWidth = minItemWidth,
+                    containerColor = containerColor,
                     modifier = rowModifier,
                 )
             }
@@ -166,6 +168,7 @@ fun <T> ButtonGroup(
                     minItemWidth = minItemWidth,
                     maxItemWidth = maxItemWidth,
                     scrollState = null,
+                    containerColor = containerColor,
                     modifier = rowModifier,
                 )
             }
@@ -177,6 +180,7 @@ fun <T> ButtonGroup(
                     maxItemWidth = maxItemWidth,
                     scrollState = scrollState,
                     recenterSignal = recenterSignal,
+                    containerColor = containerColor,
                     modifier = rowModifier,
                 )
             }
@@ -311,9 +315,10 @@ private fun ConnectedButtonGroupRow(
     items: List<ButtonGroupItemData>,
     modifier: Modifier = Modifier,
     minItemWidth: Dp? = null,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceBright,
 ) {
     val count = items.size
-    val toggleColors = defaultButtonGroupColors()
+    val toggleColors = defaultButtonGroupColors(containerColor)
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -347,8 +352,9 @@ private fun StandardButtonGroupRow(
     maxItemWidth: Dp? = null,
     scrollState: ScrollState? = null,
     recenterSignal: Int = 0,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceBright,
 ) {
-    val toggleColors = defaultButtonGroupColors()
+    val toggleColors = defaultButtonGroupColors(containerColor)
 
     if (!scrollable) {
         // 解除外部 fillMaxWidth() 传入的紧约束（minWidth == maxWidth），避免 M3ButtonGroup 溢出重算时触发 Constraints 非法异常
@@ -601,12 +607,14 @@ private fun ButtonGroupToggleItem(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun defaultButtonGroupColors() = ToggleButtonDefaults.colors(
-    containerColor = MaterialTheme.colorScheme.surfaceBright,
+private fun defaultButtonGroupColors(
+    containerColor: Color = MaterialTheme.colorScheme.surfaceBright,
+) = ToggleButtonDefaults.colors(
+    containerColor = containerColor,
     contentColor = MaterialTheme.colorScheme.onSurface,
     checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
     checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-    disabledContainerColor = MaterialTheme.colorScheme.surfaceBright.copy(alpha = 0.12f),
+    disabledContainerColor = containerColor.copy(alpha = 0.12f),
     disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
 )
 

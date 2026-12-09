@@ -187,4 +187,77 @@ describe("Extension SDK contract", () => {
     host.log("debug", "ready");
     expect(logs).toEqual([["debug", "ready"]]);
   });
+
+  it("supports extension settings bridge and onSettingsChanged dispatch", async () => {
+    const settings = new Map<string, string>([["mirror", "nocturne"]]);
+    let observedChangedKeys: string[] = [];
+
+    globalThis.__aperireBridge = {
+      async fetch() {
+        return JSON.stringify({ status: 200, finalUrl: "", body: "", headers: {} });
+      },
+      htmlSelectAll: () => "[]",
+      htmlSelectFirst: () => "null",
+      htmlCleanChapter: (html: string) => html,
+      storageGet: () => null,
+      storageSet: () => {},
+      getSetting: (key: string) => settings.get(key) ?? null,
+      getSettings: () => JSON.stringify(Object.fromEntries(settings.entries())),
+      log: () => {},
+    };
+
+    defineExtension({
+      manifest: TEST_MANIFEST,
+      matchUrl: () => null,
+      getCapabilities: () => ({
+        feeds: [],
+        searchFilters: [],
+        supportsSearch: false,
+        supportsAuthorPage: false,
+        supportsChapterPreview: false,
+        settings: [
+          { type: "toggle", key: "r18", label: "R18", defaultValue: false },
+          {
+            type: "form",
+            key: "proxy",
+            label: "Proxy",
+            fields: [
+              { type: "text", key: "proxy_host", label: "Host", required: true },
+              { type: "number", key: "proxy_port", label: "Port", min: 1, max: 65535 },
+            ],
+          },
+        ],
+      }),
+      getFeed: async () => ({ items: [], page: 1, hasNextPage: false }),
+      search: async () => ({ items: [], page: 1, hasNextPage: false }),
+      getAuthor: async () => ({ authorId: "a", name: "A", webUrl: "https://example.com/a", works: [], hasNextPage: false }),
+      getWorkDetail: async () => ({
+        workId: "w",
+        title: "W",
+        authorName: "A",
+        description: "",
+        language: "ja",
+        writingMode: "auto",
+        status: "unknown",
+        metrics: [],
+        badges: [],
+        tags: [],
+        extraSections: [],
+        webUrl: "https://example.com/w",
+      }),
+      getToc: async () => [],
+      getChapterContent: async () => ({ chapterId: "c", title: "C", bodyHtml: "", imageUrls: [] }),
+      onSettingsChanged(changedKeys: string[]) {
+        observedChangedKeys = changedKeys;
+      },
+    });
+
+    expect(host.getSetting("mirror")).toBe("nocturne");
+    expect(host.getSetting("missing")).toBeNull();
+    expect(host.getSettings()).toEqual({ mirror: "nocturne" });
+
+    const dispatch = globalThis.__aperireDispatch!;
+    await dispatch("onSettingsChanged", JSON.stringify({ changedKeys: ["r18", "proxy_host"] }));
+    expect(observedChangedKeys).toEqual(["r18", "proxy_host"]);
+  });
 });
