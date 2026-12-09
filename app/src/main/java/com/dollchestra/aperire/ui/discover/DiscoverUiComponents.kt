@@ -21,10 +21,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -41,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -79,6 +83,9 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverDirection
+import com.dollchestra.aperire.ui.designsystem.kit.currentSegmentedShapes
+import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
+import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedColors
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.FlatBookShape
@@ -324,7 +331,10 @@ fun SemanticMetricItem(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private val RemoteWorkSelectedShape = RoundedCornerShape(16.dp)
+private const val RemoteWorkSelectedTintAlpha = 0.35f
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RemoteWorkSegmentedRow(
     work: RemoteWorkSummary,
@@ -337,11 +347,28 @@ fun RemoteWorkSegmentedRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val statusRes = work.status.labelResOrNull()
+    val baseShapes = currentSegmentedShapes()
+    val rowShapes = remember(baseShapes) {
+        baseShapes.copy(selectedShape = RemoteWorkSelectedShape)
+    }
+    val baseContainerColor = defaultSegmentedContainerColor()
+    val selectedContainerColor = remember(colors.primaryContainer, baseContainerColor) {
+        colors.primaryContainer.copy(alpha = RemoteWorkSelectedTintAlpha).compositeOver(baseContainerColor)
+    }
+    val rowColors = ListItemDefaults.expressiveSegmentedColors(
+        containerColor = baseContainerColor,
+        selectedContainerColor = selectedContainerColor,
+        selectedContentColor = colors.onSurface,
+        selectedLeadingContentColor = colors.onSurface,
+        selectedTrailingContentColor = colors.primary,
+    )
 
     ExpressiveSegmentedListItem(
         onClick = onClick,
         onLongClick = onLongClick,
+        shapes = rowShapes,
         selected = selected,
+        colors = rowColors,
         modifier = modifier,
         leadingContent = {
             RemoteWorkCover(
