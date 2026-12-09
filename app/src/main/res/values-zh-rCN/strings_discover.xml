@@ -19,6 +19,7 @@
     <string name="discover_login_title">登录 %1$s</string>
     <string name="discover_login_sync_done">完成</string>
     <string name="discover_login_verify_session">检测登录状态</string>
+    <string name="discover_login_verifying">正在检测登录状态…</string>
     <string name="discover_login_synced">登录状态已同步</string>
     <string name="discover_login_synced_as">已登录：%1$s</string>
     <string name="discover_login_not_detected">尚未检测到有效登录状态，请先在页面完成登录</string>

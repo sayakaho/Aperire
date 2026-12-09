@@ -10,27 +10,32 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -81,6 +87,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
+import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -205,17 +212,24 @@ fun ExtensionLoginScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val density = LocalDensity.current
     val currentResources by rememberUpdatedState(LocalResources.current)
     val layoutDirection = LocalLayoutDirection.current
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var currentUrl by remember { mutableStateOf<String?>(null) }
     var loadProgress by remember { mutableIntStateOf(0) }
     var isPageLoading by remember { mutableStateOf(false) }
     var canWebGoBack by remember { mutableStateOf(false) }
     var autoVerifiedOnce by remember { mutableStateOf(false) }
     var lastProbedSignature by remember { mutableStateOf<Pair<String, Map<String, String>>?>(null) }
+
+    val currentHost = remember(currentUrl, state.authSpec?.loginUrl) {
+        (currentUrl ?: state.authSpec?.loginUrl)?.trim()?.toHttpUrlOrNull()?.host
+    }
 
     val webBackState = rememberNavigationEventState(NavigationEventInfo.None)
     ScopedNavigationBackHandler(
@@ -278,11 +292,18 @@ fun ExtensionLoginScreen(
         }
     }
 
+    val titleText = if (state.extensionName.isNotBlank()) {
+        stringResource(R.string.discover_login_title, state.extensionName)
+    } else {
+        stringResource(R.string.discover_account_sign_in)
+    }
+
     AperireScaffold(
-        title = if (state.extensionName.isNotBlank()) {
-            stringResource(R.string.discover_login_title, state.extensionName)
-        } else {
-            stringResource(R.string.discover_account_sign_in)
+        title = {
+            ExtensionLoginTopBarTitle(
+                title = titleText,
+                host = currentHost,
+            )
         },
         modifier = modifier,
         onBack = onBack,
@@ -291,18 +312,8 @@ fun ExtensionLoginScreen(
         contentHorizontalPadding = 0.dp,
         contentTopSpacing = 0.dp,
         contentBottomSpacing = 0.dp,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         actions = {
             if (state.authSpec != null) {
-                if (state.authStatus?.isLoggedIn != true) {
-                    ExpressiveToggleIconButton(
-                        icon = AperireIcons.Sync,
-                        contentDescription = stringResource(R.string.discover_login_verify_session),
-                        tooltip = stringResource(R.string.discover_login_verify_session),
-                        enabled = !state.isVerifying,
-                        onClick = performManualVerify,
-                    )
-                }
                 ExpressiveToggleIconButton(
                     icon = AperireIcons.Refresh,
                     contentDescription = stringResource(R.string.discover_refresh),
@@ -315,7 +326,7 @@ fun ExtensionLoginScreen(
             }
         },
     ) { contentPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
@@ -325,52 +336,68 @@ fun ExtensionLoginScreen(
                 )
                 .imePadding(),
         ) {
-            ExtensionLoginContentBody(
-                state = state,
-                onRetry = viewModel::loadSpec,
-                onResetAutoVerify = {
-                    autoVerifiedOnce = false
-                    lastProbedSignature = null
-                },
-                onWebViewCreate = { webViewRef = it },
-                onProgressChange = { progress ->
-                    loadProgress = progress
-                    isPageLoading = progress in 1..99
-                },
-                onCanGoBackChange = { canWebGoBack = it },
-                onUrlVisit = { visitedUrl, authSpec ->
-                    probeUrlCandidate(visitedUrl, authSpec)
-                },
-                onPageFinish = { finishedUrl, authSpec ->
-                    isPageLoading = false
-                    probeUrlCandidate(finishedUrl, authSpec)
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-            ExtensionLoginProgressBar(
-                isPageLoading = isPageLoading,
-                isVerifying = state.isVerifying,
-                loadProgress = loadProgress,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
-            AnimatedVisibility(
-                visible = state.authStatus?.isLoggedIn == true,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .weight(1f)
+                    .fillMaxWidth(),
             ) {
-                ExtensionLoginSignedInBanner(
+                ExtensionLoginContentBody(
+                    state = state,
+                    onRetry = viewModel::loadSpec,
+                    onResetAutoVerify = {
+                        autoVerifiedOnce = false
+                        lastProbedSignature = null
+                        currentUrl = state.authSpec?.loginUrl
+                    },
+                    onWebViewCreate = { webViewRef = it },
+                    onProgressChange = { progress ->
+                        loadProgress = progress
+                        isPageLoading = progress in 1..99
+                    },
+                    onCanGoBackChange = { canWebGoBack = it },
+                    onUrlChange = { url -> currentUrl = url },
+                    onUrlVisit = { visitedUrl, authSpec ->
+                        currentUrl = visitedUrl
+                        probeUrlCandidate(visitedUrl, authSpec)
+                    },
+                    onPageFinish = { finishedUrl, authSpec ->
+                        isPageLoading = false
+                        currentUrl = finishedUrl
+                        probeUrlCandidate(finishedUrl, authSpec)
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                ExtensionLoginProgressBar(
+                    isPageLoading = isPageLoading,
+                    isVerifying = state.isVerifying,
+                    loadProgress = loadProgress,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+            AnimatedVisibility(
+                visible = state.authSpec != null && !isImeVisible,
+                enter = expandVertically(animationSpec = MotionTokens.SnappyNoBounceIntSize) + fadeIn(),
+                exit = shrinkVertically(animationSpec = MotionTokens.SnappyNoBounceIntSize) + fadeOut(),
+            ) {
+                ExtensionLoginBottomBar(
+                    isLoggedIn = state.authStatus?.isLoggedIn == true,
+                    isVerifying = state.isVerifying,
                     displayName = state.authStatus?.displayName,
+                    onVerify = performManualVerify,
                     onSignOut = {
-                        val spec = state.authSpec ?: return@ExtensionLoginSignedInBanner
+                        val spec = state.authSpec ?: return@ExtensionLoginBottomBar
                         coroutineScope.launch {
                             viewModel.signOut(spec.cookieDomains)
                             autoVerifiedOnce = false
                             lastProbedSignature = null
                             onAuthChange()
+                            currentUrl = spec.loginUrl
                             webViewRef?.loadUrl(spec.loginUrl)
                         }
                     },
@@ -380,6 +407,37 @@ fun ExtensionLoginScreen(
                     },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ExtensionLoginTopBarTitle(
+    title: String,
+    host: String?,
+) {
+    if (host.isNullOrBlank()) {
+        Text(
+            text = title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = host,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -409,53 +467,110 @@ private fun ExtensionLoginProgressBar(
 }
 
 @Composable
-private fun ExtensionLoginSignedInBanner(
+private fun ExtensionLoginBottomBar(
+    isLoggedIn: Boolean,
+    isVerifying: Boolean,
     displayName: String?,
+    onVerify: () -> Unit,
     onSignOut: () -> Unit,
     onDone: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = colors.surfaceContainerHighest,
+        color = colors.surfaceContainer,
         contentColor = colors.onSurface,
-        tonalElevation = 6.dp,
-        shadowElevation = 6.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
-        ) {
-            Icon(
-                imageVector = AperireIcons.CheckCircle,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                text = if (!displayName.isNullOrBlank()) {
-                    stringResource(R.string.discover_login_synced_as, displayName)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+            AnimatedContent(
+                targetState = isLoggedIn,
+                transitionSpec = { MotionTokens.crossfadeTransition(sizeAnimationSpec = null) },
+                label = "ExtensionLoginBottomBarState",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) { loggedIn ->
+                if (loggedIn) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(
+                            imageVector = AperireIcons.CheckCircle,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = if (!displayName.isNullOrBlank()) {
+                                stringResource(R.string.discover_login_synced_as, displayName)
+                            } else {
+                                stringResource(R.string.discover_login_synced)
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onSignOut, shape = PillShape) {
+                            Text(stringResource(R.string.discover_account_sign_out))
+                        }
+                        Button(onClick = onDone, shape = PillShape) {
+                            Text(
+                                text = stringResource(R.string.discover_login_sync_done),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
                 } else {
-                    stringResource(R.string.discover_login_synced)
-                },
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onSignOut, shape = PillShape) {
-                Text(stringResource(R.string.discover_account_sign_out))
-            }
-            Button(onClick = onDone, shape = PillShape) {
-                Text(
-                    text = stringResource(R.string.discover_login_sync_done),
-                    fontWeight = FontWeight.SemiBold,
-                )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (isVerifying) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = AperireIcons.AccountCircle,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                if (isVerifying) {
+                                    R.string.discover_login_verifying
+                                } else {
+                                    R.string.discover_account_not_signed_in
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilledTonalButton(
+                            onClick = onVerify,
+                            enabled = !isVerifying,
+                            shape = PillShape,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.discover_login_verify_session),
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -469,6 +584,7 @@ private fun ExtensionLoginContentBody(
     onWebViewCreate: (WebView) -> Unit,
     onProgressChange: (Int) -> Unit,
     onCanGoBackChange: (Boolean) -> Unit,
+    onUrlChange: (String) -> Unit,
     onUrlVisit: (String, ExtensionAuthSpec) -> Unit,
     onPageFinish: (String, ExtensionAuthSpec) -> Unit,
     modifier: Modifier = Modifier,
@@ -520,6 +636,7 @@ private fun ExtensionLoginContentBody(
                 onWebViewCreate = onWebViewCreate,
                 onProgressChange = onProgressChange,
                 onCanGoBackChange = onCanGoBackChange,
+                onUrlChange = onUrlChange,
                 onUrlVisit = { visitedUrl -> onUrlVisit(visitedUrl, authSpec) },
                 onPageFinish = { finishedUrl -> onPageFinish(finishedUrl, authSpec) },
                 modifier = modifier,
@@ -535,12 +652,14 @@ private fun ExtensionAuthWebView(
     onWebViewCreate: (WebView) -> Unit,
     onProgressChange: (Int) -> Unit,
     onCanGoBackChange: (Boolean) -> Unit,
+    onUrlChange: (String) -> Unit,
     onUrlVisit: (String) -> Unit,
     onPageFinish: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentOnProgressChange by rememberUpdatedState(onProgressChange)
     val currentOnCanGoBackChange by rememberUpdatedState(onCanGoBackChange)
+    val currentOnUrlChange by rememberUpdatedState(onUrlChange)
     val currentOnUrlVisit by rememberUpdatedState(onUrlVisit)
     val currentOnPageFinish by rememberUpdatedState(onPageFinish)
 
@@ -579,6 +698,9 @@ private fun ExtensionAuthWebView(
                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                         currentOnProgressChange(10)
                         currentOnCanGoBackChange(view?.canGoBack() == true)
+                        if (!url.isNullOrBlank()) {
+                            currentOnUrlChange(url)
+                        }
                     }
 
                     override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {

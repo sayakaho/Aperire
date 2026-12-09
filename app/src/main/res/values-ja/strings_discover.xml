@@ -19,6 +19,7 @@
     <string name="discover_login_title">%1$s にログイン</string>
     <string name="discover_login_sync_done">完了</string>
     <string name="discover_login_verify_session">ログイン状態を確認</string>
+    <string name="discover_login_verifying">ログイン状態を確認中…</string>
     <string name="discover_login_synced">ログイン状態を同期しました</string>
     <string name="discover_login_synced_as">ログイン済み：%1$s</string>
     <string name="discover_login_not_detected">有効なセッションが見つかりません。ページ上でログインを完了してください</string>
