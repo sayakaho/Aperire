@@ -65,8 +65,8 @@ data class InstalledExtensionRecord(
     val sourceRepoUrl: String = "",
     val enabled: Boolean = true,
 ) {
-    val resolvedIconUrl: String?
-        get() = resolveExtensionIconUrl(sourceRepoUrl, manifest.icon)
+    val iconDataUri: String?
+        get() = normalizeExtensionIconDataUri(manifest.icon)
 }
 
 class ExtensionRepositoryManager(
@@ -531,11 +531,9 @@ class ExtensionRepositoryManager(
     }
 
     suspend fun revalidateAuthStatus(extensionId: String) {
-        try {
-            checkAuthStatus(extensionId, force = false)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Throwable) {
+        val result = runCatching { checkAuthStatus(extensionId, force = false) }
+        result.exceptionOrNull()?.let { error ->
+            if (error is CancellationException) throw error
             Log.d(TAG, "Background auth revalidation failed for $extensionId", error)
         }
     }
@@ -896,6 +894,8 @@ private val EXTENSION_ID_REGEX = Regex("""^[a-z0-9][a-z0-9._-]{1,63}$""")
 private val SAFE_ENTRY_JS_REGEX = Regex("""^[A-Za-z0-9._-]+\.js$""")
 private val HEX_SHA256_REGEX = Regex("""^[0-9a-fA-F]{64}$""")
 private val IPV4_LITERAL_REGEX = Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""")
+private val EXTENSION_ICON_DATA_URI_REGEX = Regex("""^data:image/(?:png|webp|jpeg);base64,[A-Za-z0-9+/=]+$""")
+private const val MAX_INLINE_ICON_URI_CHARS = 128 * 1024
 private val PUBLIC_DOMAIN_REGEX = Regex("""^(?!-)(?:[a-z0-9-]{1,63}\.)+[a-z]{2,63}$""")
 private val FORBIDDEN_HOST_SUFFIXES = listOf(".local", ".localhost", ".internal", ".lan", ".home.arpa")
 
@@ -952,18 +952,10 @@ internal fun resolveExtensionScriptUrl(repoManifestUrl: String, entry: String): 
     return resolved.toString()
 }
 
-internal fun resolveExtensionIconUrl(repoManifestUrl: String, icon: String?): String? {
+internal fun normalizeExtensionIconDataUri(icon: String?): String? {
     val trimmed = icon?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    if (trimmed.contains("..")) return null
-    val resolved = if (trimmed.contains("://")) {
-        trimmed.toHttpUrlOrNull()
-    } else {
-        repoManifestUrl.toHttpUrlOrNull()?.resolve(trimmed)
-    } ?: return null
-    if (!resolved.scheme.equals("https", ignoreCase = true) || !isPublicHostname(resolved.host)) {
-        return null
-    }
-    return resolved.toString()
+    if (trimmed.length > MAX_INLINE_ICON_URI_CHARS) return null
+    return trimmed.takeIf { EXTENSION_ICON_DATA_URI_REGEX.matches(it) }
 }
 
 internal fun validateManifestForInstall(manifest: ExtensionManifest) {

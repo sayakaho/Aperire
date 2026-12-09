@@ -3,7 +3,7 @@ package com.dollchestra.aperire.data.extension
 import com.dollchestra.aperire.data.extension.repo.compareExtensionVersions
 import com.dollchestra.aperire.data.extension.repo.computeAddedDomains
 import com.dollchestra.aperire.data.extension.repo.normalizeExtensionRepoUrl
-import com.dollchestra.aperire.data.extension.repo.resolveExtensionIconUrl
+import com.dollchestra.aperire.data.extension.repo.normalizeExtensionIconDataUri
 import com.dollchestra.aperire.data.extension.repo.resolveExtensionScriptUrl
 import com.dollchestra.aperire.data.extension.repo.sha256Hex
 import com.dollchestra.aperire.data.extension.repo.validateManifestForInstall
@@ -505,17 +505,11 @@ class ExtensionRuntimeTest {
         val form = caps.settings[9] as SettingFieldSpec.Form
         assertEquals(4, form.fields.size)
 
-        assertEquals(
-            "https://extensions.aperire.dev/icons/jp.kakuyomu.png",
-            resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "icons/jp.kakuyomu.png"),
-        )
-        assertEquals(
-            "https://cdn.example.com/logo.png",
-            resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "https://cdn.example.com/logo.png"),
-        )
-        assertNull(resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "../secret.png"))
-        assertNull(resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "http://insecure.example/a.png"))
-        assertNull(resolveExtensionIconUrl("https://extensions.aperire.dev/manifest.json", "https://127.0.0.1/a.png"))
+        val inlinePng = "data:image/png;base64,iVBORw0KGgo="
+        assertEquals(inlinePng, normalizeExtensionIconDataUri(inlinePng))
+        assertNull(normalizeExtensionIconDataUri("https://cdn.example.com/logo.png"))
+        assertNull(normalizeExtensionIconDataUri("icons/jp.kakuyomu.png"))
+        assertNull(normalizeExtensionIconDataUri("data:image/svg+xml;base64,PHN2Zz4="))
 
         val pagedToc = json.decodeFromString(
             PagedResult.serializer(RemoteTocNode.serializer()),

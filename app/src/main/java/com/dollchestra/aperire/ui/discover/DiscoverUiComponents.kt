@@ -4,10 +4,13 @@ import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,7 +46,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -124,7 +129,7 @@ fun SemanticIcon.toImageVector(): ImageVector =
 @Composable
 fun ExtensionAvatar(
     name: String,
-    iconUrl: String?,
+    iconDataUri: String?,
     modifier: Modifier = Modifier,
     size: Dp = 42.dp,
     cornerRadius: Dp = 12.dp,
@@ -139,7 +144,7 @@ fun ExtensionAvatar(
         toneIndex == 1 -> colors.secondaryContainer to colors.onSecondaryContainer
         else -> colors.tertiaryContainer to colors.onTertiaryContainer
     }
-    var loadFailed by remember(iconUrl) { mutableStateOf(false) }
+    val decodedBitmap = remember(iconDataUri) { decodeInlineExtensionIcon(iconDataUri) }
     val monogram = remember(name) {
         name.trim().firstOrNull()?.uppercaseChar()?.toString().orEmpty()
     }
@@ -153,12 +158,11 @@ fun ExtensionAvatar(
             .graphicsLayer { alpha = if (dimmed) 0.55f else 1f },
     ) {
         Box(contentAlignment = Alignment.Center) {
-            if (!iconUrl.isNullOrBlank() && !loadFailed) {
-                AsyncImage(
-                    model = iconUrl,
+            if (decodedBitmap != null) {
+                Image(
+                    bitmap = decodedBitmap,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    onError = { loadFailed = true },
                     modifier = Modifier
                         .size(size)
                         .clip(shape),
@@ -181,6 +185,17 @@ fun ExtensionAvatar(
             }
         }
     }
+}
+
+private fun decodeInlineExtensionIcon(dataUri: String?): ImageBitmap? {
+    val raw = dataUri?.trim() ?: return null
+    val commaIndex = raw.indexOf(";base64,")
+    if (commaIndex <= 0) return null
+    val encoded = raw.substring(commaIndex + ";base64,".length)
+    return runCatching {
+        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+    }.getOrNull()
 }
 
 @StringRes

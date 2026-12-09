@@ -553,7 +553,7 @@ private fun DiscoverTopBarTitle(
                     leadingIcon = {
                         ExtensionAvatar(
                             name = record.manifest.name,
-                            iconUrl = record.resolvedIconUrl,
+                            iconDataUri = record.iconDataUri,
                             size = 24.dp,
                             cornerRadius = 6.dp,
                         )

@@ -57,7 +57,7 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.extension.repo.InstalledExtensionRecord
 import com.dollchestra.aperire.data.extension.repo.computeAddedDomains
 import com.dollchestra.aperire.data.extension.repo.isRemoteUpdateAvailable
-import com.dollchestra.aperire.data.extension.repo.resolveExtensionIconUrl
+import com.dollchestra.aperire.data.extension.repo.normalizeExtensionIconDataUri
 import com.dollchestra.aperire.domain.extension.ExtensionAuthStatus
 import com.dollchestra.aperire.domain.extension.ExtensionManifest
 import com.dollchestra.aperire.domain.extension.ExtensionRepositoryConfig
@@ -812,7 +812,7 @@ private fun InstalledExtensionRow(
         leadingContent = {
             ExtensionAvatar(
                 name = manifest.name,
-                iconUrl = item.record.resolvedIconUrl,
+                iconDataUri = item.record.iconDataUri,
                 size = 42.dp,
                 cornerRadius = 12.dp,
                 dimmed = isDisabled,
@@ -1110,8 +1110,8 @@ private fun AvailableExtensionRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val manifest = item.manifest
-    val iconUrl = remember(item.repoUrl, manifest.icon) {
-        resolveExtensionIconUrl(item.repoUrl, manifest.icon)
+    val iconDataUri = remember(manifest.icon) {
+        normalizeExtensionIconDataUri(manifest.icon)
     }
     ExpressiveSegmentedListItem(
         selected = false,
@@ -1119,7 +1119,7 @@ private fun AvailableExtensionRow(
         leadingContent = {
             ExtensionAvatar(
                 name = manifest.name,
-                iconUrl = iconUrl,
+                iconDataUri = iconDataUri,
                 size = 42.dp,
                 cornerRadius = 12.dp,
             )

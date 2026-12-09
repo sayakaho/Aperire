@@ -691,7 +691,7 @@ private fun ExtensionDetailHero(
     ) {
         ExtensionAvatar(
             name = manifest.name,
-            iconUrl = record.resolvedIconUrl,
+            iconDataUri = record.iconDataUri,
             size = 76.dp,
             cornerRadius = 22.dp,
             dimmed = !record.enabled,
