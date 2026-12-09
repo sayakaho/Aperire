@@ -2,16 +2,11 @@ package com.dollchestra.aperire.data.extension
 
 import com.dollchestra.aperire.data.extension.repo.compareExtensionVersions
 import com.dollchestra.aperire.data.extension.repo.computeAddedDomains
-import com.dollchestra.aperire.data.extension.repo.normalizeExtensionRepoUrl
 import com.dollchestra.aperire.data.extension.repo.normalizeExtensionIconDataUri
+import com.dollchestra.aperire.data.extension.repo.normalizeExtensionRepoUrl
 import com.dollchestra.aperire.data.extension.repo.resolveExtensionScriptUrl
 import com.dollchestra.aperire.data.extension.repo.sha256Hex
 import com.dollchestra.aperire.data.extension.repo.validateManifestForInstall
-import com.dollchestra.aperire.domain.extension.ExtensionCapabilities
-import com.dollchestra.aperire.domain.extension.ExtensionManifest
-import com.dollchestra.aperire.domain.extension.PagedResult
-import com.dollchestra.aperire.domain.extension.RemoteTocNode
-import com.dollchestra.aperire.domain.extension.SettingFieldSpec
 import com.dollchestra.aperire.data.extension.runtime.ExtensionCookiePersistence
 import com.dollchestra.aperire.data.extension.runtime.ExtensionHtmlBridge
 import com.dollchestra.aperire.data.extension.runtime.ExtensionHttpBridge
@@ -24,7 +19,13 @@ import com.dollchestra.aperire.data.extension.runtime.InMemoryExtensionSettingsA
 import com.dollchestra.aperire.data.extension.runtime.hasSatisfiedSessionCookies
 import com.dollchestra.aperire.data.extension.runtime.parseWebViewDomainCookies
 import com.dollchestra.aperire.domain.extension.ExtensionAuthSpec
+import com.dollchestra.aperire.domain.extension.ExtensionCapabilities
 import com.dollchestra.aperire.domain.extension.ExtensionDomainBlockedException
+import com.dollchestra.aperire.domain.extension.ExtensionManifest
+import com.dollchestra.aperire.domain.extension.FilterFieldSpec
+import com.dollchestra.aperire.domain.extension.PagedResult
+import com.dollchestra.aperire.domain.extension.RemoteTocNode
+import com.dollchestra.aperire.domain.extension.SettingFieldSpec
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -458,11 +459,20 @@ class ExtensionRuntimeTest {
     }
 
     @Test
-    fun `extension settings models, icon URLs, and settings accessor work cleanly`() {
+    fun `extension models deserialize settings, cascading filters, inline icons, and cursor pagination`() {
         val rawCaps = """
             {
               "feeds": [],
-              "searchFilters": [],
+              "searchFilters": [
+                {
+                  "type": "multi",
+                  "key": "sub_tag",
+                  "label": "Sub Tag",
+                  "dependsOn": ["genre"],
+                  "remoteSearch": true,
+                  "dynamicOptions": true
+                }
+              ],
               "supportsSearch": true,
               "supportsAuthorPage": true,
               "supportsChapterPreview": false,
@@ -504,6 +514,9 @@ class ExtensionRuntimeTest {
         assertTrue(caps.settings[8] is SettingFieldSpec.Info)
         val form = caps.settings[9] as SettingFieldSpec.Form
         assertEquals(4, form.fields.size)
+        val filter = caps.searchFilters.single() as FilterFieldSpec.Multi
+        assertEquals(listOf("genre"), filter.dependsOn)
+        assertTrue(filter.remoteSearch)
 
         val inlinePng = "data:image/png;base64,iVBORw0KGgo="
         assertEquals(inlinePng, normalizeExtensionIconDataUri(inlinePng))

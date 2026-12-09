@@ -485,6 +485,54 @@ class DiscoverUiLogicTest {
     }
 
     @Test
+    fun cascadingFilters_clearTransitiveDependentsAndComputeContextKey() {
+        val genreSpec = FilterFieldSpec.Select(
+            key = "genre",
+            label = "Genre",
+            options = listOf(FilterOption("all", "All"), FilterOption("fantasy", "Fantasy")),
+            defaultValue = "all",
+            placement = FilterPlacement.Bar,
+        )
+        val subGenreSpec = FilterFieldSpec.Select(
+            key = "sub_genre",
+            label = "Sub-genre",
+            defaultValue = "all",
+            dynamicOptions = true,
+            dependsOn = listOf("genre"),
+        )
+        val tagSpec = FilterFieldSpec.Multi(
+            key = "tags",
+            label = "Tags",
+            remoteSearch = true,
+            dependsOn = listOf("sub_genre"),
+        )
+        val specs = listOf(genreSpec, subGenreSpec, tagSpec)
+
+        assertTrue(tagSpec.supportsRemoteSearch())
+        assertTrue(tagSpec.requiresSubPicker())
+
+        val current = FilterValueMap(
+            select = mapOf("genre" to "fantasy", "sub_genre" to "isekai"),
+            include = mapOf("tags" to listOf("dragon")),
+        )
+        val changed = FilterValueMap(
+            select = mapOf("genre" to "all", "sub_genre" to "isekai"),
+            include = mapOf("tags" to listOf("dragon")),
+        )
+        val changedKeys = diffChangedFilterKeys(specs, current, changed)
+        assertEquals(setOf("genre"), changedKeys)
+
+        val (cleared, affected) = clearDependentFilterValues(specs, changed, changedKeys)
+        assertEquals(setOf("sub_genre", "tags"), affected)
+        assertEquals("all", cleared.select["sub_genre"])
+        assertTrue(cleared.include["tags"].isNullOrEmpty())
+
+        val ctx1 = buildFilterContextKey(tagSpec, current, "drag")
+        val ctx2 = buildFilterContextKey(tagSpec, cleared, "drag")
+        assertTrue(ctx1.isNotEmpty() && ctx1 != ctx2)
+    }
+
+    @Test
     fun extensionSettingsNormalization_handlesKitFieldsValidationAndDefaults() {
         val toggleSpec = SettingFieldSpec.Toggle(key = "r18", label = "R18", defaultValue = false)
         val selectSpec = SettingFieldSpec.Select(
@@ -578,5 +626,25 @@ class DiscoverUiLogicTest {
             ),
         )
         assertTrue(hasCustomExtensionSettings(listOf(formSpec), mapOf("proxy_host" to "127.0.0.1")))
+    }
+
+    @Test
+    fun discoverUiState_propagatesAndResetsPaginationCursor() {
+        val sampleWork = RemoteWorkSummary(
+            workId = "w1",
+            title = "Sample",
+            authorName = "Author",
+            webUrl = "https://source.example/works/w1",
+        )
+        val page1 = DiscoverUiState().withPageSuccess(
+            PagedResult(items = listOf(sampleWork), page = 1, hasNextPage = true, nextCursor = "cursor-2"),
+            append = false,
+        )
+        assertEquals("cursor-2", page1.nextCursor)
+        assertTrue(page1.hasNextPage)
+
+        val reset = page1.resetForContextChange(loading = true)
+        assertNull(reset.nextCursor)
+        assertFalse(reset.hasNextPage)
     }
 }

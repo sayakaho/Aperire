@@ -27,6 +27,8 @@ interface ExtensionEngine {
         extensionId: String,
         scope: String,
         fieldKey: String,
+        filters: FilterValueMap = FilterValueMap(),
+        query: String? = null,
     ): List<FilterOptionGroup>
     suspend fun matchUrl(url: String): ResolvedUrlMatch?
     suspend fun getFeed(extensionId: String, request: FeedRequest): PagedResult<RemoteWorkSummary>

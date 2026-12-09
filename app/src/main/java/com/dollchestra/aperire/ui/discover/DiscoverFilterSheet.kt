@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.discover
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -57,6 +58,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -78,6 +80,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedNavigationItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
+import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -85,6 +88,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
+
+private const val REMOTE_SEARCH_DEBOUNCE_MS = 250L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,7 +100,12 @@ fun DiscoverFilterSheet(
     groups: List<FilterGroupSpec>,
     currentValues: FilterValueMap,
     dynamicOptions: Map<String, DynamicFilterOptionsState>,
-    onRequestDynamicOptions: (fieldKey: String, forceRefresh: Boolean) -> Unit,
+    onRequestDynamicOptions: (
+        fieldKey: String,
+        filters: FilterValueMap,
+        query: String?,
+        forceRefresh: Boolean,
+    ) -> Unit,
     onDismiss: () -> Unit,
     onApply: (FilterValueMap) -> Unit,
     modifier: Modifier = Modifier,
@@ -106,6 +117,14 @@ fun DiscoverFilterSheet(
     if (sheetSpecs.isEmpty()) return
 
     var draft by remember(currentValues, visible) { mutableStateOf(currentValues) }
+    val updateDraftCascading: (FilterValueMap) -> Unit = { nextDraft ->
+        val changed = diffChangedFilterKeys(specs, draft, nextDraft)
+        draft = if (changed.isEmpty()) {
+            nextDraft
+        } else {
+            clearDependentFilterValues(specs, nextDraft, changed).first
+        }
+    }
     var activeSubPickerKey by remember(visible, initialFieldKey) {
         val initialSpec = initialFieldKey?.let { key -> sheetSpecs.firstOrNull { it.key == key } }
         mutableStateOf(
@@ -158,8 +177,10 @@ fun DiscoverFilterSheet(
                     spec = subSpec,
                     draft = draft,
                     dynamicState = dynamicOptions[subSpec.key],
-                    onRequestDynamicOptions = { force -> onRequestDynamicOptions(subSpec.key, force) },
-                    onUpdateDraft = { draft = it },
+                    onRequestDynamicOptions = { query, force ->
+                        onRequestDynamicOptions(subSpec.key, draft, query, force)
+                    },
+                    onUpdateDraft = updateDraftCascading,
                     onBack = { activeSubPickerKey = null },
                 )
             } else {
@@ -173,7 +194,7 @@ fun DiscoverFilterSheet(
                     onToggleGroup = { groupId, expanded ->
                         expandedGroups = expandedGroups + (groupId to expanded)
                     },
-                    onUpdateDraft = { draft = it },
+                    onUpdateDraft = updateDraftCascading,
                     onOpenSubPicker = { fieldKey -> activeSubPickerKey = fieldKey },
                     onReset = { draft = resetFilterValuesPreservingSort(specs, draft) },
                     onApply = {
@@ -530,27 +551,41 @@ private fun DiscoverFilterSubPickerPage(
     spec: FilterFieldSpec,
     draft: FilterValueMap,
     dynamicState: DynamicFilterOptionsState?,
-    onRequestDynamicOptions: (forceRefresh: Boolean) -> Unit,
+    onRequestDynamicOptions: (query: String?, forceRefresh: Boolean) -> Unit,
     onUpdateDraft: (FilterValueMap) -> Unit,
     onBack: () -> Unit,
 ) {
     val latestOnRequestDynamicOptions by rememberUpdatedState(onRequestDynamicOptions)
-    val isDynamic = (spec is FilterFieldSpec.Select && spec.dynamicOptions) ||
-        (spec is FilterFieldSpec.Multi && spec.dynamicOptions)
+    val isDynamic = spec.supportsDynamicLoading()
+    val isRemoteSearch = spec.supportsRemoteSearch()
 
-    LaunchedEffect(spec.key, isDynamic) {
-        if (isDynamic && dynamicState == null) {
-            latestOnRequestDynamicOptions(false)
+    var searchQuery by remember(spec.key) { mutableStateOf("") }
+    val normalizedRemoteQuery = remember(searchQuery, isRemoteSearch) {
+        if (isRemoteSearch) searchQuery.trim().takeIf { it.isNotEmpty() } else null
+    }
+    val contextKey = remember(spec, draft, normalizedRemoteQuery) {
+        buildFilterContextKey(spec, draft, normalizedRemoteQuery)
+    }
+
+    LaunchedEffect(spec.key, isDynamic, isRemoteSearch, contextKey) {
+        if (!isDynamic) return@LaunchedEffect
+        val matchesContext = dynamicState != null && dynamicState.contextKey == contextKey
+        val alreadyReady = matchesContext && (dynamicState.isLoading || dynamicState.groups.isNotEmpty())
+        if (!alreadyReady) {
+            if (isRemoteSearch && normalizedRemoteQuery != null) {
+                delay(REMOTE_SEARCH_DEBOUNCE_MS)
+            }
+            latestOnRequestDynamicOptions(normalizedRemoteQuery, !matchesContext)
         }
     }
 
-    var searchQuery by remember(spec.key) { mutableStateOf("") }
-    val rawGroups = remember(spec, dynamicState) {
-        val map = if (dynamicState != null) mapOf(spec.key to dynamicState) else emptyMap()
+    val effectiveDynamicState = if (dynamicState?.contextKey == contextKey) dynamicState else null
+    val rawGroups = remember(spec, effectiveDynamicState) {
+        val map = if (effectiveDynamicState != null) mapOf(spec.key to effectiveDynamicState) else emptyMap()
         resolveOptionGroups(spec, map)
     }
-    val filteredGroups = remember(rawGroups, searchQuery) {
-        filterOptionGroupsByQuery(rawGroups, searchQuery)
+    val filteredGroups = remember(rawGroups, searchQuery, isRemoteSearch) {
+        if (isRemoteSearch) rawGroups else filterOptionGroupsByQuery(rawGroups, searchQuery)
     }
     val isActive = isFieldActive(spec, draft)
     val supportsExclude = spec is FilterFieldSpec.Multi && spec.supportsExclude
@@ -656,10 +691,10 @@ private fun DiscoverFilterSubPickerPage(
                 spec = spec,
                 draft = draft,
                 isDynamic = isDynamic,
-                dynamicState = dynamicState,
+                dynamicState = effectiveDynamicState ?: dynamicState,
                 rawGroupsEmpty = rawGroups.isEmpty(),
                 filteredGroups = filteredGroups,
-                onRetryDynamicOptions = { onRequestDynamicOptions(true) },
+                onRetryDynamicOptions = { onRequestDynamicOptions(normalizedRemoteQuery, true) },
                 onUpdateDraft = onUpdateDraft,
             )
         }
@@ -1280,3 +1315,65 @@ private fun parseIsoDateToUtcMillis(iso: String?): Long? {
 
 private fun formatUtcMillisToIsoDate(millis: Long): String =
     Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
+
+@Preview(name = "Filter Remote Search SubPicker - Light", showBackground = true, widthDp = 411, heightDp = 640)
+@Preview(
+    name = "Filter Remote Search SubPicker - Dark",
+    showBackground = true,
+    widthDp = 411,
+    heightDp = 640,
+    uiMode = Configuration.UI_MODE_NIGHT_YES,
+)
+@Composable
+private fun DiscoverFilterRemoteSearchPreview() {
+    val tagSpec = FilterFieldSpec.Multi(
+        key = "tags",
+        label = "Tags",
+        supportsExclude = true,
+        dynamicOptions = true,
+        remoteSearch = true,
+        dependsOn = listOf("genre"),
+    )
+    val draft = FilterValueMap(
+        select = mapOf("genre" to "fantasy"),
+        include = mapOf("tags" to listOf("isekai", "magic")),
+        exclude = mapOf("tags" to listOf("harem")),
+    )
+    val contextKey = buildFilterContextKey(tagSpec, draft)
+    val dynamicState = DynamicFilterOptionsState(
+        groups = listOf(
+            FilterOptionGroup(
+                label = "Matched in Fantasy",
+                options = listOf(
+                    FilterOption("isekai", "Isekai"),
+                    FilterOption("magic", "Magic Academy"),
+                    FilterOption("harem", "Harem"),
+                    FilterOption("slow_life", "Slow Life"),
+                    FilterOption("dungeon", "Dungeon"),
+                ),
+            ),
+            FilterOptionGroup(
+                label = "Popular Character Tags",
+                options = listOf(
+                    FilterOption("female_lead", "Female Protagonist"),
+                    FilterOption("reincarnated", "Reincarnation"),
+                    FilterOption("guild", "Adventurer Guild"),
+                ),
+            ),
+        ),
+        isLoading = false,
+        contextKey = contextKey,
+    )
+    AperireTheme {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            DiscoverFilterSubPickerPage(
+                spec = tagSpec,
+                draft = draft,
+                dynamicState = dynamicState,
+                onRequestDynamicOptions = { _, _ -> },
+                onUpdateDraft = {},
+                onBack = {},
+            )
+        }
+    }
+}

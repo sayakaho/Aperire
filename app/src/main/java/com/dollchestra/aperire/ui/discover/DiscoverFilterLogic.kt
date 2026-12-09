@@ -17,6 +17,7 @@ data class DynamicFilterOptionsState(
     val groups: List<FilterOptionGroup> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
+    val contextKey: String = "",
 )
 
 @Immutable
@@ -59,20 +60,155 @@ fun resolveOptionGroups(
     else -> emptyList()
 }
 
+fun FilterFieldSpec.supportsDynamicLoading(): Boolean = when (this) {
+    is FilterFieldSpec.Select -> dynamicOptions || remoteSearch
+    is FilterFieldSpec.Multi -> dynamicOptions || remoteSearch
+    else -> false
+}
+
+fun FilterFieldSpec.supportsRemoteSearch(): Boolean = when (this) {
+    is FilterFieldSpec.Select -> remoteSearch
+    is FilterFieldSpec.Multi -> remoteSearch
+    else -> false
+}
+
 fun FilterFieldSpec.requiresSubPicker(
     dynamicOptionsMap: Map<String, DynamicFilterOptionsState> = emptyMap(),
 ): Boolean = when (this) {
     is FilterFieldSpec.Select -> {
-        if (this.dynamicOptions) return true
+        if (this.dynamicOptions || this.remoteSearch) return true
         val groups = resolveOptionGroups(this, dynamicOptionsMap)
         groups.size > 1 || groups.sumOf { it.options.size } > INLINE_OPTION_THRESHOLD
     }
     is FilterFieldSpec.Multi -> {
-        if (this.dynamicOptions) return true
+        if (this.dynamicOptions || this.remoteSearch) return true
         val groups = resolveOptionGroups(this, dynamicOptionsMap)
         groups.size > 1 || groups.sumOf { it.options.size } > INLINE_OPTION_THRESHOLD
     }
     else -> false
+}
+
+fun buildFilterContextKey(
+    spec: FilterFieldSpec,
+    filters: FilterValueMap,
+    query: String? = null,
+): String {
+    val normalizedQuery = query?.trim().orEmpty()
+    if (spec.dependsOn.isEmpty() && normalizedQuery.isEmpty()) return ""
+    val sb = StringBuilder()
+    for (depKey in spec.dependsOn.sorted()) {
+        sb.append(depKey).append('=')
+        filters.select[depKey]?.let { sb.append("s:").append(it).append(',') }
+        filters.include[depKey]?.takeIf { it.isNotEmpty() }?.let {
+            sb.append("i:").append(it.joinToString("|")).append(',')
+        }
+        filters.exclude[depKey]?.takeIf { it.isNotEmpty() }?.let {
+            sb.append("e:").append(it.joinToString("|")).append(',')
+        }
+        filters.toggle[depKey]?.let { sb.append("t:").append(it).append(',') }
+        filters.text[depKey]?.takeIf { it.isNotBlank() }?.let { sb.append("x:").append(it).append(',') }
+        filters.range[depKey]?.takeIf { it.isActive }?.let {
+            sb.append("r:").append(it.preset.orEmpty()).append(':')
+                .append(it.min?.toString().orEmpty()).append(':')
+                .append(it.max?.toString().orEmpty()).append(',')
+        }
+        filters.dateRange[depKey]?.takeIf { it.isActive }?.let {
+            sb.append("d:").append(it.preset.orEmpty()).append(':')
+                .append(it.start.orEmpty()).append(':')
+                .append(it.end.orEmpty()).append(',')
+        }
+        sb.append(';')
+    }
+    if (normalizedQuery.isNotEmpty()) {
+        sb.append("q=").append(normalizedQuery)
+    }
+    return sb.toString()
+}
+
+fun diffChangedFilterKeys(
+    specs: List<FilterFieldSpec>,
+    previous: FilterValueMap,
+    next: FilterValueMap,
+): Set<String> {
+    val changed = LinkedHashSet<String>()
+    for (spec in specs) {
+        val key = spec.key
+        val differs = when (spec) {
+            is FilterFieldSpec.Select ->
+                (previous.select[key] ?: spec.defaultValue) != (next.select[key] ?: spec.defaultValue)
+            is FilterFieldSpec.Multi ->
+                previous.include[key].orEmpty() != next.include[key].orEmpty() ||
+                    previous.exclude[key].orEmpty() != next.exclude[key].orEmpty()
+            is FilterFieldSpec.Range -> previous.range[key] != next.range[key]
+            is FilterFieldSpec.DateRange -> previous.dateRange[key] != next.dateRange[key]
+            is FilterFieldSpec.Toggle ->
+                (previous.toggle[key] ?: spec.defaultValue) != (next.toggle[key] ?: spec.defaultValue)
+            is FilterFieldSpec.Text -> previous.text[key].orEmpty() != next.text[key].orEmpty()
+        }
+        if (differs) changed.add(key)
+    }
+    return changed
+}
+
+fun findDependentFieldKeys(
+    specs: List<FilterFieldSpec>,
+    changedKeys: Set<String>,
+): Set<String> {
+    if (changedKeys.isEmpty()) return emptySet()
+    val result = LinkedHashSet<String>()
+    val frontier = ArrayDeque<String>()
+    changedKeys.forEach { frontier.addLast(it) }
+    while (frontier.isNotEmpty()) {
+        val parent = frontier.removeFirst()
+        for (spec in specs) {
+            if (parent in spec.dependsOn && spec.key !in changedKeys && result.add(spec.key)) {
+                frontier.addLast(spec.key)
+            }
+        }
+    }
+    return result
+}
+
+fun clearDependentFilterValues(
+    specs: List<FilterFieldSpec>,
+    values: FilterValueMap,
+    changedKeys: Set<String>,
+): Pair<FilterValueMap, Set<String>> {
+    val dependentKeys = findDependentFieldKeys(specs, changedKeys)
+    if (dependentKeys.isEmpty()) return values to emptySet()
+    val specByKey = specs.associateBy { it.key }
+    val nextSelect = LinkedHashMap(values.select)
+    val nextInclude = LinkedHashMap(values.include)
+    val nextExclude = LinkedHashMap(values.exclude)
+    val nextToggle = LinkedHashMap(values.toggle)
+    val nextText = LinkedHashMap(values.text)
+    val nextRange = LinkedHashMap(values.range)
+    val nextDateRange = LinkedHashMap(values.dateRange)
+    for (key in dependentKeys) {
+        when (val spec = specByKey[key]) {
+            is FilterFieldSpec.Select -> nextSelect[key] = spec.defaultValue
+            is FilterFieldSpec.Multi -> {
+                nextInclude.remove(key)
+                nextExclude.remove(key)
+            }
+            is FilterFieldSpec.Range -> nextRange.remove(key)
+            is FilterFieldSpec.DateRange -> nextDateRange.remove(key)
+            is FilterFieldSpec.Toggle -> {
+                if (spec.defaultValue) nextToggle[key] = true else nextToggle.remove(key)
+            }
+            is FilterFieldSpec.Text -> nextText.remove(key)
+            null -> Unit
+        }
+    }
+    return values.copy(
+        select = nextSelect,
+        include = nextInclude,
+        exclude = nextExclude,
+        toggle = nextToggle,
+        text = nextText,
+        range = nextRange,
+        dateRange = nextDateRange,
+    ) to dependentKeys
 }
 
 fun buildDefaultFilters(specs: List<FilterFieldSpec>): FilterValueMap {

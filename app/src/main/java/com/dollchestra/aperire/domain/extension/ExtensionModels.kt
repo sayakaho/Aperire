@@ -182,6 +182,7 @@ sealed interface FilterFieldSpec {
     val role: FilterRole
     val placement: FilterPlacement
     val group: String?
+    val dependsOn: List<String>
 
     @Serializable
     @SerialName("select")
@@ -192,9 +193,11 @@ sealed interface FilterFieldSpec {
         val optionGroups: List<FilterOptionGroup> = emptyList(),
         val defaultValue: String = "",
         val dynamicOptions: Boolean = false,
+        val remoteSearch: Boolean = false,
         override val role: FilterRole = FilterRole.Filter,
         override val placement: FilterPlacement = FilterPlacement.Sheet,
         override val group: String? = null,
+        override val dependsOn: List<String> = emptyList(),
     ) : FilterFieldSpec
 
     @Serializable
@@ -206,9 +209,11 @@ sealed interface FilterFieldSpec {
         val optionGroups: List<FilterOptionGroup> = emptyList(),
         val supportsExclude: Boolean = false,
         val dynamicOptions: Boolean = false,
+        val remoteSearch: Boolean = false,
         override val role: FilterRole = FilterRole.Filter,
         override val placement: FilterPlacement = FilterPlacement.Sheet,
         override val group: String? = null,
+        override val dependsOn: List<String> = emptyList(),
     ) : FilterFieldSpec
 
     @Serializable
@@ -224,6 +229,7 @@ sealed interface FilterFieldSpec {
         override val role: FilterRole = FilterRole.Filter,
         override val placement: FilterPlacement = FilterPlacement.Sheet,
         override val group: String? = null,
+        override val dependsOn: List<String> = emptyList(),
     ) : FilterFieldSpec
 
     @Serializable
@@ -236,6 +242,7 @@ sealed interface FilterFieldSpec {
         override val role: FilterRole = FilterRole.Filter,
         override val placement: FilterPlacement = FilterPlacement.Sheet,
         override val group: String? = null,
+        override val dependsOn: List<String> = emptyList(),
     ) : FilterFieldSpec
 
     @Serializable
@@ -247,6 +254,7 @@ sealed interface FilterFieldSpec {
         override val role: FilterRole = FilterRole.Filter,
         override val placement: FilterPlacement = FilterPlacement.Sheet,
         override val group: String? = null,
+        override val dependsOn: List<String> = emptyList(),
     ) : FilterFieldSpec
 
     @Serializable
@@ -258,31 +266,9 @@ sealed interface FilterFieldSpec {
         override val role: FilterRole = FilterRole.Filter,
         override val placement: FilterPlacement = FilterPlacement.Sheet,
         override val group: String? = null,
+        override val dependsOn: List<String> = emptyList(),
     ) : FilterFieldSpec
 }
-
-@Serializable
-data class FeedSpec(
-    val id: String,
-    val label: String,
-    val filters: List<FilterFieldSpec> = emptyList(),
-    val filterGroups: List<FilterGroupSpec> = emptyList(),
-)
-
-@Serializable
-data class UserCollectionSpec(
-    val id: String,
-    val label: String,
-)
-
-@Serializable
-data class ExtensionAuthSpec(
-    val loginUrl: String,
-    val logoutUrl: String? = null,
-    val cookieDomains: List<String> = emptyList(),
-    val requiredCookieNames: List<String> = emptyList(),
-    val collections: List<UserCollectionSpec> = emptyList(),
-)
 
 @Serializable
 enum class SettingSelectStyle {
@@ -482,6 +468,29 @@ sealed interface SettingFieldSpec {
         override val icon: SemanticIcon? = null,
     ) : SettingFieldSpec
 }
+
+@Serializable
+data class FeedSpec(
+    val id: String,
+    val label: String,
+    val filters: List<FilterFieldSpec> = emptyList(),
+    val filterGroups: List<FilterGroupSpec> = emptyList(),
+)
+
+@Serializable
+data class UserCollectionSpec(
+    val id: String,
+    val label: String,
+)
+
+@Serializable
+data class ExtensionAuthSpec(
+    val loginUrl: String,
+    val logoutUrl: String? = null,
+    val cookieDomains: List<String> = emptyList(),
+    val requiredCookieNames: List<String> = emptyList(),
+    val collections: List<UserCollectionSpec> = emptyList(),
+)
 
 @Serializable
 data class ExtensionCapabilities(

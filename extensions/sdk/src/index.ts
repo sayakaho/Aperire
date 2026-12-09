@@ -91,6 +91,7 @@ interface FilterFieldBase {
   role?: FilterRole;
   placement?: FilterPlacement;
   group?: string;
+  dependsOn?: string[];
 }
 
 export type FilterFieldSpec =
@@ -100,6 +101,7 @@ export type FilterFieldSpec =
       optionGroups?: FilterOptionGroup[];
       defaultValue: string;
       dynamicOptions?: boolean;
+      remoteSearch?: boolean;
     })
   | (FilterFieldBase & {
       type: "multi";
@@ -107,6 +109,7 @@ export type FilterFieldSpec =
       optionGroups?: FilterOptionGroup[];
       supportsExclude?: boolean;
       dynamicOptions?: boolean;
+      remoteSearch?: boolean;
     })
   | (FilterFieldBase & {
       type: "range";
@@ -390,6 +393,11 @@ export interface FilterValueMap {
   dateRange?: Record<string, DateRangeFilterValue>;
 }
 
+export interface FilterOptionsContext {
+  filters?: FilterValueMap;
+  query?: string;
+}
+
 export interface FeedRequest {
   feedId: string;
   page: number;
@@ -415,7 +423,11 @@ export interface ExtensionPlugin {
   readonly manifest: ExtensionManifest;
   matchUrl(url: string): MatchedTarget | null;
   getCapabilities(): ExtensionCapabilities;
-  getFilterOptions?(scope: string, fieldKey: string): Promise<FilterOptionGroup[]>;
+  getFilterOptions?(
+    scope: string,
+    fieldKey: string,
+    context?: FilterOptionsContext,
+  ): Promise<FilterOptionGroup[]>;
   getFeed(request: FeedRequest): Promise<PagedResult<RemoteWorkSummary>>;
   search(request: SearchRequest): Promise<PagedResult<RemoteWorkSummary>>;
   getAuthor(authorId: string, page: number, cursor?: string): Promise<RemoteAuthorProfile>;
@@ -529,14 +541,7 @@ export const host: AperireHostBridge = {
   getSettings(): Record<string, string> {
     const raw = globalThis.__aperireBridge?.getSettings?.();
     if (!raw) return {};
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-        ? (parsed as Record<string, string>)
-        : {};
-    } catch {
-      return {};
-    }
+    return JSON.parse(raw) as Record<string, string>;
   },
 
   log(level: "debug" | "info" | "warn" | "error", message: string): void {
@@ -556,14 +561,20 @@ export function defineExtension(plugin: ExtensionPlugin): ExtensionPlugin {
       case "capabilities":
         result = plugin.getCapabilities();
         break;
-      case "getFilterOptions":
+      case "getFilterOptions": {
+        const context: FilterOptionsContext = {
+          filters: payload.filters as FilterValueMap | undefined,
+          query: typeof payload.query === "string" ? payload.query : undefined,
+        };
         result = plugin.getFilterOptions
           ? await plugin.getFilterOptions(
               String(payload.scope ?? "search"),
               String(payload.fieldKey ?? ""),
+              context,
             )
           : [];
         break;
+      }
       case "matchUrl":
         result = plugin.matchUrl(String(payload.url ?? ""));
         break;
@@ -611,10 +622,10 @@ export function defineExtension(plugin: ExtensionPlugin): ExtensionPlugin {
           : { items: [], page: Number(payload.page ?? 1), hasNextPage: false };
         break;
       case "onSettingsChanged": {
-        const changedKeys = Array.isArray(payload.changedKeys)
-          ? payload.changedKeys.map((item) => String(item))
-          : [];
         if (plugin.onSettingsChanged) {
+          const changedKeys = Array.isArray(payload.changedKeys)
+            ? payload.changedKeys.map(String)
+            : [];
           await plugin.onSettingsChanged(changedKeys);
         }
         result = null;

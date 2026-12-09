@@ -196,84 +196,22 @@ describe("Extension SDK contract", () => {
     expect(logs).toEqual([["debug", "ready"]]);
   });
 
-  it("supports extension settings bridge and onSettingsChanged dispatch", async () => {
-    const settings = new Map<string, string>([["mirror", "nocturne"]]);
-    let observedChangedKeys: string[] = [];
-
-    globalThis.__aperireBridge = {
-      async fetch() {
-        return JSON.stringify({ status: 200, finalUrl: "", body: "", headers: {} });
-      },
-      htmlSelectAll: () => "[]",
-      htmlSelectFirst: () => "null",
-      htmlCleanChapter: (html: string) => html,
-      storageGet: () => null,
-      storageSet: () => {},
-      getSetting: (key: string) => settings.get(key) ?? null,
-      getSettings: () => JSON.stringify(Object.fromEntries(settings.entries())),
-      log: () => {},
-    };
-
-    defineExtension({
-      manifest: TEST_MANIFEST,
-      matchUrl: () => null,
-      getCapabilities: () => ({
-        feeds: [],
-        searchFilters: [],
-        supportsSearch: false,
-        supportsAuthorPage: false,
-        supportsChapterPreview: false,
-        settings: [
-          { type: "toggle", key: "r18", label: "R18", defaultValue: false },
-          {
-            type: "form",
-            key: "proxy",
-            label: "Proxy",
-            fields: [
-              { type: "text", key: "proxy_host", label: "Host", required: true },
-              { type: "number", key: "proxy_port", label: "Port", min: 1, max: 65535 },
-            ],
-          },
-        ],
-      }),
-      getFeed: async () => ({ items: [], page: 1, hasNextPage: false }),
-      search: async () => ({ items: [], page: 1, hasNextPage: false }),
-      getAuthor: async () => ({ authorId: "a", name: "A", webUrl: "https://example.com/a", works: [], hasNextPage: false }),
-      getWorkDetail: async () => ({
-        workId: "w",
-        title: "W",
-        authorName: "A",
-        description: "",
-        language: "ja",
-        writingMode: "auto",
-        status: "unknown",
-        metrics: [],
-        badges: [],
-        tags: [],
-        extraSections: [],
-        webUrl: "https://example.com/w",
-      }),
-      getToc: async (_workId, page) => ({ items: [], page, hasNextPage: false }),
-      getChapterContent: async () => ({ chapterId: "c", title: "C", bodyHtml: "", imageUrls: [] }),
-      onSettingsChanged(changedKeys: string[]) {
-        observedChangedKeys = changedKeys;
-      },
-    });
-
-    expect(host.getSetting("mirror")).toBe("nocturne");
-    expect(host.getSetting("missing")).toBeNull();
-    expect(host.getSettings()).toEqual({ mirror: "nocturne" });
-
-    const dispatch = globalThis.__aperireDispatch!;
-    await dispatch("onSettingsChanged", JSON.stringify({ changedKeys: ["r18", "proxy_host"] }));
-    expect(observedChangedKeys).toEqual(["r18", "proxy_host"]);
-  });
-
-  it("supports cursor pagination and paginated getToc dispatch", async () => {
+  it("supports settings bridge, cascading filter context, cursors, and paginated TOC", async () => {
+    const observedSettingsChanges: string[][] = [];
+    const observedFilterCalls: Array<{ scope: string; fieldKey: string; query?: string; genre?: string }> = [];
     const observedCursors: Array<string | undefined> = [];
 
     defineExtension(
       createPlugin({
+        async getFilterOptions(scope, fieldKey, context) {
+          observedFilterCalls.push({
+            scope,
+            fieldKey,
+            query: context?.query,
+            genre: context?.filters?.select?.genre,
+          });
+          return [{ label: "Matched", options: [{ value: "t1", label: "Tag 1" }] }];
+        },
         async getAuthor(authorId, page, cursor) {
           observedCursors.push(cursor);
           return {
@@ -298,14 +236,33 @@ describe("Extension SDK contract", () => {
           observedCursors.push(cursor);
           return { items: [], page, hasNextPage: false, nextCursor: undefined };
         },
+        onSettingsChanged(changedKeys) {
+          observedSettingsChanges.push(changedKeys);
+        },
       }),
     );
 
     const dispatch = globalThis.__aperireDispatch!;
-    const tocPage1 = JSON.parse(
+    const filterGroups = JSON.parse(
+      await dispatch(
+        "getFilterOptions",
+        JSON.stringify({
+          scope: "search",
+          fieldKey: "sub_tag",
+          filters: { select: { genre: "fantasy" } },
+          query: "dragon",
+        }),
+      ),
+    );
+    expect(filterGroups).toHaveLength(1);
+    expect(observedFilterCalls).toEqual([
+      { scope: "search", fieldKey: "sub_tag", query: "dragon", genre: "fantasy" },
+    ]);
+
+    const tocPage = JSON.parse(
       await dispatch("getToc", JSON.stringify({ workId: "w1", page: 1 })),
     );
-    expect(tocPage1).toMatchObject({ page: 1, hasNextPage: true, nextCursor: "toc-c2" });
+    expect(tocPage).toMatchObject({ page: 1, hasNextPage: true, nextCursor: "toc-c2" });
 
     const tocPage2 = JSON.parse(
       await dispatch("getToc", JSON.stringify({ workId: "w1", page: 2, cursor: "toc-c2" })),
@@ -315,5 +272,38 @@ describe("Extension SDK contract", () => {
     await dispatch("getAuthor", JSON.stringify({ authorId: "a1", page: 2, cursor: "author-c2" }));
     await dispatch("getUserCollection", JSON.stringify({ collectionId: "fav", page: 2, cursor: "col-c2" }));
     expect(observedCursors).toEqual([undefined, "toc-c2", "author-c2", "col-c2"]);
+
+    await dispatch("onSettingsChanged", JSON.stringify({ changedKeys: ["r18", "mirror"] }));
+    expect(observedSettingsChanges).toEqual([["r18", "mirror"]]);
+
+    expect(host.getSetting("r18")).toBeNull();
+    expect(host.getSettings()).toEqual({});
+    globalThis.__aperireBridge = {
+      async fetch() {
+        return "{}";
+      },
+      htmlSelectAll() {
+        return "[]";
+      },
+      htmlSelectFirst() {
+        return "null";
+      },
+      htmlCleanChapter(html: string) {
+        return html;
+      },
+      storageGet() {
+        return null;
+      },
+      storageSet() {},
+      getSetting(key: string) {
+        return key === "r18" ? "true" : null;
+      },
+      getSettings() {
+        return JSON.stringify({ r18: "true", mirror: "jp" });
+      },
+      log() {},
+    };
+    expect(host.getSetting("r18")).toBe("true");
+    expect(host.getSettings()).toEqual({ r18: "true", mirror: "jp" });
   });
 });

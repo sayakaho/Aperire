@@ -208,19 +208,9 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         dynamicOptionJobs.values.forEach { it.cancel() }
         dynamicOptionJobs.clear()
         _uiState.update {
-            it.resetForContextChange(loading = true).copy(
-                selectedExtensionId = extensionId,
-                capabilities = null,
-                authStatus = extensionRepository.cachedAuthStatus(extensionId),
-                activeFeedId = null,
-                activeCollectionId = null,
-                isSearchMode = false,
-                searchQuery = "",
-                feedFilters = emptyMap(),
-                searchFilters = FilterValueMap(),
-                dynamicFilterOptions = emptyMap(),
-                isFilterSheetVisible = false,
-                filterSheetInitialFieldKey = null,
+            it.resetForExtensionSwitch(
+                extensionId = extensionId,
+                cachedAuthStatus = extensionRepository.cachedAuthStatus(extensionId),
             )
         }
         loadExtensionCapabilities(extensionId)
@@ -296,29 +286,18 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         val nowLoggedIn = status?.isLoggedIn == true
         if (prev.authStatus != status) {
             if (!nowLoggedIn && wasLoggedIn && prev.activeCollectionId != null) {
-                _uiState.update { current ->
-                    current.copy(
-                        authStatus = ExtensionAuthStatus(isLoggedIn = false),
-                        works = emptyList(),
-                        page = 1,
-                        nextCursor = null,
-                        hasNextPage = false,
-                        error = null,
-                        isSelectionMode = false,
-                        selectedWorkIds = emptySet(),
-                    )
-                }
+                _uiState.update { it.withSignedOutState() }
             } else {
                 _uiState.update { it.copy(authStatus = status) }
             }
         }
         val current = _uiState.value
-        val shouldLoadCollection = nowLoggedIn &&
-            loadCollectionIfAuthenticated &&
-            current.activeCollectionId != null
+        val hasActiveCollection = current.activeCollectionId != null
+        val shouldLoadCollection = nowLoggedIn && loadCollectionIfAuthenticated && hasActiveCollection
+        val isConfirmedSignedOut = status != null && !nowLoggedIn
         if (shouldLoadCollection && (!wasLoggedIn || current.works.isEmpty())) {
             loadFirstPage()
-        } else if (!nowLoggedIn && status != null && current.activeCollectionId != null && current.isLoading) {
+        } else if (isConfirmedSignedOut && hasActiveCollection && current.isLoading) {
             _uiState.update { it.resetForContextChange(loading = false) }
         }
     }
@@ -336,19 +315,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                 clearWebViewCookiesForDomains(domains)
             }
             if (_uiState.value.selectedExtensionId != extId) return@launch
-            _uiState.update { current ->
-                val clearList = current.activeCollectionId != null
-                current.copy(
-                    authStatus = ExtensionAuthStatus(isLoggedIn = false),
-                    works = if (clearList) emptyList() else current.works,
-                    page = if (clearList) 1 else current.page,
-                    nextCursor = if (clearList) null else current.nextCursor,
-                    hasNextPage = if (clearList) false else current.hasNextPage,
-                    error = if (clearList) null else current.error,
-                    isSelectionMode = if (clearList) false else current.isSelectionMode,
-                    selectedWorkIds = if (clearList) emptySet() else current.selectedWorkIds,
-                )
-            }
+            _uiState.update { it.withSignedOutState() }
         }
     }
 
@@ -408,11 +375,20 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun loadDynamicFilterOptions(fieldKey: String, forceRefresh: Boolean = false) {
+    fun loadDynamicFilterOptions(
+        fieldKey: String,
+        filters: FilterValueMap = _uiState.value.activeFilterValues,
+        query: String? = null,
+        forceRefresh: Boolean = false,
+    ) {
         val state = _uiState.value
         val extensionId = state.selectedExtensionId ?: return
+        val spec = state.activeFilterSpecs.firstOrNull { it.key == fieldKey }
+        val normalizedQuery = query?.trim()?.takeIf { it.isNotEmpty() }
+        val contextKey = spec?.let { buildFilterContextKey(it, filters, normalizedQuery) }.orEmpty()
         val existing = state.dynamicFilterOptions[fieldKey]
-        val hasCachedOrLoading = existing != null && (existing.isLoading || existing.groups.isNotEmpty())
+        val matchesContext = existing != null && existing.contextKey == contextKey
+        val hasCachedOrLoading = matchesContext && (existing.isLoading || existing.groups.isNotEmpty())
         if (!forceRefresh && hasCachedOrLoading) {
             return
         }
@@ -421,7 +397,12 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { current ->
             current.withDynamicFilterState(
                 fieldKey,
-                DynamicFilterOptionsState(groups = existing?.groups.orEmpty(), isLoading = true, error = null),
+                DynamicFilterOptionsState(
+                    groups = if (matchesContext) existing.groups else emptyList(),
+                    isLoading = true,
+                    error = null,
+                    contextKey = contextKey,
+                ),
             )
         }
         dynamicOptionJobs[fieldKey] = viewModelScope.launch {
@@ -430,28 +411,17 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                     extensionId = extensionId,
                     scope = scope,
                     fieldKey = fieldKey,
+                    filters = filters,
+                    query = normalizedQuery,
                 )
             }
             if (_uiState.value.selectedExtensionId != extensionId) return@launch
+            if (_uiState.value.dynamicFilterOptions[fieldKey]?.contextKey != contextKey) return@launch
             result.onSuccess { groups ->
-                _uiState.update { current ->
-                    current.withDynamicFilterState(
-                        fieldKey,
-                        DynamicFilterOptionsState(groups = groups, isLoading = false, error = null),
-                    )
-                }
+                _uiState.update { it.withDynamicFilterSuccess(fieldKey, contextKey, groups) }
             }.onFailure { err ->
                 if (err is CancellationException) throw err
-                _uiState.update { current ->
-                    current.withDynamicFilterState(
-                        fieldKey,
-                        DynamicFilterOptionsState(
-                            groups = current.dynamicFilterOptions[fieldKey]?.groups.orEmpty(),
-                            isLoading = false,
-                            error = err.message ?: err.javaClass.simpleName,
-                        ),
-                    )
-                }
+                _uiState.update { it.withDynamicFilterFailure(fieldKey, contextKey, err) }
             }
         }
     }
@@ -476,26 +446,45 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateSelectFilter(key: String, value: String) {
-        val state = _uiState.value
-        if (state.isSearchMode) {
-            val next = state.searchFilters.copy(select = state.searchFilters.select + (key to value))
-            _uiState.update { it.resetForContextChange(loading = true).copy(searchFilters = next) }
-        } else {
-            val feedId = state.activeFeedId ?: return
-            val current = state.activeFilterValues
-            val next = current.copy(select = current.select + (key to value))
-            _uiState.update { it.resetForContextChange(loading = true).copy(feedFilters = it.feedFilters + (feedId to next)) }
-        }
-        loadFirstPage()
+        val previous = _uiState.value.activeFilterValues
+        applyFiltersInternal(
+            nextRaw = previous.copy(select = previous.select + (key to value)),
+            explicitChangedKeys = setOf(key),
+        )
     }
 
     fun applyFilters(values: FilterValueMap) {
         val state = _uiState.value
+        val changed = diffChangedFilterKeys(state.activeFilterSpecs, state.activeFilterValues, values)
+        applyFiltersInternal(nextRaw = values, explicitChangedKeys = changed)
+    }
+
+    private fun applyFiltersInternal(
+        nextRaw: FilterValueMap,
+        explicitChangedKeys: Set<String>,
+    ) {
+        val state = _uiState.value
+        val (sanitized, invalidatedDependents) = clearDependentFilterValues(
+            specs = state.activeFilterSpecs,
+            values = nextRaw,
+            changedKeys = explicitChangedKeys,
+        )
+        invalidatedDependents.forEach { dynamicOptionJobs.remove(it)?.cancel() }
         if (state.isSearchMode) {
-            _uiState.update { it.resetForContextChange(loading = true).copy(searchFilters = values) }
+            _uiState.update {
+                it.resetForContextChange(loading = true).copy(
+                    searchFilters = sanitized,
+                    dynamicFilterOptions = it.dynamicFilterOptions - invalidatedDependents,
+                )
+            }
         } else {
             val feedId = state.activeFeedId ?: return
-            _uiState.update { it.resetForContextChange(loading = true).copy(feedFilters = it.feedFilters + (feedId to values)) }
+            _uiState.update {
+                it.resetForContextChange(loading = true).copy(
+                    feedFilters = it.feedFilters + (feedId to sanitized),
+                    dynamicFilterOptions = it.dynamicFilterOptions - invalidatedDependents,
+                )
+            }
         }
         loadFirstPage()
     }
@@ -507,35 +496,15 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
 
     fun enterSelectionMode(initialWorkId: String? = null) {
         if (_uiState.value.works.isEmpty()) return
-        _uiState.update { current ->
-            val nextSelected = if (initialWorkId != null) {
-                current.selectedWorkIds + initialWorkId
-            } else {
-                current.selectedWorkIds
-            }
-            current.copy(isSelectionMode = true, selectedWorkIds = nextSelected)
-        }
+        _uiState.update { it.withSelectionEntered(initialWorkId) }
     }
 
     fun toggleWorkSelection(workId: String) {
-        _uiState.update { current ->
-            val next = if (workId in current.selectedWorkIds) {
-                current.selectedWorkIds - workId
-            } else {
-                current.selectedWorkIds + workId
-            }
-            current.copy(
-                isSelectionMode = next.isNotEmpty() || current.isSelectionMode,
-                selectedWorkIds = next,
-            )
-        }
+        _uiState.update { it.withWorkSelectionToggled(workId) }
     }
 
     fun selectAllLoadedWorks() {
-        _uiState.update { current ->
-            val allIds = current.works.mapTo(LinkedHashSet(current.works.size)) { it.workId }
-            current.copy(isSelectionMode = allIds.isNotEmpty(), selectedWorkIds = allIds)
-        }
+        _uiState.update { it.withAllLoadedWorksSelected() }
     }
 
     fun clearSelection() {
@@ -761,65 +730,21 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     ) {
         val state = _uiState.value
         val extensionId = state.selectedExtensionId ?: return
-        _uiState.update {
-            when {
-                append -> it.copy(isLoadingMore = true, loadMoreError = null)
-                isPullRefresh -> it.copy(
-                    isRefreshing = true,
-                    isLoading = false,
-                    isLoadingMore = false,
-                    error = null,
-                    loadMoreError = null,
-                )
-                else -> it.copy(
-                    isLoading = true,
-                    isRefreshing = false,
-                    isLoadingMore = false,
-                    error = null,
-                    loadMoreError = null,
-                )
-            }
-        }
+        _uiState.update { it.withPageLoading(append = append, isPullRefresh = isPullRefresh) }
         val result = runCatching {
-            when {
-                state.isSearchMode -> {
-                    extensionRepository.search(
-                        extensionId = extensionId,
-                        request = SearchRequest(
-                            query = state.searchQuery.trim(),
-                            page = page,
-                            cursor = cursor,
-                            filters = state.searchFilters,
-                        ),
-                    )
-                }
-                state.activeCollectionId != null -> {
-                    extensionRepository.getUserCollection(
-                        extensionId = extensionId,
-                        collectionId = state.activeCollectionId,
-                        page = page,
-                        cursor = cursor,
-                    )
-                }
-                else -> {
-                    val feedId = state.activeFeedId
-                        ?: state.capabilities?.feeds?.firstOrNull()?.id
-                        ?: return
-                    extensionRepository.getFeed(
-                        extensionId = extensionId,
-                        request = FeedRequest(
-                            feedId = feedId,
-                            page = page,
-                            cursor = cursor,
-                            filters = state.feedFilters[feedId] ?: buildDefaultFilters(state.activeFilterSpecs),
-                        ),
-                    )
-                }
-            }
+            executeDiscoverPageFetch(
+                engine = extensionRepository,
+                extensionId = extensionId,
+                state = state,
+                page = page,
+                cursor = cursor,
+            )
         }
         if (epoch != requestEpoch.get()) return
         result.onSuccess { paged ->
-            _uiState.update { current -> current.withPageSuccess(paged, append) }
+            if (paged != null) {
+                _uiState.update { current -> current.withPageSuccess(paged, append) }
+            }
         }.onFailure { err ->
             if (err is CancellationException) throw err
             if (err is ExtensionAuthRequiredException) {
@@ -832,6 +757,150 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
             if (notifyRefreshError) {
                 _refreshErrors.tryEmit(err)
             }
+        }
+    }
+}
+
+private fun DiscoverUiState.withPageLoading(
+    append: Boolean,
+    isPullRefresh: Boolean,
+): DiscoverUiState = when {
+    append -> copy(isLoadingMore = true, loadMoreError = null)
+    isPullRefresh -> copy(
+        isRefreshing = true,
+        isLoading = false,
+        isLoadingMore = false,
+        error = null,
+        loadMoreError = null,
+    )
+    else -> copy(
+        isLoading = true,
+        isRefreshing = false,
+        isLoadingMore = false,
+        error = null,
+        loadMoreError = null,
+    )
+}
+
+private fun DiscoverUiState.resetForExtensionSwitch(
+    extensionId: String,
+    cachedAuthStatus: ExtensionAuthStatus? = null,
+): DiscoverUiState =
+    resetForContextChange(loading = true).copy(
+        selectedExtensionId = extensionId,
+        capabilities = null,
+        authStatus = cachedAuthStatus,
+        activeFeedId = null,
+        activeCollectionId = null,
+        isSearchMode = false,
+        searchQuery = "",
+        feedFilters = emptyMap(),
+        searchFilters = FilterValueMap(),
+        dynamicFilterOptions = emptyMap(),
+        isFilterSheetVisible = false,
+        filterSheetInitialFieldKey = null,
+    )
+
+private fun DiscoverUiState.withSignedOutState(): DiscoverUiState {
+    val clearList = activeCollectionId != null
+    return copy(
+        authStatus = ExtensionAuthStatus(isLoggedIn = false),
+        works = if (clearList) emptyList() else works,
+        page = if (clearList) 1 else page,
+        nextCursor = if (clearList) null else nextCursor,
+        hasNextPage = if (clearList) false else hasNextPage,
+        error = if (clearList) null else error,
+        isSelectionMode = if (clearList) false else isSelectionMode,
+        selectedWorkIds = if (clearList) emptySet() else selectedWorkIds,
+    )
+}
+
+private fun DiscoverUiState.withSelectionEntered(initialWorkId: String?): DiscoverUiState = copy(
+    isSelectionMode = true,
+    selectedWorkIds = if (initialWorkId != null) selectedWorkIds + initialWorkId else selectedWorkIds,
+)
+
+private fun DiscoverUiState.withWorkSelectionToggled(workId: String): DiscoverUiState {
+    val next = if (workId in selectedWorkIds) selectedWorkIds - workId else selectedWorkIds + workId
+    return copy(
+        isSelectionMode = next.isNotEmpty() || isSelectionMode,
+        selectedWorkIds = next,
+    )
+}
+
+private fun DiscoverUiState.withAllLoadedWorksSelected(): DiscoverUiState {
+    val allIds = works.mapTo(LinkedHashSet(works.size)) { it.workId }
+    return copy(isSelectionMode = allIds.isNotEmpty(), selectedWorkIds = allIds)
+}
+
+private fun DiscoverUiState.withDynamicFilterSuccess(
+    fieldKey: String,
+    contextKey: String,
+    groups: List<com.dollchestra.aperire.domain.extension.FilterOptionGroup>,
+): DiscoverUiState = withDynamicFilterState(
+    fieldKey,
+    DynamicFilterOptionsState(
+        groups = groups,
+        isLoading = false,
+        error = null,
+        contextKey = contextKey,
+    ),
+)
+
+private fun DiscoverUiState.withDynamicFilterFailure(
+    fieldKey: String,
+    contextKey: String,
+    err: Throwable,
+): DiscoverUiState = withDynamicFilterState(
+    fieldKey,
+    DynamicFilterOptionsState(
+        groups = if (dynamicFilterOptions[fieldKey]?.contextKey == contextKey) {
+            dynamicFilterOptions[fieldKey]?.groups.orEmpty()
+        } else {
+            emptyList()
+        },
+        isLoading = false,
+        error = err.message ?: err.javaClass.simpleName,
+        contextKey = contextKey,
+    ),
+)
+
+private suspend fun executeDiscoverPageFetch(
+    engine: com.dollchestra.aperire.domain.extension.ExtensionEngine,
+    extensionId: String,
+    state: DiscoverUiState,
+    page: Int,
+    cursor: String?,
+): PagedResult<RemoteWorkSummary>? = when {
+    state.isSearchMode -> engine.search(
+        extensionId = extensionId,
+        request = SearchRequest(
+            query = state.searchQuery.trim(),
+            page = page,
+            cursor = cursor,
+            filters = state.searchFilters,
+        ),
+    )
+    state.activeCollectionId != null -> engine.getUserCollection(
+        extensionId = extensionId,
+        collectionId = state.activeCollectionId,
+        page = page,
+        cursor = cursor,
+    )
+    else -> {
+        val feedId = state.activeFeedId ?: state.capabilities?.feeds?.firstOrNull()?.id
+        if (feedId == null) {
+            null
+        } else {
+            engine.getFeed(
+                extensionId = extensionId,
+                request = FeedRequest(
+                    feedId = feedId,
+                    page = page,
+                    cursor = cursor,
+                    filters = state.feedFilters[feedId] ?: buildDefaultFilters(state.activeFilterSpecs),
+                ),
+            )
         }
     }
 }

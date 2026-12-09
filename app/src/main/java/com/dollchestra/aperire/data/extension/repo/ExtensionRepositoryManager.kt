@@ -24,6 +24,7 @@ import com.dollchestra.aperire.domain.extension.ExtensionRepositorySnapshot
 import com.dollchestra.aperire.domain.extension.ExtensionUpdateCandidate
 import com.dollchestra.aperire.domain.extension.FeedRequest
 import com.dollchestra.aperire.domain.extension.FilterOptionGroup
+import com.dollchestra.aperire.domain.extension.FilterValueMap
 import com.dollchestra.aperire.domain.extension.InstalledExtensionMetadata
 import com.dollchestra.aperire.domain.extension.MatchedTarget
 import com.dollchestra.aperire.domain.extension.PagedResult
@@ -391,14 +392,31 @@ class ExtensionRepositoryManager(
         extensionId: String,
         scope: String,
         fieldKey: String,
+        filters: FilterValueMap,
+        query: String?,
     ): List<FilterOptionGroup> {
-        val cacheKey = "$extensionId::$scope::$fieldKey"
-        filterOptionsCache[cacheKey]?.let { return it }
-        val payload = """{"scope":${json.encodeToString(scope)},"fieldKey":${json.encodeToString(fieldKey)}}"""
+        val normalizedQuery = query?.trim()?.takeIf { it.isNotEmpty() }
+        val filtersKey = json.encodeToString(filters)
+        val cacheKey = if (normalizedQuery == null) {
+            "$extensionId::$scope::$fieldKey::$filtersKey"
+        } else {
+            null
+        }
+        if (cacheKey != null) {
+            filterOptionsCache[cacheKey]?.let { return it }
+        }
+        val payload = json.encodeToString(
+            FilterOptionsPayload(
+                scope = scope,
+                fieldKey = fieldKey,
+                filters = filters,
+                query = normalizedQuery,
+            )
+        )
         return runtimeFor(extensionId)
             .dispatch("getFilterOptions", payload, ListSerializer(FilterOptionGroup.serializer()))
             .also { groups ->
-                if (groups.isNotEmpty()) {
+                if (cacheKey != null && groups.isNotEmpty()) {
                     filterOptionsCache[cacheKey] = groups
                 }
             }
@@ -863,6 +881,14 @@ private fun atomicWriteBytes(target: File, bytes: ByteArray) {
         tmp.delete()
     }
 }
+
+@Serializable
+private data class FilterOptionsPayload(
+    val scope: String,
+    val fieldKey: String,
+    val filters: FilterValueMap = FilterValueMap(),
+    val query: String? = null,
+)
 
 @Serializable
 private data class AuthorRequestPayload(
