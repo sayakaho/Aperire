@@ -60,8 +60,10 @@ import com.dollchestra.aperire.data.repository.AppUpdateRepository
 import com.dollchestra.aperire.data.repository.RemoteRelease
 import com.dollchestra.aperire.domain.system.VersionMath
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateTone
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.accentColors
@@ -316,9 +318,12 @@ internal fun AboutChangelogSheet(
             when (state) {
                 SheetLoadState.Loading -> AboutSheetLoading(label = stringResource(R.string.about_changelog_loading))
                 SheetLoadState.Error -> {
-                    ExpressiveEmptyState(
+                    AperireEmptyState(
                         icon = AperireIcons.NewReleases,
                         title = stringResource(R.string.about_changelog_error),
+                        decoration = AperireEmptyStateDecoration.Interrupted,
+                        tone = AperireEmptyStateTone.Error,
+                        compact = true,
                         action = {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedButton(
@@ -334,14 +339,16 @@ internal fun AboutChangelogSheet(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = AboutSheetDefaults.HorizontalPadding, vertical = 24.dp),
+                            .padding(horizontal = AboutSheetDefaults.HorizontalPadding, vertical = 16.dp),
                     )
                 }
                 is SheetLoadState.Loaded -> {
                     if (state.data.isEmpty()) {
-                        ExpressiveEmptyState(
+                        AperireEmptyState(
                             icon = AperireIcons.NewReleases,
                             title = stringResource(R.string.about_changelog_empty),
+                            decoration = AperireEmptyStateDecoration.Sparkles,
+                            compact = true,
                             action = {
                                 OutlinedButton(
                                     onClick = { onOpenUrl(AppUpdateRepository.GITHUB_RELEASES) },
@@ -352,7 +359,7 @@ internal fun AboutChangelogSheet(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = AboutSheetDefaults.HorizontalPadding, vertical = 24.dp),
+                                .padding(horizontal = AboutSheetDefaults.HorizontalPadding, vertical = 16.dp),
                         )
                     } else {
                         LazyColumn(
@@ -495,9 +502,12 @@ internal fun AboutLegalDocumentSheet(
             when (state) {
                 SheetLoadState.Loading -> AboutSheetLoading()
                 SheetLoadState.Error -> {
-                    ExpressiveEmptyState(
+                    AperireEmptyState(
                         icon = AperireIcons.Description,
                         title = stringResource(R.string.about_document_error),
+                        decoration = AperireEmptyStateDecoration.Interrupted,
+                        tone = AperireEmptyStateTone.Error,
+                        compact = true,
                         action = {
                             Button(
                                 onClick = { onOpenUrl(document.fallbackUrl) },
@@ -508,7 +518,7 @@ internal fun AboutLegalDocumentSheet(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = AboutSheetDefaults.HorizontalPadding, vertical = 24.dp),
+                            .padding(horizontal = AboutSheetDefaults.HorizontalPadding, vertical = 16.dp),
                     )
                 }
                 is SheetLoadState.Loaded -> {

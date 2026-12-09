@@ -59,10 +59,10 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
-import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveUserAvatar
 import com.dollchestra.aperire.ui.designsystem.kit.LocalEmbeddedInDetailPane
@@ -403,14 +403,15 @@ fun SettingsContent(
             if (isShowingSearchResults) {
                 if (searchResults.isEmpty()) {
                     item(key = "settings_search_empty", contentType = "empty_state") {
-                        ExpressiveEmptyState(
+                        AperireEmptyState(
                             icon = AperireIcons.SearchOff,
                             title = stringResource(R.string.settings_search_empty_title),
                             description = stringResource(R.string.settings_search_empty_desc),
-                            decoration = EmptyStateDecoration.Sparkles,
+                            decoration = AperireEmptyStateDecoration.Catalog,
+                            compact = true,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 48.dp),
+                                .padding(top = 24.dp),
                         )
                     }
                 } else {

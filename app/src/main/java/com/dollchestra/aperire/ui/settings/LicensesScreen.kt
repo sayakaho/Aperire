@@ -24,8 +24,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateTone
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.ui.compose.LibraryDefaults
 import com.mikepenz.aboutlibraries.ui.compose.m3.LibrariesContainer
@@ -129,9 +131,11 @@ fun LicensesContent(
     ) { contentPadding ->
         when (uiState) {
             LicensesUiState.Error -> {
-                ExpressiveEmptyState(
+                AperireEmptyState(
                     title = stringResource(R.string.about_licenses_error),
                     icon = AperireIcons.Description,
+                    decoration = AperireEmptyStateDecoration.Interrupted,
+                    tone = AperireEmptyStateTone.Error,
                     action = {
                         Button(onClick = onRetry) {
                             Text(text = stringResource(R.string.about_licenses_retry))
@@ -139,7 +143,7 @@ fun LicensesContent(
                     },
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(contentPadding)
+                        .padding(contentPadding),
                 )
             }
             LicensesUiState.Loading -> {

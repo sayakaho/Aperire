@@ -87,10 +87,11 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateTone
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
-import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
@@ -671,11 +672,11 @@ private fun DiscoverMainContent(
                 .fillMaxSize()
                 .padding(contentPadding),
         ) {
-            ExpressiveEmptyState(
+            AperireEmptyState(
                 title = stringResource(R.string.discover_empty_extensions_title),
                 description = stringResource(R.string.discover_empty_extensions_desc),
                 icon = AperireIcons.Explore,
-                decoration = EmptyStateDecoration.Radar,
+                decoration = AperireEmptyStateDecoration.Catalog,
                 action = {
                     FilledTonalButton(
                         onClick = onOpenExtensionManagement,
@@ -798,11 +799,11 @@ private fun DiscoverCollectionSignInEmpty(
     selectedExtensionId: String?,
     onOpenExtensionLogin: (String) -> Unit,
 ) {
-    ExpressiveEmptyState(
+    AperireEmptyState(
         title = stringResource(R.string.discover_collection_sign_in_title),
         description = stringResource(R.string.discover_collection_sign_in_desc),
         icon = AperireIcons.AccountCircle,
-        decoration = EmptyStateDecoration.Sparkles,
+        decoration = AperireEmptyStateDecoration.Interrupted,
         action = selectedExtensionId?.let { extId ->
             {
                 Button(
@@ -826,14 +827,15 @@ private fun DiscoverErrorEmpty(
     onRefresh: () -> Unit,
 ) {
     val needsAuth = error is ExtensionAuthRequiredException
-    ExpressiveEmptyState(
+    AperireEmptyState(
         title = stringResource(
             if (needsAuth) R.string.discover_collection_sign_in_title
             else R.string.discover_error_title
         ),
         description = description,
         icon = if (needsAuth) AperireIcons.AccountCircle else AperireIcons.ErrorOutline,
-        decoration = EmptyStateDecoration.Radar,
+        decoration = AperireEmptyStateDecoration.Interrupted,
+        tone = if (needsAuth) AperireEmptyStateTone.Neutral else AperireEmptyStateTone.Error,
         action = {
             if (needsAuth && selectedExtensionId != null) {
                 Button(
@@ -861,11 +863,12 @@ private fun DiscoverNoResultsEmpty(
     hasActiveFilters: Boolean,
     onResetFilters: () -> Unit,
 ) {
-    ExpressiveEmptyState(
+    AperireEmptyState(
         title = stringResource(R.string.discover_empty_results_title),
         description = stringResource(R.string.discover_empty_results_desc),
         icon = if (isSearchMode) AperireIcons.SearchOff else AperireIcons.Explore,
-        decoration = EmptyStateDecoration.Sparkles,
+        decoration = AperireEmptyStateDecoration.Catalog,
+        compact = true,
         action = if (hasActiveFilters) {
             {
                 FilledTonalButton(

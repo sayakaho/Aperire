@@ -58,10 +58,10 @@ import com.dollchestra.aperire.domain.book.Bookmark
 import com.dollchestra.aperire.domain.reader.ReaderSeekMath
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItemVariant
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
-import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.rememberIsolatedNestedScrollConnection
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedShape
@@ -113,12 +113,12 @@ fun BookmarkPane(
     isolateNestedScroll: Boolean = true
 ) {
     if (bookmarks.isEmpty()) {
-        ExpressiveEmptyState(
+        AperireEmptyState(
             title = stringResource(R.string.reader_bookmark_empty_title),
             description = stringResource(R.string.reader_bookmark_empty_desc),
             icon = AperireIcons.BookmarkBorder,
-            decoration = EmptyStateDecoration.Reading,
-            modifier = modifier.fillMaxSize()
+            decoration = AperireEmptyStateDecoration.Reading,
+            modifier = modifier.fillMaxSize(),
         )
         return
     }

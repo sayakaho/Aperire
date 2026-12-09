@@ -56,8 +56,9 @@ import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedColors
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
@@ -199,9 +200,10 @@ fun CategoryManagementContent(
                     .fillMaxSize()
                     .padding(contentPadding)
             ) {
-                ExpressiveEmptyState(
+                AperireEmptyState(
                     icon = AperireIcons.Category,
-                    title = stringResource(R.string.bookshelf_settings_category_empty)
+                    title = stringResource(R.string.bookshelf_settings_category_empty),
+                    decoration = AperireEmptyStateDecoration.Stacked,
                 )
             }
         } else {

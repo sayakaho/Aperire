@@ -41,9 +41,10 @@ import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.DirectionalSwitchContent
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedColors
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -168,10 +169,11 @@ fun GroupAliasManagementContent(
                         .padding(contentPadding)
                         .padding(horizontal = GroupAliasDefaults.EmptyHorizontalPadding)
                 ) {
-                    ExpressiveEmptyState(
+                    AperireEmptyState(
                         icon = AperireIcons.Merge,
                         title = stringResource(R.string.bookshelf_alias_empty_title),
-                        description = stringResource(R.string.bookshelf_alias_empty_desc)
+                        description = stringResource(R.string.bookshelf_alias_empty_desc),
+                        decoration = AperireEmptyStateDecoration.Stacked,
                     )
                 }
             } else {

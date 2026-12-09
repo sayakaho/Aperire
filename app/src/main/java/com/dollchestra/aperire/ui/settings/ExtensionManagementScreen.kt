@@ -57,9 +57,8 @@ import com.dollchestra.aperire.domain.extension.ExtensionRepositoryConfig
 import com.dollchestra.aperire.domain.extension.ExtensionRepositorySnapshot
 import com.dollchestra.aperire.domain.extension.SUPPORTED_EXTENSION_API_VERSION
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptySectionCard
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.settingsSections
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
@@ -531,12 +530,10 @@ fun ExtensionManagementContent(
                 ) {
                     if (state.installedItems.isEmpty()) {
                         block(key = "extensions_empty") {
-                            ExpressiveEmptyState(
+                            AperireEmptySectionCard(
                                 title = stringResource(R.string.discover_empty_extensions_title),
                                 description = stringResource(R.string.discover_empty_extensions_desc),
                                 icon = AperireIcons.Explore,
-                                decoration = EmptyStateDecoration.Radar,
-                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     } else {
@@ -562,12 +559,10 @@ fun ExtensionManagementContent(
                 ) {
                     if (state.repositories.isEmpty()) {
                         block(key = "repos_empty") {
-                            ExpressiveEmptyState(
+                            AperireEmptySectionCard(
                                 title = stringResource(R.string.extensions_management_repos_empty_title),
                                 description = stringResource(R.string.extensions_management_repos_empty_desc),
                                 icon = AperireIcons.Link,
-                                decoration = EmptyStateDecoration.Sparkles,
-                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     } else {

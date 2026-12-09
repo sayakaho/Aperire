@@ -218,6 +218,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogConfirmButton
 import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogDismissButton
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptySectionCard
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItemVariant
@@ -3650,33 +3651,18 @@ private fun BookDetailSheet(
                         }
 
                         item(key = "bookmarks_group") {
-                            SegmentedGroup(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = horizontalPadding)
-                            ) {
-                                if (animatedLoadState.bookmarks.isEmpty()) {
-                                    item(key = "bookmarks_empty") {
-                                        ExpressiveSegmentedListItem(
-                                            selected = false,
-                                            leadingContent = {
-                                                Icon(
-                                                    imageVector = AperireIcons.Bookmark,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.outline,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            },
-                                            content = {
-                                                Text(
-                                                    text = stringResource(R.string.book_detail_bookmarks_empty),
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.outline
-                                                )
-                                            }
-                                        )
-                                    }
-                                } else {
+                            if (animatedLoadState.bookmarks.isEmpty()) {
+                                AperireEmptySectionCard(
+                                    title = stringResource(R.string.book_detail_bookmarks_empty),
+                                    icon = AperireIcons.Bookmark,
+                                    modifier = Modifier.padding(horizontal = horizontalPadding),
+                                )
+                            } else {
+                                SegmentedGroup(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = horizontalPadding)
+                                ) {
                                     items(visibleBookmarks, key = { it.id }) { bookmark ->
                                         val chapterTitle = animatedLoadState.chapters
                                             .getOrNull(bookmark.chapterIndex)

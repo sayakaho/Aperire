@@ -122,10 +122,10 @@ import com.dollchestra.aperire.ui.components.currentJavaLocale
 import com.dollchestra.aperire.ui.designsystem.kit.AperireFastScrollerOverlay
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuAction
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
 import com.dollchestra.aperire.ui.designsystem.kit.rememberLazyListFastScrollState
@@ -454,7 +454,7 @@ fun BookImportContent(
                         contentPadding = contentPadding,
                         title = stringResource(R.string.book_management_scan_dirs_empty),
                         icon = AperireIcons.FolderOff,
-                        decoration = EmptyStateDecoration.Stacked,
+                        decoration = AperireEmptyStateDecoration.Stacked,
                         primaryLabel = stringResource(R.string.book_management_add_scan_dir),
                         primaryIcon = AperireIcons.Add,
                         onPrimaryClick = {
@@ -472,7 +472,7 @@ fun BookImportContent(
                         contentPadding = contentPadding,
                         title = stringResource(emptySpec.titleRes),
                         icon = emptySpec.icon,
-                        decoration = EmptyStateDecoration.Radar,
+                        decoration = AperireEmptyStateDecoration.Catalog,
                         primaryLabel = stringResource(emptySpec.primaryLabelRes),
                         primaryIcon = emptySpec.primaryIcon,
                         onPrimaryClick = {
@@ -907,7 +907,7 @@ private fun ImportEmptyStageContainer(
     contentPadding: PaddingValues,
     title: String,
     icon: ImageVector,
-    decoration: EmptyStateDecoration,
+    decoration: AperireEmptyStateDecoration,
     primaryLabel: String,
     primaryIcon: ImageVector,
     onPrimaryClick: () -> Unit,
@@ -919,7 +919,7 @@ private fun ImportEmptyStageContainer(
             .fillMaxSize()
             .padding(contentPadding)
     ) {
-        ExpressiveEmptyState(
+        AperireEmptyState(
             title = title,
             icon = icon,
             decoration = decoration,

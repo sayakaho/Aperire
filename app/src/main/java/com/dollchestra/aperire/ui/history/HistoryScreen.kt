@@ -52,10 +52,10 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.kit.DockScrollToTopEffect
-import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.aperireTopEdgeFade
 import com.dollchestra.aperire.ui.designsystem.kit.headerFeatherScrollOffsetPx
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
@@ -265,11 +265,11 @@ fun HistoryContent(
                                 .padding(horizontal = horizontalSafePadding)
                                 .padding(top = 48.dp, bottom = 32.dp)
                         ) {
-                            ExpressiveEmptyState(
+                            AperireEmptyState(
                                 icon = AperireIcons.LocalFlorist,
                                 title = stringResource(R.string.history_empty_title),
                                 description = stringResource(R.string.history_empty_desc),
-                                decoration = EmptyStateDecoration.Stacked
+                                decoration = AperireEmptyStateDecoration.Reading,
                             )
                         }
                     }

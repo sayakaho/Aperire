@@ -86,12 +86,14 @@ import com.dollchestra.aperire.ui.components.cloud.CloudTransferTopBarAction
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptySectionCard
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateTone
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
@@ -316,11 +318,12 @@ fun DiscoverWorkDetailScreen(
                         .fillMaxSize()
                         .padding(contentPadding),
                 ) {
-                    ExpressiveEmptyState(
+                    AperireEmptyState(
                         title = stringResource(R.string.discover_error_title),
                         description = resolveDiscoverErrorMessage(context, error),
                         icon = AperireIcons.ErrorOutline,
-                        decoration = EmptyStateDecoration.Radar,
+                        decoration = AperireEmptyStateDecoration.Interrupted,
+                        tone = AperireEmptyStateTone.Error,
                         action = {
                             Button(onClick = viewModel::load, shape = PillShape) {
                                 Text(stringResource(R.string.discover_retry))
@@ -510,11 +513,9 @@ private fun WorkDetailLoadedContent(
 
         if (orderedToc.isEmpty()) {
             item(key = "work_toc_empty") {
-                Text(
-                    text = stringResource(R.string.discover_work_toc_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                AperireEmptySectionCard(
+                    title = stringResource(R.string.discover_work_toc_empty),
+                    icon = AperireIcons.MenuBook,
                 )
             }
         } else {

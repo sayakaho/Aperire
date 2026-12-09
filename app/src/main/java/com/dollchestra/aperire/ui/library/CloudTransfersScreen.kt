@@ -50,11 +50,12 @@ import com.dollchestra.aperire.domain.library.CloudTransferStatus
 import com.dollchestra.aperire.domain.library.CloudTransferTask
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptySectionCard
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
-import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.onPressDownPrewarm
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
@@ -220,11 +221,11 @@ fun CloudTransfersContent(
                     .fillMaxSize()
                     .padding(contentPadding)
             ) {
-                ExpressiveEmptyState(
+                AperireEmptyState(
                     title = stringResource(R.string.cloud_transfers_empty_title),
                     description = stringResource(R.string.cloud_transfers_empty_subtitle),
                     icon = AperireIcons.CloudDone,
-                    decoration = EmptyStateDecoration.Sparkles,
+                    decoration = AperireEmptyStateDecoration.Sparkles,
                 )
             }
             return@AperireScaffold
@@ -285,29 +286,21 @@ fun CloudTransfersContent(
 
             if (filteredTasks.isEmpty()) {
                 item(key = "_filtered_empty") {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp)
-                    ) {
-                        ExpressiveEmptyState(
-                            title = when (effectiveFilter) {
-                                CloudTransferFilter.LocalImports -> stringResource(R.string.cloud_transfers_empty_imports)
-                                CloudTransferFilter.Downloads -> stringResource(R.string.cloud_transfers_empty_downloads)
-                                CloudTransferFilter.Uploads -> stringResource(R.string.cloud_transfers_empty_uploads)
-                                CloudTransferFilter.All -> stringResource(R.string.cloud_transfers_empty_title)
-                            },
-                            description = stringResource(R.string.cloud_transfers_empty_subtitle),
-                            icon = when (effectiveFilter) {
-                                CloudTransferFilter.LocalImports -> AperireIcons.MenuBook
-                                CloudTransferFilter.Downloads -> AperireIcons.CloudDownload
-                                CloudTransferFilter.Uploads -> AperireIcons.CloudUpload
-                                CloudTransferFilter.All -> AperireIcons.CloudDone
-                            },
-                            decoration = EmptyStateDecoration.Sparkles,
-                        )
-                    }
+                    AperireEmptySectionCard(
+                        title = when (effectiveFilter) {
+                            CloudTransferFilter.LocalImports -> stringResource(R.string.cloud_transfers_empty_imports)
+                            CloudTransferFilter.Downloads -> stringResource(R.string.cloud_transfers_empty_downloads)
+                            CloudTransferFilter.Uploads -> stringResource(R.string.cloud_transfers_empty_uploads)
+                            CloudTransferFilter.All -> stringResource(R.string.cloud_transfers_empty_title)
+                        },
+                        description = stringResource(R.string.cloud_transfers_empty_subtitle),
+                        icon = when (effectiveFilter) {
+                            CloudTransferFilter.LocalImports -> AperireIcons.MenuBook
+                            CloudTransferFilter.Downloads -> AperireIcons.CloudDownload
+                            CloudTransferFilter.Uploads -> AperireIcons.CloudUpload
+                            CloudTransferFilter.All -> AperireIcons.CloudDone
+                        },
+                    )
                 }
             }
 

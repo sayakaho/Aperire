@@ -209,8 +209,8 @@ import com.dollchestra.aperire.ui.components.book.BookGroupSelection
 import com.dollchestra.aperire.ui.components.book.preloadBookCovers
 import java.io.File
 import kotlin.math.roundToInt
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
-import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.BUNKOBON_ASPECT_RATIO
@@ -3379,10 +3379,11 @@ private fun BookshelfCategoryEmptyState(
             } else {
                 stringResource(R.string.search_filter_not_found)
             }
-            ExpressiveEmptyState(
+            AperireEmptyState(
                 icon = AperireIcons.Search,
                 title = emptyTitle,
-                decoration = EmptyStateDecoration.Radar,
+                decoration = AperireEmptyStateDecoration.Catalog,
+                compact = true,
                 action = when {
                     showSwitchToAllAction -> {
                         {
@@ -3402,10 +3403,11 @@ private fun BookshelfCategoryEmptyState(
                 }
             )
         } else {
-            ExpressiveEmptyState(
+            AperireEmptyState(
                 icon = AperireIcons.Explore,
                 title = stringResource(R.string.bookshelf_empty_title),
-                description = stringResource(R.string.bookshelf_empty_desc)
+                description = stringResource(R.string.bookshelf_empty_desc),
+                decoration = AperireEmptyStateDecoration.Sparkles,
             )
         }
     }

@@ -82,9 +82,10 @@ import com.dollchestra.aperire.domain.extension.ExtensionAuthSpec
 import com.dollchestra.aperire.domain.extension.ExtensionAuthStatus
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateTone
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -602,11 +603,12 @@ private fun ExtensionLoginContentBody(
 
         error != null -> {
             Box(contentAlignment = Alignment.Center, modifier = modifier) {
-                ExpressiveEmptyState(
+                AperireEmptyState(
                     title = stringResource(R.string.discover_error_title),
                     description = resolveDiscoverErrorMessage(context, error),
                     icon = AperireIcons.ErrorOutline,
-                    decoration = EmptyStateDecoration.Radar,
+                    decoration = AperireEmptyStateDecoration.Interrupted,
+                    tone = AperireEmptyStateTone.Error,
                     action = {
                         Button(onClick = onRetry, shape = PillShape) {
                             Text(stringResource(R.string.discover_retry))
@@ -618,11 +620,11 @@ private fun ExtensionLoginContentBody(
 
         authSpec == null -> {
             Box(contentAlignment = Alignment.Center, modifier = modifier) {
-                ExpressiveEmptyState(
+                AperireEmptyState(
                     title = stringResource(R.string.discover_login_unsupported),
                     description = state.extensionName,
                     icon = AperireIcons.AccountCircle,
-                    decoration = EmptyStateDecoration.Radar,
+                    decoration = AperireEmptyStateDecoration.Interrupted,
                 )
             }
         }

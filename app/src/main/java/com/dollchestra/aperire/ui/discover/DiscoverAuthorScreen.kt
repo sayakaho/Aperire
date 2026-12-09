@@ -41,10 +41,12 @@ import com.dollchestra.aperire.domain.extension.RemoteAuthorProfile
 import com.dollchestra.aperire.domain.extension.RemoteWorkSummary
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptySectionCard
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateTone
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.designsystem.kit.EmptyStateDecoration
-import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
@@ -233,11 +235,12 @@ fun DiscoverAuthorScreen(
                         .fillMaxSize()
                         .padding(contentPadding),
                 ) {
-                    ExpressiveEmptyState(
+                    AperireEmptyState(
                         title = stringResource(R.string.discover_error_title),
                         description = resolveDiscoverErrorMessage(context, error),
                         icon = AperireIcons.ErrorOutline,
-                        decoration = EmptyStateDecoration.Radar,
+                        decoration = AperireEmptyStateDecoration.Interrupted,
+                        tone = AperireEmptyStateTone.Error,
                         action = {
                             Button(onClick = viewModel::refresh, shape = PillShape) {
                                 Text(stringResource(R.string.discover_retry))
@@ -303,11 +306,9 @@ fun DiscoverAuthorScreen(
 
                     if (state.works.isEmpty()) {
                         item(key = "author_works_empty") {
-                            ExpressiveEmptyState(
+                            AperireEmptySectionCard(
                                 title = stringResource(R.string.discover_author_empty_works),
                                 icon = AperireIcons.MenuBook,
-                                decoration = EmptyStateDecoration.Reading,
-                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     } else {
