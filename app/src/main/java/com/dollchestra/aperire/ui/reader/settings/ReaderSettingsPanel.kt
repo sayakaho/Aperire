@@ -40,6 +40,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.kit.AdaptiveSheetEdge
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
@@ -279,7 +280,9 @@ internal fun ReaderSettingsDock(
     onCategorySelected: (ReaderSettingsCategory) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    FloatingDockSurface(modifier = modifier.fadeDuringSliderPeek()) {
+    FloatingDockSurface(
+        modifier = modifier.fadeDuringSliderPeek(shadowBleed = AperireShadowLevel.Floating),
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),

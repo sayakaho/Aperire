@@ -76,9 +76,11 @@ import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayout
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.SheetShape
+import com.dollchestra.aperire.ui.designsystem.theme.aperireShadowBleedGraphicsLayer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -137,11 +139,17 @@ val LocalSliderPeekController = staticCompositionLocalOf<SliderPeekController?> 
 val LocalSliderPeekProgress = compositionLocalOf<() -> Float> { { 0f } }
 
 @Composable
-fun Modifier.fadeDuringSliderPeek(): Modifier {
+fun Modifier.fadeDuringSliderPeek(shadowBleed: AperireShadowLevel? = null): Modifier {
     if (LocalSliderPeekController.current == null) return this
     val peekProgress = LocalSliderPeekProgress.current
-    return this.graphicsLayer {
-        alpha = (1f - peekProgress()).coerceIn(0f, 1f)
+    return if (shadowBleed != null) {
+        this.aperireShadowBleedGraphicsLayer(level = shadowBleed) {
+            alpha = (1f - peekProgress()).coerceIn(0f, 1f)
+        }
+    } else {
+        this.graphicsLayer {
+            alpha = (1f - peekProgress()).coerceIn(0f, 1f)
+        }
     }
 }
 

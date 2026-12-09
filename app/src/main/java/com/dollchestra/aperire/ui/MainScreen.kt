@@ -125,8 +125,10 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
 import com.dollchestra.aperire.ui.designsystem.kit.rememberDockScrollToTopController
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.LocalThemeRevealController
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.aperireShadowBleedGraphicsLayer
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.discover.DiscoverScreen
 import com.dollchestra.aperire.ui.discover.DiscoverViewModel
@@ -182,6 +184,11 @@ private const val DOCK_ACCESSORY_VISIBILITY_THRESHOLD = 0.001f
 private const val DOCK_SEARCH_BORDER_VISIBILITY_THRESHOLD = 0.01f
 private const val DOCK_SEARCH_BORDER_IDLE_ALPHA = 0.48f
 private const val DOCK_SEARCH_BORDER_FOCUSED_ALPHA = 0.42f
+private const val SLOT_DOCK_TABS = 0
+private const val SLOT_DOCK_SEARCH = 1
+private const val SLOT_DOCK_ACCESSORY = 2
+private const val SLOT_SEARCH_LEADING = 0
+private const val SLOT_SEARCH_INPUT = 1
 private val DOCK_ITEM_GAP = 10.dp
 private val DOCK_TABS_ITEM_SPACING = 4.dp
 private val DOCK_TABS_HORIZONTAL_PADDING = 6.dp
@@ -194,10 +201,9 @@ private val DOCK_SEARCH_INPUT_SLIDE_DISTANCE = 10.dp
 private val DOCK_SEARCH_LEADING_EXPANDED_WIDTH = 52.dp
 private val DOCK_SEARCH_LEADING_BUTTON_SIZE = 40.dp
 private val DOCK_SEARCH_TRAILING_PADDING = 12.dp
-private val DOCK_SEARCH_ACCESSORY_GAP = 6.dp
+private val DOCK_SEARCH_ACCESSORY_GAP = 3.5.dp
 private val DOCK_SEARCH_ACCESSORY_SLIDE = 10.dp
 private val DOCK_SEARCH_STRIP_ITEM_SPACING = 8.dp
-private val DOCK_SEARCH_STRIP_VERTICAL_PADDING = 2.dp
 private val DOCK_SELECTION_HIDE_SLIDE = 20.dp
 
 // region 1. Contracts & Navigation Policy
@@ -958,7 +964,7 @@ fun MainScreenContent(
                     }
                 }
             }
-            .graphicsLayer {
+            .aperireShadowBleedGraphicsLayer(level = AperireShadowLevel.Floating) {
                 val navHide = navBarHideProgressProvider().coerceIn(0f, 1f)
                 val selectionHide = selectionHideProgressState.value.coerceIn(0f, 1f)
                 alpha = (1f - navHide) * (1f - selectionHide)
@@ -1261,14 +1267,19 @@ fun MainFloatingNavBar(
         expandedSearchWidthHolder[0] = expandedSearchMaxWidth.coerceAtLeast(dockHeight)
 
         val searchMaxWidth = expandedSearchMaxWidth.coerceAtLeast(dockHeight)
-        val tabsPlaceable = measurables[0].measure(Constraints(maxWidth = dockRowMaxWidth, maxHeight = dockHeight))
-        val searchPlaceable = measurables[1].measure(Constraints(maxWidth = searchMaxWidth, maxHeight = dockHeight))
+        val currentSearchWidth = lerp(dockHeight, searchMaxWidth, expansion).coerceIn(dockHeight, searchMaxWidth)
+        val tabsPlaceable = measurables[SLOT_DOCK_TABS].measure(
+            Constraints(maxWidth = dockRowMaxWidth, maxHeight = dockHeight),
+        )
+        val searchPlaceable = measurables[SLOT_DOCK_SEARCH].measure(
+            Constraints.fixed(currentSearchWidth, dockHeight),
+        )
         val stripProgress = expansion.progressIn(DOCK_SEARCH_ACCESSORY_FADE_IN_START, 1f)
         val showAccessory = isSearchActive || stripProgress > DOCK_ACCESSORY_VISIBILITY_THRESHOLD
         val accessoryWidth = (expandedSearchMaxWidth + horizontalMarginPx * 2).coerceAtMost(fullWidth)
         val accessoryStartX = (expandedSearchStartX - horizontalMarginPx).coerceIn(0, (fullWidth - accessoryWidth).coerceAtLeast(0))
-        val accessoryPlaceable = if (showAccessory && measurables.size > 2) {
-            measurables[2].measure(Constraints(minWidth = accessoryWidth, maxWidth = accessoryWidth))
+        val accessoryPlaceable = if (showAccessory && measurables.size > SLOT_DOCK_ACCESSORY) {
+            measurables[SLOT_DOCK_ACCESSORY].measure(Constraints(minWidth = accessoryWidth, maxWidth = accessoryWidth))
         } else {
             null
         }
@@ -1316,7 +1327,7 @@ private fun DockTabsPill(
 ) {
     FloatingDockSurface(
         modifier = Modifier
-            .graphicsLayer {
+            .aperireShadowBleedGraphicsLayer(level = AperireShadowLevel.Floating) {
                 val progress = expansionProvider().progressIn(0f, DOCK_TABS_FADE_OUT_END)
                 alpha = 1f - progress
                 val scale = lerp(1f, DOCK_TABS_EXIT_SCALE, progress)
@@ -1582,14 +1593,6 @@ private fun DockSearchPill(
                     }
                 }
             },
-            modifier = Modifier.layout { measurable, constraints ->
-                val capSize = DockMetrics.Height.roundToPx()
-                val targetExpandedWidth = expandedWidthPxProvider().coerceAtLeast(capSize)
-                val currentWidth = lerp(capSize, targetExpandedWidth, expansionProvider())
-                    .coerceIn(capSize, constraints.maxWidth.coerceAtLeast(capSize))
-                val placeable = measurable.measure(Constraints.fixed(currentWidth, capSize))
-                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-            },
         ) { measurables, constraints ->
             val currentWidth = constraints.maxWidth
             val height = constraints.maxHeight
@@ -1597,8 +1600,8 @@ private fun DockSearchPill(
             val leadingWidth = lerp(height, expandedLeadingWidth, expansionProvider())
             val currentInputWindowWidth = (currentWidth - leadingWidth).coerceAtLeast(0)
 
-            val leadingCap = measurables[0].measure(Constraints.fixed(leadingWidth, height))
-            val textInput = measurables[1].measure(Constraints.fixed(currentInputWindowWidth, height))
+            val leadingCap = measurables[SLOT_SEARCH_LEADING].measure(Constraints.fixed(leadingWidth, height))
+            val textInput = measurables[SLOT_SEARCH_INPUT].measure(Constraints.fixed(currentInputWindowWidth, height))
 
             layout(currentWidth, height) {
                 leadingCap.placeRelative(0, 0)
@@ -1633,8 +1636,10 @@ private fun DockSearchAccessoryStrip(
                 .then(if (isSearchActive) Modifier else Modifier.clearAndSetSemantics {})
                 .horizontalScroll(scrollState)
                 .padding(
-                    horizontal = DockMetrics.HorizontalMargin,
-                    vertical = DOCK_SEARCH_STRIP_VERTICAL_PADDING,
+                    start = DockMetrics.HorizontalMargin,
+                    top = AperireShadowLevel.Subtle.bleedTop,
+                    end = DockMetrics.HorizontalMargin,
+                    bottom = AperireShadowLevel.Subtle.bleedBottom,
                 ),
             content = content,
         )

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ChipColors
-import androidx.compose.material3.ChipElevation
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -26,7 +25,6 @@ import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableChipColors
-import androidx.compose.material3.SelectableChipElevation
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
@@ -67,7 +65,9 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
+import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 
 // region 1. 入口与契约
 
@@ -95,8 +95,6 @@ private object AperireChipDefaults {
 
     val FloatingBorderWidth: Dp = 0.5.dp
     const val FloatingBorderAlpha: Float = 0.55f
-    val FloatingElevation: Dp = 2.dp
-    val FloatingPressedElevation: Dp = 1.dp
 
     val MorphCornerUnselected: Dp = 8.dp
     val MorphCornerPressed: Dp = 12.dp
@@ -149,35 +147,62 @@ fun AperireFilterChip(
         else -> null
     }
 
-    FilterChip(
-        selected = selected,
-        onClick = {
-            haptics.toggle(!selected)
-            onClick()
-        },
-        enabled = enabled,
-        shapes = FilterChipDefaults.shapes(),
-        interactionSource = interactionSource,
-        colors = filterChipColorsFor(surfaceStyle, tone),
-        elevation = filterChipElevationFor(surfaceStyle),
-        border = filterChipBorderFor(surfaceStyle, enabled, selected),
-        leadingIcon = resolvedLeadingIcon,
-        trailingIcon = trailingIcon,
-        label = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                textAlign = labelTextAlign,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .then(if (labelTextAlign != null) Modifier.fillMaxWidth() else Modifier)
-                    .then(if (maxLabelWidth != Dp.Unspecified) Modifier.widthIn(max = maxLabelWidth) else Modifier),
-            )
-        },
-        modifier = modifier,
-    )
+    val labelContent: @Composable () -> Unit = {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            textAlign = labelTextAlign,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .then(if (labelTextAlign != null) Modifier.fillMaxWidth() else Modifier)
+                .then(if (maxLabelWidth != Dp.Unspecified) Modifier.widthIn(max = maxLabelWidth) else Modifier),
+        )
+    }
+    val onChipClick = {
+        haptics.toggle(!selected)
+        onClick()
+    }
+    val colors = filterChipColorsFor(surfaceStyle, tone)
+    val border = filterChipBorderFor(surfaceStyle, enabled, selected)
+
+    if (surfaceStyle == AperireChipSurfaceStyle.Floating) {
+        val resolvedInteractionSource = interactionSource ?: remember { MutableInteractionSource() }
+        val floatingShape = rememberChipMorphShape(
+            interactionSource = resolvedInteractionSource,
+            selected = selected,
+        )
+        FilterChip(
+            selected = selected,
+            onClick = onChipClick,
+            enabled = enabled,
+            shape = floatingShape,
+            interactionSource = resolvedInteractionSource,
+            colors = colors,
+            elevation = FilterChipDefaults.filterChipElevation(),
+            border = border,
+            leadingIcon = resolvedLeadingIcon,
+            trailingIcon = trailingIcon,
+            label = labelContent,
+            modifier = modifier.aperireDropShadow(shape = floatingShape, level = AperireShadowLevel.Subtle),
+        )
+    } else {
+        FilterChip(
+            selected = selected,
+            onClick = onChipClick,
+            enabled = enabled,
+            shapes = FilterChipDefaults.shapes(),
+            interactionSource = interactionSource,
+            colors = colors,
+            elevation = FilterChipDefaults.filterChipElevation(),
+            border = border,
+            leadingIcon = resolvedLeadingIcon,
+            trailingIcon = trailingIcon,
+            label = labelContent,
+            modifier = modifier,
+        )
+    }
 }
 
 /**
@@ -340,7 +365,7 @@ fun AperireInputChip(
         shape = shape,
         interactionSource = interactionSource,
         colors = inputChipColorsFor(surfaceStyle),
-        elevation = inputChipElevationFor(surfaceStyle),
+        elevation = InputChipDefaults.inputChipElevation(),
         border = inputChipBorderFor(surfaceStyle, enabled, selected),
         leadingIcon = leadingIcon?.let { icon ->
             {
@@ -375,7 +400,11 @@ fun AperireInputChip(
                 },
             )
         },
-        modifier = modifier,
+        modifier = if (surfaceStyle == AperireChipSurfaceStyle.Floating) {
+            modifier.aperireDropShadow(shape = shape, level = AperireShadowLevel.Subtle)
+        } else {
+            modifier
+        },
     )
 }
 
@@ -402,7 +431,7 @@ fun AperireSuggestionChip(
         shape = shape,
         interactionSource = interactionSource,
         colors = suggestionChipColorsFor(surfaceStyle),
-        elevation = suggestionChipElevationFor(surfaceStyle),
+        elevation = SuggestionChipDefaults.suggestionChipElevation(),
         border = suggestionChipBorderFor(surfaceStyle, enabled),
         icon = leadingIcon?.let { icon ->
             {
@@ -426,7 +455,11 @@ fun AperireSuggestionChip(
                 },
             )
         },
-        modifier = modifier,
+        modifier = if (surfaceStyle == AperireChipSurfaceStyle.Floating) {
+            modifier.aperireDropShadow(shape = shape, level = AperireShadowLevel.Subtle)
+        } else {
+            modifier
+        },
     )
 }
 
@@ -618,18 +651,6 @@ private fun filterChipColorsFor(
 }
 
 @Composable
-private fun filterChipElevationFor(surfaceStyle: AperireChipSurfaceStyle): SelectableChipElevation =
-    when (surfaceStyle) {
-        AperireChipSurfaceStyle.Standard -> FilterChipDefaults.filterChipElevation()
-        AperireChipSurfaceStyle.Floating -> FilterChipDefaults.elevatedFilterChipElevation(
-            elevation = AperireChipDefaults.FloatingElevation,
-            pressedElevation = AperireChipDefaults.FloatingPressedElevation,
-            focusedElevation = AperireChipDefaults.FloatingElevation,
-            hoveredElevation = AperireChipDefaults.FloatingElevation,
-        )
-    }
-
-@Composable
 private fun filterChipBorderFor(
     surfaceStyle: AperireChipSurfaceStyle,
     enabled: Boolean,
@@ -663,18 +684,6 @@ private fun inputChipColorsFor(surfaceStyle: AperireChipSurfaceStyle): Selectabl
 }
 
 @Composable
-private fun inputChipElevationFor(surfaceStyle: AperireChipSurfaceStyle): SelectableChipElevation =
-    when (surfaceStyle) {
-        AperireChipSurfaceStyle.Standard -> InputChipDefaults.inputChipElevation()
-        AperireChipSurfaceStyle.Floating -> InputChipDefaults.inputChipElevation(
-            elevation = AperireChipDefaults.FloatingElevation,
-            pressedElevation = AperireChipDefaults.FloatingPressedElevation,
-            focusedElevation = AperireChipDefaults.FloatingElevation,
-            hoveredElevation = AperireChipDefaults.FloatingElevation,
-        )
-    }
-
-@Composable
 private fun inputChipBorderFor(
     surfaceStyle: AperireChipSurfaceStyle,
     enabled: Boolean,
@@ -705,18 +714,6 @@ private fun suggestionChipColorsFor(surfaceStyle: AperireChipSurfaceStyle): Chip
         )
     }
 }
-
-@Composable
-private fun suggestionChipElevationFor(surfaceStyle: AperireChipSurfaceStyle): ChipElevation =
-    when (surfaceStyle) {
-        AperireChipSurfaceStyle.Standard -> SuggestionChipDefaults.suggestionChipElevation()
-        AperireChipSurfaceStyle.Floating -> SuggestionChipDefaults.elevatedSuggestionChipElevation(
-            elevation = AperireChipDefaults.FloatingElevation,
-            pressedElevation = AperireChipDefaults.FloatingPressedElevation,
-            focusedElevation = AperireChipDefaults.FloatingElevation,
-            hoveredElevation = AperireChipDefaults.FloatingElevation,
-        )
-    }
 
 @Composable
 private fun suggestionChipBorderFor(

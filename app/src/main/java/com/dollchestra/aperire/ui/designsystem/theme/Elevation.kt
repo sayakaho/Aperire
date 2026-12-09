@@ -1,17 +1,23 @@
 package com.dollchestra.aperire.ui.designsystem.theme
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 
 /**
  * 统一 2D 双层软阴影阶梯（主方向柔影 + 紧贴接触环境影）与对应零裁切安全留白。
@@ -163,3 +169,42 @@ fun Modifier.aperireDropShadow(
     }
     return this.then(shadowModifier)
 }
+
+/**
+ * 为外含 2D [aperireDropShadow] 的节点提供零布局侵入的阴影安全离屏图层。
+ * 对外保持净内容尺寸不变，同时在 `graphicsLayer` 内扩展 [level] 对应的 `bleedInsets`
+ * 并自动重映射 `transformOrigin` 至净内容坐标系，避免 `alpha < 1` 离屏合成硬裁切外扩软阴影。
+ */
+fun Modifier.aperireShadowBleedGraphicsLayer(
+    level: AperireShadowLevel,
+    block: GraphicsLayerScope.() -> Unit,
+): Modifier = this
+    .layout { measurable, constraints ->
+        val bleedH = level.bleedHorizontal.roundToPx()
+        val bleedTop = level.bleedTop.roundToPx()
+        val bleedBottom = level.bleedBottom.roundToPx()
+        val extraW = bleedH * 2
+        val extraH = bleedTop + bleedBottom
+        val placeable = measurable.measure(constraints.offset(horizontal = extraW, vertical = extraH))
+        val netW = (placeable.width - extraW).coerceAtLeast(0)
+        val netH = (placeable.height - extraH).coerceAtLeast(0)
+        layout(netW, netH) {
+            placeable.place(-bleedH, -bleedTop)
+        }
+    }
+    .graphicsLayer {
+        block()
+        if (size.width > 0f && size.height > 0f) {
+            val bleedHPx = level.bleedHorizontal.roundToPx().toFloat()
+            val bleedTopPx = level.bleedTop.roundToPx().toFloat()
+            val bleedBottomPx = level.bleedBottom.roundToPx().toFloat()
+            val netW = (size.width - bleedHPx * 2f).coerceAtLeast(0f)
+            val netH = (size.height - bleedTopPx - bleedBottomPx).coerceAtLeast(0f)
+            val origin = transformOrigin
+            transformOrigin = TransformOrigin(
+                pivotFractionX = (bleedHPx + origin.pivotFractionX * netW) / size.width,
+                pivotFractionY = (bleedTopPx + origin.pivotFractionY * netH) / size.height,
+            )
+        }
+    }
+    .padding(level.bleedInsets)
