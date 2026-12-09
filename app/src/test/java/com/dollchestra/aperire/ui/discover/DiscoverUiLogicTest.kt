@@ -8,12 +8,15 @@ import com.dollchestra.aperire.domain.book.ShelfState
 import com.dollchestra.aperire.domain.book.extractLocalRelativeSubdirectories
 import com.dollchestra.aperire.domain.book.isOpeningAsCover
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
+import com.dollchestra.aperire.data.extension.repo.InstalledExtensionRecord
 import com.dollchestra.aperire.domain.extension.DateRangeFilterValue
 import com.dollchestra.aperire.domain.extension.DateRangePreset
+import com.dollchestra.aperire.domain.extension.ExtensionAuthRequiredException
 import com.dollchestra.aperire.domain.extension.ExtensionAuthSpec
 import com.dollchestra.aperire.domain.extension.ExtensionAuthStatus
 import com.dollchestra.aperire.domain.extension.ExtensionCapabilities
 import com.dollchestra.aperire.domain.extension.ExtensionDownloadSpec
+import com.dollchestra.aperire.domain.extension.ExtensionManifest
 import com.dollchestra.aperire.domain.extension.FeedSpec
 import com.dollchestra.aperire.domain.extension.FilterFieldSpec
 import com.dollchestra.aperire.domain.extension.FilterOption
@@ -21,9 +24,12 @@ import com.dollchestra.aperire.domain.extension.FilterOptionGroup
 import com.dollchestra.aperire.domain.extension.FilterPlacement
 import com.dollchestra.aperire.domain.extension.FilterRole
 import com.dollchestra.aperire.domain.extension.FilterValueMap
+import com.dollchestra.aperire.domain.extension.PagedResult
 import com.dollchestra.aperire.domain.extension.RangeFilterValue
 import com.dollchestra.aperire.domain.extension.RangePreset
+import com.dollchestra.aperire.domain.extension.RemoteWorkSummary
 import com.dollchestra.aperire.domain.extension.UserCollectionSpec
+import java.io.IOException
 import com.dollchestra.aperire.domain.library.CloudTransferDirection
 import com.dollchestra.aperire.domain.library.CloudTransferSnapshot
 import com.dollchestra.aperire.domain.library.CloudTransferStatus
@@ -388,5 +394,82 @@ class DiscoverUiLogicTest {
         assertTrue(resolveShowDiscoverTab(DiscoverTabVisibility.Auto, hasInstalledExtensions = true))
         assertTrue(resolveShowDiscoverTab(DiscoverTabVisibility.AlwaysShow, hasInstalledExtensions = false))
         assertFalse(resolveShowDiscoverTab(DiscoverTabVisibility.AlwaysHide, hasInstalledExtensions = true))
+    }
+
+    @Test
+    fun discoverUiState_resetsStaleWorksOnContextChangeAndHandlesPullRefreshFailure() {
+        val sampleWork = RemoteWorkSummary(
+            workId = "w1",
+            title = "Ranking Work",
+            authorName = "Author",
+            webUrl = "https://source.example/works/w1",
+        )
+        val extRecord = InstalledExtensionRecord(
+            manifest = ExtensionManifest(
+                id = "com.example.source",
+                name = "Example",
+                version = "1.0.0",
+                lang = "ja",
+                domains = listOf("source.example"),
+            ),
+        )
+        val loadedRanking = DiscoverUiState(
+            extensions = listOf(extRecord),
+            selectedExtensionId = "com.example.source",
+            activeFeedId = "rankings",
+            works = listOf(sampleWork),
+            page = 3,
+            hasNextPage = true,
+            isSelectionMode = true,
+            selectedWorkIds = setOf("w1"),
+        )
+        assertFalse(loadedRanking.canPullToRefresh)
+
+        val switchedToRecent = loadedRanking.resetForContextChange(loading = true).copy(activeFeedId = "recent")
+        assertTrue(switchedToRecent.works.isEmpty())
+        assertEquals(1, switchedToRecent.page)
+        assertFalse(switchedToRecent.hasNextPage)
+        assertTrue(switchedToRecent.isLoading)
+        assertFalse(switchedToRecent.isRefreshing)
+        assertFalse(switchedToRecent.isSelectionMode)
+        assertFalse(switchedToRecent.canPullToRefresh)
+        assertEquals("com.example.source|recent", switchedToRecent.listScopeKey)
+
+        val failedInitial = switchedToRecent.withPageFailure(IOException("connection closed"), append = false)
+        assertFalse(failedInitial.isLoading)
+        assertTrue(failedInitial.error is IOException)
+        assertTrue(failedInitial.works.isEmpty())
+
+        val reloaded = failedInitial.withPageSuccess(
+            PagedResult(items = listOf(sampleWork), page = 1, hasNextPage = false),
+            append = false,
+        )
+        assertTrue(reloaded.canPullToRefresh)
+        assertEquals(1, reloaded.works.size)
+
+        // Pull-to-refresh transient failure preserves existing items and clears isRefreshing.
+        val failedPull = reloaded.copy(isRefreshing = true).withPageFailure(
+            err = IOException("connection closed"),
+            append = false,
+            isPullRefresh = true,
+        )
+        assertFalse(failedPull.isRefreshing)
+        assertNull(failedPull.error)
+        assertEquals(listOf(sampleWork), failedPull.works)
+
+        // Pull-to-refresh auth expiry clears items and flips auth state to logged out.
+        val failedPullAuth = reloaded.copy(
+            activeCollectionId = "following",
+            authStatus = ExtensionAuthStatus(isLoggedIn = true),
+            isRefreshing = true,
+        ).withPageFailure(
+            err = ExtensionAuthRequiredException("com.example.source"),
+            append = false,
+            isPullRefresh = true,
+        )
+        assertFalse(failedPullAuth.isRefreshing)
+        assertTrue(failedPullAuth.works.isEmpty())
+        assertEquals(false, failedPullAuth.authStatus?.isLoggedIn)
+        assertTrue(failedPullAuth.error is ExtensionAuthRequiredException)
     }
 }

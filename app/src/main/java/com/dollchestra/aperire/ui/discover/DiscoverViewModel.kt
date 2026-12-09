@@ -72,6 +72,7 @@ data class DiscoverUiState(
     val page: Int = 1,
     val hasNextPage: Boolean = false,
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
     val error: Throwable? = null,
     val loadMoreError: Throwable? = null,
@@ -96,6 +97,25 @@ data class DiscoverUiState(
 
     val isCollectionSignInRequired: Boolean
         get() = !isSearchMode && activeCollectionId != null && authStatus?.isLoggedIn != true
+
+    val canPullToRefresh: Boolean
+        get() = selectedExtensionId != null &&
+            extensions.isNotEmpty() &&
+            !isSelectionMode &&
+            !isCollectionSignInRequired &&
+            !isLoading
+
+    val isBusy: Boolean
+        get() = isLoading || isRefreshing || isLoadingMore
+
+    val canLoadNextPage: Boolean
+        get() = hasNextPage && !isBusy
+
+    val hasActiveOrLoadingContent: Boolean
+        get() = error == null && (works.isNotEmpty() || isLoading)
+
+    val listScopeKey: String
+        get() = "${selectedExtensionId.orEmpty()}|${if (isSearchMode) "search" else activeCollectionId ?: activeFeedId.orEmpty()}"
 
     val activeFilterSpecs: List<FilterFieldSpec>
         get() = when {
@@ -151,6 +171,12 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     )
     val tabActivationRequests: SharedFlow<DiscoverTabActivationRequest> = _tabActivationRequests.asSharedFlow()
 
+    private val _refreshErrors = MutableSharedFlow<Throwable>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val refreshErrors: SharedFlow<Throwable> = _refreshErrors.asSharedFlow()
+
     private val requestEpoch = AtomicLong(0L)
     private val authEpoch = AtomicLong(0L)
     private var loadJob: Job? = null
@@ -175,11 +201,12 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
             return
         }
         loadJob?.cancel()
+        requestEpoch.incrementAndGet()
         authJob?.cancel()
         dynamicOptionJobs.values.forEach { it.cancel() }
         dynamicOptionJobs.clear()
         _uiState.update {
-            it.copy(
+            it.resetForContextChange(loading = true).copy(
                 selectedExtensionId = extensionId,
                 capabilities = null,
                 authStatus = null,
@@ -192,13 +219,6 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
                 dynamicFilterOptions = emptyMap(),
                 isFilterSheetVisible = false,
                 filterSheetInitialFieldKey = null,
-                works = emptyList(),
-                page = 1,
-                hasNextPage = false,
-                error = null,
-                loadMoreError = null,
-                isSelectionMode = false,
-                selectedWorkIds = emptySet(),
             )
         }
         loadExtensionCapabilities(extensionId)
@@ -207,21 +227,17 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     fun selectFeed(feedId: String) {
         val state = _uiState.value
         val isSameFeedActive = !state.isSearchMode && state.activeCollectionId == null && state.activeFeedId == feedId
-        if (isSameFeedActive && state.works.isNotEmpty() && state.error == null) {
+        if (isSameFeedActive && state.hasActiveOrLoadingContent) {
             return
         }
         val feedSpec = state.capabilities?.feeds?.firstOrNull { it.id == feedId } ?: return
         val existingFilters = state.feedFilters[feedId] ?: buildDefaultFilters(feedSpec.filters)
         _uiState.update {
-            it.copy(
+            it.resetForContextChange(loading = true).copy(
                 isSearchMode = false,
                 activeCollectionId = null,
                 activeFeedId = feedId,
                 feedFilters = it.feedFilters + (feedId to existingFilters),
-                error = null,
-                loadMoreError = null,
-                isSelectionMode = false,
-                selectedWorkIds = emptySet(),
             )
         }
         loadFirstPage()
@@ -230,27 +246,21 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     fun selectCollection(collectionId: String) {
         val state = _uiState.value
         val isSameCollectionActive = !state.isSearchMode && state.activeCollectionId == collectionId
-        if (isSameCollectionActive && state.works.isNotEmpty() && state.error == null) {
+        if (isSameCollectionActive && state.hasActiveOrLoadingContent) {
             return
         }
         val collectionSpec = state.capabilities?.auth?.collections?.firstOrNull { it.id == collectionId } ?: return
         loadJob?.cancel()
+        requestEpoch.incrementAndGet()
+        val isLoggedIn = state.authStatus?.isLoggedIn == true
+        val needsInitialAuthProbe = state.authStatus == null
         _uiState.update {
-            it.copy(
+            it.resetForContextChange(loading = isLoggedIn || needsInitialAuthProbe).copy(
                 isSearchMode = false,
                 activeCollectionId = collectionSpec.id,
-                works = emptyList(),
-                page = 1,
-                hasNextPage = false,
-                isLoading = false,
-                isLoadingMore = false,
-                error = null,
-                loadMoreError = null,
-                isSelectionMode = false,
-                selectedWorkIds = emptySet(),
             )
         }
-        if (state.authStatus?.isLoggedIn == true) {
+        if (isLoggedIn) {
             loadFirstPage()
         } else {
             refreshAuthStatus(loadCollectionIfAuthenticated = true)
@@ -279,17 +289,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
             if (shouldLoadCollection && (!wasLoggedIn || current.works.isEmpty())) {
                 loadFirstPage()
             } else if (!status.isLoggedIn && current.activeCollectionId != null) {
-                _uiState.update {
-                    it.copy(
-                        works = emptyList(),
-                        page = 1,
-                        hasNextPage = false,
-                        isLoading = false,
-                        error = null,
-                        isSelectionMode = false,
-                        selectedWorkIds = emptySet(),
-                    )
-                }
+                _uiState.update { it.resetForContextChange(loading = false) }
             }
         }
     }
@@ -331,13 +331,9 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
             state.searchFilters
         }
         _uiState.update {
-            it.copy(
+            it.resetForContextChange(loading = true).copy(
                 isSearchMode = true,
                 searchFilters = defaultSearchFilters,
-                error = null,
-                loadMoreError = null,
-                isSelectionMode = false,
-                selectedWorkIds = emptySet(),
             )
         }
         loadFirstPage()
@@ -346,20 +342,19 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     fun exitSearchMode() {
         val state = _uiState.value
         if (!state.isSearchMode) return
+        val needsCollectionSignIn = state.activeCollectionId != null && state.authStatus?.isLoggedIn != true
+        if (needsCollectionSignIn) {
+            loadJob?.cancel()
+            requestEpoch.incrementAndGet()
+        }
         _uiState.update {
-            it.copy(
+            it.resetForContextChange(loading = !needsCollectionSignIn).copy(
                 isSearchMode = false,
                 isFilterSheetVisible = false,
                 filterSheetInitialFieldKey = null,
-                error = null,
-                loadMoreError = null,
-                isSelectionMode = false,
-                selectedWorkIds = emptySet(),
             )
         }
-        if (state.activeCollectionId != null && state.authStatus?.isLoggedIn != true) {
-            _uiState.update { it.copy(works = emptyList(), page = 1, hasNextPage = false, isLoading = false) }
-        } else {
+        if (!needsCollectionSignIn) {
             loadFirstPage()
         }
     }
@@ -446,9 +441,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun submitSearch() {
-        if (!_uiState.value.isSearchMode) {
-            _uiState.update { it.copy(isSearchMode = true) }
-        }
+        _uiState.update { it.resetForContextChange(loading = true).copy(isSearchMode = true) }
         loadFirstPage()
     }
 
@@ -456,12 +449,12 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         val state = _uiState.value
         if (state.isSearchMode) {
             val next = state.searchFilters.copy(select = state.searchFilters.select + (key to value))
-            _uiState.update { it.copy(searchFilters = next) }
+            _uiState.update { it.resetForContextChange(loading = true).copy(searchFilters = next) }
         } else {
             val feedId = state.activeFeedId ?: return
             val current = state.activeFilterValues
             val next = current.copy(select = current.select + (key to value))
-            _uiState.update { it.copy(feedFilters = it.feedFilters + (feedId to next)) }
+            _uiState.update { it.resetForContextChange(loading = true).copy(feedFilters = it.feedFilters + (feedId to next)) }
         }
         loadFirstPage()
     }
@@ -469,10 +462,10 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
     fun applyFilters(values: FilterValueMap) {
         val state = _uiState.value
         if (state.isSearchMode) {
-            _uiState.update { it.copy(searchFilters = values) }
+            _uiState.update { it.resetForContextChange(loading = true).copy(searchFilters = values) }
         } else {
             val feedId = state.activeFeedId ?: return
-            _uiState.update { it.copy(feedFilters = it.feedFilters + (feedId to values)) }
+            _uiState.update { it.resetForContextChange(loading = true).copy(feedFilters = it.feedFilters + (feedId to values)) }
         }
         loadFirstPage()
     }
@@ -552,14 +545,7 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         val epoch = requestEpoch.incrementAndGet()
         loadJob = viewModelScope.launch {
             _uiState.update {
-                it.copy(
-                    selectedExtensionId = extensionId,
-                    isLoading = true,
-                    error = null,
-                    loadMoreError = null,
-                    isSelectionMode = false,
-                    selectedWorkIds = emptySet(),
-                )
+                it.resetForContextChange(loading = true).copy(selectedExtensionId = extensionId)
             }
             val caps = runCatching { extensionRepository.getCapabilities(extensionId) }.getOrNull()
             if (epoch != requestEpoch.get()) return@launch
@@ -597,17 +583,28 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         } else if (state.activeCollectionId != null && state.authStatus?.isLoggedIn != true) {
             refreshAuthStatus(extId, loadCollectionIfAuthenticated = true)
         } else {
-            loadFirstPage()
+            loadFirstPage(isPullRefresh = false)
+        }
+    }
+
+    fun pullToRefresh() {
+        val state = _uiState.value
+        val extId = state.selectedExtensionId ?: return
+        if (!state.canPullToRefresh || state.isRefreshing) return
+        if (state.capabilities == null) {
+            loadExtensionCapabilities(extId)
+        } else {
+            loadFirstPage(isPullRefresh = true)
         }
     }
 
     fun loadNextPage() {
         val state = _uiState.value
-        if (state.isLoading || state.isLoadingMore || !state.hasNextPage) return
+        if (!state.canLoadNextPage) return
         val epoch = requestEpoch.get()
         val nextPage = state.page + 1
         loadJob = viewModelScope.launch {
-            fetchPageInternal(page = nextPage, append = true, epoch = epoch)
+            fetchPageInternal(page = nextPage, append = true, isPullRefresh = false, epoch = epoch)
         }
     }
 
@@ -680,26 +677,39 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun loadFirstPage() {
+    private fun loadFirstPage(isPullRefresh: Boolean = false) {
         loadJob?.cancel()
         val epoch = requestEpoch.incrementAndGet()
         loadJob = viewModelScope.launch {
-            fetchPageInternal(page = 1, append = false, epoch = epoch)
+            fetchPageInternal(page = 1, append = false, isPullRefresh = isPullRefresh, epoch = epoch)
         }
     }
 
     private suspend fun fetchPageInternal(
         page: Int,
         append: Boolean,
+        isPullRefresh: Boolean = false,
         epoch: Long,
     ) {
         val state = _uiState.value
         val extensionId = state.selectedExtensionId ?: return
         _uiState.update {
-            if (append) {
-                it.copy(isLoadingMore = true, loadMoreError = null)
-            } else {
-                it.copy(isLoading = true, isLoadingMore = false, error = null, loadMoreError = null)
+            when {
+                append -> it.copy(isLoadingMore = true, loadMoreError = null)
+                isPullRefresh -> it.copy(
+                    isRefreshing = true,
+                    isLoading = false,
+                    isLoadingMore = false,
+                    error = null,
+                    loadMoreError = null,
+                )
+                else -> it.copy(
+                    isLoading = true,
+                    isRefreshing = false,
+                    isLoadingMore = false,
+                    error = null,
+                    loadMoreError = null,
+                )
             }
         }
         val result = runCatching {
@@ -741,17 +751,36 @@ class DiscoverViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { current -> current.withPageSuccess(paged, append) }
         }.onFailure { err ->
             if (err is CancellationException) throw err
-            _uiState.update { current -> current.withPageFailure(err, append) }
+            val notifyRefreshError = isPullRefresh &&
+                _uiState.value.works.isNotEmpty() &&
+                err !is ExtensionAuthRequiredException
+            _uiState.update { current -> current.withPageFailure(err, append, isPullRefresh) }
+            if (notifyRefreshError) {
+                _refreshErrors.tryEmit(err)
+            }
         }
     }
 }
+
+internal fun DiscoverUiState.resetForContextChange(loading: Boolean = false): DiscoverUiState = copy(
+    works = emptyList(),
+    page = 1,
+    hasNextPage = false,
+    isLoading = loading,
+    isRefreshing = false,
+    isLoadingMore = false,
+    error = null,
+    loadMoreError = null,
+    isSelectionMode = false,
+    selectedWorkIds = emptySet(),
+)
 
 private fun DiscoverUiState.withDynamicFilterState(
     fieldKey: String,
     state: DynamicFilterOptionsState,
 ): DiscoverUiState = copy(dynamicFilterOptions = dynamicFilterOptions + (fieldKey to state))
 
-private fun DiscoverUiState.withPageSuccess(
+internal fun DiscoverUiState.withPageSuccess(
     paged: PagedResult<RemoteWorkSummary>,
     append: Boolean,
 ): DiscoverUiState {
@@ -766,25 +795,44 @@ private fun DiscoverUiState.withPageSuccess(
         page = paged.page,
         hasNextPage = paged.hasNextPage,
         isLoading = false,
+        isRefreshing = false,
         isLoadingMore = false,
         error = null,
         loadMoreError = null,
     )
 }
 
-private fun DiscoverUiState.withPageFailure(
+internal fun DiscoverUiState.withPageFailure(
     err: Throwable,
     append: Boolean,
+    isPullRefresh: Boolean = false,
 ): DiscoverUiState {
     val updatedAuth = if (err is ExtensionAuthRequiredException) {
         ExtensionAuthStatus(isLoggedIn = false)
     } else {
         authStatus
     }
-    return if (append) {
-        copy(authStatus = updatedAuth, isLoadingMore = false, loadMoreError = err)
-    } else {
-        copy(authStatus = updatedAuth, isLoading = false, error = err)
+    return when {
+        append -> copy(authStatus = updatedAuth, isLoadingMore = false, loadMoreError = err)
+        err is ExtensionAuthRequiredException -> copy(
+            authStatus = updatedAuth,
+            works = emptyList(),
+            page = 1,
+            hasNextPage = false,
+            isLoading = false,
+            isRefreshing = false,
+            error = err,
+        )
+        isPullRefresh && works.isNotEmpty() -> copy(
+            authStatus = updatedAuth,
+            isRefreshing = false,
+        )
+        else -> copy(
+            authStatus = updatedAuth,
+            isLoading = false,
+            isRefreshing = false,
+            error = err,
+        )
     }
 }
 

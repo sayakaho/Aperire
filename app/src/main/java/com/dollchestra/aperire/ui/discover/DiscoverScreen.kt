@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,6 +43,9 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -127,6 +131,7 @@ fun DiscoverScreen(
     scrollToTopController: DockScrollToTopController? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val currentResources by rememberUpdatedState(LocalResources.current)
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -141,6 +146,25 @@ fun DiscoverScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.ensureLoaded()
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.refreshErrors.collect { err ->
+            val result = snackbarHostState.showSnackbar(
+                message = resolveDiscoverErrorMessage(context, err),
+                actionLabel = currentResources.getString(R.string.discover_retry),
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.pullToRefresh()
+            }
+        }
+    }
+
+    LaunchedEffect(state.listScopeKey) {
+        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+            listState.scrollToItem(0)
+        }
     }
 
     LaunchedEffect(state.isSelectionMode) {
@@ -238,6 +262,7 @@ fun DiscoverScreen(
                 onOpenExtensionLogin = onOpenExtensionLogin,
                 onOpenExtensionManagement = onOpenExtensionManagement,
                 onRefresh = viewModel::refresh,
+                onPullToRefresh = viewModel::pullToRefresh,
                 onResetFilters = viewModel::resetActiveFilters,
                 onLoadNextPage = viewModel::loadNextPage,
                 onWorkClick = { workId, title ->
@@ -645,6 +670,7 @@ private fun DiscoverTopBarActions(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DiscoverMainContent(
     state: DiscoverUiState,
@@ -658,6 +684,7 @@ private fun DiscoverMainContent(
     onOpenExtensionLogin: (String) -> Unit,
     onOpenExtensionManagement: () -> Unit,
     onRefresh: () -> Unit,
+    onPullToRefresh: () -> Unit,
     onResetFilters: () -> Unit,
     onLoadNextPage: () -> Unit,
     onWorkClick: (workId: String, title: String) -> Unit,
@@ -665,6 +692,7 @@ private fun DiscoverMainContent(
 ) {
     val context = LocalContext.current
     val currentOnLoadNextPage by rememberUpdatedState(onLoadNextPage)
+    val pullRefreshState = rememberPullToRefreshState()
     if (state.extensions.isEmpty() && !state.isLoading) {
         Box(
             contentAlignment = Alignment.Center,
@@ -690,104 +718,125 @@ private fun DiscoverMainContent(
         return
     }
 
-    LazyColumn(
-        state = listState,
-        contentPadding = contentPadding,
+    PullToRefreshBox(
+        isRefreshing = state.isRefreshing,
+        onRefresh = onPullToRefresh,
+        state = pullRefreshState,
+        enabled = state.canPullToRefresh,
+        indicator = {
+            PullToRefreshDefaults.LoadingIndicator(
+                state = pullRefreshState,
+                isRefreshing = state.isRefreshing,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = contentPadding.calculateTopPadding()),
+            )
+        },
         modifier = Modifier.fillMaxSize(),
     ) {
-        if (!state.isSearchMode) {
-            item(key = "discover_controls") {
-                DiscoverControlHeader(
-                    state = state,
-                    onSelectFeed = onSelectFeed,
-                    onSelectCollection = onSelectCollection,
-                    onSelectBarFilter = onSelectBarFilter,
-                    onOpenFilterSheet = onOpenFilterSheet,
-                    onToggleSelectionMode = onToggleSelectionMode,
-                    modifier = Modifier.padding(bottom = AperireListSpacing.BlockGap),
-                )
-            }
-        }
-
-        val listError = state.error
-        val selectedExtensionId = state.selectedExtensionId
-        when {
-            state.isCollectionSignInRequired && !state.isLoading -> {
-                item(key = "discover_collection_auth") {
-                    DiscoverCollectionSignInEmpty(
-                        selectedExtensionId = selectedExtensionId,
-                        onOpenExtensionLogin = onOpenExtensionLogin,
+        LazyColumn(
+            state = listState,
+            contentPadding = contentPadding,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            if (!state.isSearchMode) {
+                item(key = "discover_controls") {
+                    DiscoverControlHeader(
+                        state = state,
+                        onSelectFeed = onSelectFeed,
+                        onSelectCollection = onSelectCollection,
+                        onSelectBarFilter = onSelectBarFilter,
+                        onOpenFilterSheet = onOpenFilterSheet,
+                        onToggleSelectionMode = onToggleSelectionMode,
+                        modifier = Modifier.padding(bottom = AperireListSpacing.BlockGap),
                     )
                 }
             }
 
-            state.isLoading && state.works.isEmpty() -> {
-                item(key = "discover_loading") {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 72.dp),
-                    ) {
-                        CircularProgressIndicator()
+            val listError = state.error
+            val selectedExtensionId = state.selectedExtensionId
+            when {
+                state.isCollectionSignInRequired && !state.isLoading -> {
+                    item(key = "discover_collection_auth") {
+                        DiscoverCollectionSignInEmpty(
+                            selectedExtensionId = selectedExtensionId,
+                            onOpenExtensionLogin = onOpenExtensionLogin,
+                        )
                     }
                 }
-            }
 
-            listError != null && state.works.isEmpty() -> {
-                item(key = "discover_error") {
-                    DiscoverErrorEmpty(
-                        error = listError,
-                        description = resolveDiscoverErrorMessage(context, listError),
-                        selectedExtensionId = selectedExtensionId,
-                        onOpenExtensionLogin = onOpenExtensionLogin,
-                        onRefresh = onRefresh,
-                    )
-                }
-            }
-
-            state.works.isEmpty() -> {
-                item(key = "discover_empty") {
-                    DiscoverNoResultsEmpty(
-                        isSearchMode = state.isSearchMode,
-                        hasActiveFilters = state.activeFilterCount > 0,
-                        onResetFilters = onResetFilters,
-                    )
-                }
-            }
-
-            else -> {
-                val canAutoLoadNext = state.hasNextPage && !state.isLoadingMore && state.loadMoreError == null
-                segmentedGroup(
-                    keyPrefix = "discover_works",
-                    bottomSpacing = AperireListSpacing.BlockGap,
-                ) {
-                    state.works.forEachIndexed { index, work ->
-                        item(key = work.workId) {
-                            if (canAutoLoadNext && index >= state.works.lastIndex - 3) {
-                                LaunchedEffect(state.page, state.works.size) {
-                                    currentOnLoadNextPage()
-                                }
-                            }
-                            RemoteWorkSegmentedRow(
-                                work = work,
-                                libraryStatus = state.libraryStatusFor(work.workId),
-                                selectionMode = state.isSelectionMode,
-                                selected = work.workId in state.selectedWorkIds,
-                                onClick = { onWorkClick(work.workId, work.title) },
-                                onLongClick = { onWorkLongClick(work.workId) },
-                            )
+                state.isLoading -> {
+                    item(key = "discover_loading") {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 72.dp),
+                        ) {
+                            CircularProgressIndicator()
                         }
                     }
                 }
 
-                item(key = "discover_footer") {
-                    DiscoverListFooter(
-                        isLoadingMore = state.isLoadingMore,
-                        hasNextPage = state.hasNextPage,
-                        loadMoreError = state.loadMoreError,
-                        onLoadMore = onLoadNextPage,
-                    )
+                listError != null -> {
+                    item(key = "discover_error") {
+                        DiscoverErrorEmpty(
+                            error = listError,
+                            description = resolveDiscoverErrorMessage(context, listError),
+                            selectedExtensionId = selectedExtensionId,
+                            onOpenExtensionLogin = onOpenExtensionLogin,
+                            onRefresh = onRefresh,
+                        )
+                    }
+                }
+
+                state.works.isEmpty() -> {
+                    item(key = "discover_empty") {
+                        DiscoverNoResultsEmpty(
+                            isSearchMode = state.isSearchMode,
+                            hasActiveFilters = state.activeFilterCount > 0,
+                            onResetFilters = onResetFilters,
+                        )
+                    }
+                }
+
+                else -> {
+                    val canAutoLoadNext = state.hasNextPage &&
+                        !state.isLoading &&
+                        !state.isRefreshing &&
+                        !state.isLoadingMore &&
+                        state.loadMoreError == null
+                    segmentedGroup(
+                        keyPrefix = "discover_works",
+                        bottomSpacing = AperireListSpacing.BlockGap,
+                    ) {
+                        state.works.forEachIndexed { index, work ->
+                            item(key = work.workId) {
+                                if (canAutoLoadNext && index >= state.works.lastIndex - 3) {
+                                    LaunchedEffect(state.page, state.works.size) {
+                                        currentOnLoadNextPage()
+                                    }
+                                }
+                                RemoteWorkSegmentedRow(
+                                    work = work,
+                                    libraryStatus = state.libraryStatusFor(work.workId),
+                                    selectionMode = state.isSelectionMode,
+                                    selected = work.workId in state.selectedWorkIds,
+                                    onClick = { onWorkClick(work.workId, work.title) },
+                                    onLongClick = { onWorkLongClick(work.workId) },
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "discover_footer") {
+                        DiscoverListFooter(
+                            isLoadingMore = state.isLoadingMore,
+                            hasNextPage = state.hasNextPage,
+                            loadMoreError = state.loadMoreError,
+                            onLoadMore = onLoadNextPage,
+                        )
+                    }
                 }
             }
         }
