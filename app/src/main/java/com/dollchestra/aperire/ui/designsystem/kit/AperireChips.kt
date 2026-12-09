@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ChipColors
+import androidx.compose.material3.ChipShapes
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -96,12 +98,16 @@ private object AperireChipDefaults {
     val FloatingBorderWidth: Dp = 0.5.dp
     const val FloatingBorderAlpha: Float = 0.55f
 
-    val MorphCornerUnselected: Dp = 8.dp
-    val MorphCornerPressed: Dp = 12.dp
+    val MorphCornerUnselected: Dp = 12.dp
+    val MorphCornerPressed: Dp = 8.dp
     val MorphCornerSelected: Dp = 16.dp
-    val CompactCornerUnselected: Dp = 8.dp
-    val CompactCornerPressed: Dp = 11.dp
+    val CompactCornerUnselected: Dp = 10.dp
+    val CompactCornerPressed: Dp = 6.dp
     val CompactCornerSelected: Dp = 14.dp
+
+    // 显式锁定 M3 1.5.0 官方 Chip 默认圆角（12dp / 8dp），避免 ExpressiveShapes.medium=18dp 在 32dp 高度下被夹逼为恒定药丸。
+    val UnselectedShape: Shape = RoundedCornerShape(MorphCornerUnselected)
+    val PressedShape: Shape = RoundedCornerShape(MorphCornerPressed)
 
     /** 非聚焦 Popup 接收 ACTION_OUTSIDE 与锚点 Chip 接收同一笔 ACTION_DOWN 的窗口期阈值（ms）。 */
     const val SameTapDismissWindowMs: Long = 64L
@@ -192,7 +198,7 @@ fun AperireFilterChip(
             selected = selected,
             onClick = onChipClick,
             enabled = enabled,
-            shapes = FilterChipDefaults.shapes(),
+            shapes = aperireFilterChipShapes(),
             interactionSource = interactionSource,
             colors = colors,
             elevation = FilterChipDefaults.filterChipElevation(),
@@ -338,6 +344,7 @@ fun <T> AperireMenuFilterChip(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AperireInputChip(
     label: String,
@@ -352,60 +359,82 @@ fun AperireInputChip(
     maxLabelWidth: Dp = Dp.Unspecified,
 ) {
     val haptics = AperireHaptics.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val shape = rememberChipMorphShape(interactionSource = interactionSource, selected = selected)
 
-    InputChip(
-        selected = selected,
-        onClick = {
-            haptics.toggle(!selected)
-            onClick()
-        },
-        enabled = enabled,
-        shape = shape,
-        interactionSource = interactionSource,
-        colors = inputChipColorsFor(surfaceStyle),
-        elevation = InputChipDefaults.inputChipElevation(),
-        border = inputChipBorderFor(surfaceStyle, enabled, selected),
-        leadingIcon = leadingIcon?.let { icon ->
-            {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(AperireChipDefaults.CompactIconSize),
-                )
-            }
-        },
-        trailingIcon = onRemove?.let { removeAction ->
-            {
-                ChipRemoveActionIcon(
-                    contentDescription = removeContentDescription,
-                    onClick = {
-                        haptics.click()
-                        removeAction()
-                    },
-                )
-            }
-        },
-        label = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = if (maxLabelWidth != Dp.Unspecified) {
-                    Modifier.widthIn(max = maxLabelWidth)
-                } else {
-                    Modifier
+    val onChipClick = {
+        haptics.toggle(!selected)
+        onClick()
+    }
+    val colors = inputChipColorsFor(surfaceStyle)
+    val border = inputChipBorderFor(surfaceStyle, enabled, selected)
+    val leadingContent: (@Composable () -> Unit)? = leadingIcon?.let { icon ->
+        {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(AperireChipDefaults.CompactIconSize),
+            )
+        }
+    }
+    val trailingContent: (@Composable () -> Unit)? = onRemove?.let { removeAction ->
+        {
+            ChipRemoveActionIcon(
+                contentDescription = removeContentDescription,
+                onClick = {
+                    haptics.click()
+                    removeAction()
                 },
             )
-        },
-        modifier = if (surfaceStyle == AperireChipSurfaceStyle.Floating) {
-            modifier.aperireDropShadow(shape = shape, level = AperireShadowLevel.Subtle)
-        } else {
-            modifier
-        },
-    )
+        }
+    }
+    val labelContent: @Composable () -> Unit = {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = if (maxLabelWidth != Dp.Unspecified) {
+                Modifier.widthIn(max = maxLabelWidth)
+            } else {
+                Modifier
+            },
+        )
+    }
+
+    if (surfaceStyle == AperireChipSurfaceStyle.Floating) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val floatingShape = rememberChipMorphShape(
+            interactionSource = interactionSource,
+            selected = selected,
+        )
+        InputChip(
+            selected = selected,
+            onClick = onChipClick,
+            enabled = enabled,
+            shape = floatingShape,
+            interactionSource = interactionSource,
+            colors = colors,
+            elevation = InputChipDefaults.inputChipElevation(),
+            border = border,
+            leadingIcon = leadingContent,
+            trailingIcon = trailingContent,
+            label = labelContent,
+            modifier = modifier.aperireDropShadow(shape = floatingShape, level = AperireShadowLevel.Subtle),
+        )
+    } else {
+        InputChip(
+            selected = selected,
+            onClick = onChipClick,
+            enabled = enabled,
+            shapes = aperireInputChipShapes(),
+            colors = colors,
+            elevation = InputChipDefaults.inputChipElevation(),
+            border = border,
+            leadingIcon = leadingContent,
+            trailingIcon = trailingContent,
+            label = labelContent,
+            modifier = modifier,
+        )
+    }
 }
 
 @Composable
@@ -589,6 +618,23 @@ private class DynamicCornerShape(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun aperireFilterChipShapes(): ChipShapes = FilterChipDefaults.shapes(
+    shape = AperireChipDefaults.UnselectedShape,
+    pressedShape = AperireChipDefaults.PressedShape,
+    selectedShape = CircleShape,
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun aperireInputChipShapes(): ChipShapes = InputChipDefaults.shapes(
+    shape = AperireChipDefaults.UnselectedShape,
+    pressedShape = AperireChipDefaults.PressedShape,
+    selectedShape = CircleShape,
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun rememberChipMorphShape(
     interactionSource: MutableInteractionSource,
@@ -605,7 +651,7 @@ private fun rememberChipMorphShape(
     }
     val cornerRadiusState = animateDpAsState(
         targetValue = targetCorner,
-        animationSpec = MotionTokens.bouncyInteractive(),
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "aperire_chip_corner_morph",
     )
     return remember(cornerRadiusState) { DynamicCornerShape(cornerRadiusState) }
