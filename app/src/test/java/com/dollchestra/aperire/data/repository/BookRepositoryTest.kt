@@ -889,6 +889,42 @@ class BookRepositoryTest {
         assertEquals(1200, largerBundle.cover.height)
     }
 
+    @Test
+    fun getOrExtractCoverFile_ignoresInvalidLegacyCoverHashAndHealsFromExistingFile() = runBlocking {
+        val repository = BookRepository(context = context, db = database)
+
+        val orphanBookId = seedBook(
+            title = "非法哈希且无本地封面",
+            fileUri = null,
+            coverPath = null,
+            coverHash = UUID.randomUUID().toString(),
+            coverProbeState = CoverProbeState.UNPROBED
+        )
+        assertNull(repository.getOrExtractCoverFile(orphanBookId))
+
+        val validBytes = byteArrayOf(10, 20, 30, 40)
+        val expectedHash = BookStorageHelper.computeCoverHash(validBytes)
+        val expectedPath = BookStorageHelper.resolveCoverRelativePathByHash(expectedHash)
+        File(context.filesDir, expectedPath).apply {
+            parentFile?.mkdirs()
+            writeBytes(validBytes)
+        }
+        val healBookId = seedBook(
+            title = "非法哈希但封面文件存在",
+            fileUri = null,
+            coverPath = expectedPath,
+            coverHash = UUID.randomUUID().toString(),
+            coverProbeState = CoverProbeState.UNPROBED
+        )
+
+        val resolved = repository.getOrExtractCoverFile(healBookId)
+        assertNotNull(resolved)
+        assertEquals(File(context.filesDir, expectedPath), resolved)
+        val healed = database.bookDao().getBookById(healBookId)!!.book
+        assertEquals(expectedHash, healed.coverHash)
+        assertEquals(CoverProbeState.READY, healed.coverProbeState)
+    }
+
     private suspend fun seedBook(
         bookUuid: String = UUID.randomUUID().toString(),
         title: String,

@@ -140,7 +140,7 @@ class SyncCoordinator(
     fun collectExportableCovers(payload: SnapshotPayload): Map<String, ByteArray> {
         val result = LinkedHashMap<String, ByteArray>()
         for (book in payload.books) {
-            val hash = book.coverHash?.takeIf(String::isNotBlank)
+            val hash = book.coverHash?.takeIf(BookStorageHelper::isValidCoverHash)
             if (hash != null && hash !in result) {
                 val coverFile = BookStorageHelper.resolveCoverFileByHash(context, hash)
                 val bytes = if (coverFile.isFile && coverFile.length() > 0L) {
@@ -158,7 +158,7 @@ class SyncCoordinator(
         val payload = SyncJson.decodeFromString(SnapshotPayload.serializer(), content)
         val onShelf = payload.books.count { it.shelfState == ShelfState.ON_SHELF }
         val archived = payload.books.count { it.shelfState == ShelfState.ARCHIVED }
-        val coverCount = payload.books.mapNotNull { it.coverHash?.takeIf(String::isNotBlank) }.distinct().size
+        val coverCount = payload.books.mapNotNull { it.coverHash?.takeIf(BookStorageHelper::isValidCoverHash) }.distinct().size
         return BackupSnapshotSummary(
             version = payload.schemaVersion,
             deviceName = payload.deviceName.ifBlank { payload.deviceId },
@@ -210,6 +210,7 @@ class SyncCoordinator(
     suspend fun getMissingLocalCoverHashes(): Set<String> {
         val referenced = bookRepository.getAllReferencedCoverHashes()
         return referenced.filterTo(LinkedHashSet()) { hash ->
+            if (!BookStorageHelper.isValidCoverHash(hash)) return@filterTo false
             val file = BookStorageHelper.resolveCoverFileByHash(context, hash)
             !file.isFile || file.length() <= 0L
         }
@@ -219,6 +220,7 @@ class SyncCoordinator(
         val referenced = bookRepository.getAllReferencedCoverHashes()
         val result = LinkedHashMap<String, File>()
         for (hash in referenced) {
+            if (!BookStorageHelper.isValidCoverHash(hash)) continue
             val file = BookStorageHelper.resolveCoverFileByHash(context, hash)
             if (file.isFile && file.length() > 0L) {
                 result[hash] = file

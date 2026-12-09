@@ -55,7 +55,6 @@ import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.size.Scale as CoilScale
 import com.dollchestra.aperire.R
-import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.ui.components.book.procedural.drawEditorialProceduralCover
 import com.dollchestra.aperire.ui.components.book.procedural.resolveProceduralCoverSpec
@@ -351,8 +350,10 @@ fun CoverBlurBackdrop(
     imageAlpha: Float = 0.85f
 ) {
     val context = LocalContext.current
+    var decodeFailed by remember(coverFile) { mutableStateOf(false) }
+    val activeCoverFile = coverFile?.takeUnless { decodeFailed }
     Box(modifier = modifier.background(MaterialTheme.colorScheme.surface)) {
-        if (coverFile != null || coverBitmap != null) {
+        if (activeCoverFile != null || coverBitmap != null) {
             val blurModifier = Modifier
                 .fillMaxSize()
                 .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier)
@@ -362,10 +363,10 @@ fun CoverBlurBackdrop(
                     alpha = imageAlpha
                 }
 
-            if (coverFile != null) {
-                val request = remember(context, coverFile) {
+            if (activeCoverFile != null) {
+                val request = remember(context, activeCoverFile) {
                     ImageRequest.Builder(context)
-                        .data(coverFile)
+                        .data(activeCoverFile)
                         .size(COVER_BLUR_DECODE_WIDTH_PX, COVER_BLUR_DECODE_HEIGHT_PX)
                         .precision(Precision.INEXACT)
                         .crossfade(true)
@@ -376,6 +377,7 @@ fun CoverBlurBackdrop(
                     contentDescription = null,
                     alignment = alignment,
                     contentScale = ContentScale.Crop,
+                    onError = { decodeFailed = true },
                     modifier = blurModifier
                 )
             } else if (coverBitmap != null) {
@@ -444,24 +446,6 @@ fun resolveCoverFileHandle(
 ): File? {
     val normalized = coverPath?.takeIf { it.isNotBlank() } ?: return null
     return File(context.filesDir, normalized)
-}
-
-/**
- * 校验并解析本地私有沙箱中存在的书籍封面文件句柄（用于后台线程或详情页确认）。
- */
-fun resolveCoverFile(
-    context: Context,
-    coverPath: String?,
-    coverHash: String? = null
-): File? {
-    val candidateKeys = listOfNotNull(
-        coverPath?.takeIf { it.isNotBlank() },
-        coverHash?.takeIf { it.isNotBlank() }?.let { BookStorageHelper.resolveCoverRelativePathByHash(it) }
-    ).distinct()
-    return candidateKeys.firstNotNullOfOrNull { relativePath ->
-        val file = File(context.filesDir, relativePath)
-        if (file.isFile && file.length() > 0L) file else null
-    }
 }
 
 private const val COVER_MAX_DECODE_WIDTH_PX = 1080

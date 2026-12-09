@@ -61,7 +61,7 @@ import com.dollchestra.aperire.domain.library.ReadingTimelineNode
 import com.dollchestra.aperire.ui.components.book.BookCover
 import com.dollchestra.aperire.ui.components.book.CoverBlurBackdrop
 import com.dollchestra.aperire.ui.components.book.CoverBlurScrim
-import com.dollchestra.aperire.ui.components.book.resolveCoverFile
+import com.dollchestra.aperire.ui.components.book.resolveCoverFileHandle
 import com.dollchestra.aperire.ui.components.book.resolveCoverTargetSizePx
 import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
@@ -222,8 +222,8 @@ internal fun MilestoneFullBleedSpread(
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     val stamenPair = MaterialTheme.accentColors[ExpressiveAccent.Amber]
-    val coverFile = remember(node.book.id, node.book.coverPath, node.book.bookUuid) {
-        resolveCoverFile(context, node.book.coverPath, node.book.bookUuid)
+    val coverFile = remember(context, node.book.coverPath) {
+        resolveCoverFileHandle(context, node.book.coverPath)
     }
     val lastTimeText = remember(node.lastReadAt, displayConfig.timeFormatter) {
         displayConfig.timeFormatter.format(Instant.ofEpochMilli(node.lastReadAt))

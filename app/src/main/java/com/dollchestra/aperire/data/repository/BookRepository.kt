@@ -800,7 +800,7 @@ class BookRepository internal constructor(
         if (recordedPath != null) {
             val recordedFile = File(context.filesDir, recordedPath)
             if (recordedFile.isFile && recordedFile.length() > 0L) {
-                val resolvedHash = book.coverHash?.takeIf(String::isNotBlank)
+                val resolvedHash = book.coverHash?.takeIf(BookStorageHelper::isValidCoverHash)
                     ?: BookStorageHelper.computeCoverHash(recordedFile)
                 if (book.coverProbeState != CoverProbeState.READY || book.coverHash != resolvedHash) {
                     updateCoverState(
@@ -815,7 +815,7 @@ class BookRepository internal constructor(
             }
         }
 
-        val recordedHash = book.coverHash?.takeIf(String::isNotBlank)
+        val recordedHash = book.coverHash?.takeIf(BookStorageHelper::isValidCoverHash)
         if (recordedHash != null) {
             val hashPath = BookStorageHelper.resolveCoverRelativePathByHash(recordedHash)
             val hashFile = File(context.filesDir, hashPath)
