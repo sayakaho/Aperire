@@ -92,9 +92,15 @@
     <!-- 作品详情与目录选章 (Work Detail & Chapter Selection) -->
     <string name="discover_work_open_book">开始阅读</string>
     <string name="discover_work_continue_reading">继续阅读</string>
+    <string name="discover_work_shelf">书架</string>
+    <string name="discover_work_not_in_shelf">未加入书架</string>
+    <string name="discover_work_shelf_default">默认书架</string>
     <string name="discover_work_add_to_shelf">加入书架</string>
     <string name="discover_work_added_to_shelf">已加入书架</string>
     <string name="discover_work_add_to_shelf_failed">加入书架失败</string>
+    <string name="discover_work_removed_from_shelf">已移出书架</string>
+    <string name="discover_work_remove_from_shelf_failed">移出书架失败</string>
+    <string name="discover_work_remove_confirm_note">阅读历史、进度与书签会保留，随时可以重新加入书架继续阅读。</string>
     <string name="discover_work_cache_offline">缓存离线</string>
     <string name="discover_work_cache_selected">缓存所选 (%1$d)</string>
     <string name="discover_work_cache_queued">已加入离线缓存队列</string>
@@ -111,6 +117,10 @@
     <string name="discover_work_collapse">收起</string>
     <string name="discover_work_tags">标签</string>
     <string name="discover_work_toc">目录</string>
+    <string name="discover_work_toc_count">目录 (%1$d)</string>
+    <plurals name="discover_work_toc_with_cached">
+        <item quantity="other">目录 (%1$d · 已缓存 %2$d)</item>
+    </plurals>
     <string name="discover_work_toc_empty">暂无章节</string>
     <string name="discover_work_select_chapters">选章下载</string>
     <string name="discover_work_done_selection">完成</string>

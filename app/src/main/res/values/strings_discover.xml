@@ -94,9 +94,15 @@
     <!-- Work Detail & Chapter Selection -->
     <string name="discover_work_open_book">Read</string>
     <string name="discover_work_continue_reading">Continue</string>
+    <string name="discover_work_shelf">Bookshelf</string>
+    <string name="discover_work_not_in_shelf">Not in bookshelf</string>
+    <string name="discover_work_shelf_default">Default shelf</string>
     <string name="discover_work_add_to_shelf">Add to shelf</string>
     <string name="discover_work_added_to_shelf">Added to bookshelf</string>
     <string name="discover_work_add_to_shelf_failed">Failed to add to bookshelf</string>
+    <string name="discover_work_removed_from_shelf">Removed from bookshelf</string>
+    <string name="discover_work_remove_from_shelf_failed">Failed to remove from bookshelf</string>
+    <string name="discover_work_remove_confirm_note">Reading history, progress, and bookmarks will be kept. Add it back to your bookshelf anytime to resume.</string>
     <string name="discover_work_cache_offline">Cache offline</string>
     <string name="discover_work_cache_selected">Cache selected (%1$d)</string>
     <string name="discover_work_cache_queued">Added to cache queue</string>
@@ -113,6 +119,11 @@
     <string name="discover_work_collapse">Show less</string>
     <string name="discover_work_tags">Tags</string>
     <string name="discover_work_toc">Table of contents</string>
+    <string name="discover_work_toc_count">Table of contents (%1$d)</string>
+    <plurals name="discover_work_toc_with_cached">
+        <item quantity="one">Table of contents (%1$d · %2$d cached)</item>
+        <item quantity="other">Table of contents (%1$d · %2$d cached)</item>
+    </plurals>
     <string name="discover_work_toc_empty">No chapters available</string>
     <string name="discover_work_select_chapters">Select chapters</string>
     <string name="discover_work_done_selection">Done</string>

@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.ShelfState
 import com.dollchestra.aperire.domain.extension.ExtensionCapabilities
 import com.dollchestra.aperire.domain.extension.ExtensionDownloadRequest
@@ -14,17 +15,19 @@ import com.dollchestra.aperire.domain.extension.ExtensionDownloadSpec
 import com.dollchestra.aperire.domain.extension.ExtensionManifest
 import com.dollchestra.aperire.domain.extension.RemoteTocNode
 import com.dollchestra.aperire.domain.extension.RemoteWorkDetail
+import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -42,8 +45,11 @@ data class DiscoverWorkDetailUiState(
     val localBookId: Long? = null,
     val localBookUuid: String? = null,
     val cachedChapterIds: Set<String> = emptySet(),
+    val allCategories: List<Category> = emptyList(),
+    val bookCategories: List<Category> = emptyList(),
     val hasUnreadUpdate: Boolean = false,
     val isAddingToShelf: Boolean = false,
+    val isRemovingFromShelf: Boolean = false,
     val isSelectionMode: Boolean = false,
     val selectedChapterIds: Set<String> = emptySet(),
     val isReversedOrder: Boolean = false,
@@ -57,8 +63,11 @@ data class DiscoverWorkDetailUiState(
     val supportsAuthorPage: Boolean
         get() = capabilities?.supportsAuthorPage == true && !detail?.authorId.isNullOrBlank()
 
+    val cachedEpisodeCount: Int
+        get() = episodes.count { it.id in cachedChapterIds }
+
     val isAllCachedOffline: Boolean
-        get() = episodes.isNotEmpty() && episodes.all { it.id in cachedChapterIds }
+        get() = episodes.isNotEmpty() && cachedEpisodeCount == episodes.size
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -72,6 +81,7 @@ class DiscoverWorkDetailViewModel(
     private val extensionRepository = AppDataRegistry.extensionRepositoryManager(application)
     private val downloadExecutor = AppDataRegistry.extensionDownloadExecutor(application)
     private val bookRepository = AppDataRegistry.bookRepository(application)
+    private val categoryRepository = AppDataRegistry.categoryRepository(application)
     private val cloudTransferManager = AppDataRegistry.cloudTransferManager(application)
 
     private val _uiState = MutableStateFlow(
@@ -83,7 +93,11 @@ class DiscoverWorkDetailViewModel(
     )
     val uiState: StateFlow<DiscoverWorkDetailUiState> = _uiState.asStateFlow()
 
+    val shelfBooksFlow: Flow<List<Book>>
+        get() = bookRepository.getAllBooks()
+
     init {
+        observeCategories()
         observeLocalBookStatus()
         load()
     }
@@ -175,18 +189,28 @@ class DiscoverWorkDetailViewModel(
         _uiState.update { it.copy(isReversedOrder = !it.isReversedOrder) }
     }
 
-    suspend fun addToShelf(): Result<Long> {
+    suspend fun addToShelf(categoryIds: List<Long> = emptyList()): Result<Long> {
         val state = _uiState.value
-        if (state.localBookId != null) return Result.success(state.localBookId)
+        if (state.localBookId != null) {
+            return runCatching {
+                categoryRepository.setBookCategories(state.localBookId, categoryIds)
+                state.localBookId
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+            }
+        }
         if (state.isAddingToShelf) return Result.failure(IllegalStateException("Already adding to shelf"))
         _uiState.update { it.copy(isAddingToShelf = true) }
         val result = runCatching {
-            downloadExecutor.addWorkToShelf(
+            val bookId = downloadExecutor.addWorkToShelf(
                 extensionId = extensionId,
                 workId = workId,
                 preloadedDetail = state.detail,
                 preloadedToc = state.toc.takeIf { it.isNotEmpty() },
+                targetCategoryIds = categoryIds,
             )
+            categoryRepository.setBookCategories(bookId, categoryIds)
+            bookId
         }
         return result.fold(
             onSuccess = { bookId ->
@@ -195,6 +219,64 @@ class DiscoverWorkDetailViewModel(
             },
             onFailure = { err ->
                 _uiState.update { it.copy(isAddingToShelf = false) }
+                if (err is CancellationException) throw err
+                Result.failure(err)
+            },
+        )
+    }
+
+    suspend fun updateBookCategories(categoryIds: List<Long>): Result<Unit> {
+        val localBookId = _uiState.value.localBookId
+            ?: return addToShelf(categoryIds).map {}
+        return runCatching {
+            categoryRepository.setBookCategories(localBookId, categoryIds)
+        }.onFailure { err ->
+            if (err is CancellationException) throw err
+        }
+    }
+
+    fun createCategory(
+        name: String,
+        autoRule: CategoryAutoRule? = null,
+    ) {
+        val sanitized = Category.sanitizeName(name)
+        if (sanitized.isEmpty()) return
+        val localBookId = _uiState.value.localBookId
+        viewModelScope.launch {
+            val saved = categoryRepository.createCategory(
+                name = sanitized,
+                autoRule = autoRule,
+            )
+            if (localBookId != null) {
+                categoryRepository.addBookToCategory(localBookId, saved.id)
+            }
+        }
+    }
+
+    suspend fun removeFromShelf(): Result<Unit> {
+        val state = _uiState.value
+        val localBookId = state.localBookId ?: return Result.success(Unit)
+        if (state.isRemovingFromShelf) return Result.failure(IllegalStateException("Already removing from shelf"))
+        _uiState.update { it.copy(isRemovingFromShelf = true) }
+        val result = runCatching {
+            bookRepository.archiveBook(localBookId)
+        }
+        return result.fold(
+            onSuccess = {
+                _uiState.update {
+                    it.copy(
+                        isRemovingFromShelf = false,
+                        localBookId = null,
+                        localBookUuid = null,
+                        bookCategories = emptyList(),
+                        hasUnreadUpdate = false,
+                        cachedChapterIds = emptySet(),
+                    )
+                }
+                Result.success(Unit)
+            },
+            onFailure = { err ->
+                _uiState.update { it.copy(isRemovingFromShelf = false) }
                 if (err is CancellationException) throw err
                 Result.failure(err)
             },
@@ -232,6 +314,14 @@ class DiscoverWorkDetailViewModel(
         return taskId
     }
 
+    private fun observeCategories() {
+        viewModelScope.launch {
+            categoryRepository.getAllCategories().collect { categories ->
+                _uiState.update { it.copy(allCategories = categories) }
+            }
+        }
+    }
+
     private fun observeLocalBookStatus() {
         viewModelScope.launch {
             combine(
@@ -247,11 +337,14 @@ class DiscoverWorkDetailViewModel(
                 Triple(book.id, book.bookUuid, binding.hasUnreadRemoteUpdate)
             }.flatMapLatest { triple ->
                 if (triple == null) {
-                    flowOf(LocalWorkSnapshot(null, null, false, emptySet()))
+                    flowOf(LocalWorkSnapshot(null, null, false, emptySet(), emptyList()))
                 } else {
                     val (bookId, bookUuid, hasUpdate) = triple
-                    downloadExecutor.observeCachedChapterIds(bookUuid).map { cachedIds ->
-                        LocalWorkSnapshot(bookId, bookUuid, hasUpdate, cachedIds)
+                    combine(
+                        downloadExecutor.observeCachedChapterIds(bookUuid),
+                        categoryRepository.getCategoriesForBook(bookId),
+                    ) { cachedIds, categories ->
+                        LocalWorkSnapshot(bookId, bookUuid, hasUpdate, cachedIds, categories)
                     }
                 }
             }.collect { snapshot ->
@@ -261,6 +354,7 @@ class DiscoverWorkDetailViewModel(
                         localBookUuid = snapshot.bookUuid,
                         hasUnreadUpdate = snapshot.hasUnreadUpdate,
                         cachedChapterIds = snapshot.cachedChapterIds,
+                        bookCategories = snapshot.categories,
                     )
                 }
             }
@@ -272,6 +366,7 @@ class DiscoverWorkDetailViewModel(
         val bookUuid: String?,
         val hasUnreadUpdate: Boolean,
         val cachedChapterIds: Set<String>,
+        val categories: List<Category>,
     )
 
     private class LoadedWorkBundle(

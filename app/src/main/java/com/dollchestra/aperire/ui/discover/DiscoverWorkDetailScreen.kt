@@ -32,7 +32,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -50,6 +49,7 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,8 +79,12 @@ import com.dollchestra.aperire.domain.extension.ExtraDetailSection
 import com.dollchestra.aperire.domain.extension.RemoteTocNode
 import com.dollchestra.aperire.domain.extension.RemoteWorkDetail
 import com.dollchestra.aperire.domain.extension.SemanticMetric
+import com.dollchestra.aperire.domain.library.Category
+import com.dollchestra.aperire.ui.components.category.CategoryAssignmentDialog
+import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.ui.components.cloud.CloudTransferTopBarAction
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
@@ -124,6 +128,9 @@ fun DiscoverWorkDetailScreen(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showCategoryDialog by remember { mutableStateOf(false) }
+    var showCreateCategorySheet by remember { mutableStateOf(false) }
+    var showRemoveFromShelfDialog by remember { mutableStateOf(false) }
 
     val selectionBackState = rememberNavigationEventState(NavigationEventInfo.None)
     ScopedNavigationBackHandler(
@@ -149,9 +156,9 @@ fun DiscoverWorkDetailScreen(
         }
     }
 
-    val triggerAddToShelf: () -> Unit = {
+    val triggerAddToShelf: (List<Long>) -> Unit = { categoryIds ->
         coroutineScope.launch {
-            val result = viewModel.addToShelf()
+            val result = viewModel.addToShelf(categoryIds)
             val message = if (result.isSuccess) {
                 currentResources.getString(R.string.discover_work_added_to_shelf)
             } else {
@@ -159,6 +166,86 @@ fun DiscoverWorkDetailScreen(
             }
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    val triggerShelfRowClick: () -> Unit = {
+        if (state.localBookId == null && state.allCategories.isEmpty()) {
+            triggerAddToShelf(emptyList())
+        } else {
+            showCategoryDialog = true
+        }
+    }
+
+    val triggerRemoveFromShelf: () -> Unit = {
+        coroutineScope.launch {
+            val result = viewModel.removeFromShelf()
+            val message = if (result.isSuccess) {
+                currentResources.getString(R.string.discover_work_removed_from_shelf)
+            } else {
+                currentResources.getString(R.string.discover_work_remove_from_shelf_failed)
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    if (showCategoryDialog) {
+        CategoryAssignmentDialog(
+            allCategories = state.allCategories,
+            assignedCategories = state.bookCategories,
+            onDismissRequest = { showCategoryDialog = false },
+            onCreateCategory = {
+                showCategoryDialog = false
+                showCreateCategorySheet = true
+            },
+            onConfirm = { selectedIds ->
+                showCategoryDialog = false
+                if (state.localBookId == null) {
+                    triggerAddToShelf(selectedIds)
+                } else {
+                    coroutineScope.launch {
+                        viewModel.updateBookCategories(selectedIds)
+                    }
+                }
+            },
+        )
+    }
+
+    if (showCreateCategorySheet) {
+        val shelfBooks by viewModel.shelfBooksFlow.collectAsState(initial = emptyList())
+        val existingCategoryNames = remember(state.allCategories) {
+            state.allCategories.map { it.name }.toSet()
+        }
+        CategoryEditorSheet(
+            books = shelfBooks,
+            existingCategoryNames = existingCategoryNames,
+            onDismissRequest = {
+                showCreateCategorySheet = false
+                showCategoryDialog = true
+            },
+            onConfirm = { result ->
+                viewModel.createCategory(
+                    name = result.name,
+                    autoRule = result.autoRule,
+                )
+                showCreateCategorySheet = false
+                showCategoryDialog = true
+            },
+        )
+    }
+
+    if (showRemoveFromShelfDialog) {
+        AperireConfirmDialog(
+            title = stringResource(R.string.book_detail_remove_confirm_title),
+            message = stringResource(R.string.discover_work_remove_confirm_note),
+            icon = AperireIcons.Delete,
+            isDestructive = true,
+            confirmText = stringResource(R.string.book_detail_remove_action),
+            onConfirm = {
+                showRemoveFromShelfDialog = false
+                triggerRemoveFromShelf()
+            },
+            onDismiss = { showRemoveFromShelfDialog = false },
+        )
     }
 
     AperireScaffold(
@@ -250,7 +337,8 @@ fun DiscoverWorkDetailScreen(
                     contentPadding = contentPadding,
                     onOpenBook = onOpenBook,
                     onOpenOnlineReader = onOpenOnlineReader,
-                    onAddToShelf = triggerAddToShelf,
+                    onShelfClick = triggerShelfRowClick,
+                    onRequestRemoveFromShelf = { showRemoveFromShelfDialog = true },
                     onCacheAll = { triggerDownload(false) },
                     onOpenAuthor = onOpenAuthor,
                     onSearchTag = onSearchTag,
@@ -312,7 +400,8 @@ private fun WorkDetailLoadedContent(
     contentPadding: PaddingValues,
     onOpenBook: (bookId: Long) -> Unit,
     onOpenOnlineReader: (extensionId: String, workId: String, chapterId: String?, workTitle: String) -> Unit,
-    onAddToShelf: () -> Unit,
+    onShelfClick: () -> Unit,
+    onRequestRemoveFromShelf: () -> Unit,
     onCacheAll: () -> Unit,
     onOpenAuthor: (extensionId: String, authorId: String, authorName: String) -> Unit,
     onSearchTag: (extensionId: String, tag: ClickableTag) -> Unit,
@@ -354,13 +443,10 @@ private fun WorkDetailLoadedContent(
             )
         }
 
-        item(key = "work_primary_actions") {
-            WorkDetailActionRow(
-                localBookId = state.localBookId,
+        item(key = "work_primary_read") {
+            WorkDetailReadButton(
+                isInLibrary = state.localBookId != null,
                 hasChapters = state.episodes.isNotEmpty(),
-                hasUnreadUpdate = state.hasUnreadUpdate,
-                isAllCachedOffline = state.isAllCachedOffline,
-                isAddingToShelf = state.isAddingToShelf,
                 onStartReading = {
                     val localId = state.localBookId
                     if (localId != null) {
@@ -370,8 +456,19 @@ private fun WorkDetailLoadedContent(
                         onOpenOnlineReader(state.extensionId, state.workId, firstChapterId, detail.title)
                     }
                 },
-                onAddToShelf = onAddToShelf,
-                onCacheOrUpdate = onCacheAll,
+                modifier = Modifier.padding(bottom = AperireListSpacing.BlockGap),
+            )
+        }
+
+        item(key = "work_shelf_row") {
+            WorkDetailShelfRow(
+                isInLibrary = state.localBookId != null,
+                hasChapters = state.episodes.isNotEmpty(),
+                categories = state.bookCategories,
+                isAddingToShelf = state.isAddingToShelf,
+                isRemovingFromShelf = state.isRemovingFromShelf,
+                onShelfClick = onShelfClick,
+                onRequestRemoveFromShelf = onRequestRemoveFromShelf,
                 modifier = Modifier.padding(bottom = AperireListSpacing.SectionGap),
             )
         }
@@ -399,9 +496,13 @@ private fun WorkDetailLoadedContent(
         item(key = "work_toc_header") {
             WorkDetailTocHeader(
                 episodeCount = state.episodes.size,
+                cachedCount = state.cachedEpisodeCount,
                 selectedCount = state.selectedChapterIds.size,
+                hasUnreadUpdate = state.hasUnreadUpdate,
+                isAllCachedOffline = state.isAllCachedOffline,
                 isReversedOrder = state.isReversedOrder,
                 isSelectionMode = state.isSelectionMode,
+                onCacheAll = onCacheAll,
                 onToggleReverse = onToggleReverseOrder,
                 onToggleSelection = { onToggleSelectionMode(null) },
             )
@@ -581,22 +682,13 @@ private fun WorkDetailHeroHeader(
                         contentColor = colors.onSurfaceVariant,
                     )
                 }
-                if (localBookId != null) {
-                    if (hasUnreadUpdate) {
-                        CompactMetaPill(
-                            text = stringResource(R.string.discover_update_available),
-                            containerColor = colors.tertiaryContainer,
-                            contentColor = colors.onTertiaryContainer,
-                            leadingIcon = AperireIcons.NewReleases,
-                        )
-                    } else {
-                        CompactMetaPill(
-                            text = stringResource(R.string.discover_in_library),
-                            containerColor = colors.secondaryContainer,
-                            contentColor = colors.onSecondaryContainer,
-                            leadingIcon = AperireIcons.CheckCircle,
-                        )
-                    }
+                if (localBookId != null && hasUnreadUpdate) {
+                    CompactMetaPill(
+                        text = stringResource(R.string.discover_update_available),
+                        containerColor = colors.tertiaryContainer,
+                        contentColor = colors.onTertiaryContainer,
+                        leadingIcon = AperireIcons.NewReleases,
+                    )
                 }
                 detail.badges.forEach { badge ->
                     SemanticBadgePill(badge = badge)
@@ -607,101 +699,157 @@ private fun WorkDetailHeroHeader(
 }
 
 @Composable
-private fun WorkDetailActionRow(
-    localBookId: Long?,
+private fun WorkDetailReadButton(
+    isInLibrary: Boolean,
     hasChapters: Boolean,
-    hasUnreadUpdate: Boolean,
-    isAllCachedOffline: Boolean,
-    isAddingToShelf: Boolean,
     onStartReading: () -> Unit,
-    onAddToShelf: () -> Unit,
-    onCacheOrUpdate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxWidth(),
+    Button(
+        onClick = onStartReading,
+        enabled = hasChapters,
+        shape = PillShape,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(WorkDetailActionHeight),
     ) {
-        if (localBookId != null) {
-            Button(
-                onClick = onStartReading,
-                enabled = hasChapters,
-                shape = PillShape,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(WorkDetailActionHeight),
-            ) {
-                Icon(AperireIcons.AutoStories, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.discover_work_continue_reading),
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            val secondaryIcon = if (hasUnreadUpdate || isAllCachedOffline) AperireIcons.Sync else AperireIcons.Download
-            val secondaryTextRes = when {
-                hasUnreadUpdate -> R.string.discover_work_update_book
-                isAllCachedOffline -> R.string.discover_remote_check_updates
-                else -> R.string.discover_work_cache_offline
-            }
-            FilledTonalButton(
-                onClick = onCacheOrUpdate,
-                enabled = hasChapters,
-                shape = PillShape,
-                modifier = Modifier.height(WorkDetailActionHeight),
-            ) {
-                Icon(secondaryIcon, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = stringResource(secondaryTextRes),
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        } else {
-            Button(
-                onClick = onStartReading,
-                enabled = hasChapters,
-                shape = PillShape,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(WorkDetailActionHeight),
-            ) {
-                Icon(AperireIcons.AutoStories, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.discover_work_open_book),
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            FilledTonalButton(
-                onClick = onAddToShelf,
-                enabled = hasChapters && !isAddingToShelf,
-                shape = PillShape,
-                modifier = Modifier.height(WorkDetailActionHeight),
-            ) {
-                if (isAddingToShelf) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
+        Icon(AperireIcons.AutoStories, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(
+                if (isInLibrary) R.string.discover_work_continue_reading else R.string.discover_work_open_book
+            ),
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun WorkDetailShelfRow(
+    isInLibrary: Boolean,
+    hasChapters: Boolean,
+    categories: List<Category>,
+    isAddingToShelf: Boolean,
+    isRemovingFromShelf: Boolean,
+    onShelfClick: () -> Unit,
+    onRequestRemoveFromShelf: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isBusy = isAddingToShelf || isRemovingFromShelf
+    val canInteract = (isInLibrary || hasChapters) && !isBusy
+
+    SegmentedGroup(modifier = modifier.fillMaxWidth()) {
+        item(key = "shelf_membership") {
+            ExpressiveSegmentedListItem(
+                selected = false,
+                onClick = if (canInteract) onShelfClick else null,
+                leadingContent = {
+                    Text(
+                        text = stringResource(R.string.discover_work_shelf),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.width(WorkDetailInfoLabelWidth),
                     )
-                } else {
-                    Icon(AperireIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.discover_work_add_to_shelf),
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                },
+                content = {
+                    if (!isInLibrary) {
+                        Text(
+                            text = stringResource(R.string.discover_work_not_in_shelf),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.outline,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        ) {
+                            if (categories.isEmpty()) {
+                                CompactMetaPill(
+                                    text = stringResource(R.string.discover_work_shelf_default),
+                                    containerColor = colors.secondaryContainer.copy(alpha = 0.8f),
+                                    contentColor = colors.onSecondaryContainer,
+                                )
+                            } else {
+                                categories.forEach { category ->
+                                    CompactMetaPill(
+                                        text = category.name,
+                                        containerColor = colors.secondaryContainer.copy(alpha = 0.8f),
+                                        contentColor = colors.onSecondaryContainer,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                trailingContent = {
+                    if (!isInLibrary) {
+                        if (isAddingToShelf) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = AperireIcons.Add,
+                                contentDescription = stringResource(R.string.discover_work_add_to_shelf),
+                                tint = if (canInteract) colors.primary else colors.outline,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    } else {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Icon(
+                                imageVector = AperireIcons.Edit,
+                                contentDescription = stringResource(R.string.book_detail_categories_edit),
+                                tint = colors.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            val removeLabel = stringResource(R.string.book_detail_remove_from_shelf)
+                            TooltipBox(
+                                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                                    TooltipAnchorPosition.Below
+                                ),
+                                tooltip = {
+                                    PlainTooltip {
+                                        Text(removeLabel)
+                                    }
+                                },
+                                state = rememberTooltipState(),
+                            ) {
+                                IconButton(
+                                    onClick = onRequestRemoveFromShelf,
+                                    enabled = !isBusy,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    if (isRemovingFromShelf) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = AperireIcons.Delete,
+                                            contentDescription = removeLabel,
+                                            tint = colors.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            )
         }
     }
 }
@@ -926,21 +1074,33 @@ private fun WorkDetailExtraSectionBlock(
 @Composable
 private fun WorkDetailTocHeader(
     episodeCount: Int,
+    cachedCount: Int,
     selectedCount: Int,
+    hasUnreadUpdate: Boolean,
+    isAllCachedOffline: Boolean,
     isReversedOrder: Boolean,
     isSelectionMode: Boolean,
+    onCacheAll: () -> Unit,
     onToggleReverse: () -> Unit,
     onToggleSelection: () -> Unit,
 ) {
-    val tocTitle = if (isSelectionMode) {
-        val selectedLabel = pluralStringResource(
-            R.plurals.discover_work_selected_count,
-            selectedCount,
-            selectedCount,
+    val colors = MaterialTheme.colorScheme
+    val tocTitle = when {
+        isSelectionMode -> {
+            val selectedLabel = pluralStringResource(
+                R.plurals.discover_work_selected_count,
+                selectedCount,
+                selectedCount,
+            )
+            "${stringResource(R.string.discover_work_toc)} · $selectedLabel"
+        }
+        cachedCount > 0 -> pluralStringResource(
+            R.plurals.discover_work_toc_with_cached,
+            cachedCount,
+            episodeCount,
+            cachedCount,
         )
-        "${stringResource(R.string.discover_work_toc)} · $selectedLabel"
-    } else {
-        "${stringResource(R.string.discover_work_toc)} ($episodeCount)"
+        else -> stringResource(R.string.discover_work_toc_count, episodeCount)
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -953,6 +1113,23 @@ private fun WorkDetailTocHeader(
             title = tocTitle,
             modifier = Modifier.weight(1f),
         )
+        if (!isSelectionMode && episodeCount > 0) {
+            val cacheIcon = if (hasUnreadUpdate || isAllCachedOffline) AperireIcons.Sync else AperireIcons.Download
+            val cacheLabel = stringResource(
+                when {
+                    hasUnreadUpdate -> R.string.discover_work_update_book
+                    isAllCachedOffline -> R.string.discover_remote_check_updates
+                    else -> R.string.discover_work_cache_offline
+                }
+            )
+            TocHeaderIconActionButton(
+                icon = cacheIcon,
+                label = cacheLabel,
+                containerColor = if (hasUnreadUpdate) colors.tertiaryContainer else Color.Transparent,
+                contentColor = if (hasUnreadUpdate) colors.onTertiaryContainer else colors.onSurfaceVariant,
+                onClick = onCacheAll,
+            )
+        }
         if (episodeCount > 1) {
             TocHeaderIconToggleButton(
                 checked = isReversedOrder,
@@ -970,6 +1147,45 @@ private fun WorkDetailTocHeader(
                     else R.string.discover_work_select_chapters
                 ),
                 onClick = onToggleSelection,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TocHeaderIconActionButton(
+    icon: ImageVector,
+    label: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+) {
+    val haptics = AperireHaptics.current
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = {
+            PlainTooltip {
+                Text(label)
+            }
+        },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(
+            onClick = {
+                haptics.confirm()
+                onClick()
+            },
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = containerColor,
+                contentColor = contentColor,
+            ),
+            modifier = Modifier.size(36.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                modifier = Modifier.size(20.dp),
             )
         }
     }

@@ -92,9 +92,15 @@
     <!-- 作品詳細・エピソード選択 (Work Detail & Chapter Selection) -->
     <string name="discover_work_open_book">読む</string>
     <string name="discover_work_continue_reading">続きを読む</string>
+    <string name="discover_work_shelf">本棚</string>
+    <string name="discover_work_not_in_shelf">本棚に未登録</string>
+    <string name="discover_work_shelf_default">デフォルト本棚</string>
     <string name="discover_work_add_to_shelf">本棚に追加</string>
     <string name="discover_work_added_to_shelf">本棚に追加しました</string>
     <string name="discover_work_add_to_shelf_failed">本棚への追加に失敗しました</string>
+    <string name="discover_work_removed_from_shelf">本棚から削除しました</string>
+    <string name="discover_work_remove_from_shelf_failed">本棚からの削除に失敗しました</string>
+    <string name="discover_work_remove_confirm_note">読書履歴・進捗・しおりは保持されます。いつでも本棚に追加し直して再開できます。</string>
     <string name="discover_work_cache_offline">オフライン保存</string>
     <string name="discover_work_cache_selected">選択を保存 (%1$d)</string>
     <string name="discover_work_cache_queued">オフライン保存キューに追加しました</string>
@@ -111,6 +117,10 @@
     <string name="discover_work_collapse">折りたたむ</string>
     <string name="discover_work_tags">タグ</string>
     <string name="discover_work_toc">目次</string>
+    <string name="discover_work_toc_count">目次 (%1$d)</string>
+    <plurals name="discover_work_toc_with_cached">
+        <item quantity="other">目次 (%1$d · %2$d 件保存済み)</item>
+    </plurals>
     <string name="discover_work_toc_empty">エピソードがありません</string>
     <string name="discover_work_select_chapters">話を選択</string>
     <string name="discover_work_done_selection">完了</string>
