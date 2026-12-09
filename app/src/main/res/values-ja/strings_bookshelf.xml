@@ -188,7 +188,6 @@
     <string name="book_detail_word_count_unit_k">%1$.1fk 文字</string>
     <string name="book_detail_charset">文字コード</string>
     <string name="book_detail_import_date">インポート日時</string>
-    <string name="book_detail_sandbox_path">保存先パス</string>
     <string name="book_detail_copied">クリップボードにコピーしました</string>
     <string name="book_detail_more_actions">その他のオプション</string>
     <string name="book_detail_copy_title">タイトルをコピー</string>

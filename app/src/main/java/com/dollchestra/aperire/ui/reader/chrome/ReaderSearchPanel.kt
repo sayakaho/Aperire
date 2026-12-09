@@ -161,8 +161,9 @@ fun ReaderSearchPanel(
 
         if (hasQuery && searchState.skippedUncachedChapters > 0) {
             Text(
-                text = stringResource(
-                    R.string.reader_search_cached_only_hint,
+                text = pluralStringResource(
+                    R.plurals.reader_search_cached_only_hint,
+                    searchState.skippedUncachedChapters,
                     searchState.skippedUncachedChapters
                 ),
                 style = MaterialTheme.typography.labelSmall,

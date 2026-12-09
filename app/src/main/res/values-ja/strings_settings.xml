@@ -196,7 +196,6 @@
     <string name="data_backup_export_scope_title">バックアップ範囲を選択</string>
     <string name="data_backup_action_export">エクスポートして保存</string>
     <string name="data_backup_restore_scope_title">データを復元</string>
-    <string name="data_backup_restore_scope_title_with_summary">%1$s（%2$s）</string>
     <string name="data_backup_action_restore">復元を実行</string>
     <plurals name="data_backup_restore_summary_books">
         <item quantity="other">書籍 %1$d 冊</item>
@@ -344,7 +343,6 @@
     <string name="about_section_version">リリースと更新</string>
     <string name="about_section_project">コミュニティとソース</string>
     <string name="about_source_code">ソースコード</string>
-    <string name="about_source_code_desc">sayakaho/Aperire (GitHub)</string>
     <string name="about_check_update">アップデートを確認</string>
     <string name="about_check_update_desc">GitHub の最新リリースを確認します</string>
     <string name="about_checking_update">アップデートを確認中…</string>

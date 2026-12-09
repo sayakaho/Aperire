@@ -240,8 +240,19 @@ internal fun rememberBookshelfDragSelectionController(
     return controller
 }
 
+internal class BookshelfDragSelectBinding(
+    val controller: BookshelfDragSelectionController,
+    val itemsProvider: () -> List<BookshelfDisplayItem>,
+    val selectionProvider: () -> Set<Long>,
+    val visibleBoundsProvider: () -> List<DragSelectItemBounds>,
+    val computeAutoScrollVelocity: (Float) -> Float,
+    val onSelectionChange: (Set<Long>) -> Unit,
+    val onDragActiveChange: (Boolean) -> Unit,
+    val onItemCross: () -> Unit,
+)
+
 @Composable
-internal fun rememberBookshelfDragSelectModifier(
+internal fun rememberBookshelfDragSelectBinding(
     controller: BookshelfDragSelectionController,
     items: List<BookshelfDisplayItem>,
     selectedBookIds: Set<Long>,
@@ -254,7 +265,7 @@ internal fun rememberBookshelfDragSelectModifier(
     onSelectionChange: (Set<Long>) -> Unit,
     onDragActiveChange: (Boolean) -> Unit,
     onItemCross: () -> Unit,
-): Modifier {
+): BookshelfDragSelectBinding {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val leftPaddingPx = with(density) {
@@ -306,6 +317,9 @@ internal fun rememberBookshelfDragSelectModifier(
         }
     }
 
+    val currentVisibleBoundsProvider by rememberUpdatedState(visibleBoundsProvider)
+    val currentComputeVelocity by rememberUpdatedState(computeVelocityForPointerY)
+
     LaunchedEffect(controller, controller.autoScrollDirection, usesGridContainer, gridState, listState) {
         if (controller.autoScrollDirection == 0) return@LaunchedEffect
         val scrollable: ScrollableState = if (usesGridContainer) gridState else listState
@@ -324,31 +338,44 @@ internal fun rememberBookshelfDragSelectModifier(
         )
     }
 
-    return remember(controller, visibleBoundsProvider, computeVelocityForPointerY) {
-        Modifier
-            .onSizeChanged { controller.containerSize = it }
-            .pointerInput(controller) {
-                val dragActivationSlopPx = viewConfiguration.touchSlop * DRAG_SELECT_AUTO_SCROLL_SLOP_RATIO
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                        handleDragSelectPointerEvent(
-                            event = event,
-                            controller = controller,
-                            dragActivationSlopPx = dragActivationSlopPx,
-                            items = currentItems,
-                            visibleBoundsProvider = visibleBoundsProvider,
-                            currentSelection = currentSelection,
-                            onSelectionChange = currentOnSelectionChange,
-                            onDragActiveChange = currentOnDragActiveChange,
-                            onItemCross = currentOnItemCross,
-                            computeAutoScrollVelocity = computeVelocityForPointerY,
-                        )
-                    }
-                }
-            }
+    return remember(controller) {
+        BookshelfDragSelectBinding(
+            controller = controller,
+            itemsProvider = { currentItems },
+            selectionProvider = { currentSelection },
+            visibleBoundsProvider = { currentVisibleBoundsProvider() },
+            computeAutoScrollVelocity = { pointerY -> currentComputeVelocity(pointerY) },
+            onSelectionChange = { currentOnSelectionChange(it) },
+            onDragActiveChange = { currentOnDragActiveChange(it) },
+            onItemCross = { currentOnItemCross() },
+        )
     }
 }
+
+internal fun Modifier.bookshelfDragSelect(
+    binding: BookshelfDragSelectBinding,
+): Modifier = this
+    .onSizeChanged { binding.controller.containerSize = it }
+    .pointerInput(binding.controller) {
+        val dragActivationSlopPx = viewConfiguration.touchSlop * DRAG_SELECT_AUTO_SCROLL_SLOP_RATIO
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                handleDragSelectPointerEvent(
+                    event = event,
+                    controller = binding.controller,
+                    dragActivationSlopPx = dragActivationSlopPx,
+                    items = binding.itemsProvider(),
+                    visibleBoundsProvider = binding.visibleBoundsProvider,
+                    currentSelection = binding.selectionProvider(),
+                    onSelectionChange = binding.onSelectionChange,
+                    onDragActiveChange = binding.onDragActiveChange,
+                    onItemCross = binding.onItemCross,
+                    computeAutoScrollVelocity = binding.computeAutoScrollVelocity,
+                )
+            }
+        }
+    }
 
 private suspend fun runDragSelectAutoScrollLoop(
     controller: BookshelfDragSelectionController,

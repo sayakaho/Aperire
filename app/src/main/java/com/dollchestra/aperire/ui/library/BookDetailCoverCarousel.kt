@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.ui.library
 
-import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -193,18 +192,14 @@ internal fun BookDetailCoverCarousel(
 private fun rememberSideCoverBlurLevels(
     density: androidx.compose.ui.unit.Density
 ): Array<BlurEffect?> = remember(density) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val maxBlurPx = with(density) { CarouselDefaults.SideCoverMaxBlur.toPx() }
-        Array<BlurEffect?>(CarouselDefaults.SideCoverBlurLevels + 1) { level ->
-            if (level == 0) {
-                null
-            } else {
-                val radius = (maxBlurPx * level / CarouselDefaults.SideCoverBlurLevels).coerceAtLeast(0.5f)
-                BlurEffect(radius, radius, TileMode.Clamp)
-            }
+    val maxBlurPx = with(density) { CarouselDefaults.SideCoverMaxBlur.toPx() }
+    Array<BlurEffect?>(CarouselDefaults.SideCoverBlurLevels + 1) { level ->
+        if (level == 0) {
+            null
+        } else {
+            val radius = (maxBlurPx * level / CarouselDefaults.SideCoverBlurLevels).coerceAtLeast(0.5f)
+            BlurEffect(radius, radius, TileMode.Clamp)
         }
-    } else {
-        emptyArray()
     }
 }
 

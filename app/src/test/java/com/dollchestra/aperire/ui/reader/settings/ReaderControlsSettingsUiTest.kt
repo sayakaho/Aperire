@@ -244,7 +244,11 @@ class ReaderControlsSettingsUiTest {
         val selectAllLabel = context.getString(R.string.reader_settings_tap_zone_select_all)
         val doneLabel = context.getString(R.string.reader_settings_tap_zone_multi_select_done)
         val mixedLabel = context.getString(R.string.reader_settings_tap_zone_mixed_actions)
-        val nineSelectedLabel = context.getString(R.string.reader_settings_tap_zone_selected_count, 9)
+        val nineSelectedLabel = context.resources.getQuantityString(
+            R.plurals.reader_settings_tap_zone_selected_count,
+            9,
+            9,
+        )
         val nextLabel = context.getString(R.string.reader_settings_tap_zone_next)
         val saveLabel = context.getString(R.string.reader_settings_tap_zone_save)
 

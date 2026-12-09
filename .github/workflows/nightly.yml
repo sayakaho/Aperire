@@ -96,22 +96,44 @@ jobs:
       - name: Verify Web Reader, Extensions & AperireIcons
         id: web-icons
         continue-on-error: true
+        shell: bash
         run: |
           mkdir -p "${RUNNER_TEMP}/nightly-audit"
           set -o pipefail
+          LOG_FILE="${RUNNER_TEMP}/nightly-audit/web-icons.log"
+          STATUS_FILE="${RUNNER_TEMP}/nightly-audit/web-icons-status.txt"
+          : > "$STATUS_FILE"
+
+          run_check() {
+            local label="$1"
+            shift
+            echo "=== [check] ${label} ==="
+            if "$@"; then
+              echo "- ${label}: \`pass\`" >> "$STATUS_FILE"
+            else
+              echo "- ${label}: \`fail\`" >> "$STATUS_FILE"
+              return 1
+            fi
+          }
+
+          rc=0
           {
-            bun install --cwd web-reader --frozen-lockfile
-            bun run --cwd web-reader typecheck
-            bun test --cwd web-reader
-            bun install --cwd extensions --frozen-lockfile
-            bun run --cwd extensions typecheck
-            bun test --cwd extensions
-            bun run scripts/icons.ts check
-          } 2>&1 | tee "${RUNNER_TEMP}/nightly-audit/web-icons.log"
+            run_check "web-reader install" bun install --cwd web-reader --frozen-lockfile \
+              && run_check "web-reader typecheck" bun run --cwd web-reader typecheck \
+              && run_check "web-reader test" bun test --cwd web-reader || rc=1
+
+            run_check "extensions install" bun install --cwd extensions --frozen-lockfile \
+              && run_check "extensions typecheck" bun run --cwd extensions typecheck \
+              && run_check "extensions test" bun test --cwd extensions || rc=1
+
+            run_check "icons check" bun run scripts/icons.ts check || rc=1
+            exit "$rc"
+          } 2>&1 | tee "$LOG_FILE"
 
       - name: Run full Detekt, Unit Tests & Android Lint
         id: android-audit
         continue-on-error: true
+        shell: bash
         run: |
           mkdir -p "${RUNNER_TEMP}/nightly-audit"
           set -o pipefail
@@ -127,15 +149,44 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           BUNDLE_DIR="${RUNNER_TEMP}/nightly-failure-bundle"
+          SUMMARY_FILE="${BUNDLE_DIR}/SUMMARY.md"
           mkdir -p "$BUNDLE_DIR"
 
-          printf '%s\n' \
-            "# Nightly Audit Failure Summary" \
-            "" \
-            "- Commit: \`${HEAD_SHA}\`" \
-            "- Web Reader & Icons: \`${WEB_ICONS_OUTCOME}\`" \
-            "- Android Audit (Detekt + Unit Tests + Lint): \`${ANDROID_AUDIT_OUTCOME}\`" \
-            > "${BUNDLE_DIR}/SUMMARY.md"
+          {
+            printf '%s\n' \
+              "# Nightly Audit Failure Summary" \
+              "" \
+              "- Commit: \`${HEAD_SHA}\`" \
+              "- Web Reader, Extensions & Icons: \`${WEB_ICONS_OUTCOME}\`" \
+              "- Android Audit (Detekt + Unit Tests + Lint): \`${ANDROID_AUDIT_OUTCOME}\`"
+
+            if [ -s "${RUNNER_TEMP}/nightly-audit/web-icons-status.txt" ]; then
+              printf '\n### Web / Extensions / Icons Breakdown\n\n'
+              cat "${RUNNER_TEMP}/nightly-audit/web-icons-status.txt"
+            fi
+
+            if [ "$WEB_ICONS_OUTCOME" = "failure" ] && [ -s "${RUNNER_TEMP}/nightly-audit/web-icons.log" ]; then
+              printf '\n### Web / Extensions / Icons Log Tail\n\n```text\n'
+              tail -n 40 "${RUNNER_TEMP}/nightly-audit/web-icons.log"
+              printf '```\n'
+            fi
+
+            if [ "$ANDROID_AUDIT_OUTCOME" = "failure" ]; then
+              FAILED_TASKS="$(grep -E '^> Task .+ FAILED$' "${RUNNER_TEMP}/nightly-audit/android-audit.log" 2>/dev/null || true)"
+              if [ -n "$FAILED_TASKS" ]; then
+                printf '\n### Failed Gradle Tasks\n\n```text\n%s\n```\n' "$FAILED_TASKS"
+              fi
+              if [ -s app/build/reports/lint-results-debug.txt ]; then
+                LINT_ERRORS="$(grep -E '^/.+:[0-9]+: Error:' app/build/reports/lint-results-debug.txt 2>/dev/null | head -n 30 || true)"
+                LINT_TOTAL="$(tail -n 3 app/build/reports/lint-results-debug.txt 2>/dev/null | grep -E '[0-9]+ errors?' | tail -n 1 || true)"
+                if [ -n "$LINT_ERRORS" ]; then
+                  printf '\n### Android Lint Errors (%s)\n\n```text\n%s\n```\n' "${LINT_TOTAL:-see artifact}" "$LINT_ERRORS"
+                fi
+              fi
+            fi
+          } > "$SUMMARY_FILE"
+
+          cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
 
           cp "${RUNNER_TEMP}/nightly-audit/"*.log "$BUNDLE_DIR/" 2>/dev/null || true
           cp app/build/reports/lint-results-debug.txt "$BUNDLE_DIR/" 2>/dev/null || true
@@ -154,8 +205,14 @@ jobs:
 
       - name: Fail Nightly if any audit step failed
         if: steps.web-icons.outcome == 'failure' || steps.android-audit.outcome == 'failure'
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.sha }}
         run: |
-          echo "Nightly audit failed; skipping APK build and publish. See artifact nightly-failure-bundle-${GITHUB_SHA}." >&2
+          if [ -s "${RUNNER_TEMP}/nightly-failure-bundle/SUMMARY.md" ]; then
+            cat "${RUNNER_TEMP}/nightly-failure-bundle/SUMMARY.md" >&2
+          fi
+          echo "Nightly audit failed; skipping APK build and publish. See artifact nightly-failure-bundle-${HEAD_SHA}." >&2
           exit 1
 
       - name: Resolve nightly version metadata

@@ -3631,8 +3631,8 @@ private fun BookshelfItemCanvas(
     val viewportTopInsetPx = with(density) { contentPadding.calculateTopPadding().toPx() }
     val viewportBottomInsetPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
     val activeContainerPadding = if (viewMode == BookshelfViewMode.Grid) anchoredGridPadding else anchoredListPadding
-    val dragSelectModifier = if (onSelectionChange != null) {
-        rememberBookshelfDragSelectModifier(
+    val dragSelectBinding = if (onSelectionChange != null) {
+        rememberBookshelfDragSelectBinding(
             controller = dragSelectionController,
             items = items,
             selectedBookIds = selectedBookIds,
@@ -3647,9 +3647,12 @@ private fun BookshelfItemCanvas(
             onItemCross = { haptics.subtleTick() },
         )
     } else {
-        Modifier
+        null
     }
-    val containerModifier = dragSelectModifier.then(scrollContainerModifier).fillMaxSize()
+    val containerModifier = Modifier
+        .then(if (dragSelectBinding != null) Modifier.bookshelfDragSelect(dragSelectBinding) else Modifier)
+        .then(scrollContainerModifier)
+        .fillMaxSize()
 
     val activeCoverTargetSizePx = if (viewMode == BookshelfViewMode.Grid) gridCoverSizePx else listCoverSizePx
     val sectionHorizontalPadding = if (viewMode == BookshelfViewMode.Grid) 0.dp else BookCardDefaults.ListShadowBleedHorizontal

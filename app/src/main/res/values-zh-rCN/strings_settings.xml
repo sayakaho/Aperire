@@ -196,7 +196,6 @@
     <string name="data_backup_export_scope_title">选择备份内容</string>
     <string name="data_backup_action_export">导出并保存</string>
     <string name="data_backup_restore_scope_title">恢复备份数据</string>
-    <string name="data_backup_restore_scope_title_with_summary">%1$s（%2$s）</string>
     <string name="data_backup_action_restore">确认恢复</string>
     <plurals name="data_backup_restore_summary_books">
         <item quantity="other">%1$d 本书</item>
@@ -344,7 +343,6 @@
     <string name="about_section_version">版本与更新</string>
     <string name="about_section_project">开源与社区</string>
     <string name="about_source_code">源码仓库</string>
-    <string name="about_source_code_desc">sayakaho/Aperire (GitHub)</string>
     <string name="about_check_update">检查更新</string>
     <string name="about_check_update_desc">点击检查 GitHub 最新发布版本</string>
     <string name="about_checking_update">正在检查更新…</string>

@@ -188,7 +188,6 @@
     <string name="book_detail_word_count_unit_k">%1$.1fk 字</string>
     <string name="book_detail_charset">文本编码</string>
     <string name="book_detail_import_date">导入时间</string>
-    <string name="book_detail_sandbox_path">存储路径</string>
     <string name="book_detail_copied">已复制到剪贴板</string>
     <string name="book_detail_more_actions">更多选项</string>
     <string name="book_detail_copy_title">复制书名</string>

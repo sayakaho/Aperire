@@ -77,6 +77,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -2037,7 +2038,11 @@ private fun GridSelectionActionHeader(
                 text = if (selectedIndices.size == 1) {
                     gridCellPositionLabel(selectedIndices.first())
                 } else {
-                    stringResource(R.string.reader_settings_tap_zone_selected_count, selectedIndices.size)
+                    pluralStringResource(
+                        R.plurals.reader_settings_tap_zone_selected_count,
+                        selectedIndices.size,
+                        selectedIndices.size,
+                    )
                 },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,

@@ -3231,8 +3231,9 @@ private fun BookDetailSheet(
                                     statusRes?.let { add(stringResource(it)) }
                                     if (totalKnownChapters > 0) {
                                         add(
-                                            stringResource(
-                                                R.string.discover_remote_cache_progress,
+                                            pluralStringResource(
+                                                R.plurals.discover_remote_cache_progress,
+                                                totalKnownChapters,
                                                 cachedChapterCount.coerceAtMost(totalKnownChapters),
                                                 totalKnownChapters
                                             )

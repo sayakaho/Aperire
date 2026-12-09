@@ -200,7 +200,6 @@
     <string name="book_detail_word_count_unit_k">%1$.1fk words</string>
     <string name="book_detail_charset">Text encoding</string>
     <string name="book_detail_import_date">Import date</string>
-    <string name="book_detail_sandbox_path">Storage path</string>
     <string name="book_detail_copied">Copied to clipboard</string>
     <string name="book_detail_more_actions">More options</string>
     <string name="book_detail_copy_title">Copy title</string>

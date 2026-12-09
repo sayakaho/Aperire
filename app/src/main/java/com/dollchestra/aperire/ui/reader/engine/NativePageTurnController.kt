@@ -20,8 +20,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.graphics.createBitmap
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.PageTurnLayerMode
 import com.dollchestra.aperire.domain.reader.PageTurnMath
@@ -52,8 +54,8 @@ internal class ActivePageTurnState(
     initialProgress: Float,
     initialAnchorYFraction: Float,
 ) {
-    var progress: Float by mutableStateOf(initialProgress)
-    var anchorYFraction: Float by mutableStateOf(initialAnchorYFraction)
+    var progress: Float by mutableFloatStateOf(initialProgress)
+    var anchorYFraction: Float by mutableFloatStateOf(initialAnchorYFraction)
     var isHoldingForWebPaint: Boolean by mutableStateOf(false)
 }
 
@@ -836,7 +838,7 @@ private class PageSnapshotStore(
             }
         }
         return runCatching {
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            createBitmap(width, height)
         }.getOrNull()
     }
 

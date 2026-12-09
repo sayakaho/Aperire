@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -143,7 +144,7 @@ fun HistoryContent(
     }
     var showCalendarSheet by remember { mutableStateOf(false) }
     var calendarFocusedEpochDay by remember { mutableStateOf<Long?>(null) }
-    var handledCalendarOpenEpoch by remember { mutableStateOf(locatorState.calendarOpenEpoch) }
+    var handledCalendarOpenEpoch by remember { mutableLongStateOf(locatorState.calendarOpenEpoch) }
 
     LaunchedEffect(locatorState.calendarOpenEpoch) {
         if (locatorState.calendarOpenEpoch > handledCalendarOpenEpoch) {

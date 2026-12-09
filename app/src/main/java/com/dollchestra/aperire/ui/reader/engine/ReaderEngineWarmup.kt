@@ -22,6 +22,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.net.toUri
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.diagnostics.AppLog
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
@@ -87,7 +88,7 @@ object ReaderAssetCache {
 
     fun isReaderVirtualOrigin(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
-        val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val parsed = runCatching { url.toUri() }.getOrNull() ?: return false
         return parsed.scheme.equals("https", ignoreCase = true) &&
             parsed.authority.equals(READER_VIRTUAL_HOST, ignoreCase = true)
     }

@@ -198,7 +198,6 @@
     <string name="data_backup_export_scope_title">Select backup content</string>
     <string name="data_backup_action_export">Export &amp; save</string>
     <string name="data_backup_restore_scope_title">Restore data</string>
-    <string name="data_backup_restore_scope_title_with_summary">%1$s (%2$s)</string>
     <string name="data_backup_action_restore">Confirm restore</string>
     <plurals name="data_backup_restore_summary_books">
         <item quantity="one">%1$d book</item>
@@ -352,7 +351,6 @@
     <string name="about_section_version">Release &amp; updates</string>
     <string name="about_section_project">Community &amp; source</string>
     <string name="about_source_code">Source code</string>
-    <string name="about_source_code_desc">sayakaho/Aperire on GitHub</string>
     <string name="about_check_update">Check for updates</string>
     <string name="about_check_update_desc">Tap to check for the latest release on GitHub</string>
     <string name="about_checking_update">Checking for updates…</string>

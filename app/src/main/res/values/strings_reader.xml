@@ -343,7 +343,10 @@
     <string name="reader_settings_tap_zone_multi_select">Multi-select</string>
     <string name="reader_settings_tap_zone_select_all">Select all</string>
     <string name="reader_settings_tap_zone_multi_select_done">Done</string>
-    <string name="reader_settings_tap_zone_selected_count">%1$d selected</string>
+    <plurals name="reader_settings_tap_zone_selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
     <string name="reader_settings_tap_zone_mixed_actions">Mixed</string>
 
     <!-- Key Controls & Haptics -->
@@ -541,5 +544,8 @@
     <string name="reader_online_error_network_desc">Check your connection and try again.</string>
     <string name="reader_online_action_retry">Retry</string>
     <string name="reader_online_action_login">Sign in</string>
-    <string name="reader_search_cached_only_hint">Cached chapters only (%1$d uncached skipped)</string>
+    <plurals name="reader_search_cached_only_hint">
+        <item quantity="one">Cached chapters only (%1$d uncached skipped)</item>
+        <item quantity="other">Cached chapters only (%1$d uncached skipped)</item>
+    </plurals>
 </resources>

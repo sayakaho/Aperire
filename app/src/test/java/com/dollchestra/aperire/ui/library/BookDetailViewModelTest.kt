@@ -462,7 +462,7 @@ class BookDetailViewModelTest {
         assertEquals("1500", wordCountItem?.value)
         assertEquals(R.string.book_detail_word_count_unit_k, wordCountItem?.valueRes)
         assertEquals(listOf(1.5), wordCountItem?.valueArgs)
-        assertTrue(ready.fileItems.none { it.labelRes == R.string.book_detail_sandbox_path })
+        assertTrue(ready.fileItems.none { it.value.contains("/sandbox/") })
     }
 
     @Test

@@ -4,7 +4,6 @@
     <string name="discover_source_switch">Switch source</string>
     <string name="discover_open_url">Open link</string>
     <string name="discover_search">Search</string>
-    <string name="discover_close_search">Close search</string>
     <string name="discover_search_placeholder">Search works, authors, tags…</string>
     <string name="discover_account">Account</string>
     <string name="discover_account_sign_in">Sign in</string>
@@ -20,7 +19,6 @@
     <string name="discover_login_title">Sign in to %1$s</string>
     <string name="discover_login_sync_done">Done</string>
     <string name="discover_login_verify_session">Check sign-in</string>
-    <string name="discover_login_verifying">Verifying sign-in…</string>
     <string name="discover_login_synced">Sign-in synced</string>
     <string name="discover_login_synced_as">Signed in as %1$s</string>
     <string name="discover_login_not_detected">No active session detected yet. Complete sign-in on the page first</string>
@@ -72,7 +70,6 @@
     <string name="discover_status_short">Short</string>
     <string name="discover_status_hiatus">Hiatus</string>
     <string name="discover_load_more">Load more</string>
-    <string name="discover_loading">Loading…</string>
     <string name="discover_retry">Retry</string>
     <string name="discover_refresh">Refresh</string>
 
@@ -95,8 +92,6 @@
     <string name="discover_url_unrecognized">No installed source supports this link</string>
 
     <!-- Work Detail & Chapter Selection -->
-    <string name="discover_work_download_all">Download all</string>
-    <string name="discover_work_download_selected">Download selected (%1$d)</string>
     <string name="discover_work_open_book">Read</string>
     <string name="discover_work_continue_reading">Continue</string>
     <string name="discover_work_add_to_shelf">Add to shelf</string>
@@ -110,7 +105,6 @@
     <string name="discover_work_open_in_browser">Open in browser</string>
     <string name="discover_work_copy_link">Copy link</string>
     <string name="discover_work_link_copied">Link copied</string>
-    <string name="discover_work_download_queued">Added to download queue</string>
     <string name="discover_work_view_transfers">View transfers</string>
     <string name="discover_transfer_units_progress">%1$d / %2$d ch</string>
     <string name="discover_transfer_building_epub">Building EPUB…</string>
@@ -127,10 +121,6 @@
     <string name="discover_work_select_volume">Select section</string>
     <string name="discover_work_reverse_order">Reverse order</string>
     <string name="discover_work_episode_auth_required">Sign-in required</string>
-    <plurals name="discover_work_chapters_count">
-        <item quantity="one">%1$d chapter</item>
-        <item quantity="other">%1$d chapters</item>
-    </plurals>
     <plurals name="discover_work_selected_count">
         <item quantity="one">%1$d selected</item>
         <item quantity="other">%1$d selected</item>
@@ -142,7 +132,6 @@
     <string name="discover_author_empty_works">No published works</string>
 
     <!-- Book Detail Remote Sync & Bookshelf Update Dot -->
-    <string name="discover_remote_source_section">Online source</string>
     <string name="discover_remote_source_view">View source page</string>
     <string name="discover_remote_check_updates">Check updates</string>
     <string name="discover_remote_checking_updates">Checking…</string>
@@ -151,7 +140,10 @@
     <string name="discover_remote_update_now">Update chapters</string>
     <string name="discover_remote_update_now_count">Update (+%1$d)</string>
     <string name="discover_remote_check_failed">Update check failed</string>
-    <string name="discover_remote_cache_progress">Cached %1$d / %2$d chapters</string>
+    <plurals name="discover_remote_cache_progress">
+        <item quantity="one">Cached %1$d / %2$d chapter</item>
+        <item quantity="other">Cached %1$d / %2$d chapters</item>
+    </plurals>
     <string name="discover_remote_cache_all">Cache all offline</string>
     <string name="discover_remote_clear_cache">Clear offline cache</string>
     <string name="discover_remote_cache_cleared">Offline cache cleared</string>
@@ -186,7 +178,6 @@
         <item quantity="one">%1$d extension</item>
         <item quantity="other">%1$d extensions</item>
     </plurals>
-    <string name="extensions_management_refresh">Refresh</string>
     <string name="extensions_management_check_updates">Check for updates</string>
     <string name="extensions_management_checking_updates">Checking for updates…</string>
     <string name="extensions_management_install">Install</string>
@@ -209,10 +200,6 @@
     <string name="extensions_management_up_to_date">All installed extensions are up to date</string>
     <string name="extensions_management_check_failed">Update check failed: %1$s</string>
     <string name="extensions_management_action_failed">Operation failed: %1$s</string>
-    <plurals name="extensions_management_updated_count">
-        <item quantity="one">Updated %1$d extension</item>
-        <item quantity="other">Updated %1$d extensions</item>
-    </plurals>
     <plurals name="extensions_management_updates_found">
         <item quantity="one">%1$d update available</item>
         <item quantity="other">%1$d updates available</item>

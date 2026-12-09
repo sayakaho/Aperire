@@ -4,7 +4,6 @@
     <string name="discover_source_switch">切换书源</string>
     <string name="discover_open_url">打开链接</string>
     <string name="discover_search">搜索</string>
-    <string name="discover_close_search">关闭搜索</string>
     <string name="discover_search_placeholder">搜索作品、作者、标签…</string>
     <string name="discover_account">账号</string>
     <string name="discover_account_sign_in">登录</string>
@@ -20,7 +19,6 @@
     <string name="discover_login_title">登录 %1$s</string>
     <string name="discover_login_sync_done">完成</string>
     <string name="discover_login_verify_session">检测登录状态</string>
-    <string name="discover_login_verifying">正在验证登录状态…</string>
     <string name="discover_login_synced">登录状态已同步</string>
     <string name="discover_login_synced_as">已登录：%1$s</string>
     <string name="discover_login_not_detected">尚未检测到有效登录状态，请先在页面完成登录</string>
@@ -70,7 +68,6 @@
     <string name="discover_status_short">短篇</string>
     <string name="discover_status_hiatus">休载</string>
     <string name="discover_load_more">加载更多</string>
-    <string name="discover_loading">正在加载…</string>
     <string name="discover_retry">重试</string>
     <string name="discover_refresh">刷新</string>
 
@@ -93,8 +90,6 @@
     <string name="discover_url_unrecognized">暂无已安装书源支持此链接</string>
 
     <!-- 作品详情与目录选章 (Work Detail & Chapter Selection) -->
-    <string name="discover_work_download_all">下载全本</string>
-    <string name="discover_work_download_selected">下载所选 (%1$d)</string>
     <string name="discover_work_open_book">开始阅读</string>
     <string name="discover_work_continue_reading">继续阅读</string>
     <string name="discover_work_add_to_shelf">加入书架</string>
@@ -108,7 +103,6 @@
     <string name="discover_work_open_in_browser">在浏览器打开</string>
     <string name="discover_work_copy_link">复制链接</string>
     <string name="discover_work_link_copied">已复制链接</string>
-    <string name="discover_work_download_queued">已加入下载队列</string>
     <string name="discover_work_view_transfers">查看进度</string>
     <string name="discover_transfer_units_progress">%1$d / %2$d 话</string>
     <string name="discover_transfer_building_epub">正在生成 EPUB…</string>
@@ -125,9 +119,6 @@
     <string name="discover_work_select_volume">选中本卷</string>
     <string name="discover_work_reverse_order">倒序</string>
     <string name="discover_work_episode_auth_required">需登录</string>
-    <plurals name="discover_work_chapters_count">
-        <item quantity="other">%1$d 话</item>
-    </plurals>
     <plurals name="discover_work_selected_count">
         <item quantity="other">已选 %1$d 话</item>
     </plurals>
@@ -138,7 +129,6 @@
     <string name="discover_author_empty_works">暂无公开作品</string>
 
     <!-- 书籍详情追更与书架更新提示 (Book Detail Remote Sync & Bookshelf Update Dot) -->
-    <string name="discover_remote_source_section">在线书源</string>
     <string name="discover_remote_source_view">查看源站详情</string>
     <string name="discover_remote_check_updates">检查更新</string>
     <string name="discover_remote_checking_updates">检查中…</string>
@@ -147,7 +137,9 @@
     <string name="discover_remote_update_now">更新章节</string>
     <string name="discover_remote_update_now_count">更新 (+%1$d)</string>
     <string name="discover_remote_check_failed">检查更新失败</string>
-    <string name="discover_remote_cache_progress">已缓存 %1$d / %2$d 话</string>
+    <plurals name="discover_remote_cache_progress">
+        <item quantity="other">已缓存 %1$d / %2$d 话</item>
+    </plurals>
     <string name="discover_remote_cache_all">缓存全本离线</string>
     <string name="discover_remote_clear_cache">清空离线缓存</string>
     <string name="discover_remote_cache_cleared">已清空离线缓存</string>
@@ -181,7 +173,6 @@
     <plurals name="extensions_management_repo_count">
         <item quantity="other">%1$d 个扩展</item>
     </plurals>
-    <string name="extensions_management_refresh">刷新</string>
     <string name="extensions_management_check_updates">检查更新</string>
     <string name="extensions_management_checking_updates">正在检查更新…</string>
     <string name="extensions_management_install">安装</string>
@@ -204,9 +195,6 @@
     <string name="extensions_management_up_to_date">所有已安装扩展均为最新</string>
     <string name="extensions_management_check_failed">检查更新失败：%1$s</string>
     <string name="extensions_management_action_failed">操作失败：%1$s</string>
-    <plurals name="extensions_management_updated_count">
-        <item quantity="other">已更新 %1$d 个扩展</item>
-    </plurals>
     <plurals name="extensions_management_updates_found">
         <item quantity="other">发现 %1$d 个扩展可更新</item>
     </plurals>

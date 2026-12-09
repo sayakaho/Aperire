@@ -340,7 +340,9 @@
     <string name="reader_settings_tap_zone_multi_select">複数選択</string>
     <string name="reader_settings_tap_zone_select_all">すべて選択</string>
     <string name="reader_settings_tap_zone_multi_select_done">完了</string>
-    <string name="reader_settings_tap_zone_selected_count">%1$d マス選択</string>
+    <plurals name="reader_settings_tap_zone_selected_count">
+        <item quantity="other">%1$d マス選択</item>
+    </plurals>
     <string name="reader_settings_tap_zone_mixed_actions">混在</string>
 
     <!-- キー操作と触覚フィードバック (Key Controls & Haptics) -->
@@ -531,5 +533,7 @@
     <string name="reader_online_error_network_desc">ネットワーク接続を確認して再試行してください。</string>
     <string name="reader_online_action_retry">再試行</string>
     <string name="reader_online_action_login">ログイン</string>
-    <string name="reader_search_cached_only_hint">キャッシュ済みの章のみ検索（未キャッシュ %1$d 章を除外）</string>
+    <plurals name="reader_search_cached_only_hint">
+        <item quantity="other">キャッシュ済みの章のみ検索（未キャッシュ %1$d 章を除外）</item>
+    </plurals>
 </resources>

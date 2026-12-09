@@ -170,11 +170,6 @@ fun SegmentedSliderItem(
 
     val clampedDefault = defaultValue.coerceIn(valueRange.start, valueRange.endInclusive)
     val showReset = enabled && abs(value - defaultValue) > SliderValueEpsilon
-    val peekModifier = rememberSliderPeekModifier(
-        peekController = peekController,
-        peekProgress = peekProgress,
-        isPeekOwner = isPeekOwner,
-    )
     val sliderColors = SliderDefaults.colors(
         thumbColor = MaterialTheme.colorScheme.primary,
         activeTrackColor = MaterialTheme.colorScheme.primary,
@@ -184,7 +179,11 @@ fun SegmentedSliderItem(
 
     Column(
         modifier = modifier
-            .then(peekModifier)
+            .sliderPeekEffect(
+                peekController = peekController,
+                peekProgress = peekProgress,
+                isPeekOwner = isPeekOwner,
+            )
             .fillMaxWidth()
             .clip(effectiveShape)
             .background(containerColor)
@@ -394,14 +393,14 @@ private fun rememberSliderResetHandler(
     }
 }
 
-private fun rememberSliderPeekModifier(
+private fun Modifier.sliderPeekEffect(
     peekController: SliderPeekController?,
     peekProgress: () -> Float,
     isPeekOwner: Boolean,
 ): Modifier = if (peekController == null) {
-    Modifier
+    this
 } else {
-    Modifier.graphicsLayer {
+    this.graphicsLayer {
         val p = peekProgress()
         alpha = if (isPeekOwner) {
             (1f - 0.08f * p).coerceIn(0f, 1f)
