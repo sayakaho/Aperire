@@ -799,4 +799,18 @@ export class ScrollLayout implements LayoutEngine {
         this.clearScrollGuide();
         this.scrollToLogicalOffsetInstant(this.getMetrics().maxScroll);
     }
+
+    seekInChapter(progress: number, _page: number | undefined, report: boolean): void {
+        this.stopSmoothScroll();
+        this.clearScrollGuide();
+        const { maxScroll } = this.getMetrics();
+        const clampedProgress = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0));
+        const targetOffset = Math.min(maxScroll, Math.max(0, Math.round(clampedProgress * maxScroll)));
+        this.scrollToLogicalOffsetInstant(targetOffset);
+        if (report) {
+            const blockIdx = this.getVisibleBlockIndex();
+            this.lastVisibleBlockIndex = blockIdx;
+            this.reportProgress(targetOffset, maxScroll, blockIdx, this.currentSection, undefined);
+        }
+    }
 }

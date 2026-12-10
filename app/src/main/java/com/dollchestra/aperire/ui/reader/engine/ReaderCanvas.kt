@@ -27,6 +27,7 @@ import com.dollchestra.aperire.data.repository.BookRepository
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.reader.BookSearchState
+import com.dollchestra.aperire.domain.reader.ChapterSeekMode
 import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReaderTapZoneMath
@@ -38,6 +39,11 @@ import com.dollchestra.aperire.ui.reader.ReaderUiState
 interface ReaderEngineHandle {
     fun clearSelection()
     fun locateTtsHighlight(target: TtsHighlightTarget)
+    fun seekInChapter(
+        progress: Float,
+        page: Int = 0,
+        mode: ChapterSeekMode = ChapterSeekMode.PREVIEW
+    )
 }
 
 @Immutable

@@ -71,6 +71,12 @@ describe('WebReader Bridge & Inbound Validation', () => {
 
             expect(validateInboundCommand({ type: 'APPLY_TYPOGRAPHY', fontSizePx: 18, lineHeight: 1.5 })).toBe(true);
             expect(validateInboundCommand({ type: 'APPLY_TYPOGRAPHY', fontSizePx: '18' })).toBe(false);
+
+            expect(validateInboundCommand({ type: 'SEEK_IN_CHAPTER', progress: 0.4, page: 5, mode: 'preview' })).toBe(true);
+            expect(validateInboundCommand({ type: 'SEEK_IN_CHAPTER', progress: 0.4, mode: 'commit' })).toBe(true);
+            expect(validateInboundCommand({ type: 'SEEK_IN_CHAPTER', progress: 0.4, mode: 'cancel' })).toBe(true);
+            expect(validateInboundCommand({ type: 'SEEK_IN_CHAPTER', progress: '0.4' })).toBe(false);
+            expect(validateInboundCommand({ type: 'SEEK_IN_CHAPTER', progress: 0.4, mode: 'invalid' })).toBe(false);
         });
     });
 

@@ -243,6 +243,21 @@
     <string name="reader_settings_jump_trail_off">Off</string>
     <string name="reader_settings_jump_trail_auto_hide">Auto-hide</string>
     <string name="reader_settings_jump_trail_always">Always show</string>
+    <string name="reader_settings_left_edge_brightness">Left edge brightness</string>
+    <string name="reader_settings_left_edge_brightness_desc">Drag vertically along the left edge to adjust screen brightness</string>
+    <string name="reader_settings_chapter_edge_rail">Chapter edge rail</string>
+    <string name="reader_settings_chapter_edge_rail_desc">Chapter progress in the right margin; drag vertically to flip-peek and pull inward to stay</string>
+    <string name="reader_settings_chapter_edge_rail_off">Off</string>
+    <string name="reader_settings_chapter_edge_rail_on_drag">On drag</string>
+    <string name="reader_settings_chapter_edge_rail_always">Always show</string>
+    <string name="reader_edge_brightness_desc">Left edge brightness slider</string>
+    <string name="reader_edge_chapter_rail_desc">Chapter progress and flip-peek rail</string>
+    <string name="reader_edge_peek_page_counter">%1$d / %2$d</string>
+    <string name="reader_edge_peek_percent">%1$d%%</string>
+    <string name="reader_edge_peek_delta_forward">+%1$d</string>
+    <string name="reader_edge_peek_delta_backward">-%1$d</string>
+    <string name="reader_edge_peek_delta_percent_forward">+%1$d%%</string>
+    <string name="reader_edge_peek_delta_percent_backward">-%1$d%%</string>
 
     <!-- Page Mode & Scroll -->
     <string name="reader_settings_section_page_layout">Page layout</string>

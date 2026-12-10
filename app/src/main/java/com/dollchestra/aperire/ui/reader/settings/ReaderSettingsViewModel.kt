@@ -31,6 +31,7 @@ import com.dollchestra.aperire.domain.reader.TimeRemainingVariant
 import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.ChapterEdgeRailMode
 import com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.StatusBarSlot
@@ -156,6 +157,8 @@ sealed interface PageThemeAction {
     data class SetStatusBarFollowBookFont(val follow: Boolean) : PageThemeAction
     data class SetStatusBarDimmed(val dimmed: Boolean) : PageThemeAction
     data class SelectJumpTrailDisplayMode(val mode: JumpTrailDisplayMode) : PageThemeAction
+    data class SetLeftEdgeBrightnessEnabled(val enabled: Boolean) : PageThemeAction
+    data class SelectChapterEdgeRailMode(val mode: ChapterEdgeRailMode) : PageThemeAction
     data object CommitStatusBarChanges : PageThemeAction
 }
 
@@ -813,6 +816,14 @@ class ReaderSettingsViewModel internal constructor(
             is PageThemeAction.SelectJumpTrailDisplayMode -> updateAndPersist(
                 transform = { copy(jumpTrailDisplayMode = action.mode) },
                 persist = { updateJumpTrailDisplayMode(action.mode) }
+            )
+            is PageThemeAction.SetLeftEdgeBrightnessEnabled -> updateAndPersist(
+                transform = { copy(leftEdgeBrightnessEnabled = action.enabled) },
+                persist = { updateLeftEdgeBrightnessEnabled(action.enabled) }
+            )
+            is PageThemeAction.SelectChapterEdgeRailMode -> updateAndPersist(
+                transform = { copy(chapterEdgeRailMode = action.mode) },
+                persist = { updateChapterEdgeRailMode(action.mode) }
             )
             PageThemeAction.CommitStatusBarChanges -> commitPendingStatusBar()
         }

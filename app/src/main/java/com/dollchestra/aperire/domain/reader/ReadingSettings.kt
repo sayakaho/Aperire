@@ -255,6 +255,13 @@ enum class JumpTrailDisplayMode {
 }
 
 @Serializable
+enum class ChapterEdgeRailMode {
+    Off,
+    OnDrag,
+    Always
+}
+
+@Serializable
 enum class StatusBarComponent {
     BookTitle,
     ChapterTitle,
@@ -525,7 +532,9 @@ data class ReadingSettings(
     val timeRemainingVariant: TimeRemainingVariant = TimeRemainingVariant.Chapter,
     val readingTimerVariant: ReadingTimerVariant = ReadingTimerVariant.Session,
     val standardPageCharCount: Int = 800,
-    val jumpTrailDisplayMode: JumpTrailDisplayMode = JumpTrailDisplayMode.AutoHide
+    val jumpTrailDisplayMode: JumpTrailDisplayMode = JumpTrailDisplayMode.AutoHide,
+    val leftEdgeBrightnessEnabled: Boolean = true,
+    val chapterEdgeRailMode: ChapterEdgeRailMode = ChapterEdgeRailMode.Always
 ) {
     fun getSlotComponents(slot: StatusBarSlot): List<StatusBarComponent> = when (slot) {
         StatusBarSlot.HeaderLeft -> headerLeftComponents

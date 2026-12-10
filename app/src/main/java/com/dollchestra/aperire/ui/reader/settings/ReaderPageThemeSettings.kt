@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.BatteryVariant
+import com.dollchestra.aperire.domain.reader.ChapterEdgeRailMode
 import com.dollchestra.aperire.domain.reader.ChapterPagesVariant
 import com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode
 import com.dollchestra.aperire.domain.reader.PageMode
@@ -1049,6 +1050,34 @@ internal fun PageThemeSettingsContent(
                                     JumpTrailDisplayMode.Off -> stringResource(R.string.reader_settings_jump_trail_off)
                                     JumpTrailDisplayMode.AutoHide -> stringResource(R.string.reader_settings_jump_trail_auto_hide)
                                     JumpTrailDisplayMode.Always -> stringResource(R.string.reader_settings_jump_trail_always)
+                                }
+                            }
+                        )
+                    }
+
+                    item(key = "leftEdgeBrightness") {
+                        val leftEdgeBrightness = rememberSetting(settingsProvider) { it.leftEdgeBrightnessEnabled }
+                        SegmentedSwitchItem(
+                            title = stringResource(R.string.reader_settings_left_edge_brightness),
+                            subtitle = stringResource(R.string.reader_settings_left_edge_brightness_desc),
+                            checked = leftEdgeBrightness,
+                            onCheckedChange = { onAction(PageThemeAction.SetLeftEdgeBrightnessEnabled(it)) }
+                        )
+                    }
+
+                    item(key = "chapterEdgeRailMode") {
+                        val chapterEdgeRailMode = rememberSetting(settingsProvider) { it.chapterEdgeRailMode }
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.reader_settings_chapter_edge_rail),
+                            subtitle = stringResource(R.string.reader_settings_chapter_edge_rail_desc),
+                            selectedValue = chapterEdgeRailMode,
+                            options = ChapterEdgeRailMode.entries,
+                            onOptionSelected = { onAction(PageThemeAction.SelectChapterEdgeRailMode(it)) },
+                            labelProvider = { mode ->
+                                when (mode) {
+                                    ChapterEdgeRailMode.Off -> stringResource(R.string.reader_settings_chapter_edge_rail_off)
+                                    ChapterEdgeRailMode.OnDrag -> stringResource(R.string.reader_settings_chapter_edge_rail_on_drag)
+                                    ChapterEdgeRailMode.Always -> stringResource(R.string.reader_settings_chapter_edge_rail_always)
                                 }
                             }
                         )

@@ -240,6 +240,21 @@
     <string name="reader_settings_jump_trail_off">オフ</string>
     <string name="reader_settings_jump_trail_auto_hide">自動非表示</string>
     <string name="reader_settings_jump_trail_always">常に表示</string>
+    <string name="reader_settings_left_edge_brightness">左端の明るさ調整</string>
+    <string name="reader_settings_left_edge_brightness_desc">左端を上下にスワイプして画面の明るさをすばやく調整</string>
+    <string name="reader_settings_chapter_edge_rail">右端の章内進捗</string>
+    <string name="reader_settings_chapter_edge_rail_desc">右余白に章内進捗を表示。上下ドラッグで先読み、左へ引いて移動</string>
+    <string name="reader_settings_chapter_edge_rail_off">オフ</string>
+    <string name="reader_settings_chapter_edge_rail_on_drag">操作時のみ</string>
+    <string name="reader_settings_chapter_edge_rail_always">常時表示</string>
+    <string name="reader_edge_brightness_desc">左端の明るさスライダー</string>
+    <string name="reader_edge_chapter_rail_desc">右端の章内進捗・めくりプレビュー</string>
+    <string name="reader_edge_peek_page_counter">%1$d / %2$d</string>
+    <string name="reader_edge_peek_percent">%1$d%%</string>
+    <string name="reader_edge_peek_delta_forward">+%1$d</string>
+    <string name="reader_edge_peek_delta_backward">-%1$d</string>
+    <string name="reader_edge_peek_delta_percent_forward">+%1$d%%</string>
+    <string name="reader_edge_peek_delta_percent_backward">-%1$d%%</string>
 
     <!-- ページめくりとスクロール (Page Mode & Scroll) -->
     <string name="reader_settings_section_page_layout">ページレイアウト</string>

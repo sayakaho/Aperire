@@ -94,6 +94,16 @@ enum class NavigationDirection {
 }
 
 @Serializable
+enum class ChapterSeekMode {
+    @SerialName("preview")
+    PREVIEW,
+    @SerialName("commit")
+    COMMIT,
+    @SerialName("cancel")
+    CANCEL
+}
+
+@Serializable
 enum class HapticFeedbackType {
     @SerialName("boundary")
     BOUNDARY,
@@ -288,6 +298,14 @@ sealed class ReaderInboundCommand {
         val forward: Boolean,
         val instant: Boolean = false,
         val silent: Boolean = false
+    ) : ReaderInboundCommand()
+
+    @Serializable
+    @SerialName("SEEK_IN_CHAPTER")
+    data class SeekInChapter(
+        val progress: Float,
+        val page: Int = 0,
+        val mode: ChapterSeekMode = ChapterSeekMode.PREVIEW
     ) : ReaderInboundCommand()
 
     @Serializable

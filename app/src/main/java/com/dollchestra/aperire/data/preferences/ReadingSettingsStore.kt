@@ -44,6 +44,7 @@ import com.dollchestra.aperire.domain.reader.ReaderTapAction
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
 import com.dollchestra.aperire.domain.reader.BatteryVariant
 import com.dollchestra.aperire.domain.reader.ChapterPagesVariant
+import com.dollchestra.aperire.domain.reader.ChapterEdgeRailMode
 import com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.StatusBarLayoutPreset
@@ -179,6 +180,8 @@ class ReadingSettingsStore(context: Context) {
         val READING_TIMER_VARIANT = stringPreferencesKey("status_bar_reading_timer_variant")
         val STANDARD_PAGE_CHAR_COUNT = intPreferencesKey("status_bar_standard_page_char_count")
         val JUMP_TRAIL_DISPLAY_MODE = stringPreferencesKey("jump_trail_display_mode")
+        val LEFT_EDGE_BRIGHTNESS_ENABLED = booleanPreferencesKey("left_edge_brightness_enabled")
+        val CHAPTER_EDGE_RAIL_MODE = stringPreferencesKey("chapter_edge_rail_mode")
     }
 
     private fun filterFallbackFontPresetSequence(
@@ -438,7 +441,9 @@ class ReadingSettingsStore(context: Context) {
                 timeRemainingVariant = preferences[Keys.TIME_REMAINING_VARIANT].toEnumOrDefault(default.timeRemainingVariant),
                 readingTimerVariant = preferences[Keys.READING_TIMER_VARIANT].toEnumOrDefault(default.readingTimerVariant),
                 standardPageCharCount = preferences[Keys.STANDARD_PAGE_CHAR_COUNT] ?: default.standardPageCharCount,
-                jumpTrailDisplayMode = preferences[Keys.JUMP_TRAIL_DISPLAY_MODE].toEnumOrDefault(default.jumpTrailDisplayMode)
+                jumpTrailDisplayMode = preferences[Keys.JUMP_TRAIL_DISPLAY_MODE].toEnumOrDefault(default.jumpTrailDisplayMode),
+                leftEdgeBrightnessEnabled = preferences[Keys.LEFT_EDGE_BRIGHTNESS_ENABLED] ?: default.leftEdgeBrightnessEnabled,
+                chapterEdgeRailMode = preferences[Keys.CHAPTER_EDGE_RAIL_MODE].toEnumOrDefault(default.chapterEdgeRailMode)
             )
         }
         .distinctUntilChanged()
@@ -619,6 +624,8 @@ class ReadingSettingsStore(context: Context) {
         this[Keys.READING_TIMER_VARIANT] = settings.readingTimerVariant.name
         this[Keys.STANDARD_PAGE_CHAR_COUNT] = settings.standardPageCharCount
         this[Keys.JUMP_TRAIL_DISPLAY_MODE] = settings.jumpTrailDisplayMode.name
+        this[Keys.LEFT_EDGE_BRIGHTNESS_ENABLED] = settings.leftEdgeBrightnessEnabled
+        this[Keys.CHAPTER_EDGE_RAIL_MODE] = settings.chapterEdgeRailMode.name
     }
 
     suspend fun updatePageMode(pageMode: PageMode) = updateKey(Keys.PAGE_MODE, pageMode.name)
@@ -1022,6 +1029,12 @@ class ReadingSettingsStore(context: Context) {
 
     suspend fun updateJumpTrailDisplayMode(mode: JumpTrailDisplayMode) =
         updateKey(Keys.JUMP_TRAIL_DISPLAY_MODE, mode.name)
+
+    suspend fun updateLeftEdgeBrightnessEnabled(enabled: Boolean) =
+        updateKey(Keys.LEFT_EDGE_BRIGHTNESS_ENABLED, enabled)
+
+    suspend fun updateChapterEdgeRailMode(mode: ChapterEdgeRailMode) =
+        updateKey(Keys.CHAPTER_EDGE_RAIL_MODE, mode.name)
 
     suspend fun resetStatusBarSettings() {
         context.readingDataStore.edit { preferences ->

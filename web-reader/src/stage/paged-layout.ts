@@ -339,6 +339,21 @@ export class PagedLayout implements LayoutEngine {
         this.reportProgress(targetOffset, maxScroll, blockIdx, this.currentSection, undefined, true);
     }
 
+    seekInChapter(progress: number, page: number | undefined, report: boolean): void {
+        this.bumpAnimationGeneration();
+        const { step, maxScroll, totalPages } = this.getMetrics();
+        const clampedProgress = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0));
+        const targetOffset = typeof page === 'number' && Number.isFinite(page) && page >= 1
+            ? Math.min(maxScroll, Math.max(0, (Math.min(totalPages, Math.round(page)) - 1) * step))
+            : Math.min(maxScroll, Math.max(0, Math.round(clampedProgress * Math.max(0, totalPages - 1)) * step));
+        this.applyStageOffset(targetOffset);
+        if (report) {
+            const blockIdx = this.getVisibleBlockIndex();
+            this.lastVisibleBlockIndex = blockIdx;
+            this.reportProgress(targetOffset, maxScroll, blockIdx, this.currentSection, undefined, true);
+        }
+    }
+
     ensureRectVisible(rect: DOMRect, blockIndex: number, chapterIndex: number): void {
         const { step, maxScroll } = this.getMetrics();
         if (step <= 0) return;

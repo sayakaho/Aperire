@@ -775,4 +775,26 @@ describe('PagedLayout Animation Generation Guard & Interruption Invariants', () 
         expect(spreadMetrics.step).toBe(832);
         expect(spreadMetrics.totalPages).toBe(2);
     });
+
+    it('seeks silently during preview and emits progress only when report is true', () => {
+        const sectionMock = createWaapiSection(1, 1232);
+        pagedLayout.mount({ chapterIndex: 1, section: sectionMock.section, newBodyClasses: [] });
+        const reportedPages: number[] = [];
+        pagedLayout.setCallbacks({
+            onProgress: (info) => reportedPages.push(info.currentPage),
+            onBoundary: () => {},
+        });
+
+        pagedLayout.seekInChapter(1, 3, false);
+        expect(pagedLayout.getCurrentOffsetX()).toBe(832);
+        expect(reportedPages).toEqual([]);
+
+        pagedLayout.seekInChapter(0, 1, false);
+        expect(pagedLayout.getCurrentOffsetX()).toBe(0);
+        expect(reportedPages).toEqual([]);
+
+        pagedLayout.seekInChapter(0.5, 2, true);
+        expect(pagedLayout.getCurrentOffsetX()).toBe(416);
+        expect(reportedPages).toEqual([2]);
+    });
 });

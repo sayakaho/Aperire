@@ -173,6 +173,15 @@ export interface InboundTurnPageCommand {
     silent?: boolean;
 }
 
+export type ChapterSeekMode = 'preview' | 'commit' | 'cancel';
+
+export interface InboundSeekInChapterCommand {
+    type: 'SEEK_IN_CHAPTER';
+    progress: number;
+    page?: number;
+    mode?: ChapterSeekMode;
+}
+
 export interface InboundClearSelectionCommand {
     type: 'CLEAR_SELECTION';
 }
@@ -207,6 +216,7 @@ export type ReaderInboundCommand =
     | InboundUpdateGesturesCommand
     | InboundNavigateCommand
     | InboundTurnPageCommand
+    | InboundSeekInChapterCommand
     | InboundClearSelectionCommand
     | InboundSetSearchHighlightsCommand
     | InboundSetTtsHighlightCommand;
@@ -458,6 +468,13 @@ export function validateInboundCommand(cmd: any): boolean {
             return !!cmd.tapConfig && typeof cmd.tapConfig === 'object';
         case 'TURN_PAGE':
             return typeof cmd.forward === 'boolean';
+        case 'SEEK_IN_CHAPTER':
+            return (
+                typeof cmd.progress === 'number' &&
+                Number.isFinite(cmd.progress) &&
+                (cmd.page === undefined || (typeof cmd.page === 'number' && Number.isFinite(cmd.page))) &&
+                (cmd.mode === undefined || cmd.mode === 'preview' || cmd.mode === 'commit' || cmd.mode === 'cancel')
+            );
         case 'CLEAR_SELECTION':
             return true;
         case 'SET_SEARCH_HIGHLIGHTS':

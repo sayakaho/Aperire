@@ -89,6 +89,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.matchesOffset
 import com.dollchestra.aperire.domain.reader.BookSearchState
+import com.dollchestra.aperire.domain.reader.ChapterEdgeRailMode
+import com.dollchestra.aperire.domain.reader.ChapterSeekMode
 import com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.ReaderDockAction
@@ -115,6 +117,7 @@ import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationSheet
 import com.dollchestra.aperire.ui.reader.chrome.ReaderNavigationTab
 import com.dollchestra.aperire.ui.reader.chrome.ReaderSearchPanel
 import com.dollchestra.aperire.ui.reader.chrome.ReaderSelectionToolbar
+import com.dollchestra.aperire.ui.reader.chrome.ReaderSideEdgeRails
 import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarMetrics
 import com.dollchestra.aperire.ui.reader.chrome.ReaderStatusBarOverlay
 import com.dollchestra.aperire.ui.reader.chrome.ReaderTopBar
@@ -589,6 +592,7 @@ fun ReaderScreen(
     }
 
     var isJumpTrailMenuOpen by remember { mutableStateOf(false) }
+    var isChapterEdgePeekActive by remember { mutableStateOf(false) }
     var isAutoHideRailVisible by remember { mutableStateOf(false) }
     var lastShownTrailTimestamp by remember { mutableLongStateOf(0L) }
     var autoHideAnchorChapter by remember { mutableIntStateOf(-1) }
@@ -1019,62 +1023,121 @@ fun ReaderScreen(
                         val isVerticalWriting = uiState.book
                             ?.resolveWritingLayout(settings.writingMode)
                             ?.isVertical == true
-                        ReaderStatusBarOverlay(
-                            visible = !isControlsVisible && isContentReady && !isCoverChapter,
-                            metrics = statusBarMetrics,
+                        val isImmersiveReading = chromeMode is ReaderChromeMode.Immersive &&
+                            isContentReady &&
+                            !isCoverChapter &&
+                            !isJumpTrailMenuOpen
+                        ReaderSideEdgeRails(
+                            enabled = isImmersiveReading,
+                            idleVisible = !isControlsVisible && isContentReady && !isCoverChapter,
                             settings = settings,
                             isVerticalWriting = isVerticalWriting,
-                            readingTimerSnapshot = readingTimerSnapshot
-                        ) {
-                            pageContent()
-
-                            if (settings.pageMode == PageMode.Scroll && settings.edgeFadeMask && !isCoverChapter) {
-                                if (isVerticalWriting) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.CenterStart)
-                                            .fillMaxHeight()
-                                            .width(SCROLL_EDGE_FADE_SIZE)
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    colors = listOf(readingColors.background, Color.Transparent)
-                                                )
-                                            )
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.CenterEnd)
-                                            .fillMaxHeight()
-                                            .width(SCROLL_EDGE_FADE_SIZE)
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    colors = listOf(Color.Transparent, readingColors.background)
-                                                )
-                                            )
-                                    )
+                            currentPage = uiState.currentPage,
+                            totalPages = uiState.totalPages,
+                            currentChapterProgress = uiState.currentChapterProgress,
+                            isScrollMode = settings.pageMode == PageMode.Scroll,
+                            chapterBookmarkFractions = emptyList(),
+                            indicatorColor = readingColors.onBackground,
+                            suppressIdleRightRail = isJumpTrailMenuOpen,
+                            resolveStartBrightness = {
+                                if (previewFollowSystemBrightness) {
+                                    readSystemBrightnessFraction(context) ?: previewCustomBrightness
                                 } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopCenter)
-                                            .fillMaxWidth()
-                                            .height(SCROLL_EDGE_FADE_SIZE)
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    colors = listOf(readingColors.background, Color.Transparent)
+                                    previewCustomBrightness
+                                }
+                            },
+                            onPreviewBrightness = { follow, value ->
+                                previewFollowSystemBrightness = follow
+                                previewCustomBrightness = value
+                            },
+                            onCommitBrightness = { follow, value ->
+                                previewFollowSystemBrightness = follow
+                                previewCustomBrightness = value
+                                viewModel.updateBrightness(follow, value)
+                            },
+                            onPreviewChapterPeek = { progress, page ->
+                                engineController?.seekInChapter(
+                                    progress = progress,
+                                    page = page,
+                                    mode = ChapterSeekMode.PREVIEW
+                                )
+                            },
+                            onCommitChapterPeek = { progress, page ->
+                                viewModel.recordInChapterJumpOrigin()
+                                engineController?.seekInChapter(
+                                    progress = progress,
+                                    page = page,
+                                    mode = ChapterSeekMode.COMMIT
+                                )
+                            },
+                            onCancelChapterPeek = { originProgress, originPage ->
+                                engineController?.seekInChapter(
+                                    progress = originProgress,
+                                    page = originPage,
+                                    mode = ChapterSeekMode.CANCEL
+                                )
+                            },
+                            onChapterPeekActiveChange = { active ->
+                                isChapterEdgePeekActive = active
+                            }
+                        ) {
+                            ReaderStatusBarOverlay(
+                                visible = !isControlsVisible && isContentReady && !isCoverChapter,
+                                metrics = statusBarMetrics,
+                                settings = settings,
+                                isVerticalWriting = isVerticalWriting,
+                                readingTimerSnapshot = readingTimerSnapshot
+                            ) {
+                                pageContent()
+
+                                if (settings.pageMode == PageMode.Scroll && settings.edgeFadeMask && !isCoverChapter) {
+                                    if (isVerticalWriting) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterStart)
+                                                .fillMaxHeight()
+                                                .width(SCROLL_EDGE_FADE_SIZE)
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        colors = listOf(readingColors.background, Color.Transparent)
+                                                    )
                                                 )
-                                            )
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .fillMaxWidth()
-                                            .height(SCROLL_EDGE_FADE_SIZE)
-                                            .background(
-                                                Brush.verticalGradient(
-                                                    colors = listOf(Color.Transparent, readingColors.background)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterEnd)
+                                                .fillMaxHeight()
+                                                .width(SCROLL_EDGE_FADE_SIZE)
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        colors = listOf(Color.Transparent, readingColors.background)
+                                                    )
                                                 )
-                                            )
-                                    )
+                                        )
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopCenter)
+                                                .fillMaxWidth()
+                                                .height(SCROLL_EDGE_FADE_SIZE)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        colors = listOf(readingColors.background, Color.Transparent)
+                                                    )
+                                                )
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .fillMaxWidth()
+                                                .height(SCROLL_EDGE_FADE_SIZE)
+                                                .background(
+                                                    Brush.verticalGradient(
+                                                        colors = listOf(Color.Transparent, readingColors.background)
+                                                    )
+                                                )
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1466,10 +1529,18 @@ fun ReaderScreen(
                 }
             }
 
-            val showJumpTrailRail = isImmersiveJumpTrailEligible && when (settings.jumpTrailDisplayMode) {
+            val showJumpTrailRail = isImmersiveJumpTrailEligible && !isChapterEdgePeekActive && when (settings.jumpTrailDisplayMode) {
                 JumpTrailDisplayMode.Off -> false
                 JumpTrailDisplayMode.AutoHide -> isAutoHideRailVisible
                 JumpTrailDisplayMode.Always -> true
+            }
+            val jumpTrailVerticalBias = if (
+                settings.chapterEdgeRailMode != ChapterEdgeRailMode.Off &&
+                (settings.pageMode == PageMode.Scroll || uiState.totalPages > 1)
+            ) {
+                -0.34f
+            } else {
+                0.24f
             }
 
             ReaderJumpTrailOverlay(
@@ -1478,6 +1549,7 @@ fun ReaderScreen(
                 anchors = uiState.jumpHistory,
                 marginRightDp = settings.pagePaddingRightDp,
                 indicatorColor = readingColors.onBackground,
+                verticalBias = jumpTrailVerticalBias,
                 onToggleMenu = {
                     if (!isJumpTrailMenuOpen) {
                         viewModel.pruneExpiredJumpHistory()

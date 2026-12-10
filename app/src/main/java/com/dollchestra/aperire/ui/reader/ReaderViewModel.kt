@@ -797,6 +797,18 @@ class ReaderViewModel(
         scheduleJumpHistoryExpiration()
     }
 
+    fun recordInChapterJumpOrigin() {
+        val state = _uiState.value
+        if (state.chapters.isEmpty()) return
+        val now = clockMillis()
+        val currentAnchor = buildCurrentAnchor(state, now)
+        val updated = ReadingJumpHistory.record(state.jumpHistory, currentAnchor, now)
+        if (updated != state.jumpHistory) {
+            _uiState.update { it.copy(jumpHistory = updated) }
+            scheduleJumpHistoryExpiration()
+        }
+    }
+
     private fun buildCurrentAnchor(state: ReaderUiState, nowMs: Long): ReadingAnchor = ReadingAnchor(
         chapterIndex = state.currentChapterIndex,
         chapterTitle = state.chapters.getOrNull(state.currentChapterIndex)?.title.orEmpty(),

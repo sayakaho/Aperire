@@ -179,6 +179,14 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
             }
             break;
         }
+        case 'SEEK_IN_CHAPTER': {
+            const mode = cmd.mode === 'commit' || cmd.mode === 'cancel' ? cmd.mode : 'preview';
+            const page = typeof cmd.page === 'number' && Number.isFinite(cmd.page) && cmd.page >= 1
+                ? Math.round(cmd.page)
+                : undefined;
+            stageManager.seekInChapter(cmd.progress, page, mode);
+            break;
+        }
         case 'CLEAR_SELECTION':
             clearSelection();
             break;

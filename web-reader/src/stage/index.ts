@@ -58,6 +58,7 @@ export interface StageEngine {
     scrollToBlock(blockIndex: number): void;
     turnNextPage(fromX?: number, velocity?: number, instant?: boolean): void;
     turnPrevPage(fromX?: number, velocity?: number, instant?: boolean): void;
+    seekInChapter(progress: number, page?: number, mode?: 'preview' | 'commit' | 'cancel'): void;
     dragFollow(dx: number): void;
     cancelDrag(): void;
     springBack(fromX: number): void;
@@ -113,6 +114,8 @@ export class StageManager implements StageEngine {
     private resizeRafHandle: FrameHandle | null = null;
     private typographyRafHandle: FrameHandle | null = null;
     private pendingTransitionRafHandle: FrameHandle | null = null;
+    private silentPeekActive = false;
+    private silentPeekReleaseRaf: FrameHandle | null = null;
     private pendingTransitionRafResolve: ((executed: boolean) => void) | null = null;
 
     private reanchorToken = 0;
@@ -320,6 +323,9 @@ export class StageManager implements StageEngine {
         this.resizeRafHandle = null;
         cancelFrame(this.typographyRafHandle);
         this.typographyRafHandle = null;
+        cancelFrame(this.silentPeekReleaseRaf);
+        this.silentPeekReleaseRaf = null;
+        this.silentPeekActive = false;
         this.scrollLayout.stopScroll();
     }
 
@@ -372,7 +378,7 @@ export class StageManager implements StageEngine {
     };
 
     private onScrollPassive = (): void => {
-        if (!this.isStageSettled() || this.scrollRafHandle) return;
+        if (!this.isStageSettled() || this.scrollRafHandle || this.silentPeekActive) return;
         const epoch = this.stageEpoch;
         this.scrollRafHandle = scheduleFrame(() => {
             this.scrollRafHandle = null;
@@ -437,6 +443,31 @@ export class StageManager implements StageEngine {
 
     scrollToBlock(blockIndex: number): void {
         this.getActiveLayoutEngine().scrollToBlock(blockIndex);
+    }
+
+    seekInChapter(progress: number, page?: number, mode: 'preview' | 'commit' | 'cancel' = 'preview'): void {
+        if (!this.hasMountedStage()) return;
+        cancelFrame(this.silentPeekReleaseRaf);
+        this.silentPeekReleaseRaf = null;
+        if (mode === 'preview') {
+            this.silentPeekActive = true;
+            this.getActiveLayoutEngine().seekInChapter(progress, page, false);
+            return;
+        }
+        if (mode === 'cancel') {
+            this.silentPeekActive = true;
+            this.getActiveLayoutEngine().seekInChapter(progress, page, false);
+            const epoch = this.stageEpoch;
+            this.silentPeekReleaseRaf = scheduleFrame(() => {
+                this.silentPeekReleaseRaf = null;
+                if (epoch === this.stageEpoch) {
+                    this.silentPeekActive = false;
+                }
+            });
+            return;
+        }
+        this.silentPeekActive = false;
+        this.getActiveLayoutEngine().seekInChapter(progress, page, true);
     }
 
     setSearchHighlights(target: SearchHighlightTarget): void {

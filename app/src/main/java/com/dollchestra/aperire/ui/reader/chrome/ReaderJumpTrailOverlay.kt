@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.reader.ReaderEdgeRailMath
 import com.dollchestra.aperire.domain.reader.ReadingAnchor
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
@@ -87,10 +88,11 @@ fun ReaderJumpTrailOverlay(
     onToggleMenu: () -> Unit,
     onDismissMenu: () -> Unit,
     onSelectAnchor: (index: Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    verticalBias: Float = RAIL_VERTICAL_BIAS
 ) {
     val haptics = AperireHaptics.current
-    val railAlignment = BiasAlignment(horizontalBias = 1f, verticalBias = RAIL_VERTICAL_BIAS)
+    val railAlignment = BiasAlignment(horizontalBias = 1f, verticalBias = verticalBias)
 
     Box(modifier = modifier.fillMaxSize()) {
         if (menuExpanded) {
@@ -168,7 +170,7 @@ private fun JumpTrailMarginRail(
 ) {
     val railDesc = stringResource(R.string.reader_jump_trail_desc)
     val tickCount = anchorCount.coerceAtMost(MAX_VISIBLE_TICKS)
-    val endInset = ((marginRightDp - 8f) / 2f).coerceIn(4f, 12f).dp
+    val endInset = ReaderEdgeRailMath.computeEdgeMarginInsetDp(marginRightDp).dp
     val dotColor by animateColorAsState(
         targetValue = if (menuExpanded) {
             MaterialTheme.colorScheme.primary

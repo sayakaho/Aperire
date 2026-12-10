@@ -3,6 +3,7 @@ package com.dollchestra.aperire.ui.reader.engine
 import android.util.Log
 import android.webkit.WebView
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.reader.ChapterSeekMode
 import com.dollchestra.aperire.domain.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.HapticFeedbackType
 import com.dollchestra.aperire.domain.reader.NavigationDirection
@@ -546,6 +547,21 @@ class WebEngineController : ReaderEngineHandle {
 
     fun turnPage(forward: Boolean, instant: Boolean = false, silent: Boolean = false) =
         sendCommandOrQueue(ReaderInboundCommand.TurnPage(forward, instant, silent))
+
+    override fun seekInChapter(
+        progress: Float,
+        page: Int,
+        mode: ChapterSeekMode
+    ) {
+        if (_phase.value !is WebEnginePhase.Ready) return
+        transport?.sendCommand(
+            ReaderInboundCommand.SeekInChapter(
+                progress = progress.coerceIn(0f, 1f),
+                page = page.coerceAtLeast(0),
+                mode = mode
+            )
+        )
+    }
 // endregion
 
 // region 4. Outbound Event Handling & Helpers
@@ -803,6 +819,7 @@ class WebEngineController : ReaderEngineHandle {
             it is ReaderInboundCommand.Navigate ||
                 it is ReaderInboundCommand.ReloadChapter ||
                 it is ReaderInboundCommand.TurnPage ||
+                it is ReaderInboundCommand.SeekInChapter ||
                 it is ReaderInboundCommand.ClearSelection
         }
 
@@ -831,6 +848,7 @@ class WebEngineController : ReaderEngineHandle {
         is ReaderInboundCommand.ReloadChapter -> 2
         is ReaderInboundCommand.Navigate -> 3
         is ReaderInboundCommand.TurnPage,
+        is ReaderInboundCommand.SeekInChapter,
         is ReaderInboundCommand.ClearSelection -> 4
     }
 
