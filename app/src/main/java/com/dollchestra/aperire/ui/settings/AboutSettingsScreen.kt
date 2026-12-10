@@ -100,10 +100,9 @@ import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBrandFlowerEmblem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedItemSubtitle
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedItemTitle
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
@@ -1018,57 +1017,60 @@ private fun AboutUpdateChannelListItem(
         UpdateChannel.PREVIEW -> R.string.about_update_channel_preview_desc
         UpdateChannel.NIGHTLY -> R.string.about_update_channel_nightly_desc
     }
-
-    ExpressiveSegmentedListItem(
-        modifier = modifier,
-        leadingContent = {
-            AboutLeadingBadge(containerColor = accent.container, contentColor = accent.onContainer) {
-                Icon(
-                    imageVector = AperireIcons.NewReleases,
-                    contentDescription = null,
-                    modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize),
-                )
-            }
-        },
-        content = {
-            SegmentedItemTitle(
-                text = stringResource(R.string.about_update_channel),
-                enabled = true,
+    val leadingBadge: @Composable () -> Unit = {
+        AboutLeadingBadge(containerColor = accent.container, contentColor = accent.onContainer) {
+            Icon(
+                imageVector = AperireIcons.NewReleases,
+                contentDescription = null,
+                modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize),
             )
-        },
-        supportingContent = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        }
+    }
+
+    if (isNightlyBuild) {
+        ExpressiveSegmentedListItem(
+            modifier = modifier,
+            leadingContent = leadingBadge,
+            content = {
+                SegmentedItemTitle(
+                    text = stringResource(R.string.about_update_channel),
+                    enabled = true,
+                )
+            },
+            supportingContent = {
                 SegmentedItemSubtitle(
                     text = stringResource(subtitleRes),
                     enabled = true,
                 )
-                if (isNightlyBuild) {
-                    AboutMetaChip(
-                        label = stringResource(R.string.about_update_channel_nightly),
-                        emphasized = true,
-                    )
-                } else {
-                    ButtonGroup(
-                        items = UpdateChannel.selectableChannels,
-                        selectedItem = channel,
-                        onItemSelected = onSelectChannel,
-                        variant = ButtonGroupVariant.Connected,
-                        enabled = enabled,
-                        itemLabel = { item ->
-                            stringResource(
-                                when (item) {
-                                    UpdateChannel.STABLE -> R.string.about_update_channel_stable
-                                    UpdateChannel.PREVIEW -> R.string.about_update_channel_preview
-                                    UpdateChannel.NIGHTLY -> R.string.about_update_channel_nightly
-                                }
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        },
-    )
+            },
+            trailingContent = {
+                AboutMetaChip(
+                    label = stringResource(R.string.about_update_channel_nightly),
+                    emphasized = true,
+                )
+            },
+        )
+    } else {
+        SegmentedDropdownItem(
+            title = stringResource(R.string.about_update_channel),
+            subtitle = stringResource(subtitleRes),
+            selectedValue = channel,
+            options = UpdateChannel.selectableChannels,
+            onOptionSelected = onSelectChannel,
+            leadingContent = leadingBadge,
+            enabled = enabled,
+            labelProvider = { item ->
+                stringResource(
+                    when (item) {
+                        UpdateChannel.STABLE -> R.string.about_update_channel_stable
+                        UpdateChannel.PREVIEW -> R.string.about_update_channel_preview
+                        UpdateChannel.NIGHTLY -> R.string.about_update_channel_nightly
+                    }
+                )
+            },
+            modifier = modifier,
+        )
+    }
 }
 
 @Composable

@@ -295,6 +295,7 @@ fun <T> SegmentedDropdownItem(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     icon: ImageVector? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
     menuWidth: Dp = 200.dp,
     labelProvider: @Composable (T) -> String = { it.toString() },
@@ -327,7 +328,7 @@ fun <T> SegmentedDropdownItem(
             shapes = shapes,
             verticalAlignment = Alignment.CenterVertically,
             colors = ListItemDefaults.expressiveSegmentedColors(),
-            leadingContent = icon?.let {
+            leadingContent = leadingContent ?: icon?.let {
                 {
                     SegmentedPressLeadingIcon(
                         icon = it,
