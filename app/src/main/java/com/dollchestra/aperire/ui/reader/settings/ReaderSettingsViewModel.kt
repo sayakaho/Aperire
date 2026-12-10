@@ -16,6 +16,7 @@ import com.dollchestra.aperire.domain.reader.ChapterPagesVariant
 import com.dollchestra.aperire.domain.reader.ChapterTurnMode
 import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.CustomFontItem
+import com.dollchestra.aperire.domain.reader.DarkImageMode
 import com.dollchestra.aperire.domain.reader.DampedPullSensitivity
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
@@ -134,6 +135,9 @@ sealed interface PageThemeAction {
         val darkText: String
     ) : PageThemeAction
     data class SelectThemeMode(val mode: DarkModePreference) : PageThemeAction
+    data class SelectDarkImageMode(val mode: DarkImageMode) : PageThemeAction
+    data class SetEyeCareWarmth(val warmth: Float) : PageThemeAction
+    data object CommitThemeChanges : PageThemeAction
     data class SelectWritingMode(val writingMode: WritingMode) : PageThemeAction
     data class SelectPagedColumnMode(val columnMode: PagedColumnMode) : PageThemeAction
     data class SelectScreenOrientation(val orientation: ScreenOrientation) : PageThemeAction
@@ -183,6 +187,7 @@ sealed interface FontImportEvent {
 private enum class SliderCommitGroup {
     Typography,
     Controls,
+    Theme,
     Margins,
     StatusBar
 }
@@ -324,6 +329,7 @@ class ReaderSettingsViewModel internal constructor(
 
     val hasPendingTypographyCommit: Boolean get() = sliderCoordinator.hasPending(SliderCommitGroup.Typography)
     val hasPendingControlsCommit: Boolean get() = sliderCoordinator.hasPending(SliderCommitGroup.Controls)
+    val hasPendingThemeCommit: Boolean get() = sliderCoordinator.hasPending(SliderCommitGroup.Theme)
     val hasPendingMarginsCommit: Boolean get() = sliderCoordinator.hasPending(SliderCommitGroup.Margins)
     val hasPendingStatusBarCommit: Boolean get() = sliderCoordinator.hasPending(SliderCommitGroup.StatusBar)
 
@@ -350,6 +356,12 @@ class ReaderSettingsViewModel internal constructor(
                         dampedPullSensitivity = current.dampedPullSensitivity,
                         scrollStepFraction = current.scrollStepFraction,
                         autoTurnIntervalSeconds = current.autoTurnIntervalSeconds
+                    )
+                }
+
+                if (hasPendingThemeCommit) {
+                    merged = merged.copy(
+                        eyeCareWarmth = current.eyeCareWarmth
                     )
                 }
 
@@ -402,6 +414,7 @@ class ReaderSettingsViewModel internal constructor(
                 scrollStepFraction = current.scrollStepFraction,
                 autoTurnInterval = current.autoTurnIntervalSeconds
             )
+            SliderCommitGroup.Theme -> settingsStore.updateEyeCareWarmth(current.eyeCareWarmth)
             SliderCommitGroup.Margins -> settingsStore.updateAllPageMargins(
                 top = current.pagePaddingTopDp,
                 bottom = current.pagePaddingBottomDp,
@@ -684,6 +697,19 @@ class ReaderSettingsViewModel internal constructor(
                 transform = { copy(themeMode = action.mode) },
                 persist = { updateThemeMode(action.mode) }
             )
+            is PageThemeAction.SelectDarkImageMode -> updateAndPersist(
+                transform = { copy(darkImageMode = action.mode) },
+                persist = { updateDarkImageMode(action.mode) }
+            )
+            is PageThemeAction.SetEyeCareWarmth -> updateSlider(SliderCommitGroup.Theme) {
+                copy(
+                    eyeCareWarmth = action.warmth.coerceIn(
+                        ReadingSettings.MIN_EYE_CARE_WARMTH,
+                        ReadingSettings.MAX_EYE_CARE_WARMTH
+                    )
+                )
+            }
+            PageThemeAction.CommitThemeChanges -> commitPendingTheme()
             is PageThemeAction.SelectWritingMode -> updateAndPersist(
                 transform = { copy(writingMode = action.writingMode) },
                 persist = { updateWritingMode(action.writingMode) }
@@ -849,6 +875,8 @@ class ReaderSettingsViewModel internal constructor(
             PageThemeAction.CommitStatusBarChanges -> commitPendingStatusBar()
         }
     }
+
+    fun commitPendingTheme(): Job = sliderCoordinator.commit(SliderCommitGroup.Theme)
 
     fun commitPendingMargins(): Job = sliderCoordinator.commit(SliderCommitGroup.Margins)
 

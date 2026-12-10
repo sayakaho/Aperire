@@ -53,11 +53,14 @@ export const THEME_MANAGED_CLASSES: ReadonlySet<string> = new Set([
     'filter-margins', 'filter-align', 'filter-decorations'
 ]);
 
+export type DarkImageMode = 'original' | 'dimmed' | 'deep_dimmed' | 'invert';
+
 export interface PaletteState {
     bgHex: string;
     fgHex: string;
     imgBrightness: number;
     isDark?: boolean;
+    darkImageMode?: DarkImageMode;
 }
 
 export interface CustomFontDto {

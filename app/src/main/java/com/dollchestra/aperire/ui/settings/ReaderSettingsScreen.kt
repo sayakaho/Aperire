@@ -156,6 +156,7 @@ fun ReaderSettingsContent(
 
     AperireScaffold(
         title = stringResource(R.string.reader_settings_title),
+        collapsingTitle = true,
         onBack = onBack,
         actions = {
             if (selectedCategory == ReaderSettingsCategory.Typography) {

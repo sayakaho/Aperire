@@ -403,6 +403,7 @@
     <string name="theme_sample_char">A</string>
     <string name="reader_settings_reader_theme">Reading theme</string>
     <string name="reader_settings_theme_add_preset">New</string>
+    <string name="reader_settings_theme_edit_name">Edit theme name</string>
     <string name="reader_settings_theme_delete_preset">Delete theme</string>
     <string name="reader_settings_theme_custom_preset_default_name">Custom %1$d</string>
     <string name="reader_settings_color_light_bg">Light background</string>
@@ -412,6 +413,16 @@
     <string name="reader_settings_theme_contrast_title">Contrast</string>
     <string name="reader_settings_theme_contrast_light_badge">Light %1$s:1</string>
     <string name="reader_settings_theme_contrast_dark_badge">Dark %1$s:1</string>
+    <string name="reader_settings_theme_mode">Appearance</string>
+    <string name="reader_settings_dark_image_mode">Dark mode images</string>
+    <string name="reader_settings_dark_image_original">Original</string>
+    <string name="reader_settings_dark_image_dimmed">Dimmed</string>
+    <string name="reader_settings_dark_image_deep_dimmed">Deep dim</string>
+    <string name="reader_settings_dark_image_invert">Invert</string>
+    <string name="reader_settings_eye_care_warmth">Eye-care warmth</string>
+    <string name="reader_settings_eye_care_warmth_off">Off</string>
+    <string name="reader_settings_eye_care_warmth_val">%1$d%%</string>
+    <string name="reader_settings_eye_care_warmth_max">100%</string>
 
     <!-- Advanced & CSS Overrides -->
     <string name="reader_settings_section_advanced">Advanced options</string>

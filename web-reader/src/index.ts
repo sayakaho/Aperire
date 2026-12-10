@@ -61,6 +61,7 @@ export function handleReaderCommand(cmd: ReaderInboundCommand): void {
                 fgHex: cmd.fgHex,
                 imgBrightness: cmd.imgBrightness ?? 1.0,
                 isDark: cmd.isDark ?? false,
+                darkImageMode: cmd.darkImageMode ?? 'dimmed',
             });
             break;
         case 'APPLY_TYPOGRAPHY': {

@@ -757,7 +757,7 @@ class WebEngineController : ReaderEngineHandle {
     ): WarmedShellStyleSnapshot = WarmedShellStyleSnapshot(
         customCssTimestamp = settings.customCssTimestamp,
         chineseConversion = settings.chineseConversion,
-        paletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark),
+        paletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark, settings.darkImageMode),
         typographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualOrigin),
         pageModeCommand = EpubSliceMapper.createPageModeCommand(settings, resolvedLayout),
         gesturesCommand = EpubSliceMapper.createGesturesCommand(settings),

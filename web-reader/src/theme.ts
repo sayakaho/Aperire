@@ -13,6 +13,7 @@ export function applyPaletteToDom(palette: PaletteState): void {
     if (!palette.bgHex && !palette.fgHex) return;
     const root = document.documentElement;
     const isDark = Boolean(palette.isDark ?? (palette.imgBrightness < 0.9));
+    const darkImageMode = palette.darkImageMode ?? 'dimmed';
     if (typeof root.style?.setProperty === 'function') {
         if (palette.bgHex) root.style.setProperty('--reader-bg', palette.bgHex, 'important');
         if (palette.fgHex) root.style.setProperty('--reader-fg', palette.fgHex, 'important');
@@ -20,6 +21,7 @@ export function applyPaletteToDom(palette: PaletteState): void {
         root.style.setProperty('color-scheme', isDark ? 'dark' : 'light');
     }
 
+    root.setAttribute?.('data-dark-image-mode', darkImageMode);
     root.classList?.toggle?.('dark-mode', isDark);
 
     if (document.body) {

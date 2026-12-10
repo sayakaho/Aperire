@@ -678,40 +678,27 @@ private fun SegmentedItemHost(
     animateCorners: Boolean = false,
 ) {
     val baseShape: CornerBasedShape = if (animateCorners) {
-        val topCornerState = animateDpAsState(
-            targetValue = if (isTop) outerCorner else innerCorner,
-            animationSpec = MotionTokens.smoothPlacement(),
-            label = "segmented_item_top_corner",
+        rememberAnimatedVerticalCornersShape(
+            topCorner = if (isTop) outerCorner else innerCorner,
+            bottomCorner = if (isBottom) outerCorner else innerCorner,
+            labelPrefix = "segmented_item",
         )
-        val bottomCornerState = animateDpAsState(
-            targetValue = if (isBottom) outerCorner else innerCorner,
-            animationSpec = MotionTokens.smoothPlacement(),
-            label = "segmented_item_bottom_corner",
-        )
-        // 通过 CornerSize 将动画 State 读取延迟至 Draw/Outline 阶段，避免圆角过渡期间逐帧穿透重组
-        remember(topCornerState, bottomCornerState) {
-            val topSize = object : CornerSize {
-                override fun toPx(shapeSize: Size, density: Density): Float =
-                    with(density) { topCornerState.value.toPx() }
-            }
-            val bottomSize = object : CornerSize {
-                override fun toPx(shapeSize: Size, density: Density): Float =
-                    with(density) { bottomCornerState.value.toPx() }
-            }
-            RoundedCornerShape(
-                topStart = topSize,
-                topEnd = topSize,
-                bottomStart = bottomSize,
-                bottomEnd = bottomSize,
-            )
-        }
     } else {
         remember(isTop, isBottom, outerCorner, innerCorner) {
             segmentedItemShape(isTop, isBottom, outerCorner, innerCorner)
         }
     }
-    val pressedShape: CornerBasedShape = remember(isTop, isBottom, outerCorner, innerCorner) {
-        pressedSegmentedItemShape(isTop, isBottom, outerCorner, innerCorner)
+    val pressedShape: CornerBasedShape = if (animateCorners) {
+        val (pressedTop, pressedBottom) = resolvePressedCornerDps(isTop, isBottom, outerCorner, innerCorner)
+        rememberAnimatedVerticalCornersShape(
+            topCorner = pressedTop,
+            bottomCorner = pressedBottom,
+            labelPrefix = "segmented_pressed_item",
+        )
+    } else {
+        remember(isTop, isBottom, outerCorner, innerCorner) {
+            pressedSegmentedItemShape(isTop, isBottom, outerCorner, innerCorner)
+        }
     }
     val itemShapes = rememberExpressiveShapes(baseShape, pressedShape)
     val itemContainerColor = itemData.containerColor ?: groupContainerColor ?: MaterialTheme.colorScheme.surfaceBright
@@ -1489,6 +1476,58 @@ private fun SegmentedPressLeadingIcon(
     }
 }
 
+@Composable
+private fun rememberAnimatedVerticalCornersShape(
+    topCorner: Dp,
+    bottomCorner: Dp,
+    labelPrefix: String,
+): CornerBasedShape {
+    val topCornerState = animateDpAsState(
+        targetValue = topCorner,
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "${labelPrefix}_top_corner",
+    )
+    val bottomCornerState = animateDpAsState(
+        targetValue = bottomCorner,
+        animationSpec = MotionTokens.smoothPlacement(),
+        label = "${labelPrefix}_bottom_corner",
+    )
+    // 通过 CornerSize 将动画 State 读取延迟至 Draw/Outline 阶段，避免圆角过渡期间逐帧穿透重组
+    return remember(topCornerState, bottomCornerState) {
+        val topSize = object : CornerSize {
+            override fun toPx(shapeSize: Size, density: Density): Float =
+                with(density) { topCornerState.value.toPx() }
+        }
+        val bottomSize = object : CornerSize {
+            override fun toPx(shapeSize: Size, density: Density): Float =
+                with(density) { bottomCornerState.value.toPx() }
+        }
+        RoundedCornerShape(
+            topStart = topSize,
+            topEnd = topSize,
+            bottomStart = bottomSize,
+            bottomEnd = bottomSize,
+        )
+    }
+}
+
+internal fun resolvePressedCornerDps(
+    isTop: Boolean,
+    isBottom: Boolean,
+    outerCorner: Dp = 16.dp,
+    innerCorner: Dp = 4.dp,
+): Pair<Dp, Dp> {
+    val pressedInner = maxOf(innerCorner, minOf(outerCorner, PressedInnerCorner))
+    val pressedOuter = (outerCorner + PressedOuterCornerDelta).coerceAtMost(PressedCornerMax)
+    val pressedStandalone = (outerCorner + PressedStandaloneCornerDelta).coerceAtMost(PressedCornerMax)
+    return when {
+        isTop && isBottom -> pressedStandalone to pressedStandalone
+        isTop -> pressedOuter to pressedInner
+        isBottom -> pressedInner to pressedOuter
+        else -> pressedInner to pressedInner
+    }
+}
+
 private fun pressedSegmentedItemShape(
     isTop: Boolean,
     isBottom: Boolean,
@@ -1503,24 +1542,16 @@ private fun pressedSegmentedItemShape(
             else -> DefaultPressedMiddleSegmentShape
         }
     }
-    val pressedInner = maxOf(innerCorner, minOf(outerCorner, PressedInnerCorner))
-    val pressedOuter = (outerCorner + PressedOuterCornerDelta).coerceAtMost(PressedCornerMax)
-    val pressedStandalone = (outerCorner + PressedStandaloneCornerDelta).coerceAtMost(PressedCornerMax)
-    return when {
-        isTop && isBottom -> RoundedCornerShape(pressedStandalone)
-        isTop -> RoundedCornerShape(
-            topStart = pressedOuter,
-            topEnd = pressedOuter,
-            bottomStart = pressedInner,
-            bottomEnd = pressedInner,
+    val (topCorner, bottomCorner) = resolvePressedCornerDps(isTop, isBottom, outerCorner, innerCorner)
+    return if (topCorner == bottomCorner) {
+        RoundedCornerShape(topCorner)
+    } else {
+        RoundedCornerShape(
+            topStart = topCorner,
+            topEnd = topCorner,
+            bottomStart = bottomCorner,
+            bottomEnd = bottomCorner,
         )
-        isBottom -> RoundedCornerShape(
-            topStart = pressedInner,
-            topEnd = pressedInner,
-            bottomStart = pressedOuter,
-            bottomEnd = pressedOuter,
-        )
-        else -> RoundedCornerShape(pressedInner)
     }
 }
 

@@ -107,6 +107,7 @@ export interface InboundApplyPaletteCommand {
     fgHex: string;
     imgBrightness?: number;
     isDark?: boolean;
+    darkImageMode?: 'original' | 'dimmed' | 'deep_dimmed' | 'invert';
 }
 
 export interface InboundApplyTypographyCommand {

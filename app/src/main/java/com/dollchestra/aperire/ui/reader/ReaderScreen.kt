@@ -1145,6 +1145,11 @@ fun ReaderScreen(
                             }
                         }
                     }
+
+                    ReaderEyeCareOverlay(
+                        warmth = settings.eyeCareWarmth,
+                        isDark = readingColors.isDark,
+                    )
                 }
 
                 val isOnlineBusy = uiState.isOnlineStreaming && (

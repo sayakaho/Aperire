@@ -5,12 +5,16 @@ import android.graphics.Typeface
 import android.graphics.fonts.Font as PlatformFont
 import android.graphics.fonts.FontFamily as PlatformFontFamily
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalResources
@@ -32,6 +36,10 @@ import kotlin.math.roundToInt
 
 private const val SURFACE_TONE_DELTA = 5.0
 private const val ON_SURFACE_BG_BLEND_RATIO = 0.3f
+private val EYE_CARE_WARM_TINT = Color(0xFFFF9329)
+private const val EYE_CARE_MAX_ALPHA_LIGHT = 0.26f
+private const val EYE_CARE_MAX_ALPHA_DARK = 0.18f
+private const val EYE_CARE_MIN_VISIBLE_WARMTH = 0.001f
 
 @Immutable
 data class ReadingColors(
@@ -139,6 +147,25 @@ fun rememberBuiltInReaderThemes(): List<ReaderThemeItem> {
     return remember(resources) {
         BuiltInReaderThemes.map { it.toReaderThemeItem(resources.getString(it.nameRes)) }
     }
+}
+
+@Composable
+fun ReaderEyeCareOverlay(
+    warmth: Float,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val clamped = warmth.coerceIn(
+        ReadingSettings.MIN_EYE_CARE_WARMTH,
+        ReadingSettings.MAX_EYE_CARE_WARMTH
+    )
+    if (clamped <= EYE_CARE_MIN_VISIBLE_WARMTH) return
+    val maxAlpha = if (isDark) EYE_CARE_MAX_ALPHA_DARK else EYE_CARE_MAX_ALPHA_LIGHT
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(EYE_CARE_WARM_TINT.copy(alpha = clamped * maxAlpha))
+    )
 }
 
 @Composable

@@ -39,6 +39,7 @@ export const DEFAULT_READER_STATE: Readonly<ReaderState> = Object.freeze({
         fgHex: '',
         imgBrightness: 1.0,
         isDark: false,
+        darkImageMode: 'dimmed' as const,
     }),
     typography: Object.freeze({
         fontSizePx: 17.5,

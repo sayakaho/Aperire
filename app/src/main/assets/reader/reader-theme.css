@@ -952,6 +952,26 @@ mark.mr-tts-active {
     filter: brightness(var(--reader-img-brightness, 0.82));
 }
 
+:root.dark-mode[data-dark-image-mode="original"] :where(img, svg) {
+    background-color: transparent;
+    filter: none;
+}
+
+:root.dark-mode[data-dark-image-mode="deep_dimmed"] :where(img, svg) {
+    background-color: rgba(255, 255, 255, 0.03);
+    filter: brightness(var(--reader-img-brightness, 0.65)) contrast(0.94);
+}
+
+:root.dark-mode[data-dark-image-mode="deep_dimmed"] :where(img.mr-inline-img) {
+    background-color: transparent;
+    filter: brightness(var(--reader-img-brightness, 0.65));
+}
+
+:root.dark-mode[data-dark-image-mode="invert"] :where(img, svg) {
+    background-color: transparent;
+    filter: invert(0.88) hue-rotate(180deg) brightness(var(--reader-img-brightness, 0.92));
+}
+
 /* ==========================================================================
    6. User Preference Overrides & Book CSS Filters (BookCssStyleFilter)
    ========================================================================== */

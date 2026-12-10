@@ -399,6 +399,7 @@
     <string name="theme_sample_char">文</string>
     <string name="reader_settings_reader_theme">阅读主题</string>
     <string name="reader_settings_theme_add_preset">新建</string>
+    <string name="reader_settings_theme_edit_name">编辑主题名称</string>
     <string name="reader_settings_theme_delete_preset">删除主题</string>
     <string name="reader_settings_theme_custom_preset_default_name">自定义 %1$d</string>
     <string name="reader_settings_color_light_bg">浅色背景</string>
@@ -408,6 +409,16 @@
     <string name="reader_settings_theme_contrast_title">对比度</string>
     <string name="reader_settings_theme_contrast_light_badge">浅色 %1$s:1</string>
     <string name="reader_settings_theme_contrast_dark_badge">深色 %1$s:1</string>
+    <string name="reader_settings_theme_mode">明暗外观</string>
+    <string name="reader_settings_dark_image_mode">深色插图</string>
+    <string name="reader_settings_dark_image_original">原图</string>
+    <string name="reader_settings_dark_image_dimmed">柔光压暗</string>
+    <string name="reader_settings_dark_image_deep_dimmed">深度暗化</string>
+    <string name="reader_settings_dark_image_invert">反色柔化</string>
+    <string name="reader_settings_eye_care_warmth">护眼色温</string>
+    <string name="reader_settings_eye_care_warmth_off">关闭</string>
+    <string name="reader_settings_eye_care_warmth_val">%1$d%%</string>
+    <string name="reader_settings_eye_care_warmth_max">100%</string>
 
     <!-- 高级选项与内嵌样式禁用 (Advanced & CSS Overrides) -->
     <string name="reader_settings_section_advanced">高级选项</string>

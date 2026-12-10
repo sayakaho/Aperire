@@ -399,6 +399,7 @@
     <string name="theme_sample_char">文</string>
     <string name="reader_settings_reader_theme">読書テーマ</string>
     <string name="reader_settings_theme_add_preset">新規作成</string>
+    <string name="reader_settings_theme_edit_name">テーマ名を編集</string>
     <string name="reader_settings_theme_delete_preset">テーマを削除</string>
     <string name="reader_settings_theme_custom_preset_default_name">カスタム %1$d</string>
     <string name="reader_settings_color_light_bg">ライト背景</string>
@@ -408,6 +409,16 @@
     <string name="reader_settings_theme_contrast_title">コントラスト</string>
     <string name="reader_settings_theme_contrast_light_badge">ライト %1$s:1</string>
     <string name="reader_settings_theme_contrast_dark_badge">ダーク %1$s:1</string>
+    <string name="reader_settings_theme_mode">外観</string>
+    <string name="reader_settings_dark_image_mode">ダーク時の画像</string>
+    <string name="reader_settings_dark_image_original">元のまま</string>
+    <string name="reader_settings_dark_image_dimmed">やや暗く</string>
+    <string name="reader_settings_dark_image_deep_dimmed">より暗く</string>
+    <string name="reader_settings_dark_image_invert">反転</string>
+    <string name="reader_settings_eye_care_warmth">暖色フィルター</string>
+    <string name="reader_settings_eye_care_warmth_off">オフ</string>
+    <string name="reader_settings_eye_care_warmth_val">%1$d%%</string>
+    <string name="reader_settings_eye_care_warmth_max">100%</string>
 
     <!-- 高度な設定とCSS無効化 (Advanced & CSS Overrides) -->
     <string name="reader_settings_section_advanced">高度な設定</string>

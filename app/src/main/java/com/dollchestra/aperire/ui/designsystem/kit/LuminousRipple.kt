@@ -105,9 +105,9 @@ internal fun rememberMorphingCornerShape(
 }
 
 @Stable
-private class MorphingCornerShape(
-    private val start: CornerBasedShape,
-    private val end: CornerBasedShape,
+internal class MorphingCornerShape(
+    val start: CornerBasedShape,
+    val end: CornerBasedShape,
     private val progress: State<Float>,
 ) : Shape {
     fun currentProgress(): Float = progress.value.coerceIn(0f, 1f)
@@ -118,24 +118,167 @@ private class MorphingCornerShape(
         density: Density,
     ): Outline {
         val p = currentProgress()
-        if (p <= 0.001f) return start.createOutline(size, layoutDirection, density)
-        if (p >= 0.999f) return end.createOutline(size, layoutDirection, density)
-
-        val topStart = lerp(start.topStart.toPx(size, density), end.topStart.toPx(size, density), p)
-        val topEnd = lerp(start.topEnd.toPx(size, density), end.topEnd.toPx(size, density), p)
-        val bottomEnd = lerp(start.bottomEnd.toPx(size, density), end.bottomEnd.toPx(size, density), p)
-        val bottomStart = lerp(start.bottomStart.toPx(size, density), end.bottomStart.toPx(size, density), p)
-        val isLtr = layoutDirection == LayoutDirection.Ltr
-        return Outline.Rounded(
-            RoundRect(
-                rect = size.toRect(),
-                topLeft = CornerRadius(if (isLtr) topStart else topEnd),
-                topRight = CornerRadius(if (isLtr) topEnd else topStart),
-                bottomRight = CornerRadius(if (isLtr) bottomEnd else bottomStart),
-                bottomLeft = CornerRadius(if (isLtr) bottomStart else bottomEnd),
-            )
-        )
+        val ts: Float
+        val te: Float
+        val be: Float
+        val bs: Float
+        when {
+            p <= 0.001f -> {
+                ts = start.topStart.toPx(size, density)
+                te = start.topEnd.toPx(size, density)
+                be = start.bottomEnd.toPx(size, density)
+                bs = start.bottomStart.toPx(size, density)
+            }
+            p >= 0.999f -> {
+                ts = end.topStart.toPx(size, density)
+                te = end.topEnd.toPx(size, density)
+                be = end.bottomEnd.toPx(size, density)
+                bs = end.bottomStart.toPx(size, density)
+            }
+            else -> {
+                ts = lerp(start.topStart.toPx(size, density), end.topStart.toPx(size, density), p)
+                te = lerp(start.topEnd.toPx(size, density), end.topEnd.toPx(size, density), p)
+                be = lerp(start.bottomEnd.toPx(size, density), end.bottomEnd.toPx(size, density), p)
+                bs = lerp(start.bottomStart.toPx(size, density), end.bottomStart.toPx(size, density), p)
+            }
+        }
+        return createRoundedOutline(size, layoutDirection, ts, te, be, bs)
     }
+}
+
+internal class LuminousRippleOutlineCache {
+    private var cachedSize = Size.Unspecified
+    private var cachedLayoutDirection: LayoutDirection? = null
+    private var cachedShape: Shape? = null
+    private var cachedTopStartPx = Float.NaN
+    private var cachedTopEndPx = Float.NaN
+    private var cachedBottomEndPx = Float.NaN
+    private var cachedBottomStartPx = Float.NaN
+    private var cachedOutline: Outline? = null
+
+    fun reset() {
+        cachedOutline = null
+        cachedShape = null
+        cachedSize = Size.Unspecified
+        cachedLayoutDirection = null
+        cachedTopStartPx = Float.NaN
+        cachedTopEndPx = Float.NaN
+        cachedBottomEndPx = Float.NaN
+        cachedBottomStartPx = Float.NaN
+    }
+
+    fun resolve(
+        shape: Shape,
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+        onRoundedOutlineRebuilt: (Outline.Rounded) -> Unit = {},
+    ): Outline {
+        // 对 CornerBasedShape / MorphingCornerShape 在绘制期直接求值实时圆角半径，
+        // 以订阅动态 CornerSize 中的动画 State，同时在 4 角未变时零分配复用 Outline 与 clipPath。
+        val topStartPx: Float
+        val topEndPx: Float
+        val bottomEndPx: Float
+        val bottomStartPx: Float
+        val hasResolvedCorners: Boolean
+
+        when (shape) {
+            is MorphingCornerShape -> {
+                val p = shape.currentProgress()
+                when {
+                    p <= 0.001f -> {
+                        topStartPx = shape.start.topStart.toPx(size, density)
+                        topEndPx = shape.start.topEnd.toPx(size, density)
+                        bottomEndPx = shape.start.bottomEnd.toPx(size, density)
+                        bottomStartPx = shape.start.bottomStart.toPx(size, density)
+                    }
+                    p >= 0.999f -> {
+                        topStartPx = shape.end.topStart.toPx(size, density)
+                        topEndPx = shape.end.topEnd.toPx(size, density)
+                        bottomEndPx = shape.end.bottomEnd.toPx(size, density)
+                        bottomStartPx = shape.end.bottomStart.toPx(size, density)
+                    }
+                    else -> {
+                        topStartPx = lerp(shape.start.topStart.toPx(size, density), shape.end.topStart.toPx(size, density), p)
+                        topEndPx = lerp(shape.start.topEnd.toPx(size, density), shape.end.topEnd.toPx(size, density), p)
+                        bottomEndPx = lerp(shape.start.bottomEnd.toPx(size, density), shape.end.bottomEnd.toPx(size, density), p)
+                        bottomStartPx = lerp(shape.start.bottomStart.toPx(size, density), shape.end.bottomStart.toPx(size, density), p)
+                    }
+                }
+                hasResolvedCorners = true
+            }
+            is CornerBasedShape -> {
+                topStartPx = shape.topStart.toPx(size, density)
+                topEndPx = shape.topEnd.toPx(size, density)
+                bottomEndPx = shape.bottomEnd.toPx(size, density)
+                bottomStartPx = shape.bottomStart.toPx(size, density)
+                hasResolvedCorners = true
+            }
+            else -> {
+                topStartPx = Float.NaN
+                topEndPx = Float.NaN
+                bottomEndPx = Float.NaN
+                bottomStartPx = Float.NaN
+                hasResolvedCorners = false
+            }
+        }
+
+        val existing = cachedOutline
+        if (
+            existing != null &&
+            cachedSize == size &&
+            cachedLayoutDirection == layoutDirection &&
+            cachedShape == shape &&
+            (if (hasResolvedCorners) {
+                topStartPx == cachedTopStartPx &&
+                    topEndPx == cachedTopEndPx &&
+                    bottomEndPx == cachedBottomEndPx &&
+                    bottomStartPx == cachedBottomStartPx
+            } else {
+                cachedTopStartPx.isNaN()
+            })
+        ) {
+            return existing
+        }
+
+        val outline = if (shape is MorphingCornerShape) {
+            createRoundedOutline(size, layoutDirection, topStartPx, topEndPx, bottomEndPx, bottomStartPx)
+        } else {
+            shape.createOutline(size, layoutDirection, density)
+        }
+        if (outline is Outline.Rounded) {
+            onRoundedOutlineRebuilt(outline)
+        }
+        cachedSize = size
+        cachedLayoutDirection = layoutDirection
+        cachedShape = shape
+        cachedTopStartPx = topStartPx
+        cachedTopEndPx = topEndPx
+        cachedBottomEndPx = bottomEndPx
+        cachedBottomStartPx = bottomStartPx
+        cachedOutline = outline
+        return outline
+    }
+}
+
+private fun createRoundedOutline(
+    size: Size,
+    layoutDirection: LayoutDirection,
+    topStart: Float,
+    topEnd: Float,
+    bottomEnd: Float,
+    bottomStart: Float,
+): Outline.Rounded {
+    val isLtr = layoutDirection == LayoutDirection.Ltr
+    return Outline.Rounded(
+        RoundRect(
+            rect = size.toRect(),
+            topLeft = CornerRadius(if (isLtr) topStart else topEnd),
+            topRight = CornerRadius(if (isLtr) topEnd else topStart),
+            bottomRight = CornerRadius(if (isLtr) bottomEnd else bottomStart),
+            bottomLeft = CornerRadius(if (isLtr) bottomStart else bottomEnd),
+        )
+    )
 }
 
 @Stable
@@ -173,15 +316,14 @@ private class LuminousRippleNode(
     private val activeRipples = ArrayList<RippleWave>(2)
     private val stateLayerAlpha = Animatable(0f)
     private val clipPath = Path()
+    private val outlineCache = LuminousRippleOutlineCache()
+    private val onRoundedOutlineRebuilt: (Outline.Rounded) -> Unit = { rounded ->
+        clipPath.rewind()
+        clipPath.addRoundRect(rounded.roundRect)
+    }
     private var hoverCount = 0
     private var focusCount = 0
     private var resetStateLayerOnAttach = false
-
-    private var cachedOutlineSize = Size.Unspecified
-    private var cachedOutlineLayoutDirection: LayoutDirection? = null
-    private var cachedOutlineShape: Shape? = null
-    private var cachedOutlineProgress = Float.NaN
-    private var cachedOutline: Outline? = null
 
     override fun onAttach() {
         coroutineScope.launch {
@@ -220,9 +362,7 @@ private class LuminousRippleNode(
         hoverCount = 0
         focusCount = 0
         resetStateLayerOnAttach = true
-        cachedOutline = null
-        cachedOutlineShape = null
-        cachedOutlineSize = Size.Unspecified
+        outlineCache.reset()
     }
 
     private fun startWave(press: PressInteraction.Press) {
@@ -328,7 +468,13 @@ private class LuminousRippleNode(
         val hoverAlpha = if (resetStateLayerOnAttach) 0f else stateLayerAlpha.value
         if (activeRipples.isEmpty() && hoverAlpha <= 0f) return
 
-        val outline = resolveCachedOutline()
+        val outline = outlineCache.resolve(
+            shape = shapeProvider(),
+            size = size,
+            layoutDirection = layoutDirection,
+            density = this,
+            onRoundedOutlineRebuilt = onRoundedOutlineRebuilt,
+        )
         drawWithinOutline(outline) {
             if (hoverAlpha > 0f) {
                 drawRect(color = colorProducer().copy(alpha = hoverAlpha))
@@ -351,41 +497,6 @@ private class LuminousRippleNode(
                     drawWave(activeRipples[i])
                 }
             }
-        }
-    }
-
-    private fun ContentDrawScope.resolveCachedOutline(): Outline {
-        val shape = shapeProvider()
-        val morphProgress = (shape as? MorphingCornerShape)?.currentProgress() ?: Float.NaN
-        val existing = cachedOutline
-        if (existing != null && isOutlineCacheValid(size, layoutDirection, shape, morphProgress)) {
-            return existing
-        }
-        val outline = shape.createOutline(size, layoutDirection, this)
-        if (outline is Outline.Rounded) {
-            clipPath.rewind()
-            clipPath.addRoundRect(outline.roundRect)
-        }
-        cachedOutlineSize = size
-        cachedOutlineLayoutDirection = layoutDirection
-        cachedOutlineShape = shape
-        cachedOutlineProgress = morphProgress
-        cachedOutline = outline
-        return outline
-    }
-
-    private fun isOutlineCacheValid(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        shape: Shape,
-        morphProgress: Float,
-    ): Boolean {
-        if (cachedOutlineSize != size || cachedOutlineLayoutDirection != layoutDirection) return false
-        if (cachedOutlineShape != shape) return false
-        return if (morphProgress.isNaN()) {
-            cachedOutlineProgress.isNaN()
-        } else {
-            morphProgress == cachedOutlineProgress
         }
     }
 

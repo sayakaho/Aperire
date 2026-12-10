@@ -428,6 +428,14 @@ data class CustomFontItem(
     val nativeWeight: Int = 400
 )
 
+@Serializable
+enum class DarkImageMode {
+    Original,
+    Dimmed,
+    DeepDimmed,
+    Invert
+}
+
 /**
  * 自定义阅读配色主题项。
  */
@@ -469,6 +477,8 @@ data class ReadingSettings(
     val selectedThemeId: String = DEFAULT_THEME_ID,
     val customThemes: List<ReaderThemeItem> = emptyList(),
     val themeMode: DarkModePreference = DarkModePreference.System,
+    val darkImageMode: DarkImageMode = DarkImageMode.Dimmed,
+    val eyeCareWarmth: Float = DEFAULT_EYE_CARE_WARMTH,
     val pageMode: PageMode = PageMode.Paged,
     val writingMode: WritingMode = WritingMode.Auto,
 
@@ -830,6 +840,9 @@ data class ReadingSettings(
 
     companion object {
         const val DEFAULT_THEME_ID = "wheat"
+        const val MIN_EYE_CARE_WARMTH = 0f
+        const val MAX_EYE_CARE_WARMTH = 1f
+        const val DEFAULT_EYE_CARE_WARMTH = 0f
         const val MAX_COMPONENTS_PER_STATUS_BAR_SLOT = 2
         const val MAX_FALLBACK_FONTS = 4
         const val MIN_CUSTOM_BRIGHTNESS = 0.01f

@@ -84,6 +84,18 @@ enum class ReaderPagedColumnTurnStep {
 }
 
 @Serializable
+enum class ReaderDarkImageMode {
+    @SerialName("original")
+    ORIGINAL,
+    @SerialName("dimmed")
+    DIMMED,
+    @SerialName("deep_dimmed")
+    DEEP_DIMMED,
+    @SerialName("invert")
+    INVERT
+}
+
+@Serializable
 enum class NavigationDirection {
     @SerialName("next")
     NEXT,
@@ -233,7 +245,8 @@ sealed class ReaderInboundCommand {
         val bgHex: String,
         val fgHex: String,
         val imgBrightness: Float = 1.0f,
-        val isDark: Boolean = false
+        val isDark: Boolean = false,
+        val darkImageMode: ReaderDarkImageMode = ReaderDarkImageMode.DIMMED
     ) : ReaderInboundCommand()
 
     @Serializable
@@ -488,6 +501,8 @@ sealed class ReaderOutboundEvent {
 object EpubSliceMapper {
 
     private const val DARK_MODE_IMAGE_BRIGHTNESS: Float = 0.82f
+    private const val DARK_MODE_DEEP_DIM_BRIGHTNESS: Float = 0.65f
+    private const val DARK_MODE_INVERT_BRIGHTNESS: Float = 0.92f
     private const val LIGHT_MODE_IMAGE_BRIGHTNESS: Float = 1.0f
 
     fun mapFontFamily(
@@ -608,18 +623,38 @@ object EpubSliceMapper {
         PagedColumnTurnStep.Column -> ReaderPagedColumnTurnStep.COLUMN
     }
 
-    fun mapImageBrightness(isDark: Boolean): Float =
-        if (isDark) DARK_MODE_IMAGE_BRIGHTNESS else LIGHT_MODE_IMAGE_BRIGHTNESS
+    fun mapDarkImageMode(mode: DarkImageMode): ReaderDarkImageMode = when (mode) {
+        DarkImageMode.Original -> ReaderDarkImageMode.ORIGINAL
+        DarkImageMode.Dimmed -> ReaderDarkImageMode.DIMMED
+        DarkImageMode.DeepDimmed -> ReaderDarkImageMode.DEEP_DIMMED
+        DarkImageMode.Invert -> ReaderDarkImageMode.INVERT
+    }
+
+    fun mapImageBrightness(
+        isDark: Boolean,
+        darkImageMode: DarkImageMode = DarkImageMode.Dimmed
+    ): Float = if (!isDark) {
+        LIGHT_MODE_IMAGE_BRIGHTNESS
+    } else {
+        when (darkImageMode) {
+            DarkImageMode.Original -> LIGHT_MODE_IMAGE_BRIGHTNESS
+            DarkImageMode.Dimmed -> DARK_MODE_IMAGE_BRIGHTNESS
+            DarkImageMode.DeepDimmed -> DARK_MODE_DEEP_DIM_BRIGHTNESS
+            DarkImageMode.Invert -> DARK_MODE_INVERT_BRIGHTNESS
+        }
+    }
 
     fun createPaletteCommand(
         bgHex: String,
         fgHex: String,
-        isDark: Boolean
+        isDark: Boolean,
+        darkImageMode: DarkImageMode = DarkImageMode.Dimmed
     ): ReaderInboundCommand.ApplyPalette = ReaderInboundCommand.ApplyPalette(
         bgHex = bgHex,
         fgHex = fgHex,
-        imgBrightness = mapImageBrightness(isDark),
-        isDark = isDark
+        imgBrightness = mapImageBrightness(isDark, darkImageMode),
+        isDark = isDark,
+        darkImageMode = mapDarkImageMode(darkImageMode)
     )
 
     fun mapCustomFonts(

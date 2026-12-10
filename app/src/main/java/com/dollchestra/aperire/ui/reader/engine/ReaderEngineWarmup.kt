@@ -610,6 +610,7 @@ object ReaderEngineWarmup {
                     bgHex = colors.background.toRgbHex(),
                     fgHex = colors.onBackground.toRgbHex(),
                     isDark = colors.isDark,
+                    darkImageMode = settings.darkImageMode,
                 ),
                 typographyCommand = EpubSliceMapper.createTypographyCommand(settings, READER_VIRTUAL_ORIGIN),
                 pageModeCommand = EpubSliceMapper.createPageModeCommand(settings, resolvedLayout),

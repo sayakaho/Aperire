@@ -1,9 +1,18 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -107,5 +116,73 @@ class AperireSegmentedListTest {
         assertFalse(standaloneBlocks[1].fadeDuringSliderPeek)
         assertTrue(standaloneBlocks[2].fadeDuringSliderPeek)
         assertFalse(standaloneBlocks[3].fadeDuringSliderPeek)
+    }
+
+    @Test
+    fun testResolvePressedCornerDpsMatchesAllPositions() {
+        assertEquals(20.dp to 20.dp, resolvePressedCornerDps(isTop = true, isBottom = true))
+        assertEquals(18.dp to 12.dp, resolvePressedCornerDps(isTop = true, isBottom = false))
+        assertEquals(12.dp to 18.dp, resolvePressedCornerDps(isTop = false, isBottom = true))
+        assertEquals(12.dp to 12.dp, resolvePressedCornerDps(isTop = false, isBottom = false))
+    }
+
+    @Test
+    fun testMorphingCornerShapeTracksDynamicCornerSizeAcrossCacheReads() {
+        val density = Density(density = 1f)
+        val size = Size(width = 300f, height = 80f)
+        val restBottomDp = mutableStateOf(16.dp)
+        val pressedBottomDp = mutableStateOf(20.dp)
+        val progress = mutableFloatStateOf(0f)
+
+        val dynamicRestShape = RoundedCornerShape(
+            topStart = CornerSize(16.dp),
+            topEnd = CornerSize(16.dp),
+            bottomStart = object : CornerSize {
+                override fun toPx(shapeSize: Size, density: Density): Float = with(density) { restBottomDp.value.toPx() }
+            },
+            bottomEnd = object : CornerSize {
+                override fun toPx(shapeSize: Size, density: Density): Float = with(density) { restBottomDp.value.toPx() }
+            },
+        )
+        val dynamicPressedShape = RoundedCornerShape(
+            topStart = CornerSize(18.dp),
+            topEnd = CornerSize(18.dp),
+            bottomStart = object : CornerSize {
+                override fun toPx(shapeSize: Size, density: Density): Float = with(density) { pressedBottomDp.value.toPx() }
+            },
+            bottomEnd = object : CornerSize {
+                override fun toPx(shapeSize: Size, density: Density): Float = with(density) { pressedBottomDp.value.toPx() }
+            },
+        )
+        val morphShape = MorphingCornerShape(
+            start = dynamicRestShape,
+            end = dynamicPressedShape,
+            progress = progress,
+        )
+        val cache = LuminousRippleOutlineCache()
+        var rebuildCount = 0
+
+        val outline1 = cache.resolve(morphShape, size, LayoutDirection.Ltr, density) { rebuildCount++ } as Outline.Rounded
+        assertEquals(16f, outline1.roundRect.bottomLeftCornerRadius.x, 0.01f)
+        assertEquals(1, rebuildCount)
+
+        // Stable frame hits cache without reallocating Outline or rebuilding Path
+        val outline1Cached = cache.resolve(morphShape, size, LayoutDirection.Ltr, density) { rebuildCount++ }
+        assertSame(outline1, outline1Cached)
+        assertEquals(1, rebuildCount)
+
+        // Expand animation mutates dynamic CornerSize on the SAME shape instance while progress == 0f
+        restBottomDp.value = 4.dp
+        val expandedOutline = cache.resolve(morphShape, size, LayoutDirection.Ltr, density) { rebuildCount++ } as Outline.Rounded
+        assertNotSame(outline1, expandedOutline)
+        assertEquals(4f, expandedOutline.roundRect.bottomLeftCornerRadius.x, 0.01f)
+        assertEquals(2, rebuildCount)
+
+        // Mid-press interpolates between dynamic rest (4dp) and dynamic pressed (12dp)
+        pressedBottomDp.value = 12.dp
+        progress.floatValue = 0.5f
+        val midOutline = cache.resolve(morphShape, size, LayoutDirection.Ltr, density) { rebuildCount++ } as Outline.Rounded
+        assertEquals(8f, midOutline.roundRect.bottomLeftCornerRadius.x, 0.01f)
+        assertEquals(3, rebuildCount)
     }
 }

@@ -29,6 +29,7 @@ import kotlinx.serialization.SerializationException
 import com.dollchestra.aperire.domain.reader.BookCssStyleFilter
 import com.dollchestra.aperire.domain.reader.ChapterTurnMode
 import com.dollchestra.aperire.domain.reader.ChineseConversionMode
+import com.dollchestra.aperire.domain.reader.DarkImageMode
 import com.dollchestra.aperire.domain.reader.DoubleTapAction
 import com.dollchestra.aperire.domain.reader.PageMode
 import com.dollchestra.aperire.domain.reader.PagedColumnMode
@@ -89,6 +90,8 @@ class ReadingSettingsStore(context: Context) {
         val SELECTED_THEME_ID = stringPreferencesKey("selected_theme_id")
         val CUSTOM_THEMES_SERIALIZED = stringPreferencesKey("custom_themes_serialized")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DARK_IMAGE_MODE = stringPreferencesKey("dark_image_mode")
+        val EYE_CARE_WARMTH = floatPreferencesKey("eye_care_warmth")
         val PAGE_MODE = stringPreferencesKey("page_mode")
         val WRITING_MODE = stringPreferencesKey("writing_mode")
 
@@ -372,6 +375,9 @@ class ReadingSettingsStore(context: Context) {
                 selectedThemeId = preferences[Keys.SELECTED_THEME_ID]?.takeIf { it.isNotBlank() } ?: default.selectedThemeId,
                 customThemes = customThemes,
                 themeMode = preferences[Keys.THEME_MODE].toEnumOrDefault(default.themeMode),
+                darkImageMode = preferences[Keys.DARK_IMAGE_MODE].toEnumOrDefault(default.darkImageMode),
+                eyeCareWarmth = (preferences[Keys.EYE_CARE_WARMTH] ?: default.eyeCareWarmth)
+                    .coerceIn(ReadingSettings.MIN_EYE_CARE_WARMTH, ReadingSettings.MAX_EYE_CARE_WARMTH),
                 pageMode = preferences[Keys.PAGE_MODE].toEnumOrDefault(default.pageMode),
                 writingMode = preferences[Keys.WRITING_MODE].toEnumOrDefault(default.writingMode),
                 dampedPullSensitivity = preferences[Keys.DAMPED_PULL_SENSITIVITY].toEnumOrDefault(default.dampedPullSensitivity),
@@ -545,6 +551,11 @@ class ReadingSettingsStore(context: Context) {
         this[Keys.SELECTED_THEME_ID] = settings.selectedThemeId
         this[Keys.CUSTOM_THEMES_SERIALIZED] = customThemesSerialized
         this[Keys.THEME_MODE] = settings.themeMode.name
+        this[Keys.DARK_IMAGE_MODE] = settings.darkImageMode.name
+        this[Keys.EYE_CARE_WARMTH] = settings.eyeCareWarmth.coerceIn(
+            ReadingSettings.MIN_EYE_CARE_WARMTH,
+            ReadingSettings.MAX_EYE_CARE_WARMTH
+        )
         this[Keys.PAGE_MODE] = settings.pageMode.name
         this[Keys.WRITING_MODE] = settings.writingMode.name
         this[Keys.DAMPED_PULL_SENSITIVITY] = settings.dampedPullSensitivity.name
@@ -1204,6 +1215,13 @@ class ReadingSettingsStore(context: Context) {
     }
 
     suspend fun updateThemeMode(mode: DarkModePreference) = updateKey(Keys.THEME_MODE, mode.name)
+
+    suspend fun updateDarkImageMode(mode: DarkImageMode) = updateKey(Keys.DARK_IMAGE_MODE, mode.name)
+
+    suspend fun updateEyeCareWarmth(warmth: Float) = updateKey(
+        Keys.EYE_CARE_WARMTH,
+        warmth.coerceIn(ReadingSettings.MIN_EYE_CARE_WARMTH, ReadingSettings.MAX_EYE_CARE_WARMTH)
+    )
 
     suspend fun updatePageMargins(
         top: Float,
