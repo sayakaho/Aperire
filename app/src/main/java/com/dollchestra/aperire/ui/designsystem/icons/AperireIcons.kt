@@ -118,6 +118,7 @@ import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolNotificati
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolOpenInNew
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolPalette
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolPause
+import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolPermMedia
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolPerson
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolPhotoLibrary
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolPlayArrow
@@ -282,6 +283,7 @@ object AperireIcons {
     val OpenInNew: ImageVector get() = getSymbolOpenInNew()
     val Palette: ImageVector get() = getSymbolPalette()
     val Pause: ImageVector get() = getSymbolPause()
+    val PermMedia: ImageVector get() = getSymbolPermMedia()
     val Person: ImageVector get() = getSymbolPerson()
     val PhotoLibrary: ImageVector get() = getSymbolPhotoLibrary()
     val PlayArrow: ImageVector get() = getSymbolPlayArrow()

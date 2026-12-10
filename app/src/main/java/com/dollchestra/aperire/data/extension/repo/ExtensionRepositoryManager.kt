@@ -77,7 +77,7 @@ class ExtensionRepositoryManager(
 
     companion object {
         private const val TAG = "ExtensionRepoManager"
-        private const val EXTENSIONS_ROOT_DIR = "extensions"
+        const val EXTENSIONS_ROOT_DIR = "extensions"
         private const val INSTALLED_DIR = "extensions/installed"
         private const val KV_DIR = "extensions/kv"
         private const val REPOS_FILENAME = "repos.json"

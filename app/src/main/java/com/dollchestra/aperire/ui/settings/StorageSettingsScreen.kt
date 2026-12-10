@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.system.AutoBackupInterval
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
@@ -46,6 +47,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.accentColors
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -74,6 +76,7 @@ sealed interface StorageSettingsAction {
     data object ConfirmRestore : StorageSettingsAction
     data object CancelRestore : StorageSettingsAction
     data object ClearCache : StorageSettingsAction
+    data object ClearOnlineCache : StorageSettingsAction
     data object CleanOrphanCovers : StorageSettingsAction
     data class SetAutoBackupEnabled(val enabled: Boolean) : StorageSettingsAction
     data class SetAutoBackupDirectory(val uri: Uri) : StorageSettingsAction
@@ -110,11 +113,20 @@ fun StorageSettingsScreen(
                     snackbarHostState.showSnackbar(text)
                 }
                 is StorageUiEvent.ShowPluralSnackbar -> {
-                    val text = currentResources.getQuantityString(
-                        event.messageRes,
-                        event.quantity,
-                        event.quantity
-                    )
+                    val text = if (event.arg != null) {
+                        currentResources.getQuantityString(
+                            event.messageRes,
+                            event.quantity,
+                            event.quantity,
+                            event.arg,
+                        )
+                    } else {
+                        currentResources.getQuantityString(
+                            event.messageRes,
+                            event.quantity,
+                            event.quantity,
+                        )
+                    }
                     snackbarHostState.showSnackbar(text)
                 }
             }
@@ -136,6 +148,7 @@ fun StorageSettingsScreen(
                 StorageSettingsAction.ConfirmRestore -> viewModel.confirmRestore()
                 StorageSettingsAction.CancelRestore -> viewModel.cancelRestore()
                 StorageSettingsAction.ClearCache -> viewModel.clearCache()
+                StorageSettingsAction.ClearOnlineCache -> viewModel.clearOnlineCache()
                 StorageSettingsAction.CleanOrphanCovers -> viewModel.cleanOrphanCovers()
                 is StorageSettingsAction.SetAutoBackupEnabled -> viewModel.setAutoBackupEnabled(action.enabled)
                 is StorageSettingsAction.SetAutoBackupDirectory -> viewModel.setAutoBackupDirectory(action.uri)
@@ -179,9 +192,9 @@ fun StorageSettingsContent(
         uri?.let { onAction(StorageSettingsAction.SetAutoBackupDirectory(it)) }
     }
 
-    val colorScheme = MaterialTheme.colorScheme
-    val themedCategories = remember(uiState.storageBreakdown, colorScheme) {
-        uiState.storageBreakdown.toThemedStorageCategories(colorScheme)
+    val accentColors = MaterialTheme.accentColors
+    val themedCategories = remember(uiState.storageBreakdown, accentColors) {
+        uiState.storageBreakdown.toThemedStorageCategories(accentColors)
     }
 
     AperireScaffold(
@@ -365,19 +378,35 @@ fun StorageSettingsContent(
             }
             segmentedGroup(keyPrefix = "storage_cleanup") {
                 item(key = "clear_cache") {
-                    val cacheBytes = uiState.storageBreakdown.cacheBytes
-                    val cacheMb = remember(cacheBytes) {
-                        String.format(Locale.US, "%.1f", cacheBytes / BYTES_PER_MIB_FLOAT)
-                    }
+                    val cacheBytes = uiState.storageBreakdown.temporaryCacheBytes
+                    val cacheLabel = remember(cacheBytes) { cacheBytes.formatFileSize() }
                     SegmentedNavigationItem(
                         title = stringResource(R.string.data_backup_clear_cache_title),
-                        subtitle = stringResource(R.string.data_backup_clear_cache_desc, cacheMb),
-                        icon = AperireIcons.Delete,
+                        subtitle = stringResource(R.string.data_backup_clear_cache_desc, cacheLabel),
+                        icon = AperireIcons.DeleteSweep,
                         enabled = isOperationIdle,
                         onClick = {
                             activeModal = openStorageSettingsModal(
                                 current = effectiveModal,
                                 target = StorageSettingsModal.ClearCacheConfirm,
+                                operation = uiState.operation
+                            )
+                        }
+                    )
+                }
+
+                item(key = "clear_online_cache") {
+                    val onlineCacheBytes = uiState.storageBreakdown.onlineCacheBytes
+                    val onlineCacheLabel = remember(onlineCacheBytes) { onlineCacheBytes.formatFileSize() }
+                    SegmentedNavigationItem(
+                        title = stringResource(R.string.data_backup_clear_online_cache_title),
+                        subtitle = stringResource(R.string.data_backup_clear_online_cache_desc, onlineCacheLabel),
+                        icon = AperireIcons.CloudOff,
+                        enabled = isOperationIdle,
+                        onClick = {
+                            activeModal = openStorageSettingsModal(
+                                current = effectiveModal,
+                                target = StorageSettingsModal.ClearOnlineCacheConfirm,
                                 operation = uiState.operation
                             )
                         }
@@ -463,6 +492,20 @@ private fun StorageSettingsModalHost(
                 onConfirm = {
                     onDismiss()
                     onAction(StorageSettingsAction.ClearCache)
+                },
+                onDismiss = onDismiss
+            )
+        }
+        StorageSettingsModal.ClearOnlineCacheConfirm -> {
+            AperireConfirmDialog(
+                title = stringResource(R.string.data_backup_clear_online_cache_title),
+                message = stringResource(R.string.data_backup_clear_online_cache_confirm),
+                isDestructive = false,
+                confirmText = stringResource(R.string.action_confirm),
+                dismissText = stringResource(R.string.action_cancel),
+                onConfirm = {
+                    onDismiss()
+                    onAction(StorageSettingsAction.ClearOnlineCache)
                 },
                 onDismiss = onDismiss
             )
@@ -559,6 +602,7 @@ internal sealed interface StorageSettingsModal {
     data object ExportScope : StorageSettingsModal
     data object AutoBackupScope : StorageSettingsModal
     data object ClearCacheConfirm : StorageSettingsModal
+    data object ClearOnlineCacheConfirm : StorageSettingsModal
     data object CleanCoversConfirm : StorageSettingsModal
 }
 

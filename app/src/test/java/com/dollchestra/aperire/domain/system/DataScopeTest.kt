@@ -66,10 +66,11 @@ class DataScopeTest {
     fun testStorageBreakdownTotal() {
         val breakdown = StorageBreakdown(
             bookBytes = 100L,
-            coverBytes = 50L,
-            databaseBytes = 25L,
-            cacheBytes = 10L
+            onlineCacheBytes = 60L,
+            resourceBytes = 50L,
+            appDataBytes = 25L,
+            temporaryCacheBytes = 10L
         )
-        assertEquals(185L, breakdown.totalBytes)
+        assertEquals(245L, breakdown.totalBytes)
     }
 }

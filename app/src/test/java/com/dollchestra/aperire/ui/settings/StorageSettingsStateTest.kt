@@ -6,8 +6,10 @@ import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.data.storage.LocalAutoBackupManager
 import com.dollchestra.aperire.data.storage.StorageInspector
+import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
+import com.dollchestra.aperire.domain.system.OrphanCoverCleanupResult
 import com.dollchestra.aperire.domain.system.RestoreSnapshotResult
 import com.dollchestra.aperire.domain.system.StorageBreakdown
 import java.util.concurrent.CountDownLatch
@@ -55,14 +57,16 @@ class StorageSettingsStateTest {
 
     private fun testBreakdown(
         bookBytes: Long = 10_000L,
-        coverBytes: Long = 2_000L,
-        databaseBytes: Long = 3_000L,
-        cacheBytes: Long = 4_000L
+        onlineCacheBytes: Long = 5_000L,
+        resourceBytes: Long = 2_000L,
+        appDataBytes: Long = 3_000L,
+        temporaryCacheBytes: Long = 4_000L
     ) = StorageBreakdown(
         bookBytes = bookBytes,
-        coverBytes = coverBytes,
-        databaseBytes = databaseBytes,
-        cacheBytes = cacheBytes
+        onlineCacheBytes = onlineCacheBytes,
+        resourceBytes = resourceBytes,
+        appDataBytes = appDataBytes,
+        temporaryCacheBytes = temporaryCacheBytes
     )
 
     private class CoordinatorFixture(
@@ -77,7 +81,8 @@ class StorageSettingsStateTest {
         queryStorageBreakdown: suspend () -> StorageBreakdown = { testBreakdown() },
         restoreLocalBackup: suspend (Uri, DataScopeOptions) -> RestoreSnapshotResult = { _, _ -> RestoreSnapshotResult() },
         clearTemporaryCache: suspend () -> Long = { 0L },
-        cleanOrphanCoversTask: suspend () -> Int = { 0 },
+        clearOnlineReadingCache: suspend () -> Long = { 0L },
+        cleanOrphanCoversTask: suspend () -> OrphanCoverCleanupResult = { OrphanCoverCleanupResult() },
         exportBackupAction: suspend (Uri, DataScopeOptions) -> Unit = { _, _ -> },
         readBackupSummaryAction: suspend (Uri) -> BackupSnapshotSummary? = { null },
         runBackupNowAction: suspend () -> Result<String> = { Result.success("test.aperire") }
@@ -86,7 +91,8 @@ class StorageSettingsStateTest {
         val inspector = object : StorageInspector(app) {
             override suspend fun queryStorageBreakdown(): StorageBreakdown = queryStorageBreakdown()
             override suspend fun clearTemporaryCache(): Long = clearTemporaryCache()
-            override suspend fun cleanOrphanCovers(): Int = cleanOrphanCoversTask()
+            override suspend fun clearOnlineReadingCache(): Long = clearOnlineReadingCache()
+            override suspend fun cleanOrphanCovers(): OrphanCoverCleanupResult = cleanOrphanCoversTask()
         }
         val repo = object : CloudSyncRepository(
             googleAccountStore = AppDataRegistry.googleAccountStore(app),
@@ -146,7 +152,7 @@ class StorageSettingsStateTest {
     fun refreshStorage_transitionsThroughCalculatingAndUpdatesBreakdown() = runBlocking {
         val gate = CompletableDeferred<Unit>()
         val started = CompletableDeferred<Unit>()
-        val expectedBreakdown = testBreakdown(bookBytes = 50_000L, cacheBytes = 12_000L)
+        val expectedBreakdown = testBreakdown(bookBytes = 50_000L, temporaryCacheBytes = 12_000L)
         val fixture = createCoordinatorFixture(
             scope = this,
             queryStorageBreakdown = {
@@ -211,6 +217,8 @@ class StorageSettingsStateTest {
         val exportGate = CompletableDeferred<Unit>()
         val cacheEntered = CompletableDeferred<Unit>()
         val cacheGate = CompletableDeferred<Unit>()
+        val onlineCacheEntered = CompletableDeferred<Unit>()
+        val onlineCacheGate = CompletableDeferred<Unit>()
         val coversEntered = CompletableDeferred<Unit>()
         val coversGate = CompletableDeferred<Unit>()
         val prepEntered = CompletableDeferred<Unit>()
@@ -222,6 +230,7 @@ class StorageSettingsStateTest {
         val exportCalls = AtomicInteger(0)
         val prepCalls = AtomicInteger(0)
         val cacheCalls = AtomicInteger(0)
+        val onlineCacheCalls = AtomicInteger(0)
         val coverCalls = AtomicInteger(0)
 
         val fixture = createCoordinatorFixture(
@@ -239,11 +248,17 @@ class StorageSettingsStateTest {
                 cacheGate.await()
                 0L
             },
+            clearOnlineReadingCache = {
+                onlineCacheCalls.incrementAndGet()
+                onlineCacheEntered.complete(Unit)
+                onlineCacheGate.await()
+                0L
+            },
             cleanOrphanCoversTask = {
                 coverCalls.incrementAndGet()
                 coversEntered.complete(Unit)
                 coversGate.await()
-                0
+                OrphanCoverCleanupResult()
             },
             exportBackupAction = { _, _ ->
                 exportCalls.incrementAndGet()
@@ -264,6 +279,7 @@ class StorageSettingsStateTest {
             assertNull(coordinator.exportBackup(testUri))
             assertNull(coordinator.prepareRestore(testUri))
             assertNull(coordinator.clearCache())
+            assertNull(coordinator.clearOnlineCache())
             assertNull(coordinator.cleanOrphanCovers())
             assertNull(coordinator.runAutoBackupNow())
         }
@@ -293,6 +309,14 @@ class StorageSettingsStateTest {
         cacheGate.complete(Unit)
         cacheJob.join()
         assertEquals(1, cacheCalls.get())
+
+        // 3b. CleaningOnlineCache 期间屏蔽其他全部操作
+        val onlineCacheJob = coordinator.clearOnlineCache()!!
+        withTimeout(2_000L) { onlineCacheEntered.await() }
+        assertAllIdleTransitionsRejected()
+        onlineCacheGate.complete(Unit)
+        onlineCacheJob.join()
+        assertEquals(1, onlineCacheCalls.get())
 
         // 4. CleaningCovers 期间屏蔽其他全部操作
         val coverJob = coordinator.cleanOrphanCovers()!!
@@ -347,7 +371,7 @@ class StorageSettingsStateTest {
             cleanOrphanCoversTask = {
                 cleanCoversExecs.incrementAndGet()
                 gate.await()
-                0
+                OrphanCoverCleanupResult()
             },
             exportBackupAction = { _, _ ->
                 exportExecs.incrementAndGet()
@@ -577,7 +601,7 @@ class StorageSettingsStateTest {
         val calcGate = CompletableDeferred<Unit>()
         val restoreAttempts = AtomicInteger(0)
         var shouldFail = true
-        val refreshedBreakdown = testBreakdown(bookBytes = 88_000L, databaseBytes = 9_900L)
+        val refreshedBreakdown = testBreakdown(bookBytes = 88_000L, appDataBytes = 9_900L)
 
         val fixture = createCoordinatorFixture(
             scope = this,
@@ -704,16 +728,20 @@ class StorageSettingsStateTest {
     fun clearCache_chainsCalculatingStorageAndRecoversOnException() = runBlocking {
         val calcStarted = CompletableDeferred<Unit>()
         val calcGate = CompletableDeferred<Unit>()
-        val updatedBreakdown = testBreakdown(cacheBytes = 0L)
+        val updatedBreakdown = testBreakdown(temporaryCacheBytes = 0L)
+        val freedBytes = 3L * 1024L * 1024L
+        var returnFreed = freedBytes
 
         val fixture = createCoordinatorFixture(
             scope = this,
             queryStorageBreakdown = {
-                calcStarted.complete(Unit)
-                calcGate.await()
+                if (returnFreed > 0L) {
+                    calcStarted.complete(Unit)
+                    calcGate.await()
+                }
                 updatedBreakdown
             },
-            clearTemporaryCache = { 3L * 1024L * 1024L }
+            clearTemporaryCache = { returnFreed }
         )
         val coordinator = fixture.coordinator
 
@@ -723,13 +751,18 @@ class StorageSettingsStateTest {
         assertEquals(StorageOperationState.CalculatingStorage, coordinator.uiState.value.operation)
         val clearCacheEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
         assertEquals(R.string.data_backup_cache_cleared, clearCacheEvent?.messageRes)
-        assertEquals("3", clearCacheEvent?.arg)
+        assertEquals(freedBytes.formatFileSize(), clearCacheEvent?.arg)
 
         calcGate.complete(Unit)
         job.join()
 
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
         assertEquals(updatedBreakdown, coordinator.uiState.value.storageBreakdown)
+
+        returnFreed = 0L
+        coordinator.clearCache()!!.join()
+        val emptyEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_cache_already_empty, emptyEvent?.messageRes)
 
         val failingFixture = createCoordinatorFixture(
             scope = this,
@@ -743,22 +776,71 @@ class StorageSettingsStateTest {
     }
 
     @Test
+    fun clearOnlineCache_chainsCalculatingStorageHandlesEmptyAndFailure() = runBlocking {
+        val calcStarted = CompletableDeferred<Unit>()
+        val calcGate = CompletableDeferred<Unit>()
+        val updatedBreakdown = testBreakdown(onlineCacheBytes = 0L)
+        val freedBytes = 512L * 1024L
+        var returnFreed = freedBytes
+
+        val fixture = createCoordinatorFixture(
+            scope = this,
+            queryStorageBreakdown = {
+                if (returnFreed > 0L) {
+                    calcStarted.complete(Unit)
+                    calcGate.await()
+                }
+                updatedBreakdown
+            },
+            clearOnlineReadingCache = { returnFreed }
+        )
+        val coordinator = fixture.coordinator
+
+        val job = coordinator.clearOnlineCache()!!
+        withTimeout(2_000L) { calcStarted.await() }
+        assertEquals(StorageOperationState.CalculatingStorage, coordinator.uiState.value.operation)
+        val clearedEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_online_cache_cleared, clearedEvent?.messageRes)
+        assertEquals(freedBytes.formatFileSize(), clearedEvent?.arg)
+
+        calcGate.complete(Unit)
+        job.join()
+        assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
+        assertEquals(updatedBreakdown, coordinator.uiState.value.storageBreakdown)
+
+        returnFreed = 0L
+        coordinator.clearOnlineCache()!!.join()
+        val emptyEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_online_cache_already_empty, emptyEvent?.messageRes)
+
+        val failingFixture = createCoordinatorFixture(
+            scope = this,
+            clearOnlineReadingCache = { error("db locked") }
+        )
+        failingFixture.coordinator.clearOnlineCache()!!.join()
+        val errorEvent = failingFixture.pollEvent() as? StorageUiEvent.ShowSnackbar
+        assertEquals(R.string.data_backup_storage_operation_failed, errorEvent?.messageRes)
+        assertEquals("db locked", errorEvent?.arg)
+        assertEquals(StorageOperationState.Idle, failingFixture.coordinator.uiState.value.operation)
+    }
+
+    @Test
     fun cleanOrphanCovers_chainsCalculatingStorageForBothZeroAndNonZeroResults() = runBlocking {
-        var deletedCount = 4
-        val updatedBreakdown = testBreakdown(coverBytes = 1_024L)
+        var cleanupResult = OrphanCoverCleanupResult(deletedCount = 4, freedBytes = 256L * 1024L)
+        val updatedBreakdown = testBreakdown(resourceBytes = 1_024L)
         val calcGate = CompletableDeferred<Unit>()
         val calcStarted = CompletableDeferred<Unit>()
 
         val fixture = createCoordinatorFixture(
             scope = this,
             queryStorageBreakdown = {
-                if (deletedCount > 0) {
+                if (cleanupResult.deletedCount > 0) {
                     calcStarted.complete(Unit)
                     calcGate.await()
                 }
                 updatedBreakdown
             },
-            cleanOrphanCoversTask = { deletedCount }
+            cleanOrphanCoversTask = { cleanupResult }
         )
         val coordinator = fixture.coordinator
 
@@ -768,12 +850,13 @@ class StorageSettingsStateTest {
         val coverCleanEvent = fixture.pollEvent() as? StorageUiEvent.ShowPluralSnackbar
         assertEquals(R.plurals.data_backup_orphan_covers_cleaned, coverCleanEvent?.messageRes)
         assertEquals(4, coverCleanEvent?.quantity)
+        assertEquals((256L * 1024L).formatFileSize(), coverCleanEvent?.arg)
         calcGate.complete(Unit)
         job1.join()
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
         assertEquals(updatedBreakdown, coordinator.uiState.value.storageBreakdown)
 
-        deletedCount = 0
+        cleanupResult = OrphanCoverCleanupResult()
         coordinator.cleanOrphanCovers()!!.join()
         assertEquals(StorageOperationState.Idle, coordinator.uiState.value.operation)
         val noCoversEvent = fixture.pollEvent() as? StorageUiEvent.ShowSnackbar
@@ -805,6 +888,7 @@ class StorageSettingsStateTest {
         // 自动备份运行期间，拒绝所有其他操作
         assertNull(coordinator.refreshStorage())
         assertNull(coordinator.clearCache())
+        assertNull(coordinator.clearOnlineCache())
         assertNull(coordinator.cleanOrphanCovers())
         assertNull(coordinator.exportBackup(testUri))
         assertNull(coordinator.prepareRestore(testUri))
@@ -848,6 +932,7 @@ class StorageSettingsStateTest {
             StorageOperationState.Exporting,
             StorageOperationState.Restoring(testUri, summary, DataScopeOptions.ALL),
             StorageOperationState.CleaningCache,
+            StorageOperationState.CleaningOnlineCache,
             StorageOperationState.CleaningCovers
         )
 
@@ -870,10 +955,18 @@ class StorageSettingsStateTest {
             )
             assertEquals(
                 StorageSettingsModal.None,
+                resolveStorageSettingsModal(StorageSettingsModal.ClearOnlineCacheConfirm, state)
+            )
+            assertEquals(
+                StorageSettingsModal.None,
                 resolveStorageSettingsModal(StorageSettingsModal.CleanCoversConfirm, state)
             )
         }
 
+        assertEquals(
+            StorageSettingsModal.ClearOnlineCacheConfirm,
+            resolveStorageSettingsModal(StorageSettingsModal.ClearOnlineCacheConfirm, idle)
+        )
         assertEquals(
             StorageSettingsModal.CleanCoversConfirm,
             resolveStorageSettingsModal(StorageSettingsModal.CleanCoversConfirm, idle)

@@ -135,7 +135,14 @@ object AppDataRegistry {
                 okHttpClient = GoogleAuthManager.defaultOkHttpClient(sharedOkHttpClient)
             )
         }
-        val storageInspector by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { StorageInspector(context, bookRepository) }
+        val storageInspector by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            StorageInspector(
+                context = context,
+                bookRepository = bookRepository,
+                onlineChapterAssetLoaderProvider = { onlineChapterAssetLoader },
+                onClearCloudScanCache = { cloudDirectoryScanner.invalidateCache() },
+            )
+        }
         val cloudSyncRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             CloudSyncRepository(
                 googleAccountStore = googleAccountStore,

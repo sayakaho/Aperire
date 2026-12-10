@@ -380,6 +380,21 @@ class OnlineChapterAssetLoader(
         imageUrlRegistry.keys.removeIf { it.startsWith(prefix) }
     }
 
+    /**
+     * 清空全部已入库在线书的持久化章节与插图缓存，保留书架绑定关系与阅读进度。
+     */
+    suspend fun clearAllPersistentCaches(): Long = withContext(Dispatchers.IO) {
+        val chaptersRoot = File(appContext.filesDir, CHAPTER_CACHE_ROOT)
+        val imagesRoot = File(appContext.filesDir, IMAGE_CACHE_ROOT)
+        val before = directorySizeBytes(chaptersRoot) + directorySizeBytes(imagesRoot)
+        remoteBookDao.deleteAllChapterCaches()
+        imageUrlRegistry.clear()
+        chaptersRoot.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+        imagesRoot.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
+        val after = directorySizeBytes(chaptersRoot) + directorySizeBytes(imagesRoot)
+        (before - after).coerceAtLeast(0L)
+    }
+
     internal suspend fun persistFetchedChapter(
         bookId: Long,
         bookUuid: String,

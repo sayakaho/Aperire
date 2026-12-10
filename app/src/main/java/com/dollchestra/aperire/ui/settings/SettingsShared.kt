@@ -16,7 +16,6 @@ import com.dollchestra.aperire.ui.designsystem.theme.previewColorsForStyle
 
 internal const val SETTINGS_FLOW_STOP_TIMEOUT_MS = 5_000L
 internal const val BYTES_PER_MIB = 1024L * 1024L
-internal const val BYTES_PER_MIB_FLOAT = 1024f * 1024f
 
 internal fun Throwable.describe(): String =
     message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName

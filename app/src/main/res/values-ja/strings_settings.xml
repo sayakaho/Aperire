@@ -148,13 +148,13 @@
 
     <!-- ストレージとキャッシュ明細 (Storage & Cache Breakdown) -->
     <string name="data_backup_title">ストレージとキャッシュ</string>
-    <string name="data_backup_unit_mb">MB</string>
     <string name="data_backup_storage_breakdown">ストレージ内訳</string>
     <string name="data_backup_storage_total">合計容量</string>
-    <string name="storage_category_books">書籍ファイル</string>
-    <string name="storage_category_covers">表紙キャッシュ</string>
-    <string name="storage_category_records">読書記録</string>
-    <string name="storage_category_app_data">アプリデータ・設定</string>
+    <string name="storage_category_books">ローカル書籍</string>
+    <string name="storage_category_online_cache">オンラインキャッシュ</string>
+    <string name="storage_category_resources">フォントと表紙</string>
+    <string name="storage_category_app_data">アプリデータ</string>
+    <string name="storage_category_temp_cache">一時キャッシュ</string>
 
     <!-- バックアップ範囲と対象項目 -->
     <string name="backup_scope_title">対象データを選択</string>
@@ -209,14 +209,20 @@
     <string name="data_backup_restore_summary_desc">%1$s・%2$s・%3$s・%4$s</string>
     <string name="data_backup_restore_off_shelf_hint">書籍情報・表紙・読書履歴・進捗は完全に復元され、未インポートのローカルファイルは再インポートまたは関連付け時に自動で引き継がれます</string>
     <string name="data_backup_clear_cache_title">一時キャッシュを削除</string>
-    <string name="data_backup_clear_cache_desc">%1$s MB の一時ファイルと描画キャッシュ</string>
-    <string name="data_backup_clear_cache_confirm">一時ファイルとキャッシュを削除します。書籍ファイルや読書記録には影響しません。</string>
-    <string name="data_backup_cache_cleared">%1$s MB のキャッシュを削除しました</string>
+    <string name="data_backup_clear_cache_desc">%1$s の一時ファイル・画像・スキャンキャッシュ</string>
+    <string name="data_backup_clear_cache_confirm">一時ファイル、画像キャッシュ、クラウドスキャン索引を削除します。書籍やフォント、読書記録には影響しません。</string>
+    <string name="data_backup_cache_cleared">%1$s の一時キャッシュを削除しました</string>
+    <string name="data_backup_cache_already_empty">削除できる一時キャッシュはありません</string>
+    <string name="data_backup_clear_online_cache_title">オンラインキャッシュを削除</string>
+    <string name="data_backup_clear_online_cache_desc">%1$s のキャッシュ済みオンライン章・挿絵</string>
+    <string name="data_backup_clear_online_cache_confirm">キャッシュ済みのオンライン章の本文と挿絵を削除します。本棚の書籍情報や読書進捗は保持され、再度開く際に読み込み直されます。</string>
+    <string name="data_backup_online_cache_cleared">%1$s のオンラインキャッシュを削除しました</string>
+    <string name="data_backup_online_cache_already_empty">削除できるオンラインキャッシュはありません</string>
     <string name="data_backup_clean_orphan_covers_title">不要な表紙を削除</string>
     <string name="data_backup_clean_orphan_covers_desc">削除された書籍の不要な表紙画像を削除します</string>
-    <string name="data_backup_clean_covers_confirm">本棚から削除された書籍の表紙画像をスキャンして削除します。</string>
+    <string name="data_backup_clean_covers_confirm">表紙フォルダをスキャンし、本棚から削除された書籍の表紙画像や古い一時ファイルを削除します。</string>
     <plurals name="data_backup_orphan_covers_cleaned">
-        <item quantity="other">%1$d 枚の不要な表紙を削除しました</item>
+        <item quantity="other">不要な表紙を %1$d 枚削除しました（%2$s）</item>
     </plurals>
     <string name="data_backup_no_orphan_covers">不要な表紙は見つかりませんでした</string>
     <string name="data_backup_export_success">バックアップのエクスポートに成功しました</string>

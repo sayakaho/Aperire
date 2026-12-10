@@ -165,4 +165,7 @@ interface RemoteBookDao {
 
     @Query("DELETE FROM remote_chapter_cache WHERE bookUuid IN (:bookUuids)")
     suspend fun deleteChaptersForBooks(bookUuids: Collection<String>)
+
+    @Query("DELETE FROM remote_chapter_cache")
+    suspend fun deleteAllChapterCaches()
 }

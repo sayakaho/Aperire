@@ -339,6 +339,9 @@
     "Pause": {
       "symbol": "pause"
     },
+    "PermMedia": {
+      "symbol": "perm_media"
+    },
     "Person": {
       "symbol": "person"
     },

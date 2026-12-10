@@ -148,13 +148,13 @@
 
     <!-- Storage & Cache Breakdown -->
     <string name="data_backup_title">Storage &amp; cache</string>
-    <string name="data_backup_unit_mb">MB</string>
     <string name="data_backup_storage_breakdown">Storage breakdown</string>
     <string name="data_backup_storage_total">Total storage</string>
-    <string name="storage_category_books">Book files</string>
-    <string name="storage_category_covers">Cover cache</string>
-    <string name="storage_category_records">Reading records</string>
-    <string name="storage_category_app_data">App data &amp; settings</string>
+    <string name="storage_category_books">Local books</string>
+    <string name="storage_category_online_cache">Online cache</string>
+    <string name="storage_category_resources">Fonts &amp; covers</string>
+    <string name="storage_category_app_data">App data</string>
+    <string name="storage_category_temp_cache">Temporary cache</string>
 
     <!-- Backup Scope -->
     <string name="backup_scope_title">Select data</string>
@@ -214,15 +214,21 @@
     <string name="data_backup_restore_summary_desc">%1$s, %2$s, %3$s, %4$s</string>
     <string name="data_backup_restore_off_shelf_hint">Book details, covers, history, and progress are restored completely; local files relink automatically when re-imported</string>
     <string name="data_backup_clear_cache_title">Clear temporary cache</string>
-    <string name="data_backup_clear_cache_desc">%1$s MB temporary and rendering cache</string>
-    <string name="data_backup_clear_cache_confirm">This clears temporary files and cached data without affecting your books or reading progress.</string>
-    <string name="data_backup_cache_cleared">Cleared %1$s MB of cache</string>
+    <string name="data_backup_clear_cache_desc">%1$s of temporary files, image cache, and scan index</string>
+    <string name="data_backup_clear_cache_confirm">This clears temporary files, image caches, and cloud scan indexes without affecting your books, fonts, or reading records.</string>
+    <string name="data_backup_cache_cleared">Cleared %1$s of temporary cache</string>
+    <string name="data_backup_cache_already_empty">No temporary cache to clear</string>
+    <string name="data_backup_clear_online_cache_title">Clear online cache</string>
+    <string name="data_backup_clear_online_cache_desc">%1$s of cached online chapters and images</string>
+    <string name="data_backup_clear_online_cache_confirm">This clears cached online chapter text and images while keeping your bookshelf entries and reading progress. Chapters will be fetched again when opened.</string>
+    <string name="data_backup_online_cache_cleared">Cleared %1$s of online cache</string>
+    <string name="data_backup_online_cache_already_empty">No online cache to clear</string>
     <string name="data_backup_clean_orphan_covers_title">Clean unused covers</string>
-    <string name="data_backup_clean_orphan_covers_desc">Scan and remove cached covers from deleted books</string>
-    <string name="data_backup_clean_covers_confirm">This scans your cover cache and deletes images from books removed from your bookshelf.</string>
+    <string name="data_backup_clean_orphan_covers_desc">Scan and remove leftover covers from deleted books</string>
+    <string name="data_backup_clean_covers_confirm">This scans your cover directory and removes leftover images and stale temporary files from books no longer in your library.</string>
     <plurals name="data_backup_orphan_covers_cleaned">
-        <item quantity="one">Removed %1$d unused cover</item>
-        <item quantity="other">Removed %1$d unused covers</item>
+        <item quantity="one">Removed %1$d unused cover (%2$s)</item>
+        <item quantity="other">Removed %1$d unused covers (%2$s)</item>
     </plurals>
     <string name="data_backup_no_orphan_covers">No unused covers found</string>
     <string name="data_backup_export_success">Backup exported successfully</string>

@@ -79,17 +79,23 @@ data class RestoreSnapshotResult(
 )
 
 /**
- * 本地物理存储占用细分统计（单位：字节）。
+ * 本地物理存储占用五分类细分统计（单位：字节）。
  */
 data class StorageBreakdown(
     val bookBytes: Long = 0L,
-    val coverBytes: Long = 0L,
-    val databaseBytes: Long = 0L,
-    val cacheBytes: Long = 0L
+    val onlineCacheBytes: Long = 0L,
+    val resourceBytes: Long = 0L,
+    val appDataBytes: Long = 0L,
+    val temporaryCacheBytes: Long = 0L,
 ) {
     val totalBytes: Long
-        get() = bookBytes + coverBytes + databaseBytes + cacheBytes
+        get() = bookBytes + onlineCacheBytes + resourceBytes + appDataBytes + temporaryCacheBytes
 }
+
+data class OrphanCoverCleanupResult(
+    val deletedCount: Int = 0,
+    val freedBytes: Long = 0L,
+)
 
 @Serializable
 enum class AutoBackupInterval(val hours: Long) {

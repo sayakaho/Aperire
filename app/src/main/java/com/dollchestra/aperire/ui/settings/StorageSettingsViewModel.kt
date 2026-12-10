@@ -14,6 +14,7 @@ import com.dollchestra.aperire.data.preferences.LocalBackupSettingsStore
 import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.data.storage.LocalAutoBackupManager
 import com.dollchestra.aperire.data.storage.StorageInspector
+import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.system.AutoBackupInterval
 import com.dollchestra.aperire.domain.system.BackupSnapshotSummary
 import com.dollchestra.aperire.domain.system.DataScopeOptions
@@ -38,7 +39,11 @@ import kotlinx.coroutines.withContext
 
 sealed interface StorageUiEvent {
     data class ShowSnackbar(@param:StringRes val messageRes: Int, val arg: String? = null) : StorageUiEvent
-    data class ShowPluralSnackbar(@param:PluralsRes val messageRes: Int, val quantity: Int) : StorageUiEvent
+    data class ShowPluralSnackbar(
+        @param:PluralsRes val messageRes: Int,
+        val quantity: Int,
+        val arg: String? = null,
+    ) : StorageUiEvent
 }
 
 sealed interface StorageOperationState {
@@ -58,6 +63,7 @@ sealed interface StorageOperationState {
         val scope: DataScopeOptions
     ) : StorageOperationState
     data object CleaningCache : StorageOperationState
+    data object CleaningOnlineCache : StorageOperationState
     data object CleaningCovers : StorageOperationState
 }
 
@@ -109,8 +115,8 @@ class StorageSettingsViewModel(
         _events.trySend(StorageUiEvent.ShowSnackbar(resId, arg))
     }
 
-    private fun emitPluralMessage(@PluralsRes resId: Int, quantity: Int) {
-        _events.trySend(StorageUiEvent.ShowPluralSnackbar(resId, quantity))
+    private fun emitPluralMessage(@PluralsRes resId: Int, quantity: Int, arg: String? = null) {
+        _events.trySend(StorageUiEvent.ShowPluralSnackbar(resId, quantity, arg))
     }
 
     fun refreshStorage(): Job? {
@@ -219,64 +225,43 @@ class StorageSettingsViewModel(
         resetOperationIf<StorageOperationState.AwaitingRestoreConfirmation>()
     }
 
-    fun clearCache(): Job? {
-        tryTransitionFromIdle(StorageOperationState.CleaningCache) ?: return null
-        return scope.launch {
-            var cleared = false
-            try {
-                val freedBytes = storageInspector.clearTemporaryCache()
-                val freedMb = (freedBytes / BYTES_PER_MIB).coerceAtLeast(0L)
-                _uiState.update { current ->
-                    current.copy(operation = StorageOperationState.CalculatingStorage)
-                }
-                emitMessage(R.string.data_backup_cache_cleared, freedMb.toString())
-                cleared = true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (err: Exception) {
-                Log.w(TAG, "Failed to clear temporary cache", err)
-                resetOperationIf<StorageOperationState.CleaningCache>()
-                emitMessage(R.string.data_backup_storage_operation_failed, err.describe())
-            } finally {
-                if (!cleared) {
-                    resetOperationIf<StorageOperationState.CleaningCache>()
-                }
-            }
-            if (cleared) {
-                executeStorageCalculation()
-            }
+    fun clearCache(): Job? = runCleanupAndRefresh(
+        operation = StorageOperationState.CleaningCache,
+        failureLogMessage = "Failed to clear temporary cache",
+    ) {
+        val freedBytes = storageInspector.clearTemporaryCache()
+        if (freedBytes > 0L) {
+            StorageUiEvent.ShowSnackbar(R.string.data_backup_cache_cleared, freedBytes.formatFileSize())
+        } else {
+            StorageUiEvent.ShowSnackbar(R.string.data_backup_cache_already_empty)
         }
     }
 
-    fun cleanOrphanCovers(): Job? {
-        tryTransitionFromIdle(StorageOperationState.CleaningCovers) ?: return null
-        return scope.launch {
-            var cleaned = false
-            try {
-                val deletedCount = storageInspector.cleanOrphanCovers()
-                _uiState.update { current ->
-                    current.copy(operation = StorageOperationState.CalculatingStorage)
-                }
-                if (deletedCount > 0) {
-                    emitPluralMessage(R.plurals.data_backup_orphan_covers_cleaned, deletedCount)
-                } else {
-                    emitMessage(R.string.data_backup_no_orphan_covers)
-                }
-                cleaned = true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (err: Exception) {
-                Log.w(TAG, "Failed to clean orphan covers", err)
-                resetOperationIf<StorageOperationState.CleaningCovers>()
-                emitMessage(R.string.data_backup_storage_operation_failed, err.describe())
-            } finally {
-                if (!cleaned) {
-                    resetOperationIf<StorageOperationState.CleaningCovers>()
-                }
-            }
-            if (cleaned) {
-                executeStorageCalculation()
-            }
+    fun clearOnlineCache(): Job? = runCleanupAndRefresh(
+        operation = StorageOperationState.CleaningOnlineCache,
+        failureLogMessage = "Failed to clear online reading cache",
+    ) {
+        val freedBytes = storageInspector.clearOnlineReadingCache()
+        if (freedBytes > 0L) {
+            StorageUiEvent.ShowSnackbar(R.string.data_backup_online_cache_cleared, freedBytes.formatFileSize())
+        } else {
+            StorageUiEvent.ShowSnackbar(R.string.data_backup_online_cache_already_empty)
+        }
+    }
+
+    fun cleanOrphanCovers(): Job? = runCleanupAndRefresh(
+        operation = StorageOperationState.CleaningCovers,
+        failureLogMessage = "Failed to clean orphan covers",
+    ) {
+        val result = storageInspector.cleanOrphanCovers()
+        if (result.deletedCount > 0) {
+            StorageUiEvent.ShowPluralSnackbar(
+                messageRes = R.plurals.data_backup_orphan_covers_cleaned,
+                quantity = result.deletedCount,
+                arg = result.freedBytes.formatFileSize(),
+            )
+        } else {
+            StorageUiEvent.ShowSnackbar(R.string.data_backup_no_orphan_covers)
         }
     }
 
@@ -351,6 +336,38 @@ class StorageSettingsViewModel(
         }
     }
 
+    private fun runCleanupAndRefresh(
+        operation: StorageOperationState,
+        failureLogMessage: String,
+        action: suspend () -> StorageUiEvent,
+    ): Job? {
+        tryTransitionFromIdle(operation) ?: return null
+        return scope.launch {
+            var succeeded = false
+            try {
+                val event = action()
+                _uiState.update { current ->
+                    current.copy(operation = StorageOperationState.CalculatingStorage)
+                }
+                _events.trySend(event)
+                succeeded = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (err: Exception) {
+                Log.w(TAG, failureLogMessage, err)
+                resetExactOperation(operation)
+                emitMessage(R.string.data_backup_storage_operation_failed, err.describe())
+            } finally {
+                if (!succeeded) {
+                    resetExactOperation(operation)
+                }
+            }
+            if (succeeded) {
+                executeStorageCalculation()
+            }
+        }
+    }
+
     private suspend fun executeStorageCalculation() {
         try {
             val breakdown = storageInspector.queryStorageBreakdown()
@@ -372,6 +389,19 @@ class StorageSettingsViewModel(
             emitMessage(R.string.data_backup_storage_operation_failed, err.describe())
         } finally {
             resetOperationIf<StorageOperationState.CalculatingStorage>()
+        }
+    }
+
+    private fun resetExactOperation(
+        expected: StorageOperationState,
+        target: StorageOperationState = StorageOperationState.Idle,
+    ) {
+        _uiState.update { current ->
+            if (current.operation == expected) {
+                current.copy(operation = target)
+            } else {
+                current
+            }
         }
     }
 

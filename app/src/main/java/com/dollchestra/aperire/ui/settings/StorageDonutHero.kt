@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
@@ -42,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.formatFileSize
 import com.dollchestra.aperire.domain.system.StorageBreakdown
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireArcGauge
@@ -52,14 +52,19 @@ import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedColors
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
+import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentColors
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.accentColors
 import java.util.Locale
 import kotlin.math.roundToInt
 
 private object StorageDonutDefaults {
-    const val SELECTED_ICON_BG_ALPHA = 0.28f
-    const val DEFAULT_ICON_BG_ALPHA = 0.18f
     const val DIMMED_CONTENT_ALPHA = 0.45f
+
+    const val BYTES_PER_KIB = 1024.0
+    const val BYTES_PER_MIB_DOUBLE = 1024.0 * 1024.0
+    const val BYTES_PER_GIB_DOUBLE = 1024.0 * 1024.0 * 1024.0
+    const val COMPACT_INTEGER_THRESHOLD = 100.0
 
     val ChartDiameter = 196.dp
     val StrokeWidth = 22.dp
@@ -74,46 +79,60 @@ data class StorageCategoryItem(
     @get:StringRes val nameRes: Int,
     val bytes: Long,
     val color: Color,
+    val containerColor: Color,
     val icon: ImageVector,
 )
 
 internal val SAMPLE_STORAGE_BREAKDOWN = StorageBreakdown(
     bookBytes = 200L * BYTES_PER_MIB,
-    coverBytes = 122L * BYTES_PER_MIB,
-    databaseBytes = 70L * BYTES_PER_MIB,
-    cacheBytes = 44L * BYTES_PER_MIB,
+    onlineCacheBytes = 96L * BYTES_PER_MIB,
+    resourceBytes = 64L * BYTES_PER_MIB,
+    appDataBytes = 40L * BYTES_PER_MIB,
+    temporaryCacheBytes = 36L * BYTES_PER_MIB,
 )
 
 internal fun StorageBreakdown.toThemedStorageCategories(
-    colorScheme: ColorScheme,
+    accentColors: ExpressiveAccentColors = ExpressiveAccentColors.from(isDark = false),
 ): List<StorageCategoryItem> = listOf(
     StorageCategoryItem(
         id = "books",
         nameRes = R.string.storage_category_books,
         bytes = bookBytes,
-        color = colorScheme.primary,
+        color = accentColors.teal.onContainer,
+        containerColor = accentColors.teal.container,
         icon = AperireIcons.MenuBook,
     ),
     StorageCategoryItem(
-        id = "covers",
-        nameRes = R.string.storage_category_covers,
-        bytes = coverBytes,
-        color = colorScheme.tertiary,
-        icon = AperireIcons.Image,
+        id = "online_cache",
+        nameRes = R.string.storage_category_online_cache,
+        bytes = onlineCacheBytes,
+        color = accentColors.blue.onContainer,
+        containerColor = accentColors.blue.container,
+        icon = AperireIcons.CloudDownload,
     ),
     StorageCategoryItem(
-        id = "records",
-        nameRes = R.string.storage_category_records,
-        bytes = databaseBytes,
-        color = colorScheme.secondary,
-        icon = AperireIcons.Bookmark,
+        id = "resources",
+        nameRes = R.string.storage_category_resources,
+        bytes = resourceBytes,
+        color = accentColors.amber.onContainer,
+        containerColor = accentColors.amber.container,
+        icon = AperireIcons.PermMedia,
     ),
     StorageCategoryItem(
         id = "app_data",
         nameRes = R.string.storage_category_app_data,
-        bytes = cacheBytes,
-        color = colorScheme.outline,
-        icon = AperireIcons.Settings,
+        bytes = appDataBytes,
+        color = accentColors.purple.onContainer,
+        containerColor = accentColors.purple.container,
+        icon = AperireIcons.Storage,
+    ),
+    StorageCategoryItem(
+        id = "temp_cache",
+        nameRes = R.string.storage_category_temp_cache,
+        bytes = temporaryCacheBytes,
+        color = accentColors.coral.onContainer,
+        containerColor = accentColors.coral.container,
+        icon = AperireIcons.DeleteSweep,
     ),
 )
 
@@ -154,8 +173,8 @@ fun StorageDonutHero(
         focusedId = if (focusedId == id) null else id
     }
 
-    val centerMbText = remember(focusedItem, totalBytes) {
-        formatDonutCenterMb(focusedItem?.bytes ?: totalBytes)
+    val centerMetric = remember(focusedItem, totalBytes) {
+        formatDonutCenterMetric(focusedItem?.bytes ?: totalBytes)
     }
     val centerSubtitle = if (focusedItem != null) {
         stringResource(focusedItem.nameRes)
@@ -178,13 +197,13 @@ fun StorageDonutHero(
             modifier = Modifier.padding(top = 16.dp, bottom = 24.dp),
         ) {
             AnimatedContent(
-                targetState = centerMbText to centerSubtitle,
+                targetState = centerMetric to centerSubtitle,
                 transitionSpec = {
                     fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) togetherWith
                         fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat)
                 },
                 label = "storage_arc_center",
-            ) { (mbText, subtitle) ->
+            ) { (metric, subtitle) ->
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.padding(horizontal = 8.dp),
@@ -194,7 +213,7 @@ fun StorageDonutHero(
                         horizontalArrangement = Arrangement.Center,
                     ) {
                         Text(
-                            text = mbText,
+                            text = metric.value,
                             style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Serif),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -202,7 +221,7 @@ fun StorageDonutHero(
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = stringResource(R.string.data_backup_unit_mb),
+                            text = metric.unit,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -247,8 +266,6 @@ private fun StorageSegmentedLegendList(
     onToggleFocus: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val unitMb = stringResource(R.string.data_backup_unit_mb)
-
     SegmentedGroup(modifier = modifier.fillMaxWidth()) {
         items(
             items = items,
@@ -266,9 +283,7 @@ private fun StorageSegmentedLegendList(
             } else {
                 0
             }
-            val mbFormatted = remember(item.bytes) {
-                String.format(Locale.US, "%.1f", item.bytes / BYTES_PER_MIB_FLOAT)
-            }
+            val sizeLabel = remember(item.bytes) { item.bytes.formatFileSize() }
 
             ExpressiveSegmentedListItem(
                 selected = isFocused,
@@ -278,14 +293,9 @@ private fun StorageSegmentedLegendList(
                     selectedContentColor = MaterialTheme.colorScheme.onSurface,
                 ),
                 leadingContent = {
-                    val iconBgAlpha = if (isFocused) {
-                        StorageDonutDefaults.SELECTED_ICON_BG_ALPHA
-                    } else {
-                        StorageDonutDefaults.DEFAULT_ICON_BG_ALPHA * contentAlpha
-                    }
                     Surface(
                         shape = CircleShape,
-                        color = item.color.copy(alpha = iconBgAlpha),
+                        color = item.containerColor.copy(alpha = contentAlpha),
                         modifier = Modifier.size(StorageDonutDefaults.LegendIconBoxSize),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -308,7 +318,7 @@ private fun StorageSegmentedLegendList(
                 },
                 supportingContent = {
                     Text(
-                        text = "$mbFormatted $unitMb",
+                        text = sizeLabel,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
                     )
@@ -340,23 +350,44 @@ private fun StorageSegmentedLegendList(
     }
 }
 
-private fun formatDonutCenterMb(totalBytes: Long): String {
-    if (totalBytes <= 0L) return "0"
-    val mb = totalBytes / BYTES_PER_MIB_FLOAT
-    return if (mb < 1f) {
-        String.format(Locale.US, "%.1f", mb)
-    } else {
-        mb.roundToInt().toString()
+internal data class StorageMetricDisplay(
+    val value: String,
+    val unit: String,
+)
+
+internal fun formatDonutCenterMetric(totalBytes: Long): StorageMetricDisplay {
+    if (totalBytes <= 0L) return StorageMetricDisplay("0", "B")
+    val bytesDouble = totalBytes.toDouble()
+    return when {
+        bytesDouble < StorageDonutDefaults.BYTES_PER_KIB -> {
+            StorageMetricDisplay(totalBytes.toString(), "B")
+        }
+        bytesDouble < StorageDonutDefaults.BYTES_PER_MIB_DOUBLE -> {
+            StorageMetricDisplay(formatCompactDecimal(bytesDouble / StorageDonutDefaults.BYTES_PER_KIB), "KB")
+        }
+        bytesDouble < StorageDonutDefaults.BYTES_PER_GIB_DOUBLE -> {
+            StorageMetricDisplay(formatCompactDecimal(bytesDouble / StorageDonutDefaults.BYTES_PER_MIB_DOUBLE), "MB")
+        }
+        else -> {
+            StorageMetricDisplay(formatCompactDecimal(bytesDouble / StorageDonutDefaults.BYTES_PER_GIB_DOUBLE), "GB")
+        }
     }
 }
+
+private fun formatCompactDecimal(value: Double): String =
+    if (value >= StorageDonutDefaults.COMPACT_INTEGER_THRESHOLD) {
+        value.roundToInt().toString()
+    } else {
+        String.format(Locale.US, "%.1f", value)
+    }
 
 @Preview(name = "Storage Donut Hero Preview", showBackground = true)
 @Composable
 private fun StorageDonutHeroPreview() {
     AperireTheme {
-        val colorScheme = MaterialTheme.colorScheme
+        val accentColors = MaterialTheme.accentColors
         StorageDonutHero(
-            items = SAMPLE_STORAGE_BREAKDOWN.toThemedStorageCategories(colorScheme),
+            items = SAMPLE_STORAGE_BREAKDOWN.toThemedStorageCategories(accentColors),
         )
     }
 }

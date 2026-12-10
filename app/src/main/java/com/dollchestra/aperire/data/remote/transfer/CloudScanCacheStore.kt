@@ -31,7 +31,7 @@ class CloudScanCacheStore internal constructor(
 
     companion object {
         private const val TAG = "CloudScanCacheStore"
-        private const val BASE_DIR_NAME = "cloud_scan_cache"
+        const val BASE_DIR_NAME = "cloud_scan_cache"
         private const val CACHE_FILE_NAME = "directory_buckets.json"
         private const val TEMP_CACHE_FILE_NAME = "directory_buckets.json.tmp"
     }

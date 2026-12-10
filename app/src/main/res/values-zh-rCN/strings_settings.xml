@@ -148,13 +148,13 @@
 
     <!-- 存储与缓存明细 (Storage & Cache Breakdown) -->
     <string name="data_backup_title">存储与缓存</string>
-    <string name="data_backup_unit_mb">MB</string>
     <string name="data_backup_storage_breakdown">存储占用明细</string>
     <string name="data_backup_storage_total">总占用</string>
-    <string name="storage_category_books">书籍文件</string>
-    <string name="storage_category_covers">封面缓存</string>
-    <string name="storage_category_records">阅读记录</string>
-    <string name="storage_category_app_data">应用数据与设置</string>
+    <string name="storage_category_books">本地书籍</string>
+    <string name="storage_category_online_cache">在线缓存</string>
+    <string name="storage_category_resources">字体与封面</string>
+    <string name="storage_category_app_data">应用数据</string>
+    <string name="storage_category_temp_cache">临时缓存</string>
 
     <!-- 备份范围与数据项选择 -->
     <string name="backup_scope_title">选择数据项</string>
@@ -209,14 +209,20 @@
     <string name="data_backup_restore_summary_desc">%1$s、%2$s、%3$s、%4$s</string>
     <string name="data_backup_restore_off_shelf_hint">书目详情、封面、历史与进度将完整恢复，未导入的本地源文件可在重新导入或关联时自动承接</string>
     <string name="data_backup_clear_cache_title">清理临时缓存</string>
-    <string name="data_backup_clear_cache_desc">%1$s MB 临时与渲染缓存</string>
-    <string name="data_backup_clear_cache_confirm">将清理应用临时文件与缓存，不影响书籍文件和阅读记录。</string>
-    <string name="data_backup_cache_cleared">已释放 %1$s MB 缓存空间</string>
+    <string name="data_backup_clear_cache_desc">%1$s 临时文件、图片与扫描索引</string>
+    <string name="data_backup_clear_cache_confirm">将清理临时文件、图片缓存与云盘扫描索引，不影响书籍、字体和阅读记录。</string>
+    <string name="data_backup_cache_cleared">已释放 %1$s 临时缓存</string>
+    <string name="data_backup_cache_already_empty">暂无可清理的临时缓存</string>
+    <string name="data_backup_clear_online_cache_title">清理在线缓存</string>
+    <string name="data_backup_clear_online_cache_desc">%1$s 已缓存的在线章节与插图</string>
+    <string name="data_backup_clear_online_cache_confirm">将清除已缓存的在线章节正文与插图，保留书架书目与阅读进度，重读时将按需重新加载。</string>
+    <string name="data_backup_online_cache_cleared">已释放 %1$s 在线缓存</string>
+    <string name="data_backup_online_cache_already_empty">暂无可清理的在线缓存</string>
     <string name="data_backup_clean_orphan_covers_title">清理冗余封面</string>
     <string name="data_backup_clean_orphan_covers_desc">扫描并移除已删除图书遗留的封面图片</string>
-    <string name="data_backup_clean_covers_confirm">将扫描封面缓存并删除已移出书架图书的遗留封面。</string>
+    <string name="data_backup_clean_covers_confirm">将扫描封面目录并删除已移出书架图书的遗留封面及过期临时文件。</string>
     <plurals name="data_backup_orphan_covers_cleaned">
-        <item quantity="other">已清理 %1$d 张冗余封面</item>
+        <item quantity="other">已清理 %1$d 张冗余封面，释放 %2$s</item>
     </plurals>
     <string name="data_backup_no_orphan_covers">未发现冗余封面</string>
     <string name="data_backup_export_success">备份文件导出成功</string>
