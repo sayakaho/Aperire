@@ -154,36 +154,31 @@ open class StorageInspector(
                 if (entry.listFiles()?.isEmpty() == true) {
                     entry.delete()
                 }
-                continue
-            }
-            if (!entry.isFile) continue
-
-            val fileName = entry.name
-            if (fileName.startsWith(".")) continue
-
-            if (fileName.endsWith(BookStorageHelper.TEMP_FILE_SUFFIX, ignoreCase = true)) {
-                val ageMs = nowMs - entry.lastModified()
-                if (ageMs < staleTempThresholdMs) {
-                    continue
-                }
+            } else if (isDeletableOrphanCover(entry, protectedFileNames, activeCoverKeys, nowMs, staleTempThresholdMs)) {
                 val fileSize = entry.length()
                 if (entry.delete()) {
                     deletedCount++
                     freedBytes += fileSize
                 }
-                continue
-            }
-
-            if (fileName in protectedFileNames || entry.nameWithoutExtension in activeCoverKeys) {
-                continue
-            }
-            val fileSize = entry.length()
-            if (entry.delete()) {
-                deletedCount++
-                freedBytes += fileSize
             }
         }
         OrphanCoverCleanupResult(deletedCount = deletedCount, freedBytes = freedBytes)
+    }
+
+    private fun isDeletableOrphanCover(
+        entry: File,
+        protectedFileNames: Set<String>,
+        activeCoverKeys: Set<String>,
+        nowMs: Long,
+        staleTempThresholdMs: Long,
+    ): Boolean {
+        val fileName = entry.name
+        return when {
+            !entry.isFile || fileName.startsWith(".") -> false
+            fileName.endsWith(BookStorageHelper.TEMP_FILE_SUFFIX, ignoreCase = true) ->
+                nowMs - entry.lastModified() >= staleTempThresholdMs
+            else -> fileName !in protectedFileNames && entry.nameWithoutExtension !in activeCoverKeys
+        }
     }
 
     private fun measureExtensionsDirectory(extensionsDir: File): Pair<Long, Long> {

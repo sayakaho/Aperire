@@ -307,36 +307,43 @@ private fun distributeWaterFillingSweeps(
     val allocated = FloatArray(sanitizedFractions.size)
     var remainingSweep = totalSweepDeg
 
-    while (true) {
-        var freeFractionSum = 0f
-        for (idx in activeIndices) {
-            if (!locked[idx]) freeFractionSum += sanitizedFractions[idx]
-        }
-        if (freeFractionSum <= AperireArcGaugeDefaults.MinFractionSum) break
-
+    var freeFractionSum = sumFreeFractions(activeIndices, locked, sanitizedFractions)
+    var converged = false
+    while (!converged && freeFractionSum > AperireArcGaugeDefaults.MinFractionSum) {
         var newlyLocked = false
         for (idx in activeIndices) {
-            if (!locked[idx]) {
-                val tentative = (sanitizedFractions[idx] / freeFractionSum) * remainingSweep
-                if (tentative < minSlots[idx]) {
-                    locked[idx] = true
-                    allocated[idx] = minSlots[idx]
-                    remainingSweep -= minSlots[idx]
-                    newlyLocked = true
-                }
+            if (!locked[idx] && (sanitizedFractions[idx] / freeFractionSum) * remainingSweep < minSlots[idx]) {
+                locked[idx] = true
+                allocated[idx] = minSlots[idx]
+                remainingSweep -= minSlots[idx]
+                newlyLocked = true
             }
         }
-        if (!newlyLocked) {
+        if (newlyLocked) {
+            freeFractionSum = sumFreeFractions(activeIndices, locked, sanitizedFractions)
+        } else {
             for (idx in activeIndices) {
                 if (!locked[idx]) {
                     allocated[idx] = (sanitizedFractions[idx] / freeFractionSum) * remainingSweep
                 }
             }
-            break
+            converged = true
         }
     }
 
     return allocated.asList()
+}
+
+private fun sumFreeFractions(
+    activeIndices: List<Int>,
+    locked: BooleanArray,
+    sanitizedFractions: FloatArray,
+): Float {
+    var sum = 0f
+    for (idx in activeIndices) {
+        if (!locked[idx]) sum += sanitizedFractions[idx]
+    }
+    return sum
 }
 
 private fun sumSweeps(sweepStates: List<State<Float>>): Float {

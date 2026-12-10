@@ -226,17 +226,8 @@ internal class LuminousRippleOutlineCache {
         val existing = cachedOutline
         if (
             existing != null &&
-            cachedSize == size &&
-            cachedLayoutDirection == layoutDirection &&
-            cachedShape == shape &&
-            (if (hasResolvedCorners) {
-                topStartPx == cachedTopStartPx &&
-                    topEndPx == cachedTopEndPx &&
-                    bottomEndPx == cachedBottomEndPx &&
-                    bottomStartPx == cachedBottomStartPx
-            } else {
-                cachedTopStartPx.isNaN()
-            })
+            matchesBaseCache(size, layoutDirection, shape) &&
+            matchesCachedCorners(hasResolvedCorners, topStartPx, topEndPx, bottomEndPx, bottomStartPx)
         ) {
             return existing
         }
@@ -258,6 +249,26 @@ internal class LuminousRippleOutlineCache {
         cachedBottomStartPx = bottomStartPx
         cachedOutline = outline
         return outline
+    }
+
+    private fun matchesBaseCache(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        shape: Shape,
+    ): Boolean = cachedSize == size && cachedLayoutDirection == layoutDirection && cachedShape == shape
+
+    private fun matchesCachedCorners(
+        hasResolvedCorners: Boolean,
+        topStartPx: Float,
+        topEndPx: Float,
+        bottomEndPx: Float,
+        bottomStartPx: Float,
+    ): Boolean = if (hasResolvedCorners) {
+        val topMatches = topStartPx == cachedTopStartPx && topEndPx == cachedTopEndPx
+        val bottomMatches = bottomEndPx == cachedBottomEndPx && bottomStartPx == cachedBottomStartPx
+        topMatches && bottomMatches
+    } else {
+        cachedTopStartPx.isNaN()
     }
 }
 

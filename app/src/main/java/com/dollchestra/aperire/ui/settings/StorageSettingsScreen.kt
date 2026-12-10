@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.settings
 
+import android.content.res.Resources
 import android.net.Uri
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -103,33 +104,7 @@ fun StorageSettingsScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
-            when (event) {
-                is StorageUiEvent.ShowSnackbar -> {
-                    val text = if (event.arg != null) {
-                        currentResources.getString(event.messageRes, event.arg)
-                    } else {
-                        currentResources.getString(event.messageRes)
-                    }
-                    snackbarHostState.showSnackbar(text)
-                }
-                is StorageUiEvent.ShowPluralSnackbar -> {
-                    val text = if (event.arg != null) {
-                        currentResources.getQuantityString(
-                            event.messageRes,
-                            event.quantity,
-                            event.quantity,
-                            event.arg,
-                        )
-                    } else {
-                        currentResources.getQuantityString(
-                            event.messageRes,
-                            event.quantity,
-                            event.quantity,
-                        )
-                    }
-                    snackbarHostState.showSnackbar(text)
-                }
-            }
+            snackbarHostState.showSnackbar(event.formatMessage(currentResources))
         }
     }
 
@@ -159,6 +134,19 @@ fun StorageSettingsScreen(
             }
         }
     )
+}
+
+private fun StorageUiEvent.formatMessage(resources: Resources): String = when (this) {
+    is StorageUiEvent.ShowSnackbar -> if (arg != null) {
+        resources.getString(messageRes, arg)
+    } else {
+        resources.getString(messageRes)
+    }
+    is StorageUiEvent.ShowPluralSnackbar -> if (arg != null) {
+        resources.getQuantityString(messageRes, quantity, quantity, arg)
+    } else {
+        resources.getQuantityString(messageRes, quantity, quantity)
+    }
 }
 
 @Composable

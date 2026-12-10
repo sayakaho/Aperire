@@ -80,6 +80,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.DefaultSeedColorPresets
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.FourZoneColors
 import com.dollchestra.aperire.ui.designsystem.theme.LocalThemeRevealController
+import com.dollchestra.aperire.ui.designsystem.theme.ThemeRevealController
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.designsystem.theme.getSystemDynamicSwatch
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
@@ -159,22 +160,14 @@ fun AppearanceSettingsScreen(
                 is AppearanceAction.SelectDarkMode -> {
                     val willChangeBrightness =
                         settings.isDark(systemInDark) != action.mode.isDark(systemInDark)
-                    if (willChangeBrightness && themeRevealController != null) {
-                        themeRevealController.triggerReveal {
-                            viewModel.setDarkMode(action.mode)
-                        }
-                    } else {
+                    themeRevealController.runIfSurfaceChanges(willChangeBrightness) {
                         viewModel.setDarkMode(action.mode)
                     }
                 }
                 is AppearanceAction.ToggleAmoledDark -> {
                     val willChangeSurface =
                         settings.isDark(systemInDark) && settings.amoledDark != action.enabled
-                    if (willChangeSurface && themeRevealController != null) {
-                        themeRevealController.triggerReveal {
-                            viewModel.setAmoledDark(action.enabled)
-                        }
-                    } else {
+                    themeRevealController.runIfSurfaceChanges(willChangeSurface) {
                         viewModel.setAmoledDark(action.enabled)
                     }
                 }
@@ -187,23 +180,32 @@ fun AppearanceSettingsScreen(
                     }
                 }
                 AppearanceAction.ResetToDefaults -> {
-                    val defaultSettings = AppearanceSettings.DEFAULT
-                    val currentIsDark = settings.isDark(systemInDark)
-                    val defaultIsDark = defaultSettings.isDark(systemInDark)
-                    val willChangeSurface =
-                        currentIsDark != defaultIsDark ||
-                            (currentIsDark && settings.amoledDark != defaultSettings.amoledDark)
-                    if (willChangeSurface && themeRevealController != null) {
-                        themeRevealController.triggerReveal {
-                            viewModel.resetToDefaults()
-                        }
-                    } else {
+                    themeRevealController.runIfSurfaceChanges(settings.willSurfaceChangeOnReset(systemInDark)) {
                         viewModel.resetToDefaults()
                     }
                 }
             }
         }
     )
+}
+
+private fun ThemeRevealController?.runIfSurfaceChanges(
+    willChangeSurface: Boolean,
+    block: () -> Unit,
+) {
+    if (willChangeSurface && this != null) {
+        triggerReveal(onApplyTheme = block)
+    } else {
+        block()
+    }
+}
+
+private fun AppearanceSettings.willSurfaceChangeOnReset(systemInDark: Boolean): Boolean {
+    val defaultSettings = AppearanceSettings.DEFAULT
+    val currentIsDark = isDark(systemInDark)
+    val defaultIsDark = defaultSettings.isDark(systemInDark)
+    return currentIsDark != defaultIsDark ||
+        (currentIsDark && amoledDark != defaultSettings.amoledDark)
 }
 
 // endregion
