@@ -77,6 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
+      actions: write
       contents: write
       id-token: write
       attestations: write
@@ -91,6 +92,7 @@ jobs:
         uses: ./.github/actions/setup-android-env
         with:
           setup-bun: "true"
+          cache-read-only: "true"
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Verify Web Reader, Extensions & AperireIcons
@@ -442,3 +444,71 @@ jobs:
           files: |
             release-dist/Aperire-Nightly.apk
             release-dist/SHA256SUMS.txt
+
+      - name: Prune superseded Gradle Actions caches
+        if: always() && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from collections import defaultdict
+          from datetime import datetime, timezone
+
+          KEEP_PER_PREFIX = 2
+          MIN_IDLE_SECONDS = 7200
+          PREFIX_RE = re.compile(r"^(gradle-[a-z0-9-]+-v\d+)")
+
+          repo = os.environ["REPO"]
+          raw = subprocess.check_output(
+              ["gh", "api", "--paginate", f"repos/{repo}/actions/caches?per_page=100", "--jq", ".actions_caches[]"],
+              text=True,
+          )
+          caches = [json.loads(line) for line in raw.splitlines() if line.strip()]
+
+          now = datetime.now(timezone.utc)
+          groups: dict[str, list[dict]] = defaultdict(list)
+          for entry in caches:
+              if entry.get("ref") != "refs/heads/main":
+                  continue
+              match = PREFIX_RE.match(entry.get("key", ""))
+              if match:
+                  groups[match.group(1)].append(entry)
+
+          def parse_ts(value: str | None) -> datetime:
+              if not value:
+                  return datetime.min.replace(tzinfo=timezone.utc)
+              return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+          deleted = 0
+          reclaimed_bytes = 0
+          for prefix, entries in sorted(groups.items()):
+              entries.sort(
+                  key=lambda e: max(parse_ts(e.get("last_accessed_at")), parse_ts(e.get("created_at"))),
+                  reverse=True,
+              )
+              for entry in entries[KEEP_PER_PREFIX:]:
+                  last_touch = max(parse_ts(entry.get("last_accessed_at")), parse_ts(entry.get("created_at")))
+                  if (now - last_touch).total_seconds() < MIN_IDLE_SECONDS:
+                      continue
+                  cache_id = entry["id"]
+                  proc = subprocess.run(
+                      ["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/caches/{cache_id}"],
+                      capture_output=True,
+                      text=True,
+                      check=False,
+                  )
+                  if proc.returncode == 0:
+                      deleted += 1
+                      reclaimed_bytes += int(entry.get("size_in_bytes", 0))
+                  else:
+                      print(f"Skipping cache {cache_id} ({prefix}): {proc.stderr.strip()}")
+
+          print(f"Pruned {deleted} superseded main Gradle caches ({reclaimed_bytes / 1048576:.1f} MB reclaimed).")
+          PY
