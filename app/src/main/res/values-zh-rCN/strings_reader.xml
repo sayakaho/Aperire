@@ -159,9 +159,9 @@
     <string name="reader_settings_margin_horizontal_max">48 dp</string>
 
     <!-- 页眉与页脚定制编辑器 (Status Bar & Header/Footer Editor) -->
-    <string name="status_bar_editor_title">页眉与页脚</string>
+    <string name="status_bar_editor_title">页眉、页脚与边缘</string>
     <string name="status_bar_editor_reset">恢复默认</string>
-    <string name="status_bar_editor_shelf_desc">轻触槽位可自由组合最多 2 项</string>
+    <string name="status_bar_editor_shelf_desc">轻触槽位自定义页眉、页脚与左右边缘</string>
     <string name="status_bar_editor_empty_slot">空</string>
     <string name="status_bar_editor_clear_slot">清空槽位</string>
     <string name="status_bar_slot_header_left">页眉左侧</string>
@@ -170,6 +170,10 @@
     <string name="status_bar_slot_footer_left">页脚左侧</string>
     <string name="status_bar_slot_footer_center">页脚居中</string>
     <string name="status_bar_slot_footer_right">页脚右侧</string>
+    <string name="status_bar_slot_side_left">左侧边缘</string>
+    <string name="status_bar_slot_side_right">右侧边缘</string>
+    <string name="status_bar_side_badge_left">左侧</string>
+    <string name="status_bar_side_badge_right">右侧</string>
     <string name="status_bar_slot_picker_title">%1$s（%2$d/%3$d）</string>
     <string name="status_bar_preset_standard">标准</string>
     <string name="status_bar_preset_book">纸书</string>
@@ -183,6 +187,9 @@
     <string name="status_bar_component_reading_timer">阅读计时</string>
     <string name="status_bar_component_time">时间</string>
     <string name="status_bar_component_battery">电量</string>
+    <string name="status_bar_side_component_brightness">边缘亮度</string>
+    <string name="status_bar_side_component_chapter_rail">本章进度轨</string>
+    <string name="status_bar_side_component_jump_trail">足迹条</string>
     <string name="status_bar_variant_chapter_pages">本章页码</string>
     <string name="status_bar_chapter_pages_current_total">当前 / 总页数</string>
     <string name="status_bar_chapter_pages_remaining">剩余页数</string>
@@ -235,20 +242,16 @@
     <string name="status_bar_dimmed_desc">调淡页眉与页脚显示</string>
     <string name="status_bar_sample_book">三体</string>
     <string name="status_bar_sample_chapter">第一章 序幕初现</string>
-    <string name="reader_settings_jump_trail">右侧足迹条</string>
-    <string name="reader_settings_jump_trail_desc">在右侧页边距显示最近跳转记录，5 分钟无访问自动清除</string>
-    <string name="reader_settings_jump_trail_off">关闭</string>
+    <string name="reader_settings_jump_trail">足迹条</string>
+    <string name="reader_settings_jump_trail_desc">在侧边页边距显示最近跳转记录，5 分钟无访问自动清除</string>
     <string name="reader_settings_jump_trail_auto_hide">自动隐藏</string>
     <string name="reader_settings_jump_trail_always">常驻显示</string>
-    <string name="reader_settings_left_edge_brightness">左侧边缘亮度</string>
-    <string name="reader_settings_left_edge_brightness_desc">沿左侧边缘上下滑动快捷调节屏幕亮度</string>
-    <string name="reader_settings_chapter_edge_rail">右侧本章进度轨</string>
-    <string name="reader_settings_chapter_edge_rail_desc">右侧页边距显示本章进度，上下滑动实时窥视，左滑松手停留</string>
-    <string name="reader_settings_chapter_edge_rail_off">关闭</string>
+    <string name="reader_settings_chapter_edge_rail">本章进度轨</string>
+    <string name="reader_settings_chapter_edge_rail_desc">在侧边页边距显示本章进度，上下滑动实时窥视，向内拉动松手停留</string>
     <string name="reader_settings_chapter_edge_rail_on_drag">滑动显现</string>
     <string name="reader_settings_chapter_edge_rail_always">常驻细线</string>
-    <string name="reader_edge_brightness_desc">左侧边缘亮度滑轨</string>
-    <string name="reader_edge_chapter_rail_desc">右侧本章进度与书口速翻轨</string>
+    <string name="reader_edge_brightness_desc">边缘亮度滑轨</string>
+    <string name="reader_edge_chapter_rail_desc">本章进度与书口速翻轨</string>
     <string name="reader_edge_peek_page_counter">%1$d / %2$d</string>
     <string name="reader_edge_peek_percent">%1$d%%</string>
     <string name="reader_edge_peek_delta_forward">+%1$d</string>

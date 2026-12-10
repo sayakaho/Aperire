@@ -46,6 +46,7 @@ import com.dollchestra.aperire.domain.reader.BatteryVariant
 import com.dollchestra.aperire.domain.reader.ChapterPagesVariant
 import com.dollchestra.aperire.domain.reader.ChapterEdgeRailMode
 import com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode
+import com.dollchestra.aperire.domain.reader.SideEdgeComponent
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.StatusBarLayoutPreset
 import com.dollchestra.aperire.domain.reader.StatusBarSlot
@@ -179,8 +180,9 @@ class ReadingSettingsStore(context: Context) {
         val TIME_REMAINING_VARIANT = stringPreferencesKey("status_bar_time_remaining_variant")
         val READING_TIMER_VARIANT = stringPreferencesKey("status_bar_reading_timer_variant")
         val STANDARD_PAGE_CHAR_COUNT = intPreferencesKey("status_bar_standard_page_char_count")
+        val LEFT_EDGE_COMPONENTS = stringPreferencesKey("side_edge_left")
+        val RIGHT_EDGE_COMPONENTS = stringPreferencesKey("side_edge_right")
         val JUMP_TRAIL_DISPLAY_MODE = stringPreferencesKey("jump_trail_display_mode")
-        val LEFT_EDGE_BRIGHTNESS_ENABLED = booleanPreferencesKey("left_edge_brightness_enabled")
         val CHAPTER_EDGE_RAIL_MODE = stringPreferencesKey("chapter_edge_rail_mode")
     }
 
@@ -234,6 +236,22 @@ class ReadingSettingsStore(context: Context) {
 
     private fun serializeStatusBarComponents(components: List<StatusBarComponent>): String {
         val normalized = components.distinct().take(ReadingSettings.MAX_COMPONENTS_PER_STATUS_BAR_SLOT)
+        return if (normalized.isEmpty()) STATUS_BAR_NONE else normalized.joinToString(",") { it.name }
+    }
+
+    private fun parseSideEdgeComponents(
+        raw: String?,
+        default: List<SideEdgeComponent>
+    ): List<SideEdgeComponent> {
+        if (raw == null) return default
+        if (raw == STATUS_BAR_NONE || raw.isBlank()) return emptyList()
+        return raw.split(",")
+            .mapNotNull { it.trim().toEnumOrNull<SideEdgeComponent>() }
+            .distinct()
+    }
+
+    private fun serializeSideEdgeComponents(components: List<SideEdgeComponent>): String {
+        val normalized = components.distinct().sortedBy { it.ordinal }
         return if (normalized.isEmpty()) STATUS_BAR_NONE else normalized.joinToString(",") { it.name }
     }
 
@@ -331,6 +349,10 @@ class ReadingSettingsStore(context: Context) {
             }
 
             val fontPreset = preferences[Keys.FONT_PRESET] ?: default.fontPreset
+            val (leftEdgeComponents, rightEdgeComponents) = ReadingSettings.normalizeSideEdgeSlots(
+                left = parseSideEdgeComponents(preferences[Keys.LEFT_EDGE_COMPONENTS], default.leftEdgeComponents),
+                right = parseSideEdgeComponents(preferences[Keys.RIGHT_EDGE_COMPONENTS], default.rightEdgeComponents)
+            )
 
             ReadingSettings(
                 fontSizeSp = (preferences[Keys.FONT_SIZE] ?: default.fontSizeSp)
@@ -441,8 +463,9 @@ class ReadingSettingsStore(context: Context) {
                 timeRemainingVariant = preferences[Keys.TIME_REMAINING_VARIANT].toEnumOrDefault(default.timeRemainingVariant),
                 readingTimerVariant = preferences[Keys.READING_TIMER_VARIANT].toEnumOrDefault(default.readingTimerVariant),
                 standardPageCharCount = preferences[Keys.STANDARD_PAGE_CHAR_COUNT] ?: default.standardPageCharCount,
+                leftEdgeComponents = leftEdgeComponents,
+                rightEdgeComponents = rightEdgeComponents,
                 jumpTrailDisplayMode = preferences[Keys.JUMP_TRAIL_DISPLAY_MODE].toEnumOrDefault(default.jumpTrailDisplayMode),
-                leftEdgeBrightnessEnabled = preferences[Keys.LEFT_EDGE_BRIGHTNESS_ENABLED] ?: default.leftEdgeBrightnessEnabled,
                 chapterEdgeRailMode = preferences[Keys.CHAPTER_EDGE_RAIL_MODE].toEnumOrDefault(default.chapterEdgeRailMode)
             )
         }
@@ -623,8 +646,13 @@ class ReadingSettingsStore(context: Context) {
         this[Keys.TIME_REMAINING_VARIANT] = settings.timeRemainingVariant.name
         this[Keys.READING_TIMER_VARIANT] = settings.readingTimerVariant.name
         this[Keys.STANDARD_PAGE_CHAR_COUNT] = settings.standardPageCharCount
+        val (normalizedLeft, normalizedRight) = ReadingSettings.normalizeSideEdgeSlots(
+            left = settings.leftEdgeComponents,
+            right = settings.rightEdgeComponents
+        )
+        this[Keys.LEFT_EDGE_COMPONENTS] = serializeSideEdgeComponents(normalizedLeft)
+        this[Keys.RIGHT_EDGE_COMPONENTS] = serializeSideEdgeComponents(normalizedRight)
         this[Keys.JUMP_TRAIL_DISPLAY_MODE] = settings.jumpTrailDisplayMode.name
-        this[Keys.LEFT_EDGE_BRIGHTNESS_ENABLED] = settings.leftEdgeBrightnessEnabled
         this[Keys.CHAPTER_EDGE_RAIL_MODE] = settings.chapterEdgeRailMode.name
     }
 
@@ -1027,11 +1055,26 @@ class ReadingSettingsStore(context: Context) {
     suspend fun updateStatusBarDimmed(dimmed: Boolean) =
         updateKey(Keys.STATUS_BAR_DIMMED, dimmed)
 
+    suspend fun updateSideEdgeSlots(
+        left: List<SideEdgeComponent>,
+        right: List<SideEdgeComponent>
+    ) {
+        val (normalizedLeft, normalizedRight) = ReadingSettings.normalizeSideEdgeSlots(left, right)
+        val serializedLeft = serializeSideEdgeComponents(normalizedLeft)
+        val serializedRight = serializeSideEdgeComponents(normalizedRight)
+        context.readingDataStore.edit { preferences ->
+            if (preferences[Keys.LEFT_EDGE_COMPONENTS] == serializedLeft &&
+                preferences[Keys.RIGHT_EDGE_COMPONENTS] == serializedRight
+            ) {
+                return@edit
+            }
+            preferences[Keys.LEFT_EDGE_COMPONENTS] = serializedLeft
+            preferences[Keys.RIGHT_EDGE_COMPONENTS] = serializedRight
+        }
+    }
+
     suspend fun updateJumpTrailDisplayMode(mode: JumpTrailDisplayMode) =
         updateKey(Keys.JUMP_TRAIL_DISPLAY_MODE, mode.name)
-
-    suspend fun updateLeftEdgeBrightnessEnabled(enabled: Boolean) =
-        updateKey(Keys.LEFT_EDGE_BRIGHTNESS_ENABLED, enabled)
 
     suspend fun updateChapterEdgeRailMode(mode: ChapterEdgeRailMode) =
         updateKey(Keys.CHAPTER_EDGE_RAIL_MODE, mode.name)
@@ -1058,6 +1101,10 @@ class ReadingSettingsStore(context: Context) {
             preferences[Keys.TIME_REMAINING_VARIANT] = default.timeRemainingVariant.name
             preferences[Keys.READING_TIMER_VARIANT] = default.readingTimerVariant.name
             preferences[Keys.STANDARD_PAGE_CHAR_COUNT] = default.standardPageCharCount
+            preferences[Keys.LEFT_EDGE_COMPONENTS] = serializeSideEdgeComponents(default.leftEdgeComponents)
+            preferences[Keys.RIGHT_EDGE_COMPONENTS] = serializeSideEdgeComponents(default.rightEdgeComponents)
+            preferences[Keys.JUMP_TRAIL_DISPLAY_MODE] = default.jumpTrailDisplayMode.name
+            preferences[Keys.CHAPTER_EDGE_RAIL_MODE] = default.chapterEdgeRailMode.name
         }
     }
 
@@ -1071,7 +1118,11 @@ class ReadingSettingsStore(context: Context) {
         val extraVariantsMatch = this[Keys.TIME_REMAINING_VARIANT] == default.timeRemainingVariant.name &&
             this[Keys.READING_TIMER_VARIANT] == default.readingTimerVariant.name &&
             this[Keys.STANDARD_PAGE_CHAR_COUNT] == default.standardPageCharCount
-        return styleMatches && primaryVariantsMatch && extraVariantsMatch
+        val sideEdgeMatches = this[Keys.LEFT_EDGE_COMPONENTS] == serializeSideEdgeComponents(default.leftEdgeComponents) &&
+            this[Keys.RIGHT_EDGE_COMPONENTS] == serializeSideEdgeComponents(default.rightEdgeComponents) &&
+            this[Keys.JUMP_TRAIL_DISPLAY_MODE] == default.jumpTrailDisplayMode.name &&
+            this[Keys.CHAPTER_EDGE_RAIL_MODE] == default.chapterEdgeRailMode.name
+        return styleMatches && primaryVariantsMatch && extraVariantsMatch && sideEdgeMatches
     }
 
     suspend fun updateSelectedThemeId(themeId: String) {

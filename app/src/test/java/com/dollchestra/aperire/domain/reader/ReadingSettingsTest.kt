@@ -438,7 +438,11 @@ class ReadingSettingsTest {
             progressVariant = ProgressVariant.StandardPages,
             timeRemainingVariant = TimeRemainingVariant.Book,
             readingTimerVariant = ReadingTimerVariant.Today,
-            standardPageCharCount = 1200
+            standardPageCharCount = 1200,
+            leftEdgeComponents = listOf(SideEdgeComponent.JumpTrail, SideEdgeComponent.ChapterEdgeRail),
+            rightEdgeComponents = listOf(SideEdgeComponent.EdgeBrightness),
+            jumpTrailDisplayMode = JumpTrailDisplayMode.Always,
+            chapterEdgeRailMode = ChapterEdgeRailMode.OnDrag
         ).withStatusBarPreset(StatusBarLayoutPreset.Clean)
 
         val reset = customized.withResetStatusBar()
@@ -454,7 +458,58 @@ class ReadingSettingsTest {
         assertEquals(ReadingSettings.DEFAULT.timeRemainingVariant, reset.timeRemainingVariant)
         assertEquals(ReadingSettings.DEFAULT.readingTimerVariant, reset.readingTimerVariant)
         assertEquals(ReadingSettings.DEFAULT.standardPageCharCount, reset.standardPageCharCount)
+        assertEquals(ReadingSettings.DEFAULT.leftEdgeComponents, reset.leftEdgeComponents)
+        assertEquals(ReadingSettings.DEFAULT.rightEdgeComponents, reset.rightEdgeComponents)
+        assertEquals(ReadingSettings.DEFAULT.jumpTrailDisplayMode, reset.jumpTrailDisplayMode)
+        assertEquals(ReadingSettings.DEFAULT.chapterEdgeRailMode, reset.chapterEdgeRailMode)
         assertEquals(24f, reset.fontSizeSp, 0.001f)
         assertEquals("deep_sea", reset.selectedThemeId)
+    }
+
+    @Test
+    fun sideEdgeSlots_swapDragGesturesMigrateJumpTrailAndKeepPresetsDecoupled() {
+        val initial = ReadingSettings.DEFAULT
+        assertEquals(SideEdgeSlot.Left, initial.sideOf(SideEdgeComponent.EdgeBrightness))
+        assertEquals(SideEdgeSlot.Right, initial.sideOf(SideEdgeComponent.JumpTrail))
+        assertEquals(SideEdgeSlot.Right, initial.sideOf(SideEdgeComponent.ChapterEdgeRail))
+
+        // Selecting ChapterEdgeRail on Left swaps conflicting EdgeBrightness to Right
+        val swapped = initial.toggleSideEdgeComponent(SideEdgeSlot.Left, SideEdgeComponent.ChapterEdgeRail)
+        assertEquals(listOf(SideEdgeComponent.ChapterEdgeRail), swapped.leftEdgeComponents)
+        assertEquals(
+            listOf(SideEdgeComponent.JumpTrail, SideEdgeComponent.EdgeBrightness),
+            swapped.rightEdgeComponents
+        )
+        assertEquals(StatusBarLayoutPreset.Standard, swapped.matchedStatusBarPreset())
+
+        // Migrating JumpTrail to Left coexists with ChapterEdgeRail
+        val migrated = swapped.toggleSideEdgeComponent(SideEdgeSlot.Left, SideEdgeComponent.JumpTrail)
+        assertEquals(
+            listOf(SideEdgeComponent.JumpTrail, SideEdgeComponent.ChapterEdgeRail),
+            migrated.leftEdgeComponents
+        )
+        assertEquals(listOf(SideEdgeComponent.EdgeBrightness), migrated.rightEdgeComponents)
+
+        // Applying a header/footer preset leaves side edges untouched
+        val withCleanPreset = migrated.withStatusBarPreset(StatusBarLayoutPreset.Clean)
+        assertEquals(migrated.leftEdgeComponents, withCleanPreset.leftEdgeComponents)
+        assertEquals(migrated.rightEdgeComponents, withCleanPreset.rightEdgeComponents)
+
+        // Toggling an active component removes it; clearing empties the slot
+        val removed = migrated.toggleSideEdgeComponent(SideEdgeSlot.Left, SideEdgeComponent.ChapterEdgeRail)
+        assertEquals(listOf(SideEdgeComponent.JumpTrail), removed.leftEdgeComponents)
+        assertFalse(removed.hasSideEdgeComponent(SideEdgeComponent.ChapterEdgeRail))
+
+        val cleared = removed.clearSideEdgeSlot(SideEdgeSlot.Right)
+        assertTrue(cleared.rightEdgeComponents.isEmpty())
+        assertFalse(cleared.hasSideEdgeComponent(SideEdgeComponent.EdgeBrightness))
+
+        // Normalization enforces uniqueness and single drag gesture per side
+        val (normLeft, normRight) = ReadingSettings.normalizeSideEdgeSlots(
+            left = listOf(SideEdgeComponent.EdgeBrightness, SideEdgeComponent.ChapterEdgeRail, SideEdgeComponent.JumpTrail),
+            right = listOf(SideEdgeComponent.EdgeBrightness, SideEdgeComponent.ChapterEdgeRail)
+        )
+        assertEquals(listOf(SideEdgeComponent.JumpTrail, SideEdgeComponent.EdgeBrightness), normLeft)
+        assertEquals(listOf(SideEdgeComponent.ChapterEdgeRail), normRight)
     }
 }

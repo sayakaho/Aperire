@@ -71,6 +71,8 @@ import com.dollchestra.aperire.domain.reader.ChapterEdgeRailMode
 import com.dollchestra.aperire.domain.reader.EdgeDragDecision
 import com.dollchestra.aperire.domain.reader.ReaderEdgeRailMath
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.SideEdgeComponent
+import com.dollchestra.aperire.domain.reader.SideEdgeSlot
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
@@ -114,13 +116,16 @@ private const val SCROLL_HAPTIC_BUCKETS = 20
 private const val SCROLL_PREVIEW_DELTA_THRESHOLD = 0.004f
 private const val TABULAR_NUMBERS_FEATURE = "tnum"
 
-private enum class ActiveEdgeSide {
-    LeftBrightness,
-    RightChapterPeek
+private sealed interface ActiveEdgeAction {
+    val side: SideEdgeSlot
+
+    data class Brightness(override val side: SideEdgeSlot) : ActiveEdgeAction
+    data class ChapterPeek(override val side: SideEdgeSlot) : ActiveEdgeAction
 }
 
 private data class ChapterPeekUiState(
     val active: Boolean = false,
+    val side: SideEdgeSlot = SideEdgeSlot.Right,
     val originPage: Int = 1,
     val originProgress: Float = 0f,
     val originFraction: Float = 0f,
@@ -146,14 +151,14 @@ private data class EdgeGestureMetrics(
 )
 
 private class EdgeGestureCallbacks(
-    val isLeftEnabled: () -> Boolean,
-    val isRightEnabled: () -> Boolean,
+    val brightnessSide: () -> SideEdgeSlot?,
+    val chapterRailSide: () -> SideEdgeSlot?,
     val currentPage: () -> Int,
     val totalPages: () -> Int,
     val currentChapterProgress: () -> Float,
     val isScrollMode: () -> Boolean,
     val resolveStartBrightness: () -> Float,
-    val onBrightnessDraggingChange: (Boolean) -> Unit,
+    val onBrightnessDraggingChange: (Boolean, SideEdgeSlot) -> Unit,
     val onHudBrightnessChange: (Float) -> Unit,
     val onPreviewBrightness: (Boolean, Float) -> Unit,
     val onCommitBrightness: (Boolean, Float) -> Unit,
@@ -165,7 +170,7 @@ private class EdgeGestureCallbacks(
 )
 
 /**
- * 左右边缘快捷交互轨：左侧隐形纵向亮度滑轨 + 右侧常驻极细本章进度与书口速翻窥视轨（Mode A）。
+ * 左右边缘快捷交互轨：隐形纵向亮度滑轨 + 常驻极细本章进度与书口速翻窥视轨，支持在左右边缘间互换。
  *
  * 通过包裹阅读区并在 [PointerEventPass.Initial] 做方向锁定，保证单击翻页、水平滑页与系统边缘返回完全透传。
  */
@@ -181,7 +186,7 @@ fun ReaderSideEdgeRails(
     isScrollMode: Boolean,
     chapterBookmarkFractions: List<Float>,
     indicatorColor: Color,
-    suppressIdleRightRail: Boolean,
+    suppressIdleChapterRail: Boolean,
     resolveStartBrightness: () -> Float,
     onPreviewBrightness: (followSystem: Boolean, brightness: Float) -> Unit,
     onCommitBrightness: (followSystem: Boolean, brightness: Float) -> Unit,
@@ -196,18 +201,24 @@ fun ReaderSideEdgeRails(
     val density = LocalDensity.current
     val viewConfiguration = LocalViewConfiguration.current
 
-    val isLeftEnabled = enabled && settings.leftEdgeBrightnessEnabled
-    val isRightRailConfigured = settings.chapterEdgeRailMode != ChapterEdgeRailMode.Off
+    val configuredBrightnessSide = settings.sideOf(SideEdgeComponent.EdgeBrightness)
+    val configuredChapterRailSide = settings.sideOf(SideEdgeComponent.ChapterEdgeRail)
     val canInteractiveChapterRail = isScrollMode || totalPages > 1
-    val isRightEnabled = enabled && isRightRailConfigured && canInteractiveChapterRail
+    val activeBrightnessSide = if (enabled) configuredBrightnessSide else null
+    val activeChapterRailSide = if (enabled && canInteractiveChapterRail) configuredChapterRailSide else null
 
     var isBrightnessDragging by remember { mutableStateOf(false) }
-    var isBrightnessHudVisible by remember { mutableStateOf(false) }
+    val isBrightnessHudVisible = rememberBrightnessHudVisible(isBrightnessDragging)
+    var brightnessHudSide by remember { mutableStateOf(configuredBrightnessSide ?: SideEdgeSlot.Left) }
     var hudBrightness by remember { mutableFloatStateOf(settings.customBrightness) }
-    var peekState by remember { mutableStateOf(ChapterPeekUiState()) }
+    var lastChapterRailSide by remember { mutableStateOf(configuredChapterRailSide ?: SideEdgeSlot.Right) }
+    var peekState by remember { mutableStateOf(ChapterPeekUiState(side = lastChapterRailSide)) }
 
-    val latestIsLeftEnabled by rememberUpdatedState(isLeftEnabled)
-    val latestIsRightEnabled by rememberUpdatedState(isRightEnabled)
+    brightnessHudSide = resolveStickySide(configuredBrightnessSide, isBrightnessHudVisible, brightnessHudSide)
+    lastChapterRailSide = resolveStickySide(configuredChapterRailSide, peekState.active, lastChapterRailSide)
+
+    val latestBrightnessSide by rememberUpdatedState(activeBrightnessSide)
+    val latestChapterRailSide by rememberUpdatedState(activeChapterRailSide)
     val latestCurrentPage by rememberUpdatedState(currentPage)
     val latestTotalPages by rememberUpdatedState(totalPages)
     val latestChapterProgress by rememberUpdatedState(currentChapterProgress)
@@ -220,38 +231,30 @@ fun ReaderSideEdgeRails(
     val latestOnCancelChapterPeek by rememberUpdatedState(onCancelChapterPeek)
     val latestOnChapterPeekActiveChange by rememberUpdatedState(onChapterPeekActiveChange)
 
-    LaunchedEffect(isBrightnessDragging) {
-        if (isBrightnessDragging) {
-            isBrightnessHudVisible = true
-        } else if (isBrightnessHudVisible) {
-            delay(BRIGHTNESS_HUD_LINGER_MS)
-            isBrightnessHudVisible = false
-        }
-    }
-
-    LaunchedEffect(enabled) {
-        if (!enabled) {
-            if (peekState.active) {
-                latestOnCancelChapterPeek(peekState.originProgress, peekState.originPage)
-                peekState = ChapterPeekUiState()
-                latestOnChapterPeekActiveChange(false)
-            }
-            if (isBrightnessDragging) {
-                isBrightnessDragging = false
-            }
-        }
-    }
+    SideEdgeDisableCleanupEffect(
+        enabled = enabled,
+        peekState = peekState,
+        lastChapterRailSide = lastChapterRailSide,
+        isBrightnessDragging = isBrightnessDragging,
+        onCancelChapterPeek = { progress, page -> latestOnCancelChapterPeek(progress, page) },
+        onResetPeekState = { peekState = it },
+        onChapterPeekActiveChange = { latestOnChapterPeekActiveChange(it) },
+        onClearBrightnessDragging = { isBrightnessDragging = false }
+    )
 
     val gestureCallbacks = remember {
         EdgeGestureCallbacks(
-            isLeftEnabled = { latestIsLeftEnabled },
-            isRightEnabled = { latestIsRightEnabled },
+            brightnessSide = { latestBrightnessSide },
+            chapterRailSide = { latestChapterRailSide },
             currentPage = { latestCurrentPage },
             totalPages = { latestTotalPages },
             currentChapterProgress = { latestChapterProgress },
             isScrollMode = { latestIsScrollMode },
             resolveStartBrightness = { latestResolveStartBrightness() },
-            onBrightnessDraggingChange = { isBrightnessDragging = it },
+            onBrightnessDraggingChange = { dragging, side ->
+                if (dragging) brightnessHudSide = side
+                isBrightnessDragging = dragging
+            },
             onHudBrightnessChange = { hudBrightness = it },
             onPreviewBrightness = { follow, value -> latestOnPreviewBrightness(follow, value) },
             onCommitBrightness = { follow, value -> latestOnCommitBrightness(follow, value) },
@@ -315,22 +318,94 @@ fun ReaderSideEdgeRails(
             content()
         }
 
+        val showChapterRailVisual = shouldShowChapterRailVisual(
+            configuredSide = configuredChapterRailSide,
+            canInteract = canInteractiveChapterRail,
+            isPeeking = peekState.active,
+            mode = settings.chapterEdgeRailMode,
+            idleVisible = idleVisible,
+            suppressed = suppressIdleChapterRail
+        )
         SideEdgeVisualOverlays(
             isBrightnessHudVisible = isBrightnessHudVisible,
+            brightnessHudSide = brightnessHudSide,
             hudBrightness = hudBrightness,
             leftInset = leftInset,
             rightInset = rightInset,
             chapterTrackHeight = chapterTrackHeight,
             chapterTrackHeightPx = gestureMetrics.chapterTrackHeightPx,
-            showRightRailVisual = isRightRailConfigured && canInteractiveChapterRail && (
-                peekState.active ||
-                    (settings.chapterEdgeRailMode == ChapterEdgeRailMode.Always && idleVisible && !suppressIdleRightRail)
-                ),
+            chapterRailSide = if (peekState.active) peekState.side else lastChapterRailSide,
+            showChapterRailVisual = showChapterRailVisual,
             currentChapterFraction = currentChapterFraction,
             peekState = peekState,
             bookmarkFractions = chapterBookmarkFractions,
             indicatorColor = indicatorColor
         )
+    }
+}
+
+private fun resolveStickySide(
+    configuredSide: SideEdgeSlot?,
+    isTransitionActive: Boolean,
+    currentSide: SideEdgeSlot
+): SideEdgeSlot = if (configuredSide != null && !isTransitionActive) configuredSide else currentSide
+
+private fun shouldShowChapterRailVisual(
+    configuredSide: SideEdgeSlot?,
+    canInteract: Boolean,
+    isPeeking: Boolean,
+    mode: ChapterEdgeRailMode,
+    idleVisible: Boolean,
+    suppressed: Boolean
+): Boolean {
+    if (configuredSide == null || !canInteract) return false
+    return isPeeking || (mode == ChapterEdgeRailMode.Always && idleVisible && !suppressed)
+}
+
+@Composable
+private fun rememberBrightnessHudVisible(isDragging: Boolean): Boolean {
+    var isVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(isDragging) {
+        if (isDragging) {
+            isVisible = true
+        } else if (isVisible) {
+            delay(BRIGHTNESS_HUD_LINGER_MS)
+            isVisible = false
+        }
+    }
+    return isVisible
+}
+
+@Composable
+private fun SideEdgeDisableCleanupEffect(
+    enabled: Boolean,
+    peekState: ChapterPeekUiState,
+    lastChapterRailSide: SideEdgeSlot,
+    isBrightnessDragging: Boolean,
+    onCancelChapterPeek: (Float, Int) -> Unit,
+    onResetPeekState: (ChapterPeekUiState) -> Unit,
+    onChapterPeekActiveChange: (Boolean) -> Unit,
+    onClearBrightnessDragging: () -> Unit
+) {
+    val currentPeekState by rememberUpdatedState(peekState)
+    val currentLastSide by rememberUpdatedState(lastChapterRailSide)
+    val currentDragging by rememberUpdatedState(isBrightnessDragging)
+    val currentOnCancel by rememberUpdatedState(onCancelChapterPeek)
+    val currentOnReset by rememberUpdatedState(onResetPeekState)
+    val currentOnPeekActiveChange by rememberUpdatedState(onChapterPeekActiveChange)
+    val currentOnClearDragging by rememberUpdatedState(onClearBrightnessDragging)
+
+    LaunchedEffect(enabled) {
+        if (enabled) return@LaunchedEffect
+        val activePeek = currentPeekState
+        if (activePeek.active) {
+            currentOnCancel(activePeek.originProgress, activePeek.originPage)
+            currentOnReset(ChapterPeekUiState(side = currentLastSide))
+            currentOnPeekActiveChange(false)
+        }
+        if (currentDragging) {
+            currentOnClearDragging()
+        }
     }
 }
 
@@ -345,10 +420,10 @@ private suspend fun AwaitPointerEventScope.trackSideEdgeGesture(
 ) {
     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
     val downPos = down.position
-    val candidateSide = resolveCandidateSide(downPos, size.width, size.height, metrics, callbacks) ?: return
+    val candidateAction = resolveCandidateAction(downPos, size.width, size.height, metrics, callbacks) ?: return
     val lockedPos = awaitVerticalEdgeLock(down.id, downPos, metrics.touchSlopPx) ?: return
 
-    val session = SideEdgeDragSession(candidateSide, metrics, callbacks, haptics).also { it.start() }
+    val session = SideEdgeDragSession(candidateAction, metrics, callbacks, haptics).also { it.start() }
     driveEdgeDragSession(down.id, downPos, lockedPos, session)
 }
 
@@ -417,24 +492,29 @@ private suspend fun AwaitPointerEventScope.driveEdgeDragSession(
     }
 }
 
-private fun resolveCandidateSide(
+private fun resolveCandidateAction(
     downPos: Offset,
     width: Int,
     height: Int,
     metrics: EdgeGestureMetrics,
     callbacks: EdgeGestureCallbacks
-): ActiveEdgeSide? {
+): ActiveEdgeAction? {
     val inVerticalBand = downPos.y >= metrics.topGuardPx && downPos.y <= height - metrics.bottomGuardPx
     if (!inVerticalBand) return null
-    return when {
-        callbacks.isLeftEnabled() && downPos.x <= metrics.edgeTouchWidthPx -> ActiveEdgeSide.LeftBrightness
-        callbacks.isRightEnabled() && downPos.x >= width - metrics.edgeTouchWidthPx -> ActiveEdgeSide.RightChapterPeek
+    val touchSide = when {
+        downPos.x <= metrics.edgeTouchWidthPx -> SideEdgeSlot.Left
+        downPos.x >= width - metrics.edgeTouchWidthPx -> SideEdgeSlot.Right
+        else -> return null
+    }
+    return when (touchSide) {
+        callbacks.brightnessSide() -> ActiveEdgeAction.Brightness(touchSide)
+        callbacks.chapterRailSide() -> ActiveEdgeAction.ChapterPeek(touchSide)
         else -> null
     }
 }
 
 private class SideEdgeDragSession(
-    private val side: ActiveEdgeSide,
+    private val action: ActiveEdgeAction,
     private val metrics: EdgeGestureMetrics,
     private val callbacks: EdgeGestureCallbacks,
     private val haptics: AperireHaptics
@@ -456,7 +536,7 @@ private class SideEdgeDragSession(
     private var effectiveScrubDy = 0f
 
     fun start() {
-        if (side == ActiveEdgeSide.LeftBrightness) {
+        if (action is ActiveEdgeAction.Brightness) {
             latestBrightness = callbacks.resolveStartBrightness().coerceIn(
                 ReadingSettings.MIN_CUSTOM_BRIGHTNESS,
                 ReadingSettings.MAX_CUSTOM_BRIGHTNESS
@@ -464,7 +544,7 @@ private class SideEdgeDragSession(
             hitBrightnessMin = latestBrightness <= ReadingSettings.MIN_CUSTOM_BRIGHTNESS
             hitBrightnessMax = latestBrightness >= ReadingSettings.MAX_CUSTOM_BRIGHTNESS
             callbacks.onHudBrightnessChange(latestBrightness)
-            callbacks.onBrightnessDraggingChange(true)
+            callbacks.onBrightnessDraggingChange(true, action.side)
             haptics.subtleTick()
             return
         }
@@ -485,6 +565,7 @@ private class SideEdgeDragSession(
         callbacks.onPeekStateChange(
             ChapterPeekUiState(
                 active = true,
+                side = action.side,
                 originPage = originPage,
                 originProgress = originProgress,
                 originFraction = originFraction,
@@ -499,16 +580,20 @@ private class SideEdgeDragSession(
     }
 
     fun update(totalDx: Float, stepDx: Float, stepDy: Float) {
-        if (side == ActiveEdgeSide.LeftBrightness) {
-            updateBrightness(stepDy)
-        } else {
-            updateChapterPeek(totalDx = totalDx, stepDx = stepDx, stepDy = stepDy)
+        when (action) {
+            is ActiveEdgeAction.Brightness -> updateBrightness(stepDy)
+            is ActiveEdgeAction.ChapterPeek -> updateChapterPeek(
+                side = action.side,
+                totalDx = totalDx,
+                stepDx = stepDx,
+                stepDy = stepDy
+            )
         }
     }
 
     fun finish(cancelled: Boolean) {
-        if (side == ActiveEdgeSide.LeftBrightness) {
-            callbacks.onBrightnessDraggingChange(false)
+        if (action is ActiveEdgeAction.Brightness) {
+            callbacks.onBrightnessDraggingChange(false, action.side)
             callbacks.onCommitBrightness(false, latestBrightness)
             return
         }
@@ -517,7 +602,7 @@ private class SideEdgeDragSession(
         } else {
             callbacks.onCancelChapterPeek(originProgress, originPage)
         }
-        callbacks.onPeekStateChange(ChapterPeekUiState())
+        callbacks.onPeekStateChange(ChapterPeekUiState(side = action.side))
         callbacks.onChapterPeekActiveChange(false)
     }
 
@@ -541,7 +626,12 @@ private class SideEdgeDragSession(
         callbacks.onPreviewBrightness(false, next)
     }
 
-    private fun updateChapterPeek(totalDx: Float, stepDx: Float, stepDy: Float) {
+    private fun updateChapterPeek(
+        side: SideEdgeSlot,
+        totalDx: Float,
+        stepDx: Float,
+        stepDy: Float
+    ) {
         effectiveScrubDy = ReaderEdgeRailMath.accumulateEffectiveScrubDeltaY(
             currentEffectiveDeltaY = effectiveScrubDy,
             stepDx = stepDx,
@@ -570,7 +660,10 @@ private class SideEdgeDragSession(
             totalPages = peekTotalPages,
             isScrollMode = peekScrollMode
         )
-        val inwardPullPx = (-totalDx).coerceAtLeast(0f)
+        val inwardPullPx = when (side) {
+            SideEdgeSlot.Right -> (-totalDx).coerceAtLeast(0f)
+            SideEdgeSlot.Left -> totalDx.coerceAtLeast(0f)
+        }
         val nextLocked = ReaderEdgeRailMath.resolveInwardCommitLock(
             inwardPullPx = inwardPullPx,
             wasLocked = isCommitLocked,
@@ -606,6 +699,7 @@ private class SideEdgeDragSession(
         callbacks.onPeekStateChange(
             ChapterPeekUiState(
                 active = true,
+                side = side,
                 originPage = originPage,
                 originProgress = originProgress,
                 originFraction = originFraction,
@@ -640,43 +734,53 @@ private class SideEdgeDragSession(
 @Composable
 private fun BoxScope.SideEdgeVisualOverlays(
     isBrightnessHudVisible: Boolean,
+    brightnessHudSide: SideEdgeSlot,
     hudBrightness: Float,
     leftInset: Dp,
     rightInset: Dp,
     chapterTrackHeight: Dp,
     chapterTrackHeightPx: Float,
-    showRightRailVisual: Boolean,
+    chapterRailSide: SideEdgeSlot,
+    showChapterRailVisual: Boolean,
     currentChapterFraction: Float,
     peekState: ChapterPeekUiState,
     bookmarkFractions: List<Float>,
     indicatorColor: Color
 ) {
+    val isBrightnessOnLeft = brightnessHudSide == SideEdgeSlot.Left
     AnimatedVisibility(
         visible = isBrightnessHudVisible,
         enter = slideInHorizontally(
             animationSpec = MotionTokens.smoothPlacement(),
-            initialOffsetX = { -it / 2 }
+            initialOffsetX = { if (isBrightnessOnLeft) -it / 2 else it / 2 }
         ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()),
         exit = slideOutHorizontally(
             animationSpec = MotionTokens.smoothPlacement(),
-            targetOffsetX = { -it / 2 }
+            targetOffsetX = { if (isBrightnessOnLeft) -it / 2 else it / 2 }
         ) + fadeOut(animationSpec = MotionTokens.smoothPlacement()),
         modifier = Modifier
-            .align(Alignment.CenterStart)
+            .align(if (isBrightnessOnLeft) Alignment.CenterStart else Alignment.CenterEnd)
             .displayCutoutPadding()
-            .padding(start = leftInset + 10.dp)
+            .padding(
+                start = if (isBrightnessOnLeft) leftInset + 10.dp else 0.dp,
+                end = if (isBrightnessOnLeft) 0.dp else rightInset + 10.dp
+            )
     ) {
         EdgeBrightnessHudCapsule(brightness = hudBrightness)
     }
 
-    val rightRailAlpha by animateFloatAsState(
-        targetValue = if (showRightRailVisual) 1f else 0f,
+    val chapterRailAlpha by animateFloatAsState(
+        targetValue = if (showChapterRailVisual) 1f else 0f,
         animationSpec = tween(durationMillis = 150),
         label = "chapter_edge_rail_alpha"
     )
-    val rightRailAlignment = BiasAlignment(horizontalBias = 1f, verticalBias = CHAPTER_RAIL_VERTICAL_BIAS)
+    val isChapterOnRight = chapterRailSide == SideEdgeSlot.Right
+    val chapterRailAlignment = BiasAlignment(
+        horizontalBias = if (isChapterOnRight) 1f else -1f,
+        verticalBias = CHAPTER_RAIL_VERTICAL_BIAS
+    )
 
-    if (rightRailAlpha > 0.005f) {
+    if (chapterRailAlpha > 0.005f) {
         val displayFraction = if (peekState.active) peekState.targetProgress else currentChapterFraction
         ChapterEdgeTrack(
             fraction = displayFraction,
@@ -687,29 +791,36 @@ private fun BoxScope.SideEdgeVisualOverlays(
             isCommitLocked = peekState.isCommitLocked,
             indicatorColor = indicatorColor,
             modifier = Modifier
-                .align(rightRailAlignment)
+                .align(chapterRailAlignment)
                 .displayCutoutPadding()
-                .padding(end = rightInset)
-                .graphicsLayer { alpha = rightRailAlpha }
+                .padding(
+                    start = if (isChapterOnRight) 0.dp else leftInset,
+                    end = if (isChapterOnRight) rightInset else 0.dp
+                )
+                .graphicsLayer { alpha = chapterRailAlpha }
         )
     }
 
+    val capsuleTransformOrigin = TransformOrigin(if (isChapterOnRight) 1f else 0f, 0.5f)
     AnimatedVisibility(
         visible = peekState.active,
         enter = scaleIn(
             animationSpec = MotionTokens.bouncyInteractive(),
             initialScale = 0.90f,
-            transformOrigin = TransformOrigin(1f, 0.5f)
+            transformOrigin = capsuleTransformOrigin
         ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()),
         exit = scaleOut(
             animationSpec = MotionTokens.smoothPlacement(),
             targetScale = 0.94f,
-            transformOrigin = TransformOrigin(1f, 0.5f)
+            transformOrigin = capsuleTransformOrigin
         ) + fadeOut(animationSpec = MotionTokens.smoothPlacement()),
         modifier = Modifier
-            .align(rightRailAlignment)
+            .align(chapterRailAlignment)
             .displayCutoutPadding()
-            .padding(end = rightInset + 22.dp)
+            .padding(
+                start = if (isChapterOnRight) 0.dp else leftInset + 22.dp,
+                end = if (isChapterOnRight) rightInset + 22.dp else 0.dp
+            )
             .offset {
                 val halfTrackPx = chapterTrackHeightPx / 2f
                 val halfCapsulePx = PEEK_CAPSULE_ESTIMATED_HALF_HEIGHT.toPx()
@@ -954,6 +1065,7 @@ private fun ChapterFlipPeekCapsule(
         stringResource(R.string.reader_edge_peek_percent, (state.targetProgress * 100f).roundToInt().coerceIn(0, 100))
     }
     val deltaText = resolvePeekDeltaText(state)
+    val isOnRight = state.side == SideEdgeSlot.Right
 
     Surface(
         shape = PillShape,
@@ -963,10 +1075,10 @@ private fun ChapterFlipPeekCapsule(
         modifier = Modifier
             .graphicsLayer {
                 val shiftPx = PEEK_PULL_FOLLOW_MAX_SHIFT.toPx() * state.inwardPullFraction
-                translationX = -shiftPx
+                translationX = if (isOnRight) -shiftPx else shiftPx
                 scaleX = lockedScale
                 scaleY = lockedScale
-                transformOrigin = TransformOrigin(1f, 0.5f)
+                transformOrigin = TransformOrigin(if (isOnRight) 1f else 0f, 0.5f)
             }
             .aperireDropShadow(shape = PillShape, level = AperireShadowLevel.Panel)
     ) {
@@ -975,52 +1087,8 @@ private fun ChapterFlipPeekCapsule(
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
         ) {
-            AnimatedVisibility(
-                visible = state.hasMovedFromOrigin,
-                enter = expandHorizontally(animationSpec = MotionTokens.smoothPlacement()) +
-                    fadeIn(animationSpec = MotionTokens.smoothPlacement()),
-                exit = shrinkHorizontally(animationSpec = MotionTokens.smoothPlacement()) +
-                    fadeOut(animationSpec = MotionTokens.smoothPlacement())
-            ) {
-                AnimatedContent(
-                    targetState = state.isCommitLocked,
-                    transitionSpec = {
-                        (scaleIn(MotionTokens.bouncyInteractive(), initialScale = 0.65f) +
-                            fadeIn(MotionTokens.smoothPlacement()))
-                            .togetherWith(
-                                scaleOut(MotionTokens.smoothPlacement(), targetScale = 0.65f) +
-                                    fadeOut(MotionTokens.smoothPlacement())
-                            )
-                    },
-                    label = "peek_pill_leading_icon"
-                ) { locked ->
-                    if (locked) {
-                        Icon(
-                            imageVector = AperireIcons.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    } else {
-                        val arrowTint = if (state.inwardPullFraction > 0.25f) {
-                            MaterialTheme.colorScheme.primary.copy(
-                                alpha = (0.45f + state.inwardPullFraction * 0.55f).coerceIn(0f, 1f)
-                            )
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f)
-                        }
-                        Icon(
-                            imageVector = AperireIcons.KeyboardArrowLeft,
-                            contentDescription = null,
-                            tint = arrowTint,
-                            modifier = Modifier
-                                .size(14.dp)
-                                .graphicsLayer {
-                                    translationX = -PEEK_ARROW_PULL_SHIFT.toPx() * state.inwardPullFraction
-                                }
-                        )
-                    }
-                }
+            if (isOnRight) {
+                PeekLockIndicator(state = state, isOnRight = true)
             }
 
             Text(
@@ -1046,6 +1114,69 @@ private fun ChapterFlipPeekCapsule(
                     ),
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                )
+            }
+
+            if (!isOnRight) {
+                PeekLockIndicator(state = state, isOnRight = false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeekLockIndicator(
+    state: ChapterPeekUiState,
+    isOnRight: Boolean
+) {
+    AnimatedVisibility(
+        visible = state.hasMovedFromOrigin,
+        enter = expandHorizontally(animationSpec = MotionTokens.smoothPlacement()) +
+            fadeIn(animationSpec = MotionTokens.smoothPlacement()),
+        exit = shrinkHorizontally(animationSpec = MotionTokens.smoothPlacement()) +
+            fadeOut(animationSpec = MotionTokens.smoothPlacement())
+    ) {
+        AnimatedContent(
+            targetState = state.isCommitLocked,
+            transitionSpec = {
+                (scaleIn(MotionTokens.bouncyInteractive(), initialScale = 0.65f) +
+                    fadeIn(MotionTokens.smoothPlacement()))
+                    .togetherWith(
+                        scaleOut(MotionTokens.smoothPlacement(), targetScale = 0.65f) +
+                            fadeOut(MotionTokens.smoothPlacement())
+                    )
+            },
+            label = "peek_pill_leading_icon"
+        ) { locked ->
+            if (locked) {
+                Icon(
+                    imageVector = AperireIcons.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp)
+                )
+            } else {
+                val arrowTint = if (state.inwardPullFraction > 0.25f) {
+                    MaterialTheme.colorScheme.primary.copy(
+                        alpha = (0.45f + state.inwardPullFraction * 0.55f).coerceIn(0f, 1f)
+                    )
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f)
+                }
+                Icon(
+                    imageVector = if (isOnRight) {
+                        AperireIcons.KeyboardArrowLeft
+                    } else {
+                        AperireIcons.KeyboardArrowRight
+                    },
+                    contentDescription = null,
+                    tint = arrowTint,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .graphicsLayer {
+                            val shift = PEEK_ARROW_PULL_SHIFT.toPx() * state.inwardPullFraction
+                            translationX = if (isOnRight) -shift else shift
+                        }
                 )
             }
         }

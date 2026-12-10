@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -88,6 +89,8 @@ import com.dollchestra.aperire.domain.reader.ScreenOrientation
 import com.dollchestra.aperire.domain.reader.TimeRemainingVariant
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.domain.reader.SideEdgeComponent
+import com.dollchestra.aperire.domain.reader.SideEdgeSlot
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.StatusBarLayoutPreset
 import com.dollchestra.aperire.domain.reader.StatusBarSlot
@@ -129,6 +132,17 @@ private object PageThemeSliderDefaults {
 }
 
 private val AllStatusBarComponents = StatusBarComponent.entries
+
+private val AllSideEdgeComponents = listOf(
+    SideEdgeComponent.EdgeBrightness,
+    SideEdgeComponent.ChapterEdgeRail,
+    SideEdgeComponent.JumpTrail
+)
+
+private sealed interface ActiveMockupSlot {
+    data class StatusBar(val slot: StatusBarSlot) : ActiveMockupSlot
+    data class SideEdge(val slot: SideEdgeSlot) : ActiveMockupSlot
+}
 
 private val HeaderSlots = listOf(
     StatusBarSlot.HeaderLeft to Alignment.CenterStart,
@@ -195,7 +209,7 @@ internal fun PageThemeSettingsContent(
     val effectiveIsVertical = isVerticalWriting ?: rememberSetting(settingsProvider) {
         it.writingMode == WritingMode.VerticalRtl
     }
-    var activeSlotForPicker by remember { mutableStateOf<StatusBarSlot?>(null) }
+    var activeSlotForPicker by remember { mutableStateOf<ActiveMockupSlot?>(null) }
     var linkSymmetricMargins by rememberSaveable(effectiveIsVertical) {
         val initial = settingsProvider().pageMarginsFor(effectiveIsVertical)
         mutableStateOf(
@@ -205,28 +219,6 @@ internal fun PageThemeSettingsContent(
     }
     val modes = remember { DarkModePreference.entries }
 
-    val showChapterPagesVariant = rememberSetting(settingsProvider) {
-        it.hasStatusBarComponent(StatusBarComponent.ChapterPages)
-    }
-    val showBatteryVariant = rememberSetting(settingsProvider) {
-        it.hasStatusBarComponent(StatusBarComponent.Battery)
-    }
-    val showProgressVariant = rememberSetting(settingsProvider) {
-        it.hasStatusBarComponent(StatusBarComponent.ReadingProgress)
-    }
-    val showTimeRemainingVariant = rememberSetting(settingsProvider) {
-        it.hasStatusBarComponent(StatusBarComponent.TimeRemaining)
-    }
-    val showReadingTimerVariant = rememberSetting(settingsProvider) {
-        it.hasStatusBarComponent(StatusBarComponent.ReadingTimer)
-    }
-    val hasAnyVariantOption = listOf(
-        showChapterPagesVariant,
-        showBatteryVariant,
-        showProgressVariant,
-        showTimeRemainingVariant,
-        showReadingTimerVariant
-    ).any { it }
     val isStandardPagesProgress = rememberSetting(settingsProvider) {
         it.progressVariant == ProgressVariant.StandardPages
     }
@@ -870,133 +862,129 @@ internal fun PageThemeSettingsContent(
                     ViewportMockupCanvas(
                         settingsProvider = settingsProvider,
                         activeSlotForPicker = activeSlotForPicker,
-                        onSlotClick = { slot -> activeSlotForPicker = slot },
+                        onStatusBarSlotClick = { slot -> activeSlotForPicker = ActiveMockupSlot.StatusBar(slot) },
+                        onSideEdgeSlotClick = { slot -> activeSlotForPicker = ActiveMockupSlot.SideEdge(slot) },
                         onDismissPicker = { activeSlotForPicker = null },
-                        onTogglePickerComponent = { slot, comp ->
+                        onToggleStatusBarComponent = { slot, comp ->
                             onAction(PageThemeAction.ToggleStatusBarSlotComponent(slot, comp))
                         },
-                        onClearSlot = { slot ->
+                        onClearStatusBarSlot = { slot ->
                             onAction(PageThemeAction.ClearStatusBarSlot(slot))
+                            activeSlotForPicker = null
+                        },
+                        onToggleSideEdgeComponent = { slot, comp ->
+                            onAction(PageThemeAction.ToggleSideEdgeSlotComponent(slot, comp))
+                        },
+                        onClearSideEdgeSlot = { slot ->
+                            onAction(PageThemeAction.ClearSideEdgeSlot(slot))
                             activeSlotForPicker = null
                         }
                     )
                 }
 
-                if (hasAnyVariantOption) {
-                    segmentedGroup(key = "variants") {
-                        if (showChapterPagesVariant) {
-                            item(key = "chapterPagesVariant") {
-                                val chapterPagesVariant = rememberSetting(settingsProvider) { it.chapterPagesVariant }
-                                SegmentedDropdownItem(
-                                    title = stringResource(R.string.status_bar_variant_chapter_pages),
-                                    selectedValue = chapterPagesVariant,
-                                    options = ChapterPagesVariant.entries,
-                                    onOptionSelected = { onAction(PageThemeAction.SetChapterPagesVariant(it)) },
-                                    labelProvider = { variant ->
-                                        when (variant) {
-                                            ChapterPagesVariant.CurrentAndTotal -> stringResource(R.string.status_bar_chapter_pages_current_total)
-                                            ChapterPagesVariant.Remaining -> stringResource(R.string.status_bar_chapter_pages_remaining)
-                                        }
-                                    }
-                                )
-                            }
-                        }
-
-                        if (showBatteryVariant) {
-                            item(key = "batteryVariant") {
-                                val batteryVariant = rememberSetting(settingsProvider) { it.batteryVariant }
-                                SegmentedDropdownItem(
-                                    title = stringResource(R.string.status_bar_variant_battery),
-                                    selectedValue = batteryVariant,
-                                    options = BatteryVariant.entries,
-                                    onOptionSelected = { onAction(PageThemeAction.SetBatteryVariant(it)) },
-                                    labelProvider = { variant ->
-                                        when (variant) {
-                                            BatteryVariant.IconOnly -> stringResource(R.string.status_bar_battery_icon_only)
-                                            BatteryVariant.PercentageOnly -> stringResource(R.string.status_bar_battery_percentage_only)
-                                            BatteryVariant.IconAndPercentage -> stringResource(R.string.status_bar_battery_icon_and_percentage)
-                                        }
-                                    }
-                                )
-                            }
-                        }
-
-                        if (showProgressVariant) {
-                            item(key = "progressVariant") {
-                                val progressVariant = rememberSetting(settingsProvider) { it.progressVariant }
-                                SegmentedDropdownItem(
-                                    title = stringResource(R.string.status_bar_variant_progress),
-                                    selectedValue = progressVariant,
-                                    options = ProgressVariant.entries,
-                                    onOptionSelected = { onAction(PageThemeAction.SetProgressVariant(it)) },
-                                    labelProvider = { variant ->
-                                        when (variant) {
-                                            ProgressVariant.TotalPercentage -> stringResource(R.string.status_bar_progress_total_percentage)
-                                            ProgressVariant.TotalChapters -> stringResource(R.string.status_bar_progress_total_chapters)
-                                            ProgressVariant.StandardPages -> stringResource(R.string.status_bar_progress_standard_pages)
-                                        }
-                                    }
-                                )
-                            }
-
-                            if (isStandardPagesProgress) {
-                                item(key = "standardPageChars") {
-                                    val standardPageCharCount = rememberSetting(settingsProvider) { it.standardPageCharCount }
-                                    SegmentedSliderItem(
-                                        title = stringResource(R.string.status_bar_standard_page_chars),
-                                        valueBadgeText = pluralStringResource(
-                                            R.plurals.status_bar_standard_page_chars_val,
-                                            standardPageCharCount,
-                                            standardPageCharCount
-                                        ),
-                                        value = standardPageCharCount.toFloat(),
-                                        onValueChange = { onAction(PageThemeAction.SetStandardPageCharCount(it.toInt())) },
-                                        onValueChangeFinished = { onAction(PageThemeAction.CommitStatusBarChanges) },
-                                        valueRange = PageThemeSliderDefaults.StandardPageCharsRange,
-                                        step = PageThemeSliderDefaults.StandardPageCharsStep,
-                                        defaultValue = ReadingSettings.DEFAULT.standardPageCharCount.toFloat(),
-                                        minLabel = stringResource(R.string.status_bar_standard_page_chars_min),
-                                        maxLabel = stringResource(R.string.status_bar_standard_page_chars_max)
-                                    )
+                segmentedGroup(key = "variants") {
+                    item(key = "chapterPagesVariant") {
+                        val chapterPagesVariant = rememberSetting(settingsProvider) { it.chapterPagesVariant }
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.status_bar_variant_chapter_pages),
+                            selectedValue = chapterPagesVariant,
+                            options = ChapterPagesVariant.entries,
+                            onOptionSelected = { onAction(PageThemeAction.SetChapterPagesVariant(it)) },
+                            labelProvider = { variant ->
+                                when (variant) {
+                                    ChapterPagesVariant.CurrentAndTotal -> stringResource(R.string.status_bar_chapter_pages_current_total)
+                                    ChapterPagesVariant.Remaining -> stringResource(R.string.status_bar_chapter_pages_remaining)
                                 }
                             }
-                        }
+                        )
+                    }
 
-                        if (showTimeRemainingVariant) {
-                            item(key = "timeRemainingVariant") {
-                                val timeRemainingVariant = rememberSetting(settingsProvider) { it.timeRemainingVariant }
-                                SegmentedDropdownItem(
-                                    title = stringResource(R.string.status_bar_variant_time_remaining),
-                                    selectedValue = timeRemainingVariant,
-                                    options = TimeRemainingVariant.entries,
-                                    onOptionSelected = { onAction(PageThemeAction.SetTimeRemainingVariant(it)) },
-                                    labelProvider = { variant ->
-                                        when (variant) {
-                                            TimeRemainingVariant.Chapter -> stringResource(R.string.status_bar_time_remaining_chapter)
-                                            TimeRemainingVariant.Book -> stringResource(R.string.status_bar_time_remaining_book)
-                                        }
-                                    }
-                                )
+                    item(key = "batteryVariant") {
+                        val batteryVariant = rememberSetting(settingsProvider) { it.batteryVariant }
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.status_bar_variant_battery),
+                            selectedValue = batteryVariant,
+                            options = BatteryVariant.entries,
+                            onOptionSelected = { onAction(PageThemeAction.SetBatteryVariant(it)) },
+                            labelProvider = { variant ->
+                                when (variant) {
+                                    BatteryVariant.IconOnly -> stringResource(R.string.status_bar_battery_icon_only)
+                                    BatteryVariant.PercentageOnly -> stringResource(R.string.status_bar_battery_percentage_only)
+                                    BatteryVariant.IconAndPercentage -> stringResource(R.string.status_bar_battery_icon_and_percentage)
+                                }
                             }
-                        }
+                        )
+                    }
 
-                        if (showReadingTimerVariant) {
-                            item(key = "readingTimerVariant") {
-                                val readingTimerVariant = rememberSetting(settingsProvider) { it.readingTimerVariant }
-                                SegmentedDropdownItem(
-                                    title = stringResource(R.string.status_bar_variant_reading_timer),
-                                    selectedValue = readingTimerVariant,
-                                    options = ReadingTimerVariant.entries,
-                                    onOptionSelected = { onAction(PageThemeAction.SetReadingTimerVariant(it)) },
-                                    labelProvider = { variant ->
-                                        when (variant) {
-                                            ReadingTimerVariant.Session -> stringResource(R.string.status_bar_reading_timer_session)
-                                            ReadingTimerVariant.Today -> stringResource(R.string.status_bar_reading_timer_today)
-                                        }
-                                    }
-                                )
+                    item(key = "progressVariant") {
+                        val progressVariant = rememberSetting(settingsProvider) { it.progressVariant }
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.status_bar_variant_progress),
+                            selectedValue = progressVariant,
+                            options = ProgressVariant.entries,
+                            onOptionSelected = { onAction(PageThemeAction.SetProgressVariant(it)) },
+                            labelProvider = { variant ->
+                                when (variant) {
+                                    ProgressVariant.TotalPercentage -> stringResource(R.string.status_bar_progress_total_percentage)
+                                    ProgressVariant.TotalChapters -> stringResource(R.string.status_bar_progress_total_chapters)
+                                    ProgressVariant.StandardPages -> stringResource(R.string.status_bar_progress_standard_pages)
+                                }
                             }
+                        )
+                    }
+
+                    if (isStandardPagesProgress) {
+                        item(key = "standardPageChars") {
+                            val standardPageCharCount = rememberSetting(settingsProvider) { it.standardPageCharCount }
+                            SegmentedSliderItem(
+                                title = stringResource(R.string.status_bar_standard_page_chars),
+                                valueBadgeText = pluralStringResource(
+                                    R.plurals.status_bar_standard_page_chars_val,
+                                    standardPageCharCount,
+                                    standardPageCharCount
+                                ),
+                                value = standardPageCharCount.toFloat(),
+                                onValueChange = { onAction(PageThemeAction.SetStandardPageCharCount(it.toInt())) },
+                                onValueChangeFinished = { onAction(PageThemeAction.CommitStatusBarChanges) },
+                                valueRange = PageThemeSliderDefaults.StandardPageCharsRange,
+                                step = PageThemeSliderDefaults.StandardPageCharsStep,
+                                defaultValue = ReadingSettings.DEFAULT.standardPageCharCount.toFloat(),
+                                minLabel = stringResource(R.string.status_bar_standard_page_chars_min),
+                                maxLabel = stringResource(R.string.status_bar_standard_page_chars_max)
+                            )
                         }
+                    }
+
+                    item(key = "timeRemainingVariant") {
+                        val timeRemainingVariant = rememberSetting(settingsProvider) { it.timeRemainingVariant }
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.status_bar_variant_time_remaining),
+                            selectedValue = timeRemainingVariant,
+                            options = TimeRemainingVariant.entries,
+                            onOptionSelected = { onAction(PageThemeAction.SetTimeRemainingVariant(it)) },
+                            labelProvider = { variant ->
+                                when (variant) {
+                                    TimeRemainingVariant.Chapter -> stringResource(R.string.status_bar_time_remaining_chapter)
+                                    TimeRemainingVariant.Book -> stringResource(R.string.status_bar_time_remaining_book)
+                                }
+                            }
+                        )
+                    }
+
+                    item(key = "readingTimerVariant") {
+                        val readingTimerVariant = rememberSetting(settingsProvider) { it.readingTimerVariant }
+                        SegmentedDropdownItem(
+                            title = stringResource(R.string.status_bar_variant_reading_timer),
+                            selectedValue = readingTimerVariant,
+                            options = ReadingTimerVariant.entries,
+                            onOptionSelected = { onAction(PageThemeAction.SetReadingTimerVariant(it)) },
+                            labelProvider = { variant ->
+                                when (variant) {
+                                    ReadingTimerVariant.Session -> stringResource(R.string.status_bar_reading_timer_session)
+                                    ReadingTimerVariant.Today -> stringResource(R.string.status_bar_reading_timer_today)
+                                }
+                            }
+                        )
                     }
                 }
 
@@ -1036,7 +1024,9 @@ internal fun PageThemeSettingsContent(
                             onCheckedChange = { onAction(PageThemeAction.SetStatusBarDimmed(it)) }
                         )
                     }
+                }
 
+                segmentedGroup(key = "side_edges") {
                     item(key = "jumpTrailDisplayMode") {
                         val jumpTrailMode = rememberSetting(settingsProvider) { it.jumpTrailDisplayMode }
                         SegmentedDropdownItem(
@@ -1047,21 +1037,10 @@ internal fun PageThemeSettingsContent(
                             onOptionSelected = { onAction(PageThemeAction.SelectJumpTrailDisplayMode(it)) },
                             labelProvider = { mode ->
                                 when (mode) {
-                                    JumpTrailDisplayMode.Off -> stringResource(R.string.reader_settings_jump_trail_off)
                                     JumpTrailDisplayMode.AutoHide -> stringResource(R.string.reader_settings_jump_trail_auto_hide)
                                     JumpTrailDisplayMode.Always -> stringResource(R.string.reader_settings_jump_trail_always)
                                 }
                             }
-                        )
-                    }
-
-                    item(key = "leftEdgeBrightness") {
-                        val leftEdgeBrightness = rememberSetting(settingsProvider) { it.leftEdgeBrightnessEnabled }
-                        SegmentedSwitchItem(
-                            title = stringResource(R.string.reader_settings_left_edge_brightness),
-                            subtitle = stringResource(R.string.reader_settings_left_edge_brightness_desc),
-                            checked = leftEdgeBrightness,
-                            onCheckedChange = { onAction(PageThemeAction.SetLeftEdgeBrightnessEnabled(it)) }
                         )
                     }
 
@@ -1075,7 +1054,6 @@ internal fun PageThemeSettingsContent(
                             onOptionSelected = { onAction(PageThemeAction.SelectChapterEdgeRailMode(it)) },
                             labelProvider = { mode ->
                                 when (mode) {
-                                    ChapterEdgeRailMode.Off -> stringResource(R.string.reader_settings_chapter_edge_rail_off)
                                     ChapterEdgeRailMode.OnDrag -> stringResource(R.string.reader_settings_chapter_edge_rail_on_drag)
                                     ChapterEdgeRailMode.Always -> stringResource(R.string.reader_settings_chapter_edge_rail_always)
                                 }
@@ -1313,11 +1291,14 @@ private fun ContrastBadge(
 @Composable
 private fun ViewportMockupCanvas(
     settingsProvider: () -> ReadingSettings,
-    activeSlotForPicker: StatusBarSlot?,
-    onSlotClick: (StatusBarSlot) -> Unit,
+    activeSlotForPicker: ActiveMockupSlot?,
+    onStatusBarSlotClick: (StatusBarSlot) -> Unit,
+    onSideEdgeSlotClick: (SideEdgeSlot) -> Unit,
     onDismissPicker: () -> Unit,
-    onTogglePickerComponent: (StatusBarSlot, StatusBarComponent) -> Unit,
-    onClearSlot: (StatusBarSlot) -> Unit,
+    onToggleStatusBarComponent: (StatusBarSlot, StatusBarComponent) -> Unit,
+    onClearStatusBarSlot: (StatusBarSlot) -> Unit,
+    onToggleSideEdgeComponent: (SideEdgeSlot, SideEdgeComponent) -> Unit,
+    onClearSideEdgeSlot: (SideEdgeSlot) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val settings = rememberSetting(settingsProvider) { it }
@@ -1329,6 +1310,8 @@ private fun ViewportMockupCanvas(
     val previewContentAlpha = if (settings.statusBarDimmed) 0.55f else 0.88f
     val previewContentColor = previewColors.onBackground.copy(alpha = previewContentAlpha)
     val previewSkeletonColor = previewColors.onBackground.copy(alpha = 0.10f)
+    val activeStatusBarSlot = (activeSlotForPicker as? ActiveMockupSlot.StatusBar)?.slot
+    val activeSideEdgeSlot = (activeSlotForPicker as? ActiveMockupSlot.SideEdge)?.slot
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -1336,13 +1319,13 @@ private fun ViewportMockupCanvas(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(1.25f)
+            .aspectRatio(1.20f)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             StatusBarSlotRow(
                 slots = HeaderSlots,
@@ -1350,47 +1333,81 @@ private fun ViewportMockupCanvas(
                 previewForeground = previewColors.onBackground,
                 previewContentColor = previewContentColor,
                 previewFontFamily = previewFontFamily,
-                activeSlotForPicker = activeSlotForPicker,
-                onSlotClick = onSlotClick,
+                activeSlotForPicker = activeStatusBarSlot,
+                onSlotClick = onStatusBarSlotClick,
                 onDismissPicker = onDismissPicker,
-                onTogglePickerComponent = onTogglePickerComponent,
-                onClearSlot = onClearSlot
+                onTogglePickerComponent = onToggleStatusBarComponent,
+                onClearSlot = onClearStatusBarSlot
             )
 
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(2.dp),
-                    color = previewSkeletonColor,
+                SideEdgeSlotTargetBox(
+                    slot = SideEdgeSlot.Left,
+                    components = settings.leftEdgeComponents,
+                    oppositeComponents = settings.rightEdgeComponents,
+                    settings = settings,
+                    previewForeground = previewColors.onBackground,
+                    isPickerActive = activeSideEdgeSlot == SideEdgeSlot.Left,
+                    onClick = { onSideEdgeSlotClick(SideEdgeSlot.Left) },
+                    onDismissPicker = onDismissPicker,
+                    onToggleComponent = { comp -> onToggleSideEdgeComponent(SideEdgeSlot.Left, comp) },
+                    onClearSlot = { onClearSideEdgeSlot(SideEdgeSlot.Left) }
+                )
+
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth(0.92f)
-                        .height(8.dp)
-                ) {}
-                Surface(
-                    shape = RoundedCornerShape(2.dp),
-                    color = previewSkeletonColor,
-                    modifier = Modifier
-                        .fillMaxWidth(0.85f)
-                        .height(8.dp)
-                ) {}
-                Surface(
-                    shape = RoundedCornerShape(2.dp),
-                    color = previewSkeletonColor,
-                    modifier = Modifier
-                        .fillMaxWidth(0.96f)
-                        .height(8.dp)
-                ) {}
-                Surface(
-                    shape = RoundedCornerShape(2.dp),
-                    color = previewSkeletonColor,
-                    modifier = Modifier
-                        .fillMaxWidth(0.65f)
-                        .height(8.dp)
-                ) {}
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(2.dp),
+                        color = previewSkeletonColor,
+                        modifier = Modifier
+                            .fillMaxWidth(0.92f)
+                            .height(8.dp)
+                    ) {}
+                    Surface(
+                        shape = RoundedCornerShape(2.dp),
+                        color = previewSkeletonColor,
+                        modifier = Modifier
+                            .fillMaxWidth(0.84f)
+                            .height(8.dp)
+                    ) {}
+                    Surface(
+                        shape = RoundedCornerShape(2.dp),
+                        color = previewSkeletonColor,
+                        modifier = Modifier
+                            .fillMaxWidth(0.96f)
+                            .height(8.dp)
+                    ) {}
+                    Surface(
+                        shape = RoundedCornerShape(2.dp),
+                        color = previewSkeletonColor,
+                        modifier = Modifier
+                            .fillMaxWidth(0.68f)
+                            .height(8.dp)
+                    ) {}
+                }
+
+                SideEdgeSlotTargetBox(
+                    slot = SideEdgeSlot.Right,
+                    components = settings.rightEdgeComponents,
+                    oppositeComponents = settings.leftEdgeComponents,
+                    settings = settings,
+                    previewForeground = previewColors.onBackground,
+                    isPickerActive = activeSideEdgeSlot == SideEdgeSlot.Right,
+                    onClick = { onSideEdgeSlotClick(SideEdgeSlot.Right) },
+                    onDismissPicker = onDismissPicker,
+                    onToggleComponent = { comp -> onToggleSideEdgeComponent(SideEdgeSlot.Right, comp) },
+                    onClearSlot = { onClearSideEdgeSlot(SideEdgeSlot.Right) }
+                )
             }
 
             StatusBarSlotRow(
@@ -1399,11 +1416,315 @@ private fun ViewportMockupCanvas(
                 previewForeground = previewColors.onBackground,
                 previewContentColor = previewContentColor,
                 previewFontFamily = previewFontFamily,
-                activeSlotForPicker = activeSlotForPicker,
-                onSlotClick = onSlotClick,
+                activeSlotForPicker = activeStatusBarSlot,
+                onSlotClick = onStatusBarSlotClick,
                 onDismissPicker = onDismissPicker,
-                onTogglePickerComponent = onTogglePickerComponent,
+                onTogglePickerComponent = onToggleStatusBarComponent,
+                onClearSlot = onClearStatusBarSlot
+            )
+        }
+    }
+}
+
+@Composable
+private fun SideEdgeSlotTargetBox(
+    slot: SideEdgeSlot,
+    components: List<SideEdgeComponent>,
+    oppositeComponents: List<SideEdgeComponent>,
+    settings: ReadingSettings,
+    previewForeground: Color,
+    isPickerActive: Boolean,
+    onClick: () -> Unit,
+    onDismissPicker: () -> Unit,
+    onToggleComponent: (SideEdgeComponent) -> Unit,
+    onClearSlot: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val hasContent = components.isNotEmpty()
+    val borderColor = when {
+        isPickerActive -> MaterialTheme.colorScheme.primary
+        hasContent -> previewForeground.copy(alpha = 0.24f)
+        else -> previewForeground.copy(alpha = 0.14f)
+    }
+    val containerColor = when {
+        isPickerActive -> MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+        hasContent -> previewForeground.copy(alpha = 0.06f)
+        else -> Color.Transparent
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .width(40.dp)
+            .fillMaxHeight()
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = containerColor,
+            border = BorderStroke(if (isPickerActive) 1.5.dp else 1.dp, borderColor),
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onClick)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 4.dp, vertical = 6.dp)
+            ) {
+                if (hasContent) {
+                    SideEdgeSlotPreview(
+                        slot = slot,
+                        components = components,
+                        settings = settings,
+                        previewForeground = previewForeground
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.status_bar_editor_empty_slot),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = previewForeground.copy(alpha = 0.35f)
+                    )
+                }
+            }
+        }
+
+        if (isPickerActive) {
+            SideEdgeSlotPickerMenu(
+                slot = slot,
+                currentComponents = components,
+                oppositeComponents = oppositeComponents,
+                onDismiss = onDismissPicker,
+                onToggleComponent = onToggleComponent,
                 onClearSlot = onClearSlot
+            )
+        }
+    }
+}
+
+@Composable
+private fun SideEdgeSlotPreview(
+    slot: SideEdgeSlot,
+    components: List<SideEdgeComponent>,
+    settings: ReadingSettings,
+    previewForeground: Color
+) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+    ) {
+        components.forEach { component ->
+            when (component) {
+                SideEdgeComponent.JumpTrail -> SideEdgeJumpTrailMiniPreview(
+                    isRight = slot == SideEdgeSlot.Right,
+                    alphaScale = if (settings.jumpTrailDisplayMode == JumpTrailDisplayMode.Always) 1f else 0.65f,
+                    foreground = previewForeground
+                )
+                SideEdgeComponent.EdgeBrightness -> SideEdgeBrightnessMiniPreview(
+                    foreground = previewForeground
+                )
+                SideEdgeComponent.ChapterEdgeRail -> SideEdgeChapterRailMiniPreview(
+                    alphaScale = if (settings.chapterEdgeRailMode == ChapterEdgeRailMode.Always) 1f else 0.55f,
+                    foreground = previewForeground
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SideEdgeJumpTrailMiniPreview(
+    isRight: Boolean,
+    alphaScale: Float,
+    foreground: Color
+) {
+    Column(
+        horizontalAlignment = if (isRight) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.width(16.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(4.dp)
+                .clip(CircleShape)
+                .background(foreground.copy(alpha = 0.78f * alphaScale))
+        )
+        Box(
+            modifier = Modifier
+                .width(12.dp)
+                .height(2.dp)
+                .clip(CircleShape)
+                .background(foreground.copy(alpha = 0.58f * alphaScale))
+        )
+        Box(
+            modifier = Modifier
+                .width(9.dp)
+                .height(2.dp)
+                .clip(CircleShape)
+                .background(foreground.copy(alpha = 0.44f * alphaScale))
+        )
+        Box(
+            modifier = Modifier
+                .width(6.dp)
+                .height(2.dp)
+                .clip(CircleShape)
+                .background(foreground.copy(alpha = 0.32f * alphaScale))
+        )
+    }
+}
+
+@Composable
+private fun SideEdgeBrightnessMiniPreview(
+    foreground: Color
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(
+            imageVector = AperireIcons.Brightness6,
+            contentDescription = null,
+            tint = foreground.copy(alpha = 0.76f),
+            modifier = Modifier.size(12.dp)
+        )
+        Box(
+            contentAlignment = Alignment.BottomCenter,
+            modifier = Modifier
+                .width(6.dp)
+                .height(26.dp)
+                .clip(PillShape)
+                .background(foreground.copy(alpha = 0.16f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(15.dp)
+                    .clip(PillShape)
+                    .background(foreground.copy(alpha = 0.68f))
+            )
+        }
+    }
+}
+
+@Composable
+private fun SideEdgeChapterRailMiniPreview(
+    alphaScale: Float,
+    foreground: Color
+) {
+    Box(
+        contentAlignment = Alignment.TopCenter,
+        modifier = Modifier
+            .width(10.dp)
+            .height(38.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(2.5.dp)
+                .fillMaxHeight()
+                .clip(PillShape)
+                .background(foreground.copy(alpha = 0.18f * alphaScale))
+        )
+        Box(
+            modifier = Modifier
+                .width(2.5.dp)
+                .height(17.dp)
+                .clip(PillShape)
+                .background(foreground.copy(alpha = 0.62f * alphaScale))
+        )
+        Box(
+            modifier = Modifier
+                .padding(top = 14.dp)
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(foreground.copy(alpha = 0.85f * alphaScale))
+        )
+    }
+}
+
+@Composable
+private fun SideEdgeSlotPickerMenu(
+    slot: SideEdgeSlot,
+    currentComponents: List<SideEdgeComponent>,
+    oppositeComponents: List<SideEdgeComponent>,
+    onDismiss: () -> Unit,
+    onToggleComponent: (SideEdgeComponent) -> Unit,
+    onClearSlot: () -> Unit
+) {
+    val menuAlignment = when (slot) {
+        SideEdgeSlot.Left -> PopoverAlignment.Start
+        SideEdgeSlot.Right -> PopoverAlignment.End
+    }
+    val oppositeBadgeLabel = when (slot.opposite) {
+        SideEdgeSlot.Left -> stringResource(R.string.status_bar_side_badge_left)
+        SideEdgeSlot.Right -> stringResource(R.string.status_bar_side_badge_right)
+    }
+
+    AperirePopoverMenu(
+        expanded = true,
+        onDismissRequest = onDismiss,
+        title = slot.displayName(),
+        alignment = menuAlignment,
+        width = 248.dp,
+        footer = if (currentComponents.isNotEmpty()) {
+            {
+                AperireMenuItem(
+                    text = stringResource(R.string.status_bar_editor_clear_slot),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AperireIcons.Close,
+                            contentDescription = null
+                        )
+                    },
+                    variant = AperireMenuItemVariant.Destructive,
+                    onClick = onClearSlot
+                )
+            }
+        } else {
+            null
+        }
+    ) {
+        AllSideEdgeComponents.forEach { component ->
+            val isSelected = component in currentComponents
+            val isOnOpposite = component in oppositeComponents
+            AperireMenuItem(
+                text = component.displayName(),
+                selected = isSelected,
+                leadingIcon = {
+                    Icon(
+                        imageVector = component.icon(),
+                        contentDescription = null
+                    )
+                },
+                trailingContent = when {
+                    isSelected -> {
+                        {
+                            Icon(
+                                imageVector = AperireIcons.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    isOnOpposite -> {
+                        {
+                            Surface(
+                                shape = PillShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest
+                            ) {
+                                Text(
+                                    text = oppositeBadgeLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    else -> null
+                },
+                onClick = { onToggleComponent(component) }
             )
         }
     }
@@ -1641,6 +1962,25 @@ private fun StatusBarComponent.icon(): ImageVector = when (this) {
     StatusBarComponent.ReadingTimer -> AperireIcons.Timer
     StatusBarComponent.Time -> AperireIcons.Schedule
     StatusBarComponent.Battery -> AperireIcons.BatteryFull
+}
+
+@Composable
+private fun SideEdgeSlot.displayName(): String = when (this) {
+    SideEdgeSlot.Left -> stringResource(R.string.status_bar_slot_side_left)
+    SideEdgeSlot.Right -> stringResource(R.string.status_bar_slot_side_right)
+}
+
+@Composable
+private fun SideEdgeComponent.displayName(): String = when (this) {
+    SideEdgeComponent.EdgeBrightness -> stringResource(R.string.status_bar_side_component_brightness)
+    SideEdgeComponent.ChapterEdgeRail -> stringResource(R.string.status_bar_side_component_chapter_rail)
+    SideEdgeComponent.JumpTrail -> stringResource(R.string.status_bar_side_component_jump_trail)
+}
+
+private fun SideEdgeComponent.icon(): ImageVector = when (this) {
+    SideEdgeComponent.EdgeBrightness -> AperireIcons.SettingsBrightness
+    SideEdgeComponent.ChapterEdgeRail -> AperireIcons.SwipeVertical
+    SideEdgeComponent.JumpTrail -> AperireIcons.History
 }
 
 @Composable

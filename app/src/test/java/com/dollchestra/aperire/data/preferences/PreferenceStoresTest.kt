@@ -206,9 +206,31 @@ class PreferenceStoresTest {
 
         store.applyStatusBarPreset(com.dollchestra.aperire.domain.reader.StatusBarLayoutPreset.Book)
         store.updateStatusBarFollowBookFont(true)
+        store.updateSideEdgeSlots(
+            left = listOf(
+                com.dollchestra.aperire.domain.reader.SideEdgeComponent.JumpTrail,
+                com.dollchestra.aperire.domain.reader.SideEdgeComponent.ChapterEdgeRail
+            ),
+            right = listOf(com.dollchestra.aperire.domain.reader.SideEdgeComponent.EdgeBrightness)
+        )
+        store.updateJumpTrailDisplayMode(com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode.Always)
+        store.updateChapterEdgeRailMode(com.dollchestra.aperire.domain.reader.ChapterEdgeRailMode.OnDrag)
         val afterPreset = store.settingsFlow.first()
         assertEquals(com.dollchestra.aperire.domain.reader.StatusBarLayoutPreset.Book, afterPreset.matchedStatusBarPreset())
         assertTrue(afterPreset.statusBarFollowBookFont)
+        assertEquals(
+            listOf(
+                com.dollchestra.aperire.domain.reader.SideEdgeComponent.JumpTrail,
+                com.dollchestra.aperire.domain.reader.SideEdgeComponent.ChapterEdgeRail
+            ),
+            afterPreset.leftEdgeComponents
+        )
+        assertEquals(
+            listOf(com.dollchestra.aperire.domain.reader.SideEdgeComponent.EdgeBrightness),
+            afterPreset.rightEdgeComponents
+        )
+        assertEquals(com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode.Always, afterPreset.jumpTrailDisplayMode)
+        assertEquals(com.dollchestra.aperire.domain.reader.ChapterEdgeRailMode.OnDrag, afterPreset.chapterEdgeRailMode)
 
         store.resetStatusBarSettings()
         val afterReset = store.settingsFlow.first()
@@ -217,6 +239,10 @@ class PreferenceStoresTest {
         assertEquals(default.footerLeftComponents, afterReset.footerLeftComponents)
         assertEquals(default.footerRightComponents, afterReset.footerRightComponents)
         assertFalse(afterReset.statusBarFollowBookFont)
+        assertEquals(default.leftEdgeComponents, afterReset.leftEdgeComponents)
+        assertEquals(default.rightEdgeComponents, afterReset.rightEdgeComponents)
+        assertEquals(default.jumpTrailDisplayMode, afterReset.jumpTrailDisplayMode)
+        assertEquals(default.chapterEdgeRailMode, afterReset.chapterEdgeRailMode)
     }
 
     @Test

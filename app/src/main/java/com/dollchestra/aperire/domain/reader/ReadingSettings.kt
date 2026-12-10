@@ -249,16 +249,33 @@ enum class BookCssStyleFilter(val cssClassName: String) {
  */
 @Serializable
 enum class JumpTrailDisplayMode {
-    Off,
     AutoHide,
     Always
 }
 
 @Serializable
 enum class ChapterEdgeRailMode {
-    Off,
     OnDrag,
     Always
+}
+
+@Serializable
+enum class SideEdgeComponent(val isVerticalDragGesture: Boolean) {
+    JumpTrail(isVerticalDragGesture = false),
+    EdgeBrightness(isVerticalDragGesture = true),
+    ChapterEdgeRail(isVerticalDragGesture = true)
+}
+
+@Serializable
+enum class SideEdgeSlot {
+    Left,
+    Right;
+
+    val opposite: SideEdgeSlot
+        get() = when (this) {
+            Left -> Right
+            Right -> Left
+        }
 }
 
 @Serializable
@@ -532,8 +549,9 @@ data class ReadingSettings(
     val timeRemainingVariant: TimeRemainingVariant = TimeRemainingVariant.Chapter,
     val readingTimerVariant: ReadingTimerVariant = ReadingTimerVariant.Session,
     val standardPageCharCount: Int = 800,
+    val leftEdgeComponents: List<SideEdgeComponent> = DEFAULT_LEFT_EDGE_COMPONENTS,
+    val rightEdgeComponents: List<SideEdgeComponent> = DEFAULT_RIGHT_EDGE_COMPONENTS,
     val jumpTrailDisplayMode: JumpTrailDisplayMode = JumpTrailDisplayMode.AutoHide,
-    val leftEdgeBrightnessEnabled: Boolean = true,
     val chapterEdgeRailMode: ChapterEdgeRailMode = ChapterEdgeRailMode.Always
 ) {
     fun getSlotComponents(slot: StatusBarSlot): List<StatusBarComponent> = when (slot) {
@@ -582,6 +600,68 @@ data class ReadingSettings(
             component in footerLeftComponents ||
             component in footerCenterComponents ||
             component in footerRightComponents
+
+    fun getSideEdgeComponents(slot: SideEdgeSlot): List<SideEdgeComponent> = when (slot) {
+        SideEdgeSlot.Left -> leftEdgeComponents
+        SideEdgeSlot.Right -> rightEdgeComponents
+    }
+
+    fun sideOf(component: SideEdgeComponent): SideEdgeSlot? = when {
+        component in leftEdgeComponents -> SideEdgeSlot.Left
+        component in rightEdgeComponents -> SideEdgeSlot.Right
+        else -> null
+    }
+
+    fun hasSideEdgeComponent(component: SideEdgeComponent): Boolean = sideOf(component) != null
+
+    /**
+     * 在指定侧边槽位切换组件：
+     * - 已在目标槽位则移除（关闭）；
+     * - 否则移入目标槽位（若在对侧则自动迁移）；
+     * - 若目标槽位已存在另一纵向拖拽手势组件（亮度与本章进度轨互斥），将其自动交换到对侧。
+     */
+    fun toggleSideEdgeComponent(slot: SideEdgeSlot, component: SideEdgeComponent): ReadingSettings {
+        val currentTarget = getSideEdgeComponents(slot)
+        val currentOpposite = getSideEdgeComponents(slot.opposite)
+        val (nextTarget, nextOpposite) = if (component in currentTarget) {
+            (currentTarget - component) to currentOpposite
+        } else {
+            val cleanedOpposite = currentOpposite - component
+            val conflicting = if (component.isVerticalDragGesture) {
+                currentTarget.firstOrNull { it.isVerticalDragGesture && it != component }
+            } else {
+                null
+            }
+            val updatedTarget = if (conflicting != null) {
+                (currentTarget - conflicting) + component
+            } else {
+                currentTarget + component
+            }
+            val updatedOpposite = if (
+                conflicting != null &&
+                cleanedOpposite.none { it.isVerticalDragGesture }
+            ) {
+                cleanedOpposite + conflicting
+            } else {
+                cleanedOpposite
+            }
+            updatedTarget to updatedOpposite
+        }
+        val (rawLeft, rawRight) = when (slot) {
+            SideEdgeSlot.Left -> nextTarget to nextOpposite
+            SideEdgeSlot.Right -> nextOpposite to nextTarget
+        }
+        val (normalizedLeft, normalizedRight) = normalizeSideEdgeSlots(rawLeft, rawRight)
+        return copy(
+            leftEdgeComponents = normalizedLeft,
+            rightEdgeComponents = normalizedRight
+        )
+    }
+
+    fun clearSideEdgeSlot(slot: SideEdgeSlot): ReadingSettings = when (slot) {
+        SideEdgeSlot.Left -> copy(leftEdgeComponents = emptyList())
+        SideEdgeSlot.Right -> copy(rightEdgeComponents = emptyList())
+    }
 
     fun matchedStatusBarPreset(): StatusBarLayoutPreset? =
         StatusBarLayoutPreset.entries.firstOrNull { it.matches(this) }
@@ -661,7 +741,11 @@ data class ReadingSettings(
             progressVariant = default.progressVariant,
             timeRemainingVariant = default.timeRemainingVariant,
             readingTimerVariant = default.readingTimerVariant,
-            standardPageCharCount = default.standardPageCharCount
+            standardPageCharCount = default.standardPageCharCount,
+            leftEdgeComponents = default.leftEdgeComponents,
+            rightEdgeComponents = default.rightEdgeComponents,
+            jumpTrailDisplayMode = default.jumpTrailDisplayMode,
+            chapterEdgeRailMode = default.chapterEdgeRailMode
         )
     }
 
@@ -788,6 +872,33 @@ data class ReadingSettings(
         const val MAX_STATUS_BAR_FONT_SIZE_SP = 14f
         const val MIN_STANDARD_PAGE_CHAR_COUNT = 300
         const val MAX_STANDARD_PAGE_CHAR_COUNT = 2000
+        const val MAX_COMPONENTS_PER_SIDE_EDGE_SLOT = 2
+        val DEFAULT_LEFT_EDGE_COMPONENTS = listOf(SideEdgeComponent.EdgeBrightness)
+        val DEFAULT_RIGHT_EDGE_COMPONENTS = listOf(
+            SideEdgeComponent.JumpTrail,
+            SideEdgeComponent.ChapterEdgeRail
+        )
         val DEFAULT = ReadingSettings()
+
+        fun normalizeSideEdgeSlots(
+            left: List<SideEdgeComponent>,
+            right: List<SideEdgeComponent>
+        ): Pair<List<SideEdgeComponent>, List<SideEdgeComponent>> {
+            val used = HashSet<SideEdgeComponent>()
+            fun sanitize(source: List<SideEdgeComponent>): List<SideEdgeComponent> {
+                var hasDragGesture = false
+                val kept = ArrayList<SideEdgeComponent>(MAX_COMPONENTS_PER_SIDE_EDGE_SLOT)
+                for (item in source) {
+                    val canKeep = item !in used && (!item.isVerticalDragGesture || !hasDragGesture)
+                    if (canKeep) {
+                        used.add(item)
+                        if (item.isVerticalDragGesture) hasDragGesture = true
+                        kept.add(item)
+                    }
+                }
+                return kept.sortedBy { it.ordinal }
+            }
+            return sanitize(left) to sanitize(right)
+        }
     }
 }

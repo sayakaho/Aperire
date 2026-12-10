@@ -159,9 +159,9 @@
     <string name="reader_settings_margin_horizontal_max">48 dp</string>
 
     <!-- ヘッダー・フッター編集 (Status Bar & Header/Footer Editor) -->
-    <string name="status_bar_editor_title">ヘッダー・フッター</string>
+    <string name="status_bar_editor_title">ヘッダー・フッターとエッジ</string>
     <string name="status_bar_editor_reset">デフォルトに戻す</string>
-    <string name="status_bar_editor_shelf_desc">スロットをタップして最大 2 項目を組み合わせます</string>
+    <string name="status_bar_editor_shelf_desc">スロットをタップしてヘッダー・フッターと左右エッジを編集</string>
     <string name="status_bar_editor_empty_slot">空</string>
     <string name="status_bar_editor_clear_slot">スロットをクリア</string>
     <string name="status_bar_slot_header_left">ヘッダー左</string>
@@ -170,6 +170,10 @@
     <string name="status_bar_slot_footer_left">フッター左</string>
     <string name="status_bar_slot_footer_center">フッター中央</string>
     <string name="status_bar_slot_footer_right">フッター右</string>
+    <string name="status_bar_slot_side_left">左エッジ</string>
+    <string name="status_bar_slot_side_right">右エッジ</string>
+    <string name="status_bar_side_badge_left">左</string>
+    <string name="status_bar_side_badge_right">右</string>
     <string name="status_bar_slot_picker_title">%1$s（%2$d/%3$d）</string>
     <string name="status_bar_preset_standard">標準</string>
     <string name="status_bar_preset_book">書籍</string>
@@ -183,6 +187,9 @@
     <string name="status_bar_component_reading_timer">読書タイマー</string>
     <string name="status_bar_component_time">時刻</string>
     <string name="status_bar_component_battery">バッテリー</string>
+    <string name="status_bar_side_component_brightness">明るさ調整</string>
+    <string name="status_bar_side_component_chapter_rail">章内進捗バー</string>
+    <string name="status_bar_side_component_jump_trail">移動履歴バー</string>
     <string name="status_bar_variant_chapter_pages">章ページ</string>
     <string name="status_bar_chapter_pages_current_total">現在 / 総ページ</string>
     <string name="status_bar_chapter_pages_remaining">残りページ</string>
@@ -235,20 +242,16 @@
     <string name="status_bar_dimmed_desc">ヘッダーとフッターを控えめに表示します</string>
     <string name="status_bar_sample_book">三体</string>
     <string name="status_bar_sample_chapter">第一章 幕開け</string>
-    <string name="reader_settings_jump_trail">右側移動バー</string>
-    <string name="reader_settings_jump_trail_desc">右余白から直近のジャンプ位置へ戻れます（5 分で自動消去）</string>
-    <string name="reader_settings_jump_trail_off">オフ</string>
+    <string name="reader_settings_jump_trail">移動履歴バー</string>
+    <string name="reader_settings_jump_trail_desc">余白から直近のジャンプ位置へ戻れます（5 分で自動消去）</string>
     <string name="reader_settings_jump_trail_auto_hide">自動非表示</string>
     <string name="reader_settings_jump_trail_always">常に表示</string>
-    <string name="reader_settings_left_edge_brightness">左端の明るさ調整</string>
-    <string name="reader_settings_left_edge_brightness_desc">左端を上下にスワイプして画面の明るさをすばやく調整</string>
-    <string name="reader_settings_chapter_edge_rail">右端の章内進捗</string>
-    <string name="reader_settings_chapter_edge_rail_desc">右余白に章内進捗を表示。上下ドラッグで先読み、左へ引いて移動</string>
-    <string name="reader_settings_chapter_edge_rail_off">オフ</string>
+    <string name="reader_settings_chapter_edge_rail">章内進捗バー</string>
+    <string name="reader_settings_chapter_edge_rail_desc">余白に章内進捗を表示。上下ドラッグで先読み、内側へ引いて移動</string>
     <string name="reader_settings_chapter_edge_rail_on_drag">操作時のみ</string>
     <string name="reader_settings_chapter_edge_rail_always">常時表示</string>
-    <string name="reader_edge_brightness_desc">左端の明るさスライダー</string>
-    <string name="reader_edge_chapter_rail_desc">右端の章内進捗・めくりプレビュー</string>
+    <string name="reader_edge_brightness_desc">エッジの明るさスライダー</string>
+    <string name="reader_edge_chapter_rail_desc">章内進捗・めくりプレビュー</string>
     <string name="reader_edge_peek_page_counter">%1$d / %2$d</string>
     <string name="reader_edge_peek_percent">%1$d%%</string>
     <string name="reader_edge_peek_delta_forward">+%1$d</string>

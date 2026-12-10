@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReaderEdgeRailMath
 import com.dollchestra.aperire.domain.reader.ReadingAnchor
+import com.dollchestra.aperire.domain.reader.SideEdgeSlot
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -74,25 +75,31 @@ private val MENU_CORNER_RADIUS = 20.dp
 private val MENU_ITEM_CORNER_RADIUS = 12.dp
 
 /**
- * 右侧外边距竖排点线足迹条与展开式预览菜单。
+ * 外边距竖排点线足迹条与展开式预览菜单，支持左/右侧边缘镜像贴合。
  *
- * 视觉上仅占用极窄的右侧页边距空间；点击区只消费单击事件，不拦截边缘滑动返回或翻页手势。
+ * 视觉上仅占用极窄的页边距空间；点击区只消费单击事件，不拦截边缘滑动返回或翻页手势。
  */
 @Composable
 fun ReaderJumpTrailOverlay(
     railVisible: Boolean,
     menuExpanded: Boolean,
     anchors: List<ReadingAnchor>,
-    marginRightDp: Float,
+    edgeMarginDp: Float,
     indicatorColor: Color,
     onToggleMenu: () -> Unit,
     onDismissMenu: () -> Unit,
     onSelectAnchor: (index: Int) -> Unit,
     modifier: Modifier = Modifier,
+    side: SideEdgeSlot = SideEdgeSlot.Right,
     verticalBias: Float = RAIL_VERTICAL_BIAS
 ) {
     val haptics = AperireHaptics.current
-    val railAlignment = BiasAlignment(horizontalBias = 1f, verticalBias = verticalBias)
+    val isRight = side == SideEdgeSlot.Right
+    val railAlignment = BiasAlignment(
+        horizontalBias = if (isRight) 1f else -1f,
+        verticalBias = verticalBias
+    )
+    val menuTransformOrigin = TransformOrigin(if (isRight) 1f else 0f, 0.5f)
 
     Box(modifier = modifier.fillMaxSize()) {
         if (menuExpanded) {
@@ -110,18 +117,23 @@ fun ReaderJumpTrailOverlay(
             enter = scaleIn(
                 animationSpec = MotionTokens.bouncyInteractive(),
                 initialScale = 0.92f,
-                transformOrigin = TransformOrigin(1f, 0.5f)
+                transformOrigin = menuTransformOrigin
             ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()),
             exit = scaleOut(
                 animationSpec = MotionTokens.smoothPlacement(),
                 targetScale = 0.94f,
-                transformOrigin = TransformOrigin(1f, 0.5f)
+                transformOrigin = menuTransformOrigin
             ) + fadeOut(animationSpec = MotionTokens.smoothPlacement()),
             modifier = Modifier
                 .align(railAlignment)
                 .displayCutoutPadding()
                 .navigationBarsPadding()
-                .padding(start = 24.dp, end = 28.dp, top = 12.dp, bottom = 12.dp)
+                .padding(
+                    start = if (isRight) 24.dp else 28.dp,
+                    end = if (isRight) 28.dp else 24.dp,
+                    top = 12.dp,
+                    bottom = 12.dp
+                )
         ) {
             JumpTrailMenuCard(
                 anchors = anchors,
@@ -136,11 +148,11 @@ fun ReaderJumpTrailOverlay(
             visible = (railVisible || menuExpanded) && anchors.isNotEmpty(),
             enter = slideInHorizontally(
                 animationSpec = MotionTokens.smoothPlacement(),
-                initialOffsetX = { it }
+                initialOffsetX = { if (isRight) it else -it }
             ) + fadeIn(animationSpec = MotionTokens.smoothPlacement()),
             exit = slideOutHorizontally(
                 animationSpec = MotionTokens.smoothPlacement(),
-                targetOffsetX = { it }
+                targetOffsetX = { if (isRight) it else -it }
             ) + fadeOut(animationSpec = MotionTokens.smoothPlacement()),
             modifier = Modifier
                 .align(railAlignment)
@@ -148,7 +160,8 @@ fun ReaderJumpTrailOverlay(
         ) {
             JumpTrailMarginRail(
                 anchorCount = anchors.size,
-                marginRightDp = marginRightDp,
+                edgeMarginDp = edgeMarginDp,
+                isRight = isRight,
                 indicatorColor = indicatorColor,
                 menuExpanded = menuExpanded,
                 onToggleMenu = {
@@ -163,14 +176,15 @@ fun ReaderJumpTrailOverlay(
 @Composable
 private fun JumpTrailMarginRail(
     anchorCount: Int,
-    marginRightDp: Float,
+    edgeMarginDp: Float,
+    isRight: Boolean,
     indicatorColor: Color,
     menuExpanded: Boolean,
     onToggleMenu: () -> Unit
 ) {
     val railDesc = stringResource(R.string.reader_jump_trail_desc)
     val tickCount = anchorCount.coerceAtMost(MAX_VISIBLE_TICKS)
-    val endInset = ReaderEdgeRailMath.computeEdgeMarginInsetDp(marginRightDp).dp
+    val edgeInset = ReaderEdgeRailMath.computeEdgeMarginInsetDp(edgeMarginDp).dp
     val dotColor by animateColorAsState(
         targetValue = if (menuExpanded) {
             MaterialTheme.colorScheme.primary
@@ -182,7 +196,7 @@ private fun JumpTrailMarginRail(
     )
 
     Box(
-        contentAlignment = Alignment.CenterEnd,
+        contentAlignment = if (isRight) Alignment.CenterEnd else Alignment.CenterStart,
         modifier = Modifier
             .width(RAIL_TOUCH_WIDTH)
             .semantics(mergeDescendants = true) {
@@ -196,10 +210,15 @@ private fun JumpTrailMarginRail(
             .pointerInput(onToggleMenu) {
                 detectTapGestures(onTap = { onToggleMenu() })
             }
-            .padding(top = 12.dp, bottom = 12.dp, end = endInset)
+            .padding(
+                top = 12.dp,
+                bottom = 12.dp,
+                start = if (isRight) 0.dp else edgeInset,
+                end = if (isRight) edgeInset else 0.dp
+            )
     ) {
         Column(
-            horizontalAlignment = Alignment.End,
+            horizontalAlignment = if (isRight) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(RAIL_TICK_SPACING)
         ) {
             Box(

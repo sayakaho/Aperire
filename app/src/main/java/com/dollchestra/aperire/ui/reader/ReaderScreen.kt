@@ -89,7 +89,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.matchesOffset
 import com.dollchestra.aperire.domain.reader.BookSearchState
-import com.dollchestra.aperire.domain.reader.ChapterEdgeRailMode
 import com.dollchestra.aperire.domain.reader.ChapterSeekMode
 import com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode
 import com.dollchestra.aperire.domain.reader.PageMode
@@ -99,6 +98,8 @@ import com.dollchestra.aperire.domain.reader.ReaderStatusBarMath
 import com.dollchestra.aperire.domain.reader.ReadingJumpHistory
 import com.dollchestra.aperire.domain.reader.ReadingTimerSnapshot
 import com.dollchestra.aperire.domain.reader.SelectionAnchorMath
+import com.dollchestra.aperire.domain.reader.SideEdgeComponent
+import com.dollchestra.aperire.domain.reader.SideEdgeSlot
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.labelRes
@@ -1027,6 +1028,8 @@ fun ReaderScreen(
                             isContentReady &&
                             !isCoverChapter &&
                             !isJumpTrailMenuOpen
+                        val suppressIdleChapterRail = isJumpTrailMenuOpen &&
+                            settings.sideOf(SideEdgeComponent.JumpTrail) == settings.sideOf(SideEdgeComponent.ChapterEdgeRail)
                         ReaderSideEdgeRails(
                             enabled = isImmersiveReading,
                             idleVisible = !isControlsVisible && isContentReady && !isCoverChapter,
@@ -1038,7 +1041,7 @@ fun ReaderScreen(
                             isScrollMode = settings.pageMode == PageMode.Scroll,
                             chapterBookmarkFractions = emptyList(),
                             indicatorColor = readingColors.onBackground,
-                            suppressIdleRightRail = isJumpTrailMenuOpen,
+                            suppressIdleChapterRail = suppressIdleChapterRail,
                             resolveStartBrightness = {
                                 if (previewFollowSystemBrightness) {
                                     readSystemBrightnessFraction(context) ?: previewCustomBrightness
@@ -1414,11 +1417,13 @@ fun ReaderScreen(
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
 
+            val jumpTrailSide = settings.sideOf(SideEdgeComponent.JumpTrail)
+            val chapterRailSide = settings.sideOf(SideEdgeComponent.ChapterEdgeRail)
             val isImmersiveJumpTrailEligible = chromeMode is ReaderChromeMode.Immersive &&
                 isContentReady &&
                 !isCoverChapter &&
                 uiState.canJumpBack &&
-                settings.jumpTrailDisplayMode != JumpTrailDisplayMode.Off
+                jumpTrailSide != null
 
             LaunchedEffect(isImmersiveJumpTrailEligible) {
                 if (!isImmersiveJumpTrailEligible && isJumpTrailMenuOpen) {
@@ -1530,24 +1535,32 @@ fun ReaderScreen(
             }
 
             val showJumpTrailRail = isImmersiveJumpTrailEligible && !isChapterEdgePeekActive && when (settings.jumpTrailDisplayMode) {
-                JumpTrailDisplayMode.Off -> false
                 JumpTrailDisplayMode.AutoHide -> isAutoHideRailVisible
                 JumpTrailDisplayMode.Always -> true
             }
-            val jumpTrailVerticalBias = if (
-                settings.chapterEdgeRailMode != ChapterEdgeRailMode.Off &&
-                (settings.pageMode == PageMode.Scroll || uiState.totalPages > 1)
-            ) {
+            val sharesSideWithChapterRail = jumpTrailSide != null && jumpTrailSide == chapterRailSide
+            val hasInteractiveChapterRail = settings.pageMode == PageMode.Scroll || uiState.totalPages > 1
+            val jumpTrailVerticalBias = if (sharesSideWithChapterRail && hasInteractiveChapterRail) {
                 -0.34f
             } else {
                 0.24f
+            }
+            val effectiveJumpTrailSide = jumpTrailSide ?: SideEdgeSlot.Right
+            val isVerticalWritingForTrail = uiState.book
+                ?.resolveWritingLayout(settings.writingMode)
+                ?.isVertical == true
+            val trailMargins = settings.pageMarginsFor(isVerticalWritingForTrail)
+            val trailEdgeMarginDp = when (effectiveJumpTrailSide) {
+                SideEdgeSlot.Left -> trailMargins.leftDp
+                SideEdgeSlot.Right -> trailMargins.rightDp
             }
 
             ReaderJumpTrailOverlay(
                 railVisible = showJumpTrailRail,
                 menuExpanded = isJumpTrailMenuOpen && isImmersiveJumpTrailEligible,
                 anchors = uiState.jumpHistory,
-                marginRightDp = settings.pagePaddingRightDp,
+                edgeMarginDp = trailEdgeMarginDp,
+                side = effectiveJumpTrailSide,
                 indicatorColor = readingColors.onBackground,
                 verticalBias = jumpTrailVerticalBias,
                 onToggleMenu = {

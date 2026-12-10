@@ -33,6 +33,8 @@ import com.dollchestra.aperire.domain.reader.ReaderThemeItem
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.ChapterEdgeRailMode
 import com.dollchestra.aperire.domain.reader.JumpTrailDisplayMode
+import com.dollchestra.aperire.domain.reader.SideEdgeComponent
+import com.dollchestra.aperire.domain.reader.SideEdgeSlot
 import com.dollchestra.aperire.domain.reader.StatusBarComponent
 import com.dollchestra.aperire.domain.reader.StatusBarSlot
 import com.dollchestra.aperire.domain.reader.TapZoneLayout
@@ -145,6 +147,8 @@ sealed interface PageThemeAction {
     data object CommitPageMarginsChanges : PageThemeAction
     data class ToggleStatusBarSlotComponent(val slot: StatusBarSlot, val component: StatusBarComponent) : PageThemeAction
     data class ClearStatusBarSlot(val slot: StatusBarSlot) : PageThemeAction
+    data class ToggleSideEdgeSlotComponent(val slot: SideEdgeSlot, val component: SideEdgeComponent) : PageThemeAction
+    data class ClearSideEdgeSlot(val slot: SideEdgeSlot) : PageThemeAction
     data class ApplyStatusBarPreset(val preset: StatusBarLayoutPreset) : PageThemeAction
     data object ResetStatusBarSettings : PageThemeAction
     data class SetChapterPagesVariant(val variant: ChapterPagesVariant) : PageThemeAction
@@ -157,7 +161,6 @@ sealed interface PageThemeAction {
     data class SetStatusBarFollowBookFont(val follow: Boolean) : PageThemeAction
     data class SetStatusBarDimmed(val dimmed: Boolean) : PageThemeAction
     data class SelectJumpTrailDisplayMode(val mode: JumpTrailDisplayMode) : PageThemeAction
-    data class SetLeftEdgeBrightnessEnabled(val enabled: Boolean) : PageThemeAction
     data class SelectChapterEdgeRailMode(val mode: ChapterEdgeRailMode) : PageThemeAction
     data object CommitStatusBarChanges : PageThemeAction
 }
@@ -772,6 +775,28 @@ class ReaderSettingsViewModel internal constructor(
                 transform = { withSlotComponents(action.slot, emptyList()) },
                 persist = { updateStatusBarSlot(action.slot, emptyList()) }
             )
+            is PageThemeAction.ToggleSideEdgeSlotComponent -> {
+                var updatedPair: Pair<List<SideEdgeComponent>, List<SideEdgeComponent>>? = null
+                _settings.update { state ->
+                    val next = state.toggleSideEdgeComponent(action.slot, action.component)
+                    updatedPair = next.leftEdgeComponents to next.rightEdgeComponents
+                    next
+                }
+                updatedPair?.let { (left, right) ->
+                    viewModelScope.launch { settingsStore.updateSideEdgeSlots(left, right) }
+                }
+            }
+            is PageThemeAction.ClearSideEdgeSlot -> {
+                var updatedPair: Pair<List<SideEdgeComponent>, List<SideEdgeComponent>>? = null
+                _settings.update { state ->
+                    val next = state.clearSideEdgeSlot(action.slot)
+                    updatedPair = next.leftEdgeComponents to next.rightEdgeComponents
+                    next
+                }
+                updatedPair?.let { (left, right) ->
+                    viewModelScope.launch { settingsStore.updateSideEdgeSlots(left, right) }
+                }
+            }
             is PageThemeAction.ApplyStatusBarPreset -> updateAndPersist(
                 transform = { withStatusBarPreset(action.preset) },
                 persist = { applyStatusBarPreset(action.preset) }
@@ -816,10 +841,6 @@ class ReaderSettingsViewModel internal constructor(
             is PageThemeAction.SelectJumpTrailDisplayMode -> updateAndPersist(
                 transform = { copy(jumpTrailDisplayMode = action.mode) },
                 persist = { updateJumpTrailDisplayMode(action.mode) }
-            )
-            is PageThemeAction.SetLeftEdgeBrightnessEnabled -> updateAndPersist(
-                transform = { copy(leftEdgeBrightnessEnabled = action.enabled) },
-                persist = { updateLeftEdgeBrightnessEnabled(action.enabled) }
             )
             is PageThemeAction.SelectChapterEdgeRailMode -> updateAndPersist(
                 transform = { copy(chapterEdgeRailMode = action.mode) },
