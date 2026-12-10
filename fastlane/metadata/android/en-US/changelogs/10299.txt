@@ -1,0 +1,4 @@
+• Replaced Play Services Auth with open-source OAuth 2.0 PKCE
+• Added optional sandboxed QuickJS extension engine, Discover UI, and EPUB3 offline caching (zero built-in sources)
+• Added unified Dock search, reading history timeline filters, and independent bookshelf pinning
+• Improved cloud sync pipeline, cover delta parallelism, and startup crash recovery diagnostics

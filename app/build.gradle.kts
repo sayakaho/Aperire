@@ -254,6 +254,11 @@ android {
             enableSplit = false
         }
     }
+    // Omit Google Play's encrypted dependency metadata block for clean FOSS distribution (IzzyOnDroid / F-Droid).
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
 }
 
 val privacyLastUpdated = providers.exec {
