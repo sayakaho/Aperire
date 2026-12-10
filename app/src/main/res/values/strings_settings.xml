@@ -150,11 +150,7 @@
     <string name="data_backup_title">Storage &amp; cache</string>
     <string name="data_backup_unit_mb">MB</string>
     <string name="data_backup_storage_breakdown">Storage breakdown</string>
-    <string name="data_backup_storage_all_selected">All 4 items selected</string>
-    <plurals name="data_backup_storage_selected_count">
-        <item quantity="one">%1$d item selected</item>
-        <item quantity="other">%1$d items selected</item>
-    </plurals>
+    <string name="data_backup_storage_total">Total storage</string>
     <string name="storage_category_books">Book files</string>
     <string name="storage_category_covers">Cover cache</string>
     <string name="storage_category_records">Reading records</string>

@@ -32,7 +32,6 @@ class StorageDonutHeroTest {
         categories.forEach {
             assertTrue(it.nameRes != 0)
             assertNotEquals(Color.Unspecified, it.color)
-            assertNotEquals(Color.Unspecified, it.onColor)
         }
     }
 }

@@ -150,10 +150,7 @@
     <string name="data_backup_title">ストレージとキャッシュ</string>
     <string name="data_backup_unit_mb">MB</string>
     <string name="data_backup_storage_breakdown">ストレージ内訳</string>
-    <string name="data_backup_storage_all_selected">全 4 項目を選択中</string>
-    <plurals name="data_backup_storage_selected_count">
-        <item quantity="other">%1$d 項目を選択中</item>
-    </plurals>
+    <string name="data_backup_storage_total">合計容量</string>
     <string name="storage_category_books">書籍ファイル</string>
     <string name="storage_category_covers">表紙キャッシュ</string>
     <string name="storage_category_records">読書記録</string>

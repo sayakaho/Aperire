@@ -5,17 +5,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -37,19 +32,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.stats.PeriodReadingDistribution
@@ -57,19 +45,18 @@ import com.dollchestra.aperire.domain.stats.ReadingDistributionSlice
 import com.dollchestra.aperire.domain.stats.StatsDistributionDimension
 import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.kit.AperireArcGauge
+import com.dollchestra.aperire.ui.designsystem.kit.AperireArcGaugeDefaults
+import com.dollchestra.aperire.ui.designsystem.kit.ArcGaugeSlice
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupSwitcher
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedShape
-import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccent
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveAccentPair
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.accentColors
-import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 // region 1. 入口与卡片容器
@@ -81,15 +68,9 @@ private object StatsDistributionDefaults {
     val CardTopGap = 10.dp
     val OuterCorner = 16.dp
     val InnerCorner = 4.dp
-    val RingDiameter = 152.dp
-    val RingStrokeWidth = 18.dp
-    val RingGapWidth = 5.dp
     val MetricPillCorner = 14.dp
     val LegendDotSize = 10.dp
     val LegendMinHeight = 48.dp
-    const val RingTotalSweepDeg = 316f
-    const val RingStartAngleDeg = -90f + (360f - RingTotalSweepDeg) / 2f
-    const val DimmedSliceAlpha = 0.24f
     const val PercentScale = 100f
 }
 
@@ -208,15 +189,56 @@ private fun StatsDistributionDimensionContent(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                DistributionArcGauge(
-                    slices = slices,
-                    sliceColors = sliceColors,
-                    focusedKey = focusedKey,
-                    centerPercent = focusedPct,
-                    centerLabel = focusedName,
-                    onToggleSlice = toggleFocus,
-                    onClearFocus = { focusedKey = null },
-                )
+                val gaugeSlices = remember(slices, sliceColors, focusedKey) {
+                    slices.mapIndexed { index, slice ->
+                        ArcGaugeSlice(
+                            key = slice.key,
+                            fraction = slice.shareRatio,
+                            color = sliceColors[index],
+                            alpha = if (focusedKey == null || focusedKey == slice.key) {
+                                1f
+                            } else {
+                                AperireArcGaugeDefaults.DimmedSliceAlpha
+                            },
+                        )
+                    }
+                }
+
+                AperireArcGauge(
+                    slices = gaugeSlices,
+                    onSliceClick = toggleFocus,
+                    onCenterClick = { focusedKey = null },
+                    centerClickEnabled = focusedKey != null,
+                ) {
+                    AnimatedContent(
+                        targetState = focusedPct to focusedName,
+                        transitionSpec = {
+                            fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) togetherWith
+                                fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat)
+                        },
+                        label = "dist_center_content",
+                    ) { (pct, label) ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.stats_dist_share_percent, pct),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -294,186 +316,7 @@ private fun StatsDistributionDimensionContent(
 
 // endregion
 
-// region 2. 圆环绘制
-
-@Composable
-private fun DistributionArcGauge(
-    slices: List<ReadingDistributionSlice>,
-    sliceColors: List<Color>,
-    focusedKey: String?,
-    centerPercent: Int,
-    centerLabel: String,
-    onToggleSlice: (String) -> Unit,
-    onClearFocus: () -> Unit,
-    diameter: Dp = StatsDistributionDefaults.RingDiameter,
-    strokeWidth: Dp = StatsDistributionDefaults.RingStrokeWidth,
-    gapWidth: Dp = StatsDistributionDefaults.RingGapWidth,
-) {
-    val density = LocalDensity.current
-    val haptics = AperireHaptics.current
-
-    val animatedRatios = slices.map { slice ->
-        animateFloatAsState(
-            targetValue = slice.shareRatio.coerceIn(0f, 1f),
-            animationSpec = MotionTokens.bouncyInteractive(),
-            label = "dist_slice_ratio_${slice.key}",
-        ).value
-    }
-    val animatedAlphas = slices.map { slice ->
-        val targetAlpha = if (focusedKey == null || focusedKey == slice.key) {
-            1f
-        } else {
-            StatsDistributionDefaults.DimmedSliceAlpha
-        }
-        animateFloatAsState(
-            targetValue = targetAlpha,
-            animationSpec = MotionTokens.SmoothPlacementFloat,
-            label = "dist_slice_alpha_${slice.key}",
-        ).value
-    }
-
-    val totalAnimatedRatio = animatedRatios.sum().coerceAtLeast(0.0001f)
-    val innerDiameter = diameter - strokeWidth * 2
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.size(diameter),
-    ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(slices, focusedKey) {
-                    detectTapGestures { offset ->
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        val dx = offset.x - cx
-                        val dy = offset.y - cy
-                        val dist = hypot(dx.toDouble(), dy.toDouble()).toFloat()
-                        val strokePx = with(density) { strokeWidth.toPx() }
-                        val outerR = minOf(size.width, size.height) / 2f
-                        val innerR = (outerR - strokePx * 1.3f).coerceAtLeast(0f)
-
-                        if (dist < innerR) {
-                            if (focusedKey != null) {
-                                haptics.click()
-                                onClearFocus()
-                            }
-                            return@detectTapGestures
-                        }
-
-                        var deg = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
-                        if (deg < 0f) deg += 360f
-                        val normalizedStart = ((StatsDistributionDefaults.RingStartAngleDeg % 360f) + 360f) % 360f
-                        val relDeg = (deg - normalizedStart + 360f) % 360f
-                        if (relDeg > StatsDistributionDefaults.RingTotalSweepDeg) return@detectTapGestures
-
-                        var acc = 0f
-                        for (i in slices.indices) {
-                            val sweep = (animatedRatios[i] / totalAnimatedRatio) *
-                                StatsDistributionDefaults.RingTotalSweepDeg
-                            if (relDeg in acc..(acc + sweep)) {
-                                haptics.click()
-                                onToggleSlice(slices[i].key)
-                                break
-                            }
-                            acc += sweep
-                        }
-                    }
-                },
-        ) {
-            val sizePx = size.minDimension
-            val strokePx = strokeWidth.toPx()
-            val gapPx = gapWidth.toPx()
-            val rMid = (sizePx - strokePx) / 2f
-            val circumference = (2.0 * PI * rMid).toFloat().coerceAtLeast(1f)
-            // StrokeCap.Round 会在两端各外扩半个线宽，需从扇区弧度中扣除，防止相邻圆头碰撞重叠
-            val capAngleDeg = ((strokePx / 2f) / circumference) * 360f
-            val gapAngleDeg = (gapPx / circumference) * 360f
-            val boundaryHalfInset = capAngleDeg + gapAngleDeg / 2f
-
-            val visibleCount = animatedRatios.count {
-                (it / totalAnimatedRatio) * StatsDistributionDefaults.RingTotalSweepDeg > 0.5f
-            }
-            val arcTopLeft = Offset(strokePx / 2f, strokePx / 2f)
-            val arcSize = Size(sizePx - strokePx, sizePx - strokePx)
-
-            var cursorAngle = StatsDistributionDefaults.RingStartAngleDeg
-            slices.forEachIndexed { index, _ ->
-                val rawSweep = (animatedRatios[index] / totalAnimatedRatio) *
-                    StatsDistributionDefaults.RingTotalSweepDeg
-                if (rawSweep > 0.5f) {
-                    val isFirst = index == 0
-                    val isLast = index == slices.lastIndex
-                    val startInset = if (visibleCount > 1 && !isFirst) boundaryHalfInset else capAngleDeg
-                    val endInset = if (visibleCount > 1 && !isLast) boundaryHalfInset else capAngleDeg
-                    val availableSweep = rawSweep - startInset - endInset
-                    val (drawStart, drawSweep) = if (availableSweep >= 0.5f) {
-                        (cursorAngle + startInset) to availableSweep
-                    } else {
-                        // 极小扇区居中绘制为单个圆点
-                        (cursorAngle + rawSweep / 2f - 0.05f) to 0.1f
-                    }
-                    drawArc(
-                        color = sliceColors[index].copy(alpha = animatedAlphas[index]),
-                        startAngle = drawStart,
-                        sweepAngle = drawSweep,
-                        useCenter = false,
-                        topLeft = arcTopLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    )
-                }
-                cursorAngle += rawSweep
-            }
-        }
-
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(innerDiameter - 4.dp)
-                .clip(CircleShape)
-                .clickable(
-                    enabled = focusedKey != null,
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClearFocus,
-                ),
-        ) {
-            AnimatedContent(
-                targetState = centerPercent to centerLabel,
-                transitionSpec = {
-                    fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) togetherWith
-                        fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat)
-                },
-                label = "dist_center_content",
-            ) { (pct, label) ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.stats_dist_share_percent, pct),
-                        style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif),
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
-}
-
-// endregion
-
-// region 3. 指标胶囊与图例行
+// region 2. 指标胶囊与图例行
 
 @Composable
 private fun DistributionMetricChip(
