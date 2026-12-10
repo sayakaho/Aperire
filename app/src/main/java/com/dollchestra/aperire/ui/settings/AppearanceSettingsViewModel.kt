@@ -63,6 +63,9 @@ class AppearanceSettingsViewModel(application: Application) : AndroidViewModel(a
     fun setContrastLevel(level: ContrastLevelPreference) =
         updateAppearance("contrastLevel") { appearanceStore.updateContrastLevel(level) }
 
+    fun resetToDefaults() =
+        updateAppearance("reset") { appearanceStore.resetToDefaults() }
+
     /** 返回 `true` 表示需由调用方重建 Activity 以立即应用新语言（API 31–32）。 */
     fun setLanguage(language: AppLanguage): Boolean {
         languageLoadJob?.cancel()

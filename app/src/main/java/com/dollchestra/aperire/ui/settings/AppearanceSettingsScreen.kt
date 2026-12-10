@@ -63,6 +63,7 @@ import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
@@ -127,6 +128,7 @@ sealed interface AppearanceAction {
     data class SelectSpecVersion(val spec: ColorSpecVersion) : AppearanceAction
     data class SelectContrastLevel(val level: ContrastLevelPreference) : AppearanceAction
     data class SelectLanguage(val language: AppLanguage) : AppearanceAction
+    data object ResetToDefaults : AppearanceAction
     data object NavigateToPalettePreview : AppearanceAction
     data object NavigateBack : AppearanceAction
 }
@@ -184,6 +186,21 @@ fun AppearanceSettingsScreen(
                         context.findActivity()?.recreate()
                     }
                 }
+                AppearanceAction.ResetToDefaults -> {
+                    val defaultSettings = AppearanceSettings.DEFAULT
+                    val currentIsDark = settings.isDark(systemInDark)
+                    val defaultIsDark = defaultSettings.isDark(systemInDark)
+                    val willChangeSurface =
+                        currentIsDark != defaultIsDark ||
+                            (currentIsDark && settings.amoledDark != defaultSettings.amoledDark)
+                    if (willChangeSurface && themeRevealController != null) {
+                        themeRevealController.triggerReveal {
+                            viewModel.resetToDefaults()
+                        }
+                    } else {
+                        viewModel.resetToDefaults()
+                    }
+                }
             }
         }
     )
@@ -204,6 +221,7 @@ fun AppearanceSettingsContent(
     val context = LocalContext.current
     var showCustomColorDialog by remember { mutableStateOf(false) }
     var showTertiaryColorDialog by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
 
     val currentSeedColor = remember(settings.seedColorHex, context) {
         resolveSeedColor(context, settings.seedColorHex)
@@ -237,11 +255,25 @@ fun AppearanceSettingsContent(
     }
 
     val isAmoledAvailable = settings.darkMode != DarkModePreference.Light
+    val hasCustomAppearance = remember(normalizedSettings) {
+        normalizedSettings != AppearanceSettings.DEFAULT
+    }
 
     AperireScaffold(
         title = stringResource(R.string.appearance_title),
         collapsingTitle = true,
         onBack = { onAction(AppearanceAction.NavigateBack) },
+        actions = {
+            IconButton(
+                onClick = { showResetDialog = true },
+                enabled = hasCustomAppearance,
+            ) {
+                Icon(
+                    imageVector = AperireIcons.RestartAlt,
+                    contentDescription = stringResource(R.string.appearance_reset),
+                )
+            }
+        },
         modifier = modifier,
     ) { contentPadding ->
         LazyColumn(
@@ -335,7 +367,7 @@ fun AppearanceSettingsContent(
 
             colorStyleSegmentedGroup(
                 keyPrefix = "appearance_color_system",
-                bottomSpacing = AperireListSpacing.BlockGap,
+                bottomSpacing = 0.dp,
                 seedColor = currentSeedColor,
                 selectedSpec = effectiveSpec,
                 selectedStyle = effectiveStyle,
@@ -356,21 +388,17 @@ fun AppearanceSettingsContent(
                         }
                     }
                 },
+                extraItemsAtEnd = {
+                    item(key = "palette_preview_entry") {
+                        SegmentedNavigationItem(
+                            title = stringResource(R.string.appearance_palette_preview_entry),
+                            subtitle = stringResource(R.string.appearance_palette_preview_entry_desc),
+                            icon = AperireIcons.Palette,
+                            onClick = { onAction(AppearanceAction.NavigateToPalettePreview) }
+                        )
+                    }
+                },
             )
-
-            item(key = "palette_preview_header") {
-                SectionHeader(title = stringResource(R.string.palette_preview_title))
-            }
-            segmentedGroup(keyPrefix = "appearance_palette_preview") {
-                item(key = "palette_preview_entry") {
-                    SegmentedNavigationItem(
-                        title = stringResource(R.string.appearance_palette_preview_entry),
-                        subtitle = stringResource(R.string.appearance_palette_preview_entry_desc),
-                        icon = AperireIcons.Palette,
-                        onClick = { onAction(AppearanceAction.NavigateToPalettePreview) }
-                    )
-                }
-            }
         }
     }
 
@@ -400,6 +428,21 @@ fun AppearanceSettingsContent(
             onDismiss = { showTertiaryColorDialog = false }
         )
     }
+
+    if (showResetDialog) {
+        AperireConfirmDialog(
+            title = stringResource(R.string.appearance_reset),
+            message = stringResource(R.string.appearance_reset_message),
+            icon = AperireIcons.RestartAlt,
+            confirmText = stringResource(R.string.appearance_reset_confirm),
+            dismissText = stringResource(R.string.action_cancel),
+            onConfirm = {
+                onAction(AppearanceAction.ResetToDefaults)
+                showResetDialog = false
+            },
+            onDismiss = { showResetDialog = false },
+        )
+    }
 }
 
 internal fun LazyListScope.colorStyleSegmentedGroup(
@@ -414,6 +457,7 @@ internal fun LazyListScope.colorStyleSegmentedGroup(
     onStyleSelected: (PaletteStylePreference) -> Unit,
     onContrastSelected: (ContrastLevelPreference) -> Unit,
     extraItemsAfterStyle: (SegmentedLazyGroupScope.() -> Unit)? = null,
+    extraItemsAtEnd: (SegmentedLazyGroupScope.() -> Unit)? = null,
 ) {
     segmentedGroup(
         keyPrefix = keyPrefix,
@@ -476,6 +520,10 @@ internal fun LazyListScope.colorStyleSegmentedGroup(
                 icon = AperireIcons.Contrast,
                 labelProvider = { level -> stringResource(level.labelRes) }
             )
+        }
+
+        if (extraItemsAtEnd != null) {
+            extraItemsAtEnd()
         }
     }
 }

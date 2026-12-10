@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -19,9 +20,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
+import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -113,6 +116,59 @@ class AppearanceSettingsUiTest {
         composeRule.waitForIdle()
         assertEquals(ColorSpecVersion.Spec2025, settings.specVersion)
         assertEquals(PaletteStylePreference.TonalSpot, settings.paletteStyle)
+    }
+
+    @Test
+    fun appearanceSettings_topBarResetConfirmAndMergedPalettePreviewEntryWork() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var settings by mutableStateOf(AppearanceSettings())
+        var navigatedToPalettePreview = false
+
+        composeRule.setContent {
+            AperireTheme {
+                AppearanceSettingsContent(
+                    settings = settings,
+                    onAction = { action ->
+                        when (action) {
+                            AppearanceAction.ResetToDefaults -> settings = AppearanceSettings.DEFAULT
+                            AppearanceAction.NavigateToPalettePreview -> navigatedToPalettePreview = true
+                            else -> Unit
+                        }
+                    },
+                )
+            }
+        }
+
+        val resetCd = context.getString(R.string.appearance_reset)
+        val resetConfirmLabel = context.getString(R.string.appearance_reset_confirm)
+        val palettePreviewEntry = context.getString(R.string.appearance_palette_preview_entry)
+
+        composeRule.onNodeWithContentDescription(resetCd).assertIsNotEnabled()
+
+        composeRule.runOnIdle {
+            settings = settings.copy(
+                darkMode = DarkModePreference.Dark,
+                amoledDark = true,
+                paletteStyle = PaletteStylePreference.Expressive,
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithContentDescription(resetCd).assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(resetConfirmLabel).performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(AppearanceSettings.DEFAULT, settings)
+        composeRule.onNodeWithContentDescription(resetCd).assertIsNotEnabled()
+
+        val listNode = composeRule.onNode(hasScrollToNodeAction())
+        listNode.performScrollToNode(hasText(palettePreviewEntry))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(palettePreviewEntry).performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(navigatedToPalettePreview)
     }
 
     @Test

@@ -67,6 +67,9 @@
     <string name="appearance_contrast_default">Standard</string>
     <string name="appearance_contrast_medium">Medium</string>
     <string name="appearance_contrast_high">High</string>
+    <string name="appearance_reset">Reset appearance</string>
+    <string name="appearance_reset_message">Restore theme, theme color, and color style to defaults. App language is kept.</string>
+    <string name="appearance_reset_confirm">Reset</string>
 
     <!-- Palette Preview -->
     <string name="appearance_palette_preview_entry">Palette preview</string>

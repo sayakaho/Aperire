@@ -67,6 +67,9 @@
     <string name="appearance_contrast_default">标准</string>
     <string name="appearance_contrast_medium">中等</string>
     <string name="appearance_contrast_high">高</string>
+    <string name="appearance_reset">重置外观</string>
+    <string name="appearance_reset_message">将主题、主题色与色彩风格恢复为默认，应用语言保持不变</string>
+    <string name="appearance_reset_confirm">恢复默认</string>
 
     <!-- 色板预览 (Palette Preview) -->
     <string name="appearance_palette_preview_entry">色板详情预览</string>

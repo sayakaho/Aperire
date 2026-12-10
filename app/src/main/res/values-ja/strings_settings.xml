@@ -67,6 +67,9 @@
     <string name="appearance_contrast_default">標準</string>
     <string name="appearance_contrast_medium">中</string>
     <string name="appearance_contrast_high">高</string>
+    <string name="appearance_reset">外観をリセット</string>
+    <string name="appearance_reset_message">テーマ、テーマカラー、カラースタイルを初期設定に戻します。アプリの言語は維持されます。</string>
+    <string name="appearance_reset_confirm">リセット</string>
 
     <!-- パレットプレビュー (Palette Preview) -->
     <string name="appearance_palette_preview_entry">パレット詳細プレビュー</string>
