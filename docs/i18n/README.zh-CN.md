@@ -187,29 +187,42 @@ extensions/ — 中立扩展 SDK TypeScript 契约（零内置书源）
 
 ```text
 Aperire/
-├── .github/workflows/              # CI 验证与标签化 Release 发布流水线
+├── .github/                        # CI/发布流水线、模板与社区治理文档（CONTRIBUTING / SECURITY / CODE_OF_CONDUCT）
 ├── app/
+│   ├── schemas/                    # Room 数据库 Schema 导出文件
 │   ├── src/main/java/com/dollchestra/aperire/
-│   │   ├── data/                   # Room 数据库、DataStore、格式解析器、仓储、云同步、TTS
-│   │   ├── domain/                 # 纯 Kotlin 模型、阅读数学/协议、书架与统计领域层
-│   │   ├── ui/                     # Compose 页面、设计系统（kit/theme/icons）、导航与阅读器
+│   │   ├── data/                   # Room 数据库、DataStore、格式解析器、QuickJS 扩展、仓储、云同步、TTS
+│   │   ├── domain/                 # 纯 Kotlin 模型、阅读数学/协议、扩展契约、书架与统计领域层
+│   │   ├── ui/                     # Compose 页面、设计系统（kit/theme/icons）、导航、发现与阅读器
 │   │   ├── AperireApplication.kt
+│   │   ├── AppWarmupCoordinator.kt
 │   │   └── MainActivity.kt
 │   ├── src/main/assets/reader/     # 静态 Web Reader 资源（reader-theme.css）
 │   ├── src/main/res/               # 多语言资源（en / zh-rCN / ja）、XML 配置与图标资源
 │   ├── src/main/baseline-prof.txt  # ART AOT Baseline Profile 规则
 │   ├── src/test/                   # JUnit / Robolectric 单元测试与无头 Compose UI 测试
+│   ├── proguard-rules.pro          # R8 裁剪与混淆规则
 │   └── build.gradle.kts
-├── web-reader/
-│   ├── src/                        # 舞台编排、布局、缓存、手势、划词、通信桥接与测试
-│   └── package.json
+├── assets/                         # 应用图标与展示截图
+├── config/detekt/                  # Detekt 与 Compose 静态分析规则
+├── docs/
+│   ├── architecture/               # 系统与子系统架构设计文档
+│   ├── i18n/                       # 多语言 README（简体中文 / 日文）
+│   └── personal-drive-build.md     # 个人 Google Drive OAuth 构建指南
 ├── extensions/
 │   ├── sdk/                        # 中立扩展 TypeScript SDK 与协议契约
 │   └── package.json
+├── fastlane/metadata/              # 应用商店与 F-Droid 发布元数据
 ├── gradle/libs.versions.toml       # 集中依赖版本目录（Compose BOM、M3E、Nav3、Room 等）
-├── PRIVACY.md                      # 隐私政策与 Google API 受限使用披露
+├── scripts/                        # Material Symbols 图标生成器（icons.ts）、串行 Gradle 封装与 CI 脚本
+├── web-reader/
+│   ├── src/                        # 舞台编排、布局、缓存、手势、划词、通信桥接与测试
+│   └── package.json
 ├── AGENTS.md                       # AI 编程助手架构规范与验证策略
-└── LICENSE
+├── CHANGELOG.md                    # 版本更新日志（由 release-please 自动维护）
+├── LICENSE                         # GNU GPL v3.0 或更高版本
+├── PRIVACY.md                      # 隐私政策与 Google API 受限使用披露
+└── THIRD_PARTY_NOTICES.md          # 第三方开源组件许可声明
 ```
 
 </details>

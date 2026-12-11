@@ -187,29 +187,42 @@ extensions/ — Neutral Extension SDK TypeScript Contracts (Zero built-in source
 
 ```text
 Aperire/
-├── .github/workflows/              # CI verification & tagged Release pipelines
+├── .github/                        # CI/release workflows, templates & community docs (CONTRIBUTING, SECURITY, CODE_OF_CONDUCT)
 ├── app/
+│   ├── schemas/                    # Room database schema exports
 │   ├── src/main/java/com/dollchestra/aperire/
-│   │   ├── data/                   # Room DB, DataStore, parsers, repositories, remote sync, TTS
-│   │   ├── domain/                 # Pure Kotlin models, reader math/protocol, library & stats
-│   │   ├── ui/                     # Compose screens, designsystem (kit/theme/icons), navigation, reader
+│   │   ├── data/                   # Room DB, DataStore, parsers, QuickJS extensions, repositories, remote sync, TTS
+│   │   ├── domain/                 # Pure Kotlin models, reader math/protocol, extension contracts, library & stats
+│   │   ├── ui/                     # Compose screens, designsystem (kit/theme/icons), navigation, discover & reader
 │   │   ├── AperireApplication.kt
+│   │   ├── AppWarmupCoordinator.kt
 │   │   └── MainActivity.kt
 │   ├── src/main/assets/reader/     # Static Web Reader assets (reader-theme.css)
 │   ├── src/main/res/               # Multilingual strings (en / zh-rCN / ja), xml configs & drawables
 │   ├── src/main/baseline-prof.txt  # ART AOT Baseline Profile rules
 │   ├── src/test/                   # JUnit / Robolectric unit & headless Compose UI tests
+│   ├── proguard-rules.pro          # R8 shrinking & obfuscation rules
 │   └── build.gradle.kts
-├── web-reader/
-│   ├── src/                        # Stage orchestrator, layouts, cache, gestures, selection, bridge & tests
-│   └── package.json
+├── assets/                         # App icon & showcase screenshots
+├── config/detekt/                  # Detekt & Compose static analysis rules
+├── docs/
+│   ├── architecture/               # System & subsystem architecture specifications
+│   ├── i18n/                       # Localized READMEs (zh-CN / ja)
+│   └── personal-drive-build.md     # Personal Google Drive OAuth build guide
 ├── extensions/
 │   ├── sdk/                        # Neutral extension TypeScript SDK & protocol contracts
 │   └── package.json
+├── fastlane/metadata/              # Store & F-Droid release metadata
 ├── gradle/libs.versions.toml       # Centralized dependency catalog (Compose BOM, M3E, Nav3, Room, etc.)
-├── PRIVACY.md                      # Privacy policy & Google API Limited Use disclosure
+├── scripts/                        # Material Symbols icon generator (icons.ts), serialized Gradle wrapper & CI scripts
+├── web-reader/
+│   ├── src/                        # Stage orchestrator, layouts, cache, gestures, selection, bridge & tests
+│   └── package.json
 ├── AGENTS.md                       # AI coding agent architectural rules & verification policy
-└── LICENSE
+├── CHANGELOG.md                    # Release changelog (managed by release-please)
+├── LICENSE                         # GNU GPL v3.0 or later
+├── PRIVACY.md                      # Privacy policy & Google API Limited Use disclosure
+└── THIRD_PARTY_NOTICES.md          # Third-party open-source license notices
 ```
 
 </details>

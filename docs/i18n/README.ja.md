@@ -187,29 +187,42 @@ extensions/ — 中立的な拡張機能 SDK TypeScript コントラクト（内
 
 ```text
 Aperire/
-├── .github/workflows/              # CI 検証およびタグトリガーの Release パイプライン
+├── .github/                        # CI／リリースワークフロー、テンプレート＆コミュニティ文書（CONTRIBUTING / SECURITY / CODE_OF_CONDUCT）
 ├── app/
+│   ├── schemas/                    # Room データベーススキーマ出力
 │   ├── src/main/java/com/dollchestra/aperire/
-│   │   ├── data/                   # Room DB、DataStore、パーサー、リポジトリ、クラウド同期、TTS
-│   │   ├── domain/                 # Pure Kotlin モデル、リーダー演算・プロトコル、本棚・統計
-│   │   ├── ui/                     # Compose 画面、デザインシステム（kit/theme/icons）、ナビゲーション、リーダー
+│   │   ├── data/                   # Room DB、DataStore、パーサー、QuickJS 拡張機能、リポジトリ、クラウド同期、TTS
+│   │   ├── domain/                 # Pure Kotlin モデル、リーダー演算・プロトコル、拡張機能コントラクト、本棚・統計
+│   │   ├── ui/                     # Compose 画面、デザインシステム（kit/theme/icons）、ナビゲーション、探す＆リーダー
 │   │   ├── AperireApplication.kt
+│   │   ├── AppWarmupCoordinator.kt
 │   │   └── MainActivity.kt
 │   ├── src/main/assets/reader/     # 静的 Web Reader アセット（reader-theme.css）
 │   ├── src/main/res/               # 多言語リソース（en / zh-rCN / ja）、XML 設定、ドロワブル
 │   ├── src/main/baseline-prof.txt  # ART AOT Baseline Profile ルール
 │   ├── src/test/                   # JUnit / Robolectric 単体テスト＆ヘッドレス Compose UI テスト
+│   ├── proguard-rules.pro          # R8 縮小・難読化ルール
 │   └── build.gradle.kts
-├── web-reader/
-│   ├── src/                        # ステージ制御、レイアウト、キャッシュ、ジェスチャー、選択、ブリッジ、テスト
-│   └── package.json
+├── assets/                         # アプリアイコン＆紹介用スクリーンショット
+├── config/detekt/                  # Detekt ＆ Compose 静的解析ルール
+├── docs/
+│   ├── architecture/               # システム・サブシステム設計仕様書
+│   ├── i18n/                       # 多言語 README（簡体字中国語 / 日本語）
+│   └── personal-drive-build.md     # 個人向け Google Drive OAuth ビルドガイド
 ├── extensions/
 │   ├── sdk/                        # 中立拡張機能 TypeScript SDK とプロトコルコントラクト
 │   └── package.json
+├── fastlane/metadata/              # ストア・F-Droid 向けリリースメタデータ
 ├── gradle/libs.versions.toml       # 集中依存関係カタログ（Compose BOM、M3E、Nav3、Room など）
-├── PRIVACY.md                      # プライバシーポリシーおよび Google API 限定使用の開示
+├── scripts/                        # Material Symbols アイコン生成（icons.ts）、直列 Gradle ラッパー＆CI スクリプト
+├── web-reader/
+│   ├── src/                        # ステージ制御、レイアウト、キャッシュ、ジェスチャー、選択、ブリッジ、テスト
+│   └── package.json
 ├── AGENTS.md                       # AI コーディングエージェント向けアーキテクチャ規約と検証方針
-└── LICENSE
+├── CHANGELOG.md                    # リリース変更履歴（release-please 管理）
+├── LICENSE                         # GNU GPL v3.0 以降
+├── PRIVACY.md                      # プライバシーポリシーおよび Google API 限定使用の開示
+└── THIRD_PARTY_NOTICES.md          # サードパーティ OSS ライセンス表記
 ```
 
 </details>
