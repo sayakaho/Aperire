@@ -4,6 +4,40 @@ All notable changes to **Aperire** are documented in this file. Subsequent relea
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3](https://github.com/sayakaho/Aperire/compare/v0.1.2...v0.1.3) (2026-12-11)
+
+
+### Features
+
+* **appearance:** add top bar reset action and merge palette preview into color style group ([34c6240](https://github.com/sayakaho/Aperire/commit/34c62400a9fdf014f981f7f12f850850bf1ea7d7))
+* **bookshelf:** add list density, progress styles, solo-group unwrapping, startup category, and new sort modes ([eaa6406](https://github.com/sayakaho/Aperire/commit/eaa640658196dde96415aa437dd0ed59427c3a4e))
+* **bookshelf:** split grid and list progress styles and refine list footer layout ([c3d1015](https://github.com/sayakaho/Aperire/commit/c3d101516f739b0b661cb83834ff43fa80be7748))
+* **reader:** add side edge brightness rail and chapter flip-peek ([b36e1bf](https://github.com/sayakaho/Aperire/commit/b36e1bf7781fa32deb9cbbe30ef705e4e6e97e21))
+* **reader:** unify side-edge slots in page settings mockup with left/right swap ([3205b54](https://github.com/sayakaho/Aperire/commit/3205b542aef79823e429f2528c92b24cdef458f6))
+* **settings:** redesign bookshelf settings with live GPU preview and grouped layout ([8b26ae7](https://github.com/sayakaho/Aperire/commit/8b26ae789ef40f9796fe4a66d63c61beca939e84))
+
+
+### Bug Fixes
+
+* **i18n:** polish localized copy and fix pluralization across locales ([6ac3c49](https://github.com/sayakaho/Aperire/commit/6ac3c49b55912a3d0567906c28f4a1f9624501d7))
+
+
+### Performance Improvements
+
+* **library:** optimize bookshelf sorting, state pipeline, and rendering hot paths ([98276d9](https://github.com/sayakaho/Aperire/commit/98276d90cccdab04da9e6faf560637d35390b80e))
+* **ui:** smooth AperireArcGauge entry reveal and eliminate storage screen entry jank ([1d64425](https://github.com/sayakaho/Aperire/commit/1d64425fb4e9bc12a324d5e6a40126daba94f3dd))
+
+
+### Refactoring
+
+* **about:** switch update channel selector to dropdown menu ([a7b5f79](https://github.com/sayakaho/Aperire/commit/a7b5f79d16f7b1762f8b2c20aecfbb52f23aa7e3))
+* **bookshelf-settings:** unify store mutations, collapse VM state and optimize preview rendering ([b89c988](https://github.com/sayakaho/Aperire/commit/b89c98895a4ea347482d7300e5ce10db7cd5cd7a))
+* **library:** split BookDetailScreen and BookshelfScreen into cohesive files ([ce1e575](https://github.com/sayakaho/Aperire/commit/ce1e575ed14e0f14667170b93b5dd01e1b7d77d6))
+* resolve detekt complexity and loop jump violations ([c5857b4](https://github.com/sayakaho/Aperire/commit/c5857b4f5b3f52ede330cd5ed177454c716275c1))
+* **settings:** replace AboutLibraries with native MD3E licenses screen ([e2e1045](https://github.com/sayakaho/Aperire/commit/e2e10456570afea8fdd4026e5930d88274a0cb90))
+* **storage:** overhaul five-category storage breakdown and cleanup workflow ([79e8fa6](https://github.com/sayakaho/Aperire/commit/79e8fa66574ae6f1da123df1e574e79a8b4b2d0a))
+* **ui:** unify arc gauge in designsystem kit with non-overlapping tiny slices ([ac46842](https://github.com/sayakaho/Aperire/commit/ac46842892bb359f8fc252a202125ddd1f0e1282))
+
 ## [0.1.2](https://github.com/sayakaho/Aperire/compare/v0.1.1...v0.1.2) (2026-12-09)
 
 
