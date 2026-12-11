@@ -20,7 +20,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -94,7 +93,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -124,6 +122,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuAction
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.kit.AperireNumberTicker
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
@@ -1324,8 +1323,8 @@ private fun WorkspaceLoadingIndicator(
                             fontWeight = FontWeight.Medium
                         )
                     }
-                    NumberTickerText(
-                        count = stage.scannedCount,
+                    AperireNumberTicker(
+                        value = stage.scannedCount,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         label = "workspace_scanning_number_ticker"
@@ -1909,47 +1908,6 @@ private fun CandidateTransferBadge(
     )
 }
 
-@Composable
-private fun NumberTickerText(
-    count: Int,
-    style: TextStyle,
-    modifier: Modifier = Modifier,
-    fontWeight: FontWeight = FontWeight.SemiBold,
-    label: String = "number_ticker"
-) {
-    AnimatedContent(
-        targetState = count,
-        contentAlignment = Alignment.Center,
-        modifier = modifier,
-        transitionSpec = {
-            if (targetState > initialState) {
-                (slideInVertically(animationSpec = MotionTokens.smoothPlacement()) { it } +
-                    fadeIn(animationSpec = MotionTokens.smoothPlacement()))
-                    .togetherWith(
-                        slideOutVertically(animationSpec = MotionTokens.smoothPlacement()) { -it } +
-                            fadeOut(animationSpec = MotionTokens.smoothPlacement())
-                    )
-            } else {
-                (slideInVertically(animationSpec = MotionTokens.smoothPlacement()) { -it } +
-                    fadeIn(animationSpec = MotionTokens.smoothPlacement()))
-                    .togetherWith(
-                        slideOutVertically(animationSpec = MotionTokens.smoothPlacement()) { it } +
-                            fadeOut(animationSpec = MotionTokens.smoothPlacement())
-                    )
-            }
-        },
-        label = label
-    ) { value ->
-        Text(
-            text = "$value",
-            style = style,
-            fontWeight = fontWeight,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ImportSplitButton(
@@ -1987,9 +1945,10 @@ private fun ImportSplitButton(
                     softWrap = false
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                NumberTickerText(
-                    count = selectedBookCount,
+                AperireNumberTicker(
+                    value = selectedBookCount,
                     style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
                     label = "split_confirm_number_ticker"
                 )
             }
@@ -2066,8 +2025,8 @@ private fun ImportSplitButton(
                             contentColor = pillContentColor,
                             modifier = Modifier.padding(start = 4.dp)
                         ) {
-                            NumberTickerText(
-                                count = selectedCategoryCount,
+                            AperireNumberTicker(
+                                value = selectedCategoryCount,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
