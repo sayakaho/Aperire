@@ -5,9 +5,10 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.domain.library.BookshelfGridProgressStyle
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfListDensity
-import com.dollchestra.aperire.domain.library.BookshelfProgressIndicatorStyle
+import com.dollchestra.aperire.domain.library.BookshelfListProgressStyle
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.Category
@@ -55,8 +56,11 @@ class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(ap
     fun setSkeuomorphicCover(enabled: Boolean) =
         updateSetting("skeuomorphicCover") { settingsStore.updateSkeuomorphicCover(enabled) }
 
-    fun setProgressIndicatorStyle(style: BookshelfProgressIndicatorStyle) =
-        updateSetting("progressIndicatorStyle") { settingsStore.updateProgressIndicatorStyle(style) }
+    fun setGridProgressStyle(style: BookshelfGridProgressStyle) =
+        updateSetting("gridProgressStyle") { settingsStore.updateGridProgressStyle(style) }
+
+    fun setListProgressStyle(style: BookshelfListProgressStyle) =
+        updateSetting("listProgressStyle") { settingsStore.updateListProgressStyle(style) }
 
     fun setShowImportOriginBadge(enabled: Boolean) =
         updateSetting("showImportOriginBadge") { settingsStore.updateShowImportOriginBadge(enabled) }

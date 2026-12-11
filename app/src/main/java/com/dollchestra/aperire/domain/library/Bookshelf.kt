@@ -795,13 +795,27 @@ enum class BookshelfListDensity {
 }
 
 /**
- * 书架书籍卡片阅读进度展示方式。
+ * 书架网格卡片阅读进度展示方式。
  */
 @Serializable
-enum class BookshelfProgressIndicatorStyle {
+enum class BookshelfGridProgressStyle {
     Hidden,
     Ring,
     BottomBar,
+    Badge;
+
+    val isVisible: Boolean
+        get() = this != Hidden
+}
+
+/**
+ * 书架列表卡片阅读进度展示方式。
+ */
+@Serializable
+enum class BookshelfListProgressStyle {
+    Hidden,
+    LinearBar,
+    Ring,
     Badge;
 
     val isVisible: Boolean
@@ -869,7 +883,8 @@ data class BookshelfSettings(
     val resumeReaderOnLaunch: Boolean = true,
     val startupCategoryKey: String? = null,
     val skeuomorphicCover: Boolean = true,
-    val progressIndicatorStyle: BookshelfProgressIndicatorStyle = BookshelfProgressIndicatorStyle.Ring,
+    val gridProgressStyle: BookshelfGridProgressStyle = BookshelfGridProgressStyle.Ring,
+    val listProgressStyle: BookshelfListProgressStyle = BookshelfListProgressStyle.LinearBar,
     val showImportOriginBadge: Boolean = true,
     val gridColumns: Int = 0,
     val sortBy: BookshelfSortBy = BookshelfSortBy.DateAdded,
@@ -929,7 +944,8 @@ data class BookshelfSettings(
             gridTitleDisplay != DEFAULT.gridTitleDisplay ||
             gridColumns != DEFAULT.gridColumns ||
             skeuomorphicCover != DEFAULT.skeuomorphicCover ||
-            progressIndicatorStyle != DEFAULT.progressIndicatorStyle ||
+            gridProgressStyle != DEFAULT.gridProgressStyle ||
+            listProgressStyle != DEFAULT.listProgressStyle ||
             showImportOriginBadge != DEFAULT.showImportOriginBadge ||
             showCategoryCount != DEFAULT.showCategoryCount ||
             unwrapSingleBookGroups != DEFAULT.unwrapSingleBookGroups ||
@@ -944,7 +960,8 @@ data class BookshelfSettings(
         gridTitleDisplay = DEFAULT.gridTitleDisplay,
         gridColumns = DEFAULT.gridColumns,
         skeuomorphicCover = DEFAULT.skeuomorphicCover,
-        progressIndicatorStyle = DEFAULT.progressIndicatorStyle,
+        gridProgressStyle = DEFAULT.gridProgressStyle,
+        listProgressStyle = DEFAULT.listProgressStyle,
         showImportOriginBadge = DEFAULT.showImportOriginBadge,
         showCategoryCount = DEFAULT.showCategoryCount,
         unwrapSingleBookGroups = DEFAULT.unwrapSingleBookGroups,

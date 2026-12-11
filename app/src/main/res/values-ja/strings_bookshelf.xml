@@ -251,11 +251,12 @@
     <string name="bookshelf_settings_startup_category_desc">アプリ起動時に開く本棚カテゴリを選択</string>
     <string name="bookshelf_settings_startup_category_last">前回を記憶</string>
     <string name="bookshelf_settings_show_progress_indicator">読書進捗</string>
-    <string name="bookshelf_settings_show_progress_indicator_desc">書籍カードでの読書進捗の表示方法を選択</string>
     <string name="bookshelf_settings_progress_hidden">非表示</string>
     <string name="bookshelf_settings_progress_ring">リング</string>
-    <string name="bookshelf_settings_progress_bottom_bar">下部バー</string>
+    <string name="bookshelf_settings_progress_cover_bar">表紙下部バー</string>
     <string name="bookshelf_settings_progress_badge">パーセントバッジ</string>
+    <string name="bookshelf_settings_progress_linear_bar">プログレスバー</string>
+    <string name="bookshelf_settings_progress_pill">パーセントピル</string>
     <string name="bookshelf_settings_show_import_origin_badge">保存先バッジを表示</string>
     <string name="bookshelf_settings_show_import_origin_badge_desc">ローカル・クラウド・オンラインの取得元を表示</string>
     <string name="bookshelf_settings_section_cover_badges">表紙とバッジ</string>

@@ -7,10 +7,11 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
+import com.dollchestra.aperire.domain.library.BookshelfGridProgressStyle
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfListDensity
-import com.dollchestra.aperire.domain.library.BookshelfProgressIndicatorStyle
+import com.dollchestra.aperire.domain.library.BookshelfListProgressStyle
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchScope
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
@@ -104,12 +105,21 @@ val BookshelfListDensity.labelRes: Int
     }
 
 @get:StringRes
-val BookshelfProgressIndicatorStyle.labelRes: Int
+val BookshelfGridProgressStyle.labelRes: Int
     get() = when (this) {
-        BookshelfProgressIndicatorStyle.Hidden -> R.string.bookshelf_settings_progress_hidden
-        BookshelfProgressIndicatorStyle.Ring -> R.string.bookshelf_settings_progress_ring
-        BookshelfProgressIndicatorStyle.BottomBar -> R.string.bookshelf_settings_progress_bottom_bar
-        BookshelfProgressIndicatorStyle.Badge -> R.string.bookshelf_settings_progress_badge
+        BookshelfGridProgressStyle.Hidden -> R.string.bookshelf_settings_progress_hidden
+        BookshelfGridProgressStyle.Ring -> R.string.bookshelf_settings_progress_ring
+        BookshelfGridProgressStyle.BottomBar -> R.string.bookshelf_settings_progress_cover_bar
+        BookshelfGridProgressStyle.Badge -> R.string.bookshelf_settings_progress_badge
+    }
+
+@get:StringRes
+val BookshelfListProgressStyle.labelRes: Int
+    get() = when (this) {
+        BookshelfListProgressStyle.Hidden -> R.string.bookshelf_settings_progress_hidden
+        BookshelfListProgressStyle.LinearBar -> R.string.bookshelf_settings_progress_linear_bar
+        BookshelfListProgressStyle.Ring -> R.string.bookshelf_settings_progress_ring
+        BookshelfListProgressStyle.Badge -> R.string.bookshelf_settings_progress_pill
     }
 
 @get:StringRes

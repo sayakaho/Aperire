@@ -48,7 +48,8 @@ class BookshelfTest {
         assertTrue(defaultSettings.resumeReaderOnLaunch)
         assertEquals(null, defaultSettings.startupCategoryKey)
         assertTrue(defaultSettings.skeuomorphicCover)
-        assertEquals(BookshelfProgressIndicatorStyle.Ring, defaultSettings.progressIndicatorStyle)
+        assertEquals(BookshelfGridProgressStyle.Ring, defaultSettings.gridProgressStyle)
+        assertEquals(BookshelfListProgressStyle.LinearBar, defaultSettings.listProgressStyle)
         assertEquals(0, defaultSettings.gridColumns)
         assertEquals(BookshelfSortBy.DateAdded, defaultSettings.sortBy)
         assertEquals(BookshelfSortOrder.Descending, defaultSettings.sortOrder)
@@ -63,7 +64,8 @@ class BookshelfTest {
     fun hasCustomPreferences_andWithDefaultPreferences_coverNewSettings() {
         val customized = BookshelfSettings(
             listDensity = BookshelfListDensity.Compact,
-            progressIndicatorStyle = BookshelfProgressIndicatorStyle.BottomBar,
+            gridProgressStyle = BookshelfGridProgressStyle.BottomBar,
+            listProgressStyle = BookshelfListProgressStyle.Badge,
             unwrapSingleBookGroups = true,
             startupCategoryKey = BookshelfCategory.All.key,
             categoryViewConfigs = mapOf(
@@ -75,7 +77,8 @@ class BookshelfTest {
         val reset = customized.withDefaultPreferences()
         assertFalse(reset.hasCustomPreferences())
         assertEquals(BookshelfListDensity.Standard, reset.listDensity)
-        assertEquals(BookshelfProgressIndicatorStyle.Ring, reset.progressIndicatorStyle)
+        assertEquals(BookshelfGridProgressStyle.Ring, reset.gridProgressStyle)
+        assertEquals(BookshelfListProgressStyle.LinearBar, reset.listProgressStyle)
         assertFalse(reset.unwrapSingleBookGroups)
         assertEquals(null, reset.startupCategoryKey)
         assertEquals(1, reset.categoryViewConfigs.size)
@@ -202,10 +205,14 @@ class BookshelfTest {
         assertEquals(R.string.bookshelf_settings_view_list, BookshelfViewMode.List.labelRes)
         assertEquals(R.string.bookshelf_settings_list_density_standard, BookshelfListDensity.Standard.labelRes)
         assertEquals(R.string.bookshelf_settings_list_density_compact, BookshelfListDensity.Compact.labelRes)
-        assertEquals(R.string.bookshelf_settings_progress_hidden, BookshelfProgressIndicatorStyle.Hidden.labelRes)
-        assertEquals(R.string.bookshelf_settings_progress_ring, BookshelfProgressIndicatorStyle.Ring.labelRes)
-        assertEquals(R.string.bookshelf_settings_progress_bottom_bar, BookshelfProgressIndicatorStyle.BottomBar.labelRes)
-        assertEquals(R.string.bookshelf_settings_progress_badge, BookshelfProgressIndicatorStyle.Badge.labelRes)
+        assertEquals(R.string.bookshelf_settings_progress_hidden, BookshelfGridProgressStyle.Hidden.labelRes)
+        assertEquals(R.string.bookshelf_settings_progress_ring, BookshelfGridProgressStyle.Ring.labelRes)
+        assertEquals(R.string.bookshelf_settings_progress_cover_bar, BookshelfGridProgressStyle.BottomBar.labelRes)
+        assertEquals(R.string.bookshelf_settings_progress_badge, BookshelfGridProgressStyle.Badge.labelRes)
+        assertEquals(R.string.bookshelf_settings_progress_hidden, BookshelfListProgressStyle.Hidden.labelRes)
+        assertEquals(R.string.bookshelf_settings_progress_linear_bar, BookshelfListProgressStyle.LinearBar.labelRes)
+        assertEquals(R.string.bookshelf_settings_progress_ring, BookshelfListProgressStyle.Ring.labelRes)
+        assertEquals(R.string.bookshelf_settings_progress_pill, BookshelfListProgressStyle.Badge.labelRes)
     }
 
     @Test

@@ -267,11 +267,12 @@
     <string name="bookshelf_settings_startup_category_desc">Choose which category opens when the app starts</string>
     <string name="bookshelf_settings_startup_category_last">Remember last</string>
     <string name="bookshelf_settings_show_progress_indicator">Reading progress</string>
-    <string name="bookshelf_settings_show_progress_indicator_desc">Choose how reading progress appears on book cards</string>
     <string name="bookshelf_settings_progress_hidden">Hidden</string>
     <string name="bookshelf_settings_progress_ring">Ring</string>
-    <string name="bookshelf_settings_progress_bottom_bar">Bottom bar</string>
+    <string name="bookshelf_settings_progress_cover_bar">Cover bottom bar</string>
     <string name="bookshelf_settings_progress_badge">Percentage badge</string>
+    <string name="bookshelf_settings_progress_linear_bar">Progress bar</string>
+    <string name="bookshelf_settings_progress_pill">Percentage pill</string>
     <string name="bookshelf_settings_show_import_origin_badge">Show source badge</string>
     <string name="bookshelf_settings_show_import_origin_badge_desc">Mark local, cloud, or online book sources</string>
     <string name="bookshelf_settings_section_cover_badges">Covers &amp; badges</string>

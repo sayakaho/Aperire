@@ -100,7 +100,7 @@ class HistoryViewModel(application: Application) : AndroidViewModel(application)
             ),
             progressMap = progressMap,
             skeuomorphicCover = settings.skeuomorphicCover,
-            showProgressIndicator = settings.progressIndicatorStyle.isVisible,
+            showProgressIndicator = settings.listProgressStyle.isVisible,
         )
     }
         .flowOn(Dispatchers.Default)

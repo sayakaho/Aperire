@@ -12,11 +12,12 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
+import com.dollchestra.aperire.domain.library.BookshelfGridProgressStyle
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfListDensity
+import com.dollchestra.aperire.domain.library.BookshelfListProgressStyle
 import com.dollchestra.aperire.domain.library.BookshelfPinnedGroup
-import com.dollchestra.aperire.domain.library.BookshelfProgressIndicatorStyle
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
@@ -83,7 +84,8 @@ class BookshelfSettingsStore(context: Context) {
         val RESUME_READER_ON_LAUNCH = booleanPreferencesKey("resume_reader_on_launch")
         val STARTUP_CATEGORY_KEY = stringPreferencesKey("startup_category_key")
         val SKEUOMORPHIC_COVER = booleanPreferencesKey("skeuomorphic_cover")
-        val PROGRESS_INDICATOR_STYLE = stringPreferencesKey("progress_indicator_style")
+        val GRID_PROGRESS_STYLE = stringPreferencesKey("grid_progress_style")
+        val LIST_PROGRESS_STYLE = stringPreferencesKey("list_progress_style")
         val SHOW_IMPORT_ORIGIN_BADGE = booleanPreferencesKey("show_import_origin_badge")
         val GRID_COLUMNS = intPreferencesKey("grid_columns")
         val SORT_BY = stringPreferencesKey("sort_by")
@@ -190,8 +192,12 @@ class BookshelfSettingsStore(context: Context) {
         mutateSettings { it.copy(skeuomorphicCover = enabled) }
     }
 
-    suspend fun updateProgressIndicatorStyle(style: BookshelfProgressIndicatorStyle) {
-        mutateSettings { it.copy(progressIndicatorStyle = style) }
+    suspend fun updateGridProgressStyle(style: BookshelfGridProgressStyle) {
+        mutateSettings { it.copy(gridProgressStyle = style) }
+    }
+
+    suspend fun updateListProgressStyle(style: BookshelfListProgressStyle) {
+        mutateSettings { it.copy(listProgressStyle = style) }
     }
 
     suspend fun updateShowImportOriginBadge(enabled: Boolean) {
@@ -470,7 +476,8 @@ class BookshelfSettingsStore(context: Context) {
             resumeReaderOnLaunch = this[Keys.RESUME_READER_ON_LAUNCH] ?: defaults.resumeReaderOnLaunch,
             startupCategoryKey = this[Keys.STARTUP_CATEGORY_KEY]?.takeIf { it.isNotBlank() },
             skeuomorphicCover = this[Keys.SKEUOMORPHIC_COVER] ?: defaults.skeuomorphicCover,
-            progressIndicatorStyle = this[Keys.PROGRESS_INDICATOR_STYLE].toEnumOrDefault(defaults.progressIndicatorStyle),
+            gridProgressStyle = this[Keys.GRID_PROGRESS_STYLE].toEnumOrDefault(defaults.gridProgressStyle),
+            listProgressStyle = this[Keys.LIST_PROGRESS_STYLE].toEnumOrDefault(defaults.listProgressStyle),
             showImportOriginBadge = this[Keys.SHOW_IMPORT_ORIGIN_BADGE] ?: defaults.showImportOriginBadge,
             gridColumns = (this[Keys.GRID_COLUMNS] ?: defaults.gridColumns).coerceAtLeast(0),
             sortBy = this[Keys.SORT_BY].toEnumOrDefault(defaults.sortBy),
@@ -493,8 +500,11 @@ class BookshelfSettingsStore(context: Context) {
         if (prev.gridTitleDisplay != next.gridTitleDisplay) this[Keys.GRID_TITLE_DISPLAY] = next.gridTitleDisplay.name
         if (prev.gridColumns != next.gridColumns) this[Keys.GRID_COLUMNS] = next.gridColumns
         if (prev.skeuomorphicCover != next.skeuomorphicCover) this[Keys.SKEUOMORPHIC_COVER] = next.skeuomorphicCover
-        if (prev.progressIndicatorStyle != next.progressIndicatorStyle) {
-            this[Keys.PROGRESS_INDICATOR_STYLE] = next.progressIndicatorStyle.name
+        if (prev.gridProgressStyle != next.gridProgressStyle) {
+            this[Keys.GRID_PROGRESS_STYLE] = next.gridProgressStyle.name
+        }
+        if (prev.listProgressStyle != next.listProgressStyle) {
+            this[Keys.LIST_PROGRESS_STYLE] = next.listProgressStyle.name
         }
         if (prev.showImportOriginBadge != next.showImportOriginBadge) {
             this[Keys.SHOW_IMPORT_ORIGIN_BADGE] = next.showImportOriginBadge

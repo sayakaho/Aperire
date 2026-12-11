@@ -251,11 +251,12 @@
     <string name="bookshelf_settings_startup_category_desc">选择打开应用时默认进入的书架分类</string>
     <string name="bookshelf_settings_startup_category_last">记住上次打开</string>
     <string name="bookshelf_settings_show_progress_indicator">阅读进度</string>
-    <string name="bookshelf_settings_show_progress_indicator_desc">选择书籍卡片上的阅读进度呈现方式</string>
     <string name="bookshelf_settings_progress_hidden">隐藏</string>
     <string name="bookshelf_settings_progress_ring">圆环</string>
-    <string name="bookshelf_settings_progress_bottom_bar">底部进度条</string>
+    <string name="bookshelf_settings_progress_cover_bar">封面底条</string>
     <string name="bookshelf_settings_progress_badge">百分比角标</string>
+    <string name="bookshelf_settings_progress_linear_bar">线性进度条</string>
+    <string name="bookshelf_settings_progress_pill">百分比胶囊</string>
     <string name="bookshelf_settings_show_import_origin_badge">显示来源角标</string>
     <string name="bookshelf_settings_show_import_origin_badge_desc">标注书籍的本地、云端或在线来源</string>
     <string name="bookshelf_settings_section_cover_badges">封面与角标</string>

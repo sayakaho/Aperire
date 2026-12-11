@@ -1183,14 +1183,16 @@ fun BookshelfContent(
 
             val cardStyle = remember(
                 settings.skeuomorphicCover,
-                settings.progressIndicatorStyle,
+                settings.gridProgressStyle,
+                settings.listProgressStyle,
                 settings.showImportOriginBadge,
                 settings.gridTitleDisplay,
                 settings.listDensity,
             ) {
                 BookCardStyle(
                     skeuomorphicCover = settings.skeuomorphicCover,
-                    progressIndicatorStyle = settings.progressIndicatorStyle,
+                    gridProgressStyle = settings.gridProgressStyle,
+                    listProgressStyle = settings.listProgressStyle,
                     showImportOriginBadge = settings.showImportOriginBadge,
                     gridTitleDisplay = settings.gridTitleDisplay,
                     listDensity = settings.listDensity,
@@ -3246,14 +3248,16 @@ private fun BookshelfCategoryPage(
     }
     val pageCardStyle = remember(
         pageSettings.skeuomorphicCover,
-        pageSettings.progressIndicatorStyle,
+        pageSettings.gridProgressStyle,
+        pageSettings.listProgressStyle,
         pageSettings.showImportOriginBadge,
         pageSettings.gridTitleDisplay,
         pageSettings.listDensity,
     ) {
         BookCardStyle(
             skeuomorphicCover = pageSettings.skeuomorphicCover,
-            progressIndicatorStyle = pageSettings.progressIndicatorStyle,
+            gridProgressStyle = pageSettings.gridProgressStyle,
+            listProgressStyle = pageSettings.listProgressStyle,
             showImportOriginBadge = pageSettings.showImportOriginBadge,
             gridTitleDisplay = pageSettings.gridTitleDisplay,
             listDensity = pageSettings.listDensity,
@@ -4400,15 +4404,32 @@ private fun MutableList<CurtainRoundedRect>.appendListRevealCurtainShapes(
             textY += authorH + lineGap
             add(CurtainRoundedRect(Offset(textLeft, textY), Size(textWidth * 0.60f, descH), textCorner, boneFaint))
         }
-        if (cardStyle.progressIndicatorStyle.isVisible) {
-            add(
-                CurtainRoundedRect(
-                    Offset(textLeft, cardTop + cardHeight - innerPad - 4.dp.toPx() - progressH),
-                    Size(textWidth, progressH),
-                    progressCorner,
-                    boneLight,
+        when (cardStyle.listProgressStyle) {
+            com.dollchestra.aperire.domain.library.BookshelfListProgressStyle.LinearBar -> {
+                add(
+                    CurtainRoundedRect(
+                        Offset(textLeft, cardTop + cardHeight - innerPad - 4.dp.toPx() - progressH),
+                        Size(textWidth, progressH),
+                        progressCorner,
+                        boneLight,
+                    )
                 )
-            )
+            }
+            com.dollchestra.aperire.domain.library.BookshelfListProgressStyle.Ring,
+            com.dollchestra.aperire.domain.library.BookshelfListProgressStyle.Badge -> {
+                val pillW = 36.dp.toPx().coerceAtMost(textWidth)
+                val pillH = 10.dp.toPx()
+                val pillCorner = CornerRadius(pillH / 2f, pillH / 2f)
+                add(
+                    CurtainRoundedRect(
+                        Offset(textLeft + textWidth - pillW, cardTop + cardHeight - innerPad - 4.dp.toPx() - pillH),
+                        Size(pillW, pillH),
+                        pillCorner,
+                        boneLight,
+                    )
+                )
+            }
+            com.dollchestra.aperire.domain.library.BookshelfListProgressStyle.Hidden -> Unit
         }
         cardTop += cardHeight + cardGap
     }

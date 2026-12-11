@@ -29,6 +29,7 @@ import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolBook
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolBookmark
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolBookmarkBorder
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolBookmarks
+import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolBrandingWatermark
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolBrightness6
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolBrightnessAuto
 import com.dollchestra.aperire.ui.designsystem.icons.symbols.getSymbolBrightnessHigh
@@ -194,6 +195,7 @@ object AperireIcons {
     val Bookmark: ImageVector get() = getSymbolBookmark()
     val BookmarkBorder: ImageVector get() = getSymbolBookmarkBorder()
     val Bookmarks: ImageVector get() = getSymbolBookmarks()
+    val BrandingWatermark: ImageVector get() = getSymbolBrandingWatermark()
     val Brightness6: ImageVector get() = getSymbolBrightness6()
     val BrightnessAuto: ImageVector get() = getSymbolBrightnessAuto()
     val BrightnessHigh: ImageVector get() = getSymbolBrightnessHigh()

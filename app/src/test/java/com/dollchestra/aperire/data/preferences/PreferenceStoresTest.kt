@@ -8,7 +8,8 @@ import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfListDensity
-import com.dollchestra.aperire.domain.library.BookshelfProgressIndicatorStyle
+import com.dollchestra.aperire.domain.library.BookshelfGridProgressStyle
+import com.dollchestra.aperire.domain.library.BookshelfListProgressStyle
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.GroupAliasRule
@@ -408,7 +409,8 @@ class PreferenceStoresTest {
 
         store.updateViewMode(BookshelfViewMode.List)
         store.updateListDensity(BookshelfListDensity.Compact)
-        store.updateProgressIndicatorStyle(BookshelfProgressIndicatorStyle.BottomBar)
+        store.updateGridProgressStyle(BookshelfGridProgressStyle.BottomBar)
+        store.updateListProgressStyle(BookshelfListProgressStyle.Badge)
         store.updateStartupCategoryKey(deletedKey)
         store.updateCategoryViewConfig(deletedKey) { it.copy(viewMode = BookshelfViewMode.List) }
         store.updateCategoryViewConfig(keptKey) { it.copy(groupBy = BookshelfGroupBy.Author) }
@@ -418,7 +420,8 @@ class PreferenceStoresTest {
         val current = store.settingsState.value
         assertEquals(BookshelfViewMode.List, current.viewMode)
         assertEquals(BookshelfListDensity.Compact, current.listDensity)
-        assertEquals(BookshelfProgressIndicatorStyle.BottomBar, current.progressIndicatorStyle)
+        assertEquals(BookshelfGridProgressStyle.BottomBar, current.gridProgressStyle)
+        assertEquals(BookshelfListProgressStyle.Badge, current.listProgressStyle)
         assertEquals(deletedKey, current.startupCategoryKey)
         assertEquals(2, current.categoryViewConfigs.size)
         assertEquals(listOf(aliasRule), current.groupAliasRules)

@@ -64,6 +64,9 @@
     "Bookmarks": {
       "symbol": "bookmarks"
     },
+    "BrandingWatermark": {
+      "symbol": "branding_watermark"
+    },
     "Brightness6": {
       "symbol": "brightness_6"
     },
