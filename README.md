@@ -14,6 +14,8 @@
 [![Material 3](https://img.shields.io/badge/Material%203-Expressive-6750A4.svg)](https://m3.material.io/)
 [![License](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
+**English** · [简体中文](docs/i18n/README.zh-CN.md) · [日本語](docs/i18n/README.ja.md)
+
 [Website](https://aperire.dollchestra.com) · [Overview](#overview) · [Screenshots](#screenshots) · [Download](#download) · [Features](#features) · [Requirements](#requirements) · [Build & Run](#build--run) · [Architecture](#architecture) · [Privacy](#privacy) · [License](#license)
 
 <br />
@@ -218,7 +220,7 @@ Comprehensive architectural documentation, technical specifications, and contrib
 
 - **Architecture**: [System Overview](docs/architecture/overview.md) · [Directory Structure](docs/architecture/directory-structure.md) · [Web Reader Engine](docs/architecture/web-reader-engine.md) · [Extension Engine](docs/architecture/extensions.md) · [TXT Pipeline](docs/architecture/txt-pipeline.md) · [Data Persistence](docs/architecture/data-persistence.md) · [Cloud Sync](docs/architecture/cloud-sync.md)
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution guidelines and [`AGENTS.md`](AGENTS.md) for coding agent rules and invariants.
+See [`CONTRIBUTING.md`](.github/CONTRIBUTING.md) for contribution guidelines and [`AGENTS.md`](AGENTS.md) for coding agent rules and invariants.
 
 ## Privacy
 

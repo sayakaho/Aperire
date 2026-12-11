@@ -1,0 +1,231 @@
+<div align="center">
+
+<img src="../../assets/app-icon.svg" width="120" height="120" alt="Aperire 图标" />
+
+# Aperire
+
+**本地优先、可扩展的 Android 电子书阅读器（支持 EPUB、MOBI、AZW3 与 TXT），基于 Jetpack Compose、Navigation 3 与 Material 3 Expressive 构建，搭载统一 TypeScript 阅读舞台与沙箱化 QuickJS 书源扩展引擎。**
+
+[![Release](https://img.shields.io/github/v/release/sayakaho/Aperire?sort=semver&label=Release)](https://github.com/sayakaho/Aperire/releases/latest)
+[![Nightly](https://img.shields.io/badge/Nightly-Pre--release-0F766E)](https://github.com/sayakaho/Aperire/releases/tag/nightly)
+[![CI](https://github.com/sayakaho/Aperire/actions/workflows/ci.yml/badge.svg)](https://github.com/sayakaho/Aperire/actions/workflows/ci.yml)
+[![Android](https://img.shields.io/badge/Android-12%2B-3DDC84.svg)](https://developer.android.com/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF.svg)](https://kotlinlang.org/)
+[![Material 3](https://img.shields.io/badge/Material%203-Expressive-6750A4.svg)](https://m3.material.io/)
+[![License](https://img.shields.io/badge/License-GPLv3-blue.svg)](../../LICENSE)
+
+[English](../../README.md) · **简体中文** · [日本語](README.ja.md)
+
+[官方网站](https://aperire.dollchestra.com) · [简介](#简介) · [界面预览](#界面预览) · [下载](#下载) · [功能特性](#功能特性) · [环境要求](#环境要求) · [构建与运行](#构建与运行) · [架构设计](#架构设计) · [隐私说明](#隐私说明) · [开源许可](#开源许可)
+
+<br />
+
+<img src="../../assets/screenshots/cover.jpg" width="840" alt="Aperire — 翻开书页，如花轻绽。" />
+
+</div>
+
+## 简介
+
+**Aperire** 是一款本地优先、可扩展的 Android 电子书阅读器，专注于克制优雅的排版、顺滑的物理触感与确定性的渲染体验。本地 `EPUB`、`MOBI`、`AZW3` 与 `TXT` 书籍均可通过目录扫描、云端存储或 Android 系统的**打开方式** / **分享**面板直接导入。Aperire 本身不内置任何在线书城或内容书源；如有需要，用户可自行添加外部第三方扩展仓库，驱动沙箱化的**发现**引擎（支持在线流式阅读与 EPUB3 离线缓存）。无论是本地书籍还是远程章节，均经由预结构化 HTML 管线输入持久化虚拟域名 WebView 中的 TypeScript 阅读舞台渲染，而外层界面、封面转场、书架管理、朗读（TTS）与数据持久化则由原生 Jetpack Compose 统一编排。
+
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="../../assets/screenshots/phone-shelf.webp" width="100%" alt="书架与悬浮导航栏" />
+      <br />
+      <sub><b>书架</b> · 悬浮导航栏</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="../../assets/screenshots/phone-reader-controls.webp" width="100%" alt="分页阅读与悬浮控制面板" />
+      <br />
+      <sub><b>阅读器</b> · 分页与控制面板</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="../../assets/screenshots/phone-theme-panel.webp" width="100%" alt="阅读主题与 WCAG 对比度检测" />
+      <br />
+      <sub><b>主题</b> · 对比度与配色方案</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="../../assets/screenshots/phone-theme-oled.webp" width="100%" alt="纯黑 OLED 深色模式下的竖排右翻与注音排版" />
+      <br />
+      <sub><b>竖排右翻</b> · 纯黑 OLED</sub>
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="../../assets/screenshots/tablet-reader-spread.webp" width="100%" alt="平板双页对开阅读布局" />
+      <br />
+      <sub><b>平板</b> · 双栏对开布局</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="../../assets/screenshots/tablet-reader-sidesheet.webp" width="100%" alt="平板竖排右翻与侧边排版设置栏" />
+      <br />
+      <sub><b>平板</b> · 竖排右翻与侧边排版栏</sub>
+    </td>
+  </tr>
+</table>
+
+## 下载
+
+- **稳定版（Stable）**：从 [Aperire 官方网站](https://aperire.dollchestra.com)（[直链 APK](https://dl.aperire.dollchestra.com/latest) · [SHA-256](https://dl.aperire.dollchestra.com/latest/sha256)）或 [GitHub Releases](https://github.com/sayakaho/Aperire/releases/latest) 下载最新签名 APK（附带 `SHA256SUMS.txt` 与 SLSA 构建溯源证明）。
+- **每日构建（Nightly）**：基于 `main` 分支自动构建的滚动预览版，可于 [GitHub Nightly](https://github.com/sayakaho/Aperire/releases/tag/nightly) 获取（[直链 APK](https://github.com/sayakaho/Aperire/releases/download/nightly/Aperire-Nightly.apk)）——采用独立包名（`com.dollchestra.aperire.nightly`），可与稳定版共存安装。
+- **系统要求**：Android 12（`API 31`）及以上版本。
+- **应用内更新**：在应用内前往 **设置 → 关于 → 检查更新** 即可检测并安装更新（可在 **更新渠道** 中切换发布分支）。
+
+## 功能特性
+
+- **统一 Web 阅读舞台（`EPUB` / `MOBI` / `AZW3` / `TXT` / 在线连载）**：由独立 TypeScript 引擎（`web-reader`）驱动的高流畅度章节渲染，客户端零 DOM 重排，同时支持本地归档与按需在线流式加载及保守预读。
+  - **分页、上下滚动与竖排右翻（Vertical-RTL）模式**：自由切换横向多栏分页、连续纵向滚动与竖排从右向左排版，配合阻尼下拉切章交互与双层章节缓存。
+  - **阅读与研读工具**：多级目录树、全书插图画廊、全文检索、书签、文本划词操作（复制、搜索、分享、朗读及系统文本菜单）、系统文本转语音（TTS）朗读、自动翻页以及简繁中文转换。
+- **可选扩展引擎与「发现」**：零内置在线书源；在用户安装扩展前，**发现**标签页默认隐藏（可在 **设置 → 书籍管理 → 发现标签页** 中自定义显示策略）。
+  - **沙箱化 QuickJS 运行时**：按需添加外部 HTTPS 扩展仓库并安装第三方扩展，具备显式域名权限确认、清单级域名白名单约束、主机级请求限流、无 Cookie 公共图片拉取、可选 Keystore 加密 WebView 登录 Cookie 及强制 SHA-256 完整性校验。
+- **Material 3 Expressive 界面与深度定制**：基于 Jetpack Compose、Material 3 Expressive 设计体系与 Jetpack Navigation 3 构建（依赖版本见 [`gradle/libs.versions.toml`](../../gradle/libs.versions.toml)），支持预测性返回手势与封面展开阅读转场。
+  - **自适应视觉层级与动效**：全面屏 Edge-to-Edge 布局、集成全局搜索的悬浮导航栏、分段式设置列表、动态取色（`material-kolor`）、色阶调色板预览与弹簧物理过渡动效。
+  - **精选主题与自定义排版**：内置配对的浅色/深色阅读主题、自定义主题编辑、外部字体导入（`TTF`/`OTF`），以及集成 Sora 编辑器的自定义 CSS 样式编辑。
+- **书架、外部导入、历史与统计**：支持从文件管理器和聊天软件直接打开或分享导入书籍（`ACTION_VIEW` / `ACTION_SEND`），本地与远程书籍统一归档管理，支持自定义分类与自动归类规则、智能 TXT 编码识别与正则分章、阅读历史时间轴及阅读数据统计。
+- **存储管理、本地备份与云端同步**：查看单本书籍存储占用明细、配置定时本地自动备份，并可选通过 **Google Drive**、**OneDrive**、**WebDAV**（支持 `HTTPS` 及局域网/NAS `HTTP` 与用户自定义 CA 证书）或 **S3 兼容存储**同步阅读数据与传输书籍。
+- **多语言界面**：原生支持英文、简体中文（`zh-rCN`）与日文（`ja`）。
+
+## 环境要求
+
+| 依赖项 | 版本 / 要求 | 适用范围 |
+| :--- | :--- | :--- |
+| **Android 设备 / 模拟器** | Android 12+（`minSdk 31`, `targetSdk 36`, `compileSdk 37`） | 运行时 |
+| **JDK** | JDK 21+（Gradle Daemon；`compileOptions` 目标为 Java 17） | 构建 |
+| **Android Studio** | 推荐 Narwhal / Otter 及以上版本 | IDE |
+| **Bun** | `>= 1.x` | 打包 `web-reader`（由 Gradle 自动调用）及对 `extensions/sdk` 进行类型检查 |
+
+## 构建与运行
+
+### 从源码构建
+
+```bash
+git clone https://github.com/sayakaho/Aperire.git
+cd Aperire
+```
+
+1. 确保 `local.properties` 已正确指向 Android SDK（`sdk.dir=...`），且 `bun` 在 `PATH` 中可用。
+2. 构建并将 Debug APK 安装至已连接的真机或模拟器（Gradle 构建过程中会自动执行 `buildWebReader`）：
+   ```bash
+   ./gradlew installDebug
+   ```
+3. *（可选）* 如需对 `web-reader/` 或 `extensions/` SDK 契约执行 TypeScript 类型检查或单元测试，先安装一次开发依赖：
+   ```bash
+   bun install --cwd web-reader && bun run --cwd web-reader typecheck && bun test --cwd web-reader
+   bun install --cwd extensions && bun run --cwd extensions typecheck
+   ```
+
+### 常用开发命令
+
+所有构建、静态检查与测试任务均可直接通过 `./gradlew` 与 `bun` 执行：
+
+| 用途 | 命令 |
+| :--- | :--- |
+| **快速 Kotlin 类型检查** | `./gradlew compileDebugKotlin` |
+| **Detekt + Compose 规则检查** | `./gradlew detekt` / `./gradlew detektDiff` |
+| **Android Lint** | `./gradlew lintDebug` |
+| **全量静态诊断** | `./gradlew staticCheck --continue` |
+| **Web Reader 类型检查** | `bun run --cwd web-reader typecheck` *（或 `./gradlew checkWebReader`）* |
+| **打包 Web Reader JS** | `./gradlew buildWebReader` *（构建 APK 时自动执行）* |
+| **运行 Web Reader 单元测试** | `bun test --cwd web-reader` *（或 `./gradlew testWebReader`）* |
+| **扩展 SDK 类型检查** | `bun run --cwd extensions typecheck` *（或 `./gradlew checkExtensions`）* |
+| **运行全部 Kotlin 单元测试** | `./gradlew testDebugUnitTest` |
+| **运行指定单元测试** | `./gradlew testDebugUnitTest --tests "*<Name>*"` |
+| **构建 Debug APK** | `./gradlew assembleDebug` |
+| **增量安装并在设备运行** | `./gradlew runDebug` |
+
+### 版本发布与个人构建
+
+版本发布遵循语义化版本规范（`vMAJOR.MINOR.PATCH`），通过 [`.github/workflows/release-please.yml`](../../.github/workflows/release-please.yml) 与 [`.github/workflows/release.yml`](../../.github/workflows/release.yml) 自动完成：合并 Release PR（或推送 `v*` 标签）后将自动更新 [`CHANGELOG.md`](../../CHANGELOG.md)、签名 `Aperire-<version>.apk`、生成附带 SLSA 构建溯源证明的 `SHA256SUMS.txt`、发布至 GitHub Releases，并同步分发至 [`dl.aperire.dollchestra.com`](https://dl.aperire.dollchestra.com/latest)。
+
+如需使用自己的 Google Cloud 项目启用完整的 Google Drive 目录浏览权限（`drive.readonly`），请参阅 [个人构建指南](../personal-drive-build.md)（通过 [`.github/workflows/personal-release.yml`](../../.github/workflows/personal-release.yml) 零代码修改即可支持）。
+
+## 架构设计
+
+Aperire 在三层 Kotlin 单向边界架构之上，搭配隔离的 TypeScript 阅读舞台引擎：
+
+```text
+app/（单模块分层架构）
+   │
+   ├──► ui/ — Jetpack Compose 表现层与阅读器外框
+   │       ├── Material 3 Expressive 页面、悬浮导航栏、统一搜索与分段列表
+   │       ├── Navigation 3 路由、预测性返回、封面转场与外部导入
+   │       ├── 发现源信息流、远程作品详情、WebView 站点登录与扩展管理
+   │       └── ReaderWebCanvas、WebEngineController、BookAssetProvider 及 TTS/搜索面板
+   │
+   ├──► domain/ — 100% 纯 Kotlin 领域核心
+   │       ├── Book、BookFormat、Chapter、Bookmark 与存储异常契约
+   │       ├── ReadingSettings、SeekMath、GestureMath 与 BridgeProtocol
+   │       ├── ExtensionContracts、ExtensionModels 与 RemoteBookBinding
+   │       └── 书架分类、ReadingStatistics、CloudSync 与 VersionMath
+   │
+   └──► data/ — 单一真实源（SSOT）
+           ├── Room（KSP）+ DataStore Preferences + Keystore AES-GCM 加密
+           ├── 应用私有沙箱存储、本地自动备份与系统 TTS
+           ├── TXT（TxtParser）、EPUB（EpubParser）与 MOBI/AZW3（MobiParser）解析管线
+           ├── QuickJS 扩展运行时、域名白名单 HTTP 桥、加密 Cookie 与 EPUB3 构建器
+           └── Google Drive、OneDrive、WebDAV 与 S3 兼容远程同步/传输网关
+
+web-reader/ — TypeScript 阅读舞台（由 Gradle + Bun 自动打包）
+   └──► app/build/generated/webReaderAssets/reader/reader-bridge.js
+           ├── 持久化 App Shell、双层 ChapterCache 与舞台生命周期管理
+           ├── 横向多栏分页、连续纵向滚动与竖排右翻布局引擎
+           └── 触摸手势、阻尼越界拉伸、搜索/TTS 高亮与划词桥接
+
+extensions/ — 中立扩展 SDK TypeScript 契约（零内置书源）
+   └──► sdk/src/index.ts
+           └── 强类型宿主桥接、清单 Schema、信息流/搜索/详情/章节与鉴权接口
+```
+
+<details>
+<summary>仓库目录结构</summary>
+
+```text
+Aperire/
+├── .github/workflows/              # CI 验证与标签化 Release 发布流水线
+├── app/
+│   ├── src/main/java/com/dollchestra/aperire/
+│   │   ├── data/                   # Room 数据库、DataStore、格式解析器、仓储、云同步、TTS
+│   │   ├── domain/                 # 纯 Kotlin 模型、阅读数学/协议、书架与统计领域层
+│   │   ├── ui/                     # Compose 页面、设计系统（kit/theme/icons）、导航与阅读器
+│   │   ├── AperireApplication.kt
+│   │   └── MainActivity.kt
+│   ├── src/main/assets/reader/     # 静态 Web Reader 资源（reader-theme.css）
+│   ├── src/main/res/               # 多语言资源（en / zh-rCN / ja）、XML 配置与图标资源
+│   ├── src/main/baseline-prof.txt  # ART AOT Baseline Profile 规则
+│   ├── src/test/                   # JUnit / Robolectric 单元测试与无头 Compose UI 测试
+│   └── build.gradle.kts
+├── web-reader/
+│   ├── src/                        # 舞台编排、布局、缓存、手势、划词、通信桥接与测试
+│   └── package.json
+├── extensions/
+│   ├── sdk/                        # 中立扩展 TypeScript SDK 与协议契约
+│   └── package.json
+├── gradle/libs.versions.toml       # 集中依赖版本目录（Compose BOM、M3E、Nav3、Room 等）
+├── PRIVACY.md                      # 隐私政策与 Google API 受限使用披露
+├── AGENTS.md                       # AI 编程助手架构规范与验证策略
+└── LICENSE
+```
+
+</details>
+
+### 相关文档
+
+完整的架构设计文档、技术规范与贡献指南均收录于 [文档入口](../README.md)：
+
+- **架构文档**：[系统概览](../architecture/overview.md) · [目录结构](../architecture/directory-structure.md) · [Web 阅读引擎](../architecture/web-reader-engine.md) · [扩展引擎](../architecture/extensions.md) · [TXT 解析管线](../architecture/txt-pipeline.md) · [数据持久化](../architecture/data-persistence.md) · [云端同步](../architecture/cloud-sync.md)
+
+另请参阅 [`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md) 了解贡献规范，以及 [`AGENTS.md`](../../AGENTS.md) 了解 AI 编程助手架构不变量与开发约定。
+
+## 隐私说明
+
+Aperire 坚持本地优先原则：不内置任何在线书源，不运营任何开发者后端服务器，亦不收集任何统计分析或遥测数据。关于本地存储、用户可选安装的第三方扩展（HTTPS 仓库拉取、域名白名单 QuickJS 沙箱、可选 Keystore 加密 WebView 登录 Cookie 及强制 SHA-256 校验）、可选云同步服务（Google Drive、OneDrive、WebDAV 及 S3 兼容存储）、在线封面搜索与应用更新检查的完整说明，请参阅 [`PRIVACY.md`](../../PRIVACY.md)。
+
+## 开源许可
+
+本项目基于 [GNU General Public License v3.0 or later](../../LICENSE)（`GPL-3.0-or-later`）协议开源发布。

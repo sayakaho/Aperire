@@ -59,7 +59,7 @@ All build, test, and static analysis tasks run directly via `./gradlew` and `bun
 
 ## 4. Architecture Invariants & Standards
 
-Every contribution must respect the core invariants defined in [`AGENTS.md`](AGENTS.md) and [`docs/architecture/overview.md`](docs/architecture/overview.md):
+Every contribution must respect the core invariants defined in [`AGENTS.md`](../AGENTS.md) and [`docs/architecture/overview.md`](../docs/architecture/overview.md):
 
 1. **Unidirectional Dependency Flow**:
    - `UI Layer` (`ui/`) -> `Domain Layer` (`domain/`) -> `Data Layer` (`data/`).
@@ -85,7 +85,7 @@ Every contribution must respect the core invariants defined in [`AGENTS.md`](AGE
   - High-signal comments only (explaining non-obvious constraints, physics rationale, or concurrency contracts).
   - Do not write boilerplate `@param` tags or restate obvious method signatures.
 - **Design Tokens**: Never hardcode colors (`Color(0xFF...)`) or arbitrary paddings; always resolve via `MaterialTheme.colorScheme` and design tokens.
-- **Internationalization (i18n)**: All user-facing strings must use string resources (`R.string.*`) synchronized across `values/`, `values-zh-rCN/`, and `values-ja/`. Follow [`.agents/skills/i18n-advisor/SKILL.md`](.agents/skills/i18n-advisor/SKILL.md) for UX copy and token conventions.
+- **Internationalization (i18n)**: All user-facing strings must use string resources (`R.string.*`) synchronized across `values/`, `values-zh-rCN/`, and `values-ja/`. Follow [`.agents/skills/i18n-advisor/SKILL.md`](../.agents/skills/i18n-advisor/SKILL.md) for UX copy and token conventions.
 
 ### Commit Message Guidelines
 
@@ -136,4 +136,4 @@ For maintainers producing local release artifacts:
 # Output: app/build/outputs/apk/release/app-release.apk
 ```
 
-Official releases are automated via [`.github/workflows/release-please.yml`](.github/workflows/release-please.yml) and [`.github/workflows/release.yml`](.github/workflows/release.yml): merging a Release PR (or pushing a `v*` tag) updates `CHANGELOG.md`, tags the release, signs the APK with GitHub Repository Secrets, and publishes the release with `SHA256SUMS.txt` and build provenance attestation.
+Official releases are automated via [`.github/workflows/release-please.yml`](workflows/release-please.yml) and [`.github/workflows/release.yml`](workflows/release.yml): merging a Release PR (or pushing a `v*` tag) updates `CHANGELOG.md`, tags the release, signs the APK with GitHub Repository Secrets, and publishes the release with `SHA256SUMS.txt` and build provenance attestation.

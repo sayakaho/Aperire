@@ -24,4 +24,4 @@ Core subsystem designs, lifecycle contracts, and structural invariants across th
 
 - [**README**](../README.md) — Project overview, feature showcase, and quick start.
 - [**AGENTS.md**](../AGENTS.md) — AI coding agent rules, architectural invariants, and verification boundaries.
-- [**CONTRIBUTING.md**](../CONTRIBUTING.md) — Contribution workflow, code conventions, and pull request procedures.
+- [**CONTRIBUTING.md**](../.github/CONTRIBUTING.md) — Contribution workflow, code conventions, and pull request procedures.
