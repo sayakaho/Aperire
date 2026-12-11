@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.ui.settings
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +38,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -61,6 +63,7 @@ import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
+import com.dollchestra.aperire.ui.components.icon
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
@@ -80,13 +83,13 @@ import com.dollchestra.aperire.ui.designsystem.theme.DefaultSeedColorPresets
 import com.dollchestra.aperire.ui.designsystem.theme.ExpressiveShapes
 import com.dollchestra.aperire.ui.designsystem.theme.FourZoneColors
 import com.dollchestra.aperire.ui.designsystem.theme.LocalThemeRevealController
-import com.dollchestra.aperire.ui.designsystem.theme.ThemeRevealController
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.designsystem.theme.getSystemDynamicSwatch
 import com.dollchestra.aperire.ui.designsystem.theme.parseHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.parseOptionalHexColor
 import com.dollchestra.aperire.ui.designsystem.theme.previewColorsForStyle
 import com.dollchestra.aperire.ui.designsystem.theme.resolveSeedColor
+import com.dollchestra.aperire.ui.designsystem.theme.runWithReveal
 import com.dollchestra.aperire.ui.designsystem.theme.toHex
 import com.dollchestra.aperire.ui.navigation.findActivity
 import java.util.Locale
@@ -116,6 +119,8 @@ private object AppearanceDefaults {
     val MockupHeight = 394.dp
     val MockupDockCircleSize = 34.dp
     val MockupDockPillHeight = 36.dp
+    val ExcerptLineFractions = floatArrayOf(0.92f, 0.78f, 0.55f)
+    const val MOCKUP_PROGRESS_RATIO = 0.68f
     const val MOCKUP_SKELETON_ALPHA = 0.5f
     const val MOCKUP_DOCK_SURFACE_ALPHA = 0.94f
 }
@@ -158,16 +163,20 @@ fun AppearanceSettingsScreen(
                 is AppearanceAction.SelectSeedColor -> viewModel.setSeedColor(action.hex)
                 is AppearanceAction.SelectTertiarySeedColor -> viewModel.setTertiarySeedColor(action.hex)
                 is AppearanceAction.SelectDarkMode -> {
-                    val willChangeBrightness =
-                        settings.isDark(systemInDark) != action.mode.isDark(systemInDark)
-                    themeRevealController.runIfSurfaceChanges(willChangeBrightness) {
+                    val shouldReveal = settings.hasSurfaceDifference(
+                        settings.copy(darkMode = action.mode),
+                        systemInDark,
+                    )
+                    themeRevealController.runWithReveal(shouldReveal) {
                         viewModel.setDarkMode(action.mode)
                     }
                 }
                 is AppearanceAction.ToggleAmoledDark -> {
-                    val willChangeSurface =
-                        settings.isDark(systemInDark) && settings.amoledDark != action.enabled
-                    themeRevealController.runIfSurfaceChanges(willChangeSurface) {
+                    val shouldReveal = settings.hasSurfaceDifference(
+                        settings.copy(amoledDark = action.enabled),
+                        systemInDark,
+                    )
+                    themeRevealController.runWithReveal(shouldReveal) {
                         viewModel.setAmoledDark(action.enabled)
                     }
                 }
@@ -180,32 +189,14 @@ fun AppearanceSettingsScreen(
                     }
                 }
                 AppearanceAction.ResetToDefaults -> {
-                    themeRevealController.runIfSurfaceChanges(settings.willSurfaceChangeOnReset(systemInDark)) {
+                    val shouldReveal = settings.hasSurfaceDifference(AppearanceSettings.DEFAULT, systemInDark)
+                    themeRevealController.runWithReveal(shouldReveal) {
                         viewModel.resetToDefaults()
                     }
                 }
             }
-        }
+        },
     )
-}
-
-private fun ThemeRevealController?.runIfSurfaceChanges(
-    willChangeSurface: Boolean,
-    block: () -> Unit,
-) {
-    if (willChangeSurface && this != null) {
-        triggerReveal(onApplyTheme = block)
-    } else {
-        block()
-    }
-}
-
-private fun AppearanceSettings.willSurfaceChangeOnReset(systemInDark: Boolean): Boolean {
-    val defaultSettings = AppearanceSettings.DEFAULT
-    val currentIsDark = isDark(systemInDark)
-    val defaultIsDark = defaultSettings.isDark(systemInDark)
-    return currentIsDark != defaultIsDark ||
-        (currentIsDark && amoledDark != defaultSettings.amoledDark)
 }
 
 // endregion
@@ -218,31 +209,30 @@ fun AppearanceSettingsContent(
     settings: AppearanceSettings,
     onAction: (AppearanceAction) -> Unit,
     modifier: Modifier = Modifier,
-    currentLanguage: AppLanguage = AppLanguage.System
+    currentLanguage: AppLanguage = AppLanguage.System,
 ) {
     val context = LocalContext.current
     var showCustomColorDialog by remember { mutableStateOf(false) }
     var showTertiaryColorDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
 
-    val currentSeedColor = remember(settings.seedColorHex, context) {
-        resolveSeedColor(context, settings.seedColorHex)
-    }
-    val currentTertiarySeedColor = remember(settings.tertiarySeedColorHex) {
-        parseOptionalHexColor(settings.tertiarySeedColorHex)
-    }
     val normalizedSettings = remember(settings) { settings.normalized() }
+    val currentSeedColor = remember(normalizedSettings.seedColorHex, context) {
+        resolveSeedColor(context, normalizedSettings.seedColorHex)
+    }
+    val currentTertiarySeedColor = remember(normalizedSettings.tertiarySeedColorHex) {
+        parseOptionalHexColor(normalizedSettings.tertiarySeedColorHex)
+    }
     val effectiveSpec = normalizedSettings.specVersion
     val effectiveStyle = normalizedSettings.paletteStyle
     val isCmfStyle = effectiveStyle == PaletteStylePreference.Cmf
-    val effectiveTertiarySeed = if (isCmfStyle) currentTertiarySeedColor else null
     val cmfTertiaryDisplayColor = remember(
         isCmfStyle,
         currentTertiarySeedColor,
         currentSeedColor,
         effectiveStyle,
         effectiveSpec,
-        settings.contrastLevel,
+        normalizedSettings.contrastLevel,
     ) {
         if (!isCmfStyle) {
             null
@@ -251,15 +241,13 @@ fun AppearanceSettingsContent(
                 seed = currentSeedColor,
                 style = effectiveStyle,
                 specVersion = effectiveSpec,
-                contrastLevel = settings.contrastLevel,
+                contrastLevel = normalizedSettings.contrastLevel,
             ).tertiary
         }
     }
 
-    val isAmoledAvailable = settings.darkMode != DarkModePreference.Light
-    val hasCustomAppearance = remember(normalizedSettings) {
-        normalizedSettings != AppearanceSettings.DEFAULT
-    }
+    val isAmoledAvailable = normalizedSettings.darkMode != DarkModePreference.Light
+    val hasCustomAppearance = normalizedSettings != AppearanceSettings.DEFAULT
 
     AperireScaffold(
         title = stringResource(R.string.appearance_title),
@@ -281,7 +269,7 @@ fun AppearanceSettingsContent(
         LazyColumn(
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.Top,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "phone_mockup_hero") {
                 Box(
@@ -289,9 +277,9 @@ fun AppearanceSettingsContent(
                         .fillMaxWidth()
                         .padding(
                             top = AppearanceDefaults.HeroTopPadding,
-                            bottom = AppearanceDefaults.HeroBottomPadding
+                            bottom = AppearanceDefaults.HeroBottomPadding,
                         ),
-                    contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.Center,
                 ) {
                     AperirePhoneMockupHero()
                 }
@@ -300,13 +288,13 @@ fun AppearanceSettingsContent(
             item(key = "seed_color_row") {
                 Box(modifier = Modifier.padding(bottom = AperireListSpacing.BlockGap)) {
                     SeedColorFourZoneRow(
-                        selectedHex = settings.seedColorHex,
+                        selectedHex = normalizedSettings.seedColorHex,
                         paletteStyle = effectiveStyle,
                         specVersion = effectiveSpec,
-                        contrastLevel = settings.contrastLevel,
-                        tertiarySeedColor = effectiveTertiarySeed,
+                        contrastLevel = normalizedSettings.contrastLevel,
+                        tertiarySeedColor = currentTertiarySeedColor,
                         onColorSelected = { onAction(AppearanceAction.SelectSeedColor(it)) },
-                        onOpenCustomDialog = { showCustomColorDialog = true }
+                        onOpenCustomDialog = { showCustomColorDialog = true },
                     )
                 }
             }
@@ -316,17 +304,11 @@ fun AppearanceSettingsContent(
 
                 ButtonGroup(
                     items = DarkModePreference.entries,
-                    selectedItem = settings.darkMode,
+                    selectedItem = normalizedSettings.darkMode,
                     onItemSelected = { onAction(AppearanceAction.SelectDarkMode(it)) },
-                    itemIcon = { mode ->
-                        when (mode) {
-                            DarkModePreference.System -> AperireIcons.BrightnessAuto
-                            DarkModePreference.Light -> AperireIcons.LightMode
-                            DarkModePreference.Dark -> AperireIcons.DarkMode
-                        }
-                    },
+                    itemIcon = { it.icon },
                     itemLabel = { stringResource(it.labelRes) },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
 
                 Spacer(modifier = Modifier.height(AppearanceDefaults.ThemeModeBottomSpacer))
@@ -340,9 +322,9 @@ fun AppearanceSettingsContent(
                     SegmentedSwitchItem(
                         title = stringResource(R.string.appearance_amoled_black),
                         subtitle = stringResource(R.string.appearance_amoled_black_desc),
-                        checked = settings.amoledDark && isAmoledAvailable,
+                        checked = normalizedSettings.amoledDark && isAmoledAvailable,
                         enabled = isAmoledAvailable,
-                        onCheckedChange = { onAction(AppearanceAction.ToggleAmoledDark(it)) }
+                        onCheckedChange = { onAction(AppearanceAction.ToggleAmoledDark(it)) },
                     )
                 }
             }
@@ -358,7 +340,7 @@ fun AppearanceSettingsContent(
                         options = AppLanguage.entries,
                         onOptionSelected = { onAction(AppearanceAction.SelectLanguage(it)) },
                         icon = AperireIcons.Language,
-                        labelProvider = { stringResource(it.labelRes) }
+                        labelProvider = { stringResource(it.labelRes) },
                     )
                 }
             }
@@ -373,7 +355,7 @@ fun AppearanceSettingsContent(
                 seedColor = currentSeedColor,
                 selectedSpec = effectiveSpec,
                 selectedStyle = effectiveStyle,
-                selectedContrast = settings.contrastLevel,
+                selectedContrast = normalizedSettings.contrastLevel,
                 tertiarySeedColor = currentTertiarySeedColor,
                 onSpecSelected = { onAction(AppearanceAction.SelectSpecVersion(it)) },
                 onStyleSelected = { onAction(AppearanceAction.SelectPaletteStyle(it)) },
@@ -382,7 +364,7 @@ fun AppearanceSettingsContent(
                     {
                         item(key = "cmfTertiarySeed") {
                             CmfTertiarySeedItem(
-                                tertiarySeedHex = settings.tertiarySeedColorHex,
+                                tertiarySeedHex = normalizedSettings.tertiarySeedColorHex,
                                 displayColor = displayColor,
                                 onPickColor = { showTertiaryColorDialog = true },
                                 onClearColor = { onAction(AppearanceAction.SelectTertiarySeedColor(null)) },
@@ -396,7 +378,7 @@ fun AppearanceSettingsContent(
                             title = stringResource(R.string.appearance_palette_preview_entry),
                             subtitle = stringResource(R.string.appearance_palette_preview_entry_desc),
                             icon = AperireIcons.Palette,
-                            onClick = { onAction(AppearanceAction.NavigateToPalettePreview) }
+                            onClick = { onAction(AppearanceAction.NavigateToPalettePreview) },
                         )
                     }
                 },
@@ -412,22 +394,19 @@ fun AppearanceSettingsContent(
                 onAction(AppearanceAction.SelectSeedColor(hex))
                 showCustomColorDialog = false
             },
-            onDismiss = { showCustomColorDialog = false }
+            onDismiss = { showCustomColorDialog = false },
         )
     }
 
     if (showTertiaryColorDialog) {
-        val initialTertiaryHex = remember(cmfTertiaryDisplayColor, currentSeedColor) {
-            (cmfTertiaryDisplayColor ?: currentSeedColor).toHex()
-        }
         ColorPickerDialog(
             title = stringResource(R.string.appearance_cmf_tertiary_seed_dialog_title),
-            initialColorHex = initialTertiaryHex,
+            initialColorHex = (cmfTertiaryDisplayColor ?: currentSeedColor).toHex(),
             onConfirm = { hex ->
                 onAction(AppearanceAction.SelectTertiarySeedColor(hex))
                 showTertiaryColorDialog = false
             },
-            onDismiss = { showTertiaryColorDialog = false }
+            onDismiss = { showTertiaryColorDialog = false },
         )
     }
 
@@ -472,7 +451,7 @@ internal fun LazyListScope.colorStyleSegmentedGroup(
                 options = ColorSpecVersion.entries,
                 onOptionSelected = onSpecSelected,
                 icon = AperireIcons.AutoAwesome,
-                labelProvider = { spec -> stringResource(spec.labelRes) }
+                labelProvider = { stringResource(it.labelRes) },
             )
         }
 
@@ -505,13 +484,11 @@ internal fun LazyListScope.colorStyleSegmentedGroup(
                         contrastLevel = selectedContrast,
                         tertiarySeedColor = tertiarySeedColor,
                     )
-                }
+                },
             )
         }
 
-        if (extraItemsAfterStyle != null) {
-            extraItemsAfterStyle()
-        }
+        extraItemsAfterStyle?.invoke(this)
 
         item(key = "contrastLevel") {
             SegmentedDropdownItem(
@@ -520,13 +497,11 @@ internal fun LazyListScope.colorStyleSegmentedGroup(
                 options = ContrastLevelPreference.entries,
                 onOptionSelected = onContrastSelected,
                 icon = AperireIcons.Contrast,
-                labelProvider = { level -> stringResource(level.labelRes) }
+                labelProvider = { stringResource(it.labelRes) },
             )
         }
 
-        if (extraItemsAtEnd != null) {
-            extraItemsAtEnd()
-        }
+        extraItemsAtEnd?.invoke(this)
     }
 }
 
@@ -591,7 +566,7 @@ private fun CmfTertiarySeedItem(
                             width = 1.5.dp,
                             color = MaterialTheme.colorScheme.outlineVariant,
                             shape = ExpressiveShapes.extraSmall,
-                        )
+                        ),
                 )
             }
         },
@@ -603,12 +578,6 @@ private fun CmfTertiarySeedItem(
 
 // region 3. 色彩选择与底层 Swatch 组件
 
-private data class SeedColorPresetItem(
-    val hex: String,
-    @get:StringRes val nameRes: Int,
-    val colors: FourZoneColors
-)
-
 @Composable
 internal fun SeedColorFourZoneRow(
     selectedHex: String,
@@ -617,24 +586,21 @@ internal fun SeedColorFourZoneRow(
     contrastLevel: ContrastLevelPreference,
     tertiarySeedColor: Color?,
     onColorSelected: (String) -> Unit,
-    onOpenCustomDialog: () -> Unit
+    onOpenCustomDialog: () -> Unit,
 ) {
     val scrollState = rememberScrollState()
     val context = LocalContext.current
     val systemSwatch = remember(context) { getSystemDynamicSwatch(context) }
+    val effectiveTertiary = if (paletteStyle == PaletteStylePreference.Cmf) tertiarySeedColor else null
 
-    val presetItems = remember(paletteStyle, specVersion, contrastLevel, tertiarySeedColor) {
+    val presetSwatches = remember(paletteStyle, specVersion, contrastLevel, effectiveTertiary) {
         DefaultSeedColorPresets.map { preset ->
-            SeedColorPresetItem(
-                hex = preset.hex,
-                nameRes = preset.nameRes,
-                colors = previewColorsForStyle(
-                    seed = preset.color,
-                    style = paletteStyle,
-                    specVersion = specVersion,
-                    contrastLevel = contrastLevel,
-                    tertiarySeedColor = tertiarySeedColor,
-                )
+            previewColorsForStyle(
+                seed = preset.color,
+                style = paletteStyle,
+                specVersion = specVersion,
+                contrastLevel = contrastLevel,
+                tertiarySeedColor = effectiveTertiary,
             )
         }
     }
@@ -644,55 +610,56 @@ internal fun SeedColorFourZoneRow(
             .fillMaxWidth()
             .horizontalScroll(scrollState),
         horizontalArrangement = Arrangement.spacedBy(AperireListSpacing.BlockGap),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         val isSystemSelected = selectedHex == SYSTEM_DYNAMIC_COLOR_HEX
         FourZoneSquareSwatch(
             colors = systemSwatch,
             isSelected = isSystemSelected,
             contentDescription = stringResource(R.string.appearance_seed_color_system_dynamic),
-            onClick = { onColorSelected(SYSTEM_DYNAMIC_COLOR_HEX) }
+            onClick = { onColorSelected(SYSTEM_DYNAMIC_COLOR_HEX) },
         )
 
-        presetItems.forEach { item ->
-            val isSelected = item.hex.equals(selectedHex, ignoreCase = true)
+        var matchedPreset = isSystemSelected
+        DefaultSeedColorPresets.forEachIndexed { index, preset ->
+            val isSelected = preset.hex.equals(selectedHex, ignoreCase = true)
+            if (isSelected) matchedPreset = true
             FourZoneSquareSwatch(
-                colors = item.colors,
+                colors = presetSwatches[index],
                 isSelected = isSelected,
-                contentDescription = stringResource(item.nameRes),
-                onClick = { onColorSelected(item.hex) }
+                contentDescription = stringResource(preset.nameRes),
+                onClick = { onColorSelected(preset.hex) },
             )
         }
 
-        val isCustomSelected = !isSystemSelected && DefaultSeedColorPresets.none { it.hex.equals(selectedHex, ignoreCase = true) }
-        if (isCustomSelected) {
-            val customFourZone = remember(selectedHex, paletteStyle, specVersion, contrastLevel, tertiarySeedColor) {
+        if (!matchedPreset) {
+            val customFourZone = remember(selectedHex, paletteStyle, specVersion, contrastLevel, effectiveTertiary) {
                 previewColorsForStyle(
                     seed = parseHexColor(selectedHex),
                     style = paletteStyle,
                     specVersion = specVersion,
                     contrastLevel = contrastLevel,
-                    tertiarySeedColor = tertiarySeedColor,
+                    tertiarySeedColor = effectiveTertiary,
                 )
             }
             FourZoneSquareSwatch(
                 colors = customFourZone,
                 isSelected = true,
                 contentDescription = stringResource(R.string.appearance_seed_color_custom),
-                onClick = onOpenCustomDialog
+                onClick = onOpenCustomDialog,
             )
         } else {
             SquareSwatchContainer(
                 isSelected = false,
                 onClick = onOpenCustomDialog,
                 role = Role.Button,
-                contentDescription = stringResource(R.string.appearance_seed_color_custom)
+                contentDescription = stringResource(R.string.appearance_seed_color_custom),
             ) {
                 Icon(
                     imageVector = AperireIcons.Colorize,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(26.dp),
                 )
             }
         }
@@ -709,7 +676,7 @@ private fun SquareSwatchContainer(
     shape: Shape = AppearanceDefaults.SwatchShape,
     containerColor: Color = MaterialTheme.colorScheme.surfaceBright,
     contentDescription: String? = null,
-    content: @Composable BoxScope.() -> Unit
+    content: @Composable BoxScope.() -> Unit,
 ) {
     val interactiveModifier = when {
         onClick == null -> Modifier
@@ -737,7 +704,7 @@ private fun SquareSwatchContainer(
                     Modifier.border(
                         AppearanceDefaults.SwatchSelectedBorderWidth,
                         MaterialTheme.colorScheme.onSurface,
-                        shape
+                        shape,
                     )
                 } else {
                     Modifier
@@ -745,7 +712,7 @@ private fun SquareSwatchContainer(
             )
             .then(descriptionModifier),
         contentAlignment = Alignment.Center,
-        content = content
+        content = content,
     )
 }
 
@@ -758,58 +725,34 @@ internal fun FourZoneSquareSwatch(
     onClick: (() -> Unit)? = null,
     contentDescription: String? = null,
     discSize: Dp = AppearanceDefaults.SwatchDiscSize,
-    coreSize: Dp = AppearanceDefaults.SwatchCoreSize
+    coreSize: Dp = AppearanceDefaults.SwatchCoreSize,
 ) {
+    val selectedCoreColor = MaterialTheme.colorScheme.onSurface
     SquareSwatchContainer(
         isSelected = isSelected,
         modifier = modifier,
         size = size,
         onClick = onClick,
         containerColor = colors.container,
-        contentDescription = contentDescription
+        contentDescription = contentDescription,
     ) {
         Canvas(modifier = Modifier.size(discSize)) {
-            drawArc(
-                color = colors.primary,
-                startAngle = 180f,
-                sweepAngle = 180f,
-                useCenter = true
-            )
-            drawArc(
-                color = colors.secondary,
-                startAngle = 90f,
-                sweepAngle = 90f,
-                useCenter = true
-            )
-            drawArc(
-                color = colors.tertiary,
-                startAngle = 0f,
-                sweepAngle = 90f,
-                useCenter = true
+            drawArc(color = colors.primary, startAngle = 180f, sweepAngle = 180f, useCenter = true)
+            drawArc(color = colors.secondary, startAngle = 90f, sweepAngle = 90f, useCenter = true)
+            drawArc(color = colors.tertiary, startAngle = 0f, sweepAngle = 90f, useCenter = true)
+            val coreDiameterPx = if (isSelected) (coreSize + 4.dp).toPx() else coreSize.toPx()
+            drawCircle(
+                color = if (isSelected) selectedCoreColor else colors.container,
+                radius = coreDiameterPx * 0.5f,
             )
         }
 
         if (isSelected) {
-            Box(
-                modifier = Modifier
-                    .size(coreSize + 4.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSurface),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = AperireIcons.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.size(coreSize * 0.7f)
-                )
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(coreSize)
-                    .clip(CircleShape)
-                    .background(colors.container)
+            Icon(
+                imageVector = AperireIcons.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.size(coreSize * 0.7f),
             )
         }
     }
@@ -821,153 +764,127 @@ internal fun FourZoneSquareSwatch(
 
 @Composable
 private fun AperirePhoneMockupHero() {
+    val scheme = MaterialTheme.colorScheme
     Surface(
         shape = AppearanceDefaults.MockupFrameShape,
-        color = MaterialTheme.colorScheme.canvasContainer,
+        color = scheme.canvasContainer,
         modifier = Modifier
             .width(AppearanceDefaults.MockupWidth)
             .height(AppearanceDefaults.MockupHeight)
-            .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, AppearanceDefaults.MockupFrameShape)
-            .clearAndSetSemantics { }
+            .border(1.5.dp, scheme.outlineVariant, AppearanceDefaults.MockupFrameShape)
+            .clearAndSetSemantics { },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(14.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(AperireListSpacing.BlockGap)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = scheme.onSurface,
                     )
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(28.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .background(scheme.primaryContainer),
                     ) {
                         Icon(
                             imageVector = AperireIcons.Search,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(15.dp)
+                            tint = scheme.onPrimaryContainer,
+                            modifier = Modifier.size(15.dp),
                         )
                     }
                 }
 
+                // 主推书籍卡片：封面 + Canvas 绘制标题/副标题/进度条
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(AppearanceDefaults.MockupCardShape)
-                        .background(MaterialTheme.colorScheme.surfaceBright)
+                        .background(scheme.surfaceBright)
                         .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
                             .width(34.dp)
                             .height(46.dp)
                             .clip(AppearanceDefaults.MockupCoverShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
+                            .background(scheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = AperireIcons.MenuBook,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                            tint = scheme.primary,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
-
                     Spacer(modifier = Modifier.width(10.dp))
-
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.weight(1f)
+                    Canvas(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(24.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .width(78.dp)
-                                .height(6.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurface)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .width(52.dp)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.68f)
-                                    .height(4.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                        }
+                        val titleH = 6.dp.toPx()
+                        val subH = 4.dp.toPx()
+                        val gap = 5.dp.toPx()
+                        drawPillBar(0f, 78.dp.toPx().coerceAtMost(size.width), titleH, scheme.onSurface)
+                        drawPillBar(titleH + gap, 52.dp.toPx().coerceAtMost(size.width), subH, scheme.onSurfaceVariant)
+                        val trackTop = titleH + subH + gap * 2f
+                        drawPillBar(trackTop, size.width, subH, scheme.surfaceContainerHighest)
+                        drawPillBar(trackTop, size.width * AppearanceDefaults.MOCKUP_PROGRESS_RATIO, subH, scheme.primary)
                     }
                 }
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    MockupMiniBookItem(
-                        modifier = Modifier.weight(1f),
-                        accentColor = MaterialTheme.colorScheme.secondaryContainer
-                    )
-                    MockupMiniBookItem(
-                        modifier = Modifier.weight(1f),
-                        accentColor = MaterialTheme.colorScheme.tertiaryContainer
-                    )
+                    MockupMiniBookItem(accentColor = scheme.secondaryContainer, modifier = Modifier.weight(1f))
+                    MockupMiniBookItem(accentColor = scheme.tertiaryContainer, modifier = Modifier.weight(1f))
                 }
 
-                Column(
+                // 摘录卡片骨架线条单次 Canvas 绘制
+                val skeletonColor = scheme.onSurfaceVariant.copy(alpha = AppearanceDefaults.MOCKUP_SKELETON_ALPHA)
+                Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(AppearanceDefaults.MockupSubCardShape)
-                        .background(MaterialTheme.colorScheme.surfaceBright)
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                        .background(scheme.surfaceBright)
+                        .padding(10.dp)
+                        .height(22.dp),
                 ) {
-                    val skeletonColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                        alpha = AppearanceDefaults.MOCKUP_SKELETON_ALPHA
-                    )
-                    MockupSkeletonLine(widthFraction = 0.92f, color = skeletonColor)
-                    MockupSkeletonLine(widthFraction = 0.78f, color = skeletonColor)
-                    MockupSkeletonLine(widthFraction = 0.55f, color = skeletonColor)
+                    val lineH = 4.dp.toPx()
+                    val step = lineH + 5.dp.toPx()
+                    AppearanceDefaults.ExcerptLineFractions.forEachIndexed { idx, fraction ->
+                        drawPillBar(idx * step, size.width * fraction, lineH, skeletonColor)
+                    }
                 }
             }
 
+            // 底部浮动 Dock
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 MockupDockCircle(
                     icon = AperireIcons.Search,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(
-                        alpha = AppearanceDefaults.MOCKUP_DOCK_SURFACE_ALPHA
-                    ),
-                    iconTint = MaterialTheme.colorScheme.primary,
+                    containerColor = scheme.surfaceContainerHighest.copy(alpha = AppearanceDefaults.MOCKUP_DOCK_SURFACE_ALPHA),
+                    iconTint = scheme.primary,
                 )
 
                 Row(
@@ -975,53 +892,24 @@ private fun AperirePhoneMockupHero() {
                         .weight(1f)
                         .height(AppearanceDefaults.MockupDockPillHeight)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                        .background(scheme.surfaceContainerHigh)
+                        .border(1.dp, scheme.outlineVariant, CircleShape),
                     horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = AperireIcons.MenuBook,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Icon(
-                        imageVector = AperireIcons.History,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Icon(
-                        imageVector = AperireIcons.Settings,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
-                    )
+                    Icon(AperireIcons.MenuBook, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(14.dp))
+                    Icon(AperireIcons.History, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                    Icon(AperireIcons.Settings, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
                 }
 
                 MockupDockCircle(
                     icon = AperireIcons.AutoStories,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    containerColor = scheme.primaryContainer,
+                    iconTint = scheme.onPrimaryContainer,
                 )
             }
         }
     }
-}
-
-@Composable
-private fun MockupSkeletonLine(
-    widthFraction: Float,
-    color: Color,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth(widthFraction)
-            .height(4.dp)
-            .clip(CircleShape)
-            .background(color)
-    )
 }
 
 @Composable
@@ -1036,55 +924,65 @@ private fun MockupDockCircle(
             .size(AppearanceDefaults.MockupDockCircleSize)
             .clip(CircleShape)
             .background(containerColor)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(15.dp),
         )
     }
 }
 
 @Composable
 private fun MockupMiniBookItem(
+    accentColor: Color,
     modifier: Modifier = Modifier,
-    accentColor: Color
 ) {
-    Row(
+    val scheme = MaterialTheme.colorScheme
+    Canvas(
         modifier = modifier
             .height(64.dp)
             .clip(AppearanceDefaults.MockupSubCardShape)
-            .background(MaterialTheme.colorScheme.surfaceBright)
+            .background(scheme.surfaceBright)
             .padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .width(22.dp)
-                .height(34.dp)
-                .clip(AppearanceDefaults.MockupMiniCoverShape)
-                .background(accentColor)
+        val coverW = 22.dp.toPx()
+        val coverH = 34.dp.toPx()
+        val coverTop = (size.height - coverH) * 0.5f
+        val coverRadius = 4.dp.toPx()
+        drawRoundRect(
+            color = accentColor,
+            topLeft = Offset(0f, coverTop),
+            size = Size(coverW, coverH),
+            cornerRadius = CornerRadius(coverRadius, coverRadius),
         )
-        Spacer(modifier = Modifier.width(6.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(
-                modifier = Modifier
-                    .width(36.dp)
-                    .height(5.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSurface)
-            )
-            Box(
-                modifier = Modifier
-                    .width(24.dp)
-                    .height(3.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant)
-            )
-        }
+        val textX = coverW + 6.dp.toPx()
+        val bar1H = 5.dp.toPx()
+        val bar2H = 3.dp.toPx()
+        val gap = 4.dp.toPx()
+        val textTop = (size.height - (bar1H + gap + bar2H)) * 0.5f
+        drawPillBar(textTop, 36.dp.toPx().coerceAtMost(size.width - textX), bar1H, scheme.onSurface, left = textX)
+        drawPillBar(textTop + bar1H + gap, 24.dp.toPx().coerceAtMost(size.width - textX), bar2H, scheme.onSurfaceVariant, left = textX)
     }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPillBar(
+    top: Float,
+    width: Float,
+    height: Float,
+    color: Color,
+    left: Float = 0f,
+) {
+    if (width <= 0f) return
+    val radius = height * 0.5f
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(left, top),
+        size = Size(width, height),
+        cornerRadius = CornerRadius(radius, radius),
+    )
 }
 
 @Preview(name = "Appearance Settings Preview", showBackground = true)
@@ -1093,7 +991,7 @@ private fun AppearanceSettingsContentPreview() {
     AperireTheme {
         AppearanceSettingsContent(
             settings = AppearanceSettings(),
-            onAction = {}
+            onAction = {},
         )
     }
 }

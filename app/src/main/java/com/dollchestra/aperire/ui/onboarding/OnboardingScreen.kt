@@ -110,8 +110,10 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.LocalThemeRevealController
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
+import com.dollchestra.aperire.ui.designsystem.theme.ThemeRevealController
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
 import com.dollchestra.aperire.ui.designsystem.theme.isDark
+import com.dollchestra.aperire.ui.designsystem.theme.runWithReveal
 import com.dollchestra.aperire.ui.navigation.findActivity
 import com.dollchestra.aperire.ui.settings.AccountsSettingsViewModel
 import com.dollchestra.aperire.ui.settings.AccountsUiEvent
@@ -1045,7 +1047,7 @@ private fun dispatchOnboardingAppearanceAction(
     context: android.content.Context,
     appearanceSettings: AppearanceSettings,
     systemInDark: Boolean,
-    themeRevealController: com.dollchestra.aperire.ui.designsystem.theme.ThemeRevealController?,
+    themeRevealController: ThemeRevealController?,
     appearanceViewModel: AppearanceSettingsViewModel,
     bookshelfSettingsViewModel: BookshelfSettingsViewModel,
 ) {
@@ -1056,20 +1058,20 @@ private fun dispatchOnboardingAppearanceAction(
             }
         }
         is OnboardingAction.SelectDarkMode -> {
-            val willChangeBrightness =
-                appearanceSettings.isDark(systemInDark) != action.mode.isDark(systemInDark)
-            if (willChangeBrightness && themeRevealController != null) {
-                themeRevealController.triggerReveal { appearanceViewModel.setDarkMode(action.mode) }
-            } else {
+            val shouldReveal = appearanceSettings.hasSurfaceDifference(
+                appearanceSettings.copy(darkMode = action.mode),
+                systemInDark,
+            )
+            themeRevealController.runWithReveal(shouldReveal) {
                 appearanceViewModel.setDarkMode(action.mode)
             }
         }
         is OnboardingAction.ToggleAmoledDark -> {
-            val willChangeSurface =
-                appearanceSettings.isDark(systemInDark) && appearanceSettings.amoledDark != action.enabled
-            if (willChangeSurface && themeRevealController != null) {
-                themeRevealController.triggerReveal { appearanceViewModel.setAmoledDark(action.enabled) }
-            } else {
+            val shouldReveal = appearanceSettings.hasSurfaceDifference(
+                appearanceSettings.copy(amoledDark = action.enabled),
+                systemInDark,
+            )
+            themeRevealController.runWithReveal(shouldReveal) {
                 appearanceViewModel.setAmoledDark(action.enabled)
             }
         }

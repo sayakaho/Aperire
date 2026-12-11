@@ -15,6 +15,8 @@ import com.dollchestra.aperire.domain.system.ContrastLevelPreference
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.resolveSpecVersion
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -31,8 +33,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.util.concurrent.atomic.AtomicInteger
 
 private const val DATA_STORE_NAME = "appearance_settings"
 private val Context.appearanceDataStore by preferencesDataStore(name = DATA_STORE_NAME)
@@ -58,9 +58,7 @@ class AppearanceSettingsStore(context: Context) {
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
-        .map { preferences ->
-            preferences.toAppearanceSettings()
-        }
+        .map { it.toAppearanceSettings() }
         .distinctUntilChanged()
 
     private val pendingLocalWrites = AtomicInteger(0)
@@ -85,27 +83,41 @@ class AppearanceSettingsStore(context: Context) {
         settingsState
     }
 
-    private fun Preferences.toAppearanceSettings(): AppearanceSettings {
-        return parseAppearanceSettings(
-            darkModeName = this[Keys.DARK_MODE],
-            amoledDark = this[Keys.AMOLED_DARK] ?: AppearanceSettings.DEFAULT.amoledDark,
-            seedColorHex = this[Keys.SEED_COLOR_HEX],
-            tertiarySeedColorHex = this[Keys.TERTIARY_SEED_COLOR_HEX],
-            paletteStyleName = this[Keys.PALETTE_STYLE],
-            specVersionName = this[Keys.SPEC_VERSION],
-            contrastLevelName = this[Keys.CONTRAST_LEVEL],
-        )
+    suspend fun updateSettings(settings: AppearanceSettings) = mutate { settings }
+
+    suspend fun updateDarkMode(mode: DarkModePreference) = mutate { it.copy(darkMode = mode) }
+
+    suspend fun updateAmoledDark(enabled: Boolean) = mutate { it.copy(amoledDark = enabled) }
+
+    suspend fun updateSeedColor(hex: String) {
+        val trimmed = hex.trim()
+        if (trimmed.isEmpty()) return
+        mutate { it.copy(seedColorHex = trimmed) }
     }
+
+    suspend fun updateTertiarySeedColor(hex: String?) = mutate { it.copy(tertiarySeedColorHex = hex) }
+
+    suspend fun updatePaletteStyle(style: PaletteStylePreference) = mutate {
+        it.copy(paletteStyle = style, specVersion = style.resolveSpecVersion(it.specVersion))
+    }
+
+    suspend fun updateSpecVersion(version: ColorSpecVersion) = mutate {
+        it.copy(specVersion = version, paletteStyle = version.resolvePaletteStyle(it.paletteStyle))
+    }
+
+    suspend fun updateContrastLevel(level: ContrastLevelPreference) = mutate { it.copy(contrastLevel = level) }
+
+    suspend fun resetToDefaults() = mutate(forceClear = true) { AppearanceSettings.DEFAULT }
 
     /**
      * 先在内存热态即时生效避免 UI 等待磁盘 fsync，再在互斥临界区内串行落盘并同步冷启动镜像。
      */
-    private suspend fun editAndMirror(
-        optimisticTransform: (AppearanceSettings) -> AppearanceSettings,
-        block: suspend (MutablePreferences) -> Boolean,
+    private suspend fun mutate(
+        forceClear: Boolean = false,
+        transform: (AppearanceSettings) -> AppearanceSettings,
     ) {
         pendingLocalWrites.incrementAndGet()
-        _settingsState.update { current -> optimisticTransform(current).normalized() }
+        _settingsState.update { current -> transform(current).normalized() }
         var decremented = false
         try {
             writeMutex.withLock {
@@ -113,8 +125,15 @@ class AppearanceSettingsStore(context: Context) {
                 try {
                     var changed = false
                     val committed = context.appearanceDataStore.edit { preferences ->
-                        changed = false
-                        changed = block(preferences)
+                        val current = preferences.toAppearanceSettings()
+                        val next = transform(current).normalized()
+                        if (forceClear) {
+                            preferences.clear()
+                            changed = true
+                        } else if (next != current) {
+                            preferences.writeAppearanceSettings(next)
+                            changed = true
+                        }
                     }
                     parsed = committed.toAppearanceSettings()
                     if (changed) {
@@ -136,140 +155,29 @@ class AppearanceSettingsStore(context: Context) {
         }
     }
 
-    suspend fun updateSettings(settings: AppearanceSettings) {
-        val normalizedTertiary = settings.tertiarySeedColorHex?.trim()?.takeIf { it.isNotEmpty() }
-        val normalizedSettings = settings.copy(tertiarySeedColorHex = normalizedTertiary).normalized()
-        editAndMirror(
-            optimisticTransform = { normalizedSettings },
-        ) { preferences ->
-            if (preferences.toAppearanceSettings() == normalizedSettings) {
-                return@editAndMirror false
-            }
-            preferences[Keys.DARK_MODE] = normalizedSettings.darkMode.name
-            preferences[Keys.AMOLED_DARK] = normalizedSettings.amoledDark
-            preferences[Keys.SEED_COLOR_HEX] = normalizedSettings.seedColorHex
-            if (normalizedTertiary == null) {
-                preferences.remove(Keys.TERTIARY_SEED_COLOR_HEX)
-            } else {
-                preferences[Keys.TERTIARY_SEED_COLOR_HEX] = normalizedTertiary
-            }
-            preferences[Keys.PALETTE_STYLE] = normalizedSettings.paletteStyle.name
-            preferences[Keys.SPEC_VERSION] = normalizedSettings.specVersion.name
-            preferences[Keys.CONTRAST_LEVEL] = normalizedSettings.contrastLevel.name
-            true
-        }
-    }
+    private fun Preferences.toAppearanceSettings(): AppearanceSettings = parseAppearanceSettings(
+        darkModeName = this[Keys.DARK_MODE],
+        amoledDark = this[Keys.AMOLED_DARK] ?: AppearanceSettings.DEFAULT.amoledDark,
+        seedColorHex = this[Keys.SEED_COLOR_HEX],
+        tertiarySeedColorHex = this[Keys.TERTIARY_SEED_COLOR_HEX],
+        paletteStyleName = this[Keys.PALETTE_STYLE],
+        specVersionName = this[Keys.SPEC_VERSION],
+        contrastLevelName = this[Keys.CONTRAST_LEVEL],
+    )
 
-    suspend fun updateDarkMode(mode: DarkModePreference) {
-        editAndMirror(
-            optimisticTransform = { it.copy(darkMode = mode) },
-        ) { preferences ->
-            if (preferences[Keys.DARK_MODE] == mode.name) return@editAndMirror false
-            preferences[Keys.DARK_MODE] = mode.name
-            true
+    private fun MutablePreferences.writeAppearanceSettings(settings: AppearanceSettings) {
+        this[Keys.DARK_MODE] = settings.darkMode.name
+        this[Keys.AMOLED_DARK] = settings.amoledDark
+        this[Keys.SEED_COLOR_HEX] = settings.seedColorHex
+        val tertiary = settings.tertiarySeedColorHex
+        if (tertiary == null) {
+            remove(Keys.TERTIARY_SEED_COLOR_HEX)
+        } else {
+            this[Keys.TERTIARY_SEED_COLOR_HEX] = tertiary
         }
-    }
-
-    suspend fun updateAmoledDark(enabled: Boolean) {
-        editAndMirror(
-            optimisticTransform = { it.copy(amoledDark = enabled) },
-        ) { preferences ->
-            if (preferences[Keys.AMOLED_DARK] == enabled) return@editAndMirror false
-            preferences[Keys.AMOLED_DARK] = enabled
-            true
-        }
-    }
-
-    suspend fun updateSeedColor(hex: String) {
-        val trimmed = hex.trim()
-        if (trimmed.isEmpty()) return
-        editAndMirror(
-            optimisticTransform = { it.copy(seedColorHex = trimmed) },
-        ) { preferences ->
-            if (preferences[Keys.SEED_COLOR_HEX] == trimmed) return@editAndMirror false
-            preferences[Keys.SEED_COLOR_HEX] = trimmed
-            true
-        }
-    }
-
-    suspend fun updateTertiarySeedColor(hex: String?) {
-        val normalized = hex?.trim()?.takeIf { it.isNotEmpty() }
-        editAndMirror(
-            optimisticTransform = { it.copy(tertiarySeedColorHex = normalized) },
-        ) { preferences ->
-            if (preferences[Keys.TERTIARY_SEED_COLOR_HEX] == normalized) return@editAndMirror false
-            if (normalized == null) {
-                preferences.remove(Keys.TERTIARY_SEED_COLOR_HEX)
-            } else {
-                preferences[Keys.TERTIARY_SEED_COLOR_HEX] = normalized
-            }
-            true
-        }
-    }
-
-    suspend fun updatePaletteStyle(style: PaletteStylePreference) {
-        editAndMirror(
-            optimisticTransform = {
-                it.copy(
-                    paletteStyle = style,
-                    specVersion = style.resolveSpecVersion(it.specVersion),
-                )
-            },
-        ) { preferences ->
-            val current = preferences.toAppearanceSettings()
-            val resolvedSpec = style.resolveSpecVersion(current.specVersion)
-            if (
-                preferences[Keys.PALETTE_STYLE] == style.name &&
-                preferences[Keys.SPEC_VERSION] == resolvedSpec.name
-            ) {
-                return@editAndMirror false
-            }
-            preferences[Keys.PALETTE_STYLE] = style.name
-            preferences[Keys.SPEC_VERSION] = resolvedSpec.name
-            true
-        }
-    }
-
-    suspend fun updateSpecVersion(version: ColorSpecVersion) {
-        editAndMirror(
-            optimisticTransform = {
-                it.copy(
-                    specVersion = version,
-                    paletteStyle = version.resolvePaletteStyle(it.paletteStyle),
-                )
-            },
-        ) { preferences ->
-            val current = preferences.toAppearanceSettings()
-            val resolvedStyle = version.resolvePaletteStyle(current.paletteStyle)
-            if (
-                preferences[Keys.SPEC_VERSION] == version.name &&
-                preferences[Keys.PALETTE_STYLE] == resolvedStyle.name
-            ) {
-                return@editAndMirror false
-            }
-            preferences[Keys.SPEC_VERSION] = version.name
-            preferences[Keys.PALETTE_STYLE] = resolvedStyle.name
-            true
-        }
-    }
-
-    suspend fun updateContrastLevel(level: ContrastLevelPreference) {
-        editAndMirror(
-            optimisticTransform = { it.copy(contrastLevel = level) },
-        ) { preferences ->
-            if (preferences[Keys.CONTRAST_LEVEL] == level.name) return@editAndMirror false
-            preferences[Keys.CONTRAST_LEVEL] = level.name
-            true
-        }
-    }
-
-    suspend fun resetToDefaults() {
-        editAndMirror(
-            optimisticTransform = { AppearanceSettings.DEFAULT },
-        ) { preferences ->
-            preferences.clear()
-            true
-        }
+        this[Keys.PALETTE_STYLE] = settings.paletteStyle.name
+        this[Keys.SPEC_VERSION] = settings.specVersion.name
+        this[Keys.CONTRAST_LEVEL] = settings.contrastLevel.name
     }
 
     companion object {
@@ -321,7 +229,7 @@ class AppearanceSettingsStore(context: Context) {
                 darkMode = darkModeName.toEnumOrDefault(default.darkMode),
                 amoledDark = amoledDark,
                 seedColorHex = seedColorHex ?: default.seedColorHex,
-                tertiarySeedColorHex = tertiarySeedColorHex?.trim()?.takeIf { it.isNotEmpty() },
+                tertiarySeedColorHex = tertiarySeedColorHex,
                 paletteStyle = paletteStyleName.toEnumOrDefault(default.paletteStyle),
                 specVersion = specVersionName.toEnumOrDefault(default.specVersion),
                 contrastLevel = contrastLevelName.toEnumOrDefault(default.contrastLevel),
@@ -337,14 +245,13 @@ class AppearanceSettingsStore(context: Context) {
                 .putString(KEY_PALETTE_STYLE, settings.paletteStyle.name)
                 .putString(KEY_SPEC_VERSION, settings.specVersion.name)
                 .putString(KEY_CONTRAST_LEVEL, settings.contrastLevel.name)
-            val normalizedTertiary = settings.tertiarySeedColorHex?.trim()?.takeIf { it.isNotEmpty() }
-            if (normalizedTertiary == null) {
+            val tertiary = settings.tertiarySeedColorHex
+            if (tertiary == null) {
                 editor.remove(KEY_TERTIARY_SEED_COLOR_HEX)
             } else {
-                editor.putString(KEY_TERTIARY_SEED_COLOR_HEX, normalizedTertiary)
+                editor.putString(KEY_TERTIARY_SEED_COLOR_HEX, tertiary)
             }
-            val committed = editor.commit()
-            if (!committed) {
+            if (!editor.commit()) {
                 Log.w(TAG, "Failed to commit appearance cold-boot mirror synchronously")
             }
         }

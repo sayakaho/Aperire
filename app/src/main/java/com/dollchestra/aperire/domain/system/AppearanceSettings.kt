@@ -43,6 +43,9 @@ enum class PaletteStylePreference {
     Cmf
 }
 
+private val NonCmfPaletteStyles = PaletteStylePreference.entries.filter { it != PaletteStylePreference.Cmf }
+private val CmfOnlyPaletteStyles = listOf(PaletteStylePreference.Cmf)
+
 /**
  * Color Spec 规范版本代际
  */
@@ -54,18 +57,13 @@ enum class ColorSpecVersion {
 
     fun supportedPaletteStyles(): List<PaletteStylePreference> = when (this) {
         Spec2021,
-        Spec2025 -> NON_CMF_PALETTE_STYLES
-        Spec2026 -> CMF_ONLY_PALETTE_STYLES
+        Spec2025 -> NonCmfPaletteStyles
+        Spec2026 -> CmfOnlyPaletteStyles
     }
 
     fun resolvePaletteStyle(preferred: PaletteStylePreference): PaletteStylePreference {
         val supported = supportedPaletteStyles()
         return if (preferred in supported) preferred else supported.first()
-    }
-
-    private companion object {
-        val NON_CMF_PALETTE_STYLES = PaletteStylePreference.entries.filter { it != PaletteStylePreference.Cmf }
-        val CMF_ONLY_PALETTE_STYLES = listOf(PaletteStylePreference.Cmf)
     }
 }
 
@@ -122,13 +120,28 @@ data class AppearanceSettings(
 ) {
     fun isDark(systemDark: Boolean): Boolean = darkMode.isDark(systemDark)
 
+    fun hasSurfaceDifference(other: AppearanceSettings, systemDark: Boolean): Boolean {
+        val currentDark = isDark(systemDark)
+        val nextDark = other.isDark(systemDark)
+        return currentDark != nextDark || (currentDark && amoledDark != other.amoledDark)
+    }
+
     fun normalized(): AppearanceSettings {
         val resolvedSpec = paletteStyle.resolveSpecVersion(specVersion)
         val resolvedStyle = resolvedSpec.resolvePaletteStyle(paletteStyle)
-        return if (resolvedSpec == specVersion && resolvedStyle == paletteStyle) {
+        val normalizedSeed = seedColorHex.trim().ifEmpty { SYSTEM_DYNAMIC_COLOR_HEX }
+        val normalizedTertiary = tertiarySeedColorHex?.trim()?.takeIf { it.isNotEmpty() }
+        val specUnchanged = resolvedSpec == specVersion && resolvedStyle == paletteStyle
+        val seedsUnchanged = normalizedSeed == seedColorHex && normalizedTertiary == tertiarySeedColorHex
+        return if (specUnchanged && seedsUnchanged) {
             this
         } else {
-            copy(specVersion = resolvedSpec, paletteStyle = resolvedStyle)
+            copy(
+                seedColorHex = normalizedSeed,
+                tertiarySeedColorHex = normalizedTertiary,
+                specVersion = resolvedSpec,
+                paletteStyle = resolvedStyle,
+            )
         }
     }
 

@@ -92,5 +92,26 @@ class AppearanceSettingsTest {
         ).normalized()
         assertEquals(ColorSpecVersion.Spec2025, nonCmfWith2026.specVersion)
         assertEquals(PaletteStylePreference.Vibrant, nonCmfWith2026.paletteStyle)
+
+        val blankSeeds = AppearanceSettings(
+            seedColorHex = "   ",
+            tertiarySeedColorHex = "  ",
+        ).normalized()
+        assertEquals(SYSTEM_DYNAMIC_COLOR_HEX, blankSeeds.seedColorHex)
+        assertNull(blankSeeds.tertiarySeedColorHex)
+    }
+
+    @Test
+    fun appearanceSettings_hasSurfaceDifferenceTracksEffectiveBrightnessAndPureDark() {
+        val light = AppearanceSettings(darkMode = DarkModePreference.Light, amoledDark = false)
+        val system = AppearanceSettings(darkMode = DarkModePreference.System, amoledDark = false)
+        val dark = AppearanceSettings(darkMode = DarkModePreference.Dark, amoledDark = false)
+        val pureDark = AppearanceSettings(darkMode = DarkModePreference.Dark, amoledDark = true)
+
+        assertFalse(light.hasSurfaceDifference(system, systemDark = false))
+        assertEquals(true, light.hasSurfaceDifference(system, systemDark = true))
+        assertFalse(light.hasSurfaceDifference(light.copy(amoledDark = true), systemDark = false))
+        assertEquals(true, dark.hasSurfaceDifference(pureDark, systemDark = false))
+        assertFalse(dark.hasSurfaceDifference(dark.copy(seedColorHex = "#6750A4"), systemDark = true))
     }
 }

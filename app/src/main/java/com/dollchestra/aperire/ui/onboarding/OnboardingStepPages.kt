@@ -61,6 +61,7 @@ import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryListSection
 import com.dollchestra.aperire.ui.components.cloud.DirectoryListSection
+import com.dollchestra.aperire.ui.components.icon
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
@@ -423,13 +424,7 @@ internal fun OnboardingAppearanceStep(
                 items = DarkModePreference.entries,
                 selectedItem = settings.darkMode,
                 onItemSelected = { onAction(OnboardingAction.SelectDarkMode(it)) },
-                itemIcon = { mode ->
-                    when (mode) {
-                        DarkModePreference.System -> AperireIcons.BrightnessAuto
-                        DarkModePreference.Light -> AperireIcons.LightMode
-                        DarkModePreference.Dark -> AperireIcons.DarkMode
-                    }
-                },
+                itemIcon = { it.icon },
                 itemLabel = { stringResource(it.labelRes) },
                 modifier = Modifier.fillMaxWidth(),
             )

@@ -18,6 +18,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,6 +91,18 @@ half4 main(float2 coord) {
 """
 
 val LocalThemeRevealController = staticCompositionLocalOf<ThemeRevealController?> { null }
+
+fun ThemeRevealController?.runWithReveal(
+    shouldReveal: Boolean,
+    origin: Offset = Offset.Unspecified,
+    onApplyTheme: () -> Unit,
+) {
+    if (shouldReveal && this != null) {
+        triggerReveal(origin = origin, onApplyTheme = onApplyTheme)
+    } else {
+        onApplyTheme()
+    }
+}
 
 @Composable
 fun rememberThemeRevealController(): ThemeRevealController {
@@ -174,9 +187,7 @@ class ThemeRevealController(
             progressAnimatable.snapTo(0f)
             onApplyTheme()
 
-            // 第 1 帧进入新主题重组帧首，第 2 帧确认新主题完整绘制且快照纹理已驻留 GPU 后再起跑，消除起步跳帧。
-            withFrameNanos { }
-            if (generationCounter.get() != gen) return@launch
+            // 等待新主题重组帧首绘制完成且快照纹理提交 GPU 后再起跑，消除首帧跳变。
             withFrameNanos { }
             if (generationCounter.get() != gen) return@launch
 
@@ -228,8 +239,14 @@ fun ThemeRevealHost(
     content: @Composable () -> Unit,
 ) {
     val captureLayer = rememberGraphicsLayer()
-    controller.captureLayer = captureLayer
-    val clipPath = remember { Path() }
+    DisposableEffect(controller, captureLayer) {
+        controller.captureLayer = captureLayer
+        onDispose {
+            if (controller.captureLayer === captureLayer) {
+                controller.captureLayer = null
+            }
+        }
+    }
 
     Box(
         modifier = modifier
@@ -258,29 +275,30 @@ fun ThemeRevealHost(
             },
     ) {
         content()
-
-        val snapshot = controller.overlaySnapshot
-        if (snapshot != null) {
-            ThemeRevealCurtainOverlay(
-                snapshot = snapshot,
-                controller = controller,
-                clipPath = clipPath,
-            )
-        }
+        ThemeRevealOverlaySlot(controller = controller)
     }
+}
+
+@Composable
+private fun ThemeRevealOverlaySlot(controller: ThemeRevealController) {
+    val snapshot = controller.overlaySnapshot ?: return
+    ThemeRevealCurtainOverlay(
+        snapshot = snapshot,
+        controller = controller,
+    )
 }
 
 @Composable
 private fun ThemeRevealCurtainOverlay(
     snapshot: ImageBitmap,
     controller: ThemeRevealController,
-    clipPath: Path,
 ) {
     val agslRenderer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         remember(snapshot) { AgslCurtainRenderer(snapshot) }
     } else {
         null
     }
+    val legacyClipPath = if (agslRenderer == null) remember { Path() } else null
 
     Canvas(modifier = Modifier.fillMaxSize()) {
         val dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
@@ -308,13 +326,13 @@ private fun ThemeRevealCurtainOverlay(
                 featherPx = featherPx,
                 edgeShadowAlpha = computeCurtainEdgeAlpha(progress),
             )
-        } else {
+        } else if (legacyClipPath != null) {
             drawLegacyClipCurtain(
                 snapshot = snapshot,
                 dstSize = dstSize,
                 origin = origin,
                 progress = progress,
-                clipPath = clipPath,
+                clipPath = legacyClipPath,
             )
         }
     }

@@ -95,6 +95,7 @@ import com.dollchestra.aperire.domain.reader.ReadingTimerVariant
 import com.dollchestra.aperire.domain.reader.ScreenOrientation
 import com.dollchestra.aperire.domain.reader.TimeRemainingVariant
 import com.dollchestra.aperire.domain.system.DarkModePreference
+import com.dollchestra.aperire.ui.components.icon
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.domain.reader.SideEdgeComponent
 import com.dollchestra.aperire.domain.reader.SideEdgeSlot
@@ -631,11 +632,7 @@ internal fun PageThemeSettingsContent(
                             labelProvider = { stringResource(it.labelRes) },
                             itemLeadingContent = { mode ->
                                 Icon(
-                                    imageVector = when (mode) {
-                                        DarkModePreference.System -> AperireIcons.BrightnessAuto
-                                        DarkModePreference.Light -> AperireIcons.LightMode
-                                        DarkModePreference.Dark -> AperireIcons.DarkMode
-                                    },
+                                    imageVector = mode.icon,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )

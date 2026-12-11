@@ -263,4 +263,37 @@ class DynamicColorEngineTest {
         assertEquals(null, parseOptionalHexColor("ZZZZZZ"))
         assertEquals(null, parseOptionalHexColor(null))
     }
+
+    @Test
+    fun testPreviewColorsForStyleMatchesLightColorSchemeAcrossStyles() {
+        val seed = Color(0xFF2E6B47)
+        val tertiary = Color(0xFF9C4146)
+        val cases = listOf(
+            Triple(PaletteStylePreference.TonalSpot, ColorSpecVersion.Spec2025, ContrastLevelPreference.Default),
+            Triple(PaletteStylePreference.Expressive, ColorSpecVersion.Spec2021, ContrastLevelPreference.High),
+            Triple(PaletteStylePreference.Cmf, ColorSpecVersion.Spec2026, ContrastLevelPreference.Medium),
+        )
+        cases.forEach { (style, spec, contrast) ->
+            val swatch = previewColorsForStyle(
+                seed = seed,
+                style = style,
+                specVersion = spec,
+                contrastLevel = contrast,
+                tertiarySeedColor = tertiary,
+            )
+            val scheme = buildAppColorScheme(
+                seedColor = seed,
+                isDark = false,
+                isAmoled = false,
+                style = style,
+                specVersion = spec,
+                contrastLevel = contrast,
+                tertiarySeedColor = tertiary,
+            )
+            assertEquals(scheme.primary, swatch.primary)
+            assertEquals(scheme.secondary, swatch.secondary)
+            assertEquals(scheme.tertiary, swatch.tertiary)
+            assertEquals(scheme.surfaceContainer, swatch.container)
+        }
+    }
 }

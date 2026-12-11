@@ -111,6 +111,7 @@ import com.dollchestra.aperire.domain.system.UserAvatar
 import com.dollchestra.aperire.domain.system.S3Config
 import com.dollchestra.aperire.domain.system.WebDavConfig
 import com.dollchestra.aperire.ui.components.cloud.CloudTransferTopBarAction
+import com.dollchestra.aperire.ui.components.icon
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.components.placeholderRes
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
@@ -127,6 +128,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.rememberDockScrollToTopContro
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.LocalThemeRevealController
+import com.dollchestra.aperire.ui.designsystem.theme.runWithReveal
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.aperireShadowBleedGraphicsLayer
 import com.dollchestra.aperire.ui.designsystem.theme.canvasContainer
@@ -425,19 +427,13 @@ fun MainScreen(
             val nextMode = currentMode.next()
             val willChangeVisualBrightness =
                 currentMode.isDark(systemInDark) != nextMode.isDark(systemInDark)
-            val commitChange = {
+            themeRevealController.runWithReveal(
+                shouldReveal = willChangeVisualBrightness,
+                origin = origin,
+            ) {
                 coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
                     appearanceStore.updateDarkMode(nextMode)
                 }
-                Unit
-            }
-            if (willChangeVisualBrightness && themeRevealController != null) {
-                themeRevealController.triggerReveal(
-                    origin = origin,
-                    onApplyTheme = commitChange,
-                )
-            } else {
-                commitChange()
             }
         }
     }
@@ -1023,18 +1019,13 @@ private fun ThemeModeIconButton(
     modifier: Modifier = Modifier,
 ) {
     var buttonCenterInRoot by remember { mutableStateOf(Offset.Unspecified) }
-    val icon = when (darkMode) {
-        DarkModePreference.System -> AperireIcons.BrightnessAuto
-        DarkModePreference.Light -> AperireIcons.LightMode
-        DarkModePreference.Dark -> AperireIcons.DarkMode
-    }
     val tooltipText = stringResource(
         R.string.appearance_theme_mode_toggle,
         stringResource(darkMode.labelRes),
     )
 
     ExpressiveToggleIconButton(
-        icon = icon,
+        icon = darkMode.icon,
         contentDescription = tooltipText,
         onClick = { onToggle(buttonCenterInRoot) },
         modifier = modifier.onGloballyPositioned { coordinates ->

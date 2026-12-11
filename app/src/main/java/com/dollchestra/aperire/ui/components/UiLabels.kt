@@ -2,8 +2,10 @@ package com.dollchestra.aperire.ui.components
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
@@ -47,6 +49,13 @@ val DarkModePreference.labelRes: Int
         DarkModePreference.System -> R.string.appearance_theme_mode_system
         DarkModePreference.Light -> R.string.appearance_theme_mode_light
         DarkModePreference.Dark -> R.string.appearance_theme_mode_dark
+    }
+
+val DarkModePreference.icon: ImageVector
+    get() = when (this) {
+        DarkModePreference.System -> AperireIcons.BrightnessAuto
+        DarkModePreference.Light -> AperireIcons.LightMode
+        DarkModePreference.Dark -> AperireIcons.DarkMode
     }
 
 @get:StringRes

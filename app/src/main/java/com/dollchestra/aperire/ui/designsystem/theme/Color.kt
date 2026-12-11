@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.ui.designsystem.theme
 
 import android.content.Context
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.annotation.StringRes
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -13,12 +13,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
+import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.ColorSpecVersion
 import com.dollchestra.aperire.domain.system.ContrastLevelPreference
-import androidx.annotation.StringRes
-import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.system.PaletteStylePreference
 import com.dollchestra.aperire.domain.system.SYSTEM_DYNAMIC_COLOR_HEX
 import com.dollchestra.aperire.domain.system.resolveSpecVersion
@@ -301,19 +299,19 @@ fun previewColorsForStyle(
     )
     swatchPreviewCache[cacheKey]?.let { return it }
 
-    val scheme = dynamicColorScheme(
+    val scheme = resolveDynamicScheme(
         seedColor = seed,
         isDark = false,
-        isAmoled = false,
-        style = style.toMaterialKolorStyle(tertiarySeedColor = effectiveTertiarySeed),
-        contrastLevel = contrastLevel.toMaterialKolorContrast().value,
-        specVersion = effectiveSpec.toMaterialKolorSpecVersion(),
+        style = style,
+        specVersion = effectiveSpec,
+        contrastLevel = contrastLevel,
+        tertiarySeedColor = effectiveTertiarySeed,
     )
     val swatch = FourZoneColors(
-        primary = scheme.primary,
-        secondary = scheme.secondary,
-        tertiary = scheme.tertiary,
-        container = scheme.surfaceContainer
+        primary = Color(scheme.primary),
+        secondary = Color(scheme.secondary),
+        tertiary = Color(scheme.tertiary),
+        container = Color(scheme.surfaceContainer),
     )
     if (swatchPreviewCache.size >= MAX_SWATCH_PREVIEW_CACHE_SIZE) {
         swatchPreviewCache.clear()
@@ -400,25 +398,20 @@ fun buildAppColorScheme(
     specVersion: ColorSpecVersion,
     contrastLevel: ContrastLevelPreference = ContrastLevelPreference.Default,
     tertiarySeedColor: Color? = null,
-    dynamicScheme: DynamicScheme? = null,
 ): ColorScheme {
     val effectiveSpec = style.resolveSpecVersion(specVersion)
     val effectiveTertiarySeed = if (style == PaletteStylePreference.Cmf) tertiarySeedColor else null
     val pureDarkEnabled = isDark && isAmoled
-    val cacheKey = if (dynamicScheme == null) {
-        AppColorSchemeCacheKey(
-            seedArgb = seedColor.toArgb(),
-            isDark = isDark,
-            pureDarkEnabled = pureDarkEnabled,
-            style = style,
-            specVersion = effectiveSpec,
-            contrastLevel = contrastLevel,
-            tertiarySeedArgb = effectiveTertiarySeed?.toArgb(),
-        )
-    } else {
-        null
-    }
-    cacheKey?.let { appColorSchemeCache[it]?.let { cached -> return cached } }
+    val cacheKey = AppColorSchemeCacheKey(
+        seedArgb = seedColor.toArgb(),
+        isDark = isDark,
+        pureDarkEnabled = pureDarkEnabled,
+        style = style,
+        specVersion = effectiveSpec,
+        contrastLevel = contrastLevel,
+        tertiarySeedArgb = effectiveTertiarySeed?.toArgb(),
+    )
+    appColorSchemeCache[cacheKey]?.let { return it }
 
     val scheme = dynamicColorScheme(
         seedColor = seedColor,
@@ -429,7 +422,7 @@ fun buildAppColorScheme(
         specVersion = effectiveSpec.toMaterialKolorSpecVersion(),
         modifyColorScheme = if (pureDarkEnabled) {
             { generated ->
-                val resolvedScheme = dynamicScheme ?: resolveDynamicScheme(
+                val resolvedScheme = resolveDynamicScheme(
                     seedColor = seedColor,
                     isDark = true,
                     style = style,
@@ -443,12 +436,10 @@ fun buildAppColorScheme(
             null
         },
     )
-    if (cacheKey != null) {
-        if (appColorSchemeCache.size >= MAX_APP_COLOR_SCHEME_CACHE_SIZE) {
-            appColorSchemeCache.clear()
-        }
-        appColorSchemeCache.putIfAbsent(cacheKey, scheme)
+    if (appColorSchemeCache.size >= MAX_APP_COLOR_SCHEME_CACHE_SIZE) {
+        appColorSchemeCache.clear()
     }
+    appColorSchemeCache.putIfAbsent(cacheKey, scheme)
     return scheme
 }
 
@@ -463,19 +454,6 @@ private fun ColorScheme.withPureDarkOledSurfaces(neutral: TonalPalette): ColorSc
     surfaceBright = Color(neutral.tone(PURE_DARK_SURFACE_BRIGHT_TONE)),
     surfaceContainerHighest = Color(neutral.tone(PURE_DARK_CONTAINER_HIGHEST_TONE)),
 )
-
-@Composable
-fun rememberAppColorScheme(
-    settings: AppearanceSettings,
-    systemInDark: Boolean = isSystemInDarkTheme()
-): ColorScheme {
-    val context = LocalContext.current
-    val isDark = settings.isDark(systemInDark)
-    val seedColor = remember(settings.seedColorHex, context) {
-        resolveSeedColor(context, settings.seedColorHex)
-    }
-    return rememberAppColorScheme(settings = settings, isDark = isDark, seedColor = seedColor)
-}
 
 @Composable
 internal fun rememberAppColorScheme(
@@ -493,19 +471,6 @@ internal fun rememberAppColorScheme(
         contrastLevel = normalized.contrastLevel,
         tertiarySeedColor = parseOptionalHexColor(normalized.tertiarySeedColorHex),
     )
-}
-
-@Composable
-fun rememberAppAccentColors(
-    settings: AppearanceSettings,
-    systemInDark: Boolean = isSystemInDarkTheme()
-): ExpressiveAccentColors {
-    val context = LocalContext.current
-    val isDark = settings.isDark(systemInDark)
-    val seedColor = remember(settings.seedColorHex, context) {
-        resolveSeedColor(context, settings.seedColorHex)
-    }
-    return rememberAppAccentColors(isDark = isDark, seedColor = seedColor)
 }
 
 @Composable
