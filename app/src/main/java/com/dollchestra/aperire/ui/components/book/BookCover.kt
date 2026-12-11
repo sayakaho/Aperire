@@ -529,7 +529,10 @@ private data class PagePalette(
 )
 
 @Composable
-private fun isDarkSurface(): Boolean = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+private fun isDarkSurface(): Boolean {
+    val surface = MaterialTheme.colorScheme.surface
+    return remember(surface) { surface.luminance() < 0.5f }
+}
 
 private fun coverCutEdgeColor(isDark: Boolean): Color =
     if (isDark) DARK_COVER_CUT_EDGE else LIGHT_COVER_CUT_EDGE

@@ -141,7 +141,8 @@ object BookCardDefaults {
 
     @Composable
     fun rememberCutEdgeColor(): Color {
-        val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        val surface = MaterialTheme.colorScheme.surface
+        val isDark = remember(surface) { surface.luminance() < 0.5f }
         return if (isDark) DarkCutEdgeColor else LightCutEdgeColor
     }
 }
@@ -169,7 +170,6 @@ fun BookCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
-    onPressDown: (() -> Unit)? = null,
     viewMode: BookshelfViewMode = BookshelfViewMode.Grid,
     style: BookCardStyle = BookCardStyle.Default,
     progressPercent: Float = 0f,
@@ -197,7 +197,6 @@ fun BookCard(
             isSelected = isSelected,
             isInSelectionMode = isInSelectionMode,
             onLongClick = onLongClick,
-            onPressDown = onPressDown,
             coverTargetSizePx = coverTargetSizePx
         )
         BookshelfViewMode.List -> ListBookCard(
@@ -214,7 +213,6 @@ fun BookCard(
             isSelected = isSelected,
             isInSelectionMode = isInSelectionMode,
             onLongClick = onLongClick,
-            onPressDown = onPressDown,
             coverTargetSizePx = coverTargetSizePx
         )
     }
@@ -382,7 +380,6 @@ private fun GridBookCard(
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
     onLongClick: (() -> Unit)? = null,
-    onPressDown: (() -> Unit)? = null,
     coverTargetSizePx: IntSize? = null
 ) {
     val importOrigin = remember(book.sourceUri) { book.resolveImportOrigin() }
@@ -406,7 +403,6 @@ private fun GridBookCard(
         style = style,
         title = book.title,
         modifier = modifier,
-        onPressDown = onPressDown,
         titleFontWeight = FontWeight.Medium,
         coverContent = {
             BookCover(
@@ -507,7 +503,6 @@ private fun ListBookCard(
     isSelected: Boolean = false,
     isInSelectionMode: Boolean = false,
     onLongClick: (() -> Unit)? = null,
-    onPressDown: (() -> Unit)? = null,
     coverTargetSizePx: IntSize? = null
 ) {
     val selectionState = BookCardSelectionState.fromBoolean(isSelected)
@@ -533,8 +528,7 @@ private fun ListBookCard(
         selectionState = selectionState,
         isInSelectionMode = isInSelectionMode,
         modifier = modifier,
-        cardModifier = Modifier.height(cardHeight),
-        onPressDown = onPressDown
+        cardModifier = Modifier.height(cardHeight)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1105,7 +1099,6 @@ private fun GridCardShell(
     coverContent: @Composable BoxScope.() -> Unit,
     modifier: Modifier = Modifier,
     isPinned: Boolean = false,
-    onPressDown: (() -> Unit)? = null,
     titleFontWeight: FontWeight = FontWeight.Medium,
     coverFaceOverlay: (@Composable BoxScope.() -> Unit)? = null,
     subtitleContent: @Composable RowScope.() -> Unit
@@ -1133,7 +1126,6 @@ private fun GridCardShell(
             onPressedChange = onPressedChange,
             onClick = onClick,
             onLongClick = onLongClick,
-            onPressDown = onPressDown,
         )
 
     if (style.gridTitleDisplay == BookshelfGridTitleDisplay.CoverOnly) {
@@ -1233,7 +1225,6 @@ private fun ListCardShell(
     modifier: Modifier = Modifier,
     cardModifier: Modifier = Modifier,
     isPinned: Boolean = false,
-    onPressDown: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val cardShape = BookCardTokens.CardShape
@@ -1272,7 +1263,6 @@ private fun ListCardShell(
                     onPressedChange = onPressedChange,
                     onClick = onClick,
                     onLongClick = onLongClick,
-                    onPressDown = onPressDown,
                 )
         ) {
             content()
@@ -1450,8 +1440,13 @@ private fun BoxScope.CardPinOverlay(
     badgePadding: Dp,
     modifier: Modifier = Modifier
 ) {
+    val shouldShow = isPinned && !isSelectionActive
+    var everShown by remember { mutableStateOf(shouldShow) }
+    if (shouldShow) everShown = true
+    if (!everShown) return
+
     AnimatedVisibility(
-        visible = isPinned && !isSelectionActive,
+        visible = shouldShow,
         enter = fadeIn(animationSpec = MotionTokens.SnappyPlacementFloat) +
             scaleIn(
                 initialScale = 0.55f,
@@ -1503,6 +1498,9 @@ private fun BoxScope.CardSelectionOverlay(
     modifier: Modifier = Modifier
 ) {
     val isSelectionActive = isInSelectionMode || selectionState.isActive
+    var everSelectionActive by remember { mutableStateOf(isSelectionActive) }
+    if (isSelectionActive) everSelectionActive = true
+    if (!everSelectionActive) return
 
     AnimatedVisibility(
         visible = selectionState.isActive,

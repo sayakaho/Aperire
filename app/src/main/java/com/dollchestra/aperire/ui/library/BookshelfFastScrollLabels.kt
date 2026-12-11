@@ -498,7 +498,9 @@ internal fun rememberBookshelfFastScrollLabels(
     items: List<BookshelfDisplayItem>,
     mode: BookshelfFastScrollMode,
     readingProgressByBookId: Map<Long, Float> = emptyMap(),
+    enabled: Boolean = true,
 ): List<String> {
+    if (!enabled || items.isEmpty()) return emptyList()
     val indexLocale = resolveBookshelfIndexLocale(currentJavaLocale)
     val bucketResolver = androidBookshelfTextBucketResolver(indexLocale)
     val yearMonthFormatter = rememberDateFormatter(DATE_SKELETON_YEAR_MONTH)

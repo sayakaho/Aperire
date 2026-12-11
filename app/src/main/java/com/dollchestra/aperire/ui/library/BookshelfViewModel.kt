@@ -31,9 +31,7 @@ import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfSubGroupStyle
-import com.dollchestra.aperire.domain.library.BookshelfTextBucketResolver
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
-import com.dollchestra.aperire.domain.library.bookshelfBookComparator
 import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
@@ -43,6 +41,7 @@ import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.library.bookshelfSearchScore
 import com.dollchestra.aperire.domain.library.buildBookshelfDisplayItems
 import com.dollchestra.aperire.domain.library.buildBookshelfSearchSuggestions
+import com.dollchestra.aperire.domain.library.buildGroupBookDisplayItems
 import com.dollchestra.aperire.domain.library.buildSubGroupDisplayItems
 import com.dollchestra.aperire.domain.library.matchesDiscreteSearchFacets
 import com.dollchestra.aperire.domain.library.matchesSearchEntityFilters
@@ -50,6 +49,7 @@ import com.dollchestra.aperire.domain.library.resolveAvailableSearchFacets
 import com.dollchestra.aperire.domain.library.resolveEffectiveCategoryBookMap
 import com.dollchestra.aperire.domain.library.resolveReadingStatus
 import com.dollchestra.aperire.domain.library.sanitizeSubGroupBy
+import com.dollchestra.aperire.domain.library.sortBookshelfBooks
 import com.dollchestra.aperire.domain.library.tokenizeSearchQuery
 import com.dollchestra.aperire.domain.library.withEntityFilter
 import com.dollchestra.aperire.domain.library.withoutEntityFilter
@@ -114,6 +114,21 @@ data class BookshelfCategoryPageData(
     val settings: BookshelfSettings = BookshelfSettings.DEFAULT,
 )
 
+@Immutable
+data class BookshelfDrillDownState(
+    val primaryGroup: BookGroup? = null,
+    val primarySubItems: List<BookshelfDisplayItem> = emptyList(),
+    val secondaryGroup: BookGroup? = null,
+    val secondaryItems: List<BookshelfDisplayItem> = emptyList(),
+) {
+    val activeGroup: BookGroup? get() = secondaryGroup ?: primaryGroup
+    val parentGroup: BookGroup? get() = if (secondaryGroup != null) primaryGroup else null
+
+    companion object {
+        val Empty = BookshelfDrillDownState()
+    }
+}
+
 /**
  * 书架视图状态。
  */
@@ -133,6 +148,7 @@ data class BookshelfUiState(
     val isInitialDataLoaded: Boolean = false,
     val isRefreshing: Boolean = false,
     val activeGroupPath: List<ActiveGroupKey> = emptyList(),
+    val drillDown: BookshelfDrillDownState? = null,
     val searchQuery: String = "",
     val searchFilter: BookshelfSearchFilter = BookshelfSearchFilter.EMPTY,
     val totalBookCount: Int = 0
@@ -405,6 +421,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 val bucketResolver = androidBookshelfTextBucketResolver(criteria.indexLocale)
                 val categoryPages = LinkedHashMap<String, BookshelfCategoryPageData>(allCategories.size)
                 val counts = LinkedHashMap<String, Int>(allCategories.size)
+                // 同 (sortBy, sortOrder) 仅排一次，自定义分类线性过滤保持有序。
+                val sortedAllByOrderCache = HashMap<Pair<BookshelfSortBy, BookshelfSortOrder>, List<Book>>(4)
                 for (category in allCategories) {
                     val effectiveSettings = currentSettings.resolveForCategory(category)
                     val categoryProgressForSort = if (effectiveSettings.sortBy == BookshelfSortBy.ReadingProgress) {
@@ -412,16 +430,26 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     } else {
                         emptyMap()
                     }
-                    val categoryBooks = filterAndSortBooks(
-                        books = searchMatchedBooks,
-                        categoryBookMap = effectiveCategoryBookMap,
-                        selectedCat = category,
-                        currentSettings = effectiveSettings,
-                        relevanceScores = scoreMap,
-                        readingProgressByBookId = categoryProgressForSort,
-                        indexLocale = criteria.indexLocale,
-                        bucketResolver = bucketResolver,
-                    )
+                    val sortKey = effectiveSettings.sortBy to effectiveSettings.sortOrder
+                    val sortedAllForOrder = sortedAllByOrderCache.getOrPut(sortKey) {
+                        sortBookshelfBooks(
+                            books = searchMatchedBooks,
+                            sortBy = effectiveSettings.sortBy,
+                            sortOrder = effectiveSettings.sortOrder,
+                            indexLocale = criteria.indexLocale,
+                            textBucketResolver = bucketResolver,
+                            readingProgressByBookId = categoryProgressForSort,
+                            relevanceScores = scoreMap,
+                        )
+                    }
+                    val categoryBooks = when (category) {
+                        is BookshelfCategory.All -> sortedAllForOrder
+                        is BookshelfCategory.Custom -> {
+                            val bookIds = effectiveCategoryBookMap[category.id].orEmpty()
+                            if (bookIds.isEmpty()) emptyList()
+                            else sortedAllForOrder.filter { it.id in bookIds }
+                        }
+                    }
                     val categoryDisplayItems = buildBookshelfDisplayItems(
                         books = categoryBooks,
                         settings = effectiveSettings,
@@ -453,6 +481,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     allCategories = allCategories,
                     baseSettings = currentSettings,
                     aliasIndex = aliasIndex,
+                    indexLocale = criteria.indexLocale,
                     searchFilter = criteria.filter,
                     trimmedQuery = criteria.query,
                     hasNormalizedTerms = normalizedTerms.isNotEmpty(),
@@ -533,7 +562,11 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     selectedCategory = selectedCat,
                     settings = selectedPage.settings,
                     baseSettings = content.baseSettings,
+                    aliasIndex = content.aliasIndex,
+                    indexLocale = content.indexLocale,
                     sortProgressMap = content.sortProgressMap,
+                    searchQuery = content.trimmedQuery,
+                    searchFilter = content.searchFilter,
                     isInitialDataLoaded = true,
                     availableFacets = availableFacets,
                     searchSuggestions = suggestions,
@@ -626,39 +659,6 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         initialValue = BookshelfSearchBarState()
     )
 
-    private fun filterAndSortBooks(
-        books: List<Book>,
-        categoryBookMap: Map<Long, Set<Long>>,
-        selectedCat: BookshelfCategory,
-        currentSettings: BookshelfSettings,
-        relevanceScores: Map<Long, Int>,
-        readingProgressByBookId: Map<Long, Float>,
-        indexLocale: BookshelfIndexLocale,
-        bucketResolver: BookshelfTextBucketResolver,
-    ): List<Book> {
-        val filteredBooks = when (selectedCat) {
-            is BookshelfCategory.All -> books
-            is BookshelfCategory.Custom -> {
-                val bookIds = categoryBookMap[selectedCat.id].orEmpty()
-                books.filter { it.id in bookIds }
-            }
-        }
-
-        val orderedComparator = bookshelfBookComparator(
-            sortBy = currentSettings.sortBy,
-            sortOrder = currentSettings.sortOrder,
-            readingProgressByBookId = readingProgressByBookId,
-            indexLocale = indexLocale,
-            textBucketResolver = bucketResolver,
-        )
-        if (relevanceScores.isNotEmpty()) {
-            val relevanceComparator = compareByDescending<Book> { relevanceScores[it.id] ?: 0 }
-                .thenComparing(orderedComparator)
-            return filteredBooks.sortedWith(relevanceComparator)
-        }
-        return filteredBooks.sortedWith(orderedComparator)
-    }
-
     private val _isRefreshing = MutableStateFlow(false)
     private val _activeGroupPath = MutableStateFlow<List<ActiveGroupKey>>(emptyList())
 
@@ -683,38 +683,63 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         _activeGroupPath.value = emptyList()
     }
 
-    private fun reconcileActiveGroupPath(
+    private fun resolveDrillDown(
         path: List<ActiveGroupKey>,
-        snapshot: BookshelfSnapshot
-    ): List<ActiveGroupKey> {
-        val primaryKey = path.firstOrNull() ?: return emptyList()
+        snapshot: BookshelfSnapshot,
+    ): Pair<List<ActiveGroupKey>, BookshelfDrillDownState> {
+        val primaryKey = path.firstOrNull() ?: return emptyList<ActiveGroupKey>() to BookshelfDrillDownState.Empty
         val primaryGroup = snapshot.displayItems
             .filterIsInstance<BookshelfDisplayItem.Group>()
             .firstOrNull { it.group.type == primaryKey.type && it.group.key == primaryKey.key }
             ?.group
-            ?: return emptyList()
+            ?: return emptyList<ActiveGroupKey>() to BookshelfDrillDownState.Empty
 
-        val secondaryKey = path.getOrNull(1) ?: return listOf(primaryKey)
-        if (snapshot.settings.effectiveSubGroupBy == BookshelfGroupBy.None ||
-            snapshot.settings.subGroupStyle != BookshelfSubGroupStyle.Folder
-        ) {
-            return listOf(primaryKey)
+        val progressForSort = if (snapshot.settings.sortBy == BookshelfSortBy.ReadingProgress) {
+            snapshot.sortProgressMap
+        } else {
+            emptyMap()
         }
-
-        val subItems = buildSubGroupDisplayItems(
+        val primarySubItems = buildSubGroupDisplayItems(
             parentGroup = primaryGroup,
             settings = snapshot.settings,
-            readingProgressByBookId = snapshot.sortProgressMap,
-            indexLocale = _indexLocale.value,
-            textBucketResolver = androidBookshelfTextBucketResolver(_indexLocale.value),
+            aliasIndex = snapshot.aliasIndex,
+            readingProgressByBookId = progressForSort,
+            indexLocale = snapshot.indexLocale,
+            textBucketResolver = androidBookshelfTextBucketResolver(snapshot.indexLocale),
         )
-        val secondaryExists = subItems.any { item ->
-            item is BookshelfDisplayItem.Group &&
-                item.group.type == secondaryKey.type &&
-                item.group.key == secondaryKey.key
+
+        val secondaryKey = path.getOrNull(1)
+        val secondaryGroup = if (
+            secondaryKey == null ||
+            snapshot.settings.effectiveSubGroupBy == BookshelfGroupBy.None ||
+            snapshot.settings.subGroupStyle != BookshelfSubGroupStyle.Folder
+        ) {
+            null
+        } else {
+            primarySubItems
+                .filterIsInstance<BookshelfDisplayItem.Group>()
+                .firstOrNull { it.group.type == secondaryKey.type && it.group.key == secondaryKey.key }
+                ?.group
         }
-        return if (secondaryExists) listOf(primaryKey, secondaryKey) else listOf(primaryKey)
+
+        val reconciledPath = if (secondaryGroup != null) listOf(primaryKey, secondaryKey!!) else listOf(primaryKey)
+        val secondaryItems = if (secondaryGroup != null) {
+            buildGroupBookDisplayItems(secondaryGroup, snapshot.settings)
+        } else {
+            emptyList()
+        }
+        return reconciledPath to BookshelfDrillDownState(
+            primaryGroup = primaryGroup,
+            primarySubItems = primarySubItems,
+            secondaryGroup = secondaryGroup,
+            secondaryItems = secondaryItems,
+        )
     }
+
+    private fun reconcileActiveGroupPath(
+        path: List<ActiveGroupKey>,
+        snapshot: BookshelfSnapshot,
+    ): List<ActiveGroupKey> = resolveDrillDown(path, snapshot).first
 
     private val uploadingBookProgressMap: StateFlow<Map<Long, Float?>> = cloudTransferManager.snapshot
         .map { it.activeUploadProgressByBookId() }
@@ -739,15 +764,21 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             initialValue = emptySet()
         )
 
+    private val resolvedDrillDownFlow: Flow<Pair<List<ActiveGroupKey>, BookshelfDrillDownState>> = combine(
+        _snapshot,
+        _activeGroupPath,
+    ) { snap, path ->
+        resolveDrillDown(path, snap)
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
     val uiState: StateFlow<BookshelfUiState> = combine(
         _snapshot,
         combine(readingProgressMap, uploadingBookProgressMap, unreadUpdateBookUuids) { progress, uploads, unreadUpdates ->
             Triple(progress, uploads, unreadUpdates)
         },
         _isRefreshing,
-        _activeGroupPath,
-        combine(_searchQuery, _searchFilter) { query, filter -> query to filter }
-    ) { snap, (progressMap, uploadProgressMap, unreadUpdates), refreshing, activePath, (query, filter) ->
+        resolvedDrillDownFlow,
+    ) { snap, (progressMap, uploadProgressMap, unreadUpdates), refreshing, (reconciledPath, drillDown) ->
         BookshelfUiState(
             books = snap.books,
             displayItems = snap.displayItems,
@@ -762,9 +793,10 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             settings = snap.settings,
             isInitialDataLoaded = snap.isInitialDataLoaded,
             isRefreshing = refreshing,
-            activeGroupPath = activePath,
-            searchQuery = query,
-            searchFilter = filter,
+            activeGroupPath = reconciledPath,
+            drillDown = drillDown,
+            searchQuery = snap.searchQuery,
+            searchFilter = snap.searchFilter,
             totalBookCount = snap.totalBookCount
         )
     }.stateIn(
@@ -1102,6 +1134,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val allCategories: List<BookshelfCategory>,
         val baseSettings: BookshelfSettings,
         val aliasIndex: GroupAliasIndex,
+        val indexLocale: BookshelfIndexLocale,
         val searchFilter: BookshelfSearchFilter,
         val trimmedQuery: String,
         val hasNormalizedTerms: Boolean,
@@ -1124,7 +1157,11 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val selectedCategory: BookshelfCategory = BookshelfCategory.All,
         val settings: BookshelfSettings = BookshelfSettings.DEFAULT,
         val baseSettings: BookshelfSettings = BookshelfSettings.DEFAULT,
+        val aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+        val indexLocale: BookshelfIndexLocale = BookshelfIndexLocale.Pinyin,
         val sortProgressMap: Map<Long, Float> = emptyMap(),
+        val searchQuery: String = "",
+        val searchFilter: BookshelfSearchFilter = BookshelfSearchFilter.EMPTY,
         val isInitialDataLoaded: Boolean = false,
         val availableFacets: BookshelfAvailableSearchFacets = BookshelfAvailableSearchFacets.EMPTY,
         val searchSuggestions: List<BookshelfSearchSuggestion> = emptyList()

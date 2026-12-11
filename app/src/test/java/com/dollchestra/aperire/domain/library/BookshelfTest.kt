@@ -1586,4 +1586,103 @@ class BookshelfTest {
             migrated
         )
     }
+
+    @Test
+    fun sortBookshelfBooks_matchesBookshelfBookComparatorAcrossAllSortModesAndOrders() {
+        fun makeBook(
+            id: Long,
+            title: String,
+            author: String? = null,
+            series: String? = null,
+            seriesPos: Float? = null,
+            publishDate: String? = null,
+            createdAt: Long = 0L,
+            lastReadAt: Long = 0L,
+            fileName: String? = null,
+        ) = Book(
+            id = id,
+            title = title,
+            author = author,
+            series = series,
+            seriesPosition = seriesPos,
+            publishDate = publishDate,
+            createdAt = createdAt,
+            lastReadAt = lastReadAt,
+            totalChapters = 10,
+            source = fileName?.let {
+                BookSource(
+                    bookId = id,
+                    originType = BookSourceOrigin.LOCAL_SAF,
+                    originUri = "file:///books/$it",
+                    originalFileName = it,
+                    fileSize = 100L,
+                    charset = "UTF-8",
+                )
+            },
+        )
+
+        val books = listOf(
+            makeBook(1L, "《三体》", "刘慈欣", "地球往事", 1f, "2008-01-01", 100L, 500L, "01_threebody.epub"),
+            makeBook(2L, "三体 2", "刘慈欣", "地球往事", 2f, "2008-05", 200L, 0L, "2_darkforest.epub"),
+            makeBook(3L, "1984", "George Orwell", null, null, "1949", 50L, 900L, "10_1984.epub"),
+            makeBook(4L, "   ", null, null, null, null, 0L, 0L, null),
+            makeBook(5L, "あいう", "村上春樹", "シリーズ", 1f, "2020/03/15", 300L, 400L, "a.txt"),
+            makeBook(6L, "魔戒 第十卷", "托尔金", "魔戒", 10f, "1955", 150L, 300L, "10_lotr.epub"),
+            makeBook(7L, "魔戒 第二卷", "托尔金", "魔戒", 2f, "1954-07-29", 150L, 300L, "2_lotr.epub"),
+        )
+        val progress = mapOf(1L to 0.25f, 2L to 0.9f, 5L to 0.25f, 7L to 1.0f)
+        val relevance = mapOf(1L to 100, 2L to 100, 3L to 60, 6L to 80)
+
+        for (locale in BookshelfIndexLocale.entries) {
+            for (sortBy in BookshelfSortBy.entries) {
+                for (sortOrder in BookshelfSortOrder.entries) {
+                    val expected = books.sortedWith(
+                        bookshelfBookComparator(
+                            sortBy = sortBy,
+                            sortOrder = sortOrder,
+                            indexLocale = locale,
+                            readingProgressByBookId = progress,
+                        )
+                    )
+                    val actual = sortBookshelfBooks(
+                        books = books,
+                        sortBy = sortBy,
+                        sortOrder = sortOrder,
+                        indexLocale = locale,
+                        readingProgressByBookId = progress,
+                    )
+                    assertEquals(
+                        "Mismatch for locale=$locale sortBy=$sortBy sortOrder=$sortOrder",
+                        expected.map { it.id },
+                        actual.map { it.id },
+                    )
+
+                    val expectedRel = books.sortedWith(
+                        compareByDescending<Book> { relevance[it.id] ?: 0 }
+                            .thenComparing(
+                                bookshelfBookComparator(
+                                    sortBy = sortBy,
+                                    sortOrder = sortOrder,
+                                    indexLocale = locale,
+                                    readingProgressByBookId = progress,
+                                )
+                            )
+                    )
+                    val actualRel = sortBookshelfBooks(
+                        books = books,
+                        sortBy = sortBy,
+                        sortOrder = sortOrder,
+                        indexLocale = locale,
+                        readingProgressByBookId = progress,
+                        relevanceScores = relevance,
+                    )
+                    assertEquals(
+                        "Relevance mismatch for locale=$locale sortBy=$sortBy sortOrder=$sortOrder",
+                        expectedRel.map { it.id },
+                        actualRel.map { it.id },
+                    )
+                }
+            }
+        }
+    }
 }

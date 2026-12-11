@@ -18,11 +18,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
@@ -48,8 +46,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.ui.layout.boundsInParent
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -110,46 +109,12 @@ fun BookshelfCategoryFloatingDock(
 
     val scrollState = rememberScrollState()
     var viewportWidth by remember { mutableIntStateOf(0) }
-
-    val indicatorX = remember { Animatable(0f) }
-    val indicatorWidth = remember { Animatable(0f) }
-    var hasPositionedIndicator by remember { mutableStateOf(false) }
-
-    val indicatorAlphaState = animateFloatAsState(
-        targetValue = if (hasPositionedIndicator) 1f else 0f,
-        animationSpec = MotionTokens.SnappyToggleFloat,
-        label = "cat_dock_indicator_alpha"
+    val indicatorState = rememberCategoryDockIndicatorState(
+        indicatorTarget = indicatorTarget,
+        viewportWidth = viewportWidth,
+        scrollState = scrollState,
+        isPagerDriven = pagerPositionProvider != null,
     )
-
-    val isPagerDriven = pagerPositionProvider != null
-    LaunchedEffect(indicatorTarget, viewportWidth, isPagerDriven) {
-        val target = indicatorTarget ?: return@LaunchedEffect
-        if (hasPositionedIndicator) {
-            coroutineScope {
-                if (isPagerDriven) {
-                    indicatorX.snapTo(target.left)
-                    indicatorWidth.snapTo(target.width)
-                } else {
-                    launch { indicatorX.animateTo(target.left, MotionTokens.smoothPlacement()) }
-                    launch { indicatorWidth.animateTo(target.width, MotionTokens.smoothPlacement()) }
-                }
-                if (viewportWidth > 0 && scrollState.maxValue > 0) {
-                    val targetScroll = (target.center.x - viewportWidth / 2f)
-                        .coerceIn(0f, scrollState.maxValue.toFloat())
-                    launch { scrollState.animateScrollTo(targetScroll.toInt(), MotionTokens.SmoothPlacementFloat) }
-                }
-            }
-        } else {
-            indicatorX.snapTo(target.left)
-            indicatorWidth.snapTo(target.width)
-            hasPositionedIndicator = true
-            if (viewportWidth > 0 && scrollState.maxValue > 0) {
-                val targetScroll = (target.center.x - viewportWidth / 2f)
-                    .coerceIn(0f, scrollState.maxValue.toFloat())
-                scrollState.scrollTo(targetScroll.toInt())
-            }
-        }
-    }
 
     val density = LocalDensity.current
     val leftMaxFadePx = with(density) { 6.dp.toPx() }
@@ -183,15 +148,15 @@ fun BookshelfCategoryFloatingDock(
                     .horizontalScroll(scrollState)
                     .padding(horizontal = 4.dp, vertical = 4.dp)
                     .drawBehind {
-                        val alpha = indicatorAlphaState.value
+                        val alpha = indicatorState.alphaProvider()
                         if (alpha <= 0.001f) return@drawBehind
                         val rect = resolveCategoryDockIndicatorRect(
                             categories = categories,
                             measuredBounds = measuredBounds,
                             pagerPosition = pagerPositionProvider?.invoke(),
                             fallbackTarget = indicatorTarget,
-                            fallbackX = indicatorX.value,
-                            fallbackWidth = indicatorWidth.value,
+                            fallbackX = indicatorState.fallbackX(indicatorTarget),
+                            fallbackWidth = indicatorState.fallbackWidth(indicatorTarget),
                         ) ?: return@drawBehind
                         drawRoundRect(
                             color = indicatorColor.copy(alpha = alpha),
@@ -232,6 +197,68 @@ fun BookshelfCategoryFloatingDock(
     }
 }
 
+private class CategoryDockIndicatorState(
+    val alphaProvider: () -> Float,
+    private val indicatorX: Animatable<Float, *>?,
+    private val indicatorWidth: Animatable<Float, *>?,
+) {
+    fun fallbackX(target: Rect?): Float = indicatorX?.value ?: target?.left ?: 0f
+    fun fallbackWidth(target: Rect?): Float = indicatorWidth?.value ?: target?.width ?: 0f
+}
+
+@Composable
+private fun rememberCategoryDockIndicatorState(
+    indicatorTarget: Rect?,
+    viewportWidth: Int,
+    scrollState: androidx.compose.foundation.ScrollState,
+    isPagerDriven: Boolean,
+): CategoryDockIndicatorState {
+    val indicatorX = remember(isPagerDriven) { if (isPagerDriven) null else Animatable(0f) }
+    val indicatorWidth = remember(isPagerDriven) { if (isPagerDriven) null else Animatable(0f) }
+    var hasPositionedIndicator by remember { mutableStateOf(false) }
+
+    val indicatorAlphaState = animateFloatAsState(
+        targetValue = if (hasPositionedIndicator) 1f else 0f,
+        animationSpec = MotionTokens.SnappyToggleFloat,
+        label = "cat_dock_indicator_alpha"
+    )
+
+    LaunchedEffect(indicatorTarget, viewportWidth, isPagerDriven) {
+        val target = indicatorTarget ?: return@LaunchedEffect
+        val targetScroll = if (viewportWidth > 0 && scrollState.maxValue > 0) {
+            (target.center.x - viewportWidth / 2f).coerceIn(0f, scrollState.maxValue.toFloat()).toInt()
+        } else {
+            null
+        }
+        if (hasPositionedIndicator) {
+            coroutineScope {
+                if (indicatorX != null && indicatorWidth != null) {
+                    launch { indicatorX.animateTo(target.left, MotionTokens.smoothPlacement()) }
+                    launch { indicatorWidth.animateTo(target.width, MotionTokens.smoothPlacement()) }
+                }
+                if (targetScroll != null) {
+                    launch { scrollState.animateScrollTo(targetScroll, MotionTokens.SmoothPlacementFloat) }
+                }
+            }
+        } else {
+            indicatorX?.snapTo(target.left)
+            indicatorWidth?.snapTo(target.width)
+            hasPositionedIndicator = true
+            if (targetScroll != null) {
+                scrollState.scrollTo(targetScroll)
+            }
+        }
+    }
+
+    return remember(indicatorAlphaState, indicatorX, indicatorWidth) {
+        CategoryDockIndicatorState(
+            alphaProvider = { indicatorAlphaState.value },
+            indicatorX = indicatorX,
+            indicatorWidth = indicatorWidth,
+        )
+    }
+}
+
 /**
  * 单个纯文字分类选项（背景由父级共享指示器绘制，此处仅承载文字与按压反馈）
  */
@@ -248,16 +275,19 @@ private fun ExpressiveCategoryDockItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    // 单一选中进度驱动全部配色，采用敏捷弹簧阻尼收敛重组帧率
-    val selectionProgress by animateFloatAsState(
+    // 单一选中进度延迟至 Draw/ColorProducer 阶段求值，消除分类切换期间 120Hz 组合重组。
+    val selectionProgressState = animateFloatAsState(
         targetValue = if (isSelected) 1f else 0f,
         animationSpec = MotionTokens.SnappyToggleFloat,
         label = "cat_dock_item_selection"
     )
     val colors = MaterialTheme.colorScheme
-    val contentColor = lerp(colors.onSurfaceVariant, colors.onPrimaryContainer, selectionProgress)
-    val countContainerColor = lerp(colors.secondary, colors.onPrimaryContainer, selectionProgress)
-    val countContentColor = lerp(colors.onSecondary, colors.primaryContainer, selectionProgress)
+    val unselectedContentColor = colors.onSurfaceVariant
+    val selectedContentColor = colors.onPrimaryContainer
+    val unselectedCountBg = colors.secondary
+    val selectedCountBg = colors.onPrimaryContainer
+    val unselectedCountFg = colors.onSecondary
+    val selectedCountFg = colors.primaryContainer
 
     val pressScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.94f else 1.0f,
@@ -274,7 +304,7 @@ private fun ExpressiveCategoryDockItem(
                 scaleX = scale
                 scaleY = scale
             }
-            .onGloballyPositioned { onBoundsMeasured(it.boundsInParent()) }
+            .onPlaced { onBoundsMeasured(it.boundsInParent()) }
             .selectable(
                 selected = isSelected,
                 interactionSource = interactionSource,
@@ -296,11 +326,10 @@ private fun ExpressiveCategoryDockItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            Text(
+            BasicText(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = contentColor,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = { lerp(unselectedContentColor, selectedContentColor, selectionProgressState.value) },
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Visible
@@ -308,18 +337,27 @@ private fun ExpressiveCategoryDockItem(
 
             if (count != null) {
                 Spacer(modifier = Modifier.width(6.dp))
-                Surface(
-                    shape = CircleShape,
-                    color = countContainerColor
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .drawBehind {
+                            val radius = size.height / 2f
+                            drawRoundRect(
+                                color = lerp(unselectedCountBg, selectedCountBg, selectionProgressState.value),
+                                cornerRadius = CornerRadius(radius, radius),
+                            )
+                        }
+                        .padding(horizontal = 6.dp, vertical = 1.dp)
                 ) {
-                    Text(
+                    BasicText(
                         text = count.toString(),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
-                        color = countContentColor,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        color = { lerp(unselectedCountFg, selectedCountFg, selectionProgressState.value) },
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
