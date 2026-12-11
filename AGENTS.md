@@ -113,7 +113,6 @@ Before modifying code in a specialized domain, inspect the corresponding skill o
 | **Storage, DB, Sync, Extensions & Engine** | `data/`, `domain/`, `web-reader/`, `extensions/` | [`docs/architecture/data-persistence.md`](docs/architecture/data-persistence.md) · [`docs/architecture/cloud-sync.md`](docs/architecture/cloud-sync.md) · [`docs/architecture/extensions.md`](docs/architecture/extensions.md) · [`docs/architecture/web-reader-engine.md`](docs/architecture/web-reader-engine.md) |
 | **Preview, Device & Analysis** | `@Preview`, AVD / Device, APK | `android` CLI (`android-cli` skill: `preview`, `run`, `install`, `layout`, `screen`, `input`, `device hub`, `analyze`) |
 | **Bug RCA & Runtime Diagnostics** | ADB / CDP / Perfetto | [.agents/skills/runtime-debugger/SKILL.md](.agents/skills/runtime-debugger/SKILL.md) · [.agents/skills/android-profiler/SKILL.md](.agents/skills/android-profiler/SKILL.md) |
-| **Code Refactoring & Optimization** | All Packages | [.agents/skills/code-optimizer/SKILL.md](.agents/skills/code-optimizer/SKILL.md) |
 | **Testing & R8 Optimization** | `app/src/test/`, `proguard-rules.pro` | [.agents/skills/testing-setup/SKILL.md](.agents/skills/testing-setup/SKILL.md) · [.agents/skills/r8-analyzer/SKILL.md](.agents/skills/r8-analyzer/SKILL.md) |
 
 ---
