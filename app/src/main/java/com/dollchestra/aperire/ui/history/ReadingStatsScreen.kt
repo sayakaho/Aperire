@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -342,7 +343,7 @@ private fun StatsHeroCard(
         }
         StatsPeriod.Year -> {
             val yearActiveDays = summary.annualHeatmapDays.count { it.durationMs > 0 }
-            stringResource(R.string.stats_kpi_year_active_badge, yearActiveDays)
+            pluralStringResource(R.plurals.stats_kpi_year_active_badge, yearActiveDays, yearActiveDays)
         }
         StatsPeriod.All -> {
             stringResource(R.string.stats_kpi_total_active_badge, summary.activeDaysCount)

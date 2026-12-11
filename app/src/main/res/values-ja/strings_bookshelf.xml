@@ -14,7 +14,7 @@
     <string name="bookshelf_sort_sheet_title">並び替え</string>
     <string name="bookshelf_group_by_title">グループ化</string>
     <string name="bookshelf_group_by_none">なし</string>
-    <string name="bookshelf_group_by_author">作者別</string>
+    <string name="bookshelf_group_by_author">著者別</string>
     <string name="bookshelf_group_by_series">シリーズ別</string>
     <string name="bookshelf_group_by_directory">フォルダ別</string>
     <string name="bookshelf_group_by_origin">保存先別</string>
@@ -23,7 +23,7 @@
     <string name="bookshelf_subgroup_style_section">セクション</string>
     <string name="bookshelf_subgroup_style_folder">フォルダ</string>
     <string name="bookshelf_subgroup_ungrouped_series">シリーズなし</string>
-    <string name="bookshelf_subgroup_ungrouped_author">作者不明</string>
+    <string name="bookshelf_subgroup_ungrouped_author">著者不明</string>
     <string name="bookshelf_subgroup_ungrouped_other">その他</string>
     <string name="bookshelf_subgroup_header_subtitle">%1$s・%2$s</string>
     <string name="bookshelf_view_options_remember_per_category">カテゴリ別に表示と並び替えを記憶</string>
@@ -76,7 +76,7 @@
     <string name="bookshelf_category_rule_value_hint">キーワードを入力</string>
     <string name="bookshelf_category_rule_regex_hint">正規表現を入力</string>
     <string name="bookshelf_category_rule_invalid_regex">無効な正規表現です</string>
-    <string name="bookshelf_category_rule_field_author">作者</string>
+    <string name="bookshelf_category_rule_field_author">著者</string>
     <string name="bookshelf_category_rule_field_subject">タグ</string>
     <string name="bookshelf_category_rule_field_title">タイトル</string>
     <string name="bookshelf_category_rule_field_series">シリーズ</string>
@@ -117,7 +117,7 @@
 
     <!-- 書籍の詳細 (Book Details) -->
     <string name="book_status_unread">未読</string>
-    <string name="book_progress_percent_format">%1$d%% 読了</string>
+    <string name="book_progress_percent_format">%1$d%% 既読</string>
     <string name="book_detail_title">書籍の詳細</string>
     <string name="bookshelf_action_detail">詳細</string>
     <string name="book_detail_section_metadata">出版情報</string>
@@ -172,12 +172,12 @@
     <string name="book_detail_removed_banner_desc">ローカルファイルを関連付けると、履歴と進捗を保持したまま読書を再開できます</string>
     <string name="book_detail_source_unattached_title">ソースファイル未関連付け</string>
     <string name="book_detail_source_unattached_desc">ローカルファイルを関連付けると読書できます（履歴・進捗・しおりは保持）</string>
-    <string name="book_detail_source_remote_desc">クラウド書庫に保存されています。ダウンロードまたはローカルファイルを関連付けて読めます</string>
+    <string name="book_detail_source_remote_desc">クラウド書庫に保存されています。ダウンロードまたはローカルファイルを関連付けて読めます。</string>
     <string name="book_detail_action_attach_file">ローカルファイルを関連付け</string>
     <string name="book_detail_attach_success">ローカルファイルを関連付けました</string>
     <string name="book_detail_attach_failed">ファイルの関連付けに失敗しました：%1$s</string>
-    <string name="book_detail_action_release_local_file">ローカルファイルを解放</string>
-    <string name="book_detail_release_local_success">ローカルファイルを解放しました（書籍情報と履歴は保持）</string>
+    <string name="book_detail_action_release_local_file">ローカルファイルを削除</string>
+    <string name="book_detail_release_local_success">ローカルファイルを削除しました（書籍情報と履歴は保持）</string>
     <string name="book_detail_file_name">ファイル名</string>
     <string name="book_detail_file_size">ファイルサイズ</string>
     <string name="book_detail_file_format">ファイル形式</string>
@@ -219,7 +219,7 @@
     <string name="book_detail_import_source_s3">S3</string>
     <string name="book_detail_import_source_google_drive">Google Drive</string>
     <string name="book_detail_import_source_onedrive">OneDrive</string>
-    <string name="book_detail_import_source_online_plugin">オンライン書庫</string>
+    <string name="book_detail_import_source_online_plugin">オンラインソース</string>
     <string name="book_detail_source_folder">元フォルダ</string>
     <string name="book_detail_remote_path">リモートパス</string>
     <string name="book_detail_category_create">作成</string>
@@ -235,7 +235,7 @@
         <item quantity="other">%1$d 列</item>
     </plurals>
     <string name="bookshelf_settings_grid_title">グリッドのタイトル</string>
-    <string name="bookshelf_settings_grid_title_cover_only">カバーのみ</string>
+    <string name="bookshelf_settings_grid_title_cover_only">表紙のみ</string>
     <string name="bookshelf_settings_grid_title_single_line">1行</string>
     <string name="bookshelf_settings_grid_title_two_lines">2行</string>
     <string name="bookshelf_settings_list_density">リスト密度</string>
@@ -243,7 +243,7 @@
     <string name="bookshelf_settings_list_density_compact">コンパクト</string>
     <string name="bookshelf_settings_skeuomorphic_cover">立体表紙</string>
     <string name="bookshelf_settings_skeuomorphic_cover_desc">背表紙の折り目とページの厚みを表現</string>
-    <string name="bookshelf_settings_direct_reading">タップで直接読書</string>
+    <string name="bookshelf_settings_direct_reading">タップですぐに開く</string>
     <string name="bookshelf_settings_direct_reading_desc">オフ時は書籍の詳細画面を開きます</string>
     <string name="bookshelf_settings_resume_reader_on_launch">起動時に前回の読書を再開</string>
     <string name="bookshelf_settings_resume_reader_on_launch_desc">前回リーダー画面で終了した場合、起動時に自動で開きます</string>
@@ -266,7 +266,7 @@
     <string name="bookshelf_settings_reset_confirm">リセット</string>
     <string name="bookshelf_settings_sort_book_title">タイトル</string>
     <string name="bookshelf_settings_sort_file_name">ファイル名</string>
-    <string name="bookshelf_settings_sort_author">作者</string>
+    <string name="bookshelf_settings_sort_author">著者</string>
     <string name="bookshelf_settings_sort_series">シリーズ</string>
     <string name="bookshelf_settings_sort_date_added">追加日時</string>
     <string name="bookshelf_settings_sort_publish_date">出版日</string>
@@ -298,7 +298,7 @@
     <string name="bookshelf_settings_category_drag_handle">ドラッグして並べ替え</string>
     <string name="bookshelf_settings_grouping_title">グループ化と検索</string>
     <string name="bookshelf_settings_group_aliases">グループエイリアス</string>
-    <string name="bookshelf_settings_group_aliases_desc">表記や訳名の異なる作者・シリーズを手動で統合します</string>
+    <string name="bookshelf_settings_group_aliases_desc">表記や訳名の異なる著者・シリーズを手動で統合します</string>
     <plurals name="bookshelf_settings_group_aliases_count">
         <item quantity="other">%1$d 件のルール</item>
     </plurals>
@@ -327,11 +327,11 @@
     <string name="bookshelf_alias_delete_title">エイリアスルールを削除</string>
     <string name="bookshelf_alias_delete_confirm">ルール「%1$s」を削除しますか？書籍の元データは変更されません。</string>
     <string name="bookshelf_action_merge_groups">グループを統合</string>
-    <string name="bookshelf_merge_groups_author_title">作者グループを統合</string>
+    <string name="bookshelf_merge_groups_author_title">著者グループを統合</string>
     <string name="bookshelf_merge_groups_series_title">シリーズグループを統合</string>
     <string name="bookshelf_merge_groups_pick_canonical">統合後の代表名を選択または編集してください</string>
     <plurals name="bookshelf_merge_groups_preview">
-        <item quantity="other">%1$d 件のグループ（計 %2$d 冊）を「%3$s」に統合します</item>
+        <item quantity="other">%1$d 件のグループ（計 %2$s）を「%3$s」に統合します</item>
     </plurals>
     <string name="bookshelf_merge_groups_confirm">統合</string>
     <string name="bookshelf_merge_groups_success">「%1$s」に統合しました</string>
@@ -342,7 +342,7 @@
     <string name="bookshelf_import_from_file_title">ファイルを選択</string>
     <string name="bookshelf_import_settings_title">インポート設定</string>
     <string name="bookshelf_import_scan_none">新しい本は見つかりませんでした</string>
-    <string name="bookshelf_import_permission_revoked">フォルダの権限が切れました。再許可してください</string>
+    <string name="bookshelf_import_permission_revoked">フォルダの権限が切れました。再許可してください。</string>
     <string name="bookshelf_sync_scanning">フォルダをスキャン中…</string>
     <plurals name="bookshelf_sync_scanned_count">
         <item quantity="other">%1$s 冊を検出</item>
@@ -362,7 +362,7 @@
     <string name="book_management_extensions_title">ファイル形式</string>
     <string name="book_management_min_size_title">最小ファイルサイズ</string>
     <string name="book_management_min_size_desc">このサイズ未満のファイルを除外します</string>
-    <string name="book_management_size_unlimited">制限なし (0 KB)</string>
+    <string name="book_management_size_unlimited">制限なし</string>
     <string name="book_management_size_kb">%1$d KB</string>
     <string name="book_management_size_mb">%1$d MB</string>
     <string name="book_management_section_sync_controls">同期とインポート</string>
@@ -370,7 +370,7 @@
     <string name="book_management_auto_sync_desc">起動時にファイルの変更確認とクラウド同期を行います</string>
     <string name="book_management_sync_cloud_title">クラウドデータを同期</string>
     <string name="book_management_sync_cloud_desc">更新や起動時にクラウドの進捗と本棚を同期します</string>
-    <string name="book_management_single_file_direct_import_title">単一ファイルを直接読書</string>
+    <string name="book_management_single_file_direct_import_title">単一ファイルをすぐに開く</string>
     <string name="book_management_single_file_direct_import_desc">1冊のみインポートする場合はそのまま開きます</string>
     <string name="book_management_open_import_button">本をインポート</string>
     <string name="book_import_select_all">全選択</string>
@@ -401,7 +401,7 @@
     <string name="cloud_import_dirs_empty">クラウドフォルダが追加されていません</string>
     <string name="cloud_import_add_webdav_dir">WebDAV フォルダ</string>
     <string name="cloud_import_add_s3_dir">S3 フォルダ</string>
-    <string name="cloud_import_add_drive_dir">Drive フォルダ</string>
+    <string name="cloud_import_add_drive_dir">Google Drive フォルダ</string>
     <string name="cloud_import_add_onedrive_dir">OneDrive フォルダ</string>
     <string name="cloud_import_configure_accounts">クラウドアカウントを設定</string>
     <string name="cloud_import_account_not_connected">%1$s 未接続・タップして設定</string>
@@ -445,13 +445,13 @@
         <item quantity="other">クラウド書籍 %1$d 冊はスキップされます</item>
     </plurals>
     <string name="cloud_upload_no_service_title">クラウドサービス未接続</string>
-    <string name="cloud_upload_no_service_desc">アカウント設定で WebDAV、S3、Google Drive、または OneDrive を接続するとアップロードできます</string>
-    <string name="cloud_upload_configure_account">アカウント設定を開く</string>
+    <string name="cloud_upload_no_service_desc">クラウド同期で WebDAV、S3、Google Drive、または OneDrive を接続するとアップロードできます</string>
+    <string name="cloud_upload_configure_account">クラウド同期を開く</string>
     <string name="cloud_upload_target_directory">保存先フォルダ</string>
     <string name="cloud_upload_browse_directory">別のフォルダを参照…</string>
     <string name="cloud_upload_preserve_structure_title">ローカルフォルダ構造を維持</string>
     <string name="cloud_upload_preserve_structure_preview_single">%1$s にアップロード</string>
-    <string name="cloud_upload_preserve_structure_preview_sample">例: %1$s</string>
+    <string name="cloud_upload_preserve_structure_preview_sample">例：%1$s</string>
     <string name="cloud_upload_preserve_structure_flat_preview">%1$s に直接アップロード</string>
     <string name="cloud_upload_action_start">アップロード開始</string>
     <plurals name="cloud_upload_enqueued_snackbar">
@@ -503,7 +503,7 @@
     <string name="cloud_transfers_status_download_failed">ダウンロード失敗</string>
     <string name="cloud_transfers_status_upload_failed">アップロード失敗</string>
     <string name="cloud_transfers_status_import_failed">インポート失敗</string>
-    <string name="cloud_transfers_error_permission_expired">ファイルへのアクセス権限が期限切れです。もう一度選択してください</string>
+    <string name="cloud_transfers_error_permission_expired">ファイルへのアクセス権限が期限切れです。もう一度選択してください。</string>
     <string name="cloud_transfers_status_cancelled">キャンセル済み</string>
     <string name="cloud_transfers_action_pause">一時停止</string>
     <string name="cloud_transfers_action_resume">再開</string>

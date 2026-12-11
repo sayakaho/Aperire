@@ -1,8 +1,8 @@
 <resources>
     <!-- 设置主页与分组入口 (Settings Categories) -->
     <string name="settings_global_title">设置</string>
-    <string name="settings_account_title">云端同步</string>
-    <string name="settings_account_desc">登录以同步多端阅读进度、书签与书架</string>
+    <string name="settings_account_title">云同步</string>
+    <string name="settings_account_desc">连接云端服务，跨设备同步阅读进度、书签与书架</string>
     <string name="settings_category_book_management">书籍管理</string>
     <string name="settings_category_book_management_desc">扫描目录、过滤规则与书架同步</string>
     <string name="settings_category_appearance">外观</string>
@@ -18,7 +18,7 @@
     <string name="settings_search_placeholder">搜索设置选项…</string>
     <string name="settings_search_empty_title">未找到匹配的设置</string>
     <string name="settings_search_empty_desc">请尝试其他关键词或切换分组</string>
-    <string name="settings_search_section_results">匹配的设置（%1$d）</string>
+    <string name="settings_search_section_results">匹配的设置 (%1$d)</string>
     <string name="settings_search_breadcrumb">%1$s · %2$s</string>
 
     <!-- 外观与主题设置 (Appearance & Themes) -->
@@ -27,8 +27,8 @@
     <string name="appearance_theme_mode_system">跟随系统</string>
     <string name="appearance_theme_mode_light">浅色</string>
     <string name="appearance_theme_mode_dark">深色</string>
-    <string name="appearance_theme_mode_toggle">主题模式（%1$s）</string>
-    <string name="appearance_amoled_black">纯黑深色模式</string>
+    <string name="appearance_theme_mode_toggle">主题 (%1$s)</string>
+    <string name="appearance_amoled_black">纯黑背景</string>
     <string name="appearance_amoled_black_desc">深色模式下使用纯黑背景，适合 OLED 屏幕省电</string>
     <string name="appearance_language_title">应用语言</string>
     <string name="appearance_language_system">跟随系统</string>
@@ -163,7 +163,7 @@
     <string name="backup_scope_title">选择数据项</string>
     <string name="backup_scope_select_all">全选</string>
     <string name="backup_scope_deselect_all">取消全选</string>
-    <string name="backup_scope_summary_all">全部 5 项</string>
+    <string name="backup_scope_summary_all">全部项目</string>
     <string name="backup_scope_summary_none">未选择任何项</string>
     <string name="backup_scope_summary_separator">、</string>
 
@@ -196,7 +196,7 @@
     <string name="data_backup_export_scope_title">选择备份内容</string>
     <string name="data_backup_action_export">导出并保存</string>
     <string name="data_backup_restore_scope_title">恢复备份数据</string>
-    <string name="data_backup_action_restore">确认恢复</string>
+    <string name="data_backup_action_restore">恢复</string>
     <plurals name="data_backup_restore_summary_books">
         <item quantity="other">%1$d 本书</item>
     </plurals>
@@ -213,24 +213,24 @@
     <string name="data_backup_restore_off_shelf_hint">书目详情、封面、历史与进度将完整恢复，未导入的本地源文件可在重新导入或关联时自动承接</string>
     <string name="data_backup_clear_cache_title">清理临时缓存</string>
     <string name="data_backup_clear_cache_desc">%1$s 临时文件、图片与扫描索引</string>
-    <string name="data_backup_clear_cache_confirm">将清理临时文件、图片缓存与云盘扫描索引，不影响书籍、字体和阅读记录。</string>
+    <string name="data_backup_clear_cache_confirm">将清理临时文件、图片缓存与云盘扫描索引，不影响书籍、字体和阅读记录</string>
     <string name="data_backup_cache_cleared">已释放 %1$s 临时缓存</string>
     <string name="data_backup_cache_already_empty">暂无可清理的临时缓存</string>
     <string name="data_backup_clear_online_cache_title">清理在线缓存</string>
     <string name="data_backup_clear_online_cache_desc">%1$s 已缓存的在线章节与插图</string>
-    <string name="data_backup_clear_online_cache_confirm">将清除已缓存的在线章节正文与插图，保留书架书目与阅读进度，重读时将按需重新加载。</string>
+    <string name="data_backup_clear_online_cache_confirm">将清除已缓存的在线章节正文与插图，保留书架书目与阅读进度，重读时将按需重新加载</string>
     <string name="data_backup_online_cache_cleared">已释放 %1$s 在线缓存</string>
     <string name="data_backup_online_cache_already_empty">暂无可清理的在线缓存</string>
     <string name="data_backup_clean_orphan_covers_title">清理冗余封面</string>
     <string name="data_backup_clean_orphan_covers_desc">扫描并移除已删除图书遗留的封面图片</string>
-    <string name="data_backup_clean_covers_confirm">将扫描封面目录并删除已移出书架图书的遗留封面及过期临时文件。</string>
+    <string name="data_backup_clean_covers_confirm">将扫描封面目录并删除已移出书架图书的遗留封面及过期临时文件</string>
     <plurals name="data_backup_orphan_covers_cleaned">
         <item quantity="other">已清理 %1$d 张冗余封面，释放 %2$s</item>
     </plurals>
     <string name="data_backup_no_orphan_covers">未发现冗余封面</string>
-    <string name="data_backup_export_success">备份文件导出成功</string>
+    <string name="data_backup_export_success">已导出备份</string>
     <string name="data_backup_export_failed">备份导出失败：%1$s</string>
-    <string name="data_backup_restore_success">数据恢复成功</string>
+    <string name="data_backup_restore_success">已恢复备份数据</string>
     <plurals name="data_backup_restore_success_books">
         <item quantity="other">已恢复 %1$d 本书目详情与阅读记录</item>
     </plurals>
@@ -239,7 +239,7 @@
     <string name="data_backup_storage_operation_failed">存储操作失败：%1$s</string>
 
     <!-- 账号与云端同步 (Cloud Sync & Accounts) -->
-    <string name="accounts_title">云端同步</string>
+    <string name="accounts_title">云同步</string>
     <string name="accounts_user_guest">未连接账号</string>
     <string name="accounts_avatar_edit">更换头像</string>
     <string name="accounts_avatar_sheet_title">头像</string>
@@ -287,9 +287,9 @@
     <string name="accounts_password_hide">隐藏密码</string>
     <string name="accounts_root_dir">远程目录</string>
     <string name="accounts_test_connection">测试连接</string>
-    <string name="accounts_save_config">保存配置</string>
+    <string name="accounts_save_config">保存</string>
     <string name="accounts_clear_config">断开并清除配置</string>
-    <string name="accounts_clear_config_confirm">确定要断开连接并清除当前 WebDAV 账号配置吗？</string>
+    <string name="accounts_clear_config_confirm">断开 WebDAV 连接并清除已保存的配置？</string>
     <string name="accounts_s3_endpoint">服务端点</string>
     <string name="accounts_s3_endpoint_hint">s3.example.com</string>
     <string name="accounts_s3_endpoint_hint_http">192.168.1.10:9000</string>
@@ -303,7 +303,7 @@
     <string name="accounts_s3_secret_key_hint">填写 Secret Access Key</string>
     <string name="accounts_s3_path_style">路径风格寻址</string>
     <string name="accounts_s3_path_style_desc">使用 endpoint/bucket 路径，兼容 MinIO、R2 与自建服务</string>
-    <string name="accounts_s3_clear_config_confirm">确定要断开连接并清除当前 S3 存储配置吗？</string>
+    <string name="accounts_s3_clear_config_confirm">断开 S3 连接并清除已保存的配置？</string>
     <string name="accounts_sync_progress">阅读进度</string>
     <string name="accounts_sync_progress_desc">断点续读位置与完成百分比</string>
     <string name="accounts_sync_annotations">书签与笔记</string>
@@ -329,7 +329,7 @@
     <string name="accounts_auto_sync_on_start_desc">启动或回到前台时检查并合并云端更新</string>
     <string name="accounts_auto_sync_on_exit_reader">退出阅读时同步</string>
     <string name="accounts_auto_sync_on_exit_reader_desc">关闭阅读页面后自动同步最新进度与书签</string>
-    <string name="accounts_auto_sync_wifi_only">仅在 Wi-Fi 下自动同步</string>
+    <string name="accounts_auto_sync_wifi_only">仅限 Wi-Fi</string>
     <string name="accounts_auto_sync_wifi_only_desc">仅在 Wi-Fi 下自动同步，避免消耗移动数据</string>
     <string name="accounts_auto_sync_interval">定时同步</string>
     <string name="accounts_auto_sync_interval_6h">每 6 小时</string>
@@ -350,9 +350,9 @@
     <string name="about_section_project">开源与社区</string>
     <string name="about_source_code">源码仓库</string>
     <string name="about_check_update">检查更新</string>
-    <string name="about_check_update_desc">点击检查 GitHub 最新发布版本</string>
+    <string name="about_check_update_desc">检查 GitHub 上的最新版本</string>
     <string name="about_checking_update">正在检查更新…</string>
-    <string name="about_check_update_latest">当前已是最新版本</string>
+    <string name="about_check_update_latest">已是最新版本</string>
     <string name="about_check_update_failed">检查更新失败</string>
     <string name="about_error_open_browser">无法打开网页浏览器</string>
     <string name="about_update_available">发现新版本 %1$s</string>
@@ -404,7 +404,7 @@
     <string name="about_tagline">基于 Jetpack Compose 与 Material 3 Expressive 构建</string>
     <string name="accounts_msg_config_saved">配置已保存</string>
     <string name="accounts_msg_config_cleared">已断开并清除配置</string>
-    <string name="accounts_msg_config_incomplete">请先填写完整的服务器地址、账号和密码</string>
+    <string name="accounts_msg_config_incomplete">请填写完整的服务器地址、用户名和密码</string>
     <string name="accounts_msg_connection_ok">连接成功</string>
     <string name="accounts_msg_connection_failed">连接失败：%1$s</string>
     <string name="accounts_msg_google_signed_in">Google 账号已登录</string>
@@ -450,7 +450,7 @@
     <string name="developer_reader_debug_hud_desc">阅读时在角落显示引擎阶段、章节偏移、排版与预热池状态</string>
     <string name="developer_book_parse_diagnostics">书籍解析诊断</string>
     <string name="developer_book_parse_diagnostics_desc">在书籍详情页显示原始格式、书写方向判定与章节结构信息</string>
-    <string name="developer_logs_action_report_github">GitHub 反馈</string>
+    <string name="developer_logs_action_report_github">在 GitHub 反馈</string>
     <string name="developer_logs_action_share">分享诊断报告</string>
     <string name="developer_logs_action_email">通过邮件发送</string>
     <string name="developer_logs_action_export">导出诊断报告</string>
@@ -494,7 +494,7 @@
     <string name="developer_test_crash">触发测试崩溃</string>
     <string name="developer_test_crash_desc">主动闪退以验证崩溃捕获与落盘链路</string>
     <string name="developer_test_crash_confirm_title">触发测试崩溃</string>
-    <string name="developer_test_crash_confirm_message">此操作将立即终止应用进程，用于验证崩溃报告落盘。</string>
+    <string name="developer_test_crash_confirm_message">此操作将立即终止应用进程，用于验证崩溃报告落盘</string>
     <string name="developer_action_trigger_crash">触发崩溃</string>
     <string name="developer_preview_tab_crash">最近崩溃</string>
     <string name="developer_preview_tab_runtime">运行日志</string>

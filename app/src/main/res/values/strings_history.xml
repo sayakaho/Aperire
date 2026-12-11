@@ -57,12 +57,15 @@
     <string name="stats_title">Reading statistics</string>
     <string name="stats_kpi_reading_time">Reading time</string>
     <string name="stats_kpi_streak_badge">Streak: %1$dd</string>
-    <string name="stats_kpi_active_ratio_badge">%1$d/%2$dd active</string>
-    <string name="stats_kpi_year_active_badge">%1$dd read</string>
+    <string name="stats_kpi_active_ratio_badge">%1$d/%2$d days active</string>
+    <plurals name="stats_kpi_year_active_badge">
+        <item quantity="one">%1$d day read</item>
+        <item quantity="other">%1$d days read</item>
+    </plurals>
     <string name="stats_kpi_total_active_badge">Total %1$dd</string>
     <string name="stats_kpi_day_benchmark">Daily avg %1$s · %2$d%%</string>
-    <string name="stats_kpi_week_daily_avg">Week daily avg %1$s</string>
-    <string name="stats_kpi_month_daily_avg">Month daily avg %1$s</string>
+    <string name="stats_kpi_week_daily_avg">Daily avg %1$s</string>
+    <string name="stats_kpi_month_daily_avg">Daily avg %1$s</string>
     <string name="stats_kpi_year_monthly_avg">Monthly avg %1$s</string>
     <string name="stats_kpi_all_daily_avg">All-time daily avg %1$s</string>
     <string name="stats_kpi_books_read">Books read</string>
@@ -83,7 +86,7 @@
     <string name="stats_dist_other">Other</string>
     <string name="stats_dist_share_percent">%1$d%%</string>
     <string name="stats_dist_summary_top">%1$s accounts for %2$d%% of your reading time</string>
-    <string name="stats_dist_metric_top_duration">Leading time</string>
+    <string name="stats_dist_metric_top_duration">Top category time</string>
     <string name="stats_dist_metric_categories_count">Categories</string>
     <string name="stats_dist_metric_subjects_count">Tags</string>
     <string name="stats_dist_metric_books_count">Books read</string>

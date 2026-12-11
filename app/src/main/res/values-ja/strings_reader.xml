@@ -60,8 +60,8 @@
     <string name="reader_settings_font_size_val">%1$s sp</string>
     <string name="reader_settings_font_size_min">12 sp</string>
     <string name="reader_settings_font_size_max">36 sp</string>
-    <string name="reader_settings_weight_thin">細 (100)</string>
-    <string name="reader_settings_weight_black">太 (900)</string>
+    <string name="reader_settings_weight_thin">極細 (100)</string>
+    <string name="reader_settings_weight_black">極太 (900)</string>
 
     <!-- フォント管理画面 (Font Management Screen) -->
     <string name="reader_font_settings_import_button">ローカルフォントを追加</string>
@@ -82,7 +82,7 @@
     <string name="reader_font_settings_delete_title">フォントを削除</string>
     <string name="reader_font_settings_delete_message">フォント「%1$s」を削除しますか？ローカルファイルが削除されます。</string>
     <string name="reader_font_settings_import_success">フォント「%1$s」を追加しました</string>
-    <string name="reader_font_settings_import_failed">フォントの追加に失敗しました。ファイル形式を確認してください</string>
+    <string name="reader_font_settings_import_failed">フォントの追加に失敗しました。ファイル形式を確認してください。</string>
     <string name="reader_font_settings_fallback_section">フォールバックフォント</string>
     <string name="reader_font_settings_fallback_desc">本文フォントにない文字を順に補完します</string>
     <string name="reader_font_settings_fallback_primary_tag">優先</string>
@@ -174,7 +174,7 @@
     <string name="status_bar_slot_side_right">右エッジ</string>
     <string name="status_bar_side_badge_left">左</string>
     <string name="status_bar_side_badge_right">右</string>
-    <string name="status_bar_slot_picker_title">%1$s（%2$d/%3$d）</string>
+    <string name="status_bar_slot_picker_title">%1$s (%2$d / %3$d)</string>
     <string name="status_bar_preset_standard">標準</string>
     <string name="status_bar_preset_book">書籍</string>
     <string name="status_bar_preset_minimal">ミニマル</string>
@@ -203,7 +203,7 @@
     <string name="status_bar_battery_icon_and_percentage">アイコン + パーセント</string>
     <string name="status_bar_battery_percentage_val">%1$d%%</string>
     <string name="status_bar_variant_progress">読書進捗</string>
-    <string name="status_bar_progress_total_percentage">パーセンテージ</string>
+    <string name="status_bar_progress_total_percentage">パーセント</string>
     <string name="status_bar_progress_total_chapters">章進捗</string>
     <string name="status_bar_progress_chapters_val">%1$d / %2$d 章</string>
     <string name="status_bar_progress_standard_pages">推定ページ</string>
@@ -247,7 +247,7 @@
     <string name="reader_settings_jump_trail_auto_hide">自動非表示</string>
     <string name="reader_settings_jump_trail_always">常に表示</string>
     <string name="reader_settings_chapter_edge_rail">章内進捗バー</string>
-    <string name="reader_settings_chapter_edge_rail_desc">余白に章内進捗を表示。上下ドラッグで先読み、内側へ引いて移動</string>
+    <string name="reader_settings_chapter_edge_rail_desc">余白に章内の進捗を表示します。上下ドラッグでプレビューし、内側へ引いて移動します。</string>
     <string name="reader_settings_chapter_edge_rail_on_drag">操作時のみ</string>
     <string name="reader_settings_chapter_edge_rail_always">常時表示</string>
     <string name="reader_edge_brightness_desc">エッジの明るさスライダー</string>
@@ -421,8 +421,8 @@
     <string name="reader_settings_eye_care_warmth_max">100%</string>
 
     <!-- 高度な設定とCSS無効化 (Advanced & CSS Overrides) -->
-    <string name="reader_settings_section_advanced">高度な設定</string>
-    <string name="reader_settings_disable_css_title">埋め込みCSSスタイルを無効化</string>
+    <string name="reader_settings_section_advanced">詳細</string>
+    <string name="reader_settings_disable_css_title">埋め込み CSS を無効化</string>
     <string name="reader_settings_disable_css_summary_none">元のスタイルを保持</string>
     <string name="reader_settings_disable_css_summary_all">すべての埋め込みスタイルを無効化</string>
     <plurals name="reader_settings_disable_css_summary_count">
@@ -442,14 +442,14 @@
     <string name="reader_settings_disable_css_opt_decorations_desc">埋め込みの太字・斜体・下線などの装飾を解除します</string>
 
     <!-- カスタムCSSエディター (Custom CSS Editor) -->
-    <string name="reader_settings_custom_css_title">カスタムCSS</string>
-    <string name="reader_settings_custom_css_subtitle">カスタムCSSを適用します</string>
-    <string name="css_editor_title">カスタムCSS</string>
+    <string name="reader_settings_custom_css_title">カスタム CSS</string>
+    <string name="reader_settings_custom_css_subtitle">カスタム CSS を適用します</string>
+    <string name="css_editor_title">カスタム CSS</string>
     <string name="css_editor_reset">デフォルトに戻す</string>
     <string name="css_editor_save">保存</string>
-    <string name="css_editor_saved_toast">CSSを保存しました</string>
-    <string name="css_editor_save_failed">CSSの保存に失敗しました</string>
-    <string name="css_editor_reset_toast">デフォルトCSSに戻しました</string>
+    <string name="css_editor_saved_toast">CSS を保存しました</string>
+    <string name="css_editor_save_failed">CSS の保存に失敗しました</string>
+    <string name="css_editor_reset_toast">デフォルト CSS に戻しました</string>
 
     <!-- リーダー目次ドロワーとしおり (Reader Chapter Drawer & Bookmarks) -->
     <string name="reader_drawer_tab_toc">目次</string>
@@ -534,7 +534,7 @@
     <string name="reader_cover_customizer_title">書籍の表紙</string>
     <string name="reader_cover_action_local">ローカルファイルから画像を選択</string>
     <string name="reader_cover_action_restore">デフォルトに戻す</string>
-    <string name="reader_cover_search_placeholder">ライトノベルや書籍の表紙を検索…</string>
+    <string name="reader_cover_search_placeholder">書籍の表紙を検索…</string>
     <string name="reader_cover_search_action">検索</string>
     <string name="reader_cover_search_loading">表紙を検索中…</string>
     <string name="reader_cover_search_error">表紙の検索に失敗しました</string>
@@ -544,7 +544,7 @@
     <string name="reader_cover_source_bangumi">Bangumi</string>
     <string name="reader_cover_source_google_books">Google Books</string>
     <string name="reader_cover_source_bing">Bing 画像</string>
-    <string name="reader_cover_empty_hint">表紙がありません。ローカルから追加するかオンラインで検索できます</string>
+    <string name="reader_cover_empty_hint">表紙がありません。ローカルから追加するかオンラインで検索できます。</string>
     <string name="reader_cover_updated">表紙を更新しました</string>
     <string name="reader_cover_restored">元の表紙に戻しました</string>
     <string name="reader_cover_update_failed">表紙の更新に失敗しました</string>
@@ -555,11 +555,11 @@
     <string name="reader_add_to_shelf_failed_toast">本棚への追加に失敗しました</string>
     <string name="reader_online_loading_chapter">章を読み込み中…</string>
     <string name="reader_online_error_auth_title">ログインが必要です</string>
-    <string name="reader_online_error_auth_desc">この章を読むにはログインしてください。</string>
+    <string name="reader_online_error_auth_desc">この章を読むにはログインしてください</string>
     <string name="reader_online_error_rate_limit_title">リクエストが集中しています</string>
     <string name="reader_online_error_rate_limit_desc">アクセス制限中です。しばらくしてから再試行してください。</string>
     <string name="reader_online_error_network_title">章を読み込めません</string>
-    <string name="reader_online_error_network_desc">ネットワーク接続を確認して再試行してください。</string>
+    <string name="reader_online_error_network_desc">ネットワーク接続を確認して再試行してください</string>
     <string name="reader_online_action_retry">再試行</string>
     <string name="reader_online_action_login">ログイン</string>
     <plurals name="reader_search_cached_only_hint">

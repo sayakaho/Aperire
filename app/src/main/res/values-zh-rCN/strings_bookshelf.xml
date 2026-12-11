@@ -162,7 +162,7 @@
     <string name="book_detail_share_failed">分享电子书失败</string>
     <string name="book_detail_remove_from_shelf">移出书架</string>
     <string name="book_detail_remove_confirm_title">移出书架</string>
-    <string name="book_detail_remove_confirm_note">阅读历史、进度与书签会保留，重新导入原文件后可随时恢复。</string>
+    <string name="book_detail_remove_confirm_note">阅读历史、进度与书签会保留，重新导入原文件后可随时恢复</string>
     <string name="book_detail_remove_action">移出</string>
     <string name="book_removed_from_shelf_badge">已移出</string>
     <string name="book_purge_record_action">清除记录</string>
@@ -176,8 +176,8 @@
     <string name="book_detail_action_attach_file">关联本地文件</string>
     <string name="book_detail_attach_success">已关联本地源文件</string>
     <string name="book_detail_attach_failed">关联源文件失败：%1$s</string>
-    <string name="book_detail_action_release_local_file">释放本地文件</string>
-    <string name="book_detail_release_local_success">已释放本地源文件，书目详情与历史已保留</string>
+    <string name="book_detail_action_release_local_file">清除本地文件</string>
+    <string name="book_detail_release_local_success">已清除本地文件，书目详情与历史已保留</string>
     <string name="book_detail_file_name">文件名</string>
     <string name="book_detail_file_size">文件大小</string>
     <string name="book_detail_file_format">文件格式</string>
@@ -219,7 +219,7 @@
     <string name="book_detail_import_source_s3">S3</string>
     <string name="book_detail_import_source_google_drive">Google Drive</string>
     <string name="book_detail_import_source_onedrive">OneDrive</string>
-    <string name="book_detail_import_source_online_plugin">在线书库</string>
+    <string name="book_detail_import_source_online_plugin">在线书源</string>
     <string name="book_detail_source_folder">来源目录</string>
     <string name="book_detail_remote_path">远端路径</string>
     <string name="book_detail_category_create">新建</string>
@@ -262,7 +262,7 @@
     <string name="bookshelf_settings_section_organization">整理与分类</string>
     <string name="bookshelf_settings_section_behavior">阅读与启动</string>
     <string name="bookshelf_settings_reset">恢复默认</string>
-    <string name="bookshelf_settings_reset_message">将书架的视图、封面与启动偏好恢复为默认？您的自定义分类、分组别名与置顶内容将保留。</string>
+    <string name="bookshelf_settings_reset_message">将书架的视图、封面与启动偏好恢复为默认？你的自定义分类、分组别名与置顶内容将保留。</string>
     <string name="bookshelf_settings_reset_confirm">恢复默认</string>
     <string name="bookshelf_settings_sort_book_title">书名</string>
     <string name="bookshelf_settings_sort_file_name">文件名</string>
@@ -272,7 +272,7 @@
     <string name="bookshelf_settings_sort_publish_date">出版日期</string>
     <string name="bookshelf_settings_sort_last_read">最近阅读</string>
     <string name="bookshelf_settings_sort_reading_progress">阅读进度</string>
-    <string name="bookshelf_settings_sort_order">排序顺序</string>
+    <string name="bookshelf_settings_sort_order">排序方向</string>
     <string name="bookshelf_settings_sort_descending">降序</string>
     <string name="bookshelf_settings_sort_ascending">升序</string>
     <string name="bookshelf_settings_category_title">分类管理</string>
@@ -331,7 +331,7 @@
     <string name="bookshelf_merge_groups_series_title">合并系列分组</string>
     <string name="bookshelf_merge_groups_pick_canonical">选择或自定义合并后的主名称</string>
     <plurals name="bookshelf_merge_groups_preview">
-        <item quantity="other">将 %1$d 个分组共 %2$d 本书合并至「%3$s」</item>
+        <item quantity="other">将 %1$d 个分组（共 %2$s）合并至「%3$s」</item>
     </plurals>
     <string name="bookshelf_merge_groups_confirm">合并</string>
     <string name="bookshelf_merge_groups_success">已合并至「%1$s」</string>
@@ -362,7 +362,7 @@
     <string name="book_management_extensions_title">文件格式</string>
     <string name="book_management_min_size_title">最小文件大小</string>
     <string name="book_management_min_size_desc">忽略小于此大小的文件</string>
-    <string name="book_management_size_unlimited">不限制 (0 KB)</string>
+    <string name="book_management_size_unlimited">不限制</string>
     <string name="book_management_size_kb">%1$d KB</string>
     <string name="book_management_size_mb">%1$d MB</string>
     <string name="book_management_section_sync_controls">同步与导入</string>
@@ -401,7 +401,7 @@
     <string name="cloud_import_dirs_empty">暂未添加云端目录</string>
     <string name="cloud_import_add_webdav_dir">WebDAV 目录</string>
     <string name="cloud_import_add_s3_dir">S3 目录</string>
-    <string name="cloud_import_add_drive_dir">Drive 目录</string>
+    <string name="cloud_import_add_drive_dir">Google Drive 目录</string>
     <string name="cloud_import_add_onedrive_dir">OneDrive 目录</string>
     <string name="cloud_import_configure_accounts">配置云端账号</string>
     <string name="cloud_import_account_not_connected">%1$s 未连接，点击配置</string>
@@ -445,8 +445,8 @@
         <item quantity="other">已跳过 %1$d 本云盘书籍</item>
     </plurals>
     <string name="cloud_upload_no_service_title">尚未连接云盘服务</string>
-    <string name="cloud_upload_no_service_desc">前往账号与同步配置 WebDAV、S3、Google Drive 或 OneDrive 后即可上传书籍</string>
-    <string name="cloud_upload_configure_account">前往账号与同步</string>
+    <string name="cloud_upload_no_service_desc">前往云同步配置 WebDAV、S3、Google Drive 或 OneDrive 后即可上传书籍</string>
+    <string name="cloud_upload_configure_account">前往云同步</string>
     <string name="cloud_upload_target_directory">目标目录</string>
     <string name="cloud_upload_browse_directory">浏览其他目录…</string>
     <string name="cloud_upload_preserve_structure_title">保留本地目录结构</string>
@@ -489,14 +489,14 @@
     <string name="cloud_transfers_section_active">进行中 (%1$d)</string>
     <string name="cloud_transfers_section_paused">已暂停 (%1$d)</string>
     <string name="cloud_transfers_section_failed">失败 (%1$d)</string>
-    <string name="cloud_transfers_section_completed">已结束 (%1$d)</string>
+    <string name="cloud_transfers_section_completed">已完成 (%1$d)</string>
     <string name="cloud_transfers_source_local">本地</string>
     <string name="cloud_transfers_status_queued_download">等待下载</string>
     <string name="cloud_transfers_status_queued_upload">等待上传</string>
     <string name="cloud_transfers_status_queued_import">等待导入</string>
     <string name="cloud_transfers_status_downloading">下载中…</string>
     <string name="cloud_transfers_status_uploading">上传中…</string>
-    <string name="cloud_transfers_status_importing">正在导入…</string>
+    <string name="cloud_transfers_status_importing">导入中…</string>
     <string name="cloud_transfers_status_paused">已暂停</string>
     <string name="cloud_transfers_status_imported">已导入</string>
     <string name="cloud_transfers_status_uploaded">已上传</string>
@@ -516,7 +516,7 @@
     <string name="cloud_transfers_action_cancel_all">全部取消</string>
     <string name="cloud_transfers_action_retry_all">全部重试</string>
     <string name="cloud_transfers_action_clear">清空</string>
-    <string name="cloud_transfers_action_clear_finished">清空已结束</string>
+    <string name="cloud_transfers_action_clear_finished">清空已完成</string>
 
     <!-- 外部打开与分享导入 (External Open & Share Import) -->
     <plurals name="external_import_success_count">

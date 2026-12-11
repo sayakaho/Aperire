@@ -100,7 +100,7 @@
     <string name="discover_work_add_to_shelf_failed">加入书架失败</string>
     <string name="discover_work_removed_from_shelf">已移出书架</string>
     <string name="discover_work_remove_from_shelf_failed">移出书架失败</string>
-    <string name="discover_work_remove_confirm_note">阅读历史、进度与书签会保留，随时可以重新加入书架继续阅读。</string>
+    <string name="discover_work_remove_confirm_note">阅读历史、进度与书签会保留，随时可以重新加入书架继续阅读</string>
     <string name="discover_work_cache_offline">缓存离线</string>
     <string name="discover_work_cache_selected">缓存所选 (%1$d)</string>
     <string name="discover_work_cache_queued">已加入离线缓存队列</string>
@@ -179,7 +179,7 @@
     <string name="extensions_management_repo_remove_desc">确定从仓库列表中移除 %1$s？已从该仓库安装的扩展将保留，直到你手动卸载。</string>
     <string name="extensions_management_repo_remove_confirm">移除</string>
     <string name="extensions_management_repos_empty_title">尚未添加扩展仓库</string>
-    <string name="extensions_management_repos_empty_desc">Aperire 默认不包含任何在线书源。添加第三方扩展仓库链接后，即可按需浏览并安装扩展</string>
+    <string name="extensions_management_repos_empty_desc">Aperire 默认不包含任何在线书源。添加第三方扩展仓库链接后，即可按需浏览并安装扩展。</string>
     <string name="extensions_management_repo_error">加载失败：%1$s</string>
     <plurals name="extensions_management_repo_count">
         <item quantity="other">%1$d 个扩展</item>
@@ -194,7 +194,7 @@
     <string name="extensions_management_uninstalled_toast">已卸载 %1$s</string>
     <string name="extensions_management_install_dialog_title">安装 %1$s</string>
     <string name="extensions_management_update_dialog_title">更新 %1$s</string>
-    <string name="extensions_management_install_dialog_desc">该扩展运行于受控沙箱内，仅被允许访问下方声明的域名。</string>
+    <string name="extensions_management_install_dialog_desc">该扩展在沙箱内运行，仅可访问下方声明的域名</string>
     <string name="extensions_management_update_domains_warning">此次更新请求新增访问以下域名：</string>
     <string name="extensions_management_install_dialog_domains">允许访问的域名</string>
     <string name="extensions_management_install_dialog_source">来源仓库：%1$s</string>

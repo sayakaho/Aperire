@@ -27,7 +27,7 @@
     <string name="search_clear_filters">Clear filters</string>
     <string name="search_not_found">No books found matching \"%1$s\"</string>
     <string name="search_filter_not_found">No books match current filters</string>
-    <string name="search_view_all_results">Show %1$d in All</string>
+    <string name="search_view_all_results">Show %1$d across all books</string>
     <plurals name="search_results_count">
         <item quantity="one">%1$d result</item>
         <item quantity="other">%1$d results</item>
@@ -54,7 +54,7 @@
     <string name="time_just_now">Just now</string>
     <plurals name="time_minutes_ago">
         <item quantity="one">%1$d min ago</item>
-        <item quantity="other">%1$d mins ago</item>
+        <item quantity="other">%1$d min ago</item>
     </plurals>
     <plurals name="time_hours_ago">
         <item quantity="one">%1$d hour ago</item>
@@ -81,9 +81,9 @@
     <string name="onboarding_welcome_title">Welcome to Aperire</string>
     <string name="onboarding_welcome_subtitle">A local-first, extensible e-book reader built for calm, focused reading</string>
     <string name="onboarding_welcome_restore_desc">Bring back your shelf, reading history, and preferences</string>
-    <string name="onboarding_step_label_welcome">Prologue</string>
-    <string name="onboarding_step_label_appearance">Atmosphere</string>
-    <string name="onboarding_step_label_cloud">Cloud Relay</string>
+    <string name="onboarding_step_label_welcome">Welcome</string>
+    <string name="onboarding_step_label_appearance">Appearance</string>
+    <string name="onboarding_step_label_cloud">Cloud sync</string>
     <string name="onboarding_step_label_storage">Library</string>
     <string name="onboarding_action_get_started">Get started</string>
     <string name="onboarding_action_restore_local_backup">Restore from local backup</string>

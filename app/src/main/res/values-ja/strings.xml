@@ -99,7 +99,7 @@
     <string name="onboarding_appearance_preview_book_author">Aperire 蔵書</string>
     <string name="onboarding_appearance_preview_excerpt">窓辺の光が静かな頁を照らします</string>
     <string name="onboarding_cloud_title">クラウド同期</string>
-    <string name="onboarding_cloud_subtitle">任意 — オフラインのまま利用でき、接続すると進捗同期やクラウドフォルダのスキャンが可能</string>
+    <string name="onboarding_cloud_subtitle">オフラインのまま利用でき、接続すると進捗同期やクラウドフォルダのスキャンも行えます</string>
     <string name="onboarding_cloud_offline_badge">オフライン対応</string>
     <plurals name="onboarding_cloud_connected_count">
         <item quantity="other">%1$d 件接続済み</item>

@@ -2,7 +2,7 @@
     <!-- Settings Categories -->
     <string name="settings_global_title">Settings</string>
     <string name="settings_account_title">Cloud sync</string>
-    <string name="settings_account_desc">Sign in to sync reading progress and bookshelf across devices</string>
+    <string name="settings_account_desc">Connect a cloud service to sync reading progress and your bookshelf across devices</string>
     <string name="settings_category_book_management">Book management</string>
     <string name="settings_category_book_management_desc">Scan folders, filter rules, and bookshelf sync</string>
     <string name="settings_category_appearance">Appearance</string>
@@ -27,8 +27,8 @@
     <string name="appearance_theme_mode_system">System</string>
     <string name="appearance_theme_mode_light">Light</string>
     <string name="appearance_theme_mode_dark">Dark</string>
-    <string name="appearance_theme_mode_toggle">Theme mode (%1$s)</string>
-    <string name="appearance_amoled_black">Pure black dark mode</string>
+    <string name="appearance_theme_mode_toggle">Theme (%1$s)</string>
+    <string name="appearance_amoled_black">Pure black</string>
     <string name="appearance_amoled_black_desc">Use a pure black background in dark mode to save power on OLED screens</string>
     <string name="appearance_language_title">App language</string>
     <string name="appearance_language_system">System default</string>
@@ -163,7 +163,7 @@
     <string name="backup_scope_title">Select data</string>
     <string name="backup_scope_select_all">Select all</string>
     <string name="backup_scope_deselect_all">Deselect all</string>
-    <string name="backup_scope_summary_all">All 5 items</string>
+    <string name="backup_scope_summary_all">All items</string>
     <string name="backup_scope_summary_none">None selected</string>
     <string name="backup_scope_summary_separator">", "</string>
 
@@ -184,7 +184,7 @@
     <string name="data_backup_auto_interval_daily">Daily</string>
     <string name="data_backup_auto_interval_3d">Every 3 days</string>
     <string name="data_backup_auto_interval_weekly">Weekly</string>
-    <string name="data_backup_auto_retention">Retention limit</string>
+    <string name="data_backup_auto_retention">Max backups to keep</string>
     <plurals name="data_backup_auto_retention_value">
         <item quantity="one">%1$d file</item>
         <item quantity="other">%1$d files</item>
@@ -197,7 +197,7 @@
     <string name="data_backup_export_scope_title">Select backup content</string>
     <string name="data_backup_action_export">Export &amp; save</string>
     <string name="data_backup_restore_scope_title">Restore data</string>
-    <string name="data_backup_action_restore">Confirm restore</string>
+    <string name="data_backup_action_restore">Restore</string>
     <plurals name="data_backup_restore_summary_books">
         <item quantity="one">%1$d book</item>
         <item quantity="other">%1$d books</item>
@@ -218,7 +218,7 @@
     <string name="data_backup_restore_off_shelf_hint">Book details, covers, history, and progress are restored completely; local files relink automatically when re-imported</string>
     <string name="data_backup_clear_cache_title">Clear temporary cache</string>
     <string name="data_backup_clear_cache_desc">%1$s of temporary files, image cache, and scan index</string>
-    <string name="data_backup_clear_cache_confirm">This clears temporary files, image caches, and cloud scan indexes without affecting your books, fonts, or reading records.</string>
+    <string name="data_backup_clear_cache_confirm">This clears temporary files, image caches, and cloud scan indexes without affecting your books, fonts, or reading records</string>
     <string name="data_backup_cache_cleared">Cleared %1$s of temporary cache</string>
     <string name="data_backup_cache_already_empty">No temporary cache to clear</string>
     <string name="data_backup_clear_online_cache_title">Clear online cache</string>
@@ -228,15 +228,15 @@
     <string name="data_backup_online_cache_already_empty">No online cache to clear</string>
     <string name="data_backup_clean_orphan_covers_title">Clean unused covers</string>
     <string name="data_backup_clean_orphan_covers_desc">Scan and remove leftover covers from deleted books</string>
-    <string name="data_backup_clean_covers_confirm">This scans your cover directory and removes leftover images and stale temporary files from books no longer in your library.</string>
+    <string name="data_backup_clean_covers_confirm">This scans your cover directory and removes leftover images and stale temporary files from books no longer in your library</string>
     <plurals name="data_backup_orphan_covers_cleaned">
         <item quantity="one">Removed %1$d unused cover (%2$s)</item>
         <item quantity="other">Removed %1$d unused covers (%2$s)</item>
     </plurals>
     <string name="data_backup_no_orphan_covers">No unused covers found</string>
-    <string name="data_backup_export_success">Backup exported successfully</string>
+    <string name="data_backup_export_success">Backup exported</string>
     <string name="data_backup_export_failed">Backup export failed: %1$s</string>
-    <string name="data_backup_restore_success">Backup restored successfully</string>
+    <string name="data_backup_restore_success">Backup restored</string>
     <plurals name="data_backup_restore_success_books">
         <item quantity="one">Restored %1$d book with its details and history</item>
         <item quantity="other">Restored %1$d books with their details and history</item>
@@ -294,9 +294,9 @@
     <string name="accounts_password_hide">Hide password</string>
     <string name="accounts_root_dir">Remote folder</string>
     <string name="accounts_test_connection">Test connection</string>
-    <string name="accounts_save_config">Save configuration</string>
+    <string name="accounts_save_config">Save</string>
     <string name="accounts_clear_config">Disconnect &amp; clear settings</string>
-    <string name="accounts_clear_config_confirm">Are you sure you want to disconnect and clear your WebDAV account configuration?</string>
+    <string name="accounts_clear_config_confirm">Disconnect WebDAV and clear its saved settings?</string>
     <string name="accounts_s3_endpoint">Endpoint</string>
     <string name="accounts_s3_endpoint_hint">s3.example.com</string>
     <string name="accounts_s3_endpoint_hint_http">192.168.1.10:9000</string>
@@ -310,7 +310,7 @@
     <string name="accounts_s3_secret_key_hint">Secret Access Key</string>
     <string name="accounts_s3_path_style">Path-style addressing</string>
     <string name="accounts_s3_path_style_desc">Use endpoint/bucket URLs for MinIO, R2, or self-hosted servers</string>
-    <string name="accounts_s3_clear_config_confirm">Are you sure you want to disconnect and clear your S3 configuration?</string>
+    <string name="accounts_s3_clear_config_confirm">Disconnect S3 and clear its saved settings?</string>
     <string name="accounts_sync_progress">Reading progress</string>
     <string name="accounts_sync_progress_desc">Resume position and completion percentage</string>
     <string name="accounts_sync_annotations">Bookmarks &amp; notes</string>
@@ -320,7 +320,7 @@
     <string name="accounts_sync_history">Reading history</string>
     <string name="accounts_sync_history_desc">Reading session records and timeline details</string>
     <string name="accounts_sync_covers">Book covers</string>
-    <string name="accounts_sync_covers_desc">Cover artwork for bookshelf, detail, and history</string>
+    <string name="accounts_sync_covers_desc">Cover artwork for bookshelf, book details, and history</string>
     <string name="accounts_sync_settings">Preferences &amp; layout</string>
     <string name="accounts_sync_settings_desc">Typography, themes, gestures, and bookshelf preferences</string>
     <string name="accounts_section_actions">Cloud data management</string>
@@ -359,7 +359,7 @@
     <string name="about_check_update">Check for updates</string>
     <string name="about_check_update_desc">Tap to check for the latest release on GitHub</string>
     <string name="about_checking_update">Checking for updates…</string>
-    <string name="about_check_update_latest">Already the latest version</string>
+    <string name="about_check_update_latest">You\'re up to date</string>
     <string name="about_check_update_failed">Failed to check for updates</string>
     <string name="about_error_open_browser">Unable to open web browser</string>
     <string name="about_update_available">New release %1$s available</string>
@@ -457,7 +457,7 @@
     <string name="developer_reader_debug_hud_desc">Show engine phase, chapter offset, layout, and pool status while reading</string>
     <string name="developer_book_parse_diagnostics">Book parse diagnostics</string>
     <string name="developer_book_parse_diagnostics_desc">Show raw format, writing direction, and chapter structure on book details</string>
-    <string name="developer_logs_action_report_github">GitHub Issue</string>
+    <string name="developer_logs_action_report_github">Report on GitHub</string>
     <string name="developer_logs_action_share">Share report</string>
     <string name="developer_logs_action_email">Send via email</string>
     <string name="developer_logs_action_export">Export report</string>
@@ -502,7 +502,7 @@
     <string name="developer_test_crash">Trigger test crash</string>
     <string name="developer_test_crash_desc">Crash the process to verify crash capture</string>
     <string name="developer_test_crash_confirm_title">Trigger test crash</string>
-    <string name="developer_test_crash_confirm_message">This will immediately terminate the app to verify crash report recording.</string>
+    <string name="developer_test_crash_confirm_message">This will immediately terminate the app to verify crash report recording</string>
     <string name="developer_action_trigger_crash">Trigger crash</string>
     <string name="developer_preview_tab_crash">Latest crash</string>
     <string name="developer_preview_tab_runtime">Runtime log</string>

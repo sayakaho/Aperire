@@ -61,7 +61,7 @@
     <string name="reader_settings_font_size_min">12 sp</string>
     <string name="reader_settings_font_size_max">36 sp</string>
     <string name="reader_settings_weight_thin">Thin (100)</string>
-    <string name="reader_settings_weight_black">Bold (900)</string>
+    <string name="reader_settings_weight_black">Black (900)</string>
 
     <!-- Font Management Screen -->
     <string name="reader_font_settings_import_button">Import font</string>
@@ -137,9 +137,9 @@
     <string name="reader_settings_chinese_conversion_simplified">Simplified</string>
     <string name="reader_settings_chinese_conversion_traditional">Traditional</string>
     <string name="reader_settings_strip_leading_spaces">Strip leading spaces</string>
-    <string name="reader_settings_strip_leading_spaces_desc">Hide hard-coded spaces at the start of paragraphs</string>
+    <string name="reader_settings_strip_leading_spaces_desc">Remove extra spaces at the start of paragraphs</string>
     <string name="reader_settings_collapse_blank_lines">Collapse blank lines</string>
-    <string name="reader_settings_collapse_blank_lines_desc">Fold consecutive blank lines into standard paragraph spacing</string>
+    <string name="reader_settings_collapse_blank_lines_desc">Collapse consecutive blank lines into standard paragraph spacing</string>
 
     <!-- Page Margins -->
     <string name="reader_settings_section_page_margins">Page margins</string>
@@ -209,7 +209,7 @@
     <string name="status_bar_progress_total_chapters">Chapter progress</string>
     <string name="status_bar_progress_chapters_val">%1$d / %2$d</string>
     <string name="status_bar_progress_standard_pages">Estimated pages</string>
-    <string name="status_bar_progress_standard_pages_val">P. %1$d / %2$d</string>
+    <string name="status_bar_progress_standard_pages_val">p. %1$d / %2$d</string>
     <string name="status_bar_standard_page_chars">Chars per page</string>
     <plurals name="status_bar_standard_page_chars_val">
         <item quantity="one">%1$d char</item>
@@ -241,7 +241,7 @@
     <string name="status_bar_font_size_max">14 sp</string>
     <string name="status_bar_follow_book_font">Follow book font</string>
     <string name="status_bar_follow_book_font_desc">Use the active reading typeface for header and footer</string>
-    <string name="status_bar_dimmed">Dim display</string>
+    <string name="status_bar_dimmed">Dim header &amp; footer</string>
     <string name="status_bar_dimmed_desc">Dim header and footer while reading</string>
     <string name="status_bar_sample_book">The Three-Body Problem</string>
     <string name="status_bar_sample_chapter">Chapter 1: The Beginning</string>
@@ -250,7 +250,7 @@
     <string name="reader_settings_jump_trail_auto_hide">Auto-hide</string>
     <string name="reader_settings_jump_trail_always">Always show</string>
     <string name="reader_settings_chapter_edge_rail">Chapter edge rail</string>
-    <string name="reader_settings_chapter_edge_rail_desc">Chapter progress in the side margin; drag vertically to flip-peek and pull inward to stay</string>
+    <string name="reader_settings_chapter_edge_rail_desc">Show chapter progress along the margin. Drag vertically to preview pages and pull inward to jump</string>
     <string name="reader_settings_chapter_edge_rail_on_drag">On drag</string>
     <string name="reader_settings_chapter_edge_rail_always">Always show</string>
     <string name="reader_edge_brightness_desc">Edge brightness slider</string>
@@ -286,7 +286,7 @@
     <string name="reader_settings_scroll_step_min">50%</string>
     <string name="reader_settings_scroll_step_max">100%</string>
     <string name="reader_settings_scroll_guide_line">Dim read area</string>
-    <string name="reader_settings_scroll_guide_line_desc">Soften retained read content after tapping to scroll</string>
+    <string name="reader_settings_scroll_guide_line_desc">Dim previously read text left on screen after tap-scrolling</string>
     <string name="reader_settings_edge_fade_mask">Edge fade</string>
     <string name="reader_settings_edge_fade_mask_desc">Softly fade page edges while scrolling</string>
     <string name="reader_settings_damped_pull_sensitivity">Chapter pull sensitivity</string>
@@ -369,7 +369,7 @@
 
     <!-- Key Controls & Haptics -->
     <string name="reader_settings_section_general_controls">Keys &amp; feedback</string>
-    <string name="reader_settings_volume_turn">Volume keys page turn</string>
+    <string name="reader_settings_volume_turn">Turn pages with volume keys</string>
     <string name="reader_settings_volume_turn_desc">Use volume keys to turn pages</string>
     <string name="reader_settings_reverse_volume_keys">Reverse volume keys</string>
     <string name="reader_settings_reverse_volume_keys_desc">Volume up for next page, volume down for previous page</string>
@@ -425,8 +425,8 @@
     <string name="reader_settings_eye_care_warmth_max">100%</string>
 
     <!-- Advanced & CSS Overrides -->
-    <string name="reader_settings_section_advanced">Advanced options</string>
-    <string name="reader_settings_disable_css_title">Disable embedded CSS styles</string>
+    <string name="reader_settings_section_advanced">Advanced</string>
+    <string name="reader_settings_disable_css_title">Disable embedded CSS</string>
     <string name="reader_settings_disable_css_summary_none">Keep original styles</string>
     <string name="reader_settings_disable_css_summary_all">All embedded styles disabled</string>
     <plurals name="reader_settings_disable_css_summary_count">
@@ -434,15 +434,15 @@
         <item quantity="other">%1$d styles disabled</item>
     </plurals>
     <string name="reader_settings_disable_css_opt_color">Text &amp; background colors</string>
-    <string name="reader_settings_disable_css_opt_color_desc">Ignore embedded colors, follow reader theme</string>
+    <string name="reader_settings_disable_css_opt_color_desc">Ignore embedded colors and follow reader theme</string>
     <string name="reader_settings_disable_css_opt_font">Font</string>
-    <string name="reader_settings_disable_css_opt_font_desc">Ignore embedded fonts, use reader font</string>
+    <string name="reader_settings_disable_css_opt_font_desc">Ignore embedded fonts and use reader font</string>
     <string name="reader_settings_disable_css_opt_size_height">Font size &amp; line height</string>
-    <string name="reader_settings_disable_css_opt_size_height_desc">Ignore embedded font sizes and line heights, follow reader settings</string>
+    <string name="reader_settings_disable_css_opt_size_height_desc">Ignore embedded font sizes and line heights and follow reader settings</string>
     <string name="reader_settings_disable_css_opt_margins">Margins &amp; indents</string>
     <string name="reader_settings_disable_css_opt_margins_desc">Ignore embedded paragraph margins and indents</string>
     <string name="reader_settings_disable_css_opt_align">Alignment</string>
-    <string name="reader_settings_disable_css_opt_align_desc">Ignore embedded alignment, follow reader settings</string>
+    <string name="reader_settings_disable_css_opt_align_desc">Ignore embedded alignment and follow reader settings</string>
     <string name="reader_settings_disable_css_opt_decorations">Text decorations</string>
     <string name="reader_settings_disable_css_opt_decorations_desc">Clear embedded bold, italic, and underline styles</string>
 
@@ -474,7 +474,7 @@
     <string name="reader_pull_release_prev_book">Release for previous book</string>
     <string name="reader_pull_release_next_book">Release for next book</string>
     <string name="reader_bookmark_empty_title">No bookmarks</string>
-    <string name="reader_bookmark_empty_desc">Tap the bookmark icon in the top bar to save locations here</string>
+    <string name="reader_bookmark_empty_desc">Tap the bookmark icon in the top bar to save your place</string>
     <string name="reader_bookmark_delete">Delete</string>
     <string name="reader_bookmark_jump">Jump to location</string>
     <string name="reader_bookmark_copy_snippet">Copy quote</string>
@@ -520,7 +520,7 @@
     <string name="reader_tts_stop">Stop</string>
     <string name="reader_tts_prev_sentence">Previous sentence</string>
     <string name="reader_tts_next_sentence">Next sentence</string>
-    <string name="reader_tts_auto_follow">Follow reading</string>
+    <string name="reader_tts_auto_follow">Follow speech</string>
     <string name="reader_tts_speed_val">%1$sx</string>
     <string name="reader_tts_decrease_speed">Decrease speed</string>
     <string name="reader_tts_increase_speed">Increase speed</string>
@@ -545,13 +545,13 @@
     <string name="reader_cover_customizer_title">Book cover</string>
     <string name="reader_cover_action_local">Import from local files</string>
     <string name="reader_cover_action_restore">Restore default</string>
-    <string name="reader_cover_search_placeholder">Search light novel or book cover…</string>
+    <string name="reader_cover_search_placeholder">Search book cover…</string>
     <string name="reader_cover_search_action">Search</string>
     <string name="reader_cover_search_loading">Searching covers…</string>
     <string name="reader_cover_search_error">Cover search failed</string>
     <string name="reader_cover_search_retry">Retry</string>
     <string name="reader_cover_search_empty_title">No covers found</string>
-    <string name="reader_cover_search_empty_desc">Try the Japanese title, series name, or switch source</string>
+    <string name="reader_cover_search_empty_desc">Try the original title, series name, or another source</string>
     <string name="reader_cover_source_bangumi">Bangumi</string>
     <string name="reader_cover_source_google_books">Google Books</string>
     <string name="reader_cover_source_bing">Bing</string>
@@ -561,16 +561,16 @@
     <string name="reader_cover_update_failed">Failed to update cover</string>
 
     <!-- Online Streaming Reader -->
-    <string name="reader_add_to_shelf">Add to shelf</string>
+    <string name="reader_add_to_shelf">Add to bookshelf</string>
     <string name="reader_added_to_shelf_toast">Added to bookshelf</string>
     <string name="reader_add_to_shelf_failed_toast">Failed to add to bookshelf</string>
     <string name="reader_online_loading_chapter">Loading chapter…</string>
     <string name="reader_online_error_auth_title">Sign-in required</string>
-    <string name="reader_online_error_auth_desc">Sign in to read this chapter.</string>
+    <string name="reader_online_error_auth_desc">Sign in to read this chapter</string>
     <string name="reader_online_error_rate_limit_title">Too many requests</string>
     <string name="reader_online_error_rate_limit_desc">The source temporarily limited requests. Try again shortly.</string>
     <string name="reader_online_error_network_title">Unable to load chapter</string>
-    <string name="reader_online_error_network_desc">Check your connection and try again.</string>
+    <string name="reader_online_error_network_desc">Check your connection and try again</string>
     <string name="reader_online_action_retry">Retry</string>
     <string name="reader_online_action_login">Sign in</string>
     <plurals name="reader_search_cached_only_hint">

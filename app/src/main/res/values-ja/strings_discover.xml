@@ -21,7 +21,7 @@
     <string name="discover_login_verifying">ログイン状態を確認中…</string>
     <string name="discover_login_synced">ログイン状態を同期しました</string>
     <string name="discover_login_synced_as">ログイン済み：%1$s</string>
-    <string name="discover_login_not_detected">有効なセッションが見つかりません。ページ上でログインを完了してください</string>
+    <string name="discover_login_not_detected">有効なセッションが見つかりません。ページ上でログインを完了してください。</string>
     <string name="discover_login_unsupported">このソースはログインに対応していません</string>
 
     <!-- マイコレクションと一括ダウンロード (User Collections & Batch Download) -->
@@ -52,7 +52,7 @@
     <string name="discover_filter_max">上限</string>
     <string name="discover_filter_date_start">開始日</string>
     <string name="discover_filter_date_end">終了日</string>
-    <string name="discover_filter_exclude_prefix">除外: %1$s</string>
+    <string name="discover_filter_exclude_prefix">除外：%1$s</string>
     <string name="discover_filter_selected_more">%1$s +%2$d</string>
     <string name="discover_filter_excluded_count">除外 %1$d</string>
     <string name="discover_filter_options_loading">項目を読み込み中…</string>
@@ -78,9 +78,9 @@
     <string name="discover_empty_results_title">作品が見つかりません</string>
     <string name="discover_empty_results_desc">キーワードや絞り込み条件を変更してみてください</string>
     <string name="discover_error_title">読み込みに失敗しました</string>
-    <string name="discover_error_rate_limited">リクエストが集中しています。しばらくしてから再試行してください</string>
+    <string name="discover_error_rate_limited">リクエストが集中しています。しばらくしてから再試行してください。</string>
     <string name="discover_error_auth_required">このコンテンツの閲覧にはログインが必要です</string>
-    <string name="discover_error_network">ネットワークエラーが発生しました。接続を確認してください</string>
+    <string name="discover_error_network">ネットワークエラーが発生しました。接続を確認してください。</string>
 
     <!-- URL 解析ダイアログ (URL Resolver Dialog) -->
     <string name="discover_url_dialog_title">リンクを開く</string>
@@ -179,7 +179,7 @@
     <string name="extensions_management_repo_remove_desc">%1$s をリポジトリ一覧から削除しますか？インストール済みの拡張機能は手動で削除するまで維持されます。</string>
     <string name="extensions_management_repo_remove_confirm">削除</string>
     <string name="extensions_management_repos_empty_title">リポジトリが未登録です</string>
-    <string name="extensions_management_repos_empty_desc">Aperire にはオンラインソースが内蔵されていません。外部リポジトリ URL を追加すると拡張機能を取得できます</string>
+    <string name="extensions_management_repos_empty_desc">Aperire にはオンラインソースが内蔵されていません。外部リポジトリ URL を追加すると拡張機能を取得できます。</string>
     <string name="extensions_management_repo_error">読み込み失敗：%1$s</string>
     <plurals name="extensions_management_repo_count">
         <item quantity="other">%1$d 件の拡張機能</item>
@@ -194,7 +194,7 @@
     <string name="extensions_management_uninstalled_toast">%1$s をアンインストールしました</string>
     <string name="extensions_management_install_dialog_title">%1$s をインストール</string>
     <string name="extensions_management_update_dialog_title">%1$s を更新</string>
-    <string name="extensions_management_install_dialog_desc">この拡張機能はサンドボックス内で動作し、以下の許可ドメインのみに接続できます。</string>
+    <string name="extensions_management_install_dialog_desc">この拡張機能はサンドボックス内で動作し、以下の許可ドメインのみに接続できます</string>
     <string name="extensions_management_update_domains_warning">この更新では追加のドメインへのアクセスが要求されています：</string>
     <string name="extensions_management_install_dialog_domains">許可ドメイン</string>
     <string name="extensions_management_install_dialog_source">リポジトリ：%1$s</string>

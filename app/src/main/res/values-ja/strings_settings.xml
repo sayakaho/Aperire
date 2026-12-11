@@ -2,7 +2,7 @@
     <!-- 設定カテゴリー (Settings Categories) -->
     <string name="settings_global_title">設定</string>
     <string name="settings_account_title">クラウド同期</string>
-    <string name="settings_account_desc">サインインして読書進捗と本棚を端末間で同期します</string>
+    <string name="settings_account_desc">クラウドサービスに接続して読書進捗と本棚を端末間で同期します</string>
     <string name="settings_category_book_management">書籍管理</string>
     <string name="settings_category_book_management_desc">スキャンフォルダ、除外ルール、本棚同期</string>
     <string name="settings_category_appearance">外観</string>
@@ -27,7 +27,7 @@
     <string name="appearance_theme_mode_system">システム</string>
     <string name="appearance_theme_mode_light">ライト</string>
     <string name="appearance_theme_mode_dark">ダーク</string>
-    <string name="appearance_theme_mode_toggle">テーマモード（%1$s）</string>
+    <string name="appearance_theme_mode_toggle">テーマ (%1$s)</string>
     <string name="appearance_amoled_black">ピュアブラック</string>
     <string name="appearance_amoled_black_desc">ダークモード時に純黒の背景を使用し、OLED 画面の電力を節約します</string>
     <string name="appearance_language_title">アプリの言語</string>
@@ -163,7 +163,7 @@
     <string name="backup_scope_title">対象データを選択</string>
     <string name="backup_scope_select_all">すべて選択</string>
     <string name="backup_scope_deselect_all">選択を解除</string>
-    <string name="backup_scope_summary_all">全 5 項目</string>
+    <string name="backup_scope_summary_all">すべての項目</string>
     <string name="backup_scope_summary_none">未選択</string>
     <string name="backup_scope_summary_separator">・</string>
 
@@ -196,7 +196,7 @@
     <string name="data_backup_export_scope_title">バックアップ範囲を選択</string>
     <string name="data_backup_action_export">エクスポートして保存</string>
     <string name="data_backup_restore_scope_title">データを復元</string>
-    <string name="data_backup_action_restore">復元を実行</string>
+    <string name="data_backup_action_restore">復元</string>
     <plurals name="data_backup_restore_summary_books">
         <item quantity="other">書籍 %1$d 冊</item>
     </plurals>
@@ -223,12 +223,12 @@
     <string name="data_backup_online_cache_already_empty">削除できるオンラインキャッシュはありません</string>
     <string name="data_backup_clean_orphan_covers_title">不要な表紙を削除</string>
     <string name="data_backup_clean_orphan_covers_desc">削除された書籍の不要な表紙画像を削除します</string>
-    <string name="data_backup_clean_covers_confirm">表紙フォルダをスキャンし、本棚から削除された書籍の表紙画像や古い一時ファイルを削除します。</string>
+    <string name="data_backup_clean_covers_confirm">表紙フォルダをスキャンし、本棚から削除された書籍の表紙画像や古い一時ファイルを削除します</string>
     <plurals name="data_backup_orphan_covers_cleaned">
         <item quantity="other">不要な表紙を %1$d 枚削除しました（%2$s）</item>
     </plurals>
     <string name="data_backup_no_orphan_covers">不要な表紙は見つかりませんでした</string>
-    <string name="data_backup_export_success">バックアップのエクスポートに成功しました</string>
+    <string name="data_backup_export_success">バックアップをエクスポートしました</string>
     <string name="data_backup_export_failed">バックアップのエクスポートに失敗しました：%1$s</string>
     <string name="data_backup_restore_success">データの復元が完了しました</string>
     <plurals name="data_backup_restore_success_books">
@@ -278,7 +278,7 @@
     <string name="accounts_server_url_hint">dav.example.com/</string>
     <string name="accounts_server_url_hint_http">192.168.1.10:5244/dav/</string>
     <string name="accounts_webdav_http_lan_hint">ローカルネットワークや NAS 向けの HTTP 接続</string>
-    <string name="accounts_webdav_http_public_warning">暗号化されない HTTP は認証情報が平文で送信されます。外部ネットワークでは HTTPS を推奨します</string>
+    <string name="accounts_webdav_http_public_warning">暗号化されない HTTP は認証情報が平文で送信されます。外部ネットワークでは HTTPS を推奨します。</string>
     <string name="accounts_username">ユーザー名</string>
     <string name="accounts_username_hint">ログインメールまたはユーザー名</string>
     <string name="accounts_password">パスワード</string>
@@ -287,9 +287,9 @@
     <string name="accounts_password_hide">パスワードを隠す</string>
     <string name="accounts_root_dir">リモートフォルダ</string>
     <string name="accounts_test_connection">接続テスト</string>
-    <string name="accounts_save_config">設定を保存</string>
+    <string name="accounts_save_config">保存</string>
     <string name="accounts_clear_config">切断して設定をクリア</string>
-    <string name="accounts_clear_config_confirm">現在の WebDAV アカウント設定を切断してクリアしてもよろしいですか？</string>
+    <string name="accounts_clear_config_confirm">WebDAV の接続を解除し、保存済みの設定を削除しますか？</string>
     <string name="accounts_s3_endpoint">エンドポイント</string>
     <string name="accounts_s3_endpoint_hint">s3.example.com</string>
     <string name="accounts_s3_endpoint_hint_http">192.168.1.10:9000</string>
@@ -303,7 +303,7 @@
     <string name="accounts_s3_secret_key_hint">Secret Access Key を入力</string>
     <string name="accounts_s3_path_style">パス形式アクセス</string>
     <string name="accounts_s3_path_style_desc">MinIO・R2・セルフホスト向けに endpoint/bucket 形式を使用します</string>
-    <string name="accounts_s3_clear_config_confirm">現在の S3 設定を切断してクリアしてもよろしいですか？</string>
+    <string name="accounts_s3_clear_config_confirm">S3 の接続を解除し、保存済みの設定を削除しますか？</string>
     <string name="accounts_sync_progress">読書進捗</string>
     <string name="accounts_sync_progress_desc">再開位置と完了パーセンテージ</string>
     <string name="accounts_sync_annotations">しおりとノート</string>
@@ -450,7 +450,7 @@
     <string name="developer_reader_debug_hud_desc">読書中にエンジン状態、章オフセット、組版とプール状態を表示します</string>
     <string name="developer_book_parse_diagnostics">書籍解析診断</string>
     <string name="developer_book_parse_diagnostics_desc">書籍詳細画面に形式、書字方向判定、章構造の情報を表示します</string>
-    <string name="developer_logs_action_report_github">GitHubで報告</string>
+    <string name="developer_logs_action_report_github">GitHub で報告</string>
     <string name="developer_logs_action_share">診断レポートを共有</string>
     <string name="developer_logs_action_email">メールで送信</string>
     <string name="developer_logs_action_export">診断レポートを保存</string>
@@ -494,7 +494,7 @@
     <string name="developer_test_crash">テストクラッシュを発生</string>
     <string name="developer_test_crash_desc">クラッシュ記録機能を検証するためプロセスを強制終了します</string>
     <string name="developer_test_crash_confirm_title">テストクラッシュを発生</string>
-    <string name="developer_test_crash_confirm_message">クラッシュレポートの記録を検証するため、アプリを直ちに終了します。</string>
+    <string name="developer_test_crash_confirm_message">クラッシュレポートの記録を検証するため、アプリを直ちに終了します</string>
     <string name="developer_action_trigger_crash">クラッシュを実行</string>
     <string name="developer_preview_tab_crash">最新クラッシュ</string>
     <string name="developer_preview_tab_runtime">動作ログ</string>

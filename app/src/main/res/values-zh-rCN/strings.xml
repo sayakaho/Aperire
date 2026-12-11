@@ -77,7 +77,7 @@
     <!-- 初次启动引导 (Onboarding) -->
     <string name="onboarding_welcome_title">欢迎使用 Aperire</string>
     <string name="onboarding_welcome_subtitle">本地优先、可扩展且纯净专注的电子书阅读器</string>
-    <string name="onboarding_welcome_restore_desc">恢复既有书架、阅读记录与偏好配置</string>
+    <string name="onboarding_welcome_restore_desc">恢复已有书架、阅读记录与偏好设置</string>
     <string name="onboarding_step_label_welcome">序章</string>
     <string name="onboarding_step_label_appearance">光色</string>
     <string name="onboarding_step_label_cloud">云驿</string>
@@ -99,7 +99,7 @@
     <string name="onboarding_appearance_preview_book_author">Aperire 典藏</string>
     <string name="onboarding_appearance_preview_excerpt">日光斜过书窗，静候翻开下一页</string>
     <string name="onboarding_cloud_title">云同步</string>
-    <string name="onboarding_cloud_subtitle">可选 — 不登录也能完整使用，连接云盘后可同步进度并扫描云端书库</string>
+    <string name="onboarding_cloud_subtitle">不登录也能完整使用；连接云端服务后可同步进度并扫描云端书库</string>
     <string name="onboarding_cloud_offline_badge">支持完全离线</string>
     <plurals name="onboarding_cloud_connected_count">
         <item quantity="other">已连接 %1$d 项</item>

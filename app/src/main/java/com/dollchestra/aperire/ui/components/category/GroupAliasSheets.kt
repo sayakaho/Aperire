@@ -470,12 +470,17 @@ fun MergeGroupsSheet(
                         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        val totalBooksText = pluralStringResource(
+                            R.plurals.bookshelf_alias_matched_count_short,
+                            totalBooks,
+                            totalBooks
+                        )
                         Text(
                             text = pluralStringResource(
                                 R.plurals.bookshelf_merge_groups_preview,
                                 groups.size,
                                 groups.size,
-                                totalBooks,
+                                totalBooksText,
                                 cleanCanonical
                             ),
                             style = MaterialTheme.typography.bodySmall,

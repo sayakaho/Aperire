@@ -73,7 +73,7 @@
     <string name="bookshelf_category_save_action">Save</string>
     <string name="bookshelf_category_clear_input">Clear</string>
     <string name="bookshelf_category_rule_title">Auto-categorize</string>
-    <string name="bookshelf_category_rule_desc">Continuously include matching books alongside manual assignments</string>
+    <string name="bookshelf_category_rule_desc">Automatically include matching books alongside manually added ones</string>
     <string name="bookshelf_category_rule_presets_label">Quick status category</string>
     <string name="bookshelf_category_rule_match_all">Match all</string>
     <string name="bookshelf_category_rule_match_any">Match any</string>
@@ -127,7 +127,7 @@
 
     <!-- Book Details -->
     <string name="book_status_unread">Unread</string>
-    <string name="book_progress_percent_format">Read %1$d%%</string>
+    <string name="book_progress_percent_format">%1$d%% read</string>
     <string name="book_detail_title">Book details</string>
     <string name="bookshelf_action_detail">Details</string>
     <string name="book_detail_section_metadata">Publication info</string>
@@ -187,8 +187,8 @@
     <string name="book_detail_action_attach_file">Link local file</string>
     <string name="book_detail_attach_success">Local file linked</string>
     <string name="book_detail_attach_failed">Failed to link file: %1$s</string>
-    <string name="book_detail_action_release_local_file">Free local file</string>
-    <string name="book_detail_release_local_success">Local file freed; details and history kept</string>
+    <string name="book_detail_action_release_local_file">Remove local file</string>
+    <string name="book_detail_release_local_success">Local file removed; details and history kept</string>
     <string name="book_detail_file_name">File name</string>
     <string name="book_detail_file_size">File size</string>
     <string name="book_detail_file_format">File format</string>
@@ -234,7 +234,7 @@
     <string name="book_detail_import_source_s3">S3</string>
     <string name="book_detail_import_source_google_drive">Google Drive</string>
     <string name="book_detail_import_source_onedrive">OneDrive</string>
-    <string name="book_detail_import_source_online_plugin">Online library</string>
+    <string name="book_detail_import_source_online_plugin">Online source</string>
     <string name="book_detail_source_folder">Source folder</string>
     <string name="book_detail_remote_path">Remote path</string>
     <string name="book_detail_category_create">Create</string>
@@ -259,7 +259,7 @@
     <string name="bookshelf_settings_list_density_compact">Compact</string>
     <string name="bookshelf_settings_skeuomorphic_cover">3D book cover</string>
     <string name="bookshelf_settings_skeuomorphic_cover_desc">Show spine crease and page edge thickness</string>
-    <string name="bookshelf_settings_direct_reading">Tap to read directly</string>
+    <string name="bookshelf_settings_direct_reading">Open book on tap</string>
     <string name="bookshelf_settings_direct_reading_desc">Open book details first when off</string>
     <string name="bookshelf_settings_resume_reader_on_launch">Resume reading on launch</string>
     <string name="bookshelf_settings_resume_reader_on_launch_desc">Reopen your last book if the app closed in the reader</string>
@@ -352,8 +352,8 @@
     <string name="bookshelf_merge_groups_series_title">Merge series groups</string>
     <string name="bookshelf_merge_groups_pick_canonical">Choose or edit the primary name</string>
     <plurals name="bookshelf_merge_groups_preview">
-        <item quantity="one">Merge %1$d group (%2$d books) into \"%3$s\"</item>
-        <item quantity="other">Merge %1$d groups (%2$d books) into \"%3$s\"</item>
+        <item quantity="one">Merge %1$d group (%2$s) into \"%3$s\"</item>
+        <item quantity="other">Merge %1$d groups (%2$s) into \"%3$s\"</item>
     </plurals>
     <string name="bookshelf_merge_groups_confirm">Merge</string>
     <string name="bookshelf_merge_groups_success">Merged into \"%1$s\"</string>
@@ -361,7 +361,7 @@
 
     <!-- Bookshelf Import & Scan -->
     <string name="bookshelf_import_cd">Import books</string>
-    <string name="bookshelf_import_from_file_title">Select file</string>
+    <string name="bookshelf_import_from_file_title">Select files</string>
     <string name="bookshelf_import_settings_title">Import settings</string>
     <string name="bookshelf_import_scan_none">No new books found</string>
     <string name="bookshelf_import_permission_revoked">Folder permission expired. Please re-authorize.</string>
@@ -385,7 +385,7 @@
     <string name="book_management_extensions_title">File formats</string>
     <string name="book_management_min_size_title">Minimum file size</string>
     <string name="book_management_min_size_desc">Ignore files smaller than this size</string>
-    <string name="book_management_size_unlimited">No limit (0 KB)</string>
+    <string name="book_management_size_unlimited">No limit</string>
     <string name="book_management_size_kb">%1$d KB</string>
     <string name="book_management_size_mb">%1$d MB</string>
     <string name="book_management_section_sync_controls">Sync &amp; import</string>
@@ -393,7 +393,7 @@
     <string name="book_management_auto_sync_desc">Check local file changes and sync cloud status on launch</string>
     <string name="book_management_sync_cloud_title">Sync cloud data</string>
     <string name="book_management_sync_cloud_desc">Sync cloud progress and bookshelf on refresh and launch</string>
-    <string name="book_management_single_file_direct_import_title">Direct reading for single file</string>
+    <string name="book_management_single_file_direct_import_title">Open single file immediately</string>
     <string name="book_management_single_file_direct_import_desc">Open immediately when importing a single file</string>
     <string name="book_management_open_import_button">Import books</string>
     <string name="book_import_select_all">Select all</string>
@@ -425,7 +425,7 @@
     <string name="cloud_import_dirs_empty">No cloud folders added yet</string>
     <string name="cloud_import_add_webdav_dir">WebDAV folder</string>
     <string name="cloud_import_add_s3_dir">S3 folder</string>
-    <string name="cloud_import_add_drive_dir">Drive folder</string>
+    <string name="cloud_import_add_drive_dir">Google Drive folder</string>
     <string name="cloud_import_add_onedrive_dir">OneDrive folder</string>
     <string name="cloud_import_configure_accounts">Configure cloud accounts</string>
     <string name="cloud_import_account_not_connected">%1$s not connected. Tap to configure.</string>
@@ -472,8 +472,8 @@
         <item quantity="other">%1$d cloud books skipped</item>
     </plurals>
     <string name="cloud_upload_no_service_title">No cloud service connected</string>
-    <string name="cloud_upload_no_service_desc">Connect WebDAV, S3, Google Drive, or OneDrive in Accounts to upload books</string>
-    <string name="cloud_upload_configure_account">Open Accounts</string>
+    <string name="cloud_upload_no_service_desc">Connect WebDAV, S3, Google Drive, or OneDrive in Cloud sync to upload books</string>
+    <string name="cloud_upload_configure_account">Open Cloud sync</string>
     <string name="cloud_upload_target_directory">Destination folder</string>
     <string name="cloud_upload_browse_directory">Browse another folder…</string>
     <string name="cloud_upload_preserve_structure_title">Preserve local folders</string>
@@ -517,7 +517,7 @@
     <string name="cloud_transfers_section_active">Active (%1$d)</string>
     <string name="cloud_transfers_section_paused">Paused (%1$d)</string>
     <string name="cloud_transfers_section_failed">Failed (%1$d)</string>
-    <string name="cloud_transfers_section_completed">Finished (%1$d)</string>
+    <string name="cloud_transfers_section_completed">Completed (%1$d)</string>
     <string name="cloud_transfers_source_local">Local</string>
     <string name="cloud_transfers_status_queued_download">Queued for download</string>
     <string name="cloud_transfers_status_queued_upload">Queued for upload</string>
@@ -531,8 +531,8 @@
     <string name="cloud_transfers_status_download_failed">Download failed</string>
     <string name="cloud_transfers_status_upload_failed">Upload failed</string>
     <string name="cloud_transfers_status_import_failed">Import failed</string>
-    <string name="cloud_transfers_error_permission_expired">File access permission expired, please select again</string>
-    <string name="cloud_transfers_status_cancelled">Cancelled</string>
+    <string name="cloud_transfers_error_permission_expired">File access permission expired. Select the file again.</string>
+    <string name="cloud_transfers_status_cancelled">Canceled</string>
     <string name="cloud_transfers_action_pause">Pause</string>
     <string name="cloud_transfers_action_resume">Resume</string>
     <string name="cloud_transfers_action_cancel">Cancel</string>
@@ -544,7 +544,7 @@
     <string name="cloud_transfers_action_cancel_all">Cancel all</string>
     <string name="cloud_transfers_action_retry_all">Retry all</string>
     <string name="cloud_transfers_action_clear">Clear</string>
-    <string name="cloud_transfers_action_clear_finished">Clear finished</string>
+    <string name="cloud_transfers_action_clear_finished">Clear completed</string>
 
     <!-- External Open & Share Import -->
     <plurals name="external_import_success_count">
