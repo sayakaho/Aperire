@@ -41,17 +41,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -216,96 +216,106 @@ private fun ReaderTopBarTitle(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                modifier = Modifier.onSizeChanged { size ->
+                    if (textWidthPx != size.width) textWidthPx = size.width
+                }
             )
         },
         modifier = modifier
+            .onSizeChanged { size ->
+                if (viewportWidthPx != size.width) viewportWidthPx = size.width
+            }
             .clipToBounds()
             .graphicsLayer {
                 if (isOverflowing) {
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
             }
-            .drawWithContent {
-                val offset = scrollOffset.value
-                val isRtl = layoutDirection == LayoutDirection.Rtl
-                val direction = if (isRtl) 1f else -1f
-                if (isOverflowing && offset > 0f && cyclePx > 0f) {
-                    withTransform({ translate(left = direction * offset) }) {
-                        this@drawWithContent.drawContent()
-                    }
-                    withTransform({ translate(left = direction * (offset - cyclePx)) }) {
-                        this@drawWithContent.drawContent()
-                    }
-                } else {
-                    drawContent()
-                }
-                if (isOverflowing) {
-                    val effectiveFadePx = edgeFadeWidthPx.coerceAtMost(size.width * 0.25f)
-                    val remaining = (cyclePx - offset).coerceAtLeast(0f)
-                    val leadingFadeAlpha = if (effectiveFadePx > 0f) {
-                        (minOf(offset, remaining) / effectiveFadePx).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
-                    drawHorizontalEdgeFades(
-                        fadeWidthPx = effectiveFadePx,
-                        leadingAlpha = leadingFadeAlpha,
-                        trailingAlpha = 1f,
-                        isRtl = isRtl
-                    )
-                }
-            }
+            .marqueeEdgeFadeDraw(
+                isOverflowing = isOverflowing,
+                cyclePx = cyclePx,
+                edgeFadeWidthPx = edgeFadeWidthPx,
+                offsetProvider = { scrollOffset.value }
+            )
     ) { measurables, constraints ->
         val placeable = measurables.first().measure(
             constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
         )
         val layoutWidth = constraints.constrainWidth(placeable.width)
-        if (textWidthPx != placeable.width) {
-            textWidthPx = placeable.width
-        }
-        if (viewportWidthPx != layoutWidth) {
-            viewportWidthPx = layoutWidth
-        }
         layout(layoutWidth, placeable.height) {
             placeable.placeRelative(0, 0)
         }
     }
 }
 
-private fun ContentDrawScope.drawHorizontalEdgeFades(
-    fadeWidthPx: Float,
-    leadingAlpha: Float,
-    trailingAlpha: Float,
-    isRtl: Boolean
-) {
-    if (fadeWidthPx <= 0f) return
-    val leftAlpha = if (isRtl) trailingAlpha else leadingAlpha
-    val rightAlpha = if (isRtl) leadingAlpha else trailingAlpha
-    if (leftAlpha > 0f) {
-        drawRect(
-            brush = Brush.horizontalGradient(
-                colors = listOf(Color.Black.copy(alpha = leftAlpha), Color.Transparent),
-                startX = 0f,
-                endX = fadeWidthPx
-            ),
-            topLeft = Offset.Zero,
-            size = Size(fadeWidthPx, size.height),
-            blendMode = BlendMode.DstOut
+private fun Modifier.marqueeEdgeFadeDraw(
+    isOverflowing: Boolean,
+    cyclePx: Float,
+    edgeFadeWidthPx: Float,
+    offsetProvider: () -> Float
+): Modifier = drawWithCache {
+    val effectiveFadePx = edgeFadeWidthPx.coerceAtMost(size.width * 0.25f)
+    val leftBrush = if (effectiveFadePx > 0f) {
+        Brush.horizontalGradient(
+            colors = listOf(Color.Black, Color.Transparent),
+            startX = 0f,
+            endX = effectiveFadePx
         )
+    } else {
+        null
     }
-    if (rightAlpha > 0f) {
-        val startX = size.width - fadeWidthPx
-        drawRect(
-            brush = Brush.horizontalGradient(
-                colors = listOf(Color.Transparent, Color.Black.copy(alpha = rightAlpha)),
-                startX = startX,
-                endX = size.width
-            ),
-            topLeft = Offset(startX, 0f),
-            size = Size(fadeWidthPx, size.height),
-            blendMode = BlendMode.DstOut
+    val rightStartX = size.width - effectiveFadePx
+    val rightBrush = if (effectiveFadePx > 0f) {
+        Brush.horizontalGradient(
+            colors = listOf(Color.Transparent, Color.Black),
+            startX = rightStartX,
+            endX = size.width
         )
+    } else {
+        null
+    }
+    val fadeSize = Size(effectiveFadePx, size.height)
+    val rightTopLeft = Offset(rightStartX, 0f)
+
+    onDrawWithContent {
+        val offset = offsetProvider()
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+        val direction = if (isRtl) 1f else -1f
+        if (isOverflowing && offset > 0f && cyclePx > 0f) {
+            withTransform({ translate(left = direction * offset) }) {
+                this@onDrawWithContent.drawContent()
+            }
+            withTransform({ translate(left = direction * (offset - cyclePx)) }) {
+                this@onDrawWithContent.drawContent()
+            }
+        } else {
+            drawContent()
+        }
+        if (isOverflowing && effectiveFadePx > 0f) {
+            val remaining = (cyclePx - offset).coerceAtLeast(0f)
+            val leadingFadeAlpha = (minOf(offset, remaining) / effectiveFadePx).coerceIn(0f, 1f)
+            val leftAlpha = if (isRtl) 1f else leadingFadeAlpha
+            val rightAlpha = if (isRtl) leadingFadeAlpha else 1f
+            if (leftAlpha > 0f && leftBrush != null) {
+                drawRect(
+                    brush = leftBrush,
+                    topLeft = Offset.Zero,
+                    size = fadeSize,
+                    alpha = leftAlpha,
+                    blendMode = BlendMode.DstOut
+                )
+            }
+            if (rightAlpha > 0f && rightBrush != null) {
+                drawRect(
+                    brush = rightBrush,
+                    topLeft = rightTopLeft,
+                    size = fadeSize,
+                    alpha = rightAlpha,
+                    blendMode = BlendMode.DstOut
+                )
+            }
+        }
     }
 }
 

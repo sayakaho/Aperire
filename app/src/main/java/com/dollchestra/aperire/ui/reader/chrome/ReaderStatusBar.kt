@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.text.format.DateFormat
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -203,33 +206,26 @@ fun ReaderStatusBarOverlay(
 ) {
     val readingColors = LocalReadingColors.current
     val fontFamily = rememberStatusBarFontFamily(settings)
-    val needsTime = remember(settings) { settings.containsStatusBarComponent(StatusBarComponent.Time) }
-    val needsBattery = remember(settings) { settings.containsStatusBarComponent(StatusBarComponent.Battery) }
-    val needsReadingTimer = remember(settings) { settings.containsStatusBarComponent(StatusBarComponent.ReadingTimer) }
-    val systemState = rememberSystemBarState(
+    val needsTime = remember(settings) { settings.hasStatusBarComponent(StatusBarComponent.Time) }
+    val needsBattery = remember(settings) { settings.hasStatusBarComponent(StatusBarComponent.Battery) }
+    val needsReadingTimer = remember(settings) { settings.hasStatusBarComponent(StatusBarComponent.ReadingTimer) }
+    val systemStateHolder = rememberSystemBarStateHolder(
         visible = visible,
         needsTime = needsTime,
-        needsBattery = needsBattery
-    )
-    val timerMinutesState = rememberReadingTimerMinutes(
-        visible = visible,
+        needsBattery = needsBattery,
         needsTimer = needsReadingTimer,
-        snapshot = readingTimerSnapshot
+        readingTimerSnapshot = readingTimerSnapshot
     )
 
     val alpha = if (settings.statusBarDimmed) 0.55f else 0.88f
     val contentColor = readingColors.onBackground.copy(alpha = alpha)
     val lowBatteryColor = MaterialTheme.colorScheme.error.copy(alpha = alpha.coerceAtLeast(0.75f))
 
-    ReaderStatusBarContent(
+    ReaderStatusBarFrame(
         visible = visible,
         metrics = metrics,
         settings = settings,
-        time = systemState.time,
-        batteryLevel = systemState.batteryLevel,
-        isCharging = systemState.isCharging,
-        sessionElapsedMinutes = timerMinutesState.sessionMinutes,
-        todayElapsedMinutes = timerMinutesState.todayMinutes,
+        systemStateHolder = systemStateHolder,
         contentColor = contentColor,
         lowBatteryColor = lowBatteryColor,
         fontFamily = fontFamily,
@@ -240,63 +236,28 @@ fun ReaderStatusBarOverlay(
 }
 
 @Composable
-private fun rememberReadingTimerMinutes(
-    visible: Boolean,
-    needsTimer: Boolean,
-    snapshot: ReadingTimerSnapshot
-): ReadingTimerMinutesState {
-    var sessionMinutes by remember { mutableIntStateOf(0) }
-    var todayMinutes by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(visible, needsTimer, snapshot) {
-        if (!visible || !needsTimer) return@LaunchedEffect
-        while (true) {
-            val nowMs = System.currentTimeMillis()
-            val zone = ZoneId.systemDefault()
-            val sessionMs = snapshot.resolveSessionDurationMs(nowMs)
-            val todayMs = snapshot.resolveTodayDurationMs(nowMs, zone)
-            sessionMinutes = ReaderStatusBarMath.durationMsToElapsedMinutes(sessionMs)
-            todayMinutes = ReaderStatusBarMath.durationMsToElapsedMinutes(todayMs)
-
-            if (snapshot.activeSessionStartedAtMs == null) break
-
-            val nextSessionBoundaryMs = MINUTE_MS - (sessionMs % MINUTE_MS)
-            val nextTodayBoundaryMs = MINUTE_MS - (todayMs % MINUTE_MS)
-            val delayMs = minOf(nextSessionBoundaryMs, nextTodayBoundaryMs)
-                .coerceIn(1_000L, MINUTE_MS) + TIMER_BOUNDARY_BUFFER_MS
-            delay(delayMs)
-        }
-    }
-
-    return ReadingTimerMinutesState(
-        sessionMinutes = sessionMinutes,
-        todayMinutes = todayMinutes
-    )
-}
-
-@Composable
-private fun rememberSystemBarState(
+private fun rememberSystemBarStateHolder(
     visible: Boolean,
     needsTime: Boolean,
-    needsBattery: Boolean
-): SystemBarState {
+    needsBattery: Boolean,
+    needsTimer: Boolean,
+    readingTimerSnapshot: ReadingTimerSnapshot
+): SystemBarStateHolder {
     val context = LocalContext.current
-    var currentTime by remember(context) { mutableStateOf(if (needsTime) getFormattedTime(context) else "") }
-    var batteryLevel by remember { mutableIntStateOf(100) }
-    var isCharging by remember { mutableStateOf(false) }
+    val holder = remember(context) {
+        SystemBarStateHolder(initialTime = if (needsTime) getFormattedTime(context) else "")
+    }
 
     DisposableEffect(visible, needsTime, context) {
         if (!visible || !needsTime) return@DisposableEffect onDispose {}
 
-        currentTime = getFormattedTime(context)
+        holder.time = getFormattedTime(context)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 when (intent?.action) {
                     Intent.ACTION_TIME_TICK,
                     Intent.ACTION_TIME_CHANGED,
-                    Intent.ACTION_TIMEZONE_CHANGED -> {
-                        currentTime = getFormattedTime(context)
-                    }
+                    Intent.ACTION_TIMEZONE_CHANGED -> holder.time = getFormattedTime(context)
                 }
             }
         }
@@ -306,9 +267,7 @@ private fun rememberSystemBarState(
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
         }
         context.registerReceiver(receiver, filter)
-        onDispose {
-            context.unregisterReceiver(receiver)
-        }
+        onDispose { context.unregisterReceiver(receiver) }
     }
 
     DisposableEffect(visible, needsBattery, context) {
@@ -318,34 +277,40 @@ private fun rememberSystemBarState(
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 if (intent?.action == Intent.ACTION_BATTERY_CHANGED) {
                     val state = parseBatteryState(intent)
-                    batteryLevel = state.level
-                    isCharging = state.isCharging
+                    holder.batteryLevel = state.level
+                    holder.isCharging = state.isCharging
                 }
             }
         }
         val stickyIntent = context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val initialState = parseBatteryState(stickyIntent)
-        batteryLevel = initialState.level
-        isCharging = initialState.isCharging
-        onDispose {
-            context.unregisterReceiver(receiver)
+        holder.batteryLevel = initialState.level
+        holder.isCharging = initialState.isCharging
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+
+    LaunchedEffect(visible, needsTimer, readingTimerSnapshot) {
+        if (!visible || !needsTimer) return@LaunchedEffect
+        while (true) {
+            val nowMs = System.currentTimeMillis()
+            val zone = ZoneId.systemDefault()
+            val sessionMs = readingTimerSnapshot.resolveSessionDurationMs(nowMs)
+            val todayMs = readingTimerSnapshot.resolveTodayDurationMs(nowMs, zone)
+            holder.sessionElapsedMinutes = ReaderStatusBarMath.durationMsToElapsedMinutes(sessionMs)
+            holder.todayElapsedMinutes = ReaderStatusBarMath.durationMsToElapsedMinutes(todayMs)
+
+            if (readingTimerSnapshot.activeSessionStartedAtMs == null) break
+
+            val nextSessionBoundaryMs = MINUTE_MS - (sessionMs % MINUTE_MS)
+            val nextTodayBoundaryMs = MINUTE_MS - (todayMs % MINUTE_MS)
+            val delayMs = minOf(nextSessionBoundaryMs, nextTodayBoundaryMs)
+                .coerceIn(1_000L, MINUTE_MS) + TIMER_BOUNDARY_BUFFER_MS
+            delay(delayMs)
         }
     }
 
-    return SystemBarState(
-        time = currentTime,
-        batteryLevel = batteryLevel,
-        isCharging = isCharging
-    )
+    return holder
 }
-
-private fun ReadingSettings.containsStatusBarComponent(target: StatusBarComponent): Boolean =
-    target in headerLeftComponents ||
-        target in headerCenterComponents ||
-        target in headerRightComponents ||
-        target in footerLeftComponents ||
-        target in footerCenterComponents ||
-        target in footerRightComponents
 
 @Composable
 fun StatusBarSlotPreview(
@@ -386,13 +351,13 @@ fun StatusBarSlotPreview(
         )
     }
 
-    val previewSystemState = remember(context) {
-        SystemBarState(
-            time = getFormattedTime(context),
-            batteryLevel = 85,
-            isCharging = false,
-            sessionElapsedMinutes = 24,
-            todayElapsedMinutes = 45
+    val previewSystemHolder = remember(context) {
+        SystemBarStateHolder(
+            initialTime = getFormattedTime(context),
+            initialBatteryLevel = 85,
+            initialIsCharging = false,
+            initialSessionMinutes = 24,
+            initialTodayMinutes = 45
         )
     }
 
@@ -400,7 +365,7 @@ fun StatusBarSlotPreview(
         components = components,
         slotAlignment = slotAlignment,
         metrics = previewMetrics,
-        systemState = previewSystemState,
+        systemState = previewSystemHolder,
         settings = settings,
         contentColor = contentColor,
         lowBatteryColor = lowBatteryColor,
@@ -431,20 +396,55 @@ internal fun ReaderStatusBarContent(
     isVerticalWriting: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val holder = remember {
+        SystemBarStateHolder(
+            initialTime = time,
+            initialBatteryLevel = batteryLevel,
+            initialIsCharging = isCharging,
+            initialSessionMinutes = sessionElapsedMinutes,
+            initialTodayMinutes = todayElapsedMinutes
+        )
+    }
+    SideEffect {
+        holder.time = time
+        holder.batteryLevel = batteryLevel
+        holder.isCharging = isCharging
+        holder.sessionElapsedMinutes = sessionElapsedMinutes
+        holder.todayElapsedMinutes = todayElapsedMinutes
+    }
+    ReaderStatusBarFrame(
+        visible = visible,
+        metrics = metrics,
+        settings = settings,
+        systemStateHolder = holder,
+        contentColor = contentColor,
+        lowBatteryColor = lowBatteryColor,
+        fontFamily = fontFamily,
+        isVerticalWriting = isVerticalWriting,
+        modifier = modifier,
+        content = content
+    )
+}
+
+@Composable
+private fun ReaderStatusBarFrame(
+    visible: Boolean,
+    metrics: ReaderStatusBarMetrics,
+    settings: ReadingSettings,
+    systemStateHolder: SystemBarStateHolder,
+    contentColor: Color,
+    lowBatteryColor: Color,
+    fontFamily: FontFamily,
+    isVerticalWriting: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
     val fontSize = settings.statusBarFontSizeSp.sp
     val compactBarHeight = (settings.statusBarFontSizeSp * STATUS_BAR_LINE_HEIGHT_MULTIPLIER + STATUS_BAR_MIN_VERTICAL_BREATHING_DP).dp
-
     val statusBarAlphaState = animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(durationMillis = 150),
         label = "reader_status_bar_alpha"
-    )
-    val systemState = SystemBarState(
-        time = time,
-        batteryLevel = batteryLevel,
-        isCharging = isCharging,
-        sessionElapsedMinutes = sessionElapsedMinutes,
-        todayElapsedMinutes = todayElapsedMinutes
     )
 
     BoxWithConstraints(
@@ -457,16 +457,8 @@ internal fun ReaderStatusBarContent(
             viewportWidthDp = maxWidth.value,
             viewportHeightDp = maxHeight.value
         )
-        val effectiveTop = if (settings.hasHeaderContent) {
-            maxOf(margins.topDp.dp, compactBarHeight)
-        } else {
-            margins.topDp.dp
-        }
-        val effectiveBottom = if (settings.hasFooterContent) {
-            maxOf(margins.bottomDp.dp, compactBarHeight)
-        } else {
-            margins.bottomDp.dp
-        }
+        val effectiveTop = if (settings.hasHeaderContent) maxOf(margins.topDp.dp, compactBarHeight) else margins.topDp.dp
+        val effectiveBottom = if (settings.hasFooterContent) maxOf(margins.bottomDp.dp, compactBarHeight) else margins.bottomDp.dp
 
         Box(
             modifier = Modifier
@@ -481,27 +473,28 @@ internal fun ReaderStatusBarContent(
             content()
         }
 
+        val bandBaseModifier = Modifier
+            .fillMaxWidth()
+            .height(compactBarHeight)
+            .padding(
+                start = margins.leftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
+                end = margins.rightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
+            )
+            .graphicsLayer { alpha = statusBarAlphaState.value }
+
         if (settings.hasHeaderContent) {
             StatusBarThreeSlotRow(
                 leftComponents = settings.headerLeftComponents,
                 centerComponents = settings.headerCenterComponents,
                 rightComponents = settings.headerRightComponents,
                 metrics = metrics,
-                systemState = systemState,
+                systemState = systemStateHolder,
                 settings = settings,
                 contentColor = contentColor,
                 lowBatteryColor = lowBatteryColor,
                 fontSize = fontSize,
                 fontFamily = fontFamily,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(compactBarHeight)
-                    .padding(
-                        start = margins.leftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
-                        end = margins.rightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
-                    )
-                    .graphicsLayer { alpha = statusBarAlphaState.value }
+                modifier = Modifier.align(Alignment.TopCenter).then(bandBaseModifier)
             )
         }
 
@@ -511,21 +504,13 @@ internal fun ReaderStatusBarContent(
                 centerComponents = settings.footerCenterComponents,
                 rightComponents = settings.footerRightComponents,
                 metrics = metrics,
-                systemState = systemState,
+                systemState = systemStateHolder,
                 settings = settings,
                 contentColor = contentColor,
                 lowBatteryColor = lowBatteryColor,
                 fontSize = fontSize,
                 fontFamily = fontFamily,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(compactBarHeight)
-                    .padding(
-                        start = margins.leftDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING,
-                        end = margins.rightDp.dp + STATUS_BAR_CORNER_SAFETY_PADDING
-                    )
-                    .graphicsLayer { alpha = statusBarAlphaState.value }
+                modifier = Modifier.align(Alignment.BottomCenter).then(bandBaseModifier)
             )
         }
     }
@@ -537,7 +522,7 @@ private fun StatusBarThreeSlotRow(
     centerComponents: List<StatusBarComponent>,
     rightComponents: List<StatusBarComponent>,
     metrics: ReaderStatusBarMetrics,
-    systemState: SystemBarState,
+    systemState: SystemBarStateHolder,
     settings: ReadingSettings,
     contentColor: Color,
     lowBatteryColor: Color,
@@ -680,7 +665,7 @@ private fun StatusBarSlotGroup(
     components: List<StatusBarComponent>,
     slotAlignment: Alignment,
     metrics: ReaderStatusBarMetrics,
-    systemState: SystemBarState,
+    systemState: SystemBarStateHolder,
     settings: ReadingSettings,
     contentColor: Color,
     lowBatteryColor: Color,
@@ -730,9 +715,11 @@ private fun StatusBarSlotGroup(
     val measurePolicy = remember(slotAlignment, flexibleItemMask) {
         StatusBarSlotGroupMeasurePolicy(slotAlignment, flexibleItemMask)
     }
-
-    val dotStyle = remember(fontFamily, fontSize) {
+    val baseStyle = remember(fontFamily, fontSize) {
         statusBarTextStyle(fontFamily = fontFamily, fontSize = fontSize, tabular = false)
+    }
+    val tabularStyle = remember(fontFamily, fontSize) {
+        statusBarTextStyle(fontFamily = fontFamily, fontSize = fontSize, tabular = true)
     }
 
     Layout(
@@ -744,7 +731,7 @@ private fun StatusBarSlotGroup(
                     Text(
                         text = "·",
                         color = contentColor.copy(alpha = contentColor.alpha * 0.7f),
-                        style = dotStyle,
+                        style = baseStyle,
                         maxLines = 1
                     )
                 }
@@ -755,8 +742,8 @@ private fun StatusBarSlotGroup(
                     settings = settings,
                     contentColor = contentColor,
                     lowBatteryColor = lowBatteryColor,
-                    fontSize = fontSize,
-                    fontFamily = fontFamily,
+                    baseStyle = baseStyle,
+                    tabularStyle = tabularStyle,
                     textAlign = textAlign
                 )
             }
@@ -919,85 +906,61 @@ private fun statusBarTextStyle(
 private fun RenderSlotComponent(
     component: StatusBarComponent,
     metrics: ReaderStatusBarMetrics,
-    systemState: SystemBarState,
+    systemState: SystemBarStateHolder,
     settings: ReadingSettings,
     contentColor: Color,
     lowBatteryColor: Color,
-    fontSize: TextUnit,
-    fontFamily: FontFamily,
+    baseStyle: TextStyle,
+    tabularStyle: TextStyle,
     textAlign: TextAlign
 ) {
-    val baseStyle = remember(fontFamily, fontSize) {
-        statusBarTextStyle(fontFamily = fontFamily, fontSize = fontSize, tabular = false)
+    if (component == StatusBarComponent.Battery) {
+        BatterySlotComponent(
+            batteryLevel = systemState.batteryLevel,
+            isCharging = systemState.isCharging,
+            variant = settings.batteryVariant,
+            contentColor = contentColor,
+            lowBatteryColor = lowBatteryColor,
+            tabularStyle = tabularStyle
+        )
+        return
     }
-    val tabularStyle = remember(fontFamily, fontSize) {
-        statusBarTextStyle(fontFamily = fontFamily, fontSize = fontSize, tabular = true)
+    if (component.isFlexibleTitle) {
+        val titleText = if (component == StatusBarComponent.BookTitle) metrics.bookTitle else metrics.chapterTitle
+        Text(
+            text = titleText,
+            color = contentColor,
+            style = baseStyle,
+            textAlign = textAlign,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        return
     }
 
-    when (component) {
-        StatusBarComponent.BookTitle -> {
-            Text(
-                text = metrics.bookTitle,
-                color = contentColor,
-                style = baseStyle,
-                textAlign = textAlign,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+    val metricText = when (component) {
+        StatusBarComponent.ChapterPages -> when (settings.chapterPagesVariant) {
+            ChapterPagesVariant.CurrentAndTotal -> stringResource(
+                R.string.status_bar_chapter_pages_current_total_val,
+                metrics.currentPage,
+                metrics.totalPages
             )
-        }
-        StatusBarComponent.ChapterTitle -> {
-            Text(
-                text = metrics.chapterTitle,
-                color = contentColor,
-                style = baseStyle,
-                textAlign = textAlign,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        StatusBarComponent.ChapterPages -> {
-            val pagesText = when (settings.chapterPagesVariant) {
-                ChapterPagesVariant.CurrentAndTotal -> stringResource(
-                    R.string.status_bar_chapter_pages_current_total_val,
-                    metrics.currentPage,
-                    metrics.totalPages
-                )
-                ChapterPagesVariant.Remaining -> {
-                    val remaining = (metrics.totalPages - metrics.currentPage).coerceAtLeast(0)
-                    pluralStringResource(R.plurals.status_bar_chapter_pages_remaining_val, remaining, remaining)
-                }
+            ChapterPagesVariant.Remaining -> {
+                val remaining = (metrics.totalPages - metrics.currentPage).coerceAtLeast(0)
+                pluralStringResource(R.plurals.status_bar_chapter_pages_remaining_val, remaining, remaining)
             }
-            Text(
-                text = pagesText,
-                color = contentColor,
-                style = tabularStyle,
-                textAlign = textAlign,
-                maxLines = 1,
-                softWrap = false
-            )
         }
-        StatusBarComponent.ReadingProgress -> {
-            val pct = (metrics.progressPercent * 100).coerceIn(0f, 100f)
-            val progressText = when (settings.progressVariant) {
-                ProgressVariant.TotalPercentage -> String.format(Locale.US, "%.1f%%", pct)
-                ProgressVariant.TotalChapters -> stringResource(
-                    R.string.status_bar_progress_chapters_val,
-                    metrics.chapterNumber,
-                    metrics.totalChapters
-                )
-                ProgressVariant.StandardPages -> stringResource(
-                    R.string.status_bar_progress_standard_pages_val,
-                    metrics.currentStandardPage,
-                    metrics.totalStandardPages
-                )
-            }
-            Text(
-                text = progressText,
-                color = contentColor,
-                style = tabularStyle,
-                textAlign = textAlign,
-                maxLines = 1,
-                softWrap = false
+        StatusBarComponent.ReadingProgress -> when (settings.progressVariant) {
+            ProgressVariant.TotalPercentage -> String.format(Locale.US, "%.1f%%", (metrics.progressPercent * 100).coerceIn(0f, 100f))
+            ProgressVariant.TotalChapters -> stringResource(
+                R.string.status_bar_progress_chapters_val,
+                metrics.chapterNumber,
+                metrics.totalChapters
+            )
+            ProgressVariant.StandardPages -> stringResource(
+                R.string.status_bar_progress_standard_pages_val,
+                metrics.currentStandardPage,
+                metrics.totalStandardPages
             )
         }
         StatusBarComponent.TimeRemaining -> {
@@ -1005,50 +968,43 @@ private fun RenderSlotComponent(
                 TimeRemainingVariant.Chapter -> metrics.chapterRemainingMinutes
                 TimeRemainingVariant.Book -> metrics.bookRemainingMinutes
             } ?: return
-            Text(
-                text = formatRemainingMinutesLabel(remainingMinutes),
-                color = contentColor,
-                style = tabularStyle,
-                textAlign = textAlign,
-                maxLines = 1,
-                softWrap = false
+            formatMinutesLabel(
+                totalMinutes = remainingMinutes,
+                underMinRes = R.string.status_bar_time_remaining_under_min,
+                minutesRes = R.string.status_bar_time_remaining_minutes_val,
+                hoursRes = R.string.status_bar_time_remaining_hours_val,
+                hoursMinutesRes = R.string.status_bar_time_remaining_hours_minutes_val
             )
         }
-        StatusBarComponent.ReadingTimer -> {
-            val timerText = when (settings.readingTimerVariant) {
-                ReadingTimerVariant.Session -> formatSessionMinutesLabel(systemState.sessionElapsedMinutes)
-                ReadingTimerVariant.Today -> formatTodayMinutesLabel(systemState.todayElapsedMinutes)
-            }
-            Text(
-                text = timerText,
-                color = contentColor,
-                style = tabularStyle,
-                textAlign = textAlign,
-                maxLines = 1,
-                softWrap = false
+        StatusBarComponent.ReadingTimer -> when (settings.readingTimerVariant) {
+            ReadingTimerVariant.Session -> formatMinutesLabel(
+                totalMinutes = systemState.sessionElapsedMinutes,
+                underMinRes = R.string.status_bar_timer_session_under_min,
+                minutesRes = R.string.status_bar_timer_session_minutes_val,
+                hoursRes = R.string.status_bar_timer_session_hours_val,
+                hoursMinutesRes = R.string.status_bar_timer_session_hours_minutes_val
+            )
+            ReadingTimerVariant.Today -> formatMinutesLabel(
+                totalMinutes = systemState.todayElapsedMinutes,
+                underMinRes = R.string.status_bar_timer_today_under_min,
+                minutesRes = R.string.status_bar_timer_today_minutes_val,
+                hoursRes = R.string.status_bar_timer_today_hours_val,
+                hoursMinutesRes = R.string.status_bar_timer_today_hours_minutes_val
             )
         }
-        StatusBarComponent.Time -> {
-            Text(
-                text = systemState.time,
-                color = contentColor,
-                style = tabularStyle,
-                textAlign = textAlign,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-        StatusBarComponent.Battery -> {
-            BatterySlotComponent(
-                batteryLevel = systemState.batteryLevel,
-                isCharging = systemState.isCharging,
-                variant = settings.batteryVariant,
-                contentColor = contentColor,
-                lowBatteryColor = lowBatteryColor,
-                tabularStyle = tabularStyle
-            )
-        }
+        StatusBarComponent.Time -> systemState.time
+        StatusBarComponent.BookTitle,
+        StatusBarComponent.ChapterTitle,
+        StatusBarComponent.Battery -> return
     }
+    Text(
+        text = metricText,
+        color = contentColor,
+        style = tabularStyle,
+        textAlign = textAlign,
+        maxLines = 1,
+        softWrap = false
+    )
 }
 
 @Composable
@@ -1062,79 +1018,44 @@ private fun BatterySlotComponent(
 ) {
     val isLowBattery = batteryLevel <= LOW_BATTERY_THRESHOLD && !isCharging
     val batteryColor = if (isLowBattery) lowBatteryColor else contentColor
-    val formattedBattery = stringResource(R.string.status_bar_battery_percentage_val, batteryLevel)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        when (variant) {
-            BatteryVariant.IconOnly -> {
-                MicroBatteryIcon(
-                    level = batteryLevel,
-                    isCharging = isCharging,
-                    color = batteryColor
-                )
-            }
-            BatteryVariant.PercentageOnly -> {
-                Text(
-                    text = formattedBattery,
-                    color = batteryColor,
-                    style = tabularStyle,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-            BatteryVariant.IconAndPercentage -> {
-                MicroBatteryIcon(
-                    level = batteryLevel,
-                    isCharging = isCharging,
-                    color = batteryColor
-                )
-                Text(
-                    text = formattedBattery,
-                    color = batteryColor,
-                    style = tabularStyle,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
+        if (variant != BatteryVariant.PercentageOnly) {
+            MicroBatteryIcon(
+                level = batteryLevel,
+                isCharging = isCharging,
+                color = batteryColor
+            )
+        }
+        if (variant != BatteryVariant.IconOnly) {
+            Text(
+                text = stringResource(R.string.status_bar_battery_percentage_val, batteryLevel),
+                color = batteryColor,
+                style = tabularStyle,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
 
 @Composable
-private fun formatRemainingMinutesLabel(totalMinutes: Int): String {
-    if (totalMinutes <= 0) return stringResource(R.string.status_bar_time_remaining_under_min)
+private fun formatMinutesLabel(
+    totalMinutes: Int,
+    @StringRes underMinRes: Int,
+    @StringRes minutesRes: Int,
+    @StringRes hoursRes: Int,
+    @StringRes hoursMinutesRes: Int
+): String {
+    if (totalMinutes <= 0) return stringResource(underMinRes)
     val hours = totalMinutes / MINUTES_PER_HOUR
     val minutes = totalMinutes % MINUTES_PER_HOUR
     return when {
-        hours == 0 -> stringResource(R.string.status_bar_time_remaining_minutes_val, minutes)
-        minutes == 0 -> stringResource(R.string.status_bar_time_remaining_hours_val, hours)
-        else -> stringResource(R.string.status_bar_time_remaining_hours_minutes_val, hours, minutes)
-    }
-}
-
-@Composable
-private fun formatSessionMinutesLabel(totalMinutes: Int): String {
-    if (totalMinutes <= 0) return stringResource(R.string.status_bar_timer_session_under_min)
-    val hours = totalMinutes / MINUTES_PER_HOUR
-    val minutes = totalMinutes % MINUTES_PER_HOUR
-    return when {
-        hours == 0 -> stringResource(R.string.status_bar_timer_session_minutes_val, minutes)
-        minutes == 0 -> stringResource(R.string.status_bar_timer_session_hours_val, hours)
-        else -> stringResource(R.string.status_bar_timer_session_hours_minutes_val, hours, minutes)
-    }
-}
-
-@Composable
-private fun formatTodayMinutesLabel(totalMinutes: Int): String {
-    if (totalMinutes <= 0) return stringResource(R.string.status_bar_timer_today_under_min)
-    val hours = totalMinutes / MINUTES_PER_HOUR
-    val minutes = totalMinutes % MINUTES_PER_HOUR
-    return when {
-        hours == 0 -> stringResource(R.string.status_bar_timer_today_minutes_val, minutes)
-        minutes == 0 -> stringResource(R.string.status_bar_timer_today_hours_val, hours)
-        else -> stringResource(R.string.status_bar_timer_today_hours_minutes_val, hours, minutes)
+        hours == 0 -> stringResource(minutesRes, minutes)
+        minutes == 0 -> stringResource(hoursRes, hours)
+        else -> stringResource(hoursMinutesRes, hours, minutes)
     }
 }
 
@@ -1396,18 +1317,20 @@ private fun distributeWidthProportionally(budget: Int, needs: List<Int>): List<I
     return result.toList()
 }
 
-private data class ReadingTimerMinutesState(
-    val sessionMinutes: Int,
-    val todayMinutes: Int
-)
-
-private data class SystemBarState(
-    val time: String,
-    val batteryLevel: Int,
-    val isCharging: Boolean,
-    val sessionElapsedMinutes: Int = 0,
-    val todayElapsedMinutes: Int = 0
-)
+@Stable
+private class SystemBarStateHolder(
+    initialTime: String = "",
+    initialBatteryLevel: Int = 100,
+    initialIsCharging: Boolean = false,
+    initialSessionMinutes: Int = 0,
+    initialTodayMinutes: Int = 0
+) {
+    var time by mutableStateOf(initialTime)
+    var batteryLevel by mutableIntStateOf(initialBatteryLevel)
+    var isCharging by mutableStateOf(initialIsCharging)
+    var sessionElapsedMinutes by mutableIntStateOf(initialSessionMinutes)
+    var todayElapsedMinutes by mutableIntStateOf(initialTodayMinutes)
+}
 
 internal data class BatteryState(
     val level: Int,

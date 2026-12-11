@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.ui.reader.chrome
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
@@ -9,13 +8,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,7 +20,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -298,12 +294,21 @@ fun ReaderTtsPanel(
                 )
             }
 
-            TtsPrimaryPlayButton(
-                isPlaying = isPlayingThisBook,
+            ChromePrimaryToggleButton(
+                active = isPlayingThisBook,
+                activeIcon = AperireIcons.Pause,
+                inactiveIcon = AperireIcons.PlayArrow,
+                label = stringResource(if (isPlayingThisBook) R.string.reader_tts_pause else R.string.reader_tts_play),
                 onClick = {
                     haptics.toggle(!isPlayingThisBook)
                     onTogglePlayPause()
                 },
+                height = 38.dp,
+                horizontalPadding = 16.dp,
+                iconSize = 18.dp,
+                iconLabelGap = 6.dp,
+                textStyle = MaterialTheme.typography.labelLarge,
+                animateIconSwap = true,
                 modifier = Modifier.weight(1f)
             )
 
@@ -366,18 +371,25 @@ fun ReaderTtsPanel(
             exit = shrinkVertically(animationSpec = MotionTokens.smoothPlacement()) +
                 fadeOut(animationSpec = MotionTokens.smoothPlacement())
         ) {
+            val isEnginePicker = renderedPicker == TtsExpandedPicker.Engine
             val onlineTag = stringResource(R.string.reader_tts_voice_online_tag)
-            val engineOptions = remember(state.availableEngines) {
-                state.availableEngines.map { TtsPickerOption(it.packageName, it.label, it.packageName) }
-            }
-            val voiceOptions = remember(state.availableVoices, onlineTag) {
-                state.availableVoices.map { voice ->
-                    val subtitle = if (voice.isNetworkRequired) {
-                        "${voice.localeTag} · $onlineTag"
-                    } else {
-                        voice.localeTag
+            val pickerOptions = remember(
+                isEnginePicker,
+                state.availableEngines,
+                state.availableVoices,
+                onlineTag
+            ) {
+                if (isEnginePicker) {
+                    state.availableEngines.map { TtsPickerOption(it.packageName, it.label, it.packageName) }
+                } else {
+                    state.availableVoices.map { voice ->
+                        val subtitle = if (voice.isNetworkRequired) {
+                            "${voice.localeTag} · $onlineTag"
+                        } else {
+                            voice.localeTag
+                        }
+                        TtsPickerOption(voice.id, voice.displayName, subtitle)
                     }
-                    TtsPickerOption(voice.id, voice.displayName, subtitle)
                 }
             }
 
@@ -386,35 +398,17 @@ fun ReaderTtsPanel(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
                     modifier = Modifier.padding(bottom = 6.dp)
                 )
-                when (renderedPicker) {
-                    TtsExpandedPicker.Engine -> {
-                        TtsPickerOptionList(
-                            defaultItemKey = "engine_default",
-                            defaultLabel = systemDefaultLabel,
-                            options = engineOptions,
-                            selectedId = state.activeEnginePackage,
-                            maxHeight = 160.dp,
-                            onSelect = { id ->
-                                onSelectEngine(id)
-                                expandedPicker = TtsExpandedPicker.None
-                            }
-                        )
+                TtsPickerOptionList(
+                    defaultItemKey = if (isEnginePicker) "engine_default" else "voice_default",
+                    defaultLabel = systemDefaultLabel,
+                    options = pickerOptions,
+                    selectedId = if (isEnginePicker) state.activeEnginePackage else state.activeVoiceId,
+                    maxHeight = if (isEnginePicker) 160.dp else 180.dp,
+                    onSelect = { id ->
+                        if (isEnginePicker) onSelectEngine(id) else onSelectVoice(id)
+                        expandedPicker = TtsExpandedPicker.None
                     }
-                    TtsExpandedPicker.Voice -> {
-                        TtsPickerOptionList(
-                            defaultItemKey = "voice_default",
-                            defaultLabel = systemDefaultLabel,
-                            options = voiceOptions,
-                            selectedId = state.activeVoiceId,
-                            maxHeight = 180.dp,
-                            onSelect = { id ->
-                                onSelectVoice(id)
-                                expandedPicker = TtsExpandedPicker.None
-                            }
-                        )
-                    }
-                    TtsExpandedPicker.None -> Unit
-                }
+                )
             }
         }
     }
@@ -568,66 +562,6 @@ private fun TtsPickerOptionList(
                 subtitle = option.subtitle,
                 selected = selectedId == option.id,
                 onClick = { onSelect(option.id) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun TtsPrimaryPlayButton(
-    isPlaying: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val containerColor by animateColorAsState(
-        targetValue = if (isPlaying) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.primary
-        },
-        animationSpec = MotionTokens.snappyToggle(),
-        label = "tts_play_container"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (isPlaying) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onPrimary
-        },
-        animationSpec = MotionTokens.snappyToggle(),
-        label = "tts_play_content"
-    )
-
-    Surface(
-        onClick = onClick,
-        shape = PillShape,
-        color = containerColor,
-        contentColor = contentColor,
-        modifier = modifier.height(38.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        ) {
-            AnimatedContent(
-                targetState = isPlaying,
-                transitionSpec = {
-                    fadeIn(MotionTokens.snappyToggle()).togetherWith(fadeOut(MotionTokens.snappyToggle()))
-                },
-                label = "tts_play_icon"
-            ) { playing ->
-                Icon(
-                    imageVector = if (playing) AperireIcons.Pause else AperireIcons.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = stringResource(if (isPlaying) R.string.reader_tts_pause else R.string.reader_tts_play),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold
             )
         }
     }

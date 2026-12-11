@@ -57,6 +57,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlin.math.roundToInt
 
 private val SEARCH_RESULTS_MAX_HEIGHT = 220.dp
+private val SEARCH_BADGE_SHAPE = RoundedCornerShape(8.dp)
 
 @Composable
 fun ReaderSearchPanel(
@@ -378,7 +379,7 @@ private fun SearchMatchCard(
                     modifier = Modifier.weight(1f)
                 )
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = SEARCH_BADGE_SHAPE,
                     color = MaterialTheme.colorScheme.surfaceContainer
                 ) {
                     Text(

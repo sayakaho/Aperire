@@ -42,7 +42,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -122,7 +121,11 @@ private val THUMB_ABSORB_EXTRA_WIDTH = 1.3.dp
 private val THUMB_ABSORB_EXTRA_HEIGHT = 3.dp
 private const val CIRCLE_BEZIER_KAPPA = 0.5522848f
 
-private class TrackWidthRef(var widthPx: Float = 0f)
+private class LocalSettleTracker(
+    var isSettling: Boolean = false,
+    var lastThumbFraction: Float = 0f,
+    var trackWidthPx: Float = 0f
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -160,11 +163,11 @@ fun ReaderProgressPanel(
         }
     }
 
-    LaunchedEffect(seekController.state, currentExternalSnapshot) {
+    val pendingGeneration = (seekController.state as? SliderSeekState.PendingSeek)?.generation
+    LaunchedEffect(pendingGeneration, currentExternalSnapshot) {
         seekController.syncExternal(currentExternalSnapshot)
     }
 
-    val pendingGeneration = (seekController.state as? SliderSeekState.PendingSeek)?.generation
     LaunchedEffect(pendingGeneration) {
         if (pendingGeneration != null) {
             delay(PENDING_SEEK_WATCHDOG)
@@ -358,7 +361,7 @@ fun ReaderProgressPanel(
                     activeTrackColor = colorScheme.primary,
                     inactiveTrackColor = inactiveTrackColor
                 )
-                val trackWidthRef = remember { TrackWidthRef() }
+                val tracker = remember { LocalSettleTracker(lastThumbFraction = currentProgressPercent.coerceIn(0f, 1f)) }
                 val dewdropPath = remember { Path() }
                 val thumbDragIntensityState = animateFloatAsState(
                     targetValue = if (isDragging) 1f else 0f,
@@ -372,25 +375,22 @@ fun ReaderProgressPanel(
                     trackRange = 0f..1f
                 )
                 val settleAnimatable = remember { Animatable(targetThumbPosition) }
-                var isSettlingFromLocal by remember { mutableStateOf(false) }
-                var lastLocalThumbFraction by remember { mutableFloatStateOf(targetThumbPosition) }
 
-                if (isLocalDragging) {
-                    isSettlingFromLocal = true
-                    lastLocalThumbFraction = targetThumbPosition
-                }
-
-                LaunchedEffect(isDragging, clampedDisplayProgress, targetThumbPosition) {
+                LaunchedEffect(isDragging, isLocalDragging, clampedDisplayProgress, targetThumbPosition) {
                     if (isDragging) {
+                        if (isLocalDragging) {
+                            tracker.isSettling = true
+                            tracker.lastThumbFraction = targetThumbPosition
+                        }
                         if (progressSliderState.value != targetThumbPosition) {
                             progressSliderState.value = targetThumbPosition
                         }
                         settleAnimatable.snapTo(targetThumbPosition)
-                    } else if (isSettlingFromLocal) {
+                    } else if (tracker.isSettling) {
                         val startFraction = if (settleAnimatable.isRunning) {
                             settleAnimatable.value
                         } else {
-                            lastLocalThumbFraction
+                            tracker.lastThumbFraction
                         }.coerceIn(0f, 1f)
                         settleAnimatable.snapTo(startFraction)
                         if (abs(startFraction - clampedDisplayProgress) > ReaderSeekMath.EPSILON) {
@@ -403,7 +403,7 @@ fun ReaderProgressPanel(
                         } else {
                             progressSliderState.value = clampedDisplayProgress
                         }
-                        isSettlingFromLocal = false
+                        tracker.isSettling = false
                     } else {
                         if (progressSliderState.value != clampedDisplayProgress) {
                             progressSliderState.value = clampedDisplayProgress
@@ -427,8 +427,8 @@ fun ReaderProgressPanel(
                             .coerceIn(0f, 1f)
                         progressSliderState.value = updatedThumb
                         if ((seekController.state as? SliderSeekState.Dragging)?.localWindow != null) {
-                            isSettlingFromLocal = true
-                            lastLocalThumbFraction = updatedThumb
+                            tracker.isSettling = true
+                            tracker.lastThumbFraction = updatedThumb
                         }
                         if (shouldHaptic) {
                             haptics.tick()
@@ -457,7 +457,7 @@ fun ReaderProgressPanel(
                                         ReaderSeekMath.calculateThumbAbsorption(
                                             dividerPercents = activeDividerPercents,
                                             thumbPercent = sliderState.value,
-                                            trackWidthPx = trackWidthRef.widthPx,
+                                            trackWidthPx = tracker.trackWidthPx,
                                             absorbPeakPx = DEWDROP_ABSORB_PEAK_RADIUS.toPx(),
                                             vanishInnerPx = DEWDROP_VANISH_INNER_RADIUS.toPx()
                                         )
@@ -489,7 +489,7 @@ fun ReaderProgressPanel(
                             colors = sliderColors,
                             thumbTrackGapSize = SLIDER_THUMB_TRACK_GAP,
                             modifier = Modifier
-                                .onSizeChanged { trackWidthRef.widthPx = it.width.toFloat() }
+                                .onSizeChanged { tracker.trackWidthPx = it.width.toFloat() }
                                 .drawWithContent {
                                     drawContent()
                                     if (activeDividerPercents.isNotEmpty() && size.width > 0f) {

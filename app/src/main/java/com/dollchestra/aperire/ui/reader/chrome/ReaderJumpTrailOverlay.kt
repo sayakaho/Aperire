@@ -1,7 +1,7 @@
 package com.dollchestra.aperire.ui.reader.chrome
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -9,6 +9,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -35,13 +36,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -74,6 +78,10 @@ private val MENU_MAX_WIDTH = 280.dp
 private val MENU_MAX_HEIGHT = 360.dp
 private val MENU_CORNER_RADIUS = 20.dp
 private val MENU_ITEM_CORNER_RADIUS = 12.dp
+private val MENU_SHAPE = RoundedCornerShape(MENU_CORNER_RADIUS)
+private val MENU_ITEM_SHAPE = RoundedCornerShape(MENU_ITEM_CORNER_RADIUS)
+private val RAIL_TICK_WIDTHS = arrayOf(10.dp, 8.dp, 6.dp)
+private val RAIL_TICK_ALPHAS = floatArrayOf(0.58f, 0.44f, 0.36f, 0.28f)
 
 /**
  * 外边距竖排点线足迹条与展开式预览菜单，支持左/右侧边缘镜像贴合。
@@ -107,9 +115,11 @@ fun ReaderJumpTrailOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = { onDismissMenu() })
-                    }
+                    .clickable(
+                        interactionSource = null,
+                        indication = null,
+                        onClick = onDismissMenu
+                    )
             )
         }
 
@@ -186,15 +196,14 @@ private fun JumpTrailMarginRail(
     val railDesc = stringResource(R.string.reader_jump_trail_desc)
     val tickCount = anchorCount.coerceAtMost(MAX_VISIBLE_TICKS)
     val edgeInset = ReaderEdgeRailMath.computeEdgeMarginInsetDp(edgeMarginDp).dp
-    val dotColor by animateColorAsState(
-        targetValue = if (menuExpanded) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            indicatorColor.copy(alpha = 0.72f)
-        },
+    val expandProgressState = animateFloatAsState(
+        targetValue = if (menuExpanded) 1f else 0f,
         animationSpec = MotionTokens.smoothPlacement(),
-        label = "jumpTrailDotColor"
+        label = "jumpTrailExpandProgress"
     )
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val idleDotColor = indicatorColor.copy(alpha = 0.72f)
+    val railContentHeight = RAIL_DOT_SIZE + (RAIL_TICK_SPACING + RAIL_TICK_HEIGHT) * tickCount
 
     Box(
         contentAlignment = if (isRight) Alignment.CenterEnd else Alignment.CenterStart,
@@ -218,40 +227,41 @@ private fun JumpTrailMarginRail(
                 end = if (isRight) edgeInset else 0.dp
             )
     ) {
-        Column(
-            horizontalAlignment = if (isRight) Alignment.End else Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(RAIL_TICK_SPACING)
+        Canvas(
+            modifier = Modifier
+                .width(RAIL_TICK_WIDTHS[0])
+                .height(railContentHeight)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(RAIL_DOT_SIZE)
-                    .clip(CircleShape)
-                    .background(dotColor)
+            val expand = expandProgressState.value
+            val dotRadius = RAIL_DOT_SIZE.toPx() / 2f
+            val dotCenterX = if (isRight) size.width - dotRadius else dotRadius
+            drawCircle(
+                color = lerp(idleDotColor, primaryColor, expand),
+                radius = dotRadius,
+                center = Offset(dotCenterX, dotRadius)
             )
-            repeat(tickCount) { index ->
-                val tickWidth = when (index) {
-                    0 -> 10.dp
-                    1 -> 8.dp
-                    else -> 6.dp
-                }
-                val baseAlpha = when (index) {
-                    0 -> 0.58f
-                    1 -> 0.44f
-                    2 -> 0.36f
-                    else -> 0.28f
-                }
-                val tickColor = if (menuExpanded && index == 0) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
+
+            val tickHeightPx = RAIL_TICK_HEIGHT.toPx()
+            val tickSpacingPx = RAIL_TICK_SPACING.toPx()
+            val tickRadius = CornerRadius(tickHeightPx / 2f, tickHeightPx / 2f)
+            var cursorY = RAIL_DOT_SIZE.toPx() + tickSpacingPx
+            for (index in 0 until tickCount) {
+                val tickWidthPx = RAIL_TICK_WIDTHS[index.coerceAtMost(RAIL_TICK_WIDTHS.lastIndex)].toPx()
+                val baseAlpha = RAIL_TICK_ALPHAS[index.coerceAtMost(RAIL_TICK_ALPHAS.lastIndex)]
+                val tickColor = if (index == 0) {
+                    lerp(indicatorColor.copy(alpha = baseAlpha), primaryColor.copy(alpha = 0.78f), expand)
                 } else {
-                    indicatorColor.copy(alpha = if (menuExpanded) (baseAlpha + 0.14f).coerceAtMost(0.85f) else baseAlpha)
+                    val targetAlpha = (baseAlpha + 0.14f).coerceAtMost(0.85f)
+                    indicatorColor.copy(alpha = baseAlpha + (targetAlpha - baseAlpha) * expand)
                 }
-                Box(
-                    modifier = Modifier
-                        .width(tickWidth)
-                        .height(RAIL_TICK_HEIGHT)
-                        .clip(CircleShape)
-                        .background(tickColor)
+                val leftX = if (isRight) size.width - tickWidthPx else 0f
+                drawRoundRect(
+                    color = tickColor,
+                    topLeft = Offset(leftX, cursorY),
+                    size = Size(tickWidthPx, tickHeightPx),
+                    cornerRadius = tickRadius
                 )
+                cursorY += tickHeightPx + tickSpacingPx
             }
         }
     }
@@ -262,17 +272,15 @@ private fun JumpTrailMenuCard(
     anchors: List<ReadingAnchor>,
     onSelectAnchor: (index: Int) -> Unit
 ) {
-    val menuShape = RoundedCornerShape(MENU_CORNER_RADIUS)
-
     Surface(
-        shape = menuShape,
+        shape = MENU_SHAPE,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 6.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = Modifier
             .widthIn(min = MENU_MIN_WIDTH, max = MENU_MAX_WIDTH)
             .heightIn(max = MENU_MAX_HEIGHT)
-            .aperireDropShadow(shape = menuShape, level = AperireShadowLevel.Panel)
+            .aperireDropShadow(shape = MENU_SHAPE, level = AperireShadowLevel.Panel)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -350,7 +358,7 @@ private fun JumpTrailMenuItem(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(MENU_ITEM_CORNER_RADIUS))
+            .clip(MENU_ITEM_SHAPE)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp)
     ) {

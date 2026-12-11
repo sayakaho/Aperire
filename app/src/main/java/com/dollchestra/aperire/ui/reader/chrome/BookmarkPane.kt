@@ -3,8 +3,8 @@ package com.dollchestra.aperire.ui.reader.chrome
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,7 +70,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -183,7 +184,7 @@ private fun SwipeToDismissBookmarkItem(
     val velocityThresholdPx = with(density) { BookmarkPaneDefaults.DragVelocityThreshold.toPx() }
     val minFlingDistancePx = with(density) { BookmarkPaneDefaults.DragMinFlingDistance.toPx() }
 
-    val offsetAnim = remember(bookmark.id) { Animatable(0f) }
+    var offsetPx by remember(bookmark.id) { mutableFloatStateOf(0f) }
     val itemShape = remember(index, totalCount) {
         segmentedShape(index = index, count = totalCount)
     }
@@ -198,7 +199,7 @@ private fun SwipeToDismissBookmarkItem(
                 .matchParentSize()
                 .padding(horizontal = 20.dp)
                 .graphicsLayer {
-                    val progressFraction = (abs(offsetAnim.value) / dismissThresholdPx).coerceIn(0f, 1f)
+                    val progressFraction = (abs(offsetPx) / dismissThresholdPx).coerceIn(0f, 1f)
                     alpha = progressFraction
                     scaleX = 0.8f + 0.2f * progressFraction
                     scaleY = 0.8f + 0.2f * progressFraction
@@ -229,15 +230,18 @@ private fun SwipeToDismissBookmarkItem(
             onDelete = onDelete,
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { translationX = offsetAnim.value }
+                .graphicsLayer { translationX = offsetPx }
                 .pointerInput(bookmark.id, thresholdPx, dismissThresholdPx, velocityThresholdPx, minFlingDistancePx) {
                     val velocityTracker = VelocityTracker()
                     val resistedThresholdPx = thresholdPx * BookmarkPaneDefaults.DRAG_RESISTANCE_RATIO
                     var rawDragX = 0f
                     var hasHapticTriggered = false
+                    var settleJob: Job? = null
                     detectHorizontalDragGestures(
                         onDragStart = {
-                            val existingVisualOffset = offsetAnim.value.coerceAtMost(0f)
+                            settleJob?.cancel()
+                            settleJob = null
+                            val existingVisualOffset = offsetPx.coerceAtMost(0f)
                             rawDragX = visualOffsetToRawDrag(
                                 visualOffset = existingVisualOffset,
                                 thresholdPx = thresholdPx,
@@ -245,9 +249,6 @@ private fun SwipeToDismissBookmarkItem(
                             )
                             hasHapticTriggered = abs(rawDragX) > thresholdPx
                             velocityTracker.resetTracking()
-                            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                offsetAnim.stop()
-                            }
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             // 仅拦截向左滑动或已处于向左偏移状态，放行向右滑动手势给外层抽屉与预测性返回
@@ -256,7 +257,7 @@ private fun SwipeToDismissBookmarkItem(
                                 change.consume()
                                 velocityTracker.addPosition(change.uptimeMillis, change.position)
 
-                                val visualOffset = if (abs(rawDragX) <= thresholdPx) {
+                                offsetPx = if (abs(rawDragX) <= thresholdPx) {
                                     rawDragX * BookmarkPaneDefaults.DRAG_RESISTANCE_RATIO
                                 } else {
                                     if (!hasHapticTriggered) {
@@ -265,38 +266,38 @@ private fun SwipeToDismissBookmarkItem(
                                     }
                                     -resistedThresholdPx + (rawDragX + thresholdPx)
                                 }
-                                coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    offsetAnim.snapTo(visualOffset)
-                                }
                             }
                         },
                         onDragEnd = {
                             val velocity = velocityTracker.calculateVelocity().x
-                            val shouldDismiss = abs(offsetAnim.value) >= dismissThresholdPx ||
+                            val shouldDismiss = abs(offsetPx) >= dismissThresholdPx ||
                                 (velocity <= -velocityThresholdPx && rawDragX < -minFlingDistancePx)
                             val itemWidthPx = size.width.toFloat()
-                            coroutineScope.launch {
+                            settleJob = coroutineScope.launch {
                                 if (shouldDismiss) {
                                     val targetOffset = -maxOf(itemWidthPx * 1.15f, dismissThresholdPx * 2.5f)
-                                    offsetAnim.animateTo(
+                                    animate(
+                                        initialValue = offsetPx,
                                         targetValue = targetOffset,
                                         animationSpec = BookmarkPaneDefaults.DismissSpring
-                                    )
+                                    ) { value, _ -> offsetPx = value }
                                     currentOnDelete()
                                 } else {
-                                    offsetAnim.animateTo(
+                                    animate(
+                                        initialValue = offsetPx,
                                         targetValue = 0f,
                                         animationSpec = MotionTokens.bouncyInteractive()
-                                    )
+                                    ) { value, _ -> offsetPx = value }
                                 }
                             }
                         },
                         onDragCancel = {
-                            coroutineScope.launch {
-                                offsetAnim.animateTo(
+                            settleJob = coroutineScope.launch {
+                                animate(
+                                    initialValue = offsetPx,
                                     targetValue = 0f,
                                     animationSpec = MotionTokens.bouncyInteractive()
-                                )
+                                ) { value, _ -> offsetPx = value }
                             }
                         }
                     )

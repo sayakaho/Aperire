@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -69,7 +70,12 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTickerText
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
+import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlin.math.roundToInt
+
+private val RELATED_BOOK_ROW_SHAPE = RoundedCornerShape(14.dp)
+private val RELATED_BOOK_COVER_SHAPE = RoundedCornerShape(8.dp)
+private val ORBIT_TAB_SHAPE = RoundedCornerShape(6.dp)
 
 enum class ReaderNavigationTab {
     Toc,
@@ -393,7 +399,7 @@ private fun OrbitSecondaryTabNode(
                 scaleX = pressScaleState.value
                 scaleY = pressScaleState.value
             }
-            .clip(RoundedCornerShape(6.dp))
+            .clip(ORBIT_TAB_SHAPE)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -462,11 +468,10 @@ private fun RelatedBookRow(
     progress: ReadingProgress?,
     onClick: () -> Unit
 ) {
-    val rowShape = RoundedCornerShape(14.dp)
     val rowBackground = if (isCurrent) {
         MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
     } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+        Color.Transparent
     }
     val readPercent = (progress?.readProgressPercent ?: 0f).coerceIn(0f, 1f)
     val isFinished = readPercent >= COMPLETED_PROGRESS_THRESHOLD
@@ -485,7 +490,7 @@ private fun RelatedBookRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(rowShape)
+            .clip(RELATED_BOOK_ROW_SHAPE)
             .background(rowBackground)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -495,7 +500,7 @@ private fun RelatedBookRow(
             author = book.author,
             bookId = book.id,
             coverPath = book.coverPath,
-            shape = RoundedCornerShape(8.dp),
+            shape = RELATED_BOOK_COVER_SHAPE,
             showSpineLine = false,
             enforceAspectRatio = false,
             modifier = Modifier.size(width = 40.dp, height = 56.dp)
@@ -530,7 +535,7 @@ private fun RelatedBookRow(
 
         if (isCurrent) {
             Surface(
-                shape = RoundedCornerShape(999.dp),
+                shape = PillShape,
                 color = MaterialTheme.colorScheme.primaryContainer
             ) {
                 Text(

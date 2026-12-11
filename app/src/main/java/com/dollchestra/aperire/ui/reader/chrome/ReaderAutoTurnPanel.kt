@@ -1,34 +1,22 @@
 package com.dollchestra.aperire.ui.reader.chrome
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireCompactFilterChip
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
-import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
-import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlin.math.roundToInt
 
 private val AUTO_TURN_PRESET_SECONDS = listOf(3, 5, 10, 15, 20)
@@ -74,8 +62,13 @@ fun ReaderAutoTurnPanel(
                 )
             },
             trailing = {
-                AutoTurnToggleButton(
-                    enabled = enabled,
+                ChromePrimaryToggleButton(
+                    active = enabled,
+                    activeIcon = AperireIcons.Pause,
+                    inactiveIcon = AperireIcons.PlayArrow,
+                    label = stringResource(
+                        if (enabled) R.string.reader_auto_turn_stop else R.string.reader_auto_turn_start
+                    ),
                     onClick = {
                         haptics.toggle(!enabled)
                         if (previewInterval != clamped) {
@@ -124,59 +117,6 @@ fun ReaderAutoTurnPanel(
                     modifier = Modifier.weight(1f),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun AutoTurnToggleButton(
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val containerColor by animateColorAsState(
-        targetValue = if (enabled) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.primary
-        },
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "auto_turn_toggle_container"
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (enabled) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onPrimary
-        },
-        animationSpec = MotionTokens.smoothPlacement(),
-        label = "auto_turn_toggle_content"
-    )
-
-    Surface(
-        onClick = onClick,
-        shape = PillShape,
-        color = containerColor,
-        contentColor = contentColor,
-        modifier = modifier.height(32.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 12.dp)
-        ) {
-            Icon(
-                imageVector = if (enabled) AperireIcons.Pause else AperireIcons.PlayArrow,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = stringResource(
-                    if (enabled) R.string.reader_auto_turn_stop else R.string.reader_auto_turn_start
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
-            )
         }
     }
 }
