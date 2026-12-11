@@ -399,8 +399,11 @@
     <string name="about_privacy_policy_desc">本地数据、在线书源扩展与云端同步权限说明</string>
     <string name="about_licenses">开源许可</string>
     <string name="about_licenses_desc">第三方开源库与组件依赖</string>
-    <string name="about_licenses_error">加载开源许可失败</string>
-    <string name="about_licenses_retry">重试</string>
+    <string name="about_licenses_summary_count">共 %1$d 项开源组件</string>
+    <string name="about_licenses_filter_all">全部</string>
+    <string name="about_licenses_project_page">项目主页</string>
+    <string name="about_licenses_view_license">许可全文</string>
+    <string name="about_licenses_section_references">许可证说明</string>
     <string name="about_tagline">基于 Jetpack Compose 与 Material 3 Expressive 构建</string>
     <string name="accounts_msg_config_saved">配置已保存</string>
     <string name="accounts_msg_config_cleared">已断开并清除配置</string>

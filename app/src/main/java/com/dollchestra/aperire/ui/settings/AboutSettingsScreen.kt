@@ -312,7 +312,7 @@ private fun dispatchAboutAction(
     }
 }
 
-private fun openExternalBrowser(context: Context, url: String) {
+internal fun openExternalBrowser(context: Context, url: String) {
     val uri = url.toUri()
     val scheme = uri.scheme?.lowercase()
     if (scheme != "http" && scheme != "https") return

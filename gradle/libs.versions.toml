@@ -22,7 +22,6 @@ jsoup = "1.24.1"
 soraEditor = "0.23.6"
 commonsCompress = "1.28.0"
 androidsvg = "1.4"
-aboutlibraries = "15.3.0"
 okhttp = "5.5.1"
 coil3 = "3.6.3"
 kotlinxCollectionsImmutable = "0.5.2"
@@ -33,7 +32,6 @@ detekt = "2.0.0-alpha.7"
 composeRules = "0.6.10"
 
 [libraries]
-aboutlibraries-compose-m3 = { group = "com.mikepenz", name = "aboutlibraries-compose-m3", version.ref = "aboutlibraries" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 androidsvg = { group = "com.caverock", name = "androidsvg-aar", version.ref = "androidsvg" }
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
@@ -75,7 +73,6 @@ quickjs-kt = { group = "io.github.dokar3", name = "quickjs-kt", version.ref = "q
 compose-rules-detekt = { group = "io.nlopez.compose.rules", name = "detekt", version.ref = "composeRules" }
 
 [plugins]
-aboutlibraries = { id = "com.mikepenz.aboutlibraries.plugin", version.ref = "aboutlibraries" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

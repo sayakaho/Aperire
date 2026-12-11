@@ -6,7 +6,6 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
-    alias(libs.plugins.aboutlibraries)
     alias(libs.plugins.detekt)
 }
 
@@ -271,6 +270,7 @@ val syncLegalDocuments = tasks.register<Sync>("syncLegalDocuments") {
     val updatedDate = privacyLastUpdated.get()
     inputs.property("privacyLastUpdated", updatedDate)
     from(rootProject.file("LICENSE"))
+    from(rootProject.file("THIRD_PARTY_NOTICES.md"))
     from(rootProject.file("PRIVACY.md")) {
         filter { line ->
             if (line == "<!-- LAST_UPDATED -->") {
@@ -587,7 +587,6 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.okhttp)
     implementation(libs.quickjs.kt)
-    implementation(libs.aboutlibraries.compose.m3)
     implementation(libs.androidx.profileinstaller)
 
     testImplementation(libs.junit)

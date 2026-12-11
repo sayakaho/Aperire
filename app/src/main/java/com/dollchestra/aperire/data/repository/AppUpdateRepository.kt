@@ -316,6 +316,7 @@ class AppUpdateRepository(
         const val GITHUB_NEW_ISSUE = "$GITHUB_ISSUES/new"
         const val GITHUB_LICENSE = "$GITHUB_REPO/blob/main/LICENSE"
         const val GITHUB_PRIVACY_POLICY = "$GITHUB_REPO/blob/main/PRIVACY.md"
+        const val GITHUB_THIRD_PARTY_NOTICES = "$GITHUB_REPO/blob/main/THIRD_PARTY_NOTICES.md"
         const val CONTACT_EMAIL = "contact@dollchestra.com"
 
         private const val DEFAULT_GITHUB_REPO = "sayakaho/Aperire"

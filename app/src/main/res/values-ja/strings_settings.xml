@@ -399,8 +399,11 @@
     <string name="about_privacy_policy_desc">ローカルデータ・オンラインソース拡張・クラウド同期権限の取り扱い</string>
     <string name="about_licenses">オープンソースライセンス</string>
     <string name="about_licenses_desc">使用しているサードパーティ製ライブラリ</string>
-    <string name="about_licenses_error">ライセンス情報を読み込めませんでした</string>
-    <string name="about_licenses_retry">再試行</string>
+    <string name="about_licenses_summary_count">%1$d 件のオープンソースライブラリ</string>
+    <string name="about_licenses_filter_all">すべて</string>
+    <string name="about_licenses_project_page">プロジェクト</string>
+    <string name="about_licenses_view_license">ライセンス全文</string>
+    <string name="about_licenses_section_references">ライセンス概要</string>
     <string name="about_tagline">Jetpack Compose と Material 3 Expressive で構築</string>
     <string name="accounts_msg_config_saved">設定を保存しました</string>
     <string name="accounts_msg_config_cleared">接続を解除し設定を削除しました</string>

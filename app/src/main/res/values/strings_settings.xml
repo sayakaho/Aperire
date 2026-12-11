@@ -406,8 +406,11 @@
     <string name="about_privacy_policy_desc">How local data, online sources, and cloud sync permissions are handled</string>
     <string name="about_licenses">Open-source licenses</string>
     <string name="about_licenses_desc">Third-party software libraries and dependencies</string>
-    <string name="about_licenses_error">Unable to load licenses</string>
-    <string name="about_licenses_retry">Retry</string>
+    <string name="about_licenses_summary_count">%1$d open-source libraries</string>
+    <string name="about_licenses_filter_all">All</string>
+    <string name="about_licenses_project_page">Project page</string>
+    <string name="about_licenses_view_license">License text</string>
+    <string name="about_licenses_section_references">License references</string>
     <string name="about_tagline">Built with Jetpack Compose &amp; Material 3 Expressive</string>
     <string name="accounts_msg_config_saved">Configuration saved</string>
     <string name="accounts_msg_config_cleared">Disconnected and cleared configuration</string>
