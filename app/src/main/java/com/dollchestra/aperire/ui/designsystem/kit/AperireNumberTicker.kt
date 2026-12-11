@@ -138,6 +138,67 @@ fun AperireNumberTicker(
     }
 }
 
+/**
+ * 将已格式化的多语言文案按整数字段拆分为字面量与 [AperireNumberTicker] 槽位，
+ * 避免直接向 `%d` 资源传入占位字符串触发格式化异常，同时保持整段 Semantics 播报一致。
+ */
+@Composable
+fun AperireTickerText(
+    text: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = LocalTextStyle.current,
+    color: Color = Color.Unspecified,
+    fontWeight: FontWeight? = null,
+    numberColor: Color = color,
+    numberFontWeight: FontWeight? = fontWeight,
+    tabularFigures: Boolean = true,
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
+    label: String = "aperire_ticker_text",
+) {
+    val segments = remember(text) { parseTickerTextSegments(text) }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = horizontalArrangement,
+        modifier = modifier.clearAndSetSemantics {
+            this.text = AnnotatedString(text)
+        },
+    ) {
+        var literalOrdinal = 0
+        var numberOrdinal = 0
+        segments.forEach { segment ->
+            when (segment) {
+                is TickerTextSegment.Literal -> {
+                    val slotKey = literalOrdinal++
+                    key("l_$slotKey") {
+                        Text(
+                            text = segment.text,
+                            style = style,
+                            color = color,
+                            fontWeight = fontWeight,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                is TickerTextSegment.Number -> {
+                    val slotKey = numberOrdinal++
+                    key("n_$slotKey") {
+                        AperireNumberTicker(
+                            value = segment.value,
+                            style = style,
+                            color = numberColor,
+                            fontWeight = numberFontWeight,
+                            tabularFigures = tabularFigures,
+                            label = "${label}_num_$slotKey",
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun TickerSignSlot(
     visible: Boolean,
@@ -243,6 +304,54 @@ private fun tickerDigitTransition(direction: Int): ContentTransform = ContentTra
         sizeAnimationSpec = { _, _ -> MotionTokens.SmoothPlacementIntSize },
     ),
 )
+
+internal sealed interface TickerTextSegment {
+    data class Literal(val text: String) : TickerTextSegment
+    data class Number(val value: Long) : TickerTextSegment
+}
+
+internal fun parseTickerTextSegments(text: String): List<TickerTextSegment> {
+    if (text.isEmpty()) return emptyList()
+    val segments = mutableListOf<TickerTextSegment>()
+    val literalBuffer = StringBuilder()
+    var index = 0
+    while (index < text.length) {
+        val ch = text[index]
+        val isLeadingMinus = ch == '-' &&
+            index + 1 < text.length &&
+            text[index + 1].isAsciiDigit() &&
+            (index == 0 || text[index - 1].isWhitespace() || text[index - 1] in "([{")
+        if (ch.isAsciiDigit() || isLeadingMinus) {
+            val start = index
+            if (isLeadingMinus) index++
+            while (index < text.length && text[index].isAsciiDigit()) {
+                index++
+            }
+            val token = text.substring(start, index)
+            val digitStart = if (isLeadingMinus) start + 1 else start
+            val hasLeadingZero = index - digitStart > 1 && text[digitStart] == '0'
+            val parsed = if (hasLeadingZero) null else token.toLongOrNull()
+            if (parsed != null) {
+                if (literalBuffer.isNotEmpty()) {
+                    segments += TickerTextSegment.Literal(literalBuffer.toString())
+                    literalBuffer.clear()
+                }
+                segments += TickerTextSegment.Number(parsed)
+            } else {
+                literalBuffer.append(token)
+            }
+        } else {
+            literalBuffer.append(ch)
+            index++
+        }
+    }
+    if (literalBuffer.isNotEmpty()) {
+        segments += TickerTextSegment.Literal(literalBuffer.toString())
+    }
+    return segments
+}
+
+private fun Char.isAsciiDigit(): Boolean = this in '0'..'9'
 
 internal data class TickerNumberParts(
     val isNegative: Boolean,

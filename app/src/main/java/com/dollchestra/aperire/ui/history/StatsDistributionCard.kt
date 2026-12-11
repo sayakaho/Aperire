@@ -45,6 +45,7 @@ import com.dollchestra.aperire.ui.components.formatReadingDuration
 import com.dollchestra.aperire.ui.components.labelRes
 import com.dollchestra.aperire.ui.designsystem.kit.AperireArcGauge
 import com.dollchestra.aperire.ui.designsystem.kit.AperireArcGaugeDefaults
+import com.dollchestra.aperire.ui.designsystem.kit.AperireNumberTicker
 import com.dollchestra.aperire.ui.designsystem.kit.ArcGaugeSlice
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupSwitcher
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
@@ -265,11 +266,11 @@ private fun StatsDistributionDimensionContent(
                         accentPair = periodAccent,
                         modifier = Modifier.weight(1f),
                     )
-                    DistributionMetricChip(
-                        value = if (showBookCountMetric) {
-                            "${distribution.totalBooksCount}"
+                    DistributionCountMetricChip(
+                        count = if (showBookCountMetric) {
+                            distribution.totalBooksCount
                         } else {
-                            "$activeDimensionCount"
+                            activeDimensionCount
                         },
                         label = stringResource(
                             when {
@@ -325,6 +326,51 @@ private fun DistributionMetricChip(
     accentPair: ExpressiveAccentPair?,
     modifier: Modifier = Modifier,
 ) {
+    DistributionMetricChipShell(
+        label = label,
+        accentPair = accentPair,
+        modifier = modifier,
+    ) { valueColor ->
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun DistributionCountMetricChip(
+    count: Int,
+    label: String,
+    accentPair: ExpressiveAccentPair?,
+    modifier: Modifier = Modifier,
+) {
+    DistributionMetricChipShell(
+        label = label,
+        accentPair = accentPair,
+        modifier = modifier,
+    ) { valueColor ->
+        AperireNumberTicker(
+            value = count,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = valueColor,
+            label = "stats_dist_metric_count_ticker",
+        )
+    }
+}
+
+@Composable
+private fun DistributionMetricChipShell(
+    label: String,
+    accentPair: ExpressiveAccentPair?,
+    modifier: Modifier = Modifier,
+    valueContent: @Composable (valueColor: Color) -> Unit,
+) {
     val colorScheme = MaterialTheme.colorScheme
     val containerColor = accentPair?.container ?: colorScheme.surfaceContainerHigh
     val valueColor = accentPair?.onContainer ?: colorScheme.onSurface
@@ -343,14 +389,7 @@ private fun DistributionMetricChip(
             verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = valueColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            valueContent(valueColor)
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,

@@ -96,6 +96,7 @@ import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.ui.components.resolveDisplayName
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTickerText
 import com.dollchestra.aperire.ui.designsystem.kit.DockMetrics
 import com.dollchestra.aperire.ui.designsystem.kit.FloatingDockSurface
 import kotlin.math.roundToInt
@@ -215,12 +216,11 @@ internal fun BookshelfTopBarTitle(
     ) { mode ->
         when {
             mode == "selection" -> {
-                Text(
+                AperireTickerText(
                     text = pluralStringResource(R.plurals.bookshelf_selection_count, selectedCount, selectedCount),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    label = "bookshelf_selection_count_ticker",
                     modifier = Modifier.graphicsLayer {
                         val p = selectionBackProgressProvider()
                         if (p > 0f) {

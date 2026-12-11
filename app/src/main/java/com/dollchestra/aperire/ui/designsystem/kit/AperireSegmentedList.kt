@@ -124,9 +124,11 @@ fun defaultSegmentedContainerColor(): Color =
 fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
+    animateNumbers: Boolean = false,
 ) {
     SectionHeaderText(
         title = title,
+        animateNumbers = animateNumbers,
         modifier = modifier
             .fadeDuringSliderPeek()
             .padding(start = 6.dp, top = 8.dp, bottom = 4.dp),
@@ -137,14 +139,26 @@ fun SectionHeader(
 private fun SectionHeaderText(
     title: String,
     modifier: Modifier = Modifier,
+    animateNumbers: Boolean = false,
 ) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = modifier,
-    )
+    if (animateNumbers) {
+        AperireTickerText(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            label = "section_header_ticker",
+            modifier = modifier,
+        )
+    } else {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = modifier,
+        )
+    }
 }
 
 @Composable

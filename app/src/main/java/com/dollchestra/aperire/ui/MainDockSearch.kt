@@ -55,6 +55,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireChipTone
 import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInputChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuFilterChip
+import com.dollchestra.aperire.ui.designsystem.kit.AperireNumberTicker
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSuggestionChip
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverDirection
@@ -542,12 +543,12 @@ private fun DockSearchCountBadge(
                 .padding(horizontal = BADGE_HORIZONTAL_PADDING, vertical = BADGE_VERTICAL_PADDING)
                 .semantics { this.contentDescription = contentDescription },
         ) {
-            Text(
-                text = count.toString(),
+            AperireNumberTicker(
+                value = count,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium,
                 color = colors.onSurfaceVariant,
-                maxLines = 1,
+                label = "dock_search_count_ticker",
             )
         }
     }

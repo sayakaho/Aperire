@@ -74,6 +74,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireSuggestionChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTickerText
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
@@ -746,7 +747,7 @@ private fun RuleMatchPreviewSection(
                     modifier = Modifier.size(20.dp)
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
+                    AperireTickerText(
                         text = if (matchedBookCount > 0) {
                             pluralStringResource(
                                 R.plurals.bookshelf_category_rule_match_preview,
@@ -762,7 +763,8 @@ private fun RuleMatchPreviewSection(
                             MaterialTheme.colorScheme.onSurface
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        },
+                        label = "category_rule_match_preview_ticker",
                     )
                     Text(
                         text = stringResource(R.string.bookshelf_category_rule_live_desc),

@@ -69,7 +69,8 @@ fun ReaderAutoTurnPanel(
             icon = if (enabled) AperireIcons.Pause else AperireIcons.PlayArrow,
             badges = {
                 ChromePanelBadge(
-                    text = stringResource(R.string.reader_settings_auto_turn_interval_val, previewInterval)
+                    text = stringResource(R.string.reader_settings_auto_turn_interval_val, previewInterval),
+                    animateNumbers = true
                 )
             },
             trailing = {

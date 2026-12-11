@@ -37,4 +37,57 @@ class AperireNumberTickerTest {
         assertEquals(-1, resolveTickerDirection(previousValue = 10L, currentValue = 10L, lastDirection = -1))
         assertEquals(1, resolveTickerDirection(previousValue = 10L, currentValue = 10L, lastDirection = 1))
     }
+
+    @Test
+    fun parseTickerTextSegments_splitsSingleMultiNegativeAndOverflowTokens() {
+        assertEquals(emptyList<TickerTextSegment>(), parseTickerTextSegments(""))
+        assertEquals(
+            listOf(TickerTextSegment.Literal("Auto")),
+            parseTickerTextSegments("Auto"),
+        )
+        assertEquals(
+            listOf(
+                TickerTextSegment.Literal("Found "),
+                TickerTextSegment.Number(42L),
+                TickerTextSegment.Literal(" books"),
+            ),
+            parseTickerTextSegments("Found 42 books"),
+        )
+        assertEquals(
+            listOf(
+                TickerTextSegment.Literal("Downloading "),
+                TickerTextSegment.Number(3L),
+                TickerTextSegment.Literal(" / "),
+                TickerTextSegment.Number(12L),
+            ),
+            parseTickerTextSegments("Downloading 3 / 12"),
+        )
+        assertEquals(
+            listOf(
+                TickerTextSegment.Literal("Delta "),
+                TickerTextSegment.Number(-5L),
+                TickerTextSegment.Literal("%"),
+            ),
+            parseTickerTextSegments("Delta -5%"),
+        )
+        assertEquals(
+            listOf(
+                TickerTextSegment.Number(2026L),
+                TickerTextSegment.Literal("-"),
+                TickerTextSegment.Number(12L),
+            ),
+            parseTickerTextSegments("2026-12"),
+        )
+        assertEquals(
+            listOf(TickerTextSegment.Literal("99999999999999999999999999")),
+            parseTickerTextSegments("99999999999999999999999999"),
+        )
+        assertEquals(
+            listOf(
+                TickerTextSegment.Number(14L),
+                TickerTextSegment.Literal(":05"),
+            ),
+            parseTickerTextSegments("14:05"),
+        )
+    }
 }

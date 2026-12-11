@@ -89,6 +89,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItemVariant
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTickerText
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
@@ -1073,7 +1074,7 @@ private fun DiscoverBatchDownloadBar(
                     modifier = Modifier.size(20.dp),
                 )
             }
-            Text(
+            AperireTickerText(
                 text = pluralStringResource(
                     R.plurals.discover_batch_selected_works,
                     selectedCount,
@@ -1081,8 +1082,7 @@ private fun DiscoverBatchDownloadBar(
                 ),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                label = "discover_batch_selected_ticker",
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onToggleSelectAll, modifier = Modifier.size(36.dp)) {
@@ -1107,9 +1107,10 @@ private fun DiscoverBatchDownloadBar(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(
+                AperireTickerText(
                     text = stringResource(R.string.discover_batch_download, selectedCount),
                     fontWeight = FontWeight.SemiBold,
+                    label = "discover_batch_download_count_ticker",
                 )
             }
         }

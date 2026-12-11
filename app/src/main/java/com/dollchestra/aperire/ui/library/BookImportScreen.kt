@@ -129,6 +129,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.AperireNumberTicker
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTickerText
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
@@ -1237,41 +1238,19 @@ private fun WorkspaceLoadingIndicator(
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.padding(top = 12.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                ) {
-                    val token = "\u0000"
-                    val formatted = pluralStringResource(
+                AperireTickerText(
+                    text = pluralStringResource(
                         R.plurals.bookshelf_sync_scanned_count,
                         stage.scannedCount,
-                        token
-                    )
-                    val parts = formatted.split(token, limit = 2)
-                    val prefix = parts.getOrNull(0).orEmpty()
-                    val suffix = parts.getOrNull(1).orEmpty()
-                    if (prefix.isNotEmpty()) {
-                        Text(
-                            text = prefix,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    AperireNumberTicker(
-                        value = stage.scannedCount,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        label = "workspace_scanning_number_ticker"
-                    )
-                    if (suffix.isNotEmpty()) {
-                        Text(
-                            text = suffix,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
+                        stage.scannedCount.toString()
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    numberFontWeight = FontWeight.Bold,
+                    horizontalArrangement = Arrangement.Center,
+                    label = "workspace_scanning_number_ticker",
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                )
             }
         }
     }
@@ -1452,21 +1431,22 @@ private fun ImportFolderCountBadge(
         toggleState == ToggleableState.Indeterminate -> colors.onTertiaryContainer
         else -> colors.onSurfaceVariant
     }
-    Text(
-        text = when {
-            isAllImported -> stringResource(R.string.book_import_badge_imported, totalBookCount)
-            toggleState == ToggleableState.On -> stringResource(R.string.book_import_badge_all, totalBookCount)
-            toggleState == ToggleableState.Indeterminate -> stringResource(
-                R.string.book_import_badge_selected,
-                selectedCount,
-                totalBookCount
-            )
-            else -> pluralStringResource(R.plurals.book_import_badge_count, totalBookCount, totalBookCount)
-        },
+    val badgeText = when {
+        isAllImported -> stringResource(R.string.book_import_badge_imported, totalBookCount)
+        toggleState == ToggleableState.On -> stringResource(R.string.book_import_badge_all, totalBookCount)
+        toggleState == ToggleableState.Indeterminate -> stringResource(
+            R.string.book_import_badge_selected,
+            selectedCount,
+            totalBookCount
+        )
+        else -> pluralStringResource(R.plurals.book_import_badge_count, totalBookCount, totalBookCount)
+    }
+    AperireTickerText(
+        text = badgeText,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,
         color = contentColor,
-        maxLines = 1,
+        label = "import_folder_count_ticker",
         modifier = Modifier
             .background(containerColor, PillShape)
             .padding(horizontal = 8.dp, vertical = 3.dp)

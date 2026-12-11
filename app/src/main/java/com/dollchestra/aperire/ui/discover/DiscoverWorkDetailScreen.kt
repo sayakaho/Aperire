@@ -100,6 +100,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireListSpacing
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
 import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTickerText
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveToggleIconButton
 import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
@@ -1214,6 +1215,7 @@ private fun WorkDetailTocHeader(
     ) {
         SectionHeader(
             title = tocTitle,
+            animateNumbers = true,
             modifier = Modifier.weight(1f),
         )
         if (!isSelectionMode && episodeCount > 0) {
@@ -1499,9 +1501,10 @@ private fun ChapterSelectionActionBar(
             ) {
                 Icon(AperireIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(
+                AperireTickerText(
                     text = stringResource(R.string.discover_work_cache_selected, selectedCount),
                     fontWeight = FontWeight.SemiBold,
+                    label = "discover_work_cache_selected_ticker",
                 )
             }
         }

@@ -66,6 +66,7 @@ import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.theme.AdaptiveBreakpoints
 import com.dollchestra.aperire.ui.designsystem.kit.AdaptiveSheetEdge
 import com.dollchestra.aperire.ui.designsystem.kit.AperireInWindowModalSheet
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTickerText
 import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import kotlin.math.roundToInt
@@ -316,11 +317,7 @@ private fun TypographicLiftOrbitHeader(
             }
 
             AnimatedContent(
-                targetState = currentTab to when (currentTab) {
-                    ReaderNavigationTab.Toc -> totalChapters
-                    ReaderNavigationTab.Bookmarks -> bookmarksCount
-                    ReaderNavigationTab.Books -> relatedBooksCount
-                },
+                targetState = currentTab,
                 transitionSpec = {
                     (slideInVertically(
                         animationSpec = MotionTokens.smoothPlacement(),
@@ -333,8 +330,13 @@ private fun TypographicLiftOrbitHeader(
                     )
                 },
                 label = "HeaderCountRollingTicker"
-            ) { (tab, count) ->
-                Text(
+            ) { tab ->
+                val count = when (tab) {
+                    ReaderNavigationTab.Toc -> totalChapters
+                    ReaderNavigationTab.Bookmarks -> bookmarksCount
+                    ReaderNavigationTab.Books -> relatedBooksCount
+                }
+                AperireTickerText(
                     text = when (tab) {
                         ReaderNavigationTab.Toc -> pluralStringResource(R.plurals.book_total_chapters, count, count)
                         ReaderNavigationTab.Bookmarks -> pluralStringResource(R.plurals.reader_bookmark_count, count, count)
@@ -342,7 +344,7 @@ private fun TypographicLiftOrbitHeader(
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                    maxLines = 1
+                    label = "reader_nav_header_count_ticker",
                 )
             }
         }

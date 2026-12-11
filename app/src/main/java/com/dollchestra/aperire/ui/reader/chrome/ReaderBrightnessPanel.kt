@@ -48,7 +48,10 @@ fun ReaderBrightnessPanel(
             title = stringResource(R.string.reader_action_brightness),
             icon = if (followSystem) AperireIcons.BrightnessAuto else AperireIcons.BrightnessHigh,
             badges = {
-                ChromePanelBadge(text = percentText)
+                ChromePanelBadge(
+                    text = percentText,
+                    animateNumbers = true
+                )
             },
             trailing = {
                 AperireFilterChip(

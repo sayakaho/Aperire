@@ -74,6 +74,8 @@ import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireChipTone
 import com.dollchestra.aperire.ui.designsystem.kit.AperireFilterChip
 import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
+import com.dollchestra.aperire.ui.designsystem.kit.AperireNumberTicker
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTickerText
 import com.dollchestra.aperire.ui.designsystem.kit.ScopedNavigationBackHandler
 import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
@@ -314,13 +316,14 @@ private fun DiscoverFilterRootPage(
             shape = PillShape,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(
+            AperireTickerText(
                 text = if (activeCount > 0) {
                     stringResource(R.string.discover_filters_apply_count, activeCount)
                 } else {
                     stringResource(R.string.discover_filters_apply)
                 },
                 fontWeight = FontWeight.SemiBold,
+                label = "discover_filters_apply_count_ticker",
             )
         }
         Spacer(modifier = Modifier.height(8.dp))
@@ -363,11 +366,12 @@ private fun CollapsibleFilterGroupHeader(
                     .background(colors.primaryContainer, PillShape)
                     .padding(horizontal = 8.dp, vertical = 2.dp),
             ) {
-                Text(
-                    text = activeCount.toString(),
+                AperireNumberTicker(
+                    value = activeCount,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onPrimaryContainer,
+                    label = "filter_group_active_count_ticker",
                 )
             }
         }

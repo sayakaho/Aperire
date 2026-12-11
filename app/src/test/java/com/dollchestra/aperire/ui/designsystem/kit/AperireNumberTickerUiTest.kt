@@ -183,4 +183,31 @@ class AperireNumberTickerUiTest {
         composeRule.onNodeWithText("1", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithText("0", useUnmergedTree = true).assertDoesNotExist()
     }
+
+    @Test
+    fun tickerText_updatesEmbeddedNumbersAndPreservesFullSemantics() {
+        composeRule.setContent {
+            AperireTheme {
+                var selected by remember { mutableIntStateOf(1) }
+                Column {
+                    AperireTickerText(
+                        text = if (selected == 1) "Selected 1 / 12" else "Selected $selected / 12",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Text(
+                        text = "Inc",
+                        modifier = Modifier.clickable { selected += 1 },
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Selected 1 / 12").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Inc").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Selected 2 / 12").assertIsDisplayed()
+    }
 }

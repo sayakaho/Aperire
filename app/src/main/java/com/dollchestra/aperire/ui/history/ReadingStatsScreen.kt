@@ -65,6 +65,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.currentAperireAdaptiveLayou
 import com.dollchestra.aperire.ui.designsystem.kit.AperireBottomInset
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
 import com.dollchestra.aperire.ui.designsystem.kit.AperireContentWidth
+import com.dollchestra.aperire.ui.designsystem.kit.AperireNumberTicker
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffoldDefaults
 import com.dollchestra.aperire.ui.designsystem.kit.AperireTopBarTier
@@ -693,23 +694,13 @@ private fun BookOverviewCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            AnimatedContent(
-                targetState = count,
-                transitionSpec = {
-                    fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMedium)) togetherWith
-                        fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium))
-                },
-                label = "stats_overview_count_anim",
-            ) { value ->
-                Text(
-                    text = "$value",
-                    style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Serif),
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            AperireNumberTicker(
+                value = count,
+                style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Serif),
+                fontWeight = FontWeight.Bold,
+                color = colorScheme.onSurface,
+                label = "stats_overview_count_ticker",
+            )
         }
     }
 }

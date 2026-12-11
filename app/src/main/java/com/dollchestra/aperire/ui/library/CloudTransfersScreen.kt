@@ -54,6 +54,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptySectionCard
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.AperireTickerText
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
 import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
 import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
@@ -306,7 +307,10 @@ fun CloudTransfersContent(
 
             if (runningTasks.isNotEmpty()) {
                 item(key = "_header_running") {
-                    SectionHeader(title = stringResource(R.string.cloud_transfers_section_active, runningTasks.size))
+                    SectionHeader(
+                        title = stringResource(R.string.cloud_transfers_section_active, runningTasks.size),
+                        animateNumbers = true,
+                    )
                 }
                 segmentedGroup(
                     keyPrefix = "active_tasks",
@@ -369,6 +373,7 @@ fun CloudTransfersContent(
                     ) {
                         SectionHeader(
                             title = stringResource(R.string.cloud_transfers_section_failed, failedTasks.size),
+                            animateNumbers = true,
                             modifier = Modifier.weight(1f)
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -447,7 +452,11 @@ private fun SectionHeaderRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SectionHeader(title = title, modifier = Modifier.weight(1f))
+        SectionHeader(
+            title = title,
+            animateNumbers = true,
+            modifier = Modifier.weight(1f)
+        )
         TextButton(onClick = onActionClick) {
             Text(text = actionLabel)
         }
@@ -508,11 +517,12 @@ private fun TransferSummaryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
+                    AperireTickerText(
                         text = summaryTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
+                        label = "cloud_transfers_summary_title_ticker",
                     )
                     if (snapshot.batchTotalBytes > 0L) {
                         Spacer(modifier = Modifier.height(2.dp))
@@ -524,11 +534,12 @@ private fun TransferSummaryCard(
                     }
                 }
                 if (rawProgress != null) {
-                    Text(
-                        text = "${(animatedProgress * 100f).roundToInt()}%",
+                    AperireTickerText(
+                        text = "${(rawProgress.coerceIn(0f, 1f) * 100f).roundToInt()}%",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                        color = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                        label = "cloud_transfers_summary_percent_ticker",
                     )
                 }
             }

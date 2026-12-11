@@ -56,6 +56,7 @@ import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.reader.ReaderEdgeRailMath
 import com.dollchestra.aperire.domain.reader.ReadingAnchor
 import com.dollchestra.aperire.domain.reader.SideEdgeSlot
+import com.dollchestra.aperire.ui.designsystem.kit.AperireNumberTicker
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
 import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
@@ -291,11 +292,12 @@ private fun JumpTrailMenuCard(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.secondaryContainer
                 ) {
-                    Text(
-                        text = anchors.size.toString(),
+                    AperireNumberTicker(
+                        value = anchors.size,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        label = "reader_jump_trail_count_ticker",
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
                     )
                 }

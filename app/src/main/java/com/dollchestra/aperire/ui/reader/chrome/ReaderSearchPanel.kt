@@ -122,7 +122,10 @@ fun ReaderSearchPanel(
                             searchState.results.size
                         )
                     }
-                    ChromePanelBadge(text = statusText)
+                    ChromePanelBadge(
+                        text = statusText,
+                        animateNumbers = true
+                    )
                 }
             }
         )
