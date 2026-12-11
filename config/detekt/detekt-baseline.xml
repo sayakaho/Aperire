@@ -60,7 +60,7 @@
     <ID>CyclomaticComplexMethod:BookCover.kt:private fun CacheDrawScope.drawDaisanVerticalCover: DrawResult</ID>
     <ID>CyclomaticComplexMethod:BookCoverCustomizerSheet.kt:@Composable internal fun BookCoverCustomizerSheet</ID>
     <ID>CyclomaticComplexMethod:BookDetailScreen.kt:@Composable fun BookDetailContent</ID>
-    <ID>CyclomaticComplexMethod:BookDetailScreen.kt:@OptIn(ExperimentalLayoutApi::class) @Composable private fun BookDetailSheet</ID>
+    <ID>CyclomaticComplexMethod:BookDetailSheetContent.kt:@OptIn(ExperimentalLayoutApi::class) @Composable internal fun BookDetailSheet</ID>
     <ID>CyclomaticComplexMethod:BookImageViewer.kt:@OptIn(ExperimentalLayoutApi::class) @Composable fun BookImageViewer</ID>
     <ID>CyclomaticComplexMethod:BookImageViewer.kt:internal fun resolveGalleryItems: Pair&lt;List&lt;GalleryImageItem&gt;, Int&gt;</ID>
     <ID>CyclomaticComplexMethod:BookImportScreen.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class) @Composable fun BookImportContent</ID>
@@ -73,7 +73,7 @@
     <ID>CyclomaticComplexMethod:Bookshelf.kt:fun buildBookshelfSearchSuggestions: List&lt;BookshelfSearchSuggestion&gt;</ID>
     <ID>CyclomaticComplexMethod:Bookshelf.kt:internal fun Book.bookshelfSearchScore: Int</ID>
     <ID>CyclomaticComplexMethod:Bookshelf.kt:private fun Book.scopedSearchScore: Int</ID>
-    <ID>CyclomaticComplexMethod:BookshelfScreen.kt:@Composable private fun BookshelfItemCanvas</ID>
+    <ID>CyclomaticComplexMethod:BookshelfItemCanvas.kt:@Composable private fun BookshelfItemCanvas</ID>
     <ID>CyclomaticComplexMethod:BookshelfScreen.kt:@OptIn( ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class ) @Composable fun BookshelfContent</ID>
     <ID>CyclomaticComplexMethod:BookshelfScreen.kt:@OptIn( ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class ) @Composable fun BookshelfScreen</ID>
     <ID>CyclomaticComplexMethod:CategoryEditorSheet.kt:@Composable fun CategoryEditorSheet</ID>
@@ -234,6 +234,7 @@
     <ID>LoopWithTooManyJumpStatements:WebDavClient.kt:WebDavClient$for</ID>
     <ID>LoopWithTooManyJumpStatements:WebDavClient.kt:for</ID>
     <ID>MatchingDeclarationName:Annotation.kt:Bookmark</ID>
+    <ID>MatchingDeclarationName:BookDetailScreen.kt:BookDetailAction</ID>
     <ID>MatchingDeclarationName:BookImportSettingsBottomSheet.kt:BookImportSettingsTab</ID>
     <ID>MatchingDeclarationName:BookshelfCategoryBar.kt:CategoryDockMetrics</ID>
     <ID>MatchingDeclarationName:Elevation.kt:AperireShadowLevel</ID>
@@ -262,8 +263,6 @@
     <ID>MaxLineLength:BookScanner.kt:BookScanner$Log.d(TAG, "Starting scan with ${settings.scanDirectories.size} directories, minSize: ${settings.minFileSizeKb}KB, extensions: $extensions")</ID>
     <ID>MaxLineLength:BookScanner.kt:BookScanner$val lastModified = if (lastModifiedIndex &gt;= 0 &amp;&amp; !cursor.isNull(lastModifiedIndex)) cursor.getLong(lastModifiedIndex) else 0L</ID>
     <ID>MaxLineLength:BookshelfScreen.kt:else</ID>
-    <ID>MaxLineLength:BookshelfScreen.kt:start = (contentPadding.calculateStartPadding(layoutDirection) - BookCardDefaults.ListShadowBleedHorizontal).coerceAtLeast(0.dp)</ID>
-    <ID>MaxLineLength:BookshelfScreen.kt:top = (contentPadding.calculateTopPadding() - BOOKSHELF_LIST_TOP_ANCHOR_HEIGHT - BookCardDefaults.ListShadowBleedTop).coerceAtLeast(0.dp)</ID>
     <ID>MaxLineLength:BookshelfScreen.kt:val</ID>
     <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$sourceUri = "content://com.android.externalstorage.documents/document/primary%3A%E6%9C%AC%2FRe%3A%E3%82%BC%E3%83%AD%2BC%2B%2B%2Fvol1.epub"</ID>
     <ID>MaxLineLength:BookshelfTest.kt:BookshelfTest$sourceUri = "content://com.android.externalstorage.documents/tree/primary%3A%E7%94%B5%E5%AD%90%E4%B9%A6/document/primary%3A%E7%94%B5%E5%AD%90%E4%B9%A6%2F%E8%BD%BB%E5%B0%8F%E8%AF%B4%20%282026%29%2Fbook.epub"</ID>
