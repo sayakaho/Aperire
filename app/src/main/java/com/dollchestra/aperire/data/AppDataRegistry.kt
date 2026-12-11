@@ -32,6 +32,7 @@ import com.dollchestra.aperire.data.remote.sync.CloudSyncRepository
 import com.dollchestra.aperire.data.remote.sync.SyncCoordinator
 import com.dollchestra.aperire.data.remote.webdav.WebDavClient
 import com.dollchestra.aperire.data.repository.AnnotationRepository
+import com.dollchestra.aperire.data.repository.AppUpdateManager
 import com.dollchestra.aperire.data.repository.AppUpdateRepository
 import com.dollchestra.aperire.data.repository.BookLibraryService
 import com.dollchestra.aperire.data.repository.BookRepository
@@ -176,6 +177,13 @@ object AppDataRegistry {
         val appUpdateRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             AppUpdateRepository(sharedOkHttpClient)
         }
+        val appUpdateManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            AppUpdateManager(
+                context = context,
+                updateRepository = appUpdateRepository,
+                updateSettingsStore = updateSettingsStore,
+            )
+        }
         val coverSearchService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             CoverSearchService(sharedOkHttpClient)
         }
@@ -305,6 +313,8 @@ object AppDataRegistry {
     fun localAutoBackupManager(context: Context): LocalAutoBackupManager = holder(context).localAutoBackupManager
 
     fun appUpdateRepository(context: Context): AppUpdateRepository = holder(context).appUpdateRepository
+
+    fun appUpdateManager(context: Context): AppUpdateManager = holder(context).appUpdateManager
 
     fun coverSearchService(context: Context): CoverSearchService = holder(context).coverSearchService
 

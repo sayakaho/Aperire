@@ -45,6 +45,14 @@ data class RemoteRelease(
 ) {
     val displayVersion: String
         get() = versionName?.takeIf { it.isNotBlank() } ?: tagName
+
+    // Nightly releases reuse the fixed "nightly" tag, so append versionCode to distinguish daily builds.
+    val updateIdentityKey: String
+        get() = if (VersionMath.isNightlyTag(tagName) && versionCode != null) {
+            "nightly:$versionCode"
+        } else {
+            tagName.trim()
+        }
 }
 
 class AppUpdateRepository(

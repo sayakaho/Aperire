@@ -363,11 +363,14 @@
     <string name="about_update_downloading_progress">正在下载 %1$s / %2$s</string>
     <string name="about_update_ready_install">已下载 %1$s，点击安装</string>
     <string name="about_update_cancel">取消</string>
+    <string name="about_update_skip_version">忽略此版本</string>
     <string name="about_update_open_release">在 GitHub 打开</string>
     <string name="about_update_download_failed">下载更新失败</string>
     <string name="about_update_install_failed">无法启动系统安装程序</string>
     <string name="about_update_install_permission_hint">请允许 Aperire 安装应用更新，返回后将自动继续</string>
     <string name="about_update_no_notes">此版本暂无更新说明</string>
+    <string name="about_auto_check_updates">自动检查更新</string>
+    <string name="about_auto_check_updates_desc">打开应用时在后台检查新版本</string>
     <string name="about_update_channel">更新渠道</string>
     <string name="about_update_channel_stable">稳定版</string>
     <string name="about_update_channel_preview">预览版</string>

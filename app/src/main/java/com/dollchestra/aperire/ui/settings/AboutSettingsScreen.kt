@@ -6,11 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
-import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -51,13 +48,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,16 +77,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.core.net.toUri
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.repository.AppUpdateRepository
 import com.dollchestra.aperire.data.repository.RemoteRelease
+import com.dollchestra.aperire.data.repository.UpdateCheckState
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.domain.system.UpdateChannel
@@ -105,6 +96,7 @@ import com.dollchestra.aperire.ui.designsystem.kit.SectionHeader
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedItemSubtitle
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedItemTitle
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
 import com.dollchestra.aperire.ui.designsystem.kit.segmentedGroup
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
 import com.dollchestra.aperire.ui.designsystem.theme.AperireShadowLevel
@@ -117,7 +109,6 @@ import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import com.dollchestra.aperire.ui.designsystem.theme.accentColors
 import com.dollchestra.aperire.ui.designsystem.theme.aperireDropShadow
 import com.dollchestra.aperire.ui.designsystem.theme.isDark
-import java.io.File
 
 // region 1. 常量与契约
 
@@ -178,9 +169,8 @@ private enum class UpdateLeadingVisual {
 
 sealed interface AboutAction {
     data object CheckForUpdates : AboutAction
+    data class ToggleAutoCheckUpdates(val enabled: Boolean) : AboutAction
     data class SelectUpdateChannel(val channel: UpdateChannel) : AboutAction
-    data object StartOrResumeInstall : AboutAction
-    data object CancelUpdateDownload : AboutAction
     data object OpenChangelog : AboutAction
     data object RetryChangelog : AboutAction
     data class OpenLegalDocument(val document: LegalDocumentType) : AboutAction
@@ -202,56 +192,7 @@ fun AboutSettingsScreen(
     viewModel: AboutSettingsViewModel = viewModel(),
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var pendingInstallApkPath by rememberSaveable { mutableStateOf<String?>(null) }
-
-    val unknownSourcesLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) {
-        val queuedPath = pendingInstallApkPath
-        pendingInstallApkPath = null
-        if (queuedPath != null && context.packageManager.canRequestPackageInstalls()) {
-            val apkFile = File(queuedPath)
-            if (apkFile.isFile) {
-                launchApkInstaller(context, apkFile)
-            }
-        }
-    }
-
-    fun requestInstallApk(apkPath: String) {
-        val apkFile = File(apkPath)
-        if (!apkFile.isFile) {
-            Toast.makeText(context, R.string.about_update_install_failed, Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (context.packageManager.canRequestPackageInstalls()) {
-            launchApkInstaller(context, apkFile)
-            return
-        }
-        pendingInstallApkPath = apkPath
-        Toast.makeText(context, R.string.about_update_install_permission_hint, Toast.LENGTH_LONG).show()
-        val permissionIntent = Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            "package:${context.packageName}".toUri(),
-        )
-        if (runCatching { unknownSourcesLauncher.launch(permissionIntent) }.isFailure) {
-            pendingInstallApkPath = null
-            Toast.makeText(context, R.string.about_update_install_failed, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    LaunchedEffect(viewModel, lifecycleOwner) {
-        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            viewModel.uiEvents.collect { event ->
-                when (event) {
-                    is AboutUiEvent.OpenUrl -> openExternalBrowser(context, event.url)
-                    is AboutUiEvent.InstallApk -> requestInstallApk(event.apkPath)
-                    is AboutUiEvent.ShowToast -> Toast.makeText(context, event.messageRes, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
 
     val fullVersionText = stringResource(R.string.about_version_format, uiState.versionName, uiState.versionCode)
     val versionLabel = stringResource(R.string.about_version_label)
@@ -299,9 +240,8 @@ private fun dispatchAboutAction(
         AboutAction.OpenLicenses -> onNavigateToLicenses()
         AboutAction.OpenDeveloperOptions -> onNavigateToDeveloperOptions()
         AboutAction.CheckForUpdates -> viewModel.checkForUpdates()
+        is AboutAction.ToggleAutoCheckUpdates -> viewModel.setAutoCheckUpdates(action.enabled)
         is AboutAction.SelectUpdateChannel -> viewModel.selectUpdateChannel(action.channel)
-        AboutAction.StartOrResumeInstall -> viewModel.startOrResumeUpdateInstall()
-        AboutAction.CancelUpdateDownload -> viewModel.cancelUpdateDownload()
         AboutAction.OpenChangelog -> viewModel.openChangelog(forceRefresh = false)
         AboutAction.RetryChangelog -> viewModel.openChangelog(forceRefresh = true)
         is AboutAction.OpenLegalDocument -> viewModel.openLegalDocument(action.document)
@@ -322,23 +262,6 @@ internal fun openExternalBrowser(context: Context, url: String) {
     }
     if (runCatching { context.startActivity(intent) }.isFailure) {
         Toast.makeText(context, R.string.about_error_open_browser, Toast.LENGTH_SHORT).show()
-    }
-}
-
-private fun launchApkInstaller(context: Context, apkFile: File) {
-    val apkUri = runCatching {
-        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-    }.getOrNull()
-    if (apkUri == null) {
-        Toast.makeText(context, R.string.about_update_install_failed, Toast.LENGTH_SHORT).show()
-        return
-    }
-    val installIntent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(apkUri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    if (runCatching { context.startActivity(installIntent) }.isFailure) {
-        Toast.makeText(context, R.string.about_update_install_failed, Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -413,6 +336,27 @@ fun AboutSettingsContent(
                 keyPrefix = "about_updates",
                 bottomSpacing = AperireListSpacing.SectionGap,
             ) {
+                item(key = "auto_check_updates") {
+                    val autoCheckAccent = accents[ExpressiveAccent.Green]
+                    SegmentedSwitchItem(
+                        title = stringResource(R.string.about_auto_check_updates),
+                        subtitle = stringResource(R.string.about_auto_check_updates_desc),
+                        checked = uiState.autoCheckUpdates,
+                        onCheckedChange = { onAction(AboutAction.ToggleAutoCheckUpdates(it)) },
+                        leadingContent = {
+                            AboutLeadingBadge(
+                                containerColor = autoCheckAccent.container,
+                                contentColor = autoCheckAccent.onContainer,
+                            ) {
+                                Icon(
+                                    imageVector = AperireIcons.Sync,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(AboutSettingsDefaults.LeadingIconSize),
+                                )
+                            }
+                        },
+                    )
+                }
                 item(key = "update_channel") {
                     AboutUpdateChannelListItem(
                         channel = uiState.updateChannel,
@@ -539,15 +483,6 @@ fun AboutSettingsContent(
 
     when (val sheet = uiState.activeSheet) {
         AboutSheetState.None -> Unit
-        AboutSheetState.Update -> {
-            AboutUpdateSheet(
-                updateState = uiState.updateState,
-                onDownloadOrInstall = { onAction(AboutAction.StartOrResumeInstall) },
-                onCancelDownload = { onAction(AboutAction.CancelUpdateDownload) },
-                onOpenUrl = { onAction(AboutAction.OpenUrl(it)) },
-                onDismiss = { onAction(AboutAction.DismissSheet) },
-            )
-        }
         is AboutSheetState.Changelog -> {
             AboutChangelogSheet(
                 state = sheet.state,

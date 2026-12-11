@@ -227,6 +227,7 @@ fun SegmentedSwitchItem(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     icon: ImageVector? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
     enabled: Boolean = true,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -258,7 +259,7 @@ fun SegmentedSwitchItem(
             shapes = remember(shapes) { shapes.copy(selectedShape = shapes.shape) },
             verticalAlignment = Alignment.CenterVertically,
             colors = switchColors,
-            leadingContent = icon?.let {
+            leadingContent = leadingContent ?: icon?.let {
                 {
                     SegmentedPressLeadingIcon(
                         icon = it,

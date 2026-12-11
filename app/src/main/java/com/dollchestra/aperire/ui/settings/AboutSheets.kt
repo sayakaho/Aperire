@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.sp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.repository.AppUpdateRepository
 import com.dollchestra.aperire.data.repository.RemoteRelease
+import com.dollchestra.aperire.data.repository.UpdateCheckState
+import com.dollchestra.aperire.data.repository.releaseOrNull
 import com.dollchestra.aperire.domain.system.VersionMath
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
@@ -90,6 +92,7 @@ internal fun AboutUpdateSheet(
     onCancelDownload: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onDismiss: () -> Unit,
+    onSkipVersion: (() -> Unit)? = null,
 ) {
     val release = updateState.releaseOrNull() ?: return
     val isDownloading = updateState is UpdateCheckState.Downloading
@@ -178,6 +181,7 @@ internal fun AboutUpdateSheet(
                 onDownloadOrInstall = onDownloadOrInstall,
                 onCancelDownload = onCancelDownload,
                 onOpenUrl = onOpenUrl,
+                onSkipVersion = onSkipVersion,
             )
         }
     }
@@ -220,6 +224,7 @@ private fun AboutUpdateSheetActions(
     onDownloadOrInstall: () -> Unit,
     onCancelDownload: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onSkipVersion: (() -> Unit)? = null,
 ) {
     val isReady = updateState is UpdateCheckState.ReadyToInstall
     when {
@@ -233,18 +238,54 @@ private fun AboutUpdateSheetActions(
             }
         }
         !isReady && release.apkAsset == null -> {
-            Button(
-                onClick = { onOpenUrl(release.htmlUrl) },
-                shape = PillShape,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(
-                    imageVector = AperireIcons.OpenInNew,
-                    contentDescription = null,
-                    modifier = Modifier.size(AboutSheetDefaults.ButtonIconSize),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(text = stringResource(R.string.about_update_open_release))
+            if (onSkipVersion != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    OutlinedButton(
+                        onClick = onSkipVersion,
+                        shape = PillShape,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.about_update_skip_version),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Button(
+                        onClick = { onOpenUrl(release.htmlUrl) },
+                        shape = PillShape,
+                        modifier = Modifier.weight(1.25f),
+                    ) {
+                        Icon(
+                            imageVector = AperireIcons.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(AboutSheetDefaults.ButtonIconSize),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.about_update_open_release),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            } else {
+                Button(
+                    onClick = { onOpenUrl(release.htmlUrl) },
+                    shape = PillShape,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = AperireIcons.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(AboutSheetDefaults.ButtonIconSize),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = stringResource(R.string.about_update_open_release))
+                }
             }
         }
         else -> {
@@ -255,12 +296,18 @@ private fun AboutUpdateSheetActions(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 OutlinedButton(
-                    onClick = { onOpenUrl(release.htmlUrl) },
+                    onClick = onSkipVersion ?: { onOpenUrl(release.htmlUrl) },
                     shape = PillShape,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(
-                        text = stringResource(R.string.about_update_open_release),
+                        text = stringResource(
+                            if (onSkipVersion != null) {
+                                R.string.about_update_skip_version
+                            } else {
+                                R.string.about_update_open_release
+                            }
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -915,15 +962,5 @@ internal fun formatDownloadProgress(
 private fun formatReleaseDate(isoTimestamp: String): String? =
     isoTimestamp.trim().takeIf { it.length >= AboutSheetDefaults.ISO_DATE_LENGTH }
         ?.substring(0, AboutSheetDefaults.ISO_DATE_LENGTH)
-
-internal fun UpdateCheckState.releaseOrNull(): RemoteRelease? = when (this) {
-    is UpdateCheckState.Available -> release
-    is UpdateCheckState.Downloading -> release
-    is UpdateCheckState.ReadyToInstall -> release
-    UpdateCheckState.Idle,
-    UpdateCheckState.Checking,
-    UpdateCheckState.UpToDate,
-    UpdateCheckState.Failed -> null
-}
 
 // endregion

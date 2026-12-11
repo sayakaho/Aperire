@@ -427,7 +427,7 @@ private val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
         descRes = R.string.about_update_channel,
         icon = AperireIcons.SystemUpdate,
         target = SettingsSearchTarget.OpenCategory(SettingsCategory.About),
-        extraKeywords = listOf("update", "version", "nightly", "release", "更新", "版本", "アップデート"),
+        extraKeywords = listOf("update", "auto", "automatic", "version", "nightly", "release", "更新", "自动", "版本", "アップデート", "自動"),
     ),
     SettingsSearchEntry(
         id = "about_changelog",

@@ -370,11 +370,14 @@
     <string name="about_update_downloading_progress">Downloading %1$s / %2$s</string>
     <string name="about_update_ready_install">Ready to install %1$s</string>
     <string name="about_update_cancel">Cancel</string>
+    <string name="about_update_skip_version">Skip this version</string>
     <string name="about_update_open_release">Open on GitHub</string>
     <string name="about_update_download_failed">Failed to download update</string>
     <string name="about_update_install_failed">Unable to launch package installer</string>
     <string name="about_update_install_permission_hint">Allow installing updates from Aperire, then return to continue</string>
     <string name="about_update_no_notes">No release notes provided</string>
+    <string name="about_auto_check_updates">Auto-check for updates</string>
+    <string name="about_auto_check_updates_desc">Check for new releases automatically on startup</string>
     <string name="about_update_channel">Update channel</string>
     <string name="about_update_channel_stable">Stable</string>
     <string name="about_update_channel_preview">Preview</string>

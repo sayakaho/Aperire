@@ -54,6 +54,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigationevent.NavigationEvent
 import com.dollchestra.aperire.AppWarmupCoordinator
+import com.dollchestra.aperire.LocalStartupSplashCleared
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.preferences.BookshelfSettingsStore
 import com.dollchestra.aperire.data.preferences.OnboardingSettingsStore
@@ -639,6 +640,11 @@ fun AperireNavigation(
                     navigateTo(DiagnosticLogsRoute)
                 }
             },
+        )
+        AppUpdateSheetHost(
+            canAutoPresent = LocalStartupSplashCleared.current &&
+                navigator.isMainScreenTopActive &&
+                !navigator.isReaderTransitioning,
         )
     }
 }
