@@ -158,6 +158,7 @@ fun StorageSettingsContent(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val isOperationIdle = uiState.isIdle
+    val isActionEnabled = isOperationIdle || uiState.operation is StorageOperationState.CalculatingStorage
     val isAutoBackupRunning = uiState.isAutoBackupRunning
     var activeModal by remember { mutableStateOf<StorageSettingsModal>(StorageSettingsModal.None) }
     val effectiveModal = resolveStorageSettingsModal(activeModal, uiState.operation)
@@ -219,7 +220,7 @@ fun StorageSettingsContent(
                         title = stringResource(R.string.data_backup_export_title),
                         subtitle = stringResource(R.string.data_backup_export_desc),
                         icon = AperireIcons.CloudUpload,
-                        enabled = isOperationIdle,
+                        enabled = isActionEnabled,
                         onClick = {
                             activeModal = openStorageSettingsModal(
                                 current = effectiveModal,
@@ -235,7 +236,7 @@ fun StorageSettingsContent(
                         title = stringResource(R.string.data_backup_restore_title),
                         subtitle = stringResource(R.string.data_backup_restore_desc),
                         icon = AperireIcons.FileOpen,
-                        enabled = isOperationIdle,
+                        enabled = isActionEnabled,
                         onClick = {
                             if (isOperationIdle && effectiveModal == StorageSettingsModal.None) {
                                 openDocumentLauncher.launch(StorageSettingsDefaults.RESTORE_MIME_TYPES)
@@ -261,7 +262,7 @@ fun StorageSettingsContent(
                         subtitle = stringResource(R.string.data_backup_auto_switch_desc),
                         icon = AperireIcons.Save,
                         checked = localBackupSettings.autoBackupEnabled,
-                        enabled = isOperationIdle,
+                        enabled = isActionEnabled,
                         onCheckedChange = { onAction(StorageSettingsAction.SetAutoBackupEnabled(it)) }
                     )
                 }
@@ -272,7 +273,7 @@ fun StorageSettingsContent(
                             stringResource(R.string.data_backup_auto_folder_unset)
                         },
                         icon = AperireIcons.Folder,
-                        enabled = isOperationIdle,
+                        enabled = isActionEnabled,
                         onClick = {
                             if (isOperationIdle && effectiveModal == StorageSettingsModal.None) {
                                 autoBackupDirLauncher.launch(null)
@@ -285,7 +286,7 @@ fun StorageSettingsContent(
                         title = stringResource(R.string.data_backup_auto_scope),
                         subtitle = formatDataScopeSummary(localBackupSettings.scope),
                         icon = AperireIcons.Tune,
-                        enabled = isOperationIdle,
+                        enabled = isActionEnabled,
                         onClick = {
                             activeModal = openStorageSettingsModal(
                                 current = effectiveModal,
@@ -302,7 +303,7 @@ fun StorageSettingsContent(
                         options = AutoBackupInterval.entries,
                         onOptionSelected = { onAction(StorageSettingsAction.SetAutoBackupInterval(it)) },
                         icon = AperireIcons.Schedule,
-                        enabled = isOperationIdle,
+                        enabled = isActionEnabled,
                         labelProvider = { it.label() }
                     )
                 }
@@ -313,7 +314,7 @@ fun StorageSettingsContent(
                         options = LocalBackupSettings.RETAINED_COUNT_OPTIONS,
                         onOptionSelected = { onAction(StorageSettingsAction.SetAutoBackupRetention(it)) },
                         icon = AperireIcons.History,
-                        enabled = isOperationIdle,
+                        enabled = isActionEnabled,
                         labelProvider = { count ->
                             pluralStringResource(R.plurals.data_backup_auto_retention_value, count, count)
                         }
@@ -342,7 +343,7 @@ fun StorageSettingsContent(
                         activeModal = StorageSettingsModal.None
                         onAction(StorageSettingsAction.RunAutoBackupNow)
                     },
-                    enabled = isOperationIdle &&
+                    enabled = isActionEnabled &&
                         localBackupSettings.hasDirectory &&
                         localBackupSettings.scope.hasAnySelected,
                     shape = PillShape,
@@ -372,7 +373,7 @@ fun StorageSettingsContent(
                         title = stringResource(R.string.data_backup_clear_cache_title),
                         subtitle = stringResource(R.string.data_backup_clear_cache_desc, cacheLabel),
                         icon = AperireIcons.DeleteSweep,
-                        enabled = isOperationIdle,
+                        enabled = isActionEnabled,
                         onClick = {
                             activeModal = openStorageSettingsModal(
                                 current = effectiveModal,
@@ -390,7 +391,7 @@ fun StorageSettingsContent(
                         title = stringResource(R.string.data_backup_clear_online_cache_title),
                         subtitle = stringResource(R.string.data_backup_clear_online_cache_desc, onlineCacheLabel),
                         icon = AperireIcons.CloudOff,
-                        enabled = isOperationIdle,
+                        enabled = isActionEnabled,
                         onClick = {
                             activeModal = openStorageSettingsModal(
                                 current = effectiveModal,
@@ -406,7 +407,7 @@ fun StorageSettingsContent(
                         title = stringResource(R.string.data_backup_clean_orphan_covers_title),
                         subtitle = stringResource(R.string.data_backup_clean_orphan_covers_desc),
                         icon = AperireIcons.Image,
-                        enabled = isOperationIdle,
+                        enabled = isActionEnabled,
                         onClick = {
                             activeModal = openStorageSettingsModal(
                                 current = effectiveModal,

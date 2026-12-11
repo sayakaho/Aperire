@@ -199,8 +199,10 @@ fun StorageDonutHero(
             AnimatedContent(
                 targetState = centerMetric to centerSubtitle,
                 transitionSpec = {
-                    fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) togetherWith
-                        fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat)
+                    (
+                        fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) togetherWith
+                            fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat)
+                        ).using(null)
                 },
                 label = "storage_arc_center",
             ) { (metric, subtitle) ->

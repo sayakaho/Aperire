@@ -172,4 +172,91 @@ class AperireArcGaugeTest {
         )
         assertNull(hit)
     }
+
+    @Test
+    fun resolveRevealedSliceSegment_skipsUnreachedAndClipsActiveSliceWithoutOverlap() {
+        val (capAngle, gapAngle) = computeArcAngularMetrics(
+            sizePx = 196f,
+            strokePx = 22f,
+            gapPx = 5f,
+        )
+        val boundaryHalf = capAngle + gapAngle / 2f
+
+        // 前沿尚未到达第二段起笔角时应跳过，避免起手圆点在起点堆叠
+        val unreached = resolveRevealedSliceSegment(
+            cursorRelDeg = 180f,
+            rawSweepDeg = 80f,
+            startInsetDeg = boundaryHalf,
+            endInsetDeg = boundaryHalf,
+            capAngleDeg = capAngle,
+            headRelDeg = 180f + boundaryHalf - 0.1f,
+            revealProgress = 0.6f,
+        )
+        assertNull(unreached)
+
+        // 前沿位于段内时起笔点固定不变、终点紧贴 headRelDeg，且起笔 cap 区间平滑淡入
+        val midEntryHead = 180f + boundaryHalf + capAngle / 2f
+        val entering = resolveRevealedSliceSegment(
+            cursorRelDeg = 180f,
+            rawSweepDeg = 80f,
+            startInsetDeg = boundaryHalf,
+            endInsetDeg = boundaryHalf,
+            capAngleDeg = capAngle,
+            headRelDeg = midEntryHead,
+            revealProgress = 0.65f,
+        )!!
+        assertEquals(180f + boundaryHalf, entering.relStartDeg, 0.001f)
+        assertEquals(capAngle / 2f, entering.sweepDeg, 0.001f)
+        assertEquals(0.5f, entering.revealAlpha, 0.01f)
+
+        // 前沿越过该段后完整落位且透明度满值
+        val completed = resolveRevealedSliceSegment(
+            cursorRelDeg = 180f,
+            rawSweepDeg = 80f,
+            startInsetDeg = boundaryHalf,
+            endInsetDeg = boundaryHalf,
+            capAngleDeg = capAngle,
+            headRelDeg = 270f,
+            revealProgress = 0.85f,
+        )!!
+        assertEquals(180f + boundaryHalf, completed.relStartDeg, 0.001f)
+        assertEquals(80f - boundaryHalf * 2f, completed.sweepDeg, 0.001f)
+        assertEquals(1f, completed.revealAlpha, 0.001f)
+    }
+
+    @Test
+    fun resolveRevealedSliceSegment_tinyEndDotFadesInAndFinishesAtFullAlpha() {
+        val (capAngle, gapAngle) = computeArcAngularMetrics(
+            sizePx = 196f,
+            strokePx = 22f,
+            gapPx = 5f,
+        )
+        val boundaryHalf = capAngle + gapAngle / 2f
+        val tinySlot = boundaryHalf + capAngle
+        val cursorRel = totalSweep - tinySlot
+
+        val halfRevealed = resolveRevealedSliceSegment(
+            cursorRelDeg = cursorRel,
+            rawSweepDeg = tinySlot,
+            startInsetDeg = boundaryHalf,
+            endInsetDeg = capAngle,
+            capAngleDeg = capAngle,
+            headRelDeg = totalSweep - capAngle / 2f,
+            revealProgress = 0.98f,
+        )!!
+        assertEquals(AperireArcGaugeDefaults.DotSweepDeg, halfRevealed.sweepDeg, 0.001f)
+        assertTrue(halfRevealed.revealAlpha in 0.45f..0.55f)
+
+        val fullRevealed = resolveRevealedSliceSegment(
+            cursorRelDeg = cursorRel,
+            rawSweepDeg = tinySlot,
+            startInsetDeg = boundaryHalf,
+            endInsetDeg = capAngle,
+            capAngleDeg = capAngle,
+            headRelDeg = totalSweep,
+            revealProgress = 1f,
+        )!!
+        assertEquals(AperireArcGaugeDefaults.DotSweepDeg, fullRevealed.sweepDeg, 0.001f)
+        assertEquals(1f, fullRevealed.revealAlpha, 0.001f)
+    }
 }
