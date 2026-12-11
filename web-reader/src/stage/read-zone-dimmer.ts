@@ -1,10 +1,15 @@
-import { mergeLineIntervals, type LineInterval } from './scroll-layout';
+import { supportsCustomHighlightApi } from '../search-highlight';
 
 const READ_ZONE_REGISTRY_KEY = 'mr-read-zone';
 const BOUNDARY_SCAN_PADDING_PX = 48;
 const LINE_EDGE_TOLERANCE_PX = 2;
 const LINEAR_SCAN_NODE_LIMIT = 64;
 const SKIP_ANCESTOR_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'RP']);
+
+export interface LineInterval {
+    readonly start: number;
+    readonly end: number;
+}
 
 export interface ReadZoneDimParams {
     readonly section: HTMLElement | null;
@@ -17,56 +22,54 @@ export interface ReadZoneDimParams {
     readonly vertical: boolean;
 }
 
-function resolveLogicalSpan(
+const sectionTextNodesCache = new WeakMap<HTMLElement, Text[]>();
+
+export function invalidateSectionTextNodesCache(section?: HTMLElement | null): void {
+    if (section) sectionTextNodesCache.delete(section);
+}
+
+export function resolveLogicalSpan(
     rect: DOMRect,
     currentOffset: number,
     viewportWidth: number,
     vertical: boolean
 ): LineInterval {
-    if (vertical) {
-        return {
-            start: currentOffset + (viewportWidth - rect.right),
-            end: currentOffset + (viewportWidth - rect.left),
-        };
-    }
-    return {
-        start: rect.top + currentOffset,
-        end: rect.bottom + currentOffset,
-    };
+    return vertical
+        ? { start: currentOffset + (viewportWidth - rect.right), end: currentOffset + (viewportWidth - rect.left) }
+        : { start: rect.top + currentOffset, end: rect.bottom + currentOffset };
 }
 
-function isSkippedTextNode(node: Node): boolean {
-    const text = node.nodeValue;
-    if (!text || text.trim().length === 0) return true;
-    let parent = node.parentNode;
-    while (parent && parent.nodeType === 1) {
-        const tag = (parent as Element).tagName?.toUpperCase?.() ?? '';
-        if (SKIP_ANCESTOR_TAGS.has(tag)) return true;
-        parent = parent.parentNode;
+export function mergeLineIntervals(rawIntervals: readonly LineInterval[]): LineInterval[] {
+    if (rawIntervals.length === 0) return [];
+    const sorted = rawIntervals
+        .filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start)
+        .sort((a, b) => a.start - b.start);
+    if (sorted.length === 0) return [];
+
+    const merged: { start: number; end: number }[] = [{ start: sorted[0].start, end: sorted[0].end }];
+    for (let i = 1; i < sorted.length; i++) {
+        const cur = sorted[i];
+        const last = merged[merged.length - 1];
+        if (cur.start < last.end - 1) {
+            if (cur.end > last.end) last.end = cur.end;
+        } else {
+            merged.push({ start: cur.start, end: cur.end });
+        }
     }
-    return false;
+    return merged;
 }
 
 function collectSectionTextNodes(section: HTMLElement): Text[] {
-    if (typeof document !== 'undefined' && typeof document.createTreeWalker === 'function') {
-        const walker = document.createTreeWalker(section, 4 /* NodeFilter.SHOW_TEXT */);
-        const result: Text[] = [];
-        let current = walker.nextNode();
-        while (current) {
-            if (!isSkippedTextNode(current)) {
-                result.push(current as Text);
-            }
-            current = walker.nextNode();
-        }
-        return result;
-    }
+    const cached = sectionTextNodesCache.get(section);
+    if (cached) return cached;
 
     const result: Text[] = [];
     const stack: Node[] = [section];
     while (stack.length > 0) {
         const node = stack.pop()!;
         if (node.nodeType === 3) {
-            if (!isSkippedTextNode(node)) {
+            const text = node.nodeValue;
+            if (text && text.trim().length > 0) {
                 result.push(node as Text);
             }
             continue;
@@ -81,14 +84,10 @@ function collectSectionTextNodes(section: HTMLElement): Text[] {
             }
         }
     }
+    sectionTextNodesCache.set(section, result);
     return result;
 }
 
-/**
- * Computes the single inter-line cut coordinate separating fully visible read lines
- * from unread lines so mixed inline glyphs (CJK/Latin/superscripts) on the same line
- * are never split.
- */
 export function resolveInterLineCut(
     direction: 'next' | 'prev',
     boundary: number,
@@ -105,9 +104,7 @@ export function resolveInterLineCut(
                 break;
             }
         }
-        if (lastReadIdx < 0) {
-            return intervals[0].start - 1;
-        }
+        if (lastReadIdx < 0) return intervals[0].start - 1;
         const lastRead = intervals[lastReadIdx];
         const firstUnread = lastReadIdx + 1 < intervals.length ? intervals[lastReadIdx + 1] : null;
         return firstUnread ? (lastRead.end + firstUnread.start) / 2 : lastRead.end + 1;
@@ -120,31 +117,17 @@ export function resolveInterLineCut(
             break;
         }
     }
-    if (firstReadIdx < 0) {
-        return intervals[intervals.length - 1].end + 1;
-    }
+    if (firstReadIdx < 0) return intervals[intervals.length - 1].end + 1;
     const firstRead = intervals[firstReadIdx];
     const lastUnread = firstReadIdx > 0 ? intervals[firstReadIdx - 1] : null;
     return lastUnread ? (lastUnread.end + firstRead.start) / 2 : firstRead.start - 1;
-}
-
-function alignToCodePointStart(text: string, index: number): number {
-    if (index > 0 && index < text.length) {
-        const code = text.charCodeAt(index);
-        if (code >= 0xdc00 && code <= 0xdfff) {
-            return index - 1;
-        }
-    }
-    return index;
 }
 
 function codePointLengthAt(text: string, index: number): number {
     const code = text.charCodeAt(index);
     if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
         const next = text.charCodeAt(index + 1);
-        if (next >= 0xdc00 && next <= 0xdfff) {
-            return 2;
-        }
+        if (next >= 0xdc00 && next <= 0xdfff) return 2;
     }
     return 1;
 }
@@ -181,31 +164,9 @@ function measureNodeSpan(
             collectRects.push(span);
         }
     }
-    if (!Number.isFinite(nodeStart) || !Number.isFinite(nodeEnd)) return null;
-    return { start: nodeStart, end: nodeEnd };
-}
-
-function measureCharCenter(
-    probe: Range,
-    node: Text,
-    charStart: number,
-    charEnd: number,
-    currentOffset: number,
-    viewportWidth: number,
-    vertical: boolean
-): number | null {
-    probe.setStart(node, charStart);
-    probe.setEnd(node, charEnd);
-    const rects = probe.getClientRects();
-    if (!rects || rects.length === 0) return null;
-    for (let i = 0; i < rects.length; i++) {
-        const rect = rects[i];
-        if (rect && (rect.width > 0 || rect.height > 0)) {
-            const span = resolveLogicalSpan(rect, currentOffset, viewportWidth, vertical);
-            return (span.start + span.end) / 2;
-        }
-    }
-    return null;
+    return Number.isFinite(nodeStart) && Number.isFinite(nodeEnd)
+        ? { start: nodeStart, end: nodeEnd }
+        : null;
 }
 
 function findLineSplitOffset(
@@ -229,10 +190,19 @@ function findLineSplitOffset(
 
     const isReadChar = (posIdx: number): boolean | null => {
         const start = starts[posIdx];
-        const end = start + codePointLengthAt(text, start);
-        const center = measureCharCenter(probe, node, start, end, currentOffset, viewportWidth, vertical);
-        if (center === null) return null;
-        return direction === 'next' ? center < cutLogical : center > cutLogical;
+        probe.setStart(node, start);
+        probe.setEnd(node, start + codePointLengthAt(text, start));
+        const rects = probe.getClientRects();
+        if (!rects) return null;
+        for (let i = 0; i < rects.length; i++) {
+            const rect = rects[i];
+            if (rect && (rect.width > 0 || rect.height > 0)) {
+                const span = resolveLogicalSpan(rect, currentOffset, viewportWidth, vertical);
+                const center = (span.start + span.end) / 2;
+                return direction === 'next' ? center < cutLogical : center > cutLogical;
+            }
+        }
+        return null;
     };
 
     const resolveNearbyRead = (posIdx: number): boolean | null => {
@@ -251,33 +221,19 @@ function findLineSplitOffset(
         return null;
     };
 
-    if (direction === 'next') {
-        let lo = 0;
-        let hi = starts.length;
-        while (lo < hi) {
-            const mid = (lo + hi) >>> 1;
-            const read = resolveNearbyRead(mid);
-            if (read === true) {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        return lo >= starts.length ? len : alignToCodePointStart(text, starts[lo]);
-    }
-
     let lo = 0;
     let hi = starts.length;
+    const isNext = direction === 'next';
     while (lo < hi) {
         const mid = (lo + hi) >>> 1;
         const read = resolveNearbyRead(mid);
-        if (read === true) {
-            hi = mid;
-        } else {
+        if (isNext ? read === true : read !== true) {
             lo = mid + 1;
+        } else {
+            hi = mid;
         }
     }
-    return lo >= starts.length ? len : alignToCodePointStart(text, starts[lo]);
+    return lo >= starts.length ? len : starts[lo];
 }
 
 function locateScanStartIndex(
@@ -304,19 +260,9 @@ function locateScanStartIndex(
     return Math.max(0, lo - 8);
 }
 
-function supportsHighlightRegistry(): boolean {
-    return (
-        typeof Highlight !== 'undefined' &&
-        typeof CSS !== 'undefined' &&
-        'highlights' in CSS &&
-        CSS.highlights != null
-    );
-}
-
 /**
  * Applies a document-bound, line-atomic read-zone dim using a single monotonic Range
- * covering the entire read side of the chapter (`[start..cut]` on next, `[cut..end]` on prev),
- * so previously dimmed text never flashes back to full contrast during consecutive turns.
+ * covering the entire read side of the chapter (`[start..cut]` on next, `[cut..end]` on prev).
  */
 export class ReadZoneDimmer {
     private active = false;
@@ -331,32 +277,22 @@ export class ReadZoneDimmer {
     }
 
     syncOffset(offset: number): void {
-        if (this.active) {
-            this.lastOffset = offset;
-        }
+        if (this.active) this.lastOffset = offset;
     }
 
     clear(): void {
         this.active = false;
-        if (supportsHighlightRegistry()) {
+        if (supportsCustomHighlightApi()) {
             CSS.highlights.delete(READ_ZONE_REGISTRY_KEY);
         }
     }
 
     apply(params: ReadZoneDimParams): boolean {
-        const {
-            section,
-            direction,
-            baseOffset,
-            currentOffset,
-            viewportWidth,
-            viewportExtent,
-            vertical,
-        } = params;
+        const { section, direction, baseOffset, currentOffset, viewportWidth, viewportExtent, vertical } = params;
 
         if (
             !section ||
-            !supportsHighlightRegistry() ||
+            !supportsCustomHighlightApi() ||
             typeof document === 'undefined' ||
             typeof document.createRange !== 'function'
         ) {
@@ -380,14 +316,8 @@ export class ReadZoneDimmer {
         const scanStart = boundary - BOUNDARY_SCAN_PADDING_PX;
         const scanEnd = boundary + BOUNDARY_SCAN_PADDING_PX;
 
-        interface MeasuredNode {
-            index: number;
-            node: Text;
-            span: LineInterval;
-        }
-
         const startIdx = locateScanStartIndex(probe, textNodes, scanStart, currentOffset, viewportWidth, vertical);
-        const nearNodes: MeasuredNode[] = [];
+        const nearNodes: Array<{ node: Text; span: LineInterval }> = [];
         const boundaryRects: LineInterval[] = [];
         let lastBeforeScanIdx = startIdx > 0 ? startIdx - 1 : -1;
         let firstAfterScanIdx = -1;
@@ -396,14 +326,7 @@ export class ReadZoneDimmer {
         for (let i = startIdx; i < textNodes.length; i++) {
             const node = textNodes[i];
             const span = measureNodeSpan(
-                probe,
-                node,
-                currentOffset,
-                viewportWidth,
-                vertical,
-                boundaryRects,
-                scanStart,
-                scanEnd
+                probe, node, currentOffset, viewportWidth, vertical, boundaryRects, scanStart, scanEnd
             );
             if (!span) continue;
 
@@ -414,19 +337,17 @@ export class ReadZoneDimmer {
             }
             if (span.start > scanEnd) {
                 if (firstAfterScanIdx < 0) firstAfterScanIdx = i;
-                consecutivePastScanEnd += 1;
-                if (consecutivePastScanEnd >= 4) break;
+                if (++consecutivePastScanEnd >= 4) break;
                 continue;
             }
 
             consecutivePastScanEnd = 0;
-            nearNodes.push({ index: i, node, span });
+            nearNodes.push({ node, span });
         }
 
-        const mergedBoundaryLines = mergeLineIntervals(boundaryRects);
-        const cutLogical = resolveInterLineCut(direction, boundary, mergedBoundaryLines);
-
+        const cutLogical = resolveInterLineCut(direction, boundary, mergeLineIntervals(boundaryRects));
         const range = document.createRange();
+
         if (direction === 'next') {
             let endNode: Text | null = null;
             let endOffset = 0;
@@ -441,13 +362,7 @@ export class ReadZoneDimmer {
                     endOffset = len;
                 } else {
                     const splitOffset = findLineSplitOffset(
-                        probe,
-                        node,
-                        'next',
-                        cutLogical,
-                        currentOffset,
-                        viewportWidth,
-                        vertical
+                        probe, node, 'next', cutLogical, currentOffset, viewportWidth, vertical
                     );
                     if (splitOffset > 0) {
                         endNode = node;
@@ -460,12 +375,10 @@ export class ReadZoneDimmer {
                 endNode = textNodes[lastBeforeScanIdx];
                 endOffset = endNode.nodeValue?.length ?? 0;
             }
-
             if (!endNode || endOffset <= 0) {
                 this.clear();
                 return false;
             }
-
             range.setStart(textNodes[0], 0);
             range.setEnd(endNode, endOffset);
         } else {
@@ -483,13 +396,7 @@ export class ReadZoneDimmer {
                     break;
                 }
                 const splitOffset = findLineSplitOffset(
-                    probe,
-                    node,
-                    'prev',
-                    cutLogical,
-                    currentOffset,
-                    viewportWidth,
-                    vertical
+                    probe, node, 'prev', cutLogical, currentOffset, viewportWidth, vertical
                 );
                 if (splitOffset < len) {
                     startNode = node;
@@ -502,14 +409,12 @@ export class ReadZoneDimmer {
                 startNode = textNodes[firstAfterScanIdx];
                 startOffset = 0;
             }
-
             const lastNode = textNodes[textNodes.length - 1];
             const lastLen = lastNode.nodeValue?.length ?? 0;
             if (!startNode || lastLen <= 0) {
                 this.clear();
                 return false;
             }
-
             range.setStart(startNode, startOffset);
             range.setEnd(lastNode, lastLen);
         }

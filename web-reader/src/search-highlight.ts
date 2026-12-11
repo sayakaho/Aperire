@@ -37,9 +37,8 @@ interface FoundMatch {
 
 const HIGHLIGHT_HIT_NAME = 'mr-search-hit';
 const HIGHLIGHT_ACTIVE_NAME = 'mr-search-active';
-const MARK_CLASS = 'mr-search-hit';
-const MARK_ACTIVE_CLASS = 'mr-search-hit-active';
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'RT', 'RP']);
+const WHITESPACE_NEEDS_NORM_REGEX = /^\s|\s$|[\r\n\t]|\s{2,}/;
 
 export function supportsCustomHighlightApi(): boolean {
     return (
@@ -50,86 +49,10 @@ export function supportsCustomHighlightApi(): boolean {
     );
 }
 
-export function clearMarkElements(markClass: string, root?: ParentNode | null): void {
-    const scope = root ?? (typeof document !== 'undefined' ? document.body : null);
-    if (!scope || typeof scope.querySelectorAll !== 'function') return;
-
-    const marks = scope.querySelectorAll<HTMLElement>(`mark.${markClass}`);
-    if (marks.length === 0) return;
-
-    const parentsToNormalize = new Set<Node>();
-    for (let i = 0; i < marks.length; i++) {
-        const mark = marks[i];
-        const parent = mark.parentNode;
-        if (!parent) continue;
-        while (mark.firstChild) {
-            parent.insertBefore(mark.firstChild, mark);
-        }
-        parent.removeChild(mark);
-        parentsToNormalize.add(parent);
-    }
-    parentsToNormalize.forEach((parent) => {
-        if (typeof (parent as Element).normalize === 'function') {
-            parent.normalize();
-        }
-    });
-}
-
-export function wrapRangeWithMarkClass(range: Range, className: string): HTMLElement | null {
-    if (typeof document === 'undefined' || typeof document.createTreeWalker !== 'function') return null;
-
-    const slices: Array<{ node: Text; start: number; end: number }> = [];
-    const root = range.commonAncestorContainer;
-
-    if (root.nodeType === 3) {
-        slices.push({
-            node: root as Text,
-            start: range.startOffset,
-            end: range.endOffset
-        });
-    } else {
-        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        let current = walker.nextNode() as Text | null;
-        while (current) {
-            const len = current.nodeValue?.length ?? 0;
-            if (len > 0 && range.intersectsNode(current)) {
-                const start = current === range.startContainer ? range.startOffset : 0;
-                const end = current === range.endContainer ? range.endOffset : len;
-                if (end > start) {
-                    slices.push({ node: current, start, end });
-                }
-            }
-            current = walker.nextNode() as Text | null;
-        }
-    }
-
-    let firstMark: HTMLElement | null = null;
-    for (let i = slices.length - 1; i >= 0; i--) {
-        const slice = slices[i];
-        const parent = slice.node.parentNode;
-        if (!parent) continue;
-        let targetNode = slice.node;
-        if (slice.end < (targetNode.nodeValue?.length ?? 0)) {
-            targetNode.splitText(slice.end);
-        }
-        if (slice.start > 0) {
-            targetNode = targetNode.splitText(slice.start);
-        }
-        const mark = document.createElement('mark');
-        mark.className = className;
-        parent.replaceChild(mark, targetNode);
-        mark.appendChild(targetNode);
-        firstMark = mark;
-    }
-    return firstMark;
-}
-
-export function clearSearchHighlights(root?: ParentNode | null): void {
-    if (supportsCustomHighlightApi()) {
-        CSS.highlights.delete(HIGHLIGHT_HIT_NAME);
-        CSS.highlights.delete(HIGHLIGHT_ACTIVE_NAME);
-    }
-    clearMarkElements(MARK_CLASS, root);
+export function clearSearchHighlights(): void {
+    if (!supportsCustomHighlightApi()) return;
+    CSS.highlights.delete(HIGHLIGHT_HIT_NAME);
+    CSS.highlights.delete(HIGHLIGHT_ACTIVE_NAME);
 }
 
 function collectBlockSegments(
@@ -157,7 +80,18 @@ function collectBlockSegments(
     }
 }
 
-export function buildBlockTextModel(block: HTMLElement, blockSet: Set<HTMLElement>): BlockTextModel | null {
+function containsAllTokens(lowerHaystack: string, tokens: readonly string[]): boolean {
+    for (let i = 0; i < tokens.length; i++) {
+        if (lowerHaystack.indexOf(tokens[i]) < 0) return false;
+    }
+    return true;
+}
+
+export function buildBlockTextModel(
+    block: HTMLElement,
+    blockSet: Set<HTMLElement>,
+    prefilterTokens?: readonly string[]
+): BlockTextModel | null {
     if (typeof document === 'undefined' || typeof document.createRange !== 'function') {
         return null;
     }
@@ -172,8 +106,12 @@ export function buildBlockTextModel(block: HTMLElement, blockSet: Set<HTMLElemen
     }
     if (!rawTotal) return null;
 
-    if (!/^\s|\s$|[\r\n\t]|\s{2,}/.test(rawTotal)) {
-        const offsets: number[] = new Array(segments.length);
+    if (prefilterTokens && prefilterTokens.length > 0 && !containsAllTokens(rawTotal.toLowerCase(), prefilterTokens)) {
+        return null;
+    }
+
+    if (!WHITESPACE_NEEDS_NORM_REGEX.test(rawTotal)) {
+        const offsets = new Array<number>(segments.length);
         let acc = 0;
         for (let i = 0; i < segments.length; i++) {
             offsets[i] = acc;
@@ -183,8 +121,7 @@ export function buildBlockTextModel(block: HTMLElement, blockSet: Set<HTMLElemen
             for (let i = 0; i < segments.length; i++) {
                 const start = offsets[i];
                 const len = segments[i].text.length;
-                const match = isEnd ? offset <= start + len : offset < start + len;
-                if (match || i === segments.length - 1) {
+                if ((isEnd ? offset <= start + len : offset < start + len) || i === segments.length - 1) {
                     return { node: segments[i].node, offset: Math.max(0, Math.min(len, offset - start)) };
                 }
             }
@@ -261,10 +198,6 @@ export function buildBlockTextModel(block: HTMLElement, blockSet: Set<HTMLElemen
     };
 }
 
-export function getClientRectFromRange(range: Range): DOMRect | null {
-    return getElementFirstRect(range);
-}
-
 function selectActiveMatch(
     matches: FoundMatch[],
     chapterIndex: number,
@@ -290,26 +223,32 @@ function selectActiveMatch(
 export function applySearchHighlightsToSection(
     section: HTMLElement | null | undefined,
     chapterIndex: number,
-    target: SearchHighlightTarget | null | undefined
+    target: SearchHighlightTarget | null | undefined,
+    cachedBlocks?: readonly HTMLElement[]
 ): SearchHighlightResult {
-    clearSearchHighlights(section);
+    clearSearchHighlights();
 
-    if (!section || !target) return { totalMatches: 0, activeAnchor: null };
-    const query = target.query.trim();
-    if (!query || typeof section.querySelectorAll !== 'function') {
+    if (!section || !target || !supportsCustomHighlightApi()) {
         return { totalMatches: 0, activeAnchor: null };
     }
+    const query = target.query.trim();
+    if (!query) return { totalMatches: 0, activeAnchor: null };
 
-    const blocks = Array.from(section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+    const blocks = cachedBlocks && cachedBlocks.length > 0
+        ? cachedBlocks
+        : (typeof section.querySelectorAll === 'function'
+            ? Array.from(section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR))
+            : []);
     if (blocks.length === 0) return { totalMatches: 0, activeAnchor: null };
 
     const blockSet = new Set(blocks);
     const lowerQuery = query.toLowerCase();
+    const prefilterTokens = lowerQuery.split(/\s+/).filter(Boolean);
     const matches: FoundMatch[] = [];
     let occurrenceInChapter = 0;
 
     for (let blockIndex = 0; blockIndex < blocks.length; blockIndex++) {
-        const model = buildBlockTextModel(blocks[blockIndex], blockSet);
+        const model = buildBlockTextModel(blocks[blockIndex], blockSet, prefilterTokens);
         if (!model) continue;
 
         const lowerText = model.normalized.toLowerCase();
@@ -335,35 +274,18 @@ export function applySearchHighlightsToSection(
     if (matches.length === 0) return { totalMatches: 0, activeAnchor: null };
 
     const activeMatch = selectActiveMatch(matches, chapterIndex, target);
-
-    if (supportsCustomHighlightApi()) {
-        const otherRanges = matches.filter((m) => m !== activeMatch).map((m) => m.range);
-        if (otherRanges.length > 0) {
-            CSS.highlights.set(HIGHLIGHT_HIT_NAME, new Highlight(...otherRanges));
-        }
-        if (activeMatch) {
-            CSS.highlights.set(HIGHLIGHT_ACTIVE_NAME, new Highlight(activeMatch.range));
-        }
-        return {
-            totalMatches: matches.length,
-            activeAnchor: activeMatch
-                ? { blockIndex: activeMatch.blockIndex, getClientRect: () => getElementFirstRect(activeMatch.range) }
-                : null
-        };
+    const otherRanges = matches.filter((m) => m !== activeMatch).map((m) => m.range);
+    if (otherRanges.length > 0) {
+        CSS.highlights.set(HIGHLIGHT_HIT_NAME, new Highlight(...otherRanges));
     }
-
-    let activeMark: HTMLElement | null = null;
-    for (let i = matches.length - 1; i >= 0; i--) {
-        const m = matches[i];
-        const isActive = m === activeMatch;
-        const mark = wrapRangeWithMarkClass(m.range, isActive ? `${MARK_CLASS} ${MARK_ACTIVE_CLASS}` : MARK_CLASS);
-        if (isActive && mark) activeMark = mark;
+    if (activeMatch) {
+        CSS.highlights.set(HIGHLIGHT_ACTIVE_NAME, new Highlight(activeMatch.range));
     }
 
     return {
         totalMatches: matches.length,
         activeAnchor: activeMatch
-            ? { blockIndex: activeMatch.blockIndex, getClientRect: () => getElementFirstRect(activeMark) }
+            ? { blockIndex: activeMatch.blockIndex, getClientRect: () => getElementFirstRect(activeMatch.range) }
             : null
     };
 }

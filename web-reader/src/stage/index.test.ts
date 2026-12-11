@@ -602,7 +602,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         await harness.flushMicrotasks();
 
         expect(manager.isTransitioning()).toBe(true);
-        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isStageSettled()).toBe(false);
         expect(manager.getStageEpoch()).toBe(1);
 
         const nav1 = manager.navigate({
@@ -616,7 +616,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         await Promise.all([nav0, nav1]);
 
         expect(manager.getCurrentChapterIndex()).toBe(1);
-        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.isStageSettled()).toBe(true);
         expect(manager.isTransitioning()).toBe(false);
         const offsetAfterNav = manager.pagedLayout.getCurrentOffsetX();
         expect(offsetAfterNav).toBeGreaterThan(0);
@@ -651,14 +651,14 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         });
 
         expect(manager.isTransitioning()).toBe(true);
-        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isStageSettled()).toBe(false);
         expect(harness.historyCalls.length).toBe(0);
 
         rejectFetch(new Error('Network down'));
 
         await expect(navPromise).rejects.toThrow('Network down');
         expect(harness.historyCalls.length).toBe(0);
-        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isStageSettled()).toBe(false);
         expect(manager.isTransitioning()).toBe(false);
         expect(manager.getStagePhase()).toEqual({ kind: 'uninitialized' });
         expect(harness.outboundEvents).toContainEqual({
@@ -676,7 +676,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         });
 
         expect(harness.historyCalls.length).toBe(0);
-        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isStageSettled()).toBe(false);
         expect(manager.isTransitioning()).toBe(false);
         expect(manager.getStagePhase()).toEqual({ kind: 'uninitialized' });
         expect(harness.outboundEvents).toContainEqual({
@@ -692,7 +692,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         await harness.flushAllRafs();
         await initNav;
         harness.historyCalls.length = 0;
-        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.isStageSettled()).toBe(true);
         expect(manager.getCurrentChapterIndex()).toBe(0);
 
         (globalThis as any).fetch = () => Promise.reject(new Error('404 Not Found'));
@@ -704,7 +704,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         })).rejects.toThrow('404 Not Found');
 
         expect(manager.getCurrentChapterIndex()).toBe(0);
-        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.isStageSettled()).toBe(true);
         expect(manager.isTransitioning()).toBe(false);
         expect(harness.historyCalls).toEqual([]);
         expect(harness.outboundEvents).toContainEqual({
@@ -728,7 +728,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         });
 
         expect(harness.historyCalls).toEqual([]);
-        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isStageSettled()).toBe(false);
         expect(manager.isTransitioning()).toBe(true);
 
         resolveFetch({
@@ -740,14 +740,14 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
 
         expect(harness.historyCalls).toEqual(['https://reader.aperire.local/books/book-test/ch2.xhtml?__chapter=2']);
         expect(manager.isTransitioning()).toBe(true);
-        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isStageSettled()).toBe(false);
 
         harness.pendingImages.get(slowCh2Img)!.resolveLoad();
         await harness.flushAllRafs();
         await navPromise;
 
         expect(manager.isTransitioning()).toBe(false);
-        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.isStageSettled()).toBe(true);
         expect(manager.getCurrentChapterIndex()).toBe(2);
         expect(harness.outboundEvents).toContainEqual({
             type: 'NAV_ACK',
@@ -764,7 +764,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         await harness.flushAllRafs();
         await navSized;
 
-        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.isStageSettled()).toBe(true);
         expect(manager.getCurrentChapterIndex()).toBe(3);
         expect(harness.outboundEvents).toContainEqual({
             type: 'NAV_ACK',
@@ -804,7 +804,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         await restorePromise;
 
         expect(manager.isTransitioning()).toBe(false);
-        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.isStageSettled()).toBe(true);
 
         const progressEvents = harness.outboundEvents.filter((e) => e.type === 'PROGRESS_CHANGED');
         expect(progressEvents.length).toBeGreaterThanOrEqual(1);
@@ -832,7 +832,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
 
         await expect(restorePromise).rejects.toThrow('Layout explode');
         expect(manager.isTransitioning()).toBe(false);
-        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.isStageSettled()).toBe(true);
         expect(harness.outboundEvents).toContainEqual({
             type: 'NAV_ACK',
             data: { requestId: 25, chapterIndex: 0, success: false, error: 'Layout explode' }
@@ -891,7 +891,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         await Promise.all([firstNav, sameChapterSeek]);
 
         expect(manager.isTransitioning()).toBe(false);
-        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.isStageSettled()).toBe(true);
         expect(manager.pagedLayout.getCurrentOffsetX()).toBeGreaterThan(0);
         const acks = harness.outboundEvents.filter((e) => e.type === 'NAV_ACK');
         expect(acks).toEqual([
@@ -921,7 +921,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         await harness.flushAllRafs();
         await navPromise;
 
-        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isStageSettled()).toBe(false);
         expect(manager.isTransitioning()).toBe(false);
         expect(harness.historyCalls).toEqual([]);
         expect(harness.outboundEvents).toEqual([]);
@@ -959,7 +959,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
 
         expect(manager.getCurrentChapterIndex()).toBe(2);
         expect(manager.isTransitioning()).toBe(false);
-        expect(manager.isStageInitialized()).toBe(true);
+        expect(manager.isStageSettled()).toBe(true);
         expect(harness.historyCalls).toEqual(['https://reader.aperire.local/books/book-test/ch2.xhtml?__chapter=2']);
         expect(harness.outboundEvents.filter((e) => e.type === 'NAV_ACK')).toEqual([
             { type: 'NAV_ACK', data: { requestId: 61, chapterIndex: 2, success: true } }
@@ -1028,7 +1028,7 @@ describe('StageManager Async Initialization, stageEpoch Guard & Seek Race Elimin
         expect(styleEl.textContent).toBe('');
         expect(harness.sections.length).toBe(0);
         expect(manager.cache.has(0)).toBe(false);
-        expect(manager.isStageInitialized()).toBe(false);
+        expect(manager.isStageSettled()).toBe(false);
     });
 
     it('should force clear active selection before async load and before mount on cross-chapter navigate()', async () => {

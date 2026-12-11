@@ -1,3 +1,4 @@
+import { isNativePageTurnAnimation, type PageTurnAnimationType } from './types';
 import { getViewportWidth } from './utils';
 
 export interface TransitionOptions {
@@ -17,19 +18,13 @@ export const PageMotionTokens = {
     EmphasizedDecelerate: 'cubic-bezier(0.05, 0.7, 0.1, 1.0)',
     SpringBack: 'cubic-bezier(0.2, 0.8, 0.2, 1.0)',
     DefaultPageDuration: 200,
-    FadeDuration: 160,
     MinDuration: 120,
     MaxDuration: 320,
 };
 
-export function computeTransitionDuration(remainingPx: number, absVelocity: number): number {
-    if (absVelocity < 0.05) return PageMotionTokens.DefaultPageDuration;
-    return Math.round(Math.min(PageMotionTokens.MaxDuration, Math.max(PageMotionTokens.MinDuration, remainingPx / absVelocity)));
-}
-
 /**
  * 垂直阅读模式 RAF 临界阻尼弹簧数值积分物理常数。
- * 对齐 Compose [Spring.StiffnessMediumLow] (k ≈ 180) 与 [Spring.DampingRatioNoBouncy] (ζ = 1.0, c = 2*sqrt(k) ≈ 26.83)。
+ * 对齐 Compose Spring.StiffnessMediumLow (k ≈ 180) 与 DampingRatioNoBouncy (ζ = 1.0, c = 2*sqrt(k) ≈ 26.83)。
  */
 export const SpringPhysicsTokens = {
     Stiffness: 180,
@@ -39,21 +34,11 @@ export const SpringPhysicsTokens = {
     RestDistanceThreshold: 1.0,
 };
 
-function ensureOverlayLayer(id: string): HTMLElement {
-    let el = document.getElementById(id);
-    if (!el) {
-        el = document.createElement('div');
-        el.id = id;
-        document.body.appendChild(el);
-    }
-    return el;
-}
-
-export function ensureAnimationLayers(): { scrim: HTMLElement; shadow: HTMLElement } {
-    return {
-        scrim: ensureOverlayLayer('mr-page-scrim'),
-        shadow: ensureOverlayLayer('mr-cover-shadow'),
-    };
+export function computeTransitionDuration(remainingPx: number, absVelocity: number): number {
+    if (absVelocity < 0.05) return PageMotionTokens.DefaultPageDuration;
+    return Math.round(
+        Math.min(PageMotionTokens.MaxDuration, Math.max(PageMotionTokens.MinDuration, remainingPx / absVelocity))
+    );
 }
 
 const stageMotionGenerations = new WeakMap<HTMLElement, number>();
@@ -81,38 +66,6 @@ function formatTranslate3d(x: number, y: number = 0): string {
     return `translate3d(${x === 0 ? '0px' : `${x}px`}, ${y === 0 ? '0' : `${y}px`}, 0)`;
 }
 
-export function resetAnimationLayers(stage?: HTMLElement | null, baseTranslateX?: number, baseTranslateY: number = 0): void {
-    if (stage) {
-        bumpStageGeneration(stage);
-        cancelActiveAnimations(stage);
-        if (stage.style) {
-            if (typeof baseTranslateX === 'number') {
-                stage.style.transform = formatTranslate3d(baseTranslateX, baseTranslateY);
-            }
-            stage.style.opacity = '1';
-        }
-    }
-    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
-    const shadow = document.getElementById('mr-cover-shadow');
-    if (shadow) {
-        cancelActiveAnimations(shadow);
-        shadow.style.opacity = '0';
-        shadow.style.transform = 'translate3d(-9999px, 0, 0)';
-    }
-    const scrim = document.getElementById('mr-page-scrim');
-    if (scrim) {
-        cancelActiveAnimations(scrim);
-        scrim.style.opacity = '0';
-    }
-}
-
-const DEFAULT_CHAPTER_TRANSITION: Readonly<Required<TransitionOptions>> = {
-    duration: MotionTokens.DefaultDuration,
-    easing: MotionTokens.EmphasizedDecelerate,
-    mode: 'subtle-slide',
-    verticalWriting: false,
-};
-
 function handleAnimationFinished(anim: Animation): Promise<boolean> {
     return anim.finished.then(() => true).catch((err: unknown) => {
         if ((err instanceof DOMException || err instanceof Error) && err.name === 'AbortError') {
@@ -122,45 +75,41 @@ function handleAnimationFinished(anim: Animation): Promise<boolean> {
     });
 }
 
-function fadeLayerToZero(el: HTMLElement, duration: number, easing: string): Promise<boolean> | null {
-    const alpha = parseFloat(el.style.opacity || '0');
-    if (alpha <= 0) return null;
-    return handleAnimationFinished(el.animate([{ opacity: alpha }, { opacity: 0 }], { duration, easing, fill: 'none' }));
+export function resetAnimationLayers(
+    stage?: HTMLElement | null,
+    baseTranslateX?: number,
+    baseTranslateY: number = 0
+): void {
+    if (!stage) return;
+    bumpStageGeneration(stage);
+    cancelActiveAnimations(stage);
+    if (stage.style) {
+        if (typeof baseTranslateX === 'number') {
+            stage.style.transform = formatTranslate3d(baseTranslateX, baseTranslateY);
+        }
+        stage.style.opacity = '1';
+    }
 }
 
 export function applyDragFollow(
     stage: HTMLElement,
     baseTranslateX: number,
     dx: number,
-    animType: string,
+    animType: PageTurnAnimationType,
     baseTranslateY: number = 0
 ): void {
-    if (animType === 'none' || animType === 'curl') return;
-
+    if (animType === 'none') return;
     bumpStageGeneration(stage);
     cancelActiveAnimations(stage);
-    const currentTranslateX = baseTranslateX + dx;
-    if (animType === 'slide') {
-        stage.style.transform = formatTranslate3d(currentTranslateX, baseTranslateY);
-    } else if (animType === 'cover') {
-        const { shadow, scrim } = ensureAnimationLayers();
-        cancelActiveAnimations(shadow);
-        cancelActiveAnimations(scrim);
-        stage.style.transform = formatTranslate3d(currentTranslateX, baseTranslateY);
-        shadow.style.opacity = '1';
-        const w = getViewportWidth();
-        if (dx < 0) {
-            shadow.style.transform = `translate3d(${w + dx}px, 0, 0)`;
-            scrim.style.opacity = Math.min(0.28, (Math.abs(dx) / w) * 0.28).toString();
-        } else {
-            shadow.style.transform = `translate3d(${dx}px, 0, 0)`;
-            scrim.style.opacity = '0';
-        }
-    } else if (animType === 'fade') {
-        const w = getViewportWidth();
-        stage.style.opacity = Math.max(0.65, 1 - (Math.abs(dx) / w) * 0.35).toString();
-    }
+    stage.style.transform = formatTranslate3d(baseTranslateX + dx, baseTranslateY);
 }
+
+const DEFAULT_CHAPTER_TRANSITION: Readonly<Required<TransitionOptions>> = {
+    duration: MotionTokens.DefaultDuration,
+    easing: MotionTokens.EmphasizedDecelerate,
+    mode: 'subtle-slide',
+    verticalWriting: false,
+};
 
 export function animateChapterTransition(
     enteringSection: HTMLElement,
@@ -168,24 +117,27 @@ export function animateChapterTransition(
     options?: TransitionOptions
 ): Promise<void> {
     const opts = { ...DEFAULT_CHAPTER_TRANSITION, ...options };
-    if (opts.mode === 'none' || !opts.duration || opts.duration <= 0 || direction === 'jump' || typeof enteringSection.animate !== 'function') {
+    if (
+        opts.mode === 'none' ||
+        !opts.duration ||
+        opts.duration <= 0 ||
+        direction === 'jump' ||
+        typeof enteringSection.animate !== 'function'
+    ) {
         return Promise.resolve();
     }
 
-    let keyframes: Keyframe[];
-    if (opts.mode === 'fade') {
-        keyframes = [{ opacity: 0.6 }, { opacity: 1.0 }];
-    } else if (opts.verticalWriting) {
-        keyframes = [
-            { transform: `translateX(${direction === 'next' ? '-28px' : '28px'})`, opacity: 0.75 },
-            { transform: 'translateX(0)', opacity: 1.0 }
-        ];
-    } else {
-        keyframes = [
-            { transform: `translateY(${direction === 'next' ? '28px' : '-28px'})`, opacity: 0.75 },
-            { transform: 'translateY(0)', opacity: 1.0 }
-        ];
-    }
+    const keyframes: Keyframe[] = opts.mode === 'fade'
+        ? [{ opacity: 0.6 }, { opacity: 1.0 }]
+        : opts.verticalWriting
+            ? [
+                { transform: `translateX(${direction === 'next' ? '-28px' : '28px'})`, opacity: 0.75 },
+                { transform: 'translateX(0)', opacity: 1.0 }
+            ]
+            : [
+                { transform: `translateY(${direction === 'next' ? '28px' : '-28px'})`, opacity: 0.75 },
+                { transform: 'translateY(0)', opacity: 1.0 }
+            ];
 
     const animation = enteringSection.animate(keyframes, {
         duration: opts.duration,
@@ -195,129 +147,24 @@ export function animateChapterTransition(
     return handleAnimationFinished(animation).then(() => {});
 }
 
-export function animateSlideTransition(
+function animateStageTranslate(
     stage: HTMLElement,
     fromTranslateX: number,
     toTranslateX: number,
-    duration = PageMotionTokens.DefaultPageDuration,
+    duration: number,
+    easing: string,
     translateY: number = 0
 ): Promise<void> {
     stage.style.transform = formatTranslate3d(toTranslateX, translateY);
     if (typeof stage.animate !== 'function') return Promise.resolve();
-    const anim = stage.animate([
-        { transform: formatTranslate3d(fromTranslateX, translateY) },
-        { transform: formatTranslate3d(toTranslateX, translateY) }
-    ], {
-        duration,
-        easing: PageMotionTokens.EmphasizedDecelerate,
-        fill: 'none',
-    });
+    const anim = stage.animate(
+        [
+            { transform: formatTranslate3d(fromTranslateX, translateY) },
+            { transform: formatTranslate3d(toTranslateX, translateY) }
+        ],
+        { duration, easing, fill: 'none' }
+    );
     return handleAnimationFinished(anim).then(() => {});
-}
-
-export function animateCoverTransition(
-    stage: HTMLElement,
-    shadow: HTMLElement,
-    scrim: HTMLElement,
-    direction: 'next' | 'prev',
-    fromTranslateX: number,
-    toTranslateX: number,
-    dragDx: number,
-    duration = PageMotionTokens.DefaultPageDuration,
-    distance = getViewportWidth(),
-    translateY: number = 0,
-    isRtl: boolean = false
-): Promise<void> {
-    stage.style.transform = formatTranslate3d(toTranslateX, translateY);
-    if (typeof stage.animate !== 'function') return Promise.resolve();
-
-    const movingRightward = isRtl ? direction === 'next' : direction === 'prev';
-    const shadowFromX = movingRightward ? dragDx : (distance + dragDx);
-    const shadowToX = movingRightward ? distance : 0;
-    const timing: KeyframeAnimationOptions = { duration, easing: PageMotionTokens.EmphasizedDecelerate, fill: 'none' };
-
-    return Promise.all([
-        handleAnimationFinished(stage.animate([
-            { transform: formatTranslate3d(fromTranslateX, translateY) },
-            { transform: formatTranslate3d(toTranslateX, translateY) }
-        ], timing)),
-        handleAnimationFinished(shadow.animate([
-            { transform: `translate3d(${shadowFromX}px, 0, 0)`, opacity: 1 },
-            { transform: `translate3d(${shadowToX}px, 0, 0)`, opacity: 0 }
-        ], timing)),
-        handleAnimationFinished(scrim.animate([
-            { opacity: parseFloat(scrim.style.opacity || '0') },
-            { opacity: 0 }
-        ], timing)),
-    ]).then(() => {});
-}
-
-export function animateSpringBack(
-    stage: HTMLElement,
-    shadow: HTMLElement,
-    scrim: HTMLElement,
-    fromTranslateX: number,
-    toTranslateX: number,
-    duration = 160,
-    translateY: number = 0
-): Promise<void> {
-    stage.style.transform = formatTranslate3d(toTranslateX, translateY);
-    if (typeof stage.animate !== 'function') return Promise.resolve();
-
-    const anims: Promise<boolean>[] = [
-        handleAnimationFinished(stage.animate([
-            { transform: formatTranslate3d(fromTranslateX, translateY) },
-            { transform: formatTranslate3d(toTranslateX, translateY) }
-        ], { duration, easing: PageMotionTokens.SpringBack, fill: 'none' }))
-    ];
-    const shadowFade = fadeLayerToZero(shadow, duration, PageMotionTokens.SpringBack);
-    if (shadowFade) anims.push(shadowFade);
-    const scrimFade = fadeLayerToZero(scrim, duration, PageMotionTokens.SpringBack);
-    if (scrimFade) anims.push(scrimFade);
-    return Promise.all(anims).then(() => {});
-}
-
-export function animateFadeTransition(
-    stage: HTMLElement,
-    toTranslateX: number,
-    onMidpoint?: () => void,
-    duration = PageMotionTokens.FadeDuration,
-    isCurrentGeneration?: () => boolean,
-    toTranslateY: number = 0
-): Promise<void> {
-    const entryStageGen = getStageGeneration(stage);
-    const isCurrent = () =>
-        getStageGeneration(stage) === entryStageGen &&
-        (isCurrentGeneration ? isCurrentGeneration() : true);
-
-    if (!isCurrent()) return Promise.resolve();
-
-    const applyTransform = () => {
-        stage.style.transform = formatTranslate3d(toTranslateX, toTranslateY);
-        onMidpoint?.();
-    };
-    if (typeof stage.animate !== 'function') {
-        applyTransform();
-        return Promise.resolve();
-    }
-
-    const half = Math.max(50, Math.floor(duration / 2));
-    const fadeOut = stage.animate([
-        { opacity: parseFloat(stage.style.opacity || '1') },
-        { opacity: 0 }
-    ], { duration: half, easing: 'ease-in', fill: 'none' });
-
-    return handleAnimationFinished(fadeOut).then((completed) => {
-        if (!completed || !isCurrent()) return;
-        applyTransform();
-        if (!isCurrent()) return;
-        const fadeIn = stage.animate([{ opacity: 0 }, { opacity: 1 }], {
-            duration: half,
-            easing: 'ease-out',
-            fill: 'none',
-        });
-        return handleAnimationFinished(fadeIn).then(() => {});
-    });
 }
 
 export interface PageTurnOptions {
@@ -326,7 +173,7 @@ export interface PageTurnOptions {
     fromOffsetX: number;
     toOffsetX: number;
     direction: 'next' | 'prev';
-    animType: 'slide' | 'cover' | 'fade' | 'curl' | 'none';
+    animType: PageTurnAnimationType;
     step: number;
     axis?: 'x' | 'y';
     isRtl?: boolean;
@@ -345,10 +192,9 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
         toOffsetX,
         direction,
         animType,
-        step,
         axis = 'x',
         isRtl = false,
-        duration: explicitDuration,
+        duration = PageMotionTokens.DefaultPageDuration,
         onCommitTarget,
         onStartAnimation,
         onEndAnimation,
@@ -358,23 +204,24 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
     if (isCurrentGeneration && !isCurrentGeneration()) return Promise.resolve();
 
     const isVerticalAxis = axis === 'y';
-    const vw = getViewportWidth();
     const toTranslateX = isVerticalAxis ? 0 : -toOffsetX;
     const toTranslateY = isVerticalAxis ? -toOffsetX : 0;
 
+    // cover/fade/curl 由 NativePageTurnController 负责，Web 侧回退时零延迟直达终态
+    if (animType === 'none' || isNativePageTurnAnimation(animType)) {
+        resetAnimationLayers(stage, toTranslateX, toTranslateY);
+        onCommitTarget?.(toOffsetX);
+        return Promise.resolve();
+    }
+
     let fromTranslateX: number;
     if (isVerticalAxis) {
+        const vw = getViewportWidth();
         const movingRightward = isRtl ? direction === 'next' : direction === 'prev';
         const remainingEnter = Math.max(0, vw - Math.min(vw, Math.abs(dragDx)));
         fromTranslateX = movingRightward ? -remainingEnter : remainingEnter;
     } else {
         fromTranslateX = -fromOffsetX + dragDx;
-    }
-
-    if (animType === 'none' || animType === 'curl') {
-        resetAnimationLayers(stage, toTranslateX, toTranslateY);
-        onCommitTarget?.(toOffsetX);
-        return Promise.resolve();
     }
 
     const motionGen = bumpStageGeneration(stage);
@@ -386,38 +233,17 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
     onStartAnimation?.();
     if (!isCurrent()) return Promise.resolve();
 
-    const distance = isVerticalAxis
-        ? vw
-        : (Math.abs(toOffsetX - fromOffsetX) > 0 ? Math.abs(toOffsetX - fromOffsetX) : step);
-    const dur = explicitDuration ?? PageMotionTokens.DefaultPageDuration;
+    onCommitTarget?.(toOffsetX);
+    if (!isCurrent()) return Promise.resolve();
 
-    let animationPromise: Promise<void>;
-    if (animType === 'fade') {
-        animationPromise = animateFadeTransition(
-            stage,
-            toTranslateX,
-            () => { if (isCurrent()) onCommitTarget?.(toOffsetX); },
-            dur,
-            isCurrent,
-            toTranslateY
-        );
-    } else if (animType === 'cover') {
-        const { shadow, scrim } = ensureAnimationLayers();
-        cancelActiveAnimations(shadow);
-        cancelActiveAnimations(scrim);
-        onCommitTarget?.(toOffsetX);
-        if (!isCurrent()) return Promise.resolve();
-        animationPromise = animateCoverTransition(
-            stage, shadow, scrim, direction, fromTranslateX, toTranslateX, dragDx, dur, distance, toTranslateY, isRtl
-        );
-    } else {
-        onCommitTarget?.(toOffsetX);
-        if (!isCurrent()) return Promise.resolve();
-        animationPromise = animateSlideTransition(stage, fromTranslateX, toTranslateX, dur, toTranslateY);
-    }
-
-    // 已被后续操作覆写的动画在 .finished 微任务中严格空操作，防止覆盖新变换或提前释放动画锁
-    return animationPromise.finally(() => {
+    return animateStageTranslate(
+        stage,
+        fromTranslateX,
+        toTranslateX,
+        duration,
+        PageMotionTokens.EmphasizedDecelerate,
+        toTranslateY
+    ).finally(() => {
         if (!isCurrent()) return;
         resetAnimationLayers(stage, toTranslateX, toTranslateY);
         onEndAnimation?.();
@@ -429,7 +255,7 @@ export interface SpringBackOptions {
     baseTranslateX: number;
     baseTranslateY?: number;
     dragDx: number;
-    animType: 'slide' | 'cover' | 'fade' | 'curl' | 'none';
+    animType: PageTurnAnimationType;
     onStartAnimation?: () => void;
     onEndAnimation?: () => void;
     isCurrentGeneration?: () => boolean;
@@ -449,7 +275,7 @@ export function executeSpringBackTransition(options: SpringBackOptions): Promise
 
     if (isCurrentGeneration && !isCurrentGeneration()) return Promise.resolve();
 
-    if (animType === 'none' || animType === 'curl') {
+    if (animType === 'none') {
         resetAnimationLayers(stage, baseTranslateX, baseTranslateY);
         return Promise.resolve();
     }
@@ -463,23 +289,14 @@ export function executeSpringBackTransition(options: SpringBackOptions): Promise
     onStartAnimation?.();
     if (!isCurrent()) return Promise.resolve();
 
-    const fromTranslateX = baseTranslateX + dragDx;
-    let animPromise: Promise<void>;
-    if (animType === 'fade') {
-        animPromise = typeof stage.animate === 'function'
-            ? handleAnimationFinished(stage.animate(
-                [{ opacity: stage.style.opacity || '1' }, { opacity: '1' }],
-                { duration: 120, easing: PageMotionTokens.SpringBack, fill: 'none' }
-            )).then(() => {})
-            : Promise.resolve();
-    } else {
-        const { shadow, scrim } = ensureAnimationLayers();
-        cancelActiveAnimations(shadow);
-        cancelActiveAnimations(scrim);
-        animPromise = animateSpringBack(stage, shadow, scrim, fromTranslateX, baseTranslateX, 160, baseTranslateY);
-    }
-
-    return animPromise.finally(() => {
+    return animateStageTranslate(
+        stage,
+        baseTranslateX + dragDx,
+        baseTranslateX,
+        160,
+        PageMotionTokens.SpringBack,
+        baseTranslateY
+    ).finally(() => {
         if (!isCurrent()) return;
         resetAnimationLayers(stage, baseTranslateX, baseTranslateY);
         onEndAnimation?.();

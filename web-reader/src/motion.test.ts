@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import {
-    animateFadeTransition,
     executePageTurnTransition,
     executeSpringBackTransition,
     resetAnimationLayers,
@@ -93,28 +92,10 @@ async function flushMicrotasks(turns = 12): Promise<void> {
 }
 
 describe('motion.ts WAAPI Generation Guard & Cancellation Specifications', () => {
-    let origDocument: any;
     let origWindow: any;
-    let shadowMock: MockElementWithWaapi;
-    let scrimMock: MockElementWithWaapi;
 
     beforeEach(() => {
-        origDocument = (globalThis as any).document;
         origWindow = (globalThis as any).window;
-        shadowMock = createMockElement('mr-cover-shadow');
-        scrimMock = createMockElement('mr-page-scrim');
-
-        (globalThis as any).document = {
-            getElementById: (id: string) => {
-                if (id === 'mr-cover-shadow') return shadowMock.el;
-                if (id === 'mr-page-scrim') return scrimMock.el;
-                return null;
-            },
-            createElement: (tag: string) => createMockElement(tag).el,
-            body: {
-                appendChild: () => {},
-            },
-        };
         (globalThis as any).window = {
             innerWidth: 400,
             innerHeight: 800,
@@ -122,55 +103,7 @@ describe('motion.ts WAAPI Generation Guard & Cancellation Specifications', () =>
     });
 
     afterEach(() => {
-        (globalThis as any).document = origDocument;
         (globalThis as any).window = origWindow;
-    });
-
-    it('should abort animateFadeTransition mid-fadeOut without applying transform or starting fadeIn', async () => {
-        const stageMock = createMockElement('stage');
-        let midpointCalled = false;
-
-        const promise = animateFadeTransition(
-            stageMock.el,
-            -416,
-            () => { midpointCalled = true; },
-            160
-        );
-
-        expect(stageMock.animateCalls.length).toBe(1);
-        expect(midpointCalled).toBe(false);
-        expect(stageMock.el.style.transform).toBe('');
-
-        stageMock.animations[0].animation.cancel();
-        await promise;
-        await flushMicrotasks();
-
-        expect(midpointCalled).toBe(false);
-        expect(stageMock.el.style.transform).toBe('');
-        expect(stageMock.animateCalls.length).toBe(1);
-    });
-
-    it('should skip animateFadeTransition midpoint and fadeIn when generation is invalidated before fadeOut resolves', async () => {
-        const stageMock = createMockElement('stage');
-        let generation = 1;
-        let midpointCalled = false;
-
-        const promise = animateFadeTransition(
-            stageMock.el,
-            -416,
-            () => { midpointCalled = true; },
-            160,
-            () => generation === 1
-        );
-
-        generation = 2;
-        stageMock.resolveAll();
-        await promise;
-        await flushMicrotasks();
-
-        expect(midpointCalled).toBe(false);
-        expect(stageMock.el.style.transform).toBe('');
-        expect(stageMock.animateCalls.length).toBe(1);
     });
 
     it('should make stale executePageTurnTransition finally a strict no-op when superseded', async () => {
@@ -213,7 +146,6 @@ describe('motion.ts WAAPI Generation Guard & Cancellation Specifications', () =>
         await promiseA;
         await flushMicrotasks();
 
-        // A 的过期 finally 不得将 transform 回滚到 -416px，不得取消 B，也不得触发 endedA
         expect(stageMock.el.style.transform).toBe('translate3d(-832px, 0, 0)');
         expect(stageMock.animations[1].cancelled).toBe(false);
         expect(endedA).toBe(false);
@@ -224,10 +156,33 @@ describe('motion.ts WAAPI Generation Guard & Cancellation Specifications', () =>
         expect(endedB).toBe(true);
     });
 
+    it('should commit synchronously without WAAPI animation when animType is native-owned (cover/fade/curl) or none', async () => {
+        for (const animType of ['none', 'cover', 'fade', 'curl'] as const) {
+            const stageMock = createMockElement('stage');
+            let committedOffset = -1;
+            let started = false;
+
+            await executePageTurnTransition({
+                stage: stageMock.el,
+                dragDx: 0,
+                fromOffsetX: 0,
+                toOffsetX: 416,
+                direction: 'next',
+                animType,
+                step: 416,
+                onCommitTarget: (offset) => { committedOffset = offset; },
+                onStartAnimation: () => { started = true; },
+            });
+
+            expect(stageMock.animateCalls.length).toBe(0);
+            expect(stageMock.el.style.transform).toBe('translate3d(-416px, 0, 0)');
+            expect(committedOffset).toBe(416);
+            expect(started).toBe(false);
+        }
+    });
+
     it('should make stale executeSpringBackTransition finally a strict no-op when superseded', async () => {
         const stageMock = createMockElement('stage');
-        shadowMock.el.style.opacity = '1';
-        scrimMock.el.style.opacity = '0.2';
         let generation = 1;
         let endedSpringBack = false;
 
@@ -235,14 +190,12 @@ describe('motion.ts WAAPI Generation Guard & Cancellation Specifications', () =>
             stage: stageMock.el,
             baseTranslateX: 0,
             dragDx: -80,
-            animType: 'cover',
+            animType: 'slide',
             isCurrentGeneration: () => generation === 1,
             onEndAnimation: () => { endedSpringBack = true; },
         });
 
         expect(stageMock.animations.length).toBe(1);
-        expect(shadowMock.animations.length).toBe(1);
-        expect(scrimMock.animations.length).toBe(1);
 
         generation = 2;
         resetAnimationLayers(stageMock.el, -416);
@@ -274,23 +227,15 @@ describe('motion.ts WAAPI Generation Guard & Cancellation Specifications', () =>
         expect(ended).toBe(false);
     });
 
-    it('should cancel running WAAPI animations across stage, shadow, and scrim in resetAnimationLayers', async () => {
+    it('should cancel running WAAPI animations on stage in resetAnimationLayers', async () => {
         const stageMock = createMockElement('stage');
         const stageAnim = stageMock.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100 });
-        const shadowAnim = shadowMock.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100 });
-        const scrimAnim = scrimMock.el.animate([{ opacity: 0.2 }, { opacity: 0 }], { duration: 100 });
 
         resetAnimationLayers(stageMock.el, -416);
 
         expect(stageMock.animations[0].cancelled).toBe(true);
-        expect(shadowMock.animations[0].cancelled).toBe(true);
-        expect(scrimMock.animations[0].cancelled).toBe(true);
         expect(stageMock.el.style.transform).toBe('translate3d(-416px, 0, 0)');
         expect(stageMock.el.style.opacity).toBe('1');
-        expect(shadowMock.el.style.opacity).toBe('0');
-        expect(scrimMock.el.style.opacity).toBe('0');
         await expect(stageAnim.finished).rejects.toThrow('Animation cancelled');
-        await expect(shadowAnim.finished).rejects.toThrow('Animation cancelled');
-        await expect(scrimAnim.finished).rejects.toThrow('Animation cancelled');
     });
 });

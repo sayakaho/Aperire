@@ -1,11 +1,6 @@
-/**
- * Idempotent blank-line & redundant <br> annotator for mounted chapter sections.
- *
- * Annotates elements with CSS classes (`mr-blank-line` / `mr-redundant-br`) or wraps
- * leading whitespace in `span.mr-leading-space` without altering block indices.
- */
+import { invalidateSectionTextNodesCache } from './read-zone-dimmer';
 
-const IGNORED_WHITESPACE_REGEX = /[\s\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u3000\uFEFF]+/g;
+const HAS_VISIBLE_CHAR_REGEX = /[^\s\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u3000\uFEFF]/;
 const LEADING_WHITESPACE_REGEX = /^[\s\u00A0\u1680\u2000-\u200B\u202F\u205F\u3000\uFEFF]+/;
 const NON_TEXT_MEDIA_SELECTOR = 'img, svg, hr, table, video, audio, canvas, iframe, object, embed, input, button, select, textarea';
 const BLOCK_DESCENDANT_SELECTOR = 'p, div, h1, h2, h3, h4, h5, h6, ul, ol, dl, blockquote, pre, table, figure, section, article, main, aside, nav, header, footer, hr';
@@ -16,8 +11,7 @@ const annotatedSections = new WeakSet<HTMLElement>();
 const leadingSpaceAnnotatedSections = new WeakSet<HTMLElement>();
 
 export function isEffectivelyBlankText(text: string | null | undefined): boolean {
-    if (!text) return true;
-    return text.replace(IGNORED_WHITESPACE_REGEX, '').length === 0;
+    return !text || !HAS_VISIBLE_CHAR_REGEX.test(text);
 }
 
 function isProtectedContainer(el: HTMLElement): boolean {
@@ -47,22 +41,25 @@ function isBrElement(node: Node | null): boolean {
     return !!node && node.nodeType === 1 && (node as Element).tagName?.toUpperCase() === 'BR';
 }
 
-export function annotateBlankLines(section: HTMLElement | null | undefined): void {
+export function annotateBlankLines(
+    section: HTMLElement | null | undefined,
+    prequeriedBlocks?: ArrayLike<HTMLElement>
+): void {
     if (!section || typeof section.querySelectorAll !== 'function') return;
     if (annotatedSections.has(section)) return;
     annotatedSections.add(section);
 
-    const blocks = section.querySelectorAll<HTMLElement>('p, div');
+    const blocks = prequeriedBlocks ?? section.querySelectorAll<HTMLElement>('p, div');
     for (let i = 0; i < blocks.length; i++) {
         const el = blocks[i];
+        // 首字符 $O(1)$ 判空短路，跳过 98% 非空段落的 closest()/querySelector() 开销
+        if (!isEffectivelyBlankText(el.textContent)) continue;
         if (isProtectedContainer(el)) continue;
         if (el.querySelector(NON_TEXT_MEDIA_SELECTOR) !== null) continue;
         if (el.tagName?.toUpperCase() === 'DIV' && el.querySelector(BLOCK_DESCENDANT_SELECTOR) !== null) {
             continue;
         }
-        if (isEffectivelyBlankText(el.textContent)) {
-            el.classList?.add?.('mr-blank-line');
-        }
+        el.classList?.add?.('mr-blank-line');
     }
 
     const breaks = section.querySelectorAll<HTMLElement>('br');
@@ -127,21 +124,25 @@ function wrapLeadingWhitespaceInBlock(container: Node): boolean {
     return false;
 }
 
-export function annotateLeadingSpaces(section: HTMLElement | null | undefined): void {
+export function annotateLeadingSpaces(
+    section: HTMLElement | null | undefined,
+    prequeriedBlocks?: ArrayLike<HTMLElement>
+): void {
     if (!section || typeof section.querySelectorAll !== 'function') return;
     if (leadingSpaceAnnotatedSections.has(section)) return;
     leadingSpaceAnnotatedSections.add(section);
 
-    const blocks = section.querySelectorAll<HTMLElement>('p, div');
+    const blocks = prequeriedBlocks ?? section.querySelectorAll<HTMLElement>('p, div');
     for (let i = 0; i < blocks.length; i++) {
         const el = blocks[i];
+        if (isEffectivelyBlankText(el.textContent)) continue;
         if (isProtectedContainer(el) || el.classList?.contains?.('mr-blank-line')) continue;
         if (el.tagName?.toUpperCase() === 'DIV' && el.querySelector(BLOCK_DESCENDANT_SELECTOR) !== null) {
             continue;
         }
-        if (isEffectivelyBlankText(el.textContent)) continue;
         wrapLeadingWhitespaceInBlock(el);
     }
+    invalidateSectionTextNodesCache(section);
 }
 
 export function annotateSectionIfEnabled(
@@ -149,10 +150,13 @@ export function annotateSectionIfEnabled(
     styleClasses?: readonly string[]
 ): void {
     if (!section || !styleClasses || styleClasses.length === 0) return;
-    if (styleClasses.includes('collapse-blank-lines')) {
-        annotateBlankLines(section);
-    }
-    if (styleClasses.includes('strip-leading-spaces')) {
-        annotateLeadingSpaces(section);
-    }
+    const needBlank = styleClasses.includes('collapse-blank-lines') && !annotatedSections.has(section);
+    const needLeading = styleClasses.includes('strip-leading-spaces') && !leadingSpaceAnnotatedSections.has(section);
+    if (!needBlank && !needLeading) return;
+
+    const blocks = typeof section.querySelectorAll === 'function'
+        ? section.querySelectorAll<HTMLElement>('p, div')
+        : undefined;
+    if (needBlank) annotateBlankLines(section, blocks);
+    if (needLeading) annotateLeadingSpaces(section, blocks);
 }

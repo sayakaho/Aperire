@@ -10,10 +10,6 @@ import {
 } from './bridge';
 import { readerStore, getMetadata } from './store';
 
-export function cancelPendingReanchor(): void {
-    stageManager.cancelPendingReanchor();
-}
-
 export function handleReaderCommand(cmd: ReaderInboundCommand): void {
     switch (cmd.type) {
         case 'CONFIGURE_BOOK': {

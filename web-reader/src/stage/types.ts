@@ -86,6 +86,7 @@ export interface LayoutEngine {
     scrollToBlock(blockIndex: number): void;
     ensureRectVisible?(rect: DOMRect, blockIndex: number, chapterIndex: number): void;
     updateMetrics(section?: HTMLElement): LayoutMetrics;
+    getCachedBlocks(): readonly HTMLElement[];
     dragFollow?(dx: number): void;
     cancelDrag?(): void;
     springBack?(fromX: number): void;

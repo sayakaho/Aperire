@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
-import { handleReaderCommand, bootstrap, cancelPendingReanchor } from './index';
+import { handleReaderCommand, bootstrap } from './index';
 import { stageManager } from './stage';
 import {
     _resetInboundBridgeForTesting,
@@ -535,7 +535,7 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
         origSvgImg = (globalThis as any).SVGImageElement;
 
         spies = [];
-        cancelPendingReanchor();
+        stageManager.cancelPendingReanchor();
         _resetInboundBridgeForTesting();
         stageManager.destroy();
 
@@ -568,7 +568,7 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
     });
 
     afterEach(() => {
-        cancelPendingReanchor();
+        stageManager.cancelPendingReanchor();
         spies.forEach((s) => s.mockRestore());
         spies = [];
         stageManager.destroy();
@@ -600,7 +600,9 @@ describe('index.ts handleReaderCommand, Reanchor Dual-Generation Guard & bootstr
         await harness.flushAllRafs();
         await navPromise;
         if (offsetX > 0) {
-            stageManager.pagedLayout.scrollToOffset(offsetX);
+            const { step } = stageManager.pagedLayout.getMetrics();
+            const targetPage = Math.max(1, Math.round(offsetX / Math.max(1, step)) + 1);
+            stageManager.pagedLayout.seekInChapter(0, targetPage, true);
         }
         expect(stageManager.isStageSettled()).toBe(true);
         expect(stageManager.getCurrentChapterIndex()).toBe(0);

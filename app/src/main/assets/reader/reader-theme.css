@@ -856,29 +856,6 @@ body.scroll-mode.writing-vertical-rl {
     margin-block: 10px;
 }
 
-/* --- Cover Page-Turn Overlays (managed by motion.ts) --- */
-#mr-cover-shadow {
-    position: fixed;
-    top: 0;
-    bottom: 0;
-    width: 20px;
-    background: linear-gradient(to left, rgba(0, 0, 0, 0.10), transparent);
-    box-shadow: none;
-    pointer-events: none;
-    z-index: 9999;
-    opacity: 0;
-    transform: translate3d(-9999px, 0, 0);
-}
-
-#mr-page-scrim {
-    position: fixed;
-    inset: 0;
-    background: #000000;
-    opacity: 0;
-    pointer-events: none;
-    z-index: 9998;
-}
-
 /* ==========================================================================
    4. Text Layer Dimming, Search & TTS Highlights
    ========================================================================== */
@@ -902,37 +879,8 @@ body.scroll-mode.writing-vertical-rl {
     text-decoration-color: var(--reader-search-active-line);
 }
 
-mark.mr-search-hit {
-    background-color: var(--reader-search-hit-bg) !important;
-    color: var(--reader-search-hit-fg) !important;
-    padding: 0;
-    margin: 0;
-    border-radius: 2px;
-    text-decoration: underline;
-    text-decoration-thickness: 1.5px;
-    text-decoration-color: var(--reader-search-hit-line);
-}
-
-mark.mr-search-hit.mr-search-hit-active {
-    background-color: var(--reader-search-active-bg) !important;
-    color: var(--reader-search-active-fg) !important;
-    box-shadow: inset 0 -2px 0 var(--reader-search-active-line);
-    text-decoration: none;
-}
-
 ::highlight(mr-tts-active) {
     background-color: var(--reader-tts-active-bg);
-    text-decoration: underline;
-    text-decoration-thickness: 1.5px;
-    text-decoration-color: var(--reader-tts-active-line);
-}
-
-mark.mr-tts-active {
-    background-color: var(--reader-tts-active-bg) !important;
-    color: inherit !important;
-    padding: 0;
-    margin: 0;
-    border-radius: 3px;
     text-decoration: underline;
     text-decoration-thickness: 1.5px;
     text-decoration-color: var(--reader-tts-active-line);
@@ -1102,7 +1050,7 @@ body.strip-leading-spaces .mr-leading-space {
 }
 
 /* BookCssStyleFilter: 6 independent switches */
-body.filter-colors :is(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote):not(.mr-search-hit, .mr-tts-active) {
+body.filter-colors :is(p, div, span, h1, h2, h3, h4, h5, h6, li, a, blockquote) {
     color: inherit !important;
     background-color: transparent !important;
 }
@@ -1138,7 +1086,7 @@ body.filter-align.align-auto :where(p, div:not([class^="mr-"]), li, blockquote, 
     text-align: start !important;
 }
 
-body.filter-decorations :is(p, div, span, h1, h2, h3, h4, h5, h6, a):not(.mr-search-hit, .mr-tts-active) {
+body.filter-decorations :is(p, div, span, h1, h2, h3, h4, h5, h6, a) {
     text-decoration: none !important;
     border: none !important;
     box-shadow: none !important;

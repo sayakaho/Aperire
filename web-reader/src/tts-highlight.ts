@@ -1,10 +1,5 @@
 import { BLOCK_SELECTOR, getElementFirstRect } from './utils';
-import {
-    buildBlockTextModel,
-    clearMarkElements,
-    supportsCustomHighlightApi,
-    wrapRangeWithMarkClass
-} from './search-highlight';
+import { buildBlockTextModel, supportsCustomHighlightApi } from './search-highlight';
 
 export interface TtsHighlightTarget {
     chapterIndex: number;
@@ -20,34 +15,37 @@ export interface TtsHighlightAnchor {
 }
 
 const TTS_HIGHLIGHT_NAME = 'mr-tts-active';
-const TTS_MARK_CLASS = 'mr-tts-active';
 
-export function clearTtsHighlight(root?: ParentNode | null): void {
+export function clearTtsHighlight(): void {
     if (supportsCustomHighlightApi()) {
         CSS.highlights.delete(TTS_HIGHLIGHT_NAME);
     }
-    clearMarkElements(TTS_MARK_CLASS, root);
 }
 
 export function applyTtsHighlightToSection(
     section: HTMLElement | null | undefined,
     chapterIndex: number,
-    target: TtsHighlightTarget | null | undefined
+    target: TtsHighlightTarget | null | undefined,
+    cachedBlocks?: readonly HTMLElement[]
 ): TtsHighlightAnchor | null {
-    clearTtsHighlight(section);
+    clearTtsHighlight();
 
     if (
         !section ||
         !target ||
+        !supportsCustomHighlightApi() ||
         target.chapterIndex !== chapterIndex ||
         target.blockIndex < 0 ||
-        target.endOffset <= target.startOffset ||
-        typeof section.querySelectorAll !== 'function'
+        target.endOffset <= target.startOffset
     ) {
         return null;
     }
 
-    const blocks = Array.from(section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+    const blocks = cachedBlocks && cachedBlocks.length > 0
+        ? cachedBlocks
+        : (typeof section.querySelectorAll === 'function'
+            ? Array.from(section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR))
+            : []);
     if (target.blockIndex >= blocks.length) return null;
 
     const blockSet = new Set(blocks);
@@ -59,18 +57,9 @@ export function applyTtsHighlightToSection(
     const range = model.locateRange(start, end);
     if (!range) return null;
 
-    if (supportsCustomHighlightApi()) {
-        CSS.highlights.set(TTS_HIGHLIGHT_NAME, new Highlight(range));
-        return {
-            blockIndex: target.blockIndex,
-            getClientRect: () => getElementFirstRect(range)
-        };
-    }
-
-    const mark = wrapRangeWithMarkClass(range, TTS_MARK_CLASS);
-    if (!mark) return null;
+    CSS.highlights.set(TTS_HIGHLIGHT_NAME, new Highlight(range));
     return {
         blockIndex: target.blockIndex,
-        getClientRect: () => getElementFirstRect(mark)
+        getClientRect: () => getElementFirstRect(range)
     };
 }

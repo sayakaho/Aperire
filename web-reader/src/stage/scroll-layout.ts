@@ -1,14 +1,14 @@
-import type {
-    StageEntry,
-    LayoutEngine,
-    TurnPageContext,
-    LayoutEngineCallbacks,
-    LayoutMetrics
-} from './types';
+import type { StageEntry, TurnPageContext, LayoutMetrics } from './types';
+import { BaseLayoutEngine } from './layout-base';
 import type { SearchMatchAnchor } from '../search-highlight';
 import { JUMP_TO_END_SENTINEL, LAYOUT_MANAGED_CLASSES } from '../types';
 import { SpringPhysicsTokens } from '../motion';
-import { ReadZoneDimmer } from './read-zone-dimmer';
+import {
+    ReadZoneDimmer,
+    mergeLineIntervals,
+    resolveLogicalSpan,
+    type LineInterval
+} from './read-zone-dimmer';
 import {
     DEFAULT_SCROLL_STEP_FRACTION,
     MAX_SCROLL_STEP_FRACTION,
@@ -20,7 +20,6 @@ import {
     resolveChapterIndexFromSection,
     findFirstVisibleBlock,
     findImageElementByPath,
-    extractBlockSnippet,
     getScrollY,
     getRtlScrollOffset,
     getViewportWidth,
@@ -30,36 +29,14 @@ import {
 } from '../utils';
 import { unwrapMultiImagePages } from './multi-image';
 
+export { mergeLineIntervals, type LineInterval } from './read-zone-dimmer';
+
 const SCROLL_GUIDE_MANUAL_DRIFT_PX = 2;
 const LINE_BLOCK_SCAN_PADDING_PX = 36;
 const MAX_LINE_SNAP_PX = 120;
 const LINE_CUSHION_MAX_PX = 4;
+const LINEAR_BLOCK_SCAN_LIMIT = 32;
 const NON_TEXT_BLOCK_TAGS = new Set(['IMG', 'SVG', 'VIDEO', 'CANVAS', 'HR']);
-
-export interface LineInterval {
-    readonly start: number;
-    readonly end: number;
-}
-
-export function mergeLineIntervals(rawIntervals: readonly LineInterval[]): LineInterval[] {
-    if (rawIntervals.length === 0) return [];
-    const sorted = rawIntervals
-        .filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start)
-        .sort((a, b) => a.start - b.start);
-    if (sorted.length === 0) return [];
-
-    const merged: { start: number; end: number }[] = [{ start: sorted[0].start, end: sorted[0].end }];
-    for (let i = 1; i < sorted.length; i++) {
-        const cur = sorted[i];
-        const last = merged[merged.length - 1];
-        if (cur.start < last.end - 1) {
-            if (cur.end > last.end) last.end = cur.end;
-        } else {
-            merged.push({ start: cur.start, end: cur.end });
-        }
-    }
-    return merged;
-}
 
 export function alignOffsetWithLineIntervals(
     rawTarget: number,
@@ -85,14 +62,9 @@ export function alignOffsetWithLineIntervals(
             ? Math.min(LINE_CUSHION_MAX_PX, Math.floor(Math.max(0, hit.start - prevEnd) / 2))
             : 2;
         const candidate = Math.max(0, Math.floor(hit.start) - cushion);
-        if (
-            candidate <= rawTarget &&
-            rawTarget - candidate <= maxSnap &&
-            candidate - baseOffset >= minProgress
-        ) {
-            return candidate;
-        }
-        return rawTarget;
+        return (candidate <= rawTarget && rawTarget - candidate <= maxSnap && candidate - baseOffset >= minProgress)
+            ? candidate
+            : rawTarget;
     }
 
     const nextStart = hitIndex + 1 < intervals.length ? intervals[hitIndex + 1].start : Infinity;
@@ -100,32 +72,9 @@ export function alignOffsetWithLineIntervals(
         ? Math.min(LINE_CUSHION_MAX_PX, Math.floor(Math.max(0, nextStart - hit.end) / 2))
         : 2;
     const candidate = Math.ceil(hit.end) + cushion;
-    if (
-        candidate >= rawTarget &&
-        candidate - rawTarget <= maxSnap &&
-        baseOffset - candidate >= minProgress
-    ) {
-        return candidate;
-    }
-    return rawTarget;
-}
-
-function resolveLogicalSpanFromRect(
-    rect: DOMRect,
-    currentOffset: number,
-    viewportWidth: number,
-    vertical: boolean
-): LineInterval {
-    if (vertical) {
-        return {
-            start: currentOffset + (viewportWidth - rect.right),
-            end: currentOffset + (viewportWidth - rect.left),
-        };
-    }
-    return {
-        start: rect.top + currentOffset,
-        end: rect.bottom + currentOffset,
-    };
+    return (candidate >= rawTarget && candidate - rawTarget <= maxSnap && baseOffset - candidate >= minProgress)
+        ? candidate
+        : rawTarget;
 }
 
 function collectTextNodes(root: Node): Node[] {
@@ -149,6 +98,32 @@ function collectTextNodes(root: Node): Node[] {
     return result;
 }
 
+function locateBlockWindowStart(
+    blocks: readonly HTMLElement[],
+    windowStart: number,
+    currentOffset: number,
+    viewportWidth: number,
+    vertical: boolean
+): number {
+    if (blocks.length <= LINEAR_BLOCK_SCAN_LIMIT) return 0;
+    let lo = 0;
+    let hi = blocks.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        const block = blocks[mid];
+        const rect = typeof block?.getBoundingClientRect === 'function' ? block.getBoundingClientRect() : null;
+        if (rect && (rect.width > 0 || rect.height > 0)) {
+            const span = resolveLogicalSpan(rect, currentOffset, viewportWidth, vertical);
+            if (span.end < windowStart) {
+                lo = mid + 1;
+                continue;
+            }
+        }
+        hi = mid;
+    }
+    return Math.max(0, lo - 4);
+}
+
 function collectLineIntervalsNearOffset(
     blocks: readonly HTMLElement[],
     fallbackSection: HTMLElement | null,
@@ -166,20 +141,29 @@ function collectLineIntervalsNearOffset(
         : (fallbackSection ? [fallbackSection] : []);
     if (sourceBlocks.length === 0) return [];
 
+    const windowStart = targetLogical - LINE_BLOCK_SCAN_PADDING_PX;
+    const windowEnd = targetLogical + LINE_BLOCK_SCAN_PADDING_PX;
+    const scanStartIdx = locateBlockWindowStart(sourceBlocks, windowStart, currentOffset, viewportWidth, vertical);
     const candidates: HTMLElement[] = [];
-    for (let i = 0; i < sourceBlocks.length; i++) {
+    let consecutivePastEnd = 0;
+
+    for (let i = scanStartIdx; i < sourceBlocks.length; i++) {
         const block = sourceBlocks[i];
         if (!block || typeof block.getBoundingClientRect !== 'function') continue;
         if (NON_TEXT_BLOCK_TAGS.has(block.tagName?.toUpperCase?.() ?? '')) continue;
         const rect = block.getBoundingClientRect();
         if (!rect || (rect.width <= 0 && rect.height <= 0)) continue;
-        const span = resolveLogicalSpanFromRect(rect, currentOffset, viewportWidth, vertical);
-        if (
-            span.end >= targetLogical - LINE_BLOCK_SCAN_PADDING_PX &&
-            span.start <= targetLogical + LINE_BLOCK_SCAN_PADDING_PX
-        ) {
-            candidates.push(block);
+        const span = resolveLogicalSpan(rect, currentOffset, viewportWidth, vertical);
+        if (span.end < windowStart) {
+            consecutivePastEnd = 0;
+            continue;
         }
+        if (span.start > windowEnd) {
+            if (++consecutivePastEnd >= 4) break;
+            continue;
+        }
+        consecutivePastEnd = 0;
+        candidates.push(block);
     }
     if (candidates.length === 0) return [];
 
@@ -206,7 +190,7 @@ function collectLineIntervalsNearOffset(
             for (let k = 0; k < rects.length; k++) {
                 const rect = rects[k];
                 if (!rect || rect.width <= 0 || rect.height <= 0) continue;
-                rawIntervals.push(resolveLogicalSpanFromRect(rect, currentOffset, viewportWidth, vertical));
+                rawIntervals.push(resolveLogicalSpan(rect, currentOffset, viewportWidth, vertical));
             }
         }
     }
@@ -229,7 +213,6 @@ export function computeScrollPagination(
     const maxScroll = Math.max(0, totalExtent - safeViewport);
     const clamped = Math.min(maxScroll, Math.max(0, Number.isFinite(currentOffset) ? currentOffset : 0));
     const percent = maxScroll > 2 ? Math.min(1.0, Math.max(0.0, clamped / maxScroll)) : 0.0;
-
     const totalPages = Math.max(1, Math.ceil((totalExtent - 2) / safeViewport));
     const currentPage = totalPages <= 1
         ? 1
@@ -254,29 +237,12 @@ export function findTopVisibleBlock(
  * - 横排 (horizontal-tb)：沿 Y 轴上下滚动
  * - 竖排 (vertical-rl)：沿 X 轴 RTL 从右向左滚动（内部统一映射为非负逻辑位移 `[0, maxScroll]`）
  */
-export class ScrollLayout implements LayoutEngine {
-    private callbacks?: LayoutEngineCallbacks;
+export class ScrollLayout extends BaseLayoutEngine {
     private virtualTargetOffset: number | null = null;
     private currentVelocity = 0;
     private scrollRafId = 0;
-    private cachedBlocks: HTMLElement[] = [];
-    private currentSection: HTMLElement | null = null;
     private blocksSection: HTMLElement | null = null;
-    private lastVisibleBlockIndex = 0;
-    private cachedSnippetSection: HTMLElement | null = null;
-    private cachedSnippetBlockIndex = -1;
-    private cachedSnippet = '';
     private readonly readZoneDimmer = new ReadZoneDimmer();
-
-    private isDirty = true;
-    private metrics: LayoutMetrics = {
-        viewportWidth: 1,
-        viewportHeight: 1,
-        totalExtent: 1,
-        maxScroll: 0,
-        totalPages: 1,
-        step: 1
-    };
 
     private readLogicalOffset(): number {
         return isVerticalWriting() ? getRtlScrollOffset() : getScrollY();
@@ -309,22 +275,6 @@ export class ScrollLayout implements LayoutEngine {
             : rect.top + currentOffset;
     }
 
-    private resolveSnippet(section: HTMLElement | null, blockIndex: number): string {
-        if (this.cachedSnippetSection === section && this.cachedSnippetBlockIndex === blockIndex) {
-            return this.cachedSnippet;
-        }
-        const snippet = extractBlockSnippet(
-            this.cachedBlocks.length > 0 ? this.cachedBlocks : section,
-            blockIndex,
-            72,
-            section
-        );
-        this.cachedSnippetSection = section;
-        this.cachedSnippetBlockIndex = blockIndex;
-        this.cachedSnippet = snippet;
-        return snippet;
-    }
-
     stopScroll(): void {
         this.stopSmoothScroll();
         this.clearScrollGuide();
@@ -336,9 +286,7 @@ export class ScrollLayout implements LayoutEngine {
         this.cachedBlocks = [];
         this.currentSection = null;
         this.blocksSection = null;
-        this.cachedSnippetSection = null;
-        this.cachedSnippetBlockIndex = -1;
-        this.cachedSnippet = '';
+        this.resetSnippetCache();
     }
 
     isScrolling(): boolean {
@@ -447,21 +395,6 @@ export class ScrollLayout implements LayoutEngine {
         this.scrollRafId = requestAnimationFrame(tick);
     }
 
-    setCallbacks(callbacks: LayoutEngineCallbacks): void {
-        this.callbacks = callbacks;
-    }
-
-    markDirty(): void {
-        this.isDirty = true;
-    }
-
-    getMetrics(): LayoutMetrics {
-        if (this.isDirty) {
-            this.measureMetrics();
-        }
-        return this.metrics;
-    }
-
     measureMetrics(section?: HTMLElement): LayoutMetrics {
         const sec = section || this.currentSection;
         if (sec) {
@@ -499,10 +432,6 @@ export class ScrollLayout implements LayoutEngine {
         return this.metrics;
     }
 
-    updateMetrics(section?: HTMLElement): LayoutMetrics {
-        return this.measureMetrics(section);
-    }
-
     mount(entry: StageEntry): void {
         this.stopSmoothScroll();
         this.clearScrollGuide();
@@ -514,8 +443,7 @@ export class ScrollLayout implements LayoutEngine {
         this.cachedBlocks = Array.from(entry.section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
         this.blocksSection = entry.section;
         this.lastVisibleBlockIndex = 0;
-        this.cachedSnippetSection = null;
-        this.cachedSnippetBlockIndex = -1;
+        this.resetSnippetCache();
         this.markDirty();
     }
 
@@ -537,20 +465,15 @@ export class ScrollLayout implements LayoutEngine {
         if (blockIndex < 0 || (this.cachedBlocks.length > 0 && blockIndex >= this.cachedBlocks.length)) {
             return;
         }
-
-        if (blockIndex === 0 || this.cachedBlocks.length === 0) {
-            this.scrollToLogicalOffsetInstant(0);
-            this.lastVisibleBlockIndex = 0;
-            this.reportProgress(0, maxScroll, 0, this.currentSection);
-            return;
-        }
-
-        const currentOffset = this.readLogicalOffset();
-        const blockPos = this.resolveRectLogicalOffset(this.cachedBlocks[blockIndex].getBoundingClientRect(), currentOffset, viewportWidth);
-        const clamped = Math.min(maxScroll, Math.max(0, blockPos));
+        const clamped = (blockIndex === 0 || this.cachedBlocks.length === 0)
+            ? 0
+            : Math.min(
+                maxScroll,
+                Math.max(0, this.resolveRectLogicalOffset(this.cachedBlocks[blockIndex].getBoundingClientRect(), this.readLogicalOffset(), viewportWidth))
+            );
         this.scrollToLogicalOffsetInstant(clamped);
         this.lastVisibleBlockIndex = blockIndex;
-        this.reportProgress(clamped, maxScroll, blockIndex);
+        this.reportProgress(clamped, maxScroll, blockIndex, this.currentSection);
     }
 
     ensureRectVisible(rect: DOMRect, blockIndex: number, chapterIndex: number): void {
@@ -633,7 +556,6 @@ export class ScrollLayout implements LayoutEngine {
             commitOffset(maxScroll, 0);
             return;
         }
-
         if (searchAnchor) {
             const anchorRect = searchAnchor.getClientRect();
             if (anchorRect) {
@@ -641,7 +563,6 @@ export class ScrollLayout implements LayoutEngine {
                 return;
             }
         }
-
         if (currentSection && targetImagePath) {
             const targetImg = findImageElementByPath(currentSection, targetImagePath);
             if (targetImg) {
@@ -649,7 +570,6 @@ export class ScrollLayout implements LayoutEngine {
                 return;
             }
         }
-
         if (typeof blockIndex === 'number' && blockIndex > 0 && this.cachedBlocks[blockIndex]) {
             commitOffset(this.resolveRectLogicalOffset(this.cachedBlocks[blockIndex].getBoundingClientRect(), currentOffset, viewportWidth), blockIndex);
             return;
@@ -690,33 +610,19 @@ export class ScrollLayout implements LayoutEngine {
         section?: HTMLElement | null,
         chapterIndex?: number
     ): void {
-        const targetSection = section || this.currentSection || document.querySelector<HTMLElement>('section.mr-chapter');
-        const resolvedChapterIndex = resolveChapterIndexFromSection(targetSection, chapterIndex);
-        if (resolvedChapterIndex === undefined) {
-            console.warn('[ScrollLayout] reportProgress: missing valid chapterIndex, dropped');
-            return;
-        }
-
-        let resolvedBlockIndex = blockIndex;
-        if (resolvedBlockIndex === undefined && targetSection) {
-            resolvedBlockIndex = this.getVisibleBlockIndex(targetSection);
-        } else if (resolvedBlockIndex !== undefined) {
-            this.lastVisibleBlockIndex = resolvedBlockIndex;
-        }
-
-        const { step, maxScroll } = this.getMetrics();
-        const totalExtent = maxScroll > 0 ? maxScroll + step : step + Math.max(0, max);
-        const { percent, currentPage, totalPages } = computeScrollPagination(current, totalExtent, step);
-        const snippet = this.resolveSnippet(targetSection, resolvedBlockIndex ?? 0);
-
-        this.callbacks?.onProgress({
-            percent,
-            blockIndex: resolvedBlockIndex ?? 0,
-            chapterIndex: resolvedChapterIndex,
-            currentPage,
-            totalPages,
-            ...(snippet ? { snippet } : {})
-        }, true);
+        this.emitProgress(
+            'ScrollLayout',
+            current,
+            max,
+            blockIndex,
+            section,
+            chapterIndex,
+            true,
+            (offset, maxArg, { step, maxScroll }) => {
+                const totalExtent = maxScroll > 0 ? maxScroll + step : step + Math.max(0, maxArg);
+                return computeScrollPagination(offset, totalExtent, step);
+            }
+        );
     }
 
     private turnPage(direction: 'next' | 'prev', context: TurnPageContext): void {

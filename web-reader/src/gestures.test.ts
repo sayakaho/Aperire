@@ -422,7 +422,7 @@ describe('WebReader Gestures Paged Touch & Slop Synchronization Tests', () => {
             spyOn(stageManager, 'handleDragEnd').mockImplementation(() => {}),
             spyOn(stageManager, 'turnNextPage').mockImplementation(() => {}),
             spyOn(stageManager, 'turnPrevPage').mockImplementation(() => {}),
-            spyOn(stageManager, 'isStageInitialized').mockImplementation(() => false),
+            spyOn(stageManager, 'isStageSettled').mockImplementation(() => false),
             spyOn(Bridge, 'onTapCenter').mockImplementation(() => {})
         );
 
@@ -770,7 +770,7 @@ describe('WebReader Gestures Idempotency & Teardown Lifecycle Tests', () => {
             spyOn(stageManager, 'handleDragEnd').mockImplementation(() => {}),
             spyOn(stageManager, 'turnNextPage').mockImplementation(() => {}),
             spyOn(stageManager, 'turnPrevPage').mockImplementation(() => {}),
-            spyOn(stageManager, 'isStageInitialized').mockImplementation(() => false),
+            spyOn(stageManager, 'isStageSettled').mockImplementation(() => false),
             spyOn(Bridge, 'onTapCenter').mockImplementation(() => {})
         );
     });
@@ -799,7 +799,7 @@ describe('WebReader Gestures Idempotency & Teardown Lifecycle Tests', () => {
         expect(harness.docListeners.get('touchcancel')?.size).toBe(1);
         expect(harness.docListeners.get('touchend')?.size).toBe(1);
         expect(harness.docListeners.get('contextmenu')?.size).toBe(1);
-        expect(harness.docListeners.get('touchmove')?.size).toBe(2);
+        expect(harness.docListeners.get('touchmove')?.size).toBe(1);
 
         // Re-enter initGestures
         const disposeSecond = initGestures();
@@ -810,7 +810,7 @@ describe('WebReader Gestures Idempotency & Teardown Lifecycle Tests', () => {
         expect(harness.docListeners.get('touchcancel')?.size).toBe(1);
         expect(harness.docListeners.get('touchend')?.size).toBe(1);
         expect(harness.docListeners.get('contextmenu')?.size).toBe(1);
-        expect(harness.docListeners.get('touchmove')?.size).toBe(2);
+        expect(harness.docListeners.get('touchmove')?.size).toBe(1);
 
         // Calling previous cleanup must NOT unmount the currently active instance
         disposeFirst();

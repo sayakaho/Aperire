@@ -91,7 +91,7 @@ function prewarmActiveCustomFonts(
     }
 }
 
-function upsertHeadStyle(id: string, cssText: string): void {
+export function upsertHeadStyle(id: string, cssText: string): void {
     if (typeof document === 'undefined' || !document.head) return;
     let styleEl = document.getElementById?.(id) as HTMLStyleElement | null;
     if (!cssText) {
@@ -123,16 +123,7 @@ export function applyCustomFontsToDom(fonts?: CustomFontDto[]): void {
 }
 
 export function applyCustomCssToDom(cssText: string): void {
-    if (typeof document === 'undefined' || !document.head) return;
-    let styleEl = document.getElementById?.('mr-custom-css') as HTMLStyleElement | null;
-    if (!styleEl) {
-        styleEl = document.createElement('style');
-        styleEl.id = 'mr-custom-css';
-        document.head.appendChild(styleEl);
-    }
-    if (styleEl.textContent !== cssText) {
-        styleEl.textContent = cssText;
-    }
+    upsertHeadStyle('mr-custom-css', cssText);
 }
 
 export function applyLayoutClassesToDom(

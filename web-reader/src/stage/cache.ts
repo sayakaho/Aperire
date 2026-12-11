@@ -8,6 +8,7 @@ const EXPANDED_MAX_CACHED_CHAPTERS = 20;
 const MAX_PREWARM_IMAGES_PER_CHAPTER = 3;
 const MAX_PREPARED_IMAGES_PER_CHAPTER = 8;
 const MAX_PREPARED_SECTIONS = 2;
+const MAX_WARMED_RESOURCE_URLS = 256;
 
 interface IdleHandle {
     readonly id: number;
@@ -32,6 +33,24 @@ function cancelIdleTask(handle: IdleHandle | null): void {
     } else {
         clearTimeout(handle.id as unknown as ReturnType<typeof setTimeout>);
     }
+}
+
+export function parseChapterSection(bundle: ChapterBundlePayload, chapterIndex: number): HTMLElement | null {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    let section: HTMLElement | null = null;
+    const template = document.createElement('template') as HTMLTemplateElement;
+    if (template && 'content' in template && template.content) {
+        template.innerHTML = bundle.sectionHtml;
+        section = template.content.firstElementChild as HTMLElement | null;
+    } else {
+        const temp = document.createElement('div');
+        temp.innerHTML = bundle.sectionHtml;
+        section = temp.firstElementChild as HTMLElement | null;
+    }
+    if (section && !section.getAttribute('data-chapter-index')) {
+        section.setAttribute('data-chapter-index', `${chapterIndex}`);
+    }
+    return section;
 }
 
 /**
@@ -62,10 +81,6 @@ export class ChapterCache {
 
     isLoading(chapterIndex: number): boolean {
         return this.loadingPromises.has(chapterIndex);
-    }
-
-    getLoadingPromise(chapterIndex: number): Promise<ChapterBundlePayload | null> | undefined {
-        return this.loadingPromises.get(chapterIndex);
     }
 
     async loadChapter(
@@ -166,7 +181,6 @@ export class ChapterCache {
                 scheduleStep();
                 return;
             }
-
             if (this.isLoading(idx)) {
                 scheduleStep();
                 return;
@@ -187,9 +201,7 @@ export class ChapterCache {
 
     takePreparedSection(chapterIndex: number): HTMLElement | null {
         const section = this.preparedSections.get(chapterIndex) ?? null;
-        if (section) {
-            this.preparedSections.delete(chapterIndex);
-        }
+        if (section) this.preparedSections.delete(chapterIndex);
         return section;
     }
 
@@ -221,23 +233,8 @@ export class ChapterCache {
     private buildPreparedSection(chapterIndex: number, bundle: ChapterBundlePayload): void {
         if (this.preparedSections.has(chapterIndex)) return;
         this.prewarmBundleAssets(bundle, MAX_PREPARED_IMAGES_PER_CHAPTER);
-        if (typeof document === 'undefined' || typeof document.createElement !== 'function') return;
-
-        let section: HTMLElement | null = null;
-        const template = document.createElement('template') as HTMLTemplateElement;
-        if (template && 'content' in template && template.content) {
-            template.innerHTML = bundle.sectionHtml;
-            section = template.content.firstElementChild as HTMLElement | null;
-        } else {
-            const temp = document.createElement('div');
-            temp.innerHTML = bundle.sectionHtml;
-            section = temp.firstElementChild as HTMLElement | null;
-        }
+        const section = parseChapterSection(bundle, chapterIndex);
         if (!section) return;
-
-        if (!section.getAttribute('data-chapter-index')) {
-            section.setAttribute('data-chapter-index', `${chapterIndex}`);
-        }
         annotateSectionIfEnabled(section, readerStore.getState().typography.styleClasses);
         this.preparedSections.set(chapterIndex, section);
         this.trimPreparedSections(chapterIndex);
@@ -284,6 +281,16 @@ export class ChapterCache {
         }
     }
 
+    private trackWarmedUrl(url: string): boolean {
+        if (this.warmedResourceUrls.has(url)) return false;
+        if (this.warmedResourceUrls.size >= MAX_WARMED_RESOURCE_URLS) {
+            const oldest = this.warmedResourceUrls.values().next().value;
+            if (oldest !== undefined) this.warmedResourceUrls.delete(oldest);
+        }
+        this.warmedResourceUrls.add(url);
+        return true;
+    }
+
     private prewarmBundleAssets(
         bundle: ChapterBundlePayload,
         maxImages: number = MAX_PREWARM_IMAGES_PER_CHAPTER
@@ -291,8 +298,7 @@ export class ChapterCache {
         if (typeof fetch !== 'function') return;
         for (let i = 0; i < bundle.externalCssUrls.length; i++) {
             const cssUrl = bundle.externalCssUrls[i];
-            if (cssUrl && !this.warmedResourceUrls.has(cssUrl)) {
-                this.warmedResourceUrls.add(cssUrl);
+            if (cssUrl && this.trackWarmedUrl(cssUrl)) {
                 fetch(cssUrl)
                     .then((res) => { if (!res.ok) this.warmedResourceUrls.delete(cssUrl); })
                     .catch(() => { this.warmedResourceUrls.delete(cssUrl); });
@@ -306,8 +312,7 @@ export class ChapterCache {
             const imgSrc = match[1];
             if (!imgSrc || imgSrc.startsWith('data:')) continue;
             warmedImages += 1;
-            if (this.warmedResourceUrls.has(imgSrc)) continue;
-            this.warmedResourceUrls.add(imgSrc);
+            if (!this.trackWarmedUrl(imgSrc)) continue;
             if (typeof Image === 'function') {
                 const img = new Image();
                 const release = () => { this.warmedResourceUrls.delete(imgSrc); };

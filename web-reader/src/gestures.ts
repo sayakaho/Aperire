@@ -208,6 +208,7 @@ export interface TouchState {
     gestureMode: GestureMode;
     boundarySide?: 'left' | 'right';
     boundaryExtremeX?: number;
+    boundary?: BoundaryState;
     consumed: boolean;
 }
 
@@ -237,7 +238,8 @@ interface BoundaryState {
     canBoundaryPullLeft: boolean;
 }
 
-function resolveBoundaryState(state: TouchState): BoundaryState {
+function getBoundaryState(state: TouchState): BoundaryState {
+    if (state.boundary) return state.boundary;
     const maxScroll = stageManager.pagedLayout.getMetrics().maxScroll;
     const currentChapterIdx = stageManager.getCurrentChapterIndex();
     const { totalChapters, canPullPrevBook, canPullNextBook } = getMetadata();
@@ -251,10 +253,11 @@ function resolveBoundaryState(state: TouchState): BoundaryState {
     const canPullNext = (dampedChapterPull && hasNextChapter) || (!hasNextChapter && Boolean(canPullNextBook));
     const isRtl = isRtlProgression();
 
-    return {
+    state.boundary = {
         canBoundaryPullRight: isRtl ? (isAtLastPage && canPullNext) : (isAtFirstPage && canPullPrev),
         canBoundaryPullLeft: isRtl ? (isAtFirstPage && canPullPrev) : (isAtLastPage && canPullNext),
     };
+    return state.boundary;
 }
 
 function enterBoundaryMode(state: TouchState, side: 'left' | 'right', currentX: number): void {
@@ -282,7 +285,7 @@ function handlePagedMove(state: TouchState, dx: number, absDx: number, absDy: nu
     if (state.gestureMode === 'undecided') {
         if (absDx < dragSlop || absDx <= absDy) return;
 
-        const { canBoundaryPullRight, canBoundaryPullLeft } = resolveBoundaryState(state);
+        const { canBoundaryPullRight, canBoundaryPullLeft } = getBoundaryState(state);
         if (dx > 0 && canBoundaryPullRight) {
             enterBoundaryMode(state, 'left', currentX);
             return;
@@ -296,7 +299,7 @@ function handlePagedMove(state: TouchState, dx: number, absDx: number, absDy: nu
         const side = state.boundarySide;
         if (side !== 'left' && side !== 'right') return;
 
-        const { canBoundaryPullRight, canBoundaryPullLeft } = resolveBoundaryState(state);
+        const { canBoundaryPullRight, canBoundaryPullLeft } = getBoundaryState(state);
         // side === 'left' 代表向右拉进左边界 (sign = +1)，反方向为左拖 (dx < 0)
         const sign = side === 'left' ? 1 : -1;
         const extremeX = state.boundaryExtremeX ?? currentX;
@@ -318,7 +321,7 @@ function handlePagedMove(state: TouchState, dx: number, absDx: number, absDy: nu
     }
 
     if (state.gestureMode === 'drag') {
-        const { canBoundaryPullRight, canBoundaryPullLeft } = resolveBoundaryState(state);
+        const { canBoundaryPullRight, canBoundaryPullLeft } = getBoundaryState(state);
         if (dx > 0 && canBoundaryPullRight) {
             enterBoundaryMode(state, 'left', currentX);
             return;
@@ -577,16 +580,21 @@ export function initGestures(): () => void {
         }
     };
 
-    let pagedMoveAttached = false;
-    const syncTouchMoveListener = (paged: boolean) => {
-        if (typeof document === 'undefined') return;
-        if (paged && !pagedMoveAttached) {
-            document.addEventListener?.('touchmove', onPagedTouchMove, { passive: false });
-            pagedMoveAttached = true;
-        } else if (!paged && pagedMoveAttached) {
+    // 滚动/分页互斥挂载 touchmove：分页仅挂 non-passive，滚动仅挂 passive，避免双监听器调度
+    let activeMoveMode: 'paged' | 'scroll' | null = null;
+    const syncTouchMoveListener = (mode: 'paged' | 'scroll' | null) => {
+        if (typeof document === 'undefined' || activeMoveMode === mode) return;
+        if (activeMoveMode === 'paged') {
             document.removeEventListener?.('touchmove', onPagedTouchMove);
-            pagedMoveAttached = false;
+        } else if (activeMoveMode === 'scroll') {
+            document.removeEventListener?.('touchmove', onTouchMovePassive);
         }
+        if (mode === 'paged') {
+            document.addEventListener?.('touchmove', onPagedTouchMove, { passive: false });
+        } else if (mode === 'scroll') {
+            document.addEventListener?.('touchmove', onTouchMovePassive, { passive: true });
+        }
+        activeMoveMode = mode;
     };
 
     const onTouchCancel = (e: TouchEvent) => {
@@ -635,7 +643,7 @@ export function initGestures(): () => void {
                 cancelFrame(touchEndRafHandle);
                 touchEndRafHandle = scheduleFrame(() => {
                     touchEndRafHandle = null;
-                    if (stageManager.getStageEpoch() === epoch && stageManager.isStageInitialized()) {
+                    if (stageManager.getStageEpoch() === epoch && stageManager.isStageSettled()) {
                         stageManager.getVisibleBlockIndex();
                     }
                 });
@@ -646,14 +654,13 @@ export function initGestures(): () => void {
     if (typeof document.addEventListener === 'function') {
         document.addEventListener('contextmenu', onContextMenu);
         document.addEventListener('touchstart', onTouchStart, { passive: true });
-        document.addEventListener('touchmove', onTouchMovePassive, { passive: true });
         document.addEventListener('touchcancel', onTouchCancel, { passive: true });
         document.addEventListener('touchend', onTouchEnd, { passive: true });
     }
 
-    syncTouchMoveListener(isPaged());
+    syncTouchMoveListener(isPaged() ? 'paged' : 'scroll');
     const unsubscribeLayout = readerStore.subscribeKey('layout', (curr) => {
-        syncTouchMoveListener(curr.mode === 'paged');
+        syncTouchMoveListener(curr.mode === 'paged' ? 'paged' : 'scroll');
     });
 
     let isDisposed = false;
@@ -665,8 +672,7 @@ export function initGestures(): () => void {
         if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
             document.removeEventListener('contextmenu', onContextMenu);
             document.removeEventListener('touchstart', onTouchStart);
-            document.removeEventListener('touchmove', onTouchMovePassive);
-            syncTouchMoveListener(false);
+            syncTouchMoveListener(null);
             document.removeEventListener('touchcancel', onTouchCancel);
             document.removeEventListener('touchend', onTouchEnd);
         }
