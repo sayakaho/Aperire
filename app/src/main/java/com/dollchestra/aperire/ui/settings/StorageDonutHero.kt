@@ -1,11 +1,7 @@
 package com.dollchestra.aperire.ui.settings
 
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +33,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -150,9 +147,10 @@ fun StorageDonutHero(
     }
 
     val totalBytes = remember(items) { items.sumOf { it.bytes } }
-    val focusedItem = remember(items, focusedId) {
-        focusedId?.let { id -> items.firstOrNull { it.id == id } }
+    val focusedIndex = remember(items, focusedId) {
+        focusedId?.let { id -> items.indexOfFirst { it.id == id } } ?: -1
     }
+    val focusedItem = items.getOrNull(focusedIndex)
     val gaugeSlices = remember(items, totalBytes, focusedId) {
         items.map { item ->
             val fraction = if (totalBytes > 0L) item.bytes.toFloat() / totalBytes else 0f
@@ -181,6 +179,11 @@ fun StorageDonutHero(
     } else {
         stringResource(R.string.data_backup_storage_total)
     }
+    val centerState = StorageGaugeCenterState(
+        focusOrder = focusedIndex,
+        metric = centerMetric,
+        subtitle = centerSubtitle,
+    )
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -188,58 +191,53 @@ fun StorageDonutHero(
     ) {
         AperireArcGauge(
             slices = gaugeSlices,
+            centerState = centerState,
             diameter = StorageDonutDefaults.ChartDiameter,
             strokeWidth = StorageDonutDefaults.StrokeWidth,
             gapWidth = StorageDonutDefaults.GapWidth,
             onSliceClick = toggleFocus,
             onCenterClick = { focusedId = null },
             centerClickEnabled = focusedId != null,
+            centerTransitionDirection = { initial, target ->
+                if (target.focusOrder >= initial.focusOrder) 1 else -1
+            },
             modifier = Modifier.padding(top = 16.dp, bottom = 24.dp),
-        ) {
-            AnimatedContent(
-                targetState = centerMetric to centerSubtitle,
-                transitionSpec = {
-                    (
-                        fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) togetherWith
-                            fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat)
-                        ).using(null)
-                },
-                label = "storage_arc_center",
-            ) { (metric, subtitle) ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 8.dp),
+        ) { state ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.Center,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            text = metric.value,
-                            style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Serif),
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text(
-                            text = metric.unit,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 4.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
+                        text = state.metric.value,
+                        style = MaterialTheme.typography.headlineLarge.copy(fontFamily = FontFamily.Serif),
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = state.metric.unit,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 4.dp),
                     )
                 }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = state.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
 
@@ -351,6 +349,13 @@ private fun StorageSegmentedLegendList(
         }
     }
 }
+
+@Immutable
+private data class StorageGaugeCenterState(
+    val focusOrder: Int,
+    val metric: StorageMetricDisplay,
+    val subtitle: String,
+)
 
 internal data class StorageMetricDisplay(
     val value: String,

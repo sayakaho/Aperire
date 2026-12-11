@@ -1,9 +1,18 @@
 package com.dollchestra.aperire.ui.designsystem.kit
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -49,6 +58,7 @@ import com.dollchestra.aperire.ui.designsystem.theme.MotionTokens
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 object AperireArcGaugeDefaults {
     val Diameter: Dp = 152.dp
@@ -64,6 +74,14 @@ object AperireArcGaugeDefaults {
 
     internal const val EmptyTrackFadeOutFraction: Float = 0.55f
     internal const val MinVisibleAlpha: Float = 0.001f
+    internal const val CenterExitFadeMs: Int = 90
+    internal const val CenterExitMotionMs: Int = 120
+    internal const val CenterEnterFadeDelayMs: Int = 55
+    internal const val CenterEnterFadeMs: Int = 180
+    internal const val CenterEnterSlideRatio: Float = 0.11f
+    internal const val CenterExitSlideRatio: Float = 0.09f
+    internal const val CenterEnterInitialScale: Float = 0.90f
+    internal const val CenterExitTargetScale: Float = 0.92f
     internal val RevealAnimationSpec = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = 260f,
@@ -88,8 +106,9 @@ data class ArcGaugeSlice(
 )
 
 @Composable
-fun AperireArcGauge(
+fun <T> AperireArcGauge(
     slices: List<ArcGaugeSlice>,
+    centerState: T,
     modifier: Modifier = Modifier,
     diameter: Dp = AperireArcGaugeDefaults.Diameter,
     strokeWidth: Dp = AperireArcGaugeDefaults.StrokeWidth,
@@ -99,7 +118,9 @@ fun AperireArcGauge(
     onSliceClick: ((String) -> Unit)? = null,
     onCenterClick: (() -> Unit)? = null,
     centerClickEnabled: Boolean = onCenterClick != null,
-    centerContent: @Composable BoxScope.() -> Unit = {},
+    centerContentKey: (T) -> Any? = { it },
+    centerTransitionDirection: (initial: T, target: T) -> Int = { _, _ -> 1 },
+    centerContent: @Composable BoxScope.(T) -> Unit,
 ) {
     val density = LocalDensity.current
     val haptics = AperireHaptics.current
@@ -266,10 +287,70 @@ fun AperireArcGauge(
                         onCenterClick?.invoke()
                     },
                 ),
-            content = centerContent,
-        )
+        ) {
+            AnimatedContent(
+                targetState = centerState,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    val direction = if (centerTransitionDirection(initialState, targetState) >= 0) {
+                        1
+                    } else {
+                        -1
+                    }
+                    arcGaugeCenterTransition(direction = direction)
+                },
+                contentAlignment = Alignment.Center,
+                label = "arc_gauge_center_content",
+                contentKey = centerContentKey,
+            ) { state ->
+                // 固定铺满内圆并居中，使新旧内容无论文本宽度如何变化始终锁死在同一几何中心，
+                // 避免默认 TopStart 对齐与容器宽窄跳变导致横向抖动。
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    centerContent(state)
+                }
+            }
+        }
     }
 }
+
+private fun arcGaugeCenterTransition(direction: Int): ContentTransform = ContentTransform(
+    targetContentEnter = fadeIn(
+        animationSpec = tween(
+            durationMillis = AperireArcGaugeDefaults.CenterEnterFadeMs,
+            delayMillis = AperireArcGaugeDefaults.CenterEnterFadeDelayMs,
+            easing = MotionTokens.M3DecelerateEasing,
+        ),
+    ) + slideInVertically(
+        animationSpec = MotionTokens.SmoothPlacementIntOffset,
+        initialOffsetY = { (it * AperireArcGaugeDefaults.CenterEnterSlideRatio * direction).roundToInt() },
+    ) + scaleIn(
+        animationSpec = MotionTokens.SmoothPlacementFloat,
+        initialScale = AperireArcGaugeDefaults.CenterEnterInitialScale,
+    ),
+    initialContentExit = fadeOut(
+        animationSpec = tween(
+            durationMillis = AperireArcGaugeDefaults.CenterExitFadeMs,
+            easing = MotionTokens.M3AccelerateEasing,
+        ),
+    ) + slideOutVertically(
+        animationSpec = tween(
+            durationMillis = AperireArcGaugeDefaults.CenterExitMotionMs,
+            easing = MotionTokens.M3AccelerateEasing,
+        ),
+        targetOffsetY = { (-it * AperireArcGaugeDefaults.CenterExitSlideRatio * direction).roundToInt() },
+    ) + scaleOut(
+        animationSpec = tween(
+            durationMillis = AperireArcGaugeDefaults.CenterExitMotionMs,
+            easing = MotionTokens.M3AccelerateEasing,
+        ),
+        targetScale = AperireArcGaugeDefaults.CenterExitTargetScale,
+    ),
+    targetContentZIndex = 1f,
+    sizeTransform = null,
+)
 
 internal sealed interface ArcGaugeHit {
     data object Center : ArcGaugeHit
@@ -627,16 +708,17 @@ private fun AperireArcGaugePreview() {
                 ArcGaugeSlice(key = "c", fraction = 0.01f, color = scheme.secondary),
                 ArcGaugeSlice(key = "d", fraction = 0.01f, color = scheme.outline),
             ),
-        ) {
+            centerState = "96%" to "Fiction",
+        ) { (value, label) ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = "96%",
+                    text = value,
                     style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif),
                     fontWeight = FontWeight.Bold,
                     color = scheme.onSurface,
                 )
                 Text(
-                    text = "Fiction",
+                    text = label,
                     style = MaterialTheme.typography.labelSmall,
                     color = scheme.onSurfaceVariant,
                 )

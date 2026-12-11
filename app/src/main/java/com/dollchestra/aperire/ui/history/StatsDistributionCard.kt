@@ -1,10 +1,6 @@
 package com.dollchestra.aperire.ui.history
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +34,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
@@ -204,39 +202,41 @@ private fun StatsDistributionDimensionContent(
                     }
                 }
 
+                val centerState = DistributionGaugeCenterState(
+                    sliceIndex = focusedIndex,
+                    percent = focusedPct,
+                    label = focusedName,
+                )
+
                 AperireArcGauge(
                     slices = gaugeSlices,
+                    centerState = centerState,
                     onSliceClick = toggleFocus,
                     onCenterClick = { focusedKey = null },
                     centerClickEnabled = focusedKey != null,
-                ) {
-                    AnimatedContent(
-                        targetState = focusedPct to focusedName,
-                        transitionSpec = {
-                            fadeIn(animationSpec = MotionTokens.SmoothPlacementFloat) togetherWith
-                                fadeOut(animationSpec = MotionTokens.SmoothPlacementFloat)
-                        },
-                        label = "dist_center_content",
-                    ) { (pct, label) ->
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.padding(horizontal = 6.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.stats_dist_share_percent, pct),
-                                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif),
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                    centerTransitionDirection = { initial, target ->
+                        if (target.sliceIndex >= initial.sliceIndex) 1 else -1
+                    },
+                ) { state ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.stats_dist_share_percent, state.percent),
+                            style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Serif),
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = state.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 
@@ -472,5 +472,12 @@ private fun resolveSliceColors(slices: List<ReadingDistributionSlice>): List<Col
         }
     }
 }
+
+@Immutable
+private data class DistributionGaugeCenterState(
+    val sliceIndex: Int,
+    val percent: Int,
+    val label: String,
+)
 
 // endregion
