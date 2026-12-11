@@ -253,16 +253,18 @@ fun CategoryManagementContent(
                                 scaleY = scale
                             }
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .graphicsLayer { alpha = dragLiftState.value }
-                                .aperireDropShadow(
-                                    shape = shapes.shape,
-                                    level = AperireShadowLevel.Floating,
-                                    alpha = 1f
-                                )
-                        )
+                        if (isElevated) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .graphicsLayer { alpha = dragLiftState.value }
+                                    .aperireDropShadow(
+                                        shape = shapes.shape,
+                                        level = AperireShadowLevel.Floating,
+                                        alpha = 1f
+                                    )
+                            )
+                        }
 
                         CategoryItemRow(
                             category = category,

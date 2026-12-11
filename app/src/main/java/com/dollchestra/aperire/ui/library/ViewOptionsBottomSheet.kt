@@ -13,19 +13,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.graphics.vector.ImageVector
-import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
-import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
-import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
-import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
-import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
-import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
-import com.dollchestra.aperire.ui.designsystem.kit.SortOptionsSection
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import com.dollchestra.aperire.ui.components.labelRes
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
@@ -35,10 +26,17 @@ import com.dollchestra.aperire.domain.library.BookshelfSortOrder
 import com.dollchestra.aperire.domain.library.BookshelfSubGroupStyle
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.sanitizeSubGroupBy
+import com.dollchestra.aperire.ui.components.labelRes
+import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
+import com.dollchestra.aperire.ui.designsystem.kit.AperireModalBottomSheet
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroup
+import com.dollchestra.aperire.ui.designsystem.kit.ButtonGroupVariant
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedDropdownItem
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
+import com.dollchestra.aperire.ui.designsystem.kit.SegmentedSwitchItem
+import com.dollchestra.aperire.ui.designsystem.kit.SortOptionsSection
+import com.dollchestra.aperire.ui.designsystem.kit.SwitchTransition
 
-/**
- * 书架视图选项底部弹窗，提供视图模式、一级/二级分组维度、按分类独立记忆与排序配置。
- */
 @Composable
 fun ViewOptionsBottomSheet(
     viewMode: BookshelfViewMode,
@@ -56,7 +54,7 @@ fun ViewOptionsBottomSheet(
     onSortByChange: (BookshelfSortBy) -> Unit,
     onSortOrderChange: (BookshelfSortOrder) -> Unit,
     onRememberCategoryViewChange: (Boolean) -> Unit,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
 ) {
     val effectiveSubGroupBy = sanitizeSubGroupBy(groupBy, subGroupBy)
     val subGroupOptions = groupBy.availableSubGroups()
@@ -69,7 +67,7 @@ fun ViewOptionsBottomSheet(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
             ButtonGroup(
                 items = BookshelfViewMode.entries,
@@ -83,73 +81,63 @@ fun ViewOptionsBottomSheet(
                         BookshelfViewMode.List -> AperireIcons.ViewList
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             )
 
             Spacer(modifier = Modifier.height(14.dp))
 
             SegmentedGroup(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 item(key = "group_by") {
-                    SegmentedDropdownItem(
+                    GroupByDropdownItem(
                         title = stringResource(R.string.bookshelf_group_by_title),
                         selectedValue = groupBy,
                         options = BookshelfGroupBy.entries,
-                        onOptionSelected = onGroupByChange,
-                        icon = groupByIcon(groupBy),
-                        labelProvider = { stringResource(it.labelRes) },
-                        itemLeadingContent = { option ->
-                            Icon(
-                                imageVector = groupByIcon(option),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
-                        modifier = Modifier.heightIn(min = 68.dp)
+                        onSelect = onGroupByChange,
                     )
                 }
 
-                if (subGroupOptions.isNotEmpty()) {
-                    item(key = "sub_group_by") {
-                        SegmentedDropdownItem(
-                            title = stringResource(R.string.bookshelf_subgroup_by_title),
-                            selectedValue = effectiveSubGroupBy,
-                            options = subGroupOptions,
-                            onOptionSelected = onSubGroupByChange,
-                            icon = groupByIcon(effectiveSubGroupBy),
-                            labelProvider = { stringResource(it.labelRes) },
-                            itemLeadingContent = { option ->
-                                Icon(
-                                    imageVector = groupByIcon(option),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            },
-                            modifier = Modifier.heightIn(min = 68.dp)
-                        )
+                animatedItems(
+                    targetState = subGroupOptions.isNotEmpty(),
+                    transition = SwitchTransition.Crossfade(clip = false),
+                ) { visible ->
+                    if (visible) {
+                        item(key = "sub_group_by") {
+                            GroupByDropdownItem(
+                                title = stringResource(R.string.bookshelf_subgroup_by_title),
+                                selectedValue = effectiveSubGroupBy,
+                                options = subGroupOptions,
+                                onSelect = onSubGroupByChange,
+                            )
+                        }
                     }
                 }
 
-                if (effectiveSubGroupBy != BookshelfGroupBy.None) {
-                    item(key = "sub_group_style") {
-                        SegmentedDropdownItem(
-                            title = stringResource(R.string.bookshelf_subgroup_style_title),
-                            selectedValue = subGroupStyle,
-                            options = BookshelfSubGroupStyle.entries,
-                            onOptionSelected = onSubGroupStyleChange,
-                            icon = subGroupStyleIcon(subGroupStyle),
-                            labelProvider = { stringResource(it.labelRes) },
-                            itemLeadingContent = { option ->
-                                Icon(
-                                    imageVector = subGroupStyleIcon(option),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            },
-                            modifier = Modifier.heightIn(min = 68.dp)
-                        )
+                animatedItems(
+                    targetState = effectiveSubGroupBy != BookshelfGroupBy.None,
+                    transition = SwitchTransition.Crossfade(clip = false),
+                ) { visible ->
+                    if (visible) {
+                        item(key = "sub_group_style") {
+                            SegmentedDropdownItem(
+                                title = stringResource(R.string.bookshelf_subgroup_style_title),
+                                selectedValue = subGroupStyle,
+                                options = BookshelfSubGroupStyle.entries,
+                                onOptionSelected = onSubGroupStyleChange,
+                                icon = subGroupStyleIcon(subGroupStyle),
+                                labelProvider = { stringResource(it.labelRes) },
+                                itemLeadingContent = { option ->
+                                    Icon(
+                                        imageVector = subGroupStyleIcon(option),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 68.dp),
+                            )
+                        }
                     }
                 }
 
@@ -159,14 +147,14 @@ fun ViewOptionsBottomSheet(
                         subtitle = if (rememberCategoryView) {
                             stringResource(
                                 R.string.bookshelf_view_options_remember_per_category_active,
-                                currentCategoryLabel
+                                currentCategoryLabel,
                             )
                         } else {
                             stringResource(R.string.bookshelf_view_options_remember_per_category_desc)
                         },
                         icon = AperireIcons.Bookmarks,
                         checked = rememberCategoryView,
-                        onCheckedChange = onRememberCategoryViewChange
+                        onCheckedChange = onRememberCategoryViewChange,
                     )
                 }
             }
@@ -178,7 +166,7 @@ fun ViewOptionsBottomSheet(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 10.dp)
+                modifier = Modifier.padding(bottom = 10.dp),
             )
 
             val isAscending = sortOrder == BookshelfSortOrder.Ascending
@@ -192,12 +180,37 @@ fun ViewOptionsBottomSheet(
                 onSortByChange = onSortByChange,
                 sortByLabel = { stringResource(it.labelRes) },
                 orderLabel = stringResource(sortOrder.labelRes),
-                groupContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                groupContainerColor = MaterialTheme.colorScheme.surfaceContainer,
             )
 
             Spacer(modifier = Modifier.height(16.dp))
         }
     }
+}
+
+@Composable
+private fun GroupByDropdownItem(
+    title: String,
+    selectedValue: BookshelfGroupBy,
+    options: List<BookshelfGroupBy>,
+    onSelect: (BookshelfGroupBy) -> Unit,
+) {
+    SegmentedDropdownItem(
+        title = title,
+        selectedValue = selectedValue,
+        options = options,
+        onOptionSelected = onSelect,
+        icon = groupByIcon(selectedValue),
+        labelProvider = { stringResource(it.labelRes) },
+        itemLeadingContent = { option ->
+            Icon(
+                imageVector = groupByIcon(option),
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        modifier = Modifier.heightIn(min = 68.dp),
+    )
 }
 
 private fun groupByIcon(groupBy: BookshelfGroupBy): ImageVector = when (groupBy) {

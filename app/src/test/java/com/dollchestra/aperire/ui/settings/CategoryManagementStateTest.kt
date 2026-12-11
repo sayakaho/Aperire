@@ -2,12 +2,17 @@ package com.dollchestra.aperire.ui.settings
 
 import android.app.Application
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.domain.library.BookshelfCategory
+import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.testutil.pumpUntil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -67,6 +72,35 @@ class CategoryManagementStateTest {
         } finally {
             categoryCollector.cancel()
             eventCollector.cancel()
+        }
+    }
+
+    @Test
+    fun deleteCategory_prunesOrphanedBookshelfSettings() = runBlocking {
+        val settingsStore = AppDataRegistry.bookshelfSettingsStore(application)
+        settingsStore.resetToDefaults()
+        val collector = launch(Dispatchers.Unconfined) { viewModel.categories.collect {} }
+        try {
+            viewModel.addCategory("待删分类")
+            pumpUntil { viewModel.categories.value.any { it.name == "待删分类" } }
+            val created = viewModel.categories.value.first { it.name == "待删分类" }
+            val key = BookshelfCategory.Custom(created.id, created.name).key
+
+            settingsStore.updateStartupCategoryKey(key)
+            settingsStore.updateCategoryViewConfig(key) { it.copy(viewMode = BookshelfViewMode.List) }
+            assertEquals(key, settingsStore.settingsState.value.startupCategoryKey)
+            assertTrue(key in settingsStore.settingsState.value.categoryViewConfigs)
+
+            viewModel.deleteCategory(created)
+            pumpUntil {
+                viewModel.categories.value.none { it.id == created.id } &&
+                    settingsStore.settingsState.value.startupCategoryKey == null
+            }
+
+            assertNull(settingsStore.settingsState.value.startupCategoryKey)
+            assertFalse(key in settingsStore.settingsState.value.categoryViewConfigs)
+        } finally {
+            collector.cancel()
         }
     }
 }

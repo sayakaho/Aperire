@@ -4,7 +4,15 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import org.robolectric.RuntimeEnvironment
+import com.dollchestra.aperire.domain.library.BookshelfCategory
+import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
+import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfListDensity
+import com.dollchestra.aperire.domain.library.BookshelfProgressIndicatorStyle
+import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
+import com.dollchestra.aperire.domain.library.GroupAliasRule
+import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.domain.reader.CustomFontItem
 import com.dollchestra.aperire.domain.reader.FontClassification
 import com.dollchestra.aperire.domain.system.AppearanceSettings
@@ -382,5 +390,84 @@ class PreferenceStoresTest {
         assertEquals(listOf("serif"), result.fallbackFontPresets)
         assertEquals(listOf(localFont), result.customFonts)
         assertEquals("Local specimen", result.customFontSpecimenText)
+    }
+
+    @Test
+    fun bookshelfSettingsStore_roundTripMirrorResetAndPruneDeletedCategory() = runBlocking {
+        val store = BookshelfSettingsStore(context)
+        store.resetToDefaults()
+
+        val deletedKey = "${BookshelfCategory.Custom.PREFIX}42"
+        val keptKey = "${BookshelfCategory.Custom.PREFIX}7"
+        val aliasRule = GroupAliasRule(
+            id = "alias_1",
+            scope = GroupAliasScope.Author,
+            canonicalName = "晓夏目",
+            aliases = listOf("暁なつめ"),
+        )
+
+        store.updateViewMode(BookshelfViewMode.List)
+        store.updateListDensity(BookshelfListDensity.Compact)
+        store.updateProgressIndicatorStyle(BookshelfProgressIndicatorStyle.BottomBar)
+        store.updateStartupCategoryKey(deletedKey)
+        store.updateCategoryViewConfig(deletedKey) { it.copy(viewMode = BookshelfViewMode.List) }
+        store.updateCategoryViewConfig(keptKey) { it.copy(groupBy = BookshelfGroupBy.Author) }
+        store.upsertGroupAliasRule(aliasRule)
+        store.setPinnedItems(bookUuids = setOf("book-uuid-1"), pinned = true)
+
+        val current = store.settingsState.value
+        assertEquals(BookshelfViewMode.List, current.viewMode)
+        assertEquals(BookshelfListDensity.Compact, current.listDensity)
+        assertEquals(BookshelfProgressIndicatorStyle.BottomBar, current.progressIndicatorStyle)
+        assertEquals(deletedKey, current.startupCategoryKey)
+        assertEquals(2, current.categoryViewConfigs.size)
+        assertEquals(listOf(aliasRule), current.groupAliasRules)
+        assertTrue("book-uuid-1" in current.pinnedBookUuids)
+
+        val freshBeforePrune = BookshelfSettingsStore(context)
+        assertEquals(current, freshBeforePrune.settingsState.value)
+
+        store.pruneDeletedCategoryId(42L)
+        val afterPrune = store.settingsFlow.first()
+        assertNull(afterPrune.startupCategoryKey)
+        assertFalse(deletedKey in afterPrune.categoryViewConfigs)
+        assertTrue(keptKey in afterPrune.categoryViewConfigs)
+        assertEquals(afterPrune, BookshelfSettingsStore(context).settingsState.value)
+
+        store.resetPreferencesToDefaults()
+        val afterReset = store.settingsFlow.first()
+        assertFalse(afterReset.hasCustomPreferences())
+        assertEquals(BookshelfViewMode.Grid, afterReset.viewMode)
+        assertEquals(listOf(aliasRule), afterReset.groupAliasRules)
+        assertTrue("book-uuid-1" in afterReset.pinnedBookUuids)
+        assertTrue(keptKey in afterReset.categoryViewConfigs)
+    }
+
+    @Test
+    fun bookshelfSettingsStore_concurrentUpdatesKeepMirrorConsistent() = runBlocking {
+        val primaryStore = BookshelfSettingsStore(context)
+        val secondaryStore = BookshelfSettingsStore(context)
+        primaryStore.resetToDefaults()
+
+        coroutineScope {
+            repeat(20) { index ->
+                val store = if (index % 2 == 0) primaryStore else secondaryStore
+                launch(Dispatchers.Default) {
+                    when (index % 5) {
+                        0 -> store.updateViewMode(
+                            if (index % 2 == 0) BookshelfViewMode.List else BookshelfViewMode.Grid
+                        )
+                        1 -> store.updateGridColumns((index % 5) + 2)
+                        2 -> store.updateSkeuomorphicCover(index % 2 == 0)
+                        3 -> store.updateUnwrapSingleBookGroups(index % 3 == 0)
+                        else -> store.updateResumeReaderOnLaunch(index % 2 == 0)
+                    }
+                }
+            }
+        }
+
+        val persisted = primaryStore.settingsFlow.first()
+        val mirrored = BookshelfSettingsStore(context).settingsState.value
+        assertEquals(persisted, mirrored)
     }
 }

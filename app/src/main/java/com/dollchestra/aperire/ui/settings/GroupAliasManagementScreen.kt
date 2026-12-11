@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
-import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.GroupAliasRule
 import com.dollchestra.aperire.domain.library.GroupAliasScope
 import com.dollchestra.aperire.ui.components.category.GroupAliasEditorSheet
@@ -75,11 +74,11 @@ fun GroupAliasManagementScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val rules by viewModel.rules.collectAsStateWithLifecycle()
     val ruleMatchCounts by viewModel.ruleMatchCounts.collectAsStateWithLifecycle()
 
     GroupAliasManagementContent(
-        settings = settings,
+        rules = rules,
         ruleMatchCounts = ruleMatchCounts,
         booksProvider = { viewModel.books.collectAsStateWithLifecycle().value },
         modifier = modifier,
@@ -96,7 +95,7 @@ fun GroupAliasManagementScreen(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun GroupAliasManagementContent(
-    settings: BookshelfSettings,
+    rules: List<GroupAliasRule>,
     ruleMatchCounts: Map<String, Int>,
     onAction: (GroupAliasManagementAction) -> Unit,
     modifier: Modifier = Modifier,
@@ -157,8 +156,8 @@ fun GroupAliasManagementContent(
             label = "group_alias_scope_switch",
             modifier = Modifier.fillMaxSize()
         ) { scope ->
-            val scopedRules = remember(settings.groupAliasRules, scope) {
-                settings.groupAliasRules.filter { it.scope == scope }
+            val scopedRules = remember(rules, scope) {
+                rules.filter { it.scope == scope }
             }
 
             if (scopedRules.isEmpty()) {
@@ -258,7 +257,7 @@ fun GroupAliasManagementContent(
             GroupAliasEditorSheet(
                 scope = selectedScope,
                 books = booksProvider(),
-                existingRules = settings.groupAliasRules,
+                existingRules = rules,
                 editingRule = null,
                 onDismissRequest = { activeDialog = null },
                 onConfirm = { rule ->
@@ -271,7 +270,7 @@ fun GroupAliasManagementContent(
             GroupAliasEditorSheet(
                 scope = dialog.rule.scope,
                 books = booksProvider(),
-                existingRules = settings.groupAliasRules,
+                existingRules = rules,
                 editingRule = dialog.rule,
                 onDismissRequest = { activeDialog = null },
                 onConfirm = { rule ->
@@ -302,14 +301,12 @@ fun GroupAliasManagementContent(
 private fun GroupAliasManagementPreview() {
     AperireTheme {
         GroupAliasManagementContent(
-            settings = BookshelfSettings(
-                groupAliasRules = listOf(
-                    GroupAliasRule(
-                        id = "1",
-                        scope = GroupAliasScope.Author,
-                        canonicalName = "晓夏目",
-                        aliases = listOf("暁なつめ", "Natsume Akatsuki")
-                    )
+            rules = listOf(
+                GroupAliasRule(
+                    id = "1",
+                    scope = GroupAliasScope.Author,
+                    canonicalName = "晓夏目",
+                    aliases = listOf("暁なつめ", "Natsume Akatsuki")
                 )
             ),
             ruleMatchCounts = mapOf("1" to 4),

@@ -6,7 +6,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.domain.book.Book
-import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.GroupAliasIndex
 import com.dollchestra.aperire.domain.library.GroupAliasRule
 import com.dollchestra.aperire.domain.library.GroupAliasScope
@@ -27,7 +26,14 @@ class GroupAliasManagementViewModel(application: Application) : AndroidViewModel
     private val settingsStore = AppDataRegistry.bookshelfSettingsStore(application)
     private val bookRepository = AppDataRegistry.bookRepository(application)
 
-    val settings: StateFlow<BookshelfSettings> = settingsStore.settingsState
+    val rules: StateFlow<List<GroupAliasRule>> = settingsStore.settingsState
+        .map { it.groupAliasRules }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(SETTINGS_FLOW_STOP_TIMEOUT_MS),
+            initialValue = settingsStore.settingsState.value.groupAliasRules,
+        )
 
     val books: StateFlow<List<Book>> = bookRepository.getAllBooks()
         .stateIn(
@@ -37,7 +43,7 @@ class GroupAliasManagementViewModel(application: Application) : AndroidViewModel
         )
 
     val ruleMatchCounts: StateFlow<Map<String, Int>> = combine(
-        settingsStore.settingsState.map { it.groupAliasRules }.distinctUntilChanged(),
+        rules,
         bookRepository.getAllBooks(),
         ::computeRuleMatchCounts
     )

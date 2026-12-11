@@ -1,6 +1,8 @@
 package com.dollchestra.aperire.data.preferences
 
 import android.content.Context
+import android.util.Log
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -8,6 +10,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
@@ -25,22 +28,27 @@ import com.dollchestra.aperire.domain.library.appendRecentSearchQuery
 import com.dollchestra.aperire.domain.library.mergeGroupsIntoAliasRules
 import com.dollchestra.aperire.domain.library.migratePinnedGroupsForAliasMerge
 import com.dollchestra.aperire.domain.library.sanitizeSubGroupBy
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.io.IOException
 
 private const val DATA_STORE_NAME = "bookshelf_settings"
 private const val STARTUP_MIRROR_PREFS_NAME = "bookshelf_startup_mirror"
@@ -49,22 +57,20 @@ private const val MIRROR_KEY_ACTIVE_READER_BOOK_ID = "active_reader_book_id"
 private const val MIRROR_KEY_SETTINGS_JSON = "settings_json"
 private const val NO_ACTIVE_READER_BOOK_ID = -1L
 private val Context.bookshelfDataStore by preferencesDataStore(name = DATA_STORE_NAME)
-private val recentSearchJson = Json {
+private val bookshelfSettingsJson = Json {
     ignoreUnknownKeys = true
     isLenient = true
 }
 
 data class GroupAliasMergeSnapshot(
     val rules: List<GroupAliasRule>,
-    val pinnedGroups: Set<BookshelfPinnedGroup>
+    val pinnedGroups: Set<BookshelfPinnedGroup>,
 )
 
-/**
- * 书架视图呈现与排序偏好持久化数据源。
- */
 class BookshelfSettingsStore(context: Context) {
     private val context: Context = context.applicationContext
     private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pendingLocalWrites = AtomicInteger(0)
 
     private object Keys {
         val VIEW_MODE = stringPreferencesKey("view_mode")
@@ -92,69 +98,11 @@ class BookshelfSettingsStore(context: Context) {
         val RECENT_SEARCH_QUERIES = stringPreferencesKey("recent_search_queries")
     }
 
-    private suspend fun <T> updateKey(key: Preferences.Key<T>, value: T) {
-        context.bookshelfDataStore.edit { preferences ->
-            if (preferences[key] == value) return@edit
-            preferences[key] = value
-        }
-    }
-
     val settingsFlow: Flow<BookshelfSettings> = context.bookshelfDataStore.data
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
-        .map { preferences ->
-            val viewMode = preferences[Keys.VIEW_MODE].toEnumOrDefault(BookshelfSettings.DEFAULT.viewMode)
-            val listDensity = preferences[Keys.LIST_DENSITY].toEnumOrDefault(BookshelfSettings.DEFAULT.listDensity)
-            val groupBy = preferences[Keys.GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.groupBy)
-            val rawSubGroupBy = preferences[Keys.SUB_GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.subGroupBy)
-            val subGroupBy = sanitizeSubGroupBy(groupBy, rawSubGroupBy)
-            val subGroupStyle = preferences[Keys.SUB_GROUP_STYLE].toEnumOrDefault(BookshelfSettings.DEFAULT.subGroupStyle)
-            val gridTitleDisplay = preferences[Keys.GRID_TITLE_DISPLAY].toEnumOrDefault(BookshelfSettings.DEFAULT.gridTitleDisplay)
-            val directReading = preferences[Keys.DIRECT_READING] ?: BookshelfSettings.DEFAULT.directReading
-            val resumeReaderOnLaunch = preferences[Keys.RESUME_READER_ON_LAUNCH] ?: BookshelfSettings.DEFAULT.resumeReaderOnLaunch
-            val startupCategoryKey = preferences[Keys.STARTUP_CATEGORY_KEY]?.takeIf { it.isNotBlank() }
-            val skeuomorphicCover = preferences[Keys.SKEUOMORPHIC_COVER] ?: BookshelfSettings.DEFAULT.skeuomorphicCover
-            val progressIndicatorStyle = preferences[Keys.PROGRESS_INDICATOR_STYLE].toEnumOrDefault(
-                BookshelfSettings.DEFAULT.progressIndicatorStyle
-            )
-            val showImportOriginBadge = preferences[Keys.SHOW_IMPORT_ORIGIN_BADGE] ?: BookshelfSettings.DEFAULT.showImportOriginBadge
-            val gridColumns = preferences[Keys.GRID_COLUMNS] ?: BookshelfSettings.DEFAULT.gridColumns
-            val sortBy = preferences[Keys.SORT_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.sortBy)
-            val sortOrder = preferences[Keys.SORT_ORDER].toEnumOrDefault(BookshelfSettings.DEFAULT.sortOrder)
-            val showCount = preferences[Keys.SHOW_CATEGORY_COUNT] ?: BookshelfSettings.DEFAULT.showCategoryCount
-            val unwrapSingleBookGroups = preferences[Keys.UNWRAP_SINGLE_BOOK_GROUPS] ?: BookshelfSettings.DEFAULT.unwrapSingleBookGroups
-            val rememberCategoryView = preferences[Keys.REMEMBER_CATEGORY_VIEW] ?: BookshelfSettings.DEFAULT.rememberCategoryView
-            val categoryViewConfigs = decodeCategoryViewConfigs(preferences[Keys.CATEGORY_VIEW_CONFIGS])
-            val groupAliasRules = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
-            val pinnedBookUuids = decodePinnedBookUuids(preferences[Keys.PINNED_BOOK_UUIDS])
-            val pinnedGroups = decodePinnedGroups(preferences[Keys.PINNED_GROUPS])
-
-            BookshelfSettings(
-                viewMode = viewMode,
-                listDensity = listDensity,
-                groupBy = groupBy,
-                subGroupBy = subGroupBy,
-                subGroupStyle = subGroupStyle,
-                gridTitleDisplay = gridTitleDisplay,
-                directReading = directReading,
-                resumeReaderOnLaunch = resumeReaderOnLaunch,
-                startupCategoryKey = startupCategoryKey,
-                skeuomorphicCover = skeuomorphicCover,
-                progressIndicatorStyle = progressIndicatorStyle,
-                showImportOriginBadge = showImportOriginBadge,
-                gridColumns = gridColumns,
-                sortBy = sortBy,
-                sortOrder = sortOrder,
-                showCategoryCount = showCount,
-                unwrapSingleBookGroups = unwrapSingleBookGroups,
-                rememberCategoryView = rememberCategoryView,
-                categoryViewConfigs = categoryViewConfigs,
-                groupAliasRules = groupAliasRules,
-                pinnedBookUuids = pinnedBookUuids,
-                pinnedGroups = pinnedGroups
-            )
-        }
+        .map { preferences -> preferences.toBookshelfSettings() }
         .distinctUntilChanged()
 
     private val initialMirroredSettings: BookshelfSettings? by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -168,25 +116,30 @@ class BookshelfSettingsStore(context: Context) {
         MutableStateFlow(initialMirroredSettings)
     }
 
-    val settingsState: StateFlow<BookshelfSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+    private val _settingsState: MutableStateFlow<BookshelfSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         val initial = initialMirroredSettings?.also { lastMirroredSettings = it }
             ?: BookshelfSettings.DEFAULT
-        settingsFlow
-            .onEach { settings ->
-                _persistedSettings.value = settings
-                if (lastMirroredSettings != settings) {
-                    lastMirroredSettings = settings
-                    saveSettingsMirror(context, settings)
+        MutableStateFlow(initial).also { state ->
+            cacheScope.launch {
+                settingsFlow.collect { persisted ->
+                    if (pendingLocalWrites.get() == 0) {
+                        state.value = persisted
+                        _persistedSettings.value = persisted
+                        if (lastMirroredSettings != persisted) {
+                            lastMirroredSettings = persisted
+                            saveSettingsMirrorSync(context, persisted)
+                        }
+                    }
                 }
             }
-            .stateIn(
-                scope = cacheScope,
-                started = SharingStarted.Eagerly,
-                initialValue = initial
-            )
+        }
     }
 
-    /** 仅在磁盘持久化配置首次读出后发射，用于避免首帧以默认布局抢跑导致的二次跳变。 */
+    val settingsState: StateFlow<BookshelfSettings> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        _settingsState.asStateFlow()
+    }
+
+    /** 仅在冷启动镜像或磁盘配置首次就绪后发射，避免书架首帧以默认布局抢跑造成二次跳变。 */
     val loadedSettingsFlow: Flow<BookshelfSettings>
         get() {
             settingsState
@@ -197,286 +150,179 @@ class BookshelfSettingsStore(context: Context) {
         settingsState
     }
 
-    suspend fun updateViewMode(mode: BookshelfViewMode) = updateKey(Keys.VIEW_MODE, mode.name)
+    suspend fun updateViewMode(mode: BookshelfViewMode) {
+        mutateSettings { it.copy(viewMode = mode) }
+    }
 
-    suspend fun updateListDensity(density: BookshelfListDensity) = updateKey(Keys.LIST_DENSITY, density.name)
+    suspend fun updateListDensity(density: BookshelfListDensity) {
+        mutateSettings { it.copy(listDensity = density) }
+    }
 
     suspend fun updateGroupBy(groupBy: BookshelfGroupBy) {
-        context.bookshelfDataStore.edit { preferences ->
-            val currentSub = preferences[Keys.SUB_GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.subGroupBy)
-            val sanitizedSub = sanitizeSubGroupBy(groupBy, currentSub)
-            if (preferences[Keys.GROUP_BY] == groupBy.name &&
-                preferences[Keys.SUB_GROUP_BY] == sanitizedSub.name
-            ) {
-                return@edit
-            }
-            preferences[Keys.GROUP_BY] = groupBy.name
-            preferences[Keys.SUB_GROUP_BY] = sanitizedSub.name
-        }
+        mutateSettings { it.copy(groupBy = groupBy) }
     }
 
     suspend fun updateSubGroupBy(subGroupBy: BookshelfGroupBy) {
-        context.bookshelfDataStore.edit { preferences ->
-            val currentPrimary = preferences[Keys.GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.groupBy)
-            val sanitizedSub = sanitizeSubGroupBy(currentPrimary, subGroupBy)
-            if (preferences[Keys.SUB_GROUP_BY] == sanitizedSub.name) return@edit
-            preferences[Keys.SUB_GROUP_BY] = sanitizedSub.name
-        }
+        mutateSettings { it.copy(subGroupBy = subGroupBy) }
     }
 
-    suspend fun updateSubGroupStyle(style: BookshelfSubGroupStyle) =
-        updateKey(Keys.SUB_GROUP_STYLE, style.name)
-
-    suspend fun updateSettings(settings: BookshelfSettings) {
-        context.bookshelfDataStore.edit { preferences ->
-            val effectiveSubGroupBy = settings.effectiveSubGroupBy
-            val encodedAliases = recentSearchJson.encodeToString(settings.groupAliasRules)
-            val encodedCategoryViews = recentSearchJson.encodeToString(settings.categoryViewConfigs)
-            val encodedPinnedBooks = recentSearchJson.encodeToString(settings.pinnedBookUuids.toList())
-            val encodedPinnedGroups = recentSearchJson.encodeToString(settings.pinnedGroups.toList())
-            if (preferences.matchesSettings(
-                    settings = settings,
-                    effectiveSubGroupBy = effectiveSubGroupBy,
-                    encodedCategoryViews = encodedCategoryViews,
-                    encodedAliases = encodedAliases,
-                    encodedPinnedBooks = encodedPinnedBooks,
-                    encodedPinnedGroups = encodedPinnedGroups
-                )
-            ) {
-                return@edit
-            }
-            preferences[Keys.VIEW_MODE] = settings.viewMode.name
-            preferences[Keys.LIST_DENSITY] = settings.listDensity.name
-            preferences[Keys.GROUP_BY] = settings.groupBy.name
-            preferences[Keys.SUB_GROUP_BY] = effectiveSubGroupBy.name
-            preferences[Keys.SUB_GROUP_STYLE] = settings.subGroupStyle.name
-            preferences[Keys.GRID_TITLE_DISPLAY] = settings.gridTitleDisplay.name
-            preferences[Keys.DIRECT_READING] = settings.directReading
-            preferences[Keys.RESUME_READER_ON_LAUNCH] = settings.resumeReaderOnLaunch
-            val normalizedStartupKey = settings.startupCategoryKey?.takeIf { it.isNotBlank() }
-            if (normalizedStartupKey == null) {
-                preferences.remove(Keys.STARTUP_CATEGORY_KEY)
-            } else {
-                preferences[Keys.STARTUP_CATEGORY_KEY] = normalizedStartupKey
-            }
-            preferences[Keys.SKEUOMORPHIC_COVER] = settings.skeuomorphicCover
-            preferences[Keys.PROGRESS_INDICATOR_STYLE] = settings.progressIndicatorStyle.name
-            preferences[Keys.SHOW_IMPORT_ORIGIN_BADGE] = settings.showImportOriginBadge
-            preferences[Keys.GRID_COLUMNS] = settings.gridColumns
-            preferences[Keys.SORT_BY] = settings.sortBy.name
-            preferences[Keys.SORT_ORDER] = settings.sortOrder.name
-            preferences[Keys.SHOW_CATEGORY_COUNT] = settings.showCategoryCount
-            preferences[Keys.UNWRAP_SINGLE_BOOK_GROUPS] = settings.unwrapSingleBookGroups
-            preferences[Keys.REMEMBER_CATEGORY_VIEW] = settings.rememberCategoryView
-            preferences[Keys.CATEGORY_VIEW_CONFIGS] = encodedCategoryViews
-            preferences[Keys.GROUP_ALIAS_RULES] = encodedAliases
-            preferences[Keys.PINNED_BOOK_UUIDS] = encodedPinnedBooks
-            preferences[Keys.PINNED_GROUPS] = encodedPinnedGroups
-        }
-        saveResumeOnLaunchMirror(context, settings.resumeReaderOnLaunch)
+    suspend fun updateSubGroupStyle(style: BookshelfSubGroupStyle) {
+        mutateSettings { it.copy(subGroupStyle = style) }
     }
 
-    suspend fun updateGridTitleDisplay(display: BookshelfGridTitleDisplay) =
-        updateKey(Keys.GRID_TITLE_DISPLAY, display.name)
+    suspend fun updateGridTitleDisplay(display: BookshelfGridTitleDisplay) {
+        mutateSettings { it.copy(gridTitleDisplay = display) }
+    }
 
-    suspend fun updateDirectReading(enabled: Boolean) = updateKey(Keys.DIRECT_READING, enabled)
+    suspend fun updateDirectReading(enabled: Boolean) {
+        mutateSettings { it.copy(directReading = enabled) }
+    }
 
     suspend fun updateResumeReaderOnLaunch(enabled: Boolean) {
-        updateKey(Keys.RESUME_READER_ON_LAUNCH, enabled)
-        saveResumeOnLaunchMirror(context, enabled)
+        mutateSettings { it.copy(resumeReaderOnLaunch = enabled) }
     }
 
     suspend fun updateStartupCategoryKey(categoryKey: String?) {
-        val normalized = categoryKey?.takeIf { it.isNotBlank() }
-        context.bookshelfDataStore.edit { preferences ->
-            if (preferences[Keys.STARTUP_CATEGORY_KEY] == normalized) return@edit
-            if (normalized == null) {
-                preferences.remove(Keys.STARTUP_CATEGORY_KEY)
-            } else {
-                preferences[Keys.STARTUP_CATEGORY_KEY] = normalized
-            }
-        }
+        mutateSettings { it.copy(startupCategoryKey = categoryKey) }
     }
 
-    suspend fun updateSkeuomorphicCover(enabled: Boolean) = updateKey(Keys.SKEUOMORPHIC_COVER, enabled)
-
-    suspend fun updateProgressIndicatorStyle(style: BookshelfProgressIndicatorStyle) =
-        updateKey(Keys.PROGRESS_INDICATOR_STYLE, style.name)
-
-    suspend fun updateShowImportOriginBadge(enabled: Boolean) = updateKey(Keys.SHOW_IMPORT_ORIGIN_BADGE, enabled)
-
-    private fun Preferences.matchesSettings(
-        settings: BookshelfSettings,
-        effectiveSubGroupBy: BookshelfGroupBy,
-        encodedCategoryViews: String,
-        encodedAliases: String,
-        encodedPinnedBooks: String,
-        encodedPinnedGroups: String
-    ): Boolean {
-        val normalizedStartupKey = settings.startupCategoryKey?.takeIf { it.isNotBlank() }
-        val checks = listOf(
-            this[Keys.VIEW_MODE] == settings.viewMode.name,
-            this[Keys.LIST_DENSITY] == settings.listDensity.name,
-            this[Keys.GROUP_BY] == settings.groupBy.name,
-            this[Keys.SUB_GROUP_BY] == effectiveSubGroupBy.name,
-            this[Keys.SUB_GROUP_STYLE] == settings.subGroupStyle.name,
-            this[Keys.GRID_TITLE_DISPLAY] == settings.gridTitleDisplay.name,
-            this[Keys.DIRECT_READING] == settings.directReading,
-            this[Keys.RESUME_READER_ON_LAUNCH] == settings.resumeReaderOnLaunch,
-            this[Keys.STARTUP_CATEGORY_KEY] == normalizedStartupKey,
-            this[Keys.SKEUOMORPHIC_COVER] == settings.skeuomorphicCover,
-            this[Keys.PROGRESS_INDICATOR_STYLE] == settings.progressIndicatorStyle.name,
-            this[Keys.SHOW_IMPORT_ORIGIN_BADGE] == settings.showImportOriginBadge,
-            this[Keys.GRID_COLUMNS] == settings.gridColumns,
-            this[Keys.SORT_BY] == settings.sortBy.name,
-            this[Keys.SORT_ORDER] == settings.sortOrder.name,
-            this[Keys.SHOW_CATEGORY_COUNT] == settings.showCategoryCount,
-            this[Keys.UNWRAP_SINGLE_BOOK_GROUPS] == settings.unwrapSingleBookGroups,
-            this[Keys.REMEMBER_CATEGORY_VIEW] == settings.rememberCategoryView,
-            this[Keys.CATEGORY_VIEW_CONFIGS] == encodedCategoryViews,
-            this[Keys.GROUP_ALIAS_RULES] == encodedAliases,
-            this[Keys.PINNED_BOOK_UUIDS] == encodedPinnedBooks,
-            this[Keys.PINNED_GROUPS] == encodedPinnedGroups
-        )
-        return checks.all { it }
+    suspend fun updateSkeuomorphicCover(enabled: Boolean) {
+        mutateSettings { it.copy(skeuomorphicCover = enabled) }
     }
 
-    suspend fun updateGridColumns(columns: Int) = updateKey(Keys.GRID_COLUMNS, columns.coerceAtLeast(0))
+    suspend fun updateProgressIndicatorStyle(style: BookshelfProgressIndicatorStyle) {
+        mutateSettings { it.copy(progressIndicatorStyle = style) }
+    }
 
-    suspend fun updateSortBy(sortBy: BookshelfSortBy) = updateKey(Keys.SORT_BY, sortBy.name)
+    suspend fun updateShowImportOriginBadge(enabled: Boolean) {
+        mutateSettings { it.copy(showImportOriginBadge = enabled) }
+    }
 
-    suspend fun updateSortOrder(order: BookshelfSortOrder) = updateKey(Keys.SORT_ORDER, order.name)
+    suspend fun updateGridColumns(columns: Int) {
+        mutateSettings { it.copy(gridColumns = columns) }
+    }
 
-    suspend fun updateShowCategoryCount(showCount: Boolean) = updateKey(Keys.SHOW_CATEGORY_COUNT, showCount)
+    suspend fun updateSortBy(sortBy: BookshelfSortBy) {
+        mutateSettings { it.copy(sortBy = sortBy) }
+    }
 
-    suspend fun updateUnwrapSingleBookGroups(enabled: Boolean) =
-        updateKey(Keys.UNWRAP_SINGLE_BOOK_GROUPS, enabled)
+    suspend fun updateSortOrder(order: BookshelfSortOrder) {
+        mutateSettings { it.copy(sortOrder = order) }
+    }
 
-    suspend fun updateRememberCategoryView(enabled: Boolean) = updateKey(Keys.REMEMBER_CATEGORY_VIEW, enabled)
+    suspend fun updateShowCategoryCount(showCount: Boolean) {
+        mutateSettings { it.copy(showCategoryCount = showCount) }
+    }
+
+    suspend fun updateUnwrapSingleBookGroups(enabled: Boolean) {
+        mutateSettings { it.copy(unwrapSingleBookGroups = enabled) }
+    }
+
+    suspend fun updateRememberCategoryView(enabled: Boolean) {
+        mutateSettings { it.copy(rememberCategoryView = enabled) }
+    }
 
     suspend fun clearCategoryViewConfigs() {
-        context.bookshelfDataStore.edit { preferences ->
-            if (preferences.contains(Keys.CATEGORY_VIEW_CONFIGS)) {
-                preferences.remove(Keys.CATEGORY_VIEW_CONFIGS)
-            }
+        mutateSettings { it.copy(categoryViewConfigs = emptyMap()) }
+    }
+
+    /** 清理已删除或被合并自定义分类在启动分类与独立视图记忆中的残留键，避免设置页出现失效计数。 */
+    suspend fun pruneDeletedCategoryId(categoryId: Long) {
+        val targetKey = "${BookshelfCategory.Custom.PREFIX}$categoryId"
+        mutateSettings { current ->
+            current.copy(
+                startupCategoryKey = if (current.startupCategoryKey == targetKey) null else current.startupCategoryKey,
+                categoryViewConfigs = if (targetKey in current.categoryViewConfigs) {
+                    current.categoryViewConfigs - targetKey
+                } else {
+                    current.categoryViewConfigs
+                },
+            )
         }
     }
 
     suspend fun updateCategoryViewConfig(
         categoryKey: String,
-        transform: (BookshelfCategoryViewConfig) -> BookshelfCategoryViewConfig
+        transform: (BookshelfCategoryViewConfig) -> BookshelfCategoryViewConfig,
     ) {
-        context.bookshelfDataStore.edit { preferences ->
-            val currentMap = decodeCategoryViewConfigs(preferences[Keys.CATEGORY_VIEW_CONFIGS])
-            val baseGroupBy = preferences[Keys.GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.groupBy)
-            val baseSubGroupBy = sanitizeSubGroupBy(
-                baseGroupBy,
-                preferences[Keys.SUB_GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.subGroupBy)
-            )
-            val baseConfig = currentMap[categoryKey] ?: BookshelfCategoryViewConfig(
-                viewMode = preferences[Keys.VIEW_MODE].toEnumOrDefault(BookshelfSettings.DEFAULT.viewMode),
-                groupBy = baseGroupBy,
-                subGroupBy = baseSubGroupBy,
-                subGroupStyle = preferences[Keys.SUB_GROUP_STYLE].toEnumOrDefault(BookshelfSettings.DEFAULT.subGroupStyle),
-                sortBy = preferences[Keys.SORT_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.sortBy),
-                sortOrder = preferences[Keys.SORT_ORDER].toEnumOrDefault(BookshelfSettings.DEFAULT.sortOrder)
-            )
-            val rawUpdated = transform(baseConfig)
-            val updatedConfig = rawUpdated.copy(subGroupBy = rawUpdated.effectiveSubGroupBy)
-            if (currentMap[categoryKey] == updatedConfig) return@edit
-            val updatedMap = currentMap.toMutableMap().apply {
-                put(categoryKey, updatedConfig)
+        mutateSettings { current ->
+            val baseConfig = current.categoryViewConfigs[categoryKey] ?: current.currentViewConfig()
+            val updated = transform(baseConfig).let { it.copy(subGroupBy = it.effectiveSubGroupBy) }
+            if (current.categoryViewConfigs[categoryKey] == updated) {
+                current
+            } else {
+                current.copy(categoryViewConfigs = current.categoryViewConfigs + (categoryKey to updated))
             }
-            preferences[Keys.CATEGORY_VIEW_CONFIGS] = recentSearchJson.encodeToString(updatedMap)
         }
     }
 
-    suspend fun updateGroupAliasRules(rules: List<GroupAliasRule>) {
-        context.bookshelfDataStore.edit { preferences ->
-            val encoded = recentSearchJson.encodeToString(rules)
-            if (preferences[Keys.GROUP_ALIAS_RULES] != encoded) {
-                preferences[Keys.GROUP_ALIAS_RULES] = encoded
-            }
-        }
+    suspend fun updateSettings(settings: BookshelfSettings) {
+        mutateSettings { settings }
     }
 
     suspend fun upsertGroupAliasRule(rule: GroupAliasRule) {
-        context.bookshelfDataStore.edit { preferences ->
-            val current = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
-            val index = current.indexOfFirst { it.id == rule.id }
+        mutateSettings { current ->
+            val index = current.groupAliasRules.indexOfFirst { it.id == rule.id }
             val updated = if (index >= 0) {
-                current.toMutableList().apply { set(index, rule) }
+                current.groupAliasRules.toMutableList().apply { set(index, rule) }
             } else {
-                current + rule
+                current.groupAliasRules + rule
             }
-            preferences[Keys.GROUP_ALIAS_RULES] = recentSearchJson.encodeToString(updated)
+            current.copy(groupAliasRules = updated)
         }
     }
 
     suspend fun deleteGroupAliasRule(ruleId: String) {
-        context.bookshelfDataStore.edit { preferences ->
-            val current = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
-            val updated = current.filterNot { it.id == ruleId }
-            if (updated.size != current.size) {
-                preferences[Keys.GROUP_ALIAS_RULES] = recentSearchJson.encodeToString(updated)
-            }
+        mutateSettings { current ->
+            current.copy(groupAliasRules = current.groupAliasRules.filterNot { it.id == ruleId })
         }
     }
 
     suspend fun mergeGroupAliasRules(
         scope: GroupAliasScope,
         canonicalName: String,
-        sourceNames: List<String>
+        sourceNames: List<String>,
     ): GroupAliasMergeSnapshot {
-        var previousSnapshot = GroupAliasMergeSnapshot(emptyList(), emptySet())
-        context.bookshelfDataStore.edit { preferences ->
-            val currentRules = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
-            val currentPinnedGroups = decodePinnedGroups(preferences[Keys.PINNED_GROUPS])
-            previousSnapshot = GroupAliasMergeSnapshot(
-                rules = currentRules,
-                pinnedGroups = currentPinnedGroups
-            )
+        val previous = mutateSettings { current ->
             val updatedRules = mergeGroupsIntoAliasRules(
-                existingRules = currentRules,
+                existingRules = current.groupAliasRules,
                 scope = scope,
                 canonicalName = canonicalName,
-                sourceNames = sourceNames
+                sourceNames = sourceNames,
             )
-            if (updatedRules != currentRules) {
-                preferences[Keys.GROUP_ALIAS_RULES] = recentSearchJson.encodeToString(updatedRules)
+            if (updatedRules == current.groupAliasRules) {
+                current
+            } else {
                 val migratedPins = migratePinnedGroupsForAliasMerge(
-                    pinnedGroups = currentPinnedGroups,
-                    previousRules = currentRules,
+                    pinnedGroups = current.pinnedGroups,
+                    previousRules = current.groupAliasRules,
                     updatedRules = updatedRules,
                     scope = scope,
                     canonicalName = canonicalName,
-                    sourceNames = sourceNames
+                    sourceNames = sourceNames,
                 )
-                if (migratedPins != currentPinnedGroups) {
-                    preferences[Keys.PINNED_GROUPS] = recentSearchJson.encodeToString(migratedPins.toList())
-                }
+                current.copy(groupAliasRules = updatedRules, pinnedGroups = migratedPins)
             }
         }
-        return previousSnapshot
+        return GroupAliasMergeSnapshot(
+            rules = previous.groupAliasRules,
+            pinnedGroups = previous.pinnedGroups,
+        )
     }
 
     suspend fun restoreGroupAliasMergeSnapshot(snapshot: GroupAliasMergeSnapshot) {
-        context.bookshelfDataStore.edit { preferences ->
-            val encodedRules = recentSearchJson.encodeToString(snapshot.rules)
-            if (preferences[Keys.GROUP_ALIAS_RULES] != encodedRules) {
-                preferences[Keys.GROUP_ALIAS_RULES] = encodedRules
-            }
-            val encodedPins = recentSearchJson.encodeToString(snapshot.pinnedGroups.toList())
-            if (preferences[Keys.PINNED_GROUPS] != encodedPins) {
-                preferences[Keys.PINNED_GROUPS] = encodedPins
-            }
+        mutateSettings { current ->
+            current.copy(
+                groupAliasRules = snapshot.rules,
+                pinnedGroups = snapshot.pinnedGroups,
+            )
         }
     }
 
     suspend fun setPinnedItems(
         bookUuids: Set<String> = emptySet(),
         groups: Set<BookshelfPinnedGroup> = emptySet(),
-        pinned: Boolean
+        pinned: Boolean,
     ) {
         val validBookUuids = bookUuids.filterTo(LinkedHashSet()) { it.isNotBlank() }
         val validGroups = groups.filterTo(LinkedHashSet()) {
@@ -484,21 +330,22 @@ class BookshelfSettingsStore(context: Context) {
         }
         if (validBookUuids.isEmpty() && validGroups.isEmpty()) return
 
-        context.bookshelfDataStore.edit { preferences ->
-            if (validBookUuids.isNotEmpty()) {
-                val currentBooks = decodePinnedBookUuids(preferences[Keys.PINNED_BOOK_UUIDS])
-                val updatedBooks = if (pinned) currentBooks + validBookUuids else currentBooks - validBookUuids
-                if (updatedBooks != currentBooks) {
-                    preferences[Keys.PINNED_BOOK_UUIDS] = recentSearchJson.encodeToString(updatedBooks.toList())
-                }
+        mutateSettings { current ->
+            val nextBooks = if (validBookUuids.isEmpty()) {
+                current.pinnedBookUuids
+            } else if (pinned) {
+                current.pinnedBookUuids + validBookUuids
+            } else {
+                current.pinnedBookUuids - validBookUuids
             }
-            if (validGroups.isNotEmpty()) {
-                val currentGroups = decodePinnedGroups(preferences[Keys.PINNED_GROUPS])
-                val updatedGroups = if (pinned) currentGroups + validGroups else currentGroups - validGroups
-                if (updatedGroups != currentGroups) {
-                    preferences[Keys.PINNED_GROUPS] = recentSearchJson.encodeToString(updatedGroups.toList())
-                }
+            val nextGroups = if (validGroups.isEmpty()) {
+                current.pinnedGroups
+            } else if (pinned) {
+                current.pinnedGroups + validGroups
+            } else {
+                current.pinnedGroups - validGroups
             }
+            current.copy(pinnedBookUuids = nextBooks, pinnedGroups = nextGroups)
         }
     }
 
@@ -506,25 +353,25 @@ class BookshelfSettingsStore(context: Context) {
         .catch { exception ->
             if (exception is IOException) emit(emptyPreferences()) else throw exception
         }
-        .map { preferences -> decodeRecentQueries(preferences[Keys.RECENT_SEARCH_QUERIES]) }
+        .map { preferences -> decodeJson(preferences[Keys.RECENT_SEARCH_QUERIES], emptyList<String>()) }
         .distinctUntilChanged()
 
     suspend fun addRecentSearchQuery(query: String) {
         context.bookshelfDataStore.edit { preferences ->
-            val current = decodeRecentQueries(preferences[Keys.RECENT_SEARCH_QUERIES])
+            val current = decodeJson(preferences[Keys.RECENT_SEARCH_QUERIES], emptyList<String>())
             val updated = appendRecentSearchQuery(current, query)
             if (updated != current) {
-                preferences[Keys.RECENT_SEARCH_QUERIES] = recentSearchJson.encodeToString(updated)
+                preferences[Keys.RECENT_SEARCH_QUERIES] = bookshelfSettingsJson.encodeToString(updated)
             }
         }
     }
 
     suspend fun removeRecentSearchQuery(query: String) {
         context.bookshelfDataStore.edit { preferences ->
-            val current = decodeRecentQueries(preferences[Keys.RECENT_SEARCH_QUERIES])
+            val current = decodeJson(preferences[Keys.RECENT_SEARCH_QUERIES], emptyList<String>())
             val updated = current.filterNot { it == query }
             if (updated != current) {
-                preferences[Keys.RECENT_SEARCH_QUERIES] = recentSearchJson.encodeToString(updated)
+                preferences[Keys.RECENT_SEARCH_QUERIES] = bookshelfSettingsJson.encodeToString(updated)
             }
         }
     }
@@ -536,63 +383,173 @@ class BookshelfSettingsStore(context: Context) {
     }
 
     suspend fun resetPreferencesToDefaults() {
-        val defaultSettings = BookshelfSettings.DEFAULT
-        context.bookshelfDataStore.edit { preferences ->
-            preferences[Keys.VIEW_MODE] = defaultSettings.viewMode.name
-            preferences[Keys.LIST_DENSITY] = defaultSettings.listDensity.name
-            preferences[Keys.GRID_TITLE_DISPLAY] = defaultSettings.gridTitleDisplay.name
-            preferences[Keys.GRID_COLUMNS] = defaultSettings.gridColumns
-            preferences[Keys.SKEUOMORPHIC_COVER] = defaultSettings.skeuomorphicCover
-            preferences[Keys.PROGRESS_INDICATOR_STYLE] = defaultSettings.progressIndicatorStyle.name
-            preferences[Keys.SHOW_IMPORT_ORIGIN_BADGE] = defaultSettings.showImportOriginBadge
-            preferences[Keys.SHOW_CATEGORY_COUNT] = defaultSettings.showCategoryCount
-            preferences[Keys.UNWRAP_SINGLE_BOOK_GROUPS] = defaultSettings.unwrapSingleBookGroups
-            preferences[Keys.REMEMBER_CATEGORY_VIEW] = defaultSettings.rememberCategoryView
-            preferences[Keys.DIRECT_READING] = defaultSettings.directReading
-            preferences[Keys.RESUME_READER_ON_LAUNCH] = defaultSettings.resumeReaderOnLaunch
-            preferences.remove(Keys.STARTUP_CATEGORY_KEY)
-        }
-        saveResumeOnLaunchMirror(context, defaultSettings.resumeReaderOnLaunch)
+        mutateSettings { it.withDefaultPreferences() }
     }
 
     suspend fun resetToDefaults() {
-        context.bookshelfDataStore.edit { it.clear() }
-        saveSettingsMirror(context, BookshelfSettings.DEFAULT)
+        mutateSettings(clearAll = true) { BookshelfSettings.DEFAULT }
     }
 
-    private fun decodeRecentQueries(raw: String?): List<String> {
-        if (raw.isNullOrBlank()) return emptyList()
-        return runCatching { recentSearchJson.decodeFromString<List<String>>(raw) }
-            .getOrDefault(emptyList())
+    /** 单源纯变换管线：内存热态与 DataStore 落盘共用同一份 [transform]，消除双份逻辑漂移。 */
+    private suspend fun mutateSettings(
+        clearAll: Boolean = false,
+        transform: (BookshelfSettings) -> BookshelfSettings,
+    ): BookshelfSettings {
+        var previousPersisted = BookshelfSettings.DEFAULT
+        pendingLocalWrites.incrementAndGet()
+        val optimistic = _settingsState.updateAndGet { current -> transform(current).normalized() }
+        if (_persistedSettings.value != null) {
+            _persistedSettings.value = optimistic
+        }
+        var decremented = false
+        try {
+            writeMutex.withLock {
+                var committedSettings: BookshelfSettings? = null
+                try {
+                    var changed = false
+                    val committed = context.bookshelfDataStore.edit { preferences ->
+                        val current = preferences.toBookshelfSettings()
+                        previousPersisted = current
+                        if (clearAll) {
+                            changed = preferences.asMap().isNotEmpty() || current != BookshelfSettings.DEFAULT
+                            preferences.clear()
+                        } else {
+                            val next = transform(current).normalized()
+                            changed = next != current
+                            if (changed) {
+                                preferences.writeDisplayDiff(current, next)
+                                preferences.writeOrganizationDiff(current, next)
+                            }
+                        }
+                    }
+                    committedSettings = committed.toBookshelfSettings()
+                    if (changed || clearAll) {
+                        withContext(NonCancellable + Dispatchers.IO) {
+                            lastMirroredSettings = committedSettings
+                            saveSettingsMirrorSync(context, committedSettings)
+                        }
+                    }
+                } finally {
+                    decremented = true
+                    if (pendingLocalWrites.decrementAndGet() == 0 && committedSettings != null) {
+                        _settingsState.value = committedSettings
+                        _persistedSettings.value = committedSettings
+                    }
+                }
+            }
+        } finally {
+            if (!decremented) {
+                pendingLocalWrites.decrementAndGet()
+            }
+        }
+        return previousPersisted
     }
 
-    private fun decodeGroupAliasRules(raw: String?): List<GroupAliasRule> {
-        if (raw.isNullOrBlank()) return emptyList()
-        return runCatching { recentSearchJson.decodeFromString<List<GroupAliasRule>>(raw) }
-            .getOrDefault(emptyList())
+    private fun BookshelfSettings.normalized(): BookshelfSettings = copy(
+        subGroupBy = effectiveSubGroupBy,
+        startupCategoryKey = startupCategoryKey?.takeIf { it.isNotBlank() },
+        gridColumns = gridColumns.coerceAtLeast(0),
+        pinnedBookUuids = pinnedBookUuids.filterTo(LinkedHashSet()) { it.isNotBlank() },
+        pinnedGroups = pinnedGroups.filterTo(LinkedHashSet()) {
+            it.type != BookshelfGroupBy.None && it.key.isNotBlank()
+        },
+    )
+
+    private fun Preferences.toBookshelfSettings(): BookshelfSettings {
+        val defaults = BookshelfSettings.DEFAULT
+        val groupBy = this[Keys.GROUP_BY].toEnumOrDefault(defaults.groupBy)
+        val rawSubGroupBy = this[Keys.SUB_GROUP_BY].toEnumOrDefault(defaults.subGroupBy)
+        return BookshelfSettings(
+            viewMode = this[Keys.VIEW_MODE].toEnumOrDefault(defaults.viewMode),
+            listDensity = this[Keys.LIST_DENSITY].toEnumOrDefault(defaults.listDensity),
+            groupBy = groupBy,
+            subGroupBy = sanitizeSubGroupBy(groupBy, rawSubGroupBy),
+            subGroupStyle = this[Keys.SUB_GROUP_STYLE].toEnumOrDefault(defaults.subGroupStyle),
+            gridTitleDisplay = this[Keys.GRID_TITLE_DISPLAY].toEnumOrDefault(defaults.gridTitleDisplay),
+            directReading = this[Keys.DIRECT_READING] ?: defaults.directReading,
+            resumeReaderOnLaunch = this[Keys.RESUME_READER_ON_LAUNCH] ?: defaults.resumeReaderOnLaunch,
+            startupCategoryKey = this[Keys.STARTUP_CATEGORY_KEY]?.takeIf { it.isNotBlank() },
+            skeuomorphicCover = this[Keys.SKEUOMORPHIC_COVER] ?: defaults.skeuomorphicCover,
+            progressIndicatorStyle = this[Keys.PROGRESS_INDICATOR_STYLE].toEnumOrDefault(defaults.progressIndicatorStyle),
+            showImportOriginBadge = this[Keys.SHOW_IMPORT_ORIGIN_BADGE] ?: defaults.showImportOriginBadge,
+            gridColumns = (this[Keys.GRID_COLUMNS] ?: defaults.gridColumns).coerceAtLeast(0),
+            sortBy = this[Keys.SORT_BY].toEnumOrDefault(defaults.sortBy),
+            sortOrder = this[Keys.SORT_ORDER].toEnumOrDefault(defaults.sortOrder),
+            showCategoryCount = this[Keys.SHOW_CATEGORY_COUNT] ?: defaults.showCategoryCount,
+            unwrapSingleBookGroups = this[Keys.UNWRAP_SINGLE_BOOK_GROUPS] ?: defaults.unwrapSingleBookGroups,
+            rememberCategoryView = this[Keys.REMEMBER_CATEGORY_VIEW] ?: defaults.rememberCategoryView,
+            categoryViewConfigs = decodeJson(this[Keys.CATEGORY_VIEW_CONFIGS], emptyMap()),
+            groupAliasRules = decodeJson(this[Keys.GROUP_ALIAS_RULES], emptyList()),
+            pinnedBookUuids = decodeJson<List<String>>(this[Keys.PINNED_BOOK_UUIDS], emptyList())
+                .filterTo(LinkedHashSet()) { it.isNotBlank() },
+            pinnedGroups = decodeJson<List<BookshelfPinnedGroup>>(this[Keys.PINNED_GROUPS], emptyList())
+                .filterTo(LinkedHashSet()) { it.type != BookshelfGroupBy.None && it.key.isNotBlank() },
+        )
     }
 
-    private fun decodeCategoryViewConfigs(raw: String?): Map<String, BookshelfCategoryViewConfig> {
-        if (raw.isNullOrBlank()) return emptyMap()
-        return runCatching { recentSearchJson.decodeFromString<Map<String, BookshelfCategoryViewConfig>>(raw) }
-            .getOrDefault(emptyMap())
+    private fun MutablePreferences.writeDisplayDiff(prev: BookshelfSettings, next: BookshelfSettings) {
+        if (prev.viewMode != next.viewMode) this[Keys.VIEW_MODE] = next.viewMode.name
+        if (prev.listDensity != next.listDensity) this[Keys.LIST_DENSITY] = next.listDensity.name
+        if (prev.gridTitleDisplay != next.gridTitleDisplay) this[Keys.GRID_TITLE_DISPLAY] = next.gridTitleDisplay.name
+        if (prev.gridColumns != next.gridColumns) this[Keys.GRID_COLUMNS] = next.gridColumns
+        if (prev.skeuomorphicCover != next.skeuomorphicCover) this[Keys.SKEUOMORPHIC_COVER] = next.skeuomorphicCover
+        if (prev.progressIndicatorStyle != next.progressIndicatorStyle) {
+            this[Keys.PROGRESS_INDICATOR_STYLE] = next.progressIndicatorStyle.name
+        }
+        if (prev.showImportOriginBadge != next.showImportOriginBadge) {
+            this[Keys.SHOW_IMPORT_ORIGIN_BADGE] = next.showImportOriginBadge
+        }
+        if (prev.directReading != next.directReading) this[Keys.DIRECT_READING] = next.directReading
+        if (prev.resumeReaderOnLaunch != next.resumeReaderOnLaunch) {
+            this[Keys.RESUME_READER_ON_LAUNCH] = next.resumeReaderOnLaunch
+        }
+        if (prev.startupCategoryKey != next.startupCategoryKey) {
+            val key = next.startupCategoryKey
+            if (key == null) remove(Keys.STARTUP_CATEGORY_KEY) else this[Keys.STARTUP_CATEGORY_KEY] = key
+        }
     }
 
-    private fun decodePinnedBookUuids(raw: String?): Set<String> {
-        if (raw.isNullOrBlank()) return emptySet()
-        return runCatching { recentSearchJson.decodeFromString<List<String>>(raw) }
-            .getOrDefault(emptyList())
-            .filterTo(LinkedHashSet()) { it.isNotBlank() }
+    private fun MutablePreferences.writeOrganizationDiff(prev: BookshelfSettings, next: BookshelfSettings) {
+        if (prev.groupBy != next.groupBy) this[Keys.GROUP_BY] = next.groupBy.name
+        if (prev.subGroupBy != next.subGroupBy) this[Keys.SUB_GROUP_BY] = next.effectiveSubGroupBy.name
+        if (prev.subGroupStyle != next.subGroupStyle) this[Keys.SUB_GROUP_STYLE] = next.subGroupStyle.name
+        if (prev.sortBy != next.sortBy) this[Keys.SORT_BY] = next.sortBy.name
+        if (prev.sortOrder != next.sortOrder) this[Keys.SORT_ORDER] = next.sortOrder.name
+        if (prev.showCategoryCount != next.showCategoryCount) this[Keys.SHOW_CATEGORY_COUNT] = next.showCategoryCount
+        if (prev.unwrapSingleBookGroups != next.unwrapSingleBookGroups) {
+            this[Keys.UNWRAP_SINGLE_BOOK_GROUPS] = next.unwrapSingleBookGroups
+        }
+        if (prev.rememberCategoryView != next.rememberCategoryView) {
+            this[Keys.REMEMBER_CATEGORY_VIEW] = next.rememberCategoryView
+        }
+        if (prev.categoryViewConfigs != next.categoryViewConfigs) {
+            if (next.categoryViewConfigs.isEmpty()) {
+                remove(Keys.CATEGORY_VIEW_CONFIGS)
+            } else {
+                this[Keys.CATEGORY_VIEW_CONFIGS] = bookshelfSettingsJson.encodeToString(next.categoryViewConfigs)
+            }
+        }
+        if (prev.groupAliasRules != next.groupAliasRules) {
+            this[Keys.GROUP_ALIAS_RULES] = bookshelfSettingsJson.encodeToString(next.groupAliasRules)
+        }
+        if (prev.pinnedBookUuids != next.pinnedBookUuids) {
+            this[Keys.PINNED_BOOK_UUIDS] = bookshelfSettingsJson.encodeToString(next.pinnedBookUuids.toList())
+        }
+        if (prev.pinnedGroups != next.pinnedGroups) {
+            this[Keys.PINNED_GROUPS] = bookshelfSettingsJson.encodeToString(next.pinnedGroups.toList())
+        }
     }
 
-    private fun decodePinnedGroups(raw: String?): Set<BookshelfPinnedGroup> {
-        if (raw.isNullOrBlank()) return emptySet()
-        return runCatching { recentSearchJson.decodeFromString<List<BookshelfPinnedGroup>>(raw) }
-            .getOrDefault(emptyList())
-            .filterTo(LinkedHashSet()) { it.type != BookshelfGroupBy.None && it.key.isNotBlank() }
+    private inline fun <reified T> decodeJson(raw: String?, default: T): T {
+        if (raw.isNullOrBlank()) return default
+        return runCatching { bookshelfSettingsJson.decodeFromString<T>(raw) }
+            .getOrDefault(default)
     }
 
     companion object {
+        private const val TAG = "BookshelfSettingsStore"
+        private val writeMutex = Mutex()
+
         private fun startupMirrorPrefs(context: Context) =
             context.applicationContext.getSharedPreferences(STARTUP_MIRROR_PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -605,23 +562,20 @@ class BookshelfSettingsStore(context: Context) {
                 .getString(MIRROR_KEY_SETTINGS_JSON, null)
                 ?.takeIf { it.isNotBlank() }
                 ?: return null
-            return runCatching { recentSearchJson.decodeFromString<BookshelfSettings>(raw) }.getOrNull()
+            return runCatching { bookshelfSettingsJson.decodeFromString<BookshelfSettings>(raw) }.getOrNull()
         }
 
-        private fun saveSettingsMirror(context: Context, settings: BookshelfSettings) {
-            val serialized = runCatching { recentSearchJson.encodeToString(settings) }.getOrNull()
-            startupMirrorPrefs(context).edit().apply {
+        private fun saveSettingsMirrorSync(context: Context, settings: BookshelfSettings) {
+            val serialized = runCatching { bookshelfSettingsJson.encodeToString(settings) }.getOrNull()
+            val committed = startupMirrorPrefs(context).edit().apply {
                 putBoolean(MIRROR_KEY_RESUME_ON_LAUNCH, settings.resumeReaderOnLaunch)
                 if (serialized != null) {
                     putString(MIRROR_KEY_SETTINGS_JSON, serialized)
                 }
-            }.apply()
-        }
-
-        private fun saveResumeOnLaunchMirror(context: Context, enabled: Boolean) {
-            startupMirrorPrefs(context).edit()
-                .putBoolean(MIRROR_KEY_RESUME_ON_LAUNCH, enabled)
-                .apply()
+            }.commit()
+            if (!committed) {
+                Log.w(TAG, "Failed to commit bookshelf startup mirror synchronously")
+            }
         }
 
         /**

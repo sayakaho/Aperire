@@ -993,10 +993,11 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         updateGlobal: suspend () -> Unit,
         updateCategory: (BookshelfCategoryViewConfig) -> BookshelfCategoryViewConfig
     ) {
-        val currentSnapshot = _snapshot.value
+        val selectedCategoryKey = _snapshot.value.selectedCategory.key
+        val rememberPerCategory = settingsStore.settingsState.value.rememberCategoryView
         viewModelScope.launch {
-            if (currentSnapshot.settings.rememberCategoryView) {
-                settingsStore.updateCategoryViewConfig(currentSnapshot.selectedCategory.key, updateCategory)
+            if (rememberPerCategory) {
+                settingsStore.updateCategoryViewConfig(selectedCategoryKey, updateCategory)
             } else {
                 updateGlobal()
             }

@@ -29,6 +29,7 @@ class CategoryManagementViewModel(application: Application) : AndroidViewModel(a
 
     private val bookRepository = AppDataRegistry.bookRepository(application)
     private val categoryRepository = AppDataRegistry.categoryRepository(application)
+    private val bookshelfSettingsStore = AppDataRegistry.bookshelfSettingsStore(application)
     private val reorderMutex = Mutex()
 
     private val _uiEvent = MutableSharedFlow<CategoryUiEvent>(extraBufferCapacity = 1)
@@ -81,18 +82,23 @@ class CategoryManagementViewModel(application: Application) : AndroidViewModel(a
         val sanitized = Category.sanitizeName(newName)
         if (sanitized.isEmpty()) return
         launchCategoryMutation("updateCategory") {
-            categoryRepository.updateCategory(
+            val saved = categoryRepository.updateCategory(
                 categoryId = category.id,
                 newName = sanitized,
                 autoRule = autoRule
             )
+            if (saved != null && saved.id != category.id) {
+                bookshelfSettingsStore.pruneDeletedCategoryId(category.id)
+            }
         }
     }
 
     fun deleteCategory(category: Category) {
-        if (category.name.isEmpty()) return
+        if (category.id <= 0L) return
         launchCategoryMutation("deleteCategory") {
-            categoryRepository.deleteCategoryByName(category.name)
+            if (categoryRepository.deleteCategory(category.id) > 0) {
+                bookshelfSettingsStore.pruneDeletedCategoryId(category.id)
+            }
         }
     }
 

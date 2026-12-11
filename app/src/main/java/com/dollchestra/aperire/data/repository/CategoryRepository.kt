@@ -184,6 +184,9 @@ class CategoryRepository(
         }
     }
 
+    suspend fun deleteCategory(categoryId: Long): Int =
+        categoryDao.deleteCategory(categoryId)
+
     suspend fun deleteCategoryByName(name: String): Int {
         val sanitized = sanitizeName(name)
         if (sanitized.isEmpty()) return 0
