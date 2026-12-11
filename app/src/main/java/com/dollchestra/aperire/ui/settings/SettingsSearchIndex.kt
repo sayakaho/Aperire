@@ -263,6 +263,15 @@ private val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
         extraKeywords = listOf("resume", "launch", "启动恢复", "继续阅读"),
     ),
     SettingsSearchEntry(
+        id = "bookshelf_remember_category_view",
+        group = SettingsSearchGroup.Bookshelf,
+        titleRes = R.string.bookshelf_view_options_remember_per_category,
+        descRes = R.string.bookshelf_view_options_remember_per_category_desc,
+        icon = AperireIcons.Bookmarks,
+        target = SettingsSearchTarget.OpenCategory(SettingsCategory.Bookshelf),
+        extraKeywords = listOf("category", "view", "remember", "per category", "分类", "记住", "独立视图", "カテゴリ"),
+    ),
+    SettingsSearchEntry(
         id = "bookshelf_categories",
         group = SettingsSearchGroup.Bookshelf,
         titleRes = R.string.bookshelf_settings_manage_categories,

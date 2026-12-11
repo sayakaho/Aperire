@@ -484,6 +484,23 @@ class BookshelfSettingsStore(context: Context) {
         }
     }
 
+    suspend fun resetPreferencesToDefaults() {
+        val defaultSettings = BookshelfSettings.DEFAULT
+        context.bookshelfDataStore.edit { preferences ->
+            preferences[Keys.VIEW_MODE] = defaultSettings.viewMode.name
+            preferences[Keys.GRID_TITLE_DISPLAY] = defaultSettings.gridTitleDisplay.name
+            preferences[Keys.GRID_COLUMNS] = defaultSettings.gridColumns
+            preferences[Keys.SKEUOMORPHIC_COVER] = defaultSettings.skeuomorphicCover
+            preferences[Keys.SHOW_PROGRESS_INDICATOR] = defaultSettings.showProgressIndicator
+            preferences[Keys.SHOW_IMPORT_ORIGIN_BADGE] = defaultSettings.showImportOriginBadge
+            preferences[Keys.SHOW_CATEGORY_COUNT] = defaultSettings.showCategoryCount
+            preferences[Keys.REMEMBER_CATEGORY_VIEW] = defaultSettings.rememberCategoryView
+            preferences[Keys.DIRECT_READING] = defaultSettings.directReading
+            preferences[Keys.RESUME_READER_ON_LAUNCH] = defaultSettings.resumeReaderOnLaunch
+        }
+        saveResumeOnLaunchMirror(context, defaultSettings.resumeReaderOnLaunch)
+    }
+
     suspend fun resetToDefaults() {
         context.bookshelfDataStore.edit { it.clear() }
         saveSettingsMirror(context, BookshelfSettings.DEFAULT)

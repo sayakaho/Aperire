@@ -239,12 +239,21 @@
     <string name="bookshelf_settings_grid_title_single_line">1行</string>
     <string name="bookshelf_settings_grid_title_two_lines">2行</string>
     <string name="bookshelf_settings_skeuomorphic_cover">立体表紙</string>
+    <string name="bookshelf_settings_skeuomorphic_cover_desc">背表紙の折り目とページの厚みを表現</string>
     <string name="bookshelf_settings_direct_reading">タップで直接読書</string>
     <string name="bookshelf_settings_direct_reading_desc">オフ時は書籍の詳細画面を開きます</string>
     <string name="bookshelf_settings_resume_reader_on_launch">起動時に前回の読書を再開</string>
     <string name="bookshelf_settings_resume_reader_on_launch_desc">前回リーダー画面で終了した場合、起動時に自動で開きます</string>
     <string name="bookshelf_settings_show_progress_indicator">読書進捗を表示</string>
+    <string name="bookshelf_settings_show_progress_indicator_desc">書籍カードに現在の読書進捗を表示</string>
     <string name="bookshelf_settings_show_import_origin_badge">保存先バッジを表示</string>
+    <string name="bookshelf_settings_show_import_origin_badge_desc">ローカル・クラウド・オンラインの取得元を表示</string>
+    <string name="bookshelf_settings_section_cover_badges">表紙とバッジ</string>
+    <string name="bookshelf_settings_section_organization">整理とカテゴリ</string>
+    <string name="bookshelf_settings_section_behavior">読書と起動</string>
+    <string name="bookshelf_settings_reset">初期設定に戻す</string>
+    <string name="bookshelf_settings_reset_message">本棚の表示・表紙・起動設定を初期状態に戻しますか？カスタムカテゴリ、グループエイリアス、ピン留めは保持されます。</string>
+    <string name="bookshelf_settings_reset_confirm">リセット</string>
     <string name="bookshelf_settings_sort_book_title">タイトル</string>
     <string name="bookshelf_settings_sort_file_name">ファイル名</string>
     <string name="bookshelf_settings_sort_author">作者</string>
@@ -259,6 +268,9 @@
     <string name="bookshelf_settings_show_count_desc">カテゴリラベルに書籍数を表示します</string>
     <string name="bookshelf_settings_manage_categories">カスタムカテゴリの管理</string>
     <string name="bookshelf_settings_manage_categories_desc">カテゴリの名前変更、並び替え、削除を行います</string>
+    <plurals name="bookshelf_settings_manage_categories_count">
+        <item quantity="other">%1$d 件のカテゴリ</item>
+    </plurals>
     <string name="bookshelf_settings_category_empty">カスタムカテゴリがありません</string>
     <string name="bookshelf_settings_category_exists">カテゴリは既に存在します</string>
     <string name="bookshelf_settings_category_delete_title">カテゴリの削除</string>

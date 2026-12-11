@@ -895,6 +895,31 @@ data class BookshelfSettings(
     fun resolveForCategory(category: BookshelfCategory): BookshelfSettings =
         resolveForCategoryKey(category.key)
 
+    fun hasCustomPreferences(): Boolean =
+        viewMode != DEFAULT.viewMode ||
+            gridTitleDisplay != DEFAULT.gridTitleDisplay ||
+            gridColumns != DEFAULT.gridColumns ||
+            skeuomorphicCover != DEFAULT.skeuomorphicCover ||
+            showProgressIndicator != DEFAULT.showProgressIndicator ||
+            showImportOriginBadge != DEFAULT.showImportOriginBadge ||
+            showCategoryCount != DEFAULT.showCategoryCount ||
+            rememberCategoryView != DEFAULT.rememberCategoryView ||
+            directReading != DEFAULT.directReading ||
+            resumeReaderOnLaunch != DEFAULT.resumeReaderOnLaunch
+
+    fun withDefaultPreferences(): BookshelfSettings = copy(
+        viewMode = DEFAULT.viewMode,
+        gridTitleDisplay = DEFAULT.gridTitleDisplay,
+        gridColumns = DEFAULT.gridColumns,
+        skeuomorphicCover = DEFAULT.skeuomorphicCover,
+        showProgressIndicator = DEFAULT.showProgressIndicator,
+        showImportOriginBadge = DEFAULT.showImportOriginBadge,
+        showCategoryCount = DEFAULT.showCategoryCount,
+        rememberCategoryView = DEFAULT.rememberCategoryView,
+        directReading = DEFAULT.directReading,
+        resumeReaderOnLaunch = DEFAULT.resumeReaderOnLaunch,
+    )
+
     companion object {
         val DEFAULT = BookshelfSettings()
         const val MIN_GRID_COLUMNS = 2

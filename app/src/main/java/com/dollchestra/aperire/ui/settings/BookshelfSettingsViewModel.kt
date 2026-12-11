@@ -10,48 +10,116 @@ import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import java.io.IOException
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class BookshelfSettingsViewModel(application: Application) : AndroidViewModel(application) {
 
     private val settingsStore = AppDataRegistry.bookshelfSettingsStore(application)
+    private val categoryRepository = AppDataRegistry.categoryRepository(application)
 
-    val settings: StateFlow<BookshelfSettings> = settingsStore.settingsState
+    private val _settings = MutableStateFlow(settingsStore.settingsState.value)
+    val settings: StateFlow<BookshelfSettings> = _settings.asStateFlow()
+    private var pendingWrites = 0
+
+    val customCategoryCount: StateFlow<Int> = categoryRepository.getAllCategories()
+        .map { it.size }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(SETTINGS_FLOW_STOP_TIMEOUT_MS),
+            initialValue = 0,
+        )
+
+    init {
+        viewModelScope.launch {
+            settingsStore.settingsState.collect { persisted ->
+                if (pendingWrites == 0) {
+                    _settings.value = persisted
+                }
+            }
+        }
+    }
 
     fun setViewMode(mode: BookshelfViewMode) =
-        updateSetting("viewMode") { settingsStore.updateViewMode(mode) }
+        updateSetting("viewMode", { it.copy(viewMode = mode) }) {
+            settingsStore.updateViewMode(mode)
+        }
 
     fun setGridTitleDisplay(display: BookshelfGridTitleDisplay) =
-        updateSetting("gridTitleDisplay") { settingsStore.updateGridTitleDisplay(display) }
+        updateSetting("gridTitleDisplay", { it.copy(gridTitleDisplay = display) }) {
+            settingsStore.updateGridTitleDisplay(display)
+        }
 
     fun setDirectReading(enabled: Boolean) =
-        updateSetting("directReading") { settingsStore.updateDirectReading(enabled) }
+        updateSetting("directReading", { it.copy(directReading = enabled) }) {
+            settingsStore.updateDirectReading(enabled)
+        }
 
     fun setResumeReaderOnLaunch(enabled: Boolean) =
-        updateSetting("resumeReaderOnLaunch") { settingsStore.updateResumeReaderOnLaunch(enabled) }
+        updateSetting("resumeReaderOnLaunch", { it.copy(resumeReaderOnLaunch = enabled) }) {
+            settingsStore.updateResumeReaderOnLaunch(enabled)
+        }
 
     fun setSkeuomorphicCover(enabled: Boolean) =
-        updateSetting("skeuomorphicCover") { settingsStore.updateSkeuomorphicCover(enabled) }
+        updateSetting("skeuomorphicCover", { it.copy(skeuomorphicCover = enabled) }) {
+            settingsStore.updateSkeuomorphicCover(enabled)
+        }
 
     fun setShowProgressIndicator(enabled: Boolean) =
-        updateSetting("showProgressIndicator") { settingsStore.updateShowProgressIndicator(enabled) }
+        updateSetting("showProgressIndicator", { it.copy(showProgressIndicator = enabled) }) {
+            settingsStore.updateShowProgressIndicator(enabled)
+        }
 
     fun setShowImportOriginBadge(enabled: Boolean) =
-        updateSetting("showImportOriginBadge") { settingsStore.updateShowImportOriginBadge(enabled) }
+        updateSetting("showImportOriginBadge", { it.copy(showImportOriginBadge = enabled) }) {
+            settingsStore.updateShowImportOriginBadge(enabled)
+        }
 
     fun setGridColumns(columns: Int) =
-        updateSetting("gridColumns") { settingsStore.updateGridColumns(columns) }
+        updateSetting("gridColumns", { it.copy(gridColumns = columns.coerceAtLeast(0)) }) {
+            settingsStore.updateGridColumns(columns)
+        }
 
     fun setShowCategoryCount(showCount: Boolean) =
-        updateSetting("showCategoryCount") { settingsStore.updateShowCategoryCount(showCount) }
+        updateSetting("showCategoryCount", { it.copy(showCategoryCount = showCount) }) {
+            settingsStore.updateShowCategoryCount(showCount)
+        }
 
-    private fun updateSetting(field: String, block: suspend () -> Unit) {
+    fun setRememberCategoryView(enabled: Boolean) =
+        updateSetting("rememberCategoryView", { it.copy(rememberCategoryView = enabled) }) {
+            settingsStore.updateRememberCategoryView(enabled)
+        }
+
+    fun resetToDefaults() =
+        updateSetting("resetPreferencesToDefaults", { it.withDefaultPreferences() }) {
+            settingsStore.resetPreferencesToDefaults()
+        }
+
+    private fun updateSetting(
+        field: String,
+        optimistic: (BookshelfSettings) -> BookshelfSettings,
+        persist: suspend () -> Unit,
+    ) {
+        pendingWrites++
+        _settings.update(optimistic)
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                block()
+                persist()
             } catch (e: IOException) {
                 Log.w(TAG, "Failed to update bookshelf setting: $field", e)
+            } finally {
+                pendingWrites--
+                if (pendingWrites == 0) {
+                    _settings.value = settingsStore.settingsState.value
+                }
             }
         }
     }

@@ -255,12 +255,21 @@
     <string name="bookshelf_settings_grid_title_single_line">Single line</string>
     <string name="bookshelf_settings_grid_title_two_lines">Two lines</string>
     <string name="bookshelf_settings_skeuomorphic_cover">3D book cover</string>
+    <string name="bookshelf_settings_skeuomorphic_cover_desc">Show spine crease and page edge thickness</string>
     <string name="bookshelf_settings_direct_reading">Tap to read directly</string>
     <string name="bookshelf_settings_direct_reading_desc">Open book details first when off</string>
     <string name="bookshelf_settings_resume_reader_on_launch">Resume reading on launch</string>
     <string name="bookshelf_settings_resume_reader_on_launch_desc">Reopen your last book if the app closed in the reader</string>
     <string name="bookshelf_settings_show_progress_indicator">Show reading progress</string>
+    <string name="bookshelf_settings_show_progress_indicator_desc">Display reading progress on book cards</string>
     <string name="bookshelf_settings_show_import_origin_badge">Show source badge</string>
+    <string name="bookshelf_settings_show_import_origin_badge_desc">Mark local, cloud, or online book sources</string>
+    <string name="bookshelf_settings_section_cover_badges">Covers &amp; badges</string>
+    <string name="bookshelf_settings_section_organization">Organization &amp; categories</string>
+    <string name="bookshelf_settings_section_behavior">Reading &amp; launch</string>
+    <string name="bookshelf_settings_reset">Reset bookshelf defaults</string>
+    <string name="bookshelf_settings_reset_message">Reset layout, cover, and launch preferences to defaults? Your custom categories, group aliases, and pinned items will be kept.</string>
+    <string name="bookshelf_settings_reset_confirm">Reset</string>
     <string name="bookshelf_settings_sort_book_title">Title</string>
     <string name="bookshelf_settings_sort_file_name">File name</string>
     <string name="bookshelf_settings_sort_author">Author</string>
@@ -275,6 +284,10 @@
     <string name="bookshelf_settings_show_count_desc">Show book count on category labels</string>
     <string name="bookshelf_settings_manage_categories">Manage custom categories</string>
     <string name="bookshelf_settings_manage_categories_desc">Rename, reorder, or delete custom categories</string>
+    <plurals name="bookshelf_settings_manage_categories_count">
+        <item quantity="one">%1$d category</item>
+        <item quantity="other">%1$d categories</item>
+    </plurals>
     <string name="bookshelf_settings_category_empty">No custom categories yet</string>
     <string name="bookshelf_settings_category_exists">Category already exists</string>
     <string name="bookshelf_settings_category_delete_title">Delete category</string>

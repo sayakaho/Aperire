@@ -239,12 +239,21 @@
     <string name="bookshelf_settings_grid_title_single_line">单行</string>
     <string name="bookshelf_settings_grid_title_two_lines">两行</string>
     <string name="bookshelf_settings_skeuomorphic_cover">立体书封</string>
+    <string name="bookshelf_settings_skeuomorphic_cover_desc">展示书脊折痕与纸页厚度</string>
     <string name="bookshelf_settings_direct_reading">点击直接阅读</string>
     <string name="bookshelf_settings_direct_reading_desc">关闭后点击书籍先进入详情页</string>
     <string name="bookshelf_settings_resume_reader_on_launch">启动时继续上次阅读</string>
     <string name="bookshelf_settings_resume_reader_on_launch_desc">上次在阅读器中退出时，启动后自动回到该书</string>
     <string name="bookshelf_settings_show_progress_indicator">显示阅读进度</string>
+    <string name="bookshelf_settings_show_progress_indicator_desc">在书籍卡片上显示当前阅读进度</string>
     <string name="bookshelf_settings_show_import_origin_badge">显示来源角标</string>
+    <string name="bookshelf_settings_show_import_origin_badge_desc">标注书籍的本地、云端或在线来源</string>
+    <string name="bookshelf_settings_section_cover_badges">封面与角标</string>
+    <string name="bookshelf_settings_section_organization">整理与分类</string>
+    <string name="bookshelf_settings_section_behavior">阅读与启动</string>
+    <string name="bookshelf_settings_reset">恢复默认</string>
+    <string name="bookshelf_settings_reset_message">将书架的视图、封面与启动偏好恢复为默认？您的自定义分类、分组别名与置顶内容将保留。</string>
+    <string name="bookshelf_settings_reset_confirm">恢复默认</string>
     <string name="bookshelf_settings_sort_book_title">书名</string>
     <string name="bookshelf_settings_sort_file_name">文件名</string>
     <string name="bookshelf_settings_sort_author">作者</string>
@@ -259,6 +268,9 @@
     <string name="bookshelf_settings_show_count_desc">在分类标签旁显示书籍数</string>
     <string name="bookshelf_settings_manage_categories">管理自定义分类</string>
     <string name="bookshelf_settings_manage_categories_desc">重命名、排序或删除分类</string>
+    <plurals name="bookshelf_settings_manage_categories_count">
+        <item quantity="other">已创建 %1$d 个</item>
+    </plurals>
     <string name="bookshelf_settings_category_empty">暂无自定义分类</string>
     <string name="bookshelf_settings_category_exists">分类已存在</string>
     <string name="bookshelf_settings_category_delete_title">删除分类</string>
