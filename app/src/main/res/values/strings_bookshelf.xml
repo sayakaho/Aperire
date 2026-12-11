@@ -74,7 +74,7 @@
     <string name="bookshelf_category_clear_input">Clear</string>
     <string name="bookshelf_category_rule_title">Auto-categorize</string>
     <string name="bookshelf_category_rule_desc">Automatically include matching books alongside manually added ones</string>
-    <string name="bookshelf_category_rule_presets_label">Quick status category</string>
+    <string name="bookshelf_category_rule_presets_label">Quick presets</string>
     <string name="bookshelf_category_rule_match_all">Match all</string>
     <string name="bookshelf_category_rule_match_any">Match any</string>
     <string name="bookshelf_category_rule_add_condition">Add condition</string>
@@ -91,6 +91,7 @@
     <string name="bookshelf_category_rule_field_source_path">File or folder</string>
     <string name="bookshelf_category_rule_field_import_origin">Source</string>
     <string name="bookshelf_category_rule_field_reading_status">Reading status</string>
+    <string name="bookshelf_category_rule_field_category_status">Category status</string>
     <string name="bookshelf_category_rule_op_contains">Contains</string>
     <string name="bookshelf_category_rule_op_equals">Equals</string>
     <string name="bookshelf_category_rule_op_not_equals">Does not equal</string>
@@ -99,6 +100,8 @@
     <string name="bookshelf_category_rule_status_reading">Reading</string>
     <string name="bookshelf_category_rule_status_unread">Unread</string>
     <string name="bookshelf_category_rule_status_finished">Finished</string>
+    <string name="bookshelf_category_rule_membership_uncategorized">Uncategorized</string>
+    <string name="bookshelf_category_rule_membership_categorized">Categorized</string>
     <plurals name="bookshelf_category_rule_match_preview">
         <item quantity="one">%1$d book in bookshelf matches</item>
         <item quantity="other">%1$d books in bookshelf match</item>
@@ -109,6 +112,15 @@
         <item quantity="one">Auto-rule · %1$d condition</item>
         <item quantity="other">Auto-rule · %1$d conditions</item>
     </plurals>
+    <plurals name="bookshelf_category_book_count">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <string name="bookshelf_category_merge_action">Merge into…</string>
+    <string name="bookshelf_category_merge_title">Merge category</string>
+    <string name="bookshelf_category_merge_desc">Move manually assigned books from \"%1$s\" into the selected category and delete \"%1$s\".</string>
+    <string name="bookshelf_category_merge_confirm">Merge</string>
+    <string name="bookshelf_category_merge_success">Merged \"%1$s\" into \"%2$s\"</string>
     <string name="bookshelf_set_category_title">Select category</string>
     <string name="bookshelf_no_custom_categories">No custom categories yet</string>
 

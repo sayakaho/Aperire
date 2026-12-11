@@ -46,6 +46,7 @@ import com.dollchestra.aperire.domain.library.buildSubGroupDisplayItems
 import com.dollchestra.aperire.domain.library.matchesDiscreteSearchFacets
 import com.dollchestra.aperire.domain.library.matchesSearchEntityFilters
 import com.dollchestra.aperire.domain.library.resolveAvailableSearchFacets
+import com.dollchestra.aperire.domain.library.resolveCategorizedBookIds
 import com.dollchestra.aperire.domain.library.resolveEffectiveCategoryBookMap
 import com.dollchestra.aperire.domain.library.resolveReadingStatus
 import com.dollchestra.aperire.domain.library.sanitizeSubGroupBy
@@ -144,6 +145,9 @@ data class BookshelfUiState(
     val allCategories: List<BookshelfCategory> = BookshelfCategory.BUILT_IN,
     val categoryBookCounts: Map<String, Int> = emptyMap(),
     val roomCategories: List<Category> = emptyList(),
+    val manualCategoryBookMap: Map<Long, Set<Long>> = emptyMap(),
+    val categorizedBookIds: Set<Long> = emptySet(),
+    val aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
     val settings: BookshelfSettings = BookshelfSettings(),
     val isInitialDataLoaded: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -414,7 +418,15 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     books = allBooks,
                     categories = categories,
                     manualCategoryBookMap = manualCategoryBookMap,
-                    readingStatusByBookId = readingStatusMap
+                    readingStatusByBookId = readingStatusMap,
+                    aliasIndex = aliasIndex
+                )
+                val categorizedBookIds = resolveCategorizedBookIds(
+                    books = allBooks,
+                    categories = categories,
+                    manualCategoryBookMap = manualCategoryBookMap,
+                    readingStatusByBookId = readingStatusMap,
+                    aliasIndex = aliasIndex
                 )
 
                 val allCategories = BookshelfCategory.BUILT_IN + categories.map { BookshelfCategory.Custom(it.id, it.name) }
@@ -474,6 +486,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     readingStatusMap = readingStatusMap,
                     sortProgressMap = sortProgressMap,
                     effectiveCategoryBookMap = effectiveCategoryBookMap,
+                    manualCategoryBookMap = manualCategoryBookMap,
+                    categorizedBookIds = categorizedBookIds,
                     categoryPages = categoryPages,
                     categoryBookCounts = counts,
                     totalBookCount = allBooks.size,
@@ -558,6 +572,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     categoryBookCounts = content.categoryBookCounts,
                     totalBookCount = content.totalBookCount,
                     roomCategories = content.roomCategories,
+                    manualCategoryBookMap = content.manualCategoryBookMap,
+                    categorizedBookIds = content.categorizedBookIds,
                     allCategories = content.allCategories,
                     selectedCategory = selectedCat,
                     settings = selectedPage.settings,
@@ -790,6 +806,9 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
             allCategories = snap.allCategories,
             categoryBookCounts = snap.categoryBookCounts,
             roomCategories = snap.roomCategories,
+            manualCategoryBookMap = snap.manualCategoryBookMap,
+            categorizedBookIds = snap.categorizedBookIds,
+            aliasIndex = snap.aliasIndex,
             settings = snap.settings,
             isInitialDataLoaded = snap.isInitialDataLoaded,
             isRefreshing = refreshing,
@@ -1069,10 +1088,19 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun setBooksCategories(bookIds: Set<Long>, categoryIds: List<Long>) {
+    fun updateBooksCategories(
+        bookIds: Set<Long>,
+        addCategoryIds: Set<Long>,
+        removeCategoryIds: Set<Long>,
+    ) {
         if (bookIds.isEmpty()) return
+        if (addCategoryIds.isEmpty() && removeCategoryIds.isEmpty()) return
         viewModelScope.launch {
-            categoryRepository.setBooksCategories(bookIds, categoryIds)
+            categoryRepository.updateBooksCategoriesDelta(
+                bookIds = bookIds,
+                addCategoryIds = addCategoryIds,
+                removeCategoryIds = removeCategoryIds,
+            )
         }
     }
 
@@ -1127,6 +1155,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val readingStatusMap: Map<Long, BookshelfReadingStatusFilter>,
         val sortProgressMap: Map<Long, Float>,
         val effectiveCategoryBookMap: Map<Long, Set<Long>>,
+        val manualCategoryBookMap: Map<Long, Set<Long>>,
+        val categorizedBookIds: Set<Long>,
         val categoryPages: Map<String, BookshelfCategoryPageData>,
         val categoryBookCounts: Map<String, Int>,
         val totalBookCount: Int,
@@ -1153,6 +1183,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val categoryBookCounts: Map<String, Int> = emptyMap(),
         val totalBookCount: Int = 0,
         val roomCategories: List<Category> = emptyList(),
+        val manualCategoryBookMap: Map<Long, Set<Long>> = emptyMap(),
+        val categorizedBookIds: Set<Long> = emptySet(),
         val allCategories: List<BookshelfCategory> = BookshelfCategory.BUILT_IN,
         val selectedCategory: BookshelfCategory = BookshelfCategory.All,
         val settings: BookshelfSettings = BookshelfSettings.DEFAULT,

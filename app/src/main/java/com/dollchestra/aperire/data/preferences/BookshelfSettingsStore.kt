@@ -247,6 +247,23 @@ class BookshelfSettingsStore(context: Context) {
         }
     }
 
+    suspend fun migrateMergedCategoryId(sourceCategoryId: Long, targetCategoryId: Long) {
+        val sourceKey = "${BookshelfCategory.Custom.PREFIX}$sourceCategoryId"
+        val targetKey = "${BookshelfCategory.Custom.PREFIX}$targetCategoryId"
+        mutateSettings { current ->
+            val nextStartup = if (current.startupCategoryKey == sourceKey) targetKey else current.startupCategoryKey
+            val nextViewConfigs = if (sourceKey in current.categoryViewConfigs) {
+                current.categoryViewConfigs - sourceKey
+            } else {
+                current.categoryViewConfigs
+            }
+            current.copy(
+                startupCategoryKey = nextStartup,
+                categoryViewConfigs = nextViewConfigs,
+            )
+        }
+    }
+
     suspend fun updateCategoryViewConfig(
         categoryKey: String,
         transform: (BookshelfCategoryViewConfig) -> BookshelfCategoryViewConfig,

@@ -103,4 +103,45 @@ class CategoryManagementStateTest {
             collector.cancel()
         }
     }
+
+    @Test
+    fun mergeCategory_migratesStartupKeyAndEmitsSuccessMessage() = runBlocking {
+        val settingsStore = AppDataRegistry.bookshelfSettingsStore(application)
+        settingsStore.resetToDefaults()
+        val events = mutableListOf<CategoryUiEvent>()
+        val collector = launch(Dispatchers.Unconfined) { viewModel.categories.collect {} }
+        val eventCollector = launch(Dispatchers.Unconfined) { viewModel.uiEvent.collect { events.add(it) } }
+        try {
+            viewModel.addCategory("旧分组")
+            viewModel.addCategory("目标分组")
+            pumpUntil {
+                viewModel.categories.value.any { it.name == "旧分组" } &&
+                    viewModel.categories.value.any { it.name == "目标分组" }
+            }
+            val source = viewModel.categories.value.first { it.name == "旧分组" }
+            val target = viewModel.categories.value.first { it.name == "目标分组" }
+            val sourceKey = BookshelfCategory.Custom(source.id, source.name).key
+            val targetKey = BookshelfCategory.Custom(target.id, target.name).key
+            settingsStore.updateStartupCategoryKey(sourceKey)
+
+            viewModel.mergeCategory(source, target)
+            pumpUntil {
+                viewModel.categories.value.none { it.id == source.id } &&
+                    settingsStore.settingsState.value.startupCategoryKey == targetKey &&
+                    events.isNotEmpty()
+            }
+
+            assertEquals(targetKey, settingsStore.settingsState.value.startupCategoryKey)
+            assertEquals(
+                CategoryUiEvent.ShowMessage(
+                    messageRes = R.string.bookshelf_category_merge_success,
+                    formatArgs = listOf("旧分组", "目标分组")
+                ),
+                events.lastOrNull()
+            )
+        } finally {
+            collector.cancel()
+            eventCollector.cancel()
+        }
+    }
 }

@@ -306,4 +306,157 @@ class CategoryAutoRuleTest {
         )
         assertEquals(setOf(1L), afterFinish[10L])
     }
+
+    @Test
+    fun `matches CJK simplified traditional variants across text fields`() {
+        val traditionalBook = sampleBook(
+            title = "龍族",
+            author = "川原礫",
+            series = "刀劍神域",
+            subjects = "輕小說, 冒險",
+            publisher = "台灣角川"
+        )
+
+        assertTrue(
+            CategoryRuleCondition(CategoryRuleField.Title, CategoryRuleOperator.CONTAINS, "龙族")
+                .matches(traditionalBook)
+        )
+        assertTrue(
+            CategoryRuleCondition(CategoryRuleField.Author, CategoryRuleOperator.EQUALS, "川原砾")
+                .matches(traditionalBook)
+        )
+        assertTrue(
+            CategoryRuleCondition(CategoryRuleField.Series, CategoryRuleOperator.EQUALS, "刀剑神域")
+                .matches(traditionalBook)
+        )
+        assertTrue(
+            CategoryRuleCondition(CategoryRuleField.Subject, CategoryRuleOperator.CONTAINS, "轻小说")
+                .matches(traditionalBook)
+        )
+        assertTrue(
+            CategoryRuleCondition(CategoryRuleField.Publisher, CategoryRuleOperator.CONTAINS, "台湾")
+                .matches(traditionalBook)
+        )
+    }
+
+    @Test
+    fun `matches author and series bidirectionally with group alias rules`() {
+        val aliasIndex = GroupAliasIndex.build(
+            rules = listOf(
+                GroupAliasRule(
+                    id = "author-kawahara",
+                    scope = GroupAliasScope.Author,
+                    canonicalName = "川原砾",
+                    aliases = listOf("Kawahara Reki", "川原礫")
+                ),
+                GroupAliasRule(
+                    id = "series-sao",
+                    scope = GroupAliasScope.Series,
+                    canonicalName = "刀剑神域",
+                    aliases = listOf("Sword Art Online", "SAO")
+                )
+            )
+        )
+        val englishMetaBook = sampleBook(
+            id = 1L,
+            author = "Kawahara Reki",
+            series = "Sword Art Online"
+        )
+        val roleSuffixedAuthorBook = sampleBook(
+            id = 2L,
+            author = "川原礫（著）",
+            series = "SAO"
+        )
+
+        assertTrue(
+            CategoryRuleCondition(CategoryRuleField.Author, CategoryRuleOperator.EQUALS, "川原砾")
+                .matches(englishMetaBook, aliasIndex = aliasIndex)
+        )
+        assertTrue(
+            CategoryRuleCondition(CategoryRuleField.Author, CategoryRuleOperator.CONTAINS, "川原")
+                .matches(englishMetaBook, aliasIndex = aliasIndex)
+        )
+        assertTrue(
+            CategoryRuleCondition(CategoryRuleField.Author, CategoryRuleOperator.EQUALS, "Kawahara Reki")
+                .matches(roleSuffixedAuthorBook, aliasIndex = aliasIndex)
+        )
+        assertFalse(
+            CategoryRuleCondition(CategoryRuleField.Author, CategoryRuleOperator.NOT_CONTAINS, "川原砾")
+                .matches(englishMetaBook, aliasIndex = aliasIndex)
+        )
+        assertTrue(
+            CategoryRuleCondition(CategoryRuleField.Series, CategoryRuleOperator.EQUALS, "刀剑神域")
+                .matches(englishMetaBook, aliasIndex = aliasIndex)
+        )
+        assertTrue(
+            CategoryRuleCondition(CategoryRuleField.Series, CategoryRuleOperator.EQUALS, "刀剑神域")
+                .matches(roleSuffixedAuthorBook, aliasIndex = aliasIndex)
+        )
+
+        val suggestions = CategoryRuleSuggestions.fromBooks(
+            books = listOf(englishMetaBook, roleSuffixedAuthorBook),
+            aliasIndex = aliasIndex
+        )
+        assertEquals(listOf("川原砾"), suggestions.authors)
+        assertEquals(listOf("刀剑神域"), suggestions.series)
+    }
+
+    @Test
+    fun `evaluates uncategorized auto-rule in second pass without cyclic feedback`() {
+        val manualBook = sampleBook(id = 1L, title = "手动书", format = "epub")
+        val ruleMatchedBook = sampleBook(id = 2L, title = "科幻书", subjects = "科幻", format = "epub")
+        val uncategorizedEpub = sampleBook(id = 3L, title = "未整理EPUB", subjects = "随笔", format = "epub")
+        val uncategorizedTxt = sampleBook(id = 4L, title = "未整理TXT", subjects = "随笔", format = "txt")
+        val books = listOf(manualBook, ruleMatchedBook, uncategorizedEpub, uncategorizedTxt)
+
+        val manualCat = Category(id = 10L, name = "收藏")
+        val sciFiCat = Category(
+            id = 11L,
+            name = "科幻",
+            autoRule = CategoryAutoRule(
+                conditions = listOf(
+                    CategoryRuleCondition(CategoryRuleField.Subject, CategoryRuleOperator.CONTAINS, "科幻")
+                )
+            )
+        )
+        val uncategorizedCat = Category(
+            id = 12L,
+            name = "未分类",
+            autoRule = CategoryAutoRule(
+                conditions = listOf(
+                    CategoryRuleCondition(
+                        CategoryRuleField.CategoryStatus,
+                        CategoryRuleOperator.EQUALS,
+                        CategoryMembershipFilter.Uncategorized.ruleValue
+                    )
+                )
+            )
+        )
+        val uncategorizedEpubCat = Category(
+            id = 13L,
+            name = "未分类EPUB",
+            autoRule = CategoryAutoRule(
+                matchMode = CategoryRuleMatchMode.ALL,
+                conditions = listOf(
+                    CategoryRuleCondition(
+                        CategoryRuleField.CategoryStatus,
+                        CategoryRuleOperator.EQUALS,
+                        CategoryMembershipFilter.Uncategorized.ruleValue
+                    ),
+                    CategoryRuleCondition(CategoryRuleField.Format, CategoryRuleOperator.EQUALS, "epub")
+                )
+            )
+        )
+
+        val effective = resolveEffectiveCategoryBookMap(
+            books = books,
+            categories = listOf(manualCat, sciFiCat, uncategorizedCat, uncategorizedEpubCat),
+            manualCategoryBookMap = mapOf(10L to setOf(1L))
+        )
+
+        assertEquals(setOf(1L), effective[10L])
+        assertEquals(setOf(2L), effective[11L])
+        assertEquals(setOf(3L, 4L), effective[12L])
+        assertEquals(setOf(3L), effective[13L])
+    }
 }

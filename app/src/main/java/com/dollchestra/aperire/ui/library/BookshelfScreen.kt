@@ -84,6 +84,7 @@ import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
 import com.dollchestra.aperire.ui.components.category.CategoryAssignmentDialog
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
+import com.dollchestra.aperire.ui.components.category.computeCategoryAssignmentStates
 import com.dollchestra.aperire.ui.components.category.MergeGroupsSheet
 import com.dollchestra.aperire.ui.components.resolveDisplayName
 import com.dollchestra.aperire.domain.library.CloudSyncOutcome
@@ -137,7 +138,11 @@ sealed interface BookshelfAction {
         val autoRule: CategoryAutoRule? = null,
         val selectAfterCreate: Boolean = true
     ) : BookshelfAction
-    data class SetBooksCategories(val bookIds: Set<Long>, val categoryIds: List<Long>) : BookshelfAction
+    data class UpdateBooksCategories(
+        val bookIds: Set<Long>,
+        val addCategoryIds: Set<Long>,
+        val removeCategoryIds: Set<Long>,
+    ) : BookshelfAction
     data class MergeGroups(
         val scope: GroupAliasScope,
         val canonicalName: String,
@@ -567,9 +572,13 @@ fun BookshelfScreen(
                     autoRule = action.autoRule,
                     selectAfterCreate = action.selectAfterCreate
                 )
-                is BookshelfAction.SetBooksCategories -> {
+                is BookshelfAction.UpdateBooksCategories -> {
                     val count = action.bookIds.size
-                    viewModel.setBooksCategories(action.bookIds, action.categoryIds)
+                    viewModel.updateBooksCategories(
+                        bookIds = action.bookIds,
+                        addCategoryIds = action.addCategoryIds,
+                        removeCategoryIds = action.removeCategoryIds,
+                    )
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar(
                             resources.getQuantityString(R.plurals.bookshelf_set_category_batch_success, count, count),
@@ -1726,10 +1735,13 @@ fun BookshelfContent(
         BookshelfModal.None -> Unit
         is BookshelfModal.AddCategoryDialog -> {
             val existingNames = remember(roomCategories) { roomCategories.map { it.name }.toSet() }
+            val allLibraryBooks = uiState.categoryPages[BookshelfCategory.All.key]?.books ?: books
             CategoryEditorSheet(
-                books = books,
+                books = allLibraryBooks,
                 existingCategoryNames = existingNames,
                 readingProgressMap = readingProgressMap,
+                aliasIndex = uiState.aliasIndex,
+                categorizedBookIds = uiState.categorizedBookIds,
                 onDismissRequest = {
                     interactionState = currentInteractionState.dismissModal(currentValidBookIds)
                 },
@@ -1746,24 +1758,33 @@ fun BookshelfContent(
             )
         }
         is BookshelfModal.CategoryAssignment -> {
-            val singleBookId = modal.bookIds.singleOrNull()
-            val assignedCategories by if (singleBookId != null) {
-                getCategoriesForBook(singleBookId).collectAsState(initial = emptyList())
-            } else {
-                remember(singleBookId) { mutableStateOf(emptyList()) }
+            val initialStates = remember(roomCategories, modal.bookIds, uiState.manualCategoryBookMap) {
+                computeCategoryAssignmentStates(
+                    allCategories = roomCategories,
+                    bookIds = modal.bookIds,
+                    manualCategoryBookMap = uiState.manualCategoryBookMap,
+                )
             }
 
             CategoryAssignmentDialog(
                 allCategories = roomCategories,
-                assignedCategories = assignedCategories,
+                initialStates = initialStates,
                 onDismissRequest = {
                     interactionState = currentInteractionState.dismissModal(currentValidBookIds)
                 },
                 onCreateCategory = {
                     interactionState = currentInteractionState.openAddCategoryFromAssignment()
                 },
-                onConfirm = { categoryIds ->
-                    onAction(BookshelfAction.SetBooksCategories(modal.bookIds, categoryIds))
+                onConfirmDelta = { delta ->
+                    if (delta.addCategoryIds.isNotEmpty() || delta.removeCategoryIds.isNotEmpty()) {
+                        onAction(
+                            BookshelfAction.UpdateBooksCategories(
+                                bookIds = modal.bookIds,
+                                addCategoryIds = delta.addCategoryIds,
+                                removeCategoryIds = delta.removeCategoryIds,
+                            )
+                        )
+                    }
                     interactionState = currentInteractionState.completeModalAction()
                 }
             )

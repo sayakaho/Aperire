@@ -4,6 +4,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,9 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -22,9 +28,11 @@ import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,12 +45,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -53,12 +66,22 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import com.dollchestra.aperire.domain.library.GroupAliasIndex
+import com.dollchestra.aperire.domain.library.resolveCategorizedBookIds
+import com.dollchestra.aperire.domain.library.resolveReadingStatus
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireConfirmDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireDialog
+import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogConfirmButton
+import com.dollchestra.aperire.ui.designsystem.kit.AperireDialogDismissButton
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyState
 import com.dollchestra.aperire.ui.designsystem.kit.AperireEmptyStateDecoration
+import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
+import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItemVariant
+import com.dollchestra.aperire.ui.designsystem.kit.AperirePopoverMenu
 import com.dollchestra.aperire.ui.designsystem.kit.AperireScaffold
+import com.dollchestra.aperire.ui.designsystem.kit.PopoverAlignment
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedColors
 import com.dollchestra.aperire.ui.designsystem.kit.expressiveSegmentedShapes
 import com.dollchestra.aperire.ui.designsystem.theme.AperireHaptics
@@ -75,6 +98,7 @@ private object CategoryManagementDefaults {
     val FabClearanceHeight = 72.dp
     val RowControlTouchSize = 40.dp
     val RowActionIconSize = 20.dp
+    val MergeOptionShape = RoundedCornerShape(10.dp)
 }
 
 sealed interface CategoryManagementAction {
@@ -89,6 +113,7 @@ sealed interface CategoryManagementAction {
         val autoRule: CategoryAutoRule?
     ) : CategoryManagementAction
 
+    data class MergeCategory(val source: Category, val target: Category) : CategoryManagementAction
     data class DeleteCategory(val category: Category) : CategoryManagementAction
     data class Reorder(val categoryId: Long, val targetAdjacentId: Long, val isAfter: Boolean) : CategoryManagementAction
     data object NavigateBack : CategoryManagementAction
@@ -97,6 +122,7 @@ sealed interface CategoryManagementAction {
 private sealed interface CategoryManagementDialog {
     data object Add : CategoryManagementDialog
     data class Edit(val category: Category) : CategoryManagementDialog
+    data class Merge(val source: Category) : CategoryManagementDialog
     data class Delete(val category: Category) : CategoryManagementDialog
 }
 
@@ -107,6 +133,7 @@ fun CategoryManagementScreen(
     modifier: Modifier = Modifier,
 ) {
     val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val categoryBookCounts by viewModel.categoryBookCounts.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val currentResources by rememberUpdatedState(LocalResources.current)
 
@@ -114,7 +141,12 @@ fun CategoryManagementScreen(
         viewModel.uiEvent.collect { event ->
             when (event) {
                 is CategoryUiEvent.ShowMessage -> {
-                    snackbarHostState.showSnackbar(currentResources.getString(event.messageRes))
+                    val message = if (event.formatArgs.isEmpty()) {
+                        currentResources.getString(event.messageRes)
+                    } else {
+                        currentResources.getString(event.messageRes, *event.formatArgs.toTypedArray())
+                    }
+                    snackbarHostState.showSnackbar(message)
                 }
             }
         }
@@ -122,10 +154,13 @@ fun CategoryManagementScreen(
 
     CategoryManagementContent(
         categories = categories,
+        categoryBookCounts = categoryBookCounts,
         snackbarHostState = snackbarHostState,
         modifier = modifier,
         booksProvider = { viewModel.books.collectAsStateWithLifecycle().value },
         readingProgressProvider = { viewModel.readingProgressMap.collectAsStateWithLifecycle().value },
+        manualCategoryBookMapProvider = { viewModel.manualCategoryBookMap.collectAsStateWithLifecycle().value },
+        aliasIndexProvider = { viewModel.aliasIndex.collectAsStateWithLifecycle().value },
         onAction = { action ->
             when (action) {
                 CategoryManagementAction.NavigateBack -> onBack()
@@ -138,6 +173,7 @@ fun CategoryManagementScreen(
                     newName = action.newName,
                     autoRule = action.autoRule
                 )
+                is CategoryManagementAction.MergeCategory -> viewModel.mergeCategory(action.source, action.target)
                 is CategoryManagementAction.DeleteCategory -> viewModel.deleteCategory(action.category)
                 is CategoryManagementAction.Reorder -> viewModel.reorderCategories(action.categoryId, action.targetAdjacentId, action.isAfter)
             }
@@ -151,8 +187,11 @@ fun CategoryManagementContent(
     categories: List<Category>,
     onAction: (CategoryManagementAction) -> Unit,
     modifier: Modifier = Modifier,
+    categoryBookCounts: Map<Long, Int> = emptyMap(),
     booksProvider: @Composable () -> List<Book> = { emptyList() },
     readingProgressProvider: @Composable () -> Map<Long, ReadingProgress> = { emptyMap() },
+    manualCategoryBookMapProvider: @Composable () -> Map<Long, Set<Long>> = { emptyMap() },
+    aliasIndexProvider: @Composable () -> GroupAliasIndex = { GroupAliasIndex.EMPTY },
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
 ) {
     val haptics = AperireHaptics.current
@@ -207,6 +246,7 @@ fun CategoryManagementContent(
                 )
             }
         } else {
+            val canMerge = displayCategories.size > 1
             LazyColumn(
                 state = listState,
                 contentPadding = contentPadding,
@@ -268,6 +308,8 @@ fun CategoryManagementContent(
 
                         CategoryItemRow(
                             category = category,
+                            bookCount = categoryBookCounts[category.id] ?: 0,
+                            canMerge = canMerge,
                             shapes = shapes,
                             colors = ListItemDefaults.expressiveSegmentedColors(),
                             dragHandleModifier = Modifier.pointerInput(category.id) {
@@ -340,6 +382,7 @@ fun CategoryManagementContent(
                                 )
                             },
                             onEditClick = { activeDialog = CategoryManagementDialog.Edit(category) },
+                            onMergeClick = { activeDialog = CategoryManagementDialog.Merge(category) },
                             onDeleteClick = { activeDialog = CategoryManagementDialog.Delete(category) },
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -355,9 +398,12 @@ fun CategoryManagementContent(
 
     CategoryManagementDialogHost(
         activeDialog = activeDialog,
-        existingNames = remember(categories) { categories.map { it.name }.toSet() },
+        categories = categories,
+        categoryBookCounts = categoryBookCounts,
         booksProvider = booksProvider,
         readingProgressProvider = readingProgressProvider,
+        manualCategoryBookMapProvider = manualCategoryBookMapProvider,
+        aliasIndexProvider = aliasIndexProvider,
         onAction = onAction,
         onDismiss = { activeDialog = null }
     )
@@ -366,18 +412,38 @@ fun CategoryManagementContent(
 @Composable
 private fun CategoryManagementDialogHost(
     activeDialog: CategoryManagementDialog?,
-    existingNames: Set<String>,
+    categories: List<Category>,
+    categoryBookCounts: Map<Long, Int>,
     booksProvider: @Composable () -> List<Book>,
     readingProgressProvider: @Composable () -> Map<Long, ReadingProgress>,
+    manualCategoryBookMapProvider: @Composable () -> Map<Long, Set<Long>>,
+    aliasIndexProvider: @Composable () -> GroupAliasIndex,
     onAction: (CategoryManagementAction) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val existingNames = remember(categories) { categories.map { it.name }.toSet() }
     when (activeDialog) {
         CategoryManagementDialog.Add -> {
+            val allBooks = booksProvider()
+            val progressMap = readingProgressProvider()
+            val manualMap = manualCategoryBookMapProvider()
+            val aliasIndex = aliasIndexProvider()
+            val categorizedIds = remember(allBooks, categories, manualMap, progressMap, aliasIndex) {
+                val statusMap = allBooks.associate { it.id to it.resolveReadingStatus(progressMap[it.id]) }
+                resolveCategorizedBookIds(
+                    books = allBooks,
+                    categories = categories,
+                    manualCategoryBookMap = manualMap,
+                    readingStatusByBookId = statusMap,
+                    aliasIndex = aliasIndex,
+                )
+            }
             CategoryEditorSheet(
-                books = booksProvider(),
+                books = allBooks,
                 existingCategoryNames = existingNames,
-                readingProgressMap = readingProgressProvider(),
+                readingProgressMap = progressMap,
+                aliasIndex = aliasIndex,
+                categorizedBookIds = categorizedIds,
                 editingCategory = null,
                 onDismissRequest = onDismiss,
                 onConfirm = { result ->
@@ -392,10 +458,27 @@ private fun CategoryManagementDialogHost(
             )
         }
         is CategoryManagementDialog.Edit -> {
+            val allBooks = booksProvider()
+            val progressMap = readingProgressProvider()
+            val manualMap = manualCategoryBookMapProvider()
+            val aliasIndex = aliasIndexProvider()
+            val categorizedIds = remember(allBooks, categories, manualMap, progressMap, aliasIndex, activeDialog.category.id) {
+                val statusMap = allBooks.associate { it.id to it.resolveReadingStatus(progressMap[it.id]) }
+                resolveCategorizedBookIds(
+                    books = allBooks,
+                    categories = categories,
+                    manualCategoryBookMap = manualMap,
+                    readingStatusByBookId = statusMap,
+                    aliasIndex = aliasIndex,
+                    excludingCategoryId = activeDialog.category.id,
+                )
+            }
             CategoryEditorSheet(
-                books = booksProvider(),
+                books = allBooks,
                 existingCategoryNames = existingNames,
-                readingProgressMap = readingProgressProvider(),
+                readingProgressMap = progressMap,
+                aliasIndex = aliasIndex,
+                categorizedBookIds = categorizedIds,
                 editingCategory = activeDialog.category,
                 onDismissRequest = onDismiss,
                 onConfirm = { result ->
@@ -409,6 +492,25 @@ private fun CategoryManagementDialogHost(
                     onDismiss()
                 }
             )
+        }
+        is CategoryManagementDialog.Merge -> {
+            val targetOptions = remember(categories, activeDialog.source.id) {
+                categories.filter { it.id != activeDialog.source.id }
+            }
+            if (targetOptions.isEmpty()) {
+                onDismiss()
+            } else {
+                CategoryMergeDialog(
+                    source = activeDialog.source,
+                    targets = targetOptions,
+                    categoryBookCounts = categoryBookCounts,
+                    onConfirm = { target ->
+                        onAction(CategoryManagementAction.MergeCategory(activeDialog.source, target))
+                        onDismiss()
+                    },
+                    onDismissRequest = onDismiss,
+                )
+            }
         }
         is CategoryManagementDialog.Delete -> {
             AperireConfirmDialog(
@@ -428,19 +530,137 @@ private fun CategoryManagementDialogHost(
     }
 }
 
+@Composable
+private fun CategoryMergeDialog(
+    source: Category,
+    targets: List<Category>,
+    categoryBookCounts: Map<Long, Int>,
+    onConfirm: (Category) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    var selectedTargetId by remember(source.id, targets) {
+        mutableStateOf(targets.firstOrNull()?.id)
+    }
+    val selectedTarget = targets.firstOrNull { it.id == selectedTargetId }
+
+    AperireDialog(
+        title = stringResource(R.string.bookshelf_category_merge_title),
+        icon = AperireIcons.Merge,
+        onDismissRequest = onDismissRequest,
+        confirmButton = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AperireDialogDismissButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = onDismissRequest,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                )
+                AperireDialogConfirmButton(
+                    text = stringResource(R.string.bookshelf_category_merge_confirm),
+                    enabled = selectedTarget != null,
+                    onClick = { selectedTarget?.let(onConfirm) },
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+                )
+            }
+        }
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = stringResource(R.string.bookshelf_category_merge_desc, source.name),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                targets.forEach { target ->
+                    val isSelected = target.id == selectedTargetId
+                    val targetCount = categoryBookCounts[target.id] ?: 0
+                    Surface(
+                        onClick = { selectedTargetId = target.id },
+                        shape = CategoryManagementDefaults.MergeOptionShape,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                        } else {
+                            Color.Transparent
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = { selectedTargetId = target.id }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = target.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = pluralStringResource(
+                                        R.plurals.bookshelf_category_book_count,
+                                        targetCount,
+                                        targetCount
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun CategoryItemRow(
     category: Category,
+    bookCount: Int,
+    canMerge: Boolean,
     shapes: ListItemShapes,
     colors: ListItemColors,
     onEditClick: () -> Unit,
+    onMergeClick: () -> Unit,
     onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier,
     dragHandleModifier: Modifier = Modifier,
 ) {
     val activeConditionCount = category.autoRule?.takeIf { it.isActive }?.effectiveConditions?.size ?: 0
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val countText = pluralStringResource(R.plurals.bookshelf_category_book_count, bookCount, bookCount)
+    val ruleText = if (activeConditionCount > 0) {
+        pluralStringResource(R.plurals.bookshelf_category_rule_summary, activeConditionCount, activeConditionCount)
+    } else {
+        null
+    }
+
     SegmentedListItem(
+        onClick = onEditClick,
         shapes = shapes,
         verticalAlignment = Alignment.CenterVertically,
         colors = colors,
@@ -462,46 +682,91 @@ private fun CategoryItemRow(
             Text(
                 text = category.name,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         },
-        supportingContent = if (activeConditionCount > 0) {
-            {
-                Text(
-                    text = pluralStringResource(
-                        R.plurals.bookshelf_category_rule_summary,
-                        activeConditionCount,
-                        activeConditionCount
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        } else {
-            null
+        supportingContent = {
+            Text(
+                text = buildAnnotatedString {
+                    withStyle(SpanStyle(color = secondaryColor)) {
+                        append(countText)
+                    }
+                    if (ruleText != null) {
+                        withStyle(SpanStyle(color = secondaryColor)) {
+                            append(" · ")
+                        }
+                        withStyle(SpanStyle(color = primaryColor)) {
+                            append(ruleText)
+                        }
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         },
         trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Box {
                 IconButton(
-                    onClick = onEditClick,
+                    onClick = { menuExpanded = true },
                     modifier = Modifier.size(CategoryManagementDefaults.RowControlTouchSize)
                 ) {
                     Icon(
-                        imageVector = AperireIcons.Edit,
-                        contentDescription = stringResource(R.string.bookshelf_category_edit_action),
+                        imageVector = AperireIcons.MoreVert,
+                        contentDescription = stringResource(R.string.book_detail_more_actions),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(CategoryManagementDefaults.RowActionIconSize)
                     )
                 }
-                IconButton(
-                    onClick = onDeleteClick,
-                    modifier = Modifier.size(CategoryManagementDefaults.RowControlTouchSize)
+                AperirePopoverMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    alignment = PopoverAlignment.End,
+                    width = 188.dp
                 ) {
-                    Icon(
-                        imageVector = AperireIcons.Delete,
-                        contentDescription = stringResource(R.string.action_delete),
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(CategoryManagementDefaults.RowActionIconSize)
+                    AperireMenuItem(
+                        text = stringResource(R.string.bookshelf_category_edit_action),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = AperireIcons.Edit,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onEditClick()
+                        }
+                    )
+                    if (canMerge) {
+                        AperireMenuItem(
+                            text = stringResource(R.string.bookshelf_category_merge_action),
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = AperireIcons.Merge,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onMergeClick()
+                            }
+                        )
+                    }
+                    AperireMenuItem(
+                        text = stringResource(R.string.action_delete),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = AperireIcons.Delete,
+                                contentDescription = null
+                            )
+                        },
+                        variant = AperireMenuItemVariant.Destructive,
+                        onClick = {
+                            menuExpanded = false
+                            onDeleteClick()
+                        }
                     )
                 }
             }
@@ -520,6 +785,7 @@ private fun CategoryManagementContentPreview() {
                 Category(id = 2, name = "悬疑"),
                 Category(id = 3, name = "轻小说")
             ),
+            categoryBookCounts = mapOf(1L to 12, 2L to 5, 3L to 28),
             onAction = {}
         )
     }

@@ -187,6 +187,23 @@ class CategoryRepository(
     suspend fun deleteCategory(categoryId: Long): Int =
         categoryDao.deleteCategory(categoryId)
 
+    suspend fun mergeCategory(sourceCategoryId: Long, targetCategoryId: Long): Category? {
+        if (sourceCategoryId == targetCategoryId) return null
+        val now = System.currentTimeMillis()
+        return db.withTransaction {
+            val source = categoryDao.getCategoryById(sourceCategoryId) ?: return@withTransaction null
+            val target = categoryDao.getCategoryById(targetCategoryId) ?: return@withTransaction null
+            categoryDao.migrateCategoryCrossRefs(source.id, target.id)
+            if (categoryDao.getSelectedCategoryIdSnapshot() == source.id) {
+                categoryDao.upsertBookshelfState(BookshelfStateEntity(selectedCategoryId = target.id))
+            }
+            val updatedTarget = target.copy(updatedAt = now)
+            categoryDao.updateCategory(updatedTarget)
+            categoryDao.deleteCategory(source.id)
+            updatedTarget.toDomain()
+        }
+    }
+
     suspend fun deleteCategoryByName(name: String): Int {
         val sanitized = sanitizeName(name)
         if (sanitized.isEmpty()) return 0
@@ -256,6 +273,27 @@ class CategoryRepository(
             if (categoryIds.isNotEmpty()) {
                 val refs = bookIds.flatMap { bookId ->
                     categoryIds.map { categoryId -> BookCategoryCrossRef(bookId = bookId, categoryId = categoryId) }
+                }
+                categoryDao.insertBookCategoryCrossRefs(refs)
+            }
+        }
+    }
+
+    suspend fun updateBooksCategoriesDelta(
+        bookIds: Set<Long>,
+        addCategoryIds: Set<Long>,
+        removeCategoryIds: Set<Long>
+    ) {
+        if (bookIds.isEmpty()) return
+        val effectiveRemove = removeCategoryIds - addCategoryIds
+        if (addCategoryIds.isEmpty() && effectiveRemove.isEmpty()) return
+        db.withTransaction {
+            if (effectiveRemove.isNotEmpty()) {
+                categoryDao.deleteBooksFromCategories(bookIds, effectiveRemove)
+            }
+            if (addCategoryIds.isNotEmpty()) {
+                val refs = bookIds.flatMap { bookId ->
+                    addCategoryIds.map { categoryId -> BookCategoryCrossRef(bookId = bookId, categoryId = categoryId) }
                 }
                 categoryDao.insertBookCategoryCrossRefs(refs)
             }

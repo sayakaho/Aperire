@@ -6,6 +6,7 @@ import com.dollchestra.aperire.domain.book.BookImportOrigin
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
 import com.dollchestra.aperire.domain.book.resolveImportOrigin
+import java.util.Locale
 import java.util.regex.PatternSyntaxException
 import kotlinx.serialization.Serializable
 
@@ -18,6 +19,22 @@ enum class CategoryRuleMatchMode {
 }
 
 @Serializable
+enum class CategoryMembershipFilter {
+    Uncategorized,
+    Categorized;
+
+    val ruleValue: String
+        get() = name.lowercase(Locale.ROOT)
+
+    companion object {
+        fun fromRuleValue(raw: String): CategoryMembershipFilter? {
+            val cleaned = raw.trim().lowercase(Locale.ROOT)
+            return entries.firstOrNull { it.ruleValue == cleaned }
+        }
+    }
+}
+
+@Serializable
 enum class CategoryRuleField {
     Author,
     Subject,
@@ -27,11 +44,13 @@ enum class CategoryRuleField {
     Format,
     SourcePath,
     ImportOrigin,
-    ReadingStatus;
+    ReadingStatus,
+    CategoryStatus;
 
     val supportedOperators: List<CategoryRuleOperator>
         get() = when (this) {
-            Format -> listOf(CategoryRuleOperator.EQUALS)
+            Format,
+            CategoryStatus -> listOf(CategoryRuleOperator.EQUALS)
             ImportOrigin,
             ReadingStatus -> listOf(CategoryRuleOperator.EQUALS, CategoryRuleOperator.NOT_EQUALS)
             else -> listOf(
@@ -41,6 +60,12 @@ enum class CategoryRuleField {
                 CategoryRuleOperator.REGEX
             )
         }
+
+    fun toAliasScope(): GroupAliasScope? = when (this) {
+        Author -> GroupAliasScope.Author
+        Series -> GroupAliasScope.Series
+        else -> null
+    }
 }
 
 @Serializable
@@ -65,6 +90,7 @@ data class CategoryRuleCondition(
         get() = when (this.field) {
             CategoryRuleField.ImportOrigin -> BookImportOrigin.fromRuleValue(trimmedValue) != null
             CategoryRuleField.ReadingStatus -> BookshelfReadingStatusFilter.fromRuleValue(trimmedValue) != null
+            CategoryRuleField.CategoryStatus -> CategoryMembershipFilter.fromRuleValue(trimmedValue) != null
             else -> trimmedValue.isNotEmpty()
         }
 
@@ -85,6 +111,7 @@ data class CategoryRuleCondition(
             CategoryRuleField.Format -> BookFormat.fromExtension(cleaned)?.extension ?: cleaned.lowercase()
             CategoryRuleField.ImportOrigin -> BookImportOrigin.fromRuleValue(cleaned)?.ruleValue ?: return null
             CategoryRuleField.ReadingStatus -> BookshelfReadingStatusFilter.fromRuleValue(cleaned)?.ruleValue ?: return null
+            CategoryRuleField.CategoryStatus -> CategoryMembershipFilter.fromRuleValue(cleaned)?.ruleValue ?: return null
             else -> cleaned
         }
         return CategoryRuleCondition(
@@ -94,25 +121,66 @@ data class CategoryRuleCondition(
         )
     }
 
-    fun matches(book: Book, progress: ReadingProgress?): Boolean =
-        matches(book = book, readingStatus = book.resolveReadingStatus(progress))
+    fun matches(
+        book: Book,
+        progress: ReadingProgress?,
+        aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+        mergeCjkVariants: Boolean = true,
+        isCategorized: Boolean = false
+    ): Boolean = matches(
+        book = book,
+        readingStatus = book.resolveReadingStatus(progress),
+        aliasIndex = aliasIndex,
+        mergeCjkVariants = mergeCjkVariants,
+        isCategorized = isCategorized
+    )
 
-    fun matches(book: Book, readingStatus: BookshelfReadingStatusFilter? = null): Boolean {
+    fun matches(
+        book: Book,
+        readingStatus: BookshelfReadingStatusFilter? = null,
+        aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+        mergeCjkVariants: Boolean = true,
+        isCategorized: Boolean = false
+    ): Boolean {
         val target = trimmedValue
         if (target.isEmpty()) return false
         return when (field) {
-            CategoryRuleField.Author -> matchSingleValue(book.author, target)
-            CategoryRuleField.Subject -> matchMultiValues(parseBookSubjects(book.subjects), target)
-            CategoryRuleField.Title -> matchSingleValue(book.title, target)
-            CategoryRuleField.Series -> matchSingleValue(book.series, target)
-            CategoryRuleField.Publisher -> matchSingleValue(book.publisher, target)
+            CategoryRuleField.Author -> matchAliasAwareValue(
+                candidate = book.author,
+                target = target,
+                scope = GroupAliasScope.Author,
+                aliasIndex = aliasIndex,
+                mergeCjkVariants = mergeCjkVariants
+            )
+            CategoryRuleField.Subject -> matchMultiValues(
+                candidates = parseBookSubjects(book.subjects),
+                target = target,
+                mergeCjkVariants = mergeCjkVariants
+            )
+            CategoryRuleField.Title -> matchSingleValue(
+                candidate = book.title,
+                target = target,
+                mergeCjkVariants = mergeCjkVariants
+            )
+            CategoryRuleField.Series -> matchAliasAwareValue(
+                candidate = book.series,
+                target = target,
+                scope = GroupAliasScope.Series,
+                aliasIndex = aliasIndex,
+                mergeCjkVariants = mergeCjkVariants
+            )
+            CategoryRuleField.Publisher -> matchSingleValue(
+                candidate = book.publisher,
+                target = target,
+                mergeCjkVariants = mergeCjkVariants
+            )
             CategoryRuleField.Format -> book.format.equals(target, ignoreCase = true)
             CategoryRuleField.SourcePath -> {
                 val candidates = buildList {
                     book.originalFileName.trim().takeIf { it.isNotEmpty() }?.let(::add)
                     book.extractOriginalDirectoryName()?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
                 }
-                matchMultiValues(candidates, target)
+                matchMultiValues(candidates, target, mergeCjkVariants = mergeCjkVariants)
             }
             CategoryRuleField.ImportOrigin -> {
                 val expected = BookImportOrigin.fromRuleValue(target) ?: return false
@@ -130,33 +198,109 @@ data class CategoryRuleCondition(
                     else -> actual == expected
                 }
             }
+            CategoryRuleField.CategoryStatus -> {
+                val expected = CategoryMembershipFilter.fromRuleValue(target) ?: return false
+                val matchesExpected = when (expected) {
+                    CategoryMembershipFilter.Uncategorized -> !isCategorized
+                    CategoryMembershipFilter.Categorized -> isCategorized
+                }
+                when (operator) {
+                    CategoryRuleOperator.NOT_EQUALS -> !matchesExpected
+                    else -> matchesExpected
+                }
+            }
         }
     }
 
-    private fun matchSingleValue(candidate: String?, target: String): Boolean {
+    private fun matchAliasAwareValue(
+        candidate: String?,
+        target: String,
+        scope: GroupAliasScope,
+        aliasIndex: GroupAliasIndex,
+        mergeCjkVariants: Boolean
+    ): Boolean {
         val cleanCandidate = candidate?.trim()?.takeIf { it.isNotEmpty() }
-        return when (operator) {
-            CategoryRuleOperator.CONTAINS -> cleanCandidate?.contains(target, ignoreCase = true) == true
-            CategoryRuleOperator.EQUALS -> cleanCandidate?.equals(target, ignoreCase = true) == true
-            CategoryRuleOperator.NOT_EQUALS -> cleanCandidate?.equals(target, ignoreCase = true) != true
-            CategoryRuleOperator.NOT_CONTAINS -> cleanCandidate?.contains(target, ignoreCase = true) != true
-            CategoryRuleOperator.REGEX -> {
-                val regex = compileRegexOrNull(target) ?: return false
-                cleanCandidate != null && regex.containsMatchIn(cleanCandidate)
+        if (operator == CategoryRuleOperator.REGEX) {
+            val regex = compileRegexOrNull(target) ?: return false
+            if (cleanCandidate == null) return false
+            if (regex.containsMatchIn(cleanCandidate)) return true
+            val identity = aliasIndex.resolveGroupIdentity(scope, cleanCandidate, mergeCjkVariants)
+            identity.matchedRule?.let { rule ->
+                if (regex.containsMatchIn(rule.canonicalName) || rule.aliases.any { regex.containsMatchIn(it) }) {
+                    return true
+                }
             }
+            return aliasIndex.searchVariantsFor(scope, cleanCandidate, mergeCjkVariants)
+                .any { regex.containsMatchIn(it) }
+        }
+
+        if (cleanCandidate == null) {
+            return operator == CategoryRuleOperator.NOT_EQUALS || operator == CategoryRuleOperator.NOT_CONTAINS
+        }
+
+        val candidateVariants = aliasIndex.searchVariantsFor(scope, cleanCandidate, mergeCjkVariants)
+        val targetVariants = aliasIndex.searchVariantsFor(scope, target, mergeCjkVariants)
+        val candidateKey = aliasIndex.resolveGroupIdentity(scope, cleanCandidate, mergeCjkVariants).key
+        val targetKey = aliasIndex.resolveGroupIdentity(scope, target, mergeCjkVariants).key
+        val sameIdentity = candidateKey.isNotEmpty() && candidateKey == targetKey
+
+        return when (operator) {
+            CategoryRuleOperator.EQUALS -> sameIdentity || candidateVariants.any { cv -> targetVariants.any { tv -> cv == tv } }
+            CategoryRuleOperator.NOT_EQUALS -> !(sameIdentity || candidateVariants.any { cv -> targetVariants.any { tv -> cv == tv } })
+            CategoryRuleOperator.CONTAINS -> sameIdentity || candidateVariants.any { cv -> targetVariants.any { tv -> cv.contains(tv) } }
+            CategoryRuleOperator.NOT_CONTAINS -> !(sameIdentity || candidateVariants.any { cv -> targetVariants.any { tv -> cv.contains(tv) } })
+            CategoryRuleOperator.REGEX -> false
         }
     }
 
-    private fun matchMultiValues(candidates: List<String>, target: String): Boolean {
+    private fun matchSingleValue(
+        candidate: String?,
+        target: String,
+        mergeCjkVariants: Boolean
+    ): Boolean {
+        val cleanCandidate = candidate?.trim()?.takeIf { it.isNotEmpty() }
+        if (operator == CategoryRuleOperator.REGEX) {
+            val regex = compileRegexOrNull(target) ?: return false
+            if (cleanCandidate == null) return false
+            if (regex.containsMatchIn(cleanCandidate)) return true
+            if (!mergeCjkVariants) return false
+            val normalizedCandidate = normalizeSearchField(cleanCandidate, mergeCjkVariants = true)
+            return normalizedCandidate.isNotEmpty() && regex.containsMatchIn(normalizedCandidate)
+        }
+        if (cleanCandidate == null) {
+            return operator == CategoryRuleOperator.NOT_EQUALS || operator == CategoryRuleOperator.NOT_CONTAINS
+        }
+        val normCandidate = normalizeSearchField(cleanCandidate, mergeCjkVariants)
+        val normTarget = normalizeSearchField(target, mergeCjkVariants)
         return when (operator) {
-            CategoryRuleOperator.CONTAINS -> candidates.any { it.contains(target, ignoreCase = true) }
-            CategoryRuleOperator.EQUALS -> candidates.any { it.equals(target, ignoreCase = true) }
-            CategoryRuleOperator.NOT_EQUALS -> candidates.none { it.equals(target, ignoreCase = true) }
-            CategoryRuleOperator.NOT_CONTAINS -> candidates.none { it.contains(target, ignoreCase = true) }
-            CategoryRuleOperator.REGEX -> {
-                val regex = compileRegexOrNull(target) ?: return false
-                candidates.any { regex.containsMatchIn(it) }
+            CategoryRuleOperator.CONTAINS -> normCandidate.contains(normTarget)
+            CategoryRuleOperator.EQUALS -> normCandidate == normTarget
+            CategoryRuleOperator.NOT_EQUALS -> normCandidate != normTarget
+            CategoryRuleOperator.NOT_CONTAINS -> !normCandidate.contains(normTarget)
+            CategoryRuleOperator.REGEX -> false
+        }
+    }
+
+    private fun matchMultiValues(
+        candidates: List<String>,
+        target: String,
+        mergeCjkVariants: Boolean
+    ): Boolean {
+        if (operator == CategoryRuleOperator.REGEX) {
+            val regex = compileRegexOrNull(target) ?: return false
+            return candidates.any { raw ->
+                regex.containsMatchIn(raw) ||
+                    (mergeCjkVariants && regex.containsMatchIn(normalizeSearchField(raw, mergeCjkVariants = true)))
             }
+        }
+        val normTarget = normalizeSearchField(target, mergeCjkVariants)
+        val normCandidates = candidates.map { normalizeSearchField(it, mergeCjkVariants) }
+        return when (operator) {
+            CategoryRuleOperator.CONTAINS -> normCandidates.any { it.contains(normTarget) }
+            CategoryRuleOperator.EQUALS -> normCandidates.any { it == normTarget }
+            CategoryRuleOperator.NOT_EQUALS -> normCandidates.none { it == normTarget }
+            CategoryRuleOperator.NOT_CONTAINS -> normCandidates.none { it.contains(normTarget) }
+            CategoryRuleOperator.REGEX -> false
         }
     }
 }
@@ -173,6 +317,9 @@ data class CategoryAutoRule(
     val isActive: Boolean
         get() = enabled && effectiveConditions.isNotEmpty()
 
+    val usesCategoryStatus: Boolean
+        get() = effectiveConditions.any { it.field == CategoryRuleField.CategoryStatus }
+
     fun hasInvalidRegex(): Boolean = conditions.any { it.isRegexInvalid() }
 
     fun normalized(): CategoryAutoRule? {
@@ -185,42 +332,117 @@ data class CategoryAutoRule(
         )
     }
 
-    fun matches(book: Book, progress: ReadingProgress?): Boolean =
-        matches(book = book, readingStatus = book.resolveReadingStatus(progress))
+    fun matches(
+        book: Book,
+        progress: ReadingProgress?,
+        aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+        mergeCjkVariants: Boolean = true,
+        isCategorized: Boolean = false
+    ): Boolean = matches(
+        book = book,
+        readingStatus = book.resolveReadingStatus(progress),
+        aliasIndex = aliasIndex,
+        mergeCjkVariants = mergeCjkVariants,
+        isCategorized = isCategorized
+    )
 
-    fun matches(book: Book, readingStatus: BookshelfReadingStatusFilter? = null): Boolean {
+    fun matches(
+        book: Book,
+        readingStatus: BookshelfReadingStatusFilter? = null,
+        aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+        mergeCjkVariants: Boolean = true,
+        isCategorized: Boolean = false
+    ): Boolean {
         if (!enabled) return false
         val active = effectiveConditions
         if (active.isEmpty()) return false
         return when (matchMode) {
-            CategoryRuleMatchMode.ALL -> active.all { it.matches(book, readingStatus) }
-            CategoryRuleMatchMode.ANY -> active.any { it.matches(book, readingStatus) }
+            CategoryRuleMatchMode.ALL -> active.all {
+                it.matches(
+                    book = book,
+                    readingStatus = readingStatus,
+                    aliasIndex = aliasIndex,
+                    mergeCjkVariants = mergeCjkVariants,
+                    isCategorized = isCategorized
+                )
+            }
+            CategoryRuleMatchMode.ANY -> active.any {
+                it.matches(
+                    book = book,
+                    readingStatus = readingStatus,
+                    aliasIndex = aliasIndex,
+                    mergeCjkVariants = mergeCjkVariants,
+                    isCategorized = isCategorized
+                )
+            }
         }
     }
 }
 
 /**
+ * 汇总已归属任意分类的书目集合（手动归类 ∪ 非 CategoryStatus 自动规则命中），
+ * 为两阶段求值与编辑器「未分类」实时预览提供无环基准。
+ */
+fun resolveCategorizedBookIds(
+    books: List<Book>,
+    categories: List<Category>,
+    manualCategoryBookMap: Map<Long, Set<Long>>,
+    readingStatusByBookId: Map<Long, BookshelfReadingStatusFilter> = emptyMap(),
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+    mergeCjkVariants: Boolean = true,
+    excludingCategoryId: Long? = null
+): Set<Long> {
+    if (categories.isEmpty()) return emptySet()
+    val categorized = HashSet<Long>()
+    for (category in categories) {
+        if (excludingCategoryId != null && category.id == excludingCategoryId) continue
+        manualCategoryBookMap[category.id]?.let(categorized::addAll)
+        val rule = category.autoRule?.takeIf { it.isActive && !it.usesCategoryStatus } ?: continue
+        for (book in books) {
+            if (book.id in categorized) continue
+            val status = readingStatusByBookId[book.id] ?: book.resolveReadingStatus(null)
+            if (rule.matches(book, status, aliasIndex = aliasIndex, mergeCjkVariants = mergeCjkVariants)) {
+                categorized.add(book.id)
+            }
+        }
+    }
+    return categorized
+}
+
+/**
  * 计算各自定义分类的实时有效书目映射（手动归类 ∪ 自动规则实时命中）。
+ *
+ * 含 [CategoryRuleField.CategoryStatus] 条件的规则在第二阶段求值，避免自引用循环。
  */
 fun resolveEffectiveCategoryBookMap(
     books: List<Book>,
     categories: List<Category>,
     manualCategoryBookMap: Map<Long, Set<Long>>,
-    readingStatusByBookId: Map<Long, BookshelfReadingStatusFilter> = emptyMap()
+    readingStatusByBookId: Map<Long, BookshelfReadingStatusFilter> = emptyMap(),
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+    mergeCjkVariants: Boolean = true
 ): Map<Long, Set<Long>> {
     if (categories.isEmpty()) return manualCategoryBookMap
     var hasActiveRule = false
+    var hasCategoryStatusRule = false
     for (category in categories) {
-        if (category.hasActiveAutoRule) {
-            hasActiveRule = true
-            break
+        val rule = category.autoRule?.takeIf { it.isActive } ?: continue
+        hasActiveRule = true
+        if (rule.usesCategoryStatus) {
+            hasCategoryStatusRule = true
         }
     }
     if (!hasActiveRule) return manualCategoryBookMap
 
     val result = HashMap<Long, Set<Long>>(categories.size)
+    val categorizedInPass1 = if (hasCategoryStatusRule) HashSet<Long>() else null
+
+    // Pass 1: 手动绑定 + 普通自动规则
     for (category in categories) {
         val manualIds = manualCategoryBookMap[category.id].orEmpty()
+        if (categorizedInPass1 != null && manualIds.isNotEmpty()) {
+            categorizedInPass1.addAll(manualIds)
+        }
         val rule = category.autoRule?.takeIf { it.isActive }
         if (rule == null) {
             if (manualIds.isNotEmpty()) {
@@ -228,18 +450,48 @@ fun resolveEffectiveCategoryBookMap(
             }
             continue
         }
+        if (rule.usesCategoryStatus) continue
 
         val combined = LinkedHashSet<Long>(manualIds)
         for (book in books) {
             val status = readingStatusByBookId[book.id] ?: book.resolveReadingStatus(null)
-            if (rule.matches(book, status)) {
+            if (rule.matches(book, status, aliasIndex = aliasIndex, mergeCjkVariants = mergeCjkVariants)) {
                 combined.add(book.id)
+                categorizedInPass1?.add(book.id)
             }
         }
         if (combined.isNotEmpty()) {
             result[category.id] = combined
         }
     }
+
+    // Pass 2: 依赖归类状态（未分类/已分类）的自动规则
+    if (hasCategoryStatusRule) {
+        val categorizedSet = categorizedInPass1.orEmpty()
+        for (category in categories) {
+            val rule = category.autoRule?.takeIf { it.isActive && it.usesCategoryStatus } ?: continue
+            val manualIds = manualCategoryBookMap[category.id].orEmpty()
+            val combined = LinkedHashSet<Long>(manualIds)
+            for (book in books) {
+                val status = readingStatusByBookId[book.id] ?: book.resolveReadingStatus(null)
+                if (
+                    rule.matches(
+                        book = book,
+                        readingStatus = status,
+                        aliasIndex = aliasIndex,
+                        mergeCjkVariants = mergeCjkVariants,
+                        isCategorized = book.id in categorizedSet
+                    )
+                ) {
+                    combined.add(book.id)
+                }
+            }
+            if (combined.isNotEmpty()) {
+                result[category.id] = combined
+            }
+        }
+    }
+
     return result
 }
 
@@ -259,37 +511,103 @@ data class CategoryRuleSuggestions(
         CategoryRuleField.Title,
         CategoryRuleField.Format,
         CategoryRuleField.ImportOrigin,
-        CategoryRuleField.ReadingStatus -> emptyList()
+        CategoryRuleField.ReadingStatus,
+        CategoryRuleField.CategoryStatus -> emptyList()
     }
 
     companion object {
         private const val MAX_SUGGESTIONS_PER_FIELD = 24
 
-        fun fromBooks(books: List<Book>): CategoryRuleSuggestions {
+        fun fromBooks(
+            books: List<Book>,
+            aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+            mergeCjkVariants: Boolean = true,
+            preferSimplifiedDisplay: Boolean = isDefaultLocaleSimplifiedChinese()
+        ): CategoryRuleSuggestions {
             if (books.isEmpty()) return CategoryRuleSuggestions()
             return CategoryRuleSuggestions(
-                authors = rankDistinctValues(books.mapNotNull { it.author }),
-                subjects = rankDistinctValues(books.flatMap { parseBookSubjects(it.subjects) }),
-                series = rankDistinctValues(books.mapNotNull { it.series }),
-                publishers = rankDistinctValues(books.mapNotNull { it.publisher }),
-                directories = rankDistinctValues(books.mapNotNull { it.extractOriginalDirectoryName() })
+                authors = rankAliasScopedValues(
+                    rawValues = books.mapNotNull { it.author },
+                    scope = GroupAliasScope.Author,
+                    aliasIndex = aliasIndex,
+                    mergeCjkVariants = mergeCjkVariants,
+                    preferSimplifiedDisplay = preferSimplifiedDisplay
+                ),
+                subjects = rankDistinctValues(
+                    rawValues = books.flatMap { parseBookSubjects(it.subjects) },
+                    mergeCjkVariants = mergeCjkVariants,
+                    preferSimplifiedDisplay = preferSimplifiedDisplay
+                ),
+                series = rankAliasScopedValues(
+                    rawValues = books.mapNotNull { it.series },
+                    scope = GroupAliasScope.Series,
+                    aliasIndex = aliasIndex,
+                    mergeCjkVariants = mergeCjkVariants,
+                    preferSimplifiedDisplay = preferSimplifiedDisplay
+                ),
+                publishers = rankDistinctValues(
+                    rawValues = books.mapNotNull { it.publisher },
+                    mergeCjkVariants = mergeCjkVariants,
+                    preferSimplifiedDisplay = preferSimplifiedDisplay
+                ),
+                directories = rankDistinctValues(
+                    rawValues = books.mapNotNull { it.extractOriginalDirectoryName() },
+                    mergeCjkVariants = mergeCjkVariants,
+                    preferSimplifiedDisplay = preferSimplifiedDisplay
+                )
             )
         }
 
-        private fun rankDistinctValues(rawValues: List<String>): List<String> {
-            val counts = LinkedHashMap<String, Int>()
-            val displayNames = LinkedHashMap<String, String>()
+        private fun rankAliasScopedValues(
+            rawValues: List<String>,
+            scope: GroupAliasScope,
+            aliasIndex: GroupAliasIndex,
+            mergeCjkVariants: Boolean,
+            preferSimplifiedDisplay: Boolean
+        ): List<String> {
+            val buckets = LinkedHashMap<String, MutableList<String>>()
+            val canonicalOverrides = HashMap<String, String>()
             for (raw in rawValues) {
                 val trimmed = raw.trim()
                 if (trimmed.isEmpty()) continue
-                val key = trimmed.lowercase()
-                counts[key] = (counts[key] ?: 0) + 1
-                displayNames.putIfAbsent(key, trimmed)
+                val identity = aliasIndex.resolveGroupIdentity(scope, trimmed, mergeCjkVariants)
+                if (identity.key.isEmpty()) continue
+                buckets.getOrPut(identity.key) { mutableListOf() }.add(trimmed)
+                identity.canonicalNameOverride?.let { canonicalOverrides.putIfAbsent(identity.key, it) }
             }
-            return counts.entries
-                .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            return buckets.entries
+                .sortedWith(compareByDescending<Map.Entry<String, MutableList<String>>> { it.value.size }.thenBy { it.key })
                 .take(MAX_SUGGESTIONS_PER_FIELD)
-                .mapNotNull { displayNames[it.key] }
+                .map { (key, values) ->
+                    canonicalOverrides[key] ?: resolveCanonicalGroupName(
+                        rawValues = values,
+                        preferSimplifiedScript = preferSimplifiedDisplay
+                    )
+                }
+        }
+
+        private fun rankDistinctValues(
+            rawValues: List<String>,
+            mergeCjkVariants: Boolean,
+            preferSimplifiedDisplay: Boolean
+        ): List<String> {
+            val buckets = LinkedHashMap<String, MutableList<String>>()
+            for (raw in rawValues) {
+                val trimmed = raw.trim()
+                if (trimmed.isEmpty()) continue
+                val key = normalizeSearchField(trimmed, mergeCjkVariants)
+                if (key.isEmpty()) continue
+                buckets.getOrPut(key) { mutableListOf() }.add(trimmed)
+            }
+            return buckets.entries
+                .sortedWith(compareByDescending<Map.Entry<String, MutableList<String>>> { it.value.size }.thenBy { it.key })
+                .take(MAX_SUGGESTIONS_PER_FIELD)
+                .map { (_, values) ->
+                    resolveCanonicalGroupName(
+                        rawValues = values,
+                        preferSimplifiedScript = preferSimplifiedDisplay
+                    )
+                }
         }
     }
 }

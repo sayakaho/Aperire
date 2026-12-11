@@ -68,7 +68,7 @@
     <string name="bookshelf_category_clear_input">清空</string>
     <string name="bookshelf_category_rule_title">自动归类</string>
     <string name="bookshelf_category_rule_desc">实时归入符合条件的书籍，同时保留手动归类</string>
-    <string name="bookshelf_category_rule_presets_label">快捷阅读状态分类</string>
+    <string name="bookshelf_category_rule_presets_label">快捷预设</string>
     <string name="bookshelf_category_rule_match_all">满足全部</string>
     <string name="bookshelf_category_rule_match_any">满足任一</string>
     <string name="bookshelf_category_rule_add_condition">添加条件</string>
@@ -85,6 +85,7 @@
     <string name="bookshelf_category_rule_field_source_path">文件名或目录</string>
     <string name="bookshelf_category_rule_field_import_origin">来源</string>
     <string name="bookshelf_category_rule_field_reading_status">阅读状态</string>
+    <string name="bookshelf_category_rule_field_category_status">分类状态</string>
     <string name="bookshelf_category_rule_op_contains">包含</string>
     <string name="bookshelf_category_rule_op_equals">等于</string>
     <string name="bookshelf_category_rule_op_not_equals">不等于</string>
@@ -93,6 +94,8 @@
     <string name="bookshelf_category_rule_status_reading">在读</string>
     <string name="bookshelf_category_rule_status_unread">未读</string>
     <string name="bookshelf_category_rule_status_finished">已读完</string>
+    <string name="bookshelf_category_rule_membership_uncategorized">未分类</string>
+    <string name="bookshelf_category_rule_membership_categorized">已分类</string>
     <plurals name="bookshelf_category_rule_match_preview">
         <item quantity="other">当前书架有 %1$d 本书符合规则</item>
     </plurals>
@@ -101,6 +104,14 @@
     <plurals name="bookshelf_category_rule_summary">
         <item quantity="other">自动规则 · %1$d 项条件</item>
     </plurals>
+    <plurals name="bookshelf_category_book_count">
+        <item quantity="other">%1$d 本</item>
+    </plurals>
+    <string name="bookshelf_category_merge_action">合并至…</string>
+    <string name="bookshelf_category_merge_title">合并分类</string>
+    <string name="bookshelf_category_merge_desc">将「%1$s」下的手动归类书籍移入所选分类，并删除「%1$s」。</string>
+    <string name="bookshelf_category_merge_confirm">合并</string>
+    <string name="bookshelf_category_merge_success">已将「%1$s」合并至「%2$s」</string>
     <string name="bookshelf_set_category_title">选择分类</string>
     <string name="bookshelf_no_custom_categories">暂无自定义分类</string>
 

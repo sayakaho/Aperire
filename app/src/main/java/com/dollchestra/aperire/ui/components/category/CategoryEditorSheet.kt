@@ -63,11 +63,13 @@ import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import com.dollchestra.aperire.domain.library.CategoryMembershipFilter
 import com.dollchestra.aperire.domain.library.CategoryRuleCondition
 import com.dollchestra.aperire.domain.library.CategoryRuleField
 import com.dollchestra.aperire.domain.library.CategoryRuleMatchMode
 import com.dollchestra.aperire.domain.library.CategoryRuleOperator
 import com.dollchestra.aperire.domain.library.CategoryRuleSuggestions
+import com.dollchestra.aperire.domain.library.GroupAliasIndex
 import com.dollchestra.aperire.domain.library.resolveReadingStatus
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
@@ -104,6 +106,8 @@ fun CategoryEditorSheet(
     books: List<Book>,
     existingCategoryNames: Set<String>,
     readingProgressMap: Map<Long, ReadingProgress> = emptyMap(),
+    aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
+    categorizedBookIds: Set<Long> = emptySet(),
     editingCategory: Category? = null,
     onDismissRequest: () -> Unit,
     onConfirm: (CategoryEditorResult) -> Unit
@@ -134,7 +138,9 @@ fun CategoryEditorSheet(
         )
     }
 
-    val suggestions = remember(books) { CategoryRuleSuggestions.fromBooks(books) }
+    val suggestions = remember(books, aliasIndex) {
+        CategoryRuleSuggestions.fromBooks(books, aliasIndex = aliasIndex)
+    }
     val readingStatusByBookId = remember(books, readingProgressMap) {
         books.associate { book -> book.id to book.resolveReadingStatus(readingProgressMap[book.id]) }
     }
@@ -159,12 +165,17 @@ fun CategoryEditorSheet(
     }
     val hasInvalidRegex = remember(draftRule) { draftRule?.hasInvalidRegex() == true }
     val normalizedRule = remember(draftRule) { draftRule?.normalized() }
-    val matchedBookCount = remember(normalizedRule, books, readingStatusByBookId) {
+    val matchedBookCount = remember(normalizedRule, books, readingStatusByBookId, aliasIndex, categorizedBookIds) {
         if (normalizedRule == null || !normalizedRule.isActive || books.isEmpty()) {
             0
         } else {
             books.count { book ->
-                normalizedRule.matches(book, readingStatusByBookId[book.id])
+                normalizedRule.matches(
+                    book = book,
+                    readingStatus = readingStatusByBookId[book.id],
+                    aliasIndex = aliasIndex,
+                    isCategorized = book.id in categorizedBookIds
+                )
             }
         }
     }
@@ -227,9 +238,9 @@ fun CategoryEditorSheet(
                 )
 
                 if (!isEditing) {
-                    QuickStatusPresetRow(
+                    QuickCategoryPresetRow(
                         existingCategoryNames = existingCategoryNames,
-                        onSelectPreset = { presetName, status ->
+                        onSelectPreset = { presetName, condition ->
                             nameInput = presetName
                             ruleEnabled = true
                             matchMode = CategoryRuleMatchMode.ALL
@@ -237,11 +248,7 @@ fun CategoryEditorSheet(
                             conditionRows = listOf(
                                 ConditionDraftRow(
                                     rowId = id,
-                                    condition = CategoryRuleCondition(
-                                        field = CategoryRuleField.ReadingStatus,
-                                        operator = CategoryRuleOperator.EQUALS,
-                                        value = status.ruleValue
-                                    )
+                                    condition = condition
                                 )
                             )
                         }
@@ -437,9 +444,14 @@ private fun ConditionEditorSegmentedRow(
                             BookshelfReadingStatusFilter.fromRuleValue(condition.trimmedValue)?.ruleValue
                                 ?: BookshelfReadingStatusFilter.Reading.ruleValue
                         }
+                        nextField == CategoryRuleField.CategoryStatus -> {
+                            CategoryMembershipFilter.fromRuleValue(condition.trimmedValue)?.ruleValue
+                                ?: CategoryMembershipFilter.Uncategorized.ruleValue
+                        }
                         condition.field == CategoryRuleField.Format ||
                             condition.field == CategoryRuleField.ImportOrigin ||
-                            condition.field == CategoryRuleField.ReadingStatus -> ""
+                            condition.field == CategoryRuleField.ReadingStatus ||
+                            condition.field == CategoryRuleField.CategoryStatus -> ""
                         else -> condition.value
                     }
                     onConditionChange(
@@ -536,6 +548,25 @@ private fun ConditionEditorSegmentedRow(
                     selectedItem = selectedStatus,
                     onItemSelected = { status ->
                         onConditionChange(condition.copy(value = status.ruleValue))
+                    },
+                    variant = ButtonGroupVariant.Connected,
+                    itemLabel = { stringResource(it.categoryRuleLabelRes) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            CategoryRuleField.CategoryStatus -> {
+                val selectedMembership = CategoryMembershipFilter.fromRuleValue(condition.trimmedValue)
+                    ?: CategoryMembershipFilter.Uncategorized
+                ButtonGroup(
+                    items = CategoryMembershipFilter.entries,
+                    selectedItem = selectedMembership,
+                    onItemSelected = { membership ->
+                        onConditionChange(
+                            condition.copy(
+                                operator = CategoryRuleOperator.EQUALS,
+                                value = membership.ruleValue
+                            )
+                        )
                     },
                     variant = ButtonGroupVariant.Connected,
                     itemLabel = { stringResource(it.categoryRuleLabelRes) },
@@ -682,15 +713,46 @@ private fun <T> RuleOptionPillDropdown(
     }
 }
 
+private data class QuickCategoryPreset(
+    val key: String,
+    val label: String,
+    val condition: CategoryRuleCondition,
+)
+
 @Composable
-private fun QuickStatusPresetRow(
+private fun QuickCategoryPresetRow(
     existingCategoryNames: Set<String>,
-    onSelectPreset: (name: String, status: BookshelfReadingStatusFilter) -> Unit
+    onSelectPreset: (name: String, condition: CategoryRuleCondition) -> Unit
 ) {
-    val presets = BookshelfReadingStatusFilter.entries.map { status ->
-        status to stringResource(status.categoryRuleLabelRes)
-    }.filter { (_, label) ->
-        existingCategoryNames.none { it.equals(label, ignoreCase = true) }
+    val uncategorizedLabel = stringResource(R.string.bookshelf_category_rule_membership_uncategorized)
+    val allPresets = buildList {
+        add(
+            QuickCategoryPreset(
+                key = "uncategorized",
+                label = uncategorizedLabel,
+                condition = CategoryRuleCondition(
+                    field = CategoryRuleField.CategoryStatus,
+                    operator = CategoryRuleOperator.EQUALS,
+                    value = CategoryMembershipFilter.Uncategorized.ruleValue
+                )
+            )
+        )
+        BookshelfReadingStatusFilter.entries.forEach { status ->
+            add(
+                QuickCategoryPreset(
+                    key = "status:${status.name}",
+                    label = stringResource(status.categoryRuleLabelRes),
+                    condition = CategoryRuleCondition(
+                        field = CategoryRuleField.ReadingStatus,
+                        operator = CategoryRuleOperator.EQUALS,
+                        value = status.ruleValue
+                    )
+                )
+            )
+        }
+    }
+    val presets = allPresets.filter { preset ->
+        existingCategoryNames.none { it.equals(preset.label, ignoreCase = true) }
     }
     if (presets.isEmpty()) return
 
@@ -707,10 +769,10 @@ private fun QuickStatusPresetRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(items = presets, key = { it.first.name }) { (status, label) ->
+            items(items = presets, key = { it.key }) { preset ->
                 AperireSuggestionChip(
-                    label = label,
-                    onClick = { onSelectPreset(label, status) }
+                    label = preset.label,
+                    onClick = { onSelectPreset(preset.label, preset.condition) }
                 )
             }
         }
@@ -786,6 +848,13 @@ private val BookshelfReadingStatusFilter.categoryRuleLabelRes: Int
     }
 
 @get:StringRes
+private val CategoryMembershipFilter.categoryRuleLabelRes: Int
+    get() = when (this) {
+        CategoryMembershipFilter.Uncategorized -> R.string.bookshelf_category_rule_membership_uncategorized
+        CategoryMembershipFilter.Categorized -> R.string.bookshelf_category_rule_membership_categorized
+    }
+
+@get:StringRes
 val CategoryRuleMatchMode.labelRes: Int
     get() = when (this) {
         CategoryRuleMatchMode.ALL -> R.string.bookshelf_category_rule_match_all
@@ -804,6 +873,7 @@ val CategoryRuleField.labelRes: Int
         CategoryRuleField.SourcePath -> R.string.bookshelf_category_rule_field_source_path
         CategoryRuleField.ImportOrigin -> R.string.bookshelf_category_rule_field_import_origin
         CategoryRuleField.ReadingStatus -> R.string.bookshelf_category_rule_field_reading_status
+        CategoryRuleField.CategoryStatus -> R.string.bookshelf_category_rule_field_category_status
     }
 
 @get:StringRes

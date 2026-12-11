@@ -68,7 +68,7 @@
     <string name="bookshelf_category_clear_input">クリア</string>
     <string name="bookshelf_category_rule_title">自動分類</string>
     <string name="bookshelf_category_rule_desc">条件に一致する本をリアルタイムに含め、手動分類も保持します</string>
-    <string name="bookshelf_category_rule_presets_label">読書状態でかんたん作成</string>
+    <string name="bookshelf_category_rule_presets_label">かんたん作成</string>
     <string name="bookshelf_category_rule_match_all">すべて一致</string>
     <string name="bookshelf_category_rule_match_any">いずれか一致</string>
     <string name="bookshelf_category_rule_add_condition">条件を追加</string>
@@ -85,6 +85,7 @@
     <string name="bookshelf_category_rule_field_source_path">ファイル名・フォルダ</string>
     <string name="bookshelf_category_rule_field_import_origin">保存先</string>
     <string name="bookshelf_category_rule_field_reading_status">読書状態</string>
+    <string name="bookshelf_category_rule_field_category_status">分類状態</string>
     <string name="bookshelf_category_rule_op_contains">次を含む</string>
     <string name="bookshelf_category_rule_op_equals">次と一致</string>
     <string name="bookshelf_category_rule_op_not_equals">次と一致しない</string>
@@ -93,6 +94,8 @@
     <string name="bookshelf_category_rule_status_reading">読書中</string>
     <string name="bookshelf_category_rule_status_unread">未読</string>
     <string name="bookshelf_category_rule_status_finished">読了</string>
+    <string name="bookshelf_category_rule_membership_uncategorized">未分類</string>
+    <string name="bookshelf_category_rule_membership_categorized">分類済み</string>
     <plurals name="bookshelf_category_rule_match_preview">
         <item quantity="other">本棚の %1$d 冊が条件に一致します</item>
     </plurals>
@@ -101,6 +104,14 @@
     <plurals name="bookshelf_category_rule_summary">
         <item quantity="other">自動ルール · %1$d 件の条件</item>
     </plurals>
+    <plurals name="bookshelf_category_book_count">
+        <item quantity="other">%1$d 冊</item>
+    </plurals>
+    <string name="bookshelf_category_merge_action">別カテゴリに統合…</string>
+    <string name="bookshelf_category_merge_title">カテゴリを統合</string>
+    <string name="bookshelf_category_merge_desc">「%1$s」の手動分類された本を選択したカテゴリへ移動し、「%1$s」を削除します。</string>
+    <string name="bookshelf_category_merge_confirm">統合</string>
+    <string name="bookshelf_category_merge_success">「%1$s」を「%2$s」に統合しました</string>
     <string name="bookshelf_set_category_title">カテゴリを選択</string>
     <string name="bookshelf_no_custom_categories">カスタムカテゴリがありません</string>
 

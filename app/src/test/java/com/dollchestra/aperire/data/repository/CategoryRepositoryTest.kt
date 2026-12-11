@@ -164,6 +164,45 @@ class CategoryRepositoryTest {
         assertNull(repository.getSelectedCategoryId())
     }
 
+    @Test
+    fun updateBooksCategoriesDelta_addsAndRemovesWithoutOverwritingUnchangedCategories() = runBlocking {
+        val bookA = seedBook("Book A")
+        val bookB = seedBook("Book B")
+        val sciFi = repository.getOrCreateCategory("科幻")
+        val mystery = repository.getOrCreateCategory("悬疑")
+        val backlog = repository.getOrCreateCategory("待读")
+
+        repository.addBookToCategory(bookA, sciFi.id)
+        repository.addBookToCategory(bookA, mystery.id)
+        repository.addBookToCategory(bookB, mystery.id)
+
+        // 批量给 A+B 追加「待读」，同时移除「悬疑」，但保留 A 的「科幻」（模拟三态 Indeterminate 不改动）
+        repository.updateBooksCategoriesDelta(
+            bookIds = setOf(bookA, bookB),
+            addCategoryIds = setOf(backlog.id),
+            removeCategoryIds = setOf(mystery.id)
+        )
+
+        assertEquals(setOf(sciFi.id, backlog.id), repository.getCategoriesForBook(bookA).first().map { it.id }.toSet())
+        assertEquals(setOf(backlog.id), repository.getCategoriesForBook(bookB).first().map { it.id }.toSet())
+    }
+
+    @Test
+    fun mergeCategory_migratesBooksSelectionAndRemovesSource() = runBlocking {
+        val book1 = seedBook("Book 1")
+        val book2 = seedBook("Book 2")
+        val source = repository.createCategory(name = "日轻", selectAfterCreate = true)
+        val target = repository.createCategory(name = "轻小说", selectAfterCreate = false)
+        repository.addBookToCategory(book1, source.id)
+        repository.addBookToCategory(book2, target.id)
+
+        val merged = repository.mergeCategory(source.id, target.id)
+        assertEquals(target.id, merged?.id)
+        assertEquals(target.id, repository.getSelectedCategoryId())
+        assertEquals(listOf("轻小说"), repository.getAllCategories().first().map { it.name })
+        assertEquals(setOf(book1, book2), repository.observeCategoryBookIdMap().first()[target.id])
+    }
+
     private suspend fun seedBook(title: String): Long = database.bookDao().insertBook(
         BookEntity(
             bookUuid = UUID.randomUUID().toString(),

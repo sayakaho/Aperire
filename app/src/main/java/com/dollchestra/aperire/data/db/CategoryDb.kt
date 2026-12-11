@@ -163,6 +163,9 @@ interface CategoryDao {
     @Query("DELETE FROM book_category_cross_ref WHERE bookId IN (:bookIds)")
     suspend fun deleteCategoriesForBooks(bookIds: Collection<Long>): Int
 
+    @Query("DELETE FROM book_category_cross_ref WHERE bookId IN (:bookIds) AND categoryId IN (:categoryIds)")
+    suspend fun deleteBooksFromCategories(bookIds: Collection<Long>, categoryIds: Collection<Long>): Int
+
     @Query("""
         SELECT c.* FROM categories c
         INNER JOIN book_category_cross_ref ref ON c.id = ref.categoryId

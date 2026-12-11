@@ -12,12 +12,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,69 @@ import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 
 private val CategoryRowShape = RoundedCornerShape(10.dp)
 
+data class CategoryAssignmentDelta(
+    val addCategoryIds: Set<Long>,
+    val removeCategoryIds: Set<Long>,
+)
+
+fun computeCategoryAssignmentStates(
+    allCategories: List<Category>,
+    bookIds: Set<Long>,
+    manualCategoryBookMap: Map<Long, Set<Long>>,
+): Map<Long, ToggleableState> {
+    if (allCategories.isEmpty()) return emptyMap()
+    val targetCount = bookIds.size
+    return allCategories.associate { category ->
+        val members = manualCategoryBookMap[category.id].orEmpty()
+        val matchedCount = if (targetCount == 0 || members.isEmpty()) {
+            0
+        } else {
+            bookIds.count { it in members }
+        }
+        val state = when {
+            targetCount > 0 && matchedCount == targetCount -> ToggleableState.On
+            matchedCount > 0 -> ToggleableState.Indeterminate
+            else -> ToggleableState.Off
+        }
+        category.id to state
+    }
+}
+
+fun nextCategoryAssignmentState(
+    current: ToggleableState,
+    initial: ToggleableState,
+): ToggleableState {
+    return if (initial == ToggleableState.Indeterminate) {
+        when (current) {
+            ToggleableState.Indeterminate -> ToggleableState.On
+            ToggleableState.On -> ToggleableState.Off
+            ToggleableState.Off -> ToggleableState.Indeterminate
+        }
+    } else {
+        if (current == ToggleableState.On) ToggleableState.Off else ToggleableState.On
+    }
+}
+
+fun computeCategoryAssignmentDelta(
+    initialStates: Map<Long, ToggleableState>,
+    currentStates: Map<Long, ToggleableState>,
+): CategoryAssignmentDelta {
+    val addIds = LinkedHashSet<Long>()
+    val removeIds = LinkedHashSet<Long>()
+    for ((categoryId, current) in currentStates) {
+        val initial = initialStates[categoryId] ?: ToggleableState.Off
+        if (current == ToggleableState.On && initial != ToggleableState.On) {
+            addIds.add(categoryId)
+        } else if (current == ToggleableState.Off && initial != ToggleableState.Off) {
+            removeIds.add(categoryId)
+        }
+    }
+    return CategoryAssignmentDelta(
+        addCategoryIds = addIds,
+        removeCategoryIds = removeIds,
+    )
+}
+
 @Composable
 fun CategoryAssignmentDialog(
     allCategories: List<Category>,
@@ -50,27 +114,76 @@ fun CategoryAssignmentDialog(
     onConfirm: (List<Long>) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedIds by remember {
-        mutableStateOf(assignedCategories.map { it.id }.toSet())
+    val initialStates = remember(allCategories, assignedCategories) {
+        val assignedIds = assignedCategories.mapTo(HashSet()) { it.id }
+        allCategories.associate { category ->
+            category.id to if (category.id in assignedIds) ToggleableState.On else ToggleableState.Off
+        }
+    }
+    CategoryAssignmentDialog(
+        allCategories = allCategories,
+        initialStates = initialStates,
+        onDismissRequest = onDismissRequest,
+        onCreateCategory = onCreateCategory,
+        onConfirmDelta = { delta ->
+            val finalIds = (initialStates.filterValues { it == ToggleableState.On }.keys + delta.addCategoryIds) -
+                delta.removeCategoryIds
+            onConfirm(finalIds.toList())
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
+fun CategoryAssignmentDialog(
+    allCategories: List<Category>,
+    initialStates: Map<Long, ToggleableState>,
+    onDismissRequest: () -> Unit,
+    onCreateCategory: () -> Unit,
+    onConfirmDelta: (CategoryAssignmentDelta) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var selectionStates by remember {
+        mutableStateOf(
+            allCategories.associate { it.id to (initialStates[it.id] ?: ToggleableState.Off) }
+        )
+    }
+    var baselineStates by remember {
+        mutableStateOf(
+            allCategories.associate { it.id to (initialStates[it.id] ?: ToggleableState.Off) }
+        )
     }
     var knownIds by remember {
         mutableStateOf(allCategories.map { it.id }.toSet())
     }
-    var knownAssignedIds by remember {
-        mutableStateOf(assignedCategories.map { it.id }.toSet())
+    var userEditedIds by remember {
+        mutableStateOf(emptySet<Long>())
     }
 
     // Automatically pre-select newly created categories or asynchronously loaded assignments without overwriting user edits.
-    LaunchedEffect(allCategories, assignedCategories) {
+    LaunchedEffect(allCategories, initialStates) {
         val currentIds = allCategories.map { it.id }.toSet()
         val newlyAddedCategories = currentIds - knownIds
-        val currentAssigned = assignedCategories.map { it.id }.toSet()
-        val newlyAssigned = currentAssigned - knownAssignedIds
-        if (newlyAddedCategories.isNotEmpty() || newlyAssigned.isNotEmpty()) {
-            selectedIds = selectedIds + newlyAddedCategories + newlyAssigned
-            knownIds = currentIds
-            knownAssignedIds = currentAssigned
+        val updatedSelection = selectionStates.toMutableMap()
+        val updatedBaseline = baselineStates.toMutableMap()
+
+        for (category in allCategories) {
+            val id = category.id
+            val incoming = initialStates[id] ?: ToggleableState.Off
+            if (id in newlyAddedCategories) {
+                updatedBaseline[id] = ToggleableState.Off
+                updatedSelection[id] = ToggleableState.On
+            } else if (id !in userEditedIds && updatedBaseline[id] != incoming) {
+                updatedBaseline[id] = incoming
+                updatedSelection[id] = incoming
+            }
         }
+        updatedSelection.keys.retainAll(currentIds)
+        updatedBaseline.keys.retainAll(currentIds)
+
+        selectionStates = updatedSelection
+        baselineStates = updatedBaseline
+        knownIds = currentIds
     }
 
     AperireDialog(
@@ -113,7 +226,14 @@ fun CategoryAssignmentDialog(
 
                 AperireDialogConfirmButton(
                     text = stringResource(R.string.action_confirm),
-                    onClick = { onConfirm(selectedIds.toList()) },
+                    onClick = {
+                        onConfirmDelta(
+                            computeCategoryAssignmentDelta(
+                                initialStates = baselineStates,
+                                currentStates = selectionStates,
+                            )
+                        )
+                    },
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
                 )
             }
@@ -136,16 +256,15 @@ fun CategoryAssignmentDialog(
                     .verticalScroll(rememberScrollState())
             ) {
                 allCategories.forEach { category ->
-                    val isChecked = category.id in selectedIds
+                    val state = selectionStates[category.id] ?: ToggleableState.Off
+                    val initial = baselineStates[category.id] ?: ToggleableState.Off
                     CategorySelectionRow(
                         name = category.name,
-                        checked = isChecked,
-                        onToggle = { checked ->
-                            selectedIds = if (checked) {
-                                selectedIds + category.id
-                            } else {
-                                selectedIds - category.id
-                            }
+                        state = state,
+                        onToggle = {
+                            val next = nextCategoryAssignmentState(current = state, initial = initial)
+                            selectionStates = selectionStates + (category.id to next)
+                            userEditedIds = userEditedIds + category.id
                         }
                     )
                 }
@@ -157,16 +276,16 @@ fun CategoryAssignmentDialog(
 @Composable
 private fun CategorySelectionRow(
     name: String,
-    checked: Boolean,
-    onToggle: (Boolean) -> Unit
+    state: ToggleableState,
+    onToggle: () -> Unit
 ) {
     Surface(
-        onClick = { onToggle(!checked) },
+        onClick = onToggle,
         shape = CategoryRowShape,
-        color = if (checked) {
-            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
-        } else {
-            Color.Transparent
+        color = when (state) {
+            ToggleableState.On -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+            ToggleableState.Indeterminate -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.28f)
+            ToggleableState.Off -> Color.Transparent
         },
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -174,9 +293,9 @@ private fun CategorySelectionRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            Checkbox(
-                checked = checked,
-                onCheckedChange = onToggle
+            TriStateCheckbox(
+                state = state,
+                onClick = onToggle
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(

@@ -11,18 +11,29 @@ import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.library.Category
 import com.dollchestra.aperire.domain.library.CategoryAutoRule
+import com.dollchestra.aperire.domain.library.GroupAliasIndex
+import com.dollchestra.aperire.domain.library.resolveEffectiveCategoryBookMap
+import com.dollchestra.aperire.domain.library.resolveReadingStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 sealed interface CategoryUiEvent {
-    data class ShowMessage(val messageRes: Int) : CategoryUiEvent
+    data class ShowMessage(
+        val messageRes: Int,
+        val formatArgs: List<Any> = emptyList(),
+    ) : CategoryUiEvent
 }
 
 class CategoryManagementViewModel(application: Application) : AndroidViewModel(application) {
@@ -50,6 +61,56 @@ class CategoryManagementViewModel(application: Application) : AndroidViewModel(a
         )
 
     val readingProgressMap: StateFlow<Map<Long, ReadingProgress>> = bookRepository.getAllProgress()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(SETTINGS_FLOW_STOP_TIMEOUT_MS),
+            initialValue = emptyMap()
+        )
+
+    val manualCategoryBookMap: StateFlow<Map<Long, Set<Long>>> = categoryRepository.observeCategoryBookIdMap()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(SETTINGS_FLOW_STOP_TIMEOUT_MS),
+            initialValue = emptyMap()
+        )
+
+    val aliasIndex: StateFlow<GroupAliasIndex> = bookshelfSettingsStore.loadedSettingsFlow
+        .map { it.groupAliasRules }
+        .distinctUntilChanged()
+        .map { rules -> GroupAliasIndex.build(rules) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(SETTINGS_FLOW_STOP_TIMEOUT_MS),
+            initialValue = GroupAliasIndex.EMPTY
+        )
+
+    val categoryBookCounts: StateFlow<Map<Long, Int>> = combine(
+        books,
+        categories,
+        manualCategoryBookMap,
+        readingProgressMap,
+        aliasIndex,
+    ) { allBooks, allCategories, manualMap, progressMap, index ->
+        if (allCategories.isEmpty()) {
+            emptyMap()
+        } else {
+            val statusByBookId = allBooks.associate { book ->
+                book.id to book.resolveReadingStatus(progressMap[book.id])
+            }
+            val effectiveMap = resolveEffectiveCategoryBookMap(
+                books = allBooks,
+                categories = allCategories,
+                manualCategoryBookMap = manualMap,
+                readingStatusByBookId = statusByBookId,
+                aliasIndex = index,
+            )
+            allCategories.associate { category ->
+                category.id to (effectiveMap[category.id]?.size ?: 0)
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(SETTINGS_FLOW_STOP_TIMEOUT_MS),
@@ -89,6 +150,25 @@ class CategoryManagementViewModel(application: Application) : AndroidViewModel(a
             )
             if (saved != null && saved.id != category.id) {
                 bookshelfSettingsStore.pruneDeletedCategoryId(category.id)
+            }
+        }
+    }
+
+    fun mergeCategory(source: Category, target: Category) {
+        if (source.id <= 0L || target.id <= 0L || source.id == target.id) return
+        launchCategoryMutation("mergeCategory") {
+            val merged = categoryRepository.mergeCategory(source.id, target.id)
+            if (merged != null) {
+                bookshelfSettingsStore.migrateMergedCategoryId(
+                    sourceCategoryId = source.id,
+                    targetCategoryId = target.id,
+                )
+                _uiEvent.tryEmit(
+                    CategoryUiEvent.ShowMessage(
+                        messageRes = R.string.bookshelf_category_merge_success,
+                        formatArgs = listOf(source.name, merged.name),
+                    )
+                )
             }
         }
     }
