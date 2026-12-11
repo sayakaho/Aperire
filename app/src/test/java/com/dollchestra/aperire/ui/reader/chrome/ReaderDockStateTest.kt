@@ -551,7 +551,7 @@ class ReaderDockStateTest {
         var mode: ReaderChromeMode = ReaderChromeMode.Controls()
         assertEquals(ReaderDockPanel.Progress, (mode as ReaderChromeMode.Controls).activePanel)
 
-        mode = mode.reduce(ChromeEvent.ToggleMoreActions)
+        mode = mode.reduce(ChromeEvent.SelectDockPanel(ReaderDockPanel.MoreActions))
         assertEquals(ReaderDockPanel.MoreActions, (mode as ReaderChromeMode.Controls).activePanel)
 
         mode = mode.reduce(ChromeEvent.SelectDockPanel(ReaderDockPanel.ActionConfig(ReaderDockAction.AutoTurn)))

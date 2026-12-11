@@ -1722,7 +1722,6 @@ private fun EntryProviderScope<NavKey>.readerEntry(
         val isCoverHost = navigator.isReaderInCoverHost
         ReaderScreen(
             viewModel = readerViewModel,
-            initialChapterIndex = route.initialChapterIndex,
             isOpeningAsCover = route.isOpeningAsCover,
             onBack = { navigator.closeReaderByClick(transitionContextProvider()) },
             onNavigateToBookDetail = { bookId ->

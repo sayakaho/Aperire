@@ -200,7 +200,6 @@ class ReaderViewModelTest {
         assertEquals(0, state.currentCharOffset)
         assertEquals(ReaderNavigationPhase.Idle(0), state.navigationPhase)
         assertEquals(0L, state.seekRequestId)
-        assertTrue(state.isSkeuomorphicCover)
     }
 
     @Test

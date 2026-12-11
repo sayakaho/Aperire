@@ -1,6 +1,7 @@
 package com.dollchestra.aperire.ui.reader
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -8,16 +9,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.dollchestra.aperire.domain.reader.ReadingSettings
+import com.dollchestra.aperire.domain.reader.ScreenOrientation
 import com.dollchestra.aperire.ui.navigation.findActivity
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -57,20 +57,17 @@ fun ReaderVolumeKeyEffect(
     DisposableEffect(volumeDispatcher, enabled, reverse) {
         if (enabled && volumeDispatcher != null) {
             volumeDispatcher.setListener { keyCode, isDown ->
-                if (isDown) {
-                    when (keyCode) {
-                        KeyEvent.KEYCODE_VOLUME_UP -> {
-                            currentOnTurnPage(reverse)
-                            true
-                        }
-                        KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                            currentOnTurnPage(!reverse)
-                            true
-                        }
-                        else -> false
+                if (!isDown) return@setListener true
+                when (keyCode) {
+                    KeyEvent.KEYCODE_VOLUME_UP -> {
+                        currentOnTurnPage(reverse)
+                        true
                     }
-                } else {
-                    true
+                    KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                        currentOnTurnPage(!reverse)
+                        true
+                    }
+                    else -> false
                 }
             }
         }
@@ -89,27 +86,14 @@ fun ReaderAutoTurnEffect(
 ) {
     val currentOnTurnPage by rememberUpdatedState(onTurnPage)
     val lifecycleOwner = LocalLifecycleOwner.current
-    var isResumed by remember {
-        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
-    }
 
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            isResumed = event.targetState.isAtLeast(Lifecycle.State.RESUMED)
-        }
-        isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
-    LaunchedEffect(enabled, intervalSeconds, paused, isResumed) {
-        if (enabled && !paused && isResumed) {
-            val intervalMs = intervalSeconds.coerceIn(
-                ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS,
-                ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS
-            ) * MILLIS_PER_SECOND
+    LaunchedEffect(lifecycleOwner, enabled, intervalSeconds, paused) {
+        if (!enabled || paused) return@LaunchedEffect
+        val intervalMs = intervalSeconds.coerceIn(
+            ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS,
+            ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS
+        ) * MILLIS_PER_SECOND
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (isActive) {
                 delay(intervalMs)
                 currentOnTurnPage()
@@ -150,20 +134,63 @@ fun ReaderBrightnessEffect(
         }
     }
 
-    LaunchedEffect(window, followSystem, brightness) {
-        val targetWindow = window ?: return@LaunchedEffect
-        val targetBrightness = if (followSystem) {
-            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        } else {
-            brightness.coerceIn(
-                ReadingSettings.MIN_CUSTOM_BRIGHTNESS,
-                ReadingSettings.MAX_CUSTOM_BRIGHTNESS
-            )
+    DisposableEffect(window, followSystem, brightness) {
+        val targetWindow = window
+        if (targetWindow != null) {
+            val targetBrightness = if (followSystem) {
+                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            } else {
+                brightness.coerceIn(
+                    ReadingSettings.MIN_CUSTOM_BRIGHTNESS,
+                    ReadingSettings.MAX_CUSTOM_BRIGHTNESS
+                )
+            }
+            val params = targetWindow.attributes
+            if (params.screenBrightness != targetBrightness) {
+                params.screenBrightness = targetBrightness
+                targetWindow.attributes = params
+            }
         }
-        val params = targetWindow.attributes
-        if (params.screenBrightness != targetBrightness) {
-            params.screenBrightness = targetBrightness
-            targetWindow.attributes = params
+        onDispose {}
+    }
+}
+
+@Composable
+fun ReaderScreenOrientationEffect(orientation: ScreenOrientation) {
+    val view = LocalView.current
+    val activity = remember(view) { view.context.findActivity() }
+
+    DisposableEffect(activity) {
+        onDispose {
+            // 配置变更触发 Activity 重建时不重置方向，避免锁定状态反复横跳
+            if (activity != null && !activity.isChangingConfigurations) {
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+
+    DisposableEffect(activity, orientation) {
+        if (activity != null) {
+            val targetOrientation = when (orientation) {
+                ScreenOrientation.System -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                ScreenOrientation.Portrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                ScreenOrientation.Landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+            if (activity.requestedOrientation != targetOrientation) {
+                activity.requestedOrientation = targetOrientation
+            }
+        }
+        onDispose {}
+    }
+}
+
+@Composable
+fun ReaderKeepScreenOnEffect(keepScreenOn: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, keepScreenOn) {
+        view.keepScreenOn = keepScreenOn
+        onDispose {
+            view.keepScreenOn = false
         }
     }
 }

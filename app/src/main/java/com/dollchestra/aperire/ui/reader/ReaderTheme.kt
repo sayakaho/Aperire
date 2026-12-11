@@ -5,9 +5,8 @@ import android.graphics.Typeface
 import android.graphics.fonts.Font as PlatformFont
 import android.graphics.fonts.FontFamily as PlatformFontFamily
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -15,6 +14,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalResources
@@ -58,11 +58,17 @@ data class BuiltInReaderTheme(
     val darkBgHex: String,
     val darkTextHex: String
 ) {
+    private val lightColors: ReadingColors by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        computeReadingColors(lightBgHex, lightTextHex, isDark = false)
+    }
+    private val darkColors: ReadingColors by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        computeReadingColors(darkBgHex, darkTextHex, isDark = true)
+    }
+
     fun toReaderThemeItem(name: String): ReaderThemeItem =
         ReaderThemeItem(id, name, true, lightBgHex, lightTextHex, darkBgHex, darkTextHex)
 
-    fun toReadingColors(isDark: Boolean): ReadingColors =
-        computeReadingColors(if (isDark) darkBgHex else lightBgHex, if (isDark) darkTextHex else lightTextHex, isDark)
+    fun toReadingColors(isDark: Boolean): ReadingColors = if (isDark) darkColors else lightColors
 }
 
 val BuiltInReaderThemes: List<BuiltInReaderTheme> = listOf(
@@ -73,7 +79,13 @@ val BuiltInReaderThemes: List<BuiltInReaderTheme> = listOf(
     BuiltInReaderTheme("sunset", R.string.theme_sunset, "#FBF0E6", "#3D2618", "#1B1410", "#D1BAA8")
 )
 
-val LocalReadingColors = staticCompositionLocalOf { defaultBuiltInTheme().toReadingColors(isDark = false) }
+private val BuiltInReaderThemesByLowerId: Map<String, BuiltInReaderTheme> =
+    BuiltInReaderThemes.associateBy { it.id.lowercase() }
+
+private val DefaultBuiltInTheme: BuiltInReaderTheme =
+    BuiltInReaderThemesByLowerId[ReadingSettings.DEFAULT_THEME_ID.lowercase()] ?: BuiltInReaderThemes[1]
+
+val LocalReadingColors = staticCompositionLocalOf { DefaultBuiltInTheme.toReadingColors(isDark = false) }
 
 data class ReaderFontOption(
     val id: String,
@@ -119,10 +131,7 @@ fun resolveReaderFontLabel(
     }
     val builtinTitleRes = DefaultReaderFontOptions.find { it.id == fontPreset }?.titleRes
         ?: R.string.reader_settings_font_system
-    return ResolvedReaderFontLabel(
-        customName = null,
-        builtinTitleRes = builtinTitleRes
-    )
+    return ResolvedReaderFontLabel(customName = null, builtinTitleRes = builtinTitleRes)
 }
 
 @Composable
@@ -161,10 +170,11 @@ fun ReaderEyeCareOverlay(
     )
     if (clamped <= EYE_CARE_MIN_VISIBLE_WARMTH) return
     val maxAlpha = if (isDark) EYE_CARE_MAX_ALPHA_DARK else EYE_CARE_MAX_ALPHA_LIGHT
-    Box(
+    val tint = EYE_CARE_WARM_TINT.copy(alpha = clamped * maxAlpha)
+    Spacer(
         modifier = modifier
             .fillMaxSize()
-            .background(EYE_CARE_WARM_TINT.copy(alpha = clamped * maxAlpha))
+            .drawBehind { drawRect(tint) }
     )
 }
 
@@ -196,12 +206,10 @@ fun ReadingSettings.resolveColors(isSystemInDark: Boolean): ReadingColors {
         DarkModePreference.Light -> false
         DarkModePreference.Dark -> true
     }
-    val customTheme = customThemes.find { it.id.equals(selectedThemeId, ignoreCase = true) }
-    if (customTheme != null) {
-        return customTheme.toReadingColors(isDark)
+    customThemes.find { it.id.equals(selectedThemeId, ignoreCase = true) }?.let {
+        return it.toReadingColors(isDark)
     }
-    val builtIn = BuiltInReaderThemes.find { it.id.equals(selectedThemeId, ignoreCase = true) }
-        ?: defaultBuiltInTheme()
+    val builtIn = BuiltInReaderThemesByLowerId[selectedThemeId.lowercase()] ?: DefaultBuiltInTheme
     return builtIn.toReadingColors(isDark)
 }
 
@@ -219,7 +227,12 @@ fun String?.toReaderFontFamily(): FontFamily = when (this) {
 private var activeCustomFontFamily: Pair<String, FontFamily>? = null
 
 fun evictReaderFontFamilyCache(fileName: String? = null) {
-    if (fileName == null || activeCustomFontFamily?.first?.contains(fileName) == true) {
+    if (fileName == null) {
+        activeCustomFontFamily = null
+        return
+    }
+    val cachedKey = activeCustomFontFamily?.first ?: return
+    if (fileName in cachedKey.split('|')) {
         activeCustomFontFamily = null
     }
 }
@@ -230,7 +243,12 @@ fun resolveReaderFontFamily(
     customFonts: List<CustomFontItem>,
     fallbackFontPresets: List<String> = emptyList()
 ): FontFamily {
-    val orderedPresets = buildList {
+    if (customFonts.isEmpty()) {
+        activeCustomFontFamily = null
+        return resolveBuiltinFontFamily(fontPreset)
+    }
+
+    val orderedPresets = buildList(1 + fallbackFontPresets.size) {
         add(fontPreset)
         for (preset in fallbackFontPresets) {
             if (preset.isNotBlank() && preset !in this) {
@@ -245,49 +263,52 @@ fun resolveReaderFontFamily(
             ?.takeIf { it.exists() }
     }
 
-    if (customFiles.isNotEmpty()) {
-        val systemFallback = orderedPresets.firstNotNullOfOrNull { preset ->
-            when (preset) {
-                "serif", "noto_serif" -> "serif"
-                "system", "noto_sans" -> "sans-serif"
-                else -> null
-            }
-        } ?: "sans-serif"
-        val cacheKey = "${customFiles.joinToString("|") { it.name }}|$systemFallback"
-        val cached = activeCustomFontFamily
-        if (cached != null && cached.first == cacheKey) {
-            return cached.second
-        }
-        val loadedFamily = runCatching {
-            val platformFamilies = customFiles.mapNotNull { file ->
-                runCatching {
-                    val font = PlatformFont.Builder(file).build()
-                    PlatformFontFamily.Builder(font).build()
-                }.getOrNull()
-            }
-            if (platformFamilies.isEmpty()) {
-                Typeface.createFromFile(customFiles.first())
-            } else {
-                val builder = Typeface.CustomFallbackBuilder(platformFamilies.first())
-                for (i in 1 until platformFamilies.size) {
-                    builder.addCustomFallback(platformFamilies[i])
-                }
-                builder.setSystemFallback(systemFallback)
-                builder.build()
-            }
-        }.map { FontFamily(it) }.getOrNull()
-
-        if (loadedFamily != null) {
-            activeCustomFontFamily = cacheKey to loadedFamily
-            return loadedFamily
-        }
-    } else {
+    if (customFiles.isEmpty()) {
         activeCustomFontFamily = null
+        return resolveBuiltinFontFamily(fontPreset)
     }
 
-    return DefaultReaderFontOptions.find { it.id == fontPreset }?.fontFamily
-        ?: fontPreset.toReaderFontFamily()
+    val systemFallback = orderedPresets.firstNotNullOfOrNull { preset ->
+        when (preset) {
+            "serif", "noto_serif" -> "serif"
+            "system", "noto_sans" -> "sans-serif"
+            else -> null
+        }
+    } ?: "sans-serif"
+    val cacheKey = "${customFiles.joinToString("|") { it.name }}|$systemFallback"
+    activeCustomFontFamily?.let { cached ->
+        if (cached.first == cacheKey) return cached.second
+    }
+
+    val loadedFamily = runCatching {
+        val platformFamilies = customFiles.mapNotNull { file ->
+            runCatching {
+                val font = PlatformFont.Builder(file).build()
+                PlatformFontFamily.Builder(font).build()
+            }.getOrNull()
+        }
+        if (platformFamilies.isEmpty()) {
+            Typeface.createFromFile(customFiles.first())
+        } else {
+            val builder = Typeface.CustomFallbackBuilder(platformFamilies.first())
+            for (i in 1 until platformFamilies.size) {
+                builder.addCustomFallback(platformFamilies[i])
+            }
+            builder.setSystemFallback(systemFallback)
+            builder.build()
+        }
+    }.map { FontFamily(it) }.getOrNull()
+
+    if (loadedFamily != null) {
+        activeCustomFontFamily = cacheKey to loadedFamily
+        return loadedFamily
+    }
+    return resolveBuiltinFontFamily(fontPreset)
 }
+
+private fun resolveBuiltinFontFamily(fontPreset: String): FontFamily =
+    DefaultReaderFontOptions.find { it.id == fontPreset }?.fontFamily
+        ?: fontPreset.toReaderFontFamily()
 
 internal fun computeReadingColors(
     bgHex: String,
@@ -314,6 +335,3 @@ internal fun computeReadingColors(
         isDark = isDark
     )
 }
-
-private fun defaultBuiltInTheme(): BuiltInReaderTheme =
-    BuiltInReaderThemes.firstOrNull { it.id == ReadingSettings.DEFAULT_THEME_ID } ?: BuiltInReaderThemes[1]

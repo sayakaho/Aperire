@@ -37,10 +37,6 @@ import com.dollchestra.aperire.domain.extension.ExtensionRateLimitException
 import com.dollchestra.aperire.domain.extension.OnlineTocMapper
 import com.dollchestra.aperire.domain.extension.RemoteTocNode
 import com.dollchestra.aperire.domain.extension.RemoteWorkDetail
-import java.io.IOException
-import java.util.UUID
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfIndexLocale
 import com.dollchestra.aperire.domain.library.BookshelfSettings
@@ -63,11 +59,13 @@ import com.dollchestra.aperire.domain.reader.ReadingJumpHistory
 import com.dollchestra.aperire.domain.reader.ReadingSettings
 import com.dollchestra.aperire.domain.reader.ReadingTimerSnapshot
 import com.dollchestra.aperire.domain.reader.TtsPlaybackState
-import java.time.Instant
-import java.time.ZoneId
-import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.book.BOOK_COVER_VIRTUAL_URL
 import com.dollchestra.aperire.ui.library.androidBookshelfTextBucketResolver
+import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableJob
@@ -89,12 +87,15 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReaderViewModel(
@@ -184,24 +185,21 @@ class ReaderViewModel(
             onlineInitialTitle: String? = null,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return ReaderViewModel(
-                    application = application,
-                    bookId = bookId,
-                    initialChapterIndex = initialChapterIndex,
-                    bookshelfCategoryKey = bookshelfCategoryKey,
-                    onlineExtensionId = onlineExtensionId,
-                    onlineWorkId = onlineWorkId,
-                    onlineChapterId = onlineChapterId,
-                    onlineInitialTitle = onlineInitialTitle,
-                ) as T
-            }
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = ReaderViewModel(
+                application = application,
+                bookId = bookId,
+                initialChapterIndex = initialChapterIndex,
+                bookshelfCategoryKey = bookshelfCategoryKey,
+                onlineExtensionId = onlineExtensionId,
+                onlineWorkId = onlineWorkId,
+                onlineChapterId = onlineChapterId,
+                onlineInitialTitle = onlineInitialTitle,
+            ) as T
         }
     }
 
     // region 1. Entry & State Contracts
     private val _activeBookId = MutableStateFlow(bookId)
-    val activeBookIdFlow: StateFlow<Long> = _activeBookId.asStateFlow()
     val activeBookId: Long
         get() = _activeBookId.value
 
@@ -237,48 +235,52 @@ class ReaderViewModel(
     private val _uiState: MutableStateFlow<ReaderUiState>
     val uiState: StateFlow<ReaderUiState>
 
-    // 锚定进入阅读器时的初始 bookId 作为队列作用域基准，与书籍详情页封面轮播保持一致，避免跨书时队列突变。
+    // 锚定进入阅读器时的初始 bookId 作为队列作用域基准；剥离高频进度流并在 Default 线程重排，避免翻页触发全书架排序。
     val adjacentBooksState: StateFlow<ReaderAdjacentBooksState> = combine(
         _activeBookId,
         repository.getAllBooks(),
         effectiveBookshelfSettings,
-        activeCategoryBookIdsFlow,
-        repository.getAllProgress()
-    ) { currentId, books, shelfSettings, categoryBookIds, progressMap ->
+        activeCategoryBookIdsFlow
+    ) { currentId, books, shelfSettings, categoryBookIds ->
         if (currentId <= 0L || _uiState.value.isEphemeralOnline) {
             return@combine ReaderAdjacentBooksState()
         }
         val anchorId = if (bookId > 0L) bookId else currentId
         val anchorBook = books.firstOrNull { it.id == anchorId }
             ?: _uiState.value.book?.takeIf { it.id == anchorId }
-        if (anchorBook == null) {
-            ReaderAdjacentBooksState(progressByBookId = progressMap)
-        } else {
-            val indexLocale = resolveBookshelfIndexLocale()
-            val resolved = resolveBookDetailCarouselBooks(
-                anchorBook = anchorBook,
-                allBooks = books,
-                settings = shelfSettings,
-                activeBookId = currentId,
-                categoryBookIds = categoryBookIds,
-                indexLocale = indexLocale,
-                textBucketResolver = textBucketResolverFactory(indexLocale)
-            )
-            val currentIdx = resolved.indexOfFirst { it.id == currentId }
-            ReaderAdjacentBooksState(
-                books = resolved,
-                currentIndex = currentIdx,
-                prevBook = if (currentIdx > 0) resolved[currentIdx - 1] else null,
-                nextBook = if (currentIdx in 0 until resolved.lastIndex) resolved[currentIdx + 1] else null,
-                progressByBookId = progressMap
-            )
-        }
+            ?: return@combine ReaderAdjacentBooksState()
+
+        val indexLocale = resolveBookshelfIndexLocale()
+        val resolved = resolveBookDetailCarouselBooks(
+            anchorBook = anchorBook,
+            allBooks = books,
+            settings = shelfSettings,
+            activeBookId = currentId,
+            categoryBookIds = categoryBookIds,
+            indexLocale = indexLocale,
+            textBucketResolver = textBucketResolverFactory(indexLocale)
+        )
+        val currentIdx = resolved.indexOfFirst { it.id == currentId }
+        ReaderAdjacentBooksState(
+            books = resolved,
+            currentIndex = currentIdx,
+            prevBook = resolved.getOrNull(currentIdx - 1),
+            nextBook = if (currentIdx >= 0) resolved.getOrNull(currentIdx + 1) else null
+        )
     }
+        .flowOn(Dispatchers.Default)
         .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(FLOW_SUBSCRIPTION_TIMEOUT_MS),
             initialValue = ReaderAdjacentBooksState()
+        )
+
+    val bookProgressMap: StateFlow<Map<Long, ReadingProgress>> = repository.getAllProgress()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(FLOW_SUBSCRIPTION_TIMEOUT_MS),
+            initialValue = emptyMap()
         )
 
     private val _searchState = MutableStateFlow(BookSearchState())
@@ -295,9 +297,10 @@ class ReaderViewModel(
     private var watchdogJob: Job? = null
     private var jumpHistoryExpiryJob: Job? = null
     private var isJumpTrailMenuExpanded: Boolean = false
-    private val currentEpoch = java.util.concurrent.atomic.AtomicLong(1L)
-    private val bookLoadEpoch = java.util.concurrent.atomic.AtomicLong(0L)
+    private val currentEpoch = AtomicLong(1L)
+    private val bookLoadEpoch = AtomicLong(0L)
     private val bookmarkMutex = Mutex()
+    private val addToShelfMutex = Mutex()
     private var sessionState: ReadingSessionState = ReadingSessionState.Inactive
     private val readTracker = ContinuousReadingTracker()
     private val chapterPageCounts = HashMap<Int, Int>()
@@ -305,7 +308,6 @@ class ReaderViewModel(
     private var paceBookId: Long = -1L
     private var ephemeralDetailCache: RemoteWorkDetail? = null
     private var ephemeralTocCache: List<RemoteTocNode>? = null
-    private val addToShelfMutex = Mutex()
     private val isEphemeralActive: Boolean
         get() = _uiState.value.isEphemeralOnline || activeBookId <= 0L
 
@@ -330,18 +332,19 @@ class ReaderViewModel(
             ),
             todayEpochDay = today.toEpochDay()
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(FLOW_SUBSCRIPTION_TIMEOUT_MS),
-        initialValue = ReadingTimerSnapshot()
-    )
+    }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(FLOW_SUBSCRIPTION_TIMEOUT_MS),
+            initialValue = ReadingTimerSnapshot()
+        )
 
     init {
         val isOnlineLaunch = bookId <= 0L && !onlineExtensionId.isNullOrBlank() && !onlineWorkId.isNullOrBlank()
         val peekedBook = if (!isOnlineLaunch && bookId > 0L) repository.peekBook(bookId) else null
         val peekedChapters = if (!isOnlineLaunch && bookId > 0L) repository.peekChapters(bookId) else null
         val peekedProgress = if (!isOnlineLaunch && bookId > 0L) repository.peekProgress(bookId) else null
-        val initialSkeuomorphic = bookshelfSettingsStore.settingsState.value.skeuomorphicCover
         val initialLoadGen = bookLoadEpoch.incrementAndGet()
 
         val initialSeeded: SeededReadySnapshot?
@@ -350,15 +353,10 @@ class ReaderViewModel(
                 book = peekedBook,
                 chapters = peekedChapters,
                 progress = peekedProgress,
-                isSkeuomorphic = initialSkeuomorphic,
                 landing = BookSwitchLanding.Resume,
                 explicitInitialChapterIndex = initialChapterIndex
             )
-            initialSeeded = SeededReadySnapshot(
-                book = peekedBook,
-                chapterCount = peekedChapters.size,
-                progress = peekedProgress
-            )
+            initialSeeded = SeededReadySnapshot(peekedBook, peekedChapters.size, peekedProgress)
             state
         } else {
             initialSeeded = null
@@ -366,7 +364,6 @@ class ReaderViewModel(
             ReaderUiState(
                 book = peekedBook,
                 navigationPhase = ReaderNavigationPhase.Idle(initialChapterIndex ?: 0),
-                isSkeuomorphicCover = initialSkeuomorphic,
                 isEphemeralOnline = isOnlineLaunch,
                 onlineExtensionId = onlineExtensionId ?: parsedKey?.first,
                 onlineWorkId = onlineWorkId ?: parsedKey?.second,
@@ -385,11 +382,6 @@ class ReaderViewModel(
         }
 
         viewModelScope.launch {
-            bookshelfSettingsStore.settingsFlow.collect { bookshelfSettings ->
-                _uiState.update { it.copy(isSkeuomorphicCover = bookshelfSettings.skeuomorphicCover) }
-            }
-        }
-        viewModelScope.launch {
             var lastLayoutSignature: Int? = null
             settingsStore.settingsFlow.collect { readingSettings ->
                 val currentSig = readingSettings.computeLayoutSignature()
@@ -401,8 +393,8 @@ class ReaderViewModel(
         }
         if (isOnlineLaunch) {
             loadOnlineEntry(
-                extensionId = onlineExtensionId!!,
-                workId = onlineWorkId!!,
+                extensionId = onlineExtensionId,
+                workId = onlineWorkId,
                 targetChapterId = onlineChapterId,
                 explicitInitialChapterIndex = initialChapterIndex,
                 loadGen = initialLoadGen,
@@ -469,14 +461,8 @@ class ReaderViewModel(
                     sessionState = ReadingSessionState.Inactive
                     syncSessionTimerState(now)
                     val session = buildReadingSessionOrNull(paused.snapshot, endedAt = now) ?: return@launch
-                    backgroundScope.launch {
-                        try {
-                            repository.recordReadingSession(session)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            Log.e(TAG, "Failed to record reading session", t)
-                        }
+                    launchBackgroundIo("Failed to record reading session") {
+                        repository.recordReadingSession(session)
                     }
                 }
                 sessionState = ReadingSessionState.GracePaused(
@@ -518,44 +504,11 @@ class ReaderViewModel(
         val settledSession = settleReadingSessionOnClear(previousBookId)
         val pendingProgress = currentReadingProgress(previousBookId)
 
-        loadBookJob?.cancel()
-        loadBookJob = null
-        stageTwoJob?.cancel()
-        stageTwoJob = null
-        watchdogJob?.cancel()
-        watchdogJob = null
-        searchJob?.cancel()
-        searchJob = null
-        saveProgressJob?.cancel()
-        saveProgressJob = null
+        cancelTransientJobs(includeLoadAndSearch = true)
         _searchState.value = BookSearchState()
-
-        if (pendingProgress != null || settledSession != null) {
-            backgroundScope.launch {
-                if (pendingProgress != null) {
-                    try {
-                        repository.saveProgress(pendingProgress)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (t: Throwable) {
-                        Log.e(TAG, "Failed to save outgoing book progress", t)
-                    }
-                }
-                if (settledSession != null) {
-                    try {
-                        repository.recordReadingSession(settledSession)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (t: Throwable) {
-                        Log.e(TAG, "Failed to record outgoing reading session", t)
-                    }
-                }
-            }
-        }
+        persistOutgoingState(pendingProgress, settledSession)
 
         chapterPageCounts.clear()
-        jumpHistoryExpiryJob?.cancel()
-        jumpHistoryExpiryJob = null
         isJumpTrailMenuExpanded = false
         lastPersistTime = 0L
         currentEpoch.incrementAndGet()
@@ -571,8 +524,7 @@ class ReaderViewModel(
             ?: adjacentBooksState.value.books.firstOrNull { it.id == targetBookId }
         val peekedChapters = repository.peekChapters(targetBookId)
         val peekedProgress = repository.peekProgress(targetBookId)
-            ?: adjacentBooksState.value.progressByBookId[targetBookId]
-        val isSkeuomorphic = bookshelfSettingsStore.settingsState.value.skeuomorphicCover
+            ?: bookProgressMap.value[targetBookId]
 
         val seededSnapshot = if (peekedBook != null && !peekedChapters.isNullOrEmpty()) {
             applyStageOneReady(
@@ -583,16 +535,11 @@ class ReaderViewModel(
                 explicitInitialChapterIndex = null,
                 loadGen = loadGen
             )
-            SeededReadySnapshot(
-                book = peekedBook,
-                chapterCount = peekedChapters.size,
-                progress = peekedProgress
-            )
+            SeededReadySnapshot(peekedBook, peekedChapters.size, peekedProgress)
         } else {
             _uiState.value = ReaderUiState(
                 book = peekedBook,
-                contentState = BookContentState.Loading,
-                isSkeuomorphicCover = isSkeuomorphic
+                contentState = BookContentState.Loading
             )
             null
         }
@@ -608,11 +555,12 @@ class ReaderViewModel(
 
     fun switchChapterToLastPage(chapterIndex: Int) {
         val isCover = _uiState.value.isChapterCover(chapterIndex)
-        if (isCover) {
-            switchChapter(chapterIndex, targetCharOffset = 0, targetChapterProgress = 0f, isJump = false)
-        } else {
-            switchChapter(chapterIndex, targetCharOffset = Int.MAX_VALUE, targetChapterProgress = 1.0f, isJump = false)
-        }
+        switchChapter(
+            chapterIndex = chapterIndex,
+            targetCharOffset = if (isCover) 0 else Int.MAX_VALUE,
+            targetChapterProgress = if (isCover) 0f else 1.0f,
+            isJump = false
+        )
     }
 
     fun switchChapter(
@@ -801,37 +749,10 @@ class ReaderViewModel(
         val state = _uiState.value
         if (state.chapters.isEmpty()) return
         val now = clockMillis()
-        val currentAnchor = buildCurrentAnchor(state, now)
-        val updated = ReadingJumpHistory.record(state.jumpHistory, currentAnchor, now)
+        val updated = ReadingJumpHistory.record(state.jumpHistory, buildCurrentAnchor(state, now), now)
         if (updated != state.jumpHistory) {
             _uiState.update { it.copy(jumpHistory = updated) }
             scheduleJumpHistoryExpiration()
-        }
-    }
-
-    private fun buildCurrentAnchor(state: ReaderUiState, nowMs: Long): ReadingAnchor = ReadingAnchor(
-        chapterIndex = state.currentChapterIndex,
-        chapterTitle = state.chapters.getOrNull(state.currentChapterIndex)?.title.orEmpty(),
-        charOffset = state.currentCharOffset,
-        chapterProgress = state.currentChapterProgress,
-        progressPercent = state.currentProgressPercent,
-        snippet = state.currentSnippet,
-        lastVisitedAtMs = nowMs
-    )
-
-    private fun scheduleJumpHistoryExpiration() {
-        jumpHistoryExpiryJob?.cancel()
-        jumpHistoryExpiryJob = null
-        if (isJumpTrailMenuExpanded) return
-        val delayMs = ReadingJumpHistory.nextExpirationDelayMs(_uiState.value.jumpHistory, clockMillis())
-            ?: return
-        jumpHistoryExpiryJob = viewModelScope.launch {
-            if (delayMs > 0L) {
-                delay(delayMs)
-            }
-            if (!isJumpTrailMenuExpanded) {
-                pruneExpiredJumpHistory()
-            }
         }
     }
 
@@ -855,9 +776,7 @@ class ReaderViewModel(
         if (currentBookId <= 0L) return@withLock false
         val chapterIndex = _uiState.value.currentChapterIndex
         val existingBookmarks = annotationRepository.getBookmarks(currentBookId).first()
-        val found = existingBookmarks.find {
-            it.matchesOffset(chapterIndex, charOffset)
-        }
+        val found = existingBookmarks.find { it.matchesOffset(chapterIndex, charOffset) }
         if (found != null) {
             annotationRepository.deleteBookmark(found.id)
             false
@@ -906,7 +825,8 @@ class ReaderViewModel(
             val persistedBook = repository.getBook(newBookId)
             val persistedChapters = repository.getChapters(newBookId)
             val latestState = _uiState.value
-            val resolvedChapterIdx = latestState.currentChapterIndex.coerceIn(0, (persistedChapters.size - 1).coerceAtLeast(0))
+            val resolvedChapterIdx = latestState.currentChapterIndex
+                .coerceIn(0, (persistedChapters.size - 1).coerceAtLeast(0))
             val now = clockMillis()
             val initialProgress = ReadingProgress(
                 bookId = newBookId,
@@ -985,9 +905,11 @@ class ReaderViewModel(
 
     fun onResumeAfterPotentialLogin() {
         val state = _uiState.value
-        val authBlockedChapter = (state.chapterLoadStatus as? ReaderChapterLoadStatus.Error)?.kind == ReaderOnlineErrorKind.AUTH_REQUIRED
-        val authBlockedContent = ((state.contentState as? BookContentState.Error)?.reason as? BookContentErrorReason.LoadFailed)
-            ?.onlineErrorKind == ReaderOnlineErrorKind.AUTH_REQUIRED
+        val authBlockedChapter =
+            (state.chapterLoadStatus as? ReaderChapterLoadStatus.Error)?.kind == ReaderOnlineErrorKind.AUTH_REQUIRED
+        val authBlockedContent =
+            ((state.contentState as? BookContentState.Error)?.reason as? BookContentErrorReason.LoadFailed)
+                ?.onlineErrorKind == ReaderOnlineErrorKind.AUTH_REQUIRED
         if (authBlockedChapter || authBlockedContent) {
             retryCurrentChapter()
         }
@@ -995,76 +917,46 @@ class ReaderViewModel(
 
     fun toggleBookmarkAtCurrentOffset() {
         val offset = _uiState.value.currentCharOffset
-        viewModelScope.launch {
-            toggleBookmark(offset)
-        }
+        viewModelScope.launch { toggleBookmark(offset) }
     }
 
     fun deleteBookmark(bookmarkId: Long) {
-        viewModelScope.launch {
-            annotationRepository.deleteBookmark(bookmarkId)
-        }
+        viewModelScope.launch { annotationRepository.deleteBookmark(bookmarkId) }
     }
 
     fun jumpToBookmark(bookmark: Bookmark) {
-        switchChapter(
-            chapterIndex = bookmark.chapterIndex,
-            targetCharOffset = bookmark.charOffset,
-            isJump = true
-        )
+        switchChapter(chapterIndex = bookmark.chapterIndex, targetCharOffset = bookmark.charOffset, isJump = true)
     }
 
     fun setAutoTurnEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsStore.updateAutoTurnEnabled(enabled)
-        }
+        viewModelScope.launch { settingsStore.updateAutoTurnEnabled(enabled) }
     }
 
-    fun toggleAutoTurn() {
-        setAutoTurnEnabled(!settings.value.autoTurnEnabled)
-    }
+    fun toggleAutoTurn() = setAutoTurnEnabled(!settings.value.autoTurnEnabled)
 
     fun updateAutoTurnIntervalSeconds(seconds: Int) {
         val clamped = seconds.coerceIn(
             ReadingSettings.MIN_AUTO_TURN_INTERVAL_SECONDS,
             ReadingSettings.MAX_AUTO_TURN_INTERVAL_SECONDS
         )
-        viewModelScope.launch {
-            settingsStore.updateAutoTurnIntervalSeconds(clamped)
-        }
+        viewModelScope.launch { settingsStore.updateAutoTurnIntervalSeconds(clamped) }
     }
 
     fun cycleThemeMode() {
-        viewModelScope.launch {
-            val nextMode = settings.value.themeMode.next()
-            settingsStore.updateThemeMode(nextMode)
-        }
-    }
-
-    fun setThemeMode(mode: DarkModePreference) {
-        viewModelScope.launch {
-            settingsStore.updateThemeMode(mode)
-        }
+        viewModelScope.launch { settingsStore.updateThemeMode(settings.value.themeMode.next()) }
     }
 
     fun updateDockActionOrder(order: List<ReaderDockAction>) {
-        viewModelScope.launch {
-            settingsStore.updateDockActionOrder(order)
-        }
+        viewModelScope.launch { settingsStore.updateDockActionOrder(order) }
     }
 
     fun updateBrightness(followSystem: Boolean, brightness: Float) {
-        viewModelScope.launch {
-            settingsStore.updateBrightness(followSystem, brightness)
-        }
+        viewModelScope.launch { settingsStore.updateBrightness(followSystem, brightness) }
     }
 
     fun togglePageMode() {
         viewModelScope.launch {
-            val nextMode = when (settings.value.pageMode) {
-                PageMode.Paged -> PageMode.Scroll
-                PageMode.Scroll -> PageMode.Paged
-            }
+            val nextMode = if (settings.value.pageMode == PageMode.Paged) PageMode.Scroll else PageMode.Paged
             settingsStore.updatePageMode(nextMode)
         }
     }
@@ -1072,25 +964,17 @@ class ReaderViewModel(
     fun toggleBookStyle() {
         viewModelScope.launch {
             val current = settings.value
-            val isPublisherStyleActive = !current.overrideBookFont && !current.overrideBookLayout
-            val nextOverride = isPublisherStyleActive
-            settingsStore.updateBookStyleOverride(
-                overrideFont = nextOverride,
-                overrideLayout = nextOverride
-            )
+            val nextOverride = !current.overrideBookFont && !current.overrideBookLayout
+            settingsStore.updateBookStyleOverride(overrideFont = nextOverride, overrideLayout = nextOverride)
         }
     }
 
     fun toggleKeepScreenOn() {
-        viewModelScope.launch {
-            settingsStore.updateKeepScreenOn(!settings.value.keepScreenOn)
-        }
+        viewModelScope.launch { settingsStore.updateKeepScreenOn(!settings.value.keepScreenOn) }
     }
 
     fun toggleOneHandedMode() {
-        viewModelScope.launch {
-            settingsStore.updateOneHandedMode(!settings.value.oneHandedMode)
-        }
+        viewModelScope.launch { settingsStore.updateOneHandedMode(!settings.value.oneHandedMode) }
     }
 
     fun ensureTtsCatalogLoaded() {
@@ -1098,78 +982,40 @@ class ReaderViewModel(
     }
 
     fun toggleTtsPlayPause() {
-        val state = _uiState.value
-        if (isEphemeralActive) {
-            viewModelScope.launch {
-                val id = addCurrentOnlineBookToShelf().getOrNull() ?: return@launch
-                ttsController?.togglePlayPause(
-                    fallbackBookId = id,
-                    fallbackChapterIndex = _uiState.value.currentChapterIndex,
-                    fallbackBlockIndex = _uiState.value.currentCharOffset
-                )
-            }
-            return
+        withPersistedBookId { resolvedBookId ->
+            val state = _uiState.value
+            ttsController?.togglePlayPause(
+                fallbackBookId = resolvedBookId,
+                fallbackChapterIndex = state.currentChapterIndex,
+                fallbackBlockIndex = state.currentCharOffset
+            )
         }
-        ttsController?.togglePlayPause(
-            fallbackBookId = activeBookId,
-            fallbackChapterIndex = state.currentChapterIndex,
-            fallbackBlockIndex = state.currentCharOffset
-        )
     }
 
     fun startTtsFromAnchor(blockIndex: Int, charOffset: Int = 0) {
-        val state = _uiState.value
-        if (isEphemeralActive) {
-            viewModelScope.launch {
-                val id = addCurrentOnlineBookToShelf().getOrNull() ?: return@launch
-                ttsController?.startReading(
-                    bookId = id,
-                    chapterIndex = _uiState.value.currentChapterIndex,
-                    startBlockIndex = blockIndex.coerceAtLeast(0),
-                    startCharOffset = charOffset.coerceAtLeast(0)
-                )
-            }
-            return
+        withPersistedBookId { resolvedBookId ->
+            ttsController?.startReading(
+                bookId = resolvedBookId,
+                chapterIndex = _uiState.value.currentChapterIndex,
+                startBlockIndex = blockIndex.coerceAtLeast(0),
+                startCharOffset = charOffset.coerceAtLeast(0)
+            )
         }
-        ttsController?.startReading(
-            bookId = activeBookId,
-            chapterIndex = state.currentChapterIndex,
-            startBlockIndex = blockIndex.coerceAtLeast(0),
-            startCharOffset = charOffset.coerceAtLeast(0)
-        )
     }
 
-    fun stopTts() {
-        ttsController?.stop()
-    }
+    fun stopTts() { ttsController?.stop() }
 
-    fun skipTtsNextSentence() {
-        ttsController?.skipNextSentence()
-    }
+    fun skipTtsNextSentence() { ttsController?.skipNextSentence() }
 
-    fun skipTtsPreviousSentence() {
-        ttsController?.skipPreviousSentence()
-    }
+    fun skipTtsPreviousSentence() { ttsController?.skipPreviousSentence() }
 
-    fun updateTtsSpeechRate(rate: Float) {
-        ttsController?.updateSpeechRate(rate)
-    }
+    fun updateTtsSpeechRate(rate: Float) { ttsController?.updateSpeechRate(rate) }
 
-    fun setTtsAutoFollow(enabled: Boolean) {
-        ttsController?.setAutoFollow(enabled)
-    }
+    fun selectTtsEngine(enginePackage: String) { ttsController?.selectEngine(enginePackage) }
 
-    fun selectTtsEngine(enginePackage: String) {
-        ttsController?.selectEngine(enginePackage)
-    }
+    fun selectTtsVoice(voiceId: String) { ttsController?.selectVoice(voiceId) }
 
-    fun selectTtsVoice(voiceId: String) {
-        ttsController?.selectVoice(voiceId)
-    }
-
-    fun setTtsSleepTimer(minutes: Int) {
-        ttsController?.setSleepTimer(minutes)
-    }
+    fun setTtsSleepTimer(minutes: Int) { ttsController?.setSleepTimer(minutes) }
 
     fun updateSearchQuery(query: String, immediate: Boolean = false) {
         searchJob?.cancel()
@@ -1178,20 +1024,17 @@ class ReaderViewModel(
             _searchState.value = BookSearchState(query = query)
             return
         }
-        val totalChapters = _uiState.value.chapters.size
         _searchState.value = BookSearchState(
             query = query,
             isSearching = true,
             searchedChapters = 0,
-            totalChapters = totalChapters
+            totalChapters = _uiState.value.chapters.size
         )
         searchJob = viewModelScope.launch {
             val searchBookId = activeBookId
             val ephemeralBook = _uiState.value.book?.takeIf { isEphemeralActive }
             val ephemeralChapters = if (ephemeralBook != null) _uiState.value.chapters else emptyList()
-            if (!immediate) {
-                delay(SEARCH_DEBOUNCE_MS)
-            }
+            if (!immediate) delay(SEARCH_DEBOUNCE_MS)
             try {
                 if (ephemeralBook != null) {
                     searchEphemeralOnlineChapters(ephemeralBook, ephemeralChapters, query, trimmed)
@@ -1242,9 +1085,7 @@ class ReaderViewModel(
 
     fun jumpToSearchMatch(match: BookSearchMatch) {
         if (match.chapterIndex !in _uiState.value.chapters.indices) return
-        _searchState.update { current ->
-            current.copy(activeMatch = match)
-        }
+        _searchState.update { it.copy(activeMatch = match) }
         switchChapter(
             chapterIndex = match.chapterIndex,
             targetCharOffset = match.blockIndex,
@@ -1285,25 +1126,8 @@ class ReaderViewModel(
         if (charOffset == Int.MAX_VALUE) return
 
         val state = _uiState.value
-        if (state.chapters.isNotEmpty() && chapterIndex !in state.chapters.indices) {
-            return
-        }
-
-        when (val phase = state.navigationPhase) {
-            is ReaderNavigationPhase.Seeking -> {
-                if (epoch != phase.epoch || chapterIndex != phase.targetChapterIndex) {
-                    return
-                }
-            }
-            is ReaderNavigationPhase.Idle -> {
-                if (chapterIndex != state.currentChapterIndex) {
-                    return
-                }
-                if (!immediate && state.isCurrentChapterCover) {
-                    return
-                }
-            }
-        }
+        if (state.chapters.isNotEmpty() && chapterIndex !in state.chapters.indices) return
+        if (!isProgressEventValid(state, chapterIndex, immediate, epoch)) return
 
         val percent = ReaderSeekMath.calculateGlobalProgress(
             chapterIndex = chapterIndex,
@@ -1317,8 +1141,7 @@ class ReaderViewModel(
         }
 
         _uiState.update { current ->
-            val resolvedCurrentPage = if (currentPage > 0) currentPage else current.currentPage
-            val resolvedTotalPages = if (totalPages > 0) totalPages else current.totalPages
+            if (!isProgressEventValid(current, chapterIndex, immediate, epoch)) return@update current
             val validChapter = current.chapters.isEmpty() || chapterIndex in current.chapters.indices
             val updatedPhase = when (val currentPhase = current.navigationPhase) {
                 is ReaderNavigationPhase.Idle -> ReaderNavigationPhase.Idle(
@@ -1326,12 +1149,10 @@ class ReaderViewModel(
                 )
                 is ReaderNavigationPhase.Seeking -> currentPhase
             }
+            val isIdleWithValidChapter =
+                current.navigationPhase is ReaderNavigationPhase.Idle && chapterIndex in current.chapters.indices
             current.copy(
-                currentChapterIndex = if (current.navigationPhase is ReaderNavigationPhase.Idle && chapterIndex in current.chapters.indices) {
-                    chapterIndex
-                } else {
-                    current.currentChapterIndex
-                },
+                currentChapterIndex = if (isIdleWithValidChapter) chapterIndex else current.currentChapterIndex,
                 navigationPhase = updatedPhase,
                 currentProgressPercent = percent,
                 currentChapterProgress = chapterProgress,
@@ -1339,13 +1160,20 @@ class ReaderViewModel(
                 currentSnippet = snippet.ifBlank {
                     if (chapterIndex == current.currentChapterIndex) current.currentSnippet else ""
                 },
-                currentPage = resolvedCurrentPage,
-                totalPages = resolvedTotalPages
+                currentPage = if (currentPage > 0) currentPage else current.currentPage,
+                totalPages = if (totalPages > 0) totalPages else current.totalPages
             )
         }
         updateSessionChapter(chapterIndex)
         val now = clockMillis()
-        commitReadProgressIfEligible(now, chapterIndex, charOffset, chapterProgress, percent)
+        readTracker.tryCommit(
+            continuousWindowStartedAt = (sessionState as? ReadingSessionState.Active)?.continuousWindowStartedAt,
+            now = now,
+            chapterIndex = chapterIndex,
+            charOffset = charOffset,
+            chapterProgress = chapterProgress,
+            progressPercent = percent
+        )
         if (!state.isChapterCover(chapterIndex)) {
             if (immediate || state.navigationPhase is ReaderNavigationPhase.Seeking) {
                 paceTracker.resetAnchor(now, percent)
@@ -1354,58 +1182,35 @@ class ReaderViewModel(
                     bookWordCount = state.book?.wordCount ?: 0L,
                     totalBytes = state.totalBytes
                 )
-                val updatedWpm = paceTracker.recordProgress(
-                    nowMs = now,
-                    totalWords = effectiveTotalWords,
-                    progressPercent = percent
-                )
+                val updatedWpm = paceTracker.recordProgress(now, effectiveTotalWords, percent)
                 if (updatedWpm != _readingWordsPerMinute.value) {
                     _readingWordsPerMinute.value = updatedWpm
                 }
             }
         }
 
-        if (isEphemeralActive) {
-            return
-        }
+        if (isEphemeralActive) return
 
-        val progress = ReadingProgress(
-            bookId = activeBookId,
-            resumeChapterIndex = chapterIndex,
-            resumeCharOffset = charOffset,
-            resumeChapterProgress = chapterProgress,
-            resumeProgressPercent = percent,
-            readChapterIndex = readTracker.readChapterIndex,
-            readCharOffset = readTracker.readCharOffset,
-            readChapterProgress = readTracker.readChapterProgress,
-            readProgressPercent = readTracker.readProgressPercent
+        val progress = buildReadingProgress(
+            targetBookId = activeBookId,
+            chapterIndex = chapterIndex,
+            charOffset = charOffset,
+            chapterProgress = chapterProgress,
+            progressPercent = percent
         )
 
+        saveProgressJob?.cancel()
         if (immediate || now - lastPersistTime >= PROGRESS_PERSIST_INTERVAL_MS) {
-            saveProgressJob?.cancel()
             saveProgressJob = null
             lastPersistTime = now
-            backgroundScope.launch {
-                try {
-                    repository.saveProgress(progress)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    Log.e(TAG, "Failed to save reading progress", t)
-                }
+            launchBackgroundIo("Failed to save reading progress") {
+                repository.saveProgress(progress)
             }
         } else {
-            saveProgressJob?.cancel()
-            saveProgressJob = backgroundScope.launch {
+            saveProgressJob = launchBackgroundIo("Failed to save debounced progress") {
                 delay(PROGRESS_PERSIST_DEBOUNCE_MS)
                 lastPersistTime = clockMillis()
-                try {
-                    repository.saveProgress(progress)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (t: Throwable) {
-                    Log.e(TAG, "Failed to save debounced progress", t)
-                }
+                repository.saveProgress(progress)
             }
         }
     }
@@ -1414,14 +1219,8 @@ class ReaderViewModel(
         val pending = currentReadingProgress() ?: return
         saveProgressJob?.cancel()
         saveProgressJob = null
-        backgroundScope.launch {
-            try {
-                repository.saveProgress(pending)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                Log.e(TAG, "Failed to flush reading progress", t)
-            }
+        launchBackgroundIo("Failed to flush reading progress") {
+            repository.saveProgress(pending)
         }
     }
 
@@ -1436,20 +1235,15 @@ class ReaderViewModel(
         if (proxyIdx >= 0 && currentBook != null && currentBook.isOnlineStreamable) {
             val loader = onlineChapterAssetLoader ?: return null
             val extId = _uiState.value.onlineExtensionId ?: currentBook.parseOnlineExtensionKey()?.first ?: return null
-            val relativePath = cleanUrl.substring(proxyIdx)
             return loader.loadProxiedImage(
                 extensionId = extId,
                 bookUuid = currentBook.bookUuid,
-                relativePath = relativePath,
+                relativePath = cleanUrl.substring(proxyIdx),
                 isEphemeral = _uiState.value.isEphemeralOnline,
             )?.bytes
         }
         val targetPath = ReaderPathMath.normalizePath(
-            if (cleanUrl.contains(".epub.local/")) {
-                cleanUrl.substringAfter(".epub.local/")
-            } else {
-                cleanUrl
-            }
+            if (cleanUrl.contains(".epub.local/")) cleanUrl.substringAfter(".epub.local/") else cleanUrl
         )
         if (targetPath.isEmpty() || currentBookId <= 0L) return null
         return repository.readEpubEntryBytes(currentBookId, targetPath)
@@ -1464,45 +1258,24 @@ class ReaderViewModel(
         return service.search(query, source)
     }
 
-    suspend fun fetchRemoteCoverPreviewBytes(url: String, referer: String? = null): ByteArray? {
-        val service = coverSearchService ?: return null
-        return service.fetchImageBytes(url, referer).getOrNull()
-    }
+    suspend fun fetchRemoteCoverPreviewBytes(url: String, referer: String? = null): ByteArray? =
+        coverSearchService?.fetchImageBytes(url, referer)?.getOrNull()
 
-    suspend fun applyCoverFromUri(sourceUri: Uri): Result<Book> {
-        val targetId = activeBookId
-        return repository.replaceBookCoverFromUri(targetId, sourceUri).onSuccess { updatedBook ->
-            if (activeBookId == targetId) {
-                _uiState.update { it.copy(book = updatedBook) }
-            }
-        }
-    }
+    suspend fun applyCoverFromUri(sourceUri: Uri): Result<Book> =
+        updateCurrentBookCover { repository.replaceBookCoverFromUri(it, sourceUri) }
 
-    suspend fun applyCoverFromBytes(rawBytes: ByteArray): Result<Book> {
-        val targetId = activeBookId
-        return repository.replaceBookCoverFromBytes(targetId, rawBytes).onSuccess { updatedBook ->
-            if (activeBookId == targetId) {
-                _uiState.update { it.copy(book = updatedBook) }
-            }
-        }
-    }
+    suspend fun applyCoverFromBytes(rawBytes: ByteArray): Result<Book> =
+        updateCurrentBookCover { repository.replaceBookCoverFromBytes(it, rawBytes) }
 
     suspend fun applyCoverFromRemoteCandidate(candidate: RemoteCoverCandidate): Result<Book> {
         val service = coverSearchService
             ?: return Result.failure(IllegalStateException("Cover search service unavailable"))
-        val bytesResult = service.fetchCandidateImageBytes(candidate)
-        val bytes = bytesResult.getOrElse { return Result.failure(it) }
+        val bytes = service.fetchCandidateImageBytes(candidate).getOrElse { return Result.failure(it) }
         return applyCoverFromBytes(bytes)
     }
 
-    suspend fun restoreOriginalCover(): Result<Book> {
-        val targetId = activeBookId
-        return repository.restoreOriginalBookCover(targetId).onSuccess { updatedBook ->
-            if (activeBookId == targetId) {
-                _uiState.update { it.copy(book = updatedBook) }
-            }
-        }
-    }
+    suspend fun restoreOriginalCover(): Result<Book> =
+        updateCurrentBookCover { repository.restoreOriginalBookCover(it) }
 
     fun peekCachedCoverBitmaps(): BookRepository.CoverBitmapBundle? =
         repository.peekCoverBitmaps(activeBookId)
@@ -1523,14 +1296,8 @@ class ReaderViewModel(
                 }
             }
         }
-        backgroundScope.launch {
+        launchBackgroundIo("Failed to save harvested illustrations") {
             repository.saveIllustrations(bookId = targetId, illustrations = illustrations)
-        }
-    }
-
-    fun updateSettings(newSettings: ReadingSettings) {
-        viewModelScope.launch {
-            settingsStore.updateSettings(newSettings)
         }
     }
     // endregion
@@ -1565,13 +1332,11 @@ class ReaderViewModel(
                     var resolvedIdx = explicitInitialChapterIndex
                     if (targetChapterId != null) {
                         var matched = chapters.indexOfFirst { OnlineTocMapper.extractRemoteChapterId(it) == targetChapterId }
-                        if (matched < 0 && extensionDownloadExecutor != null) {
+                        if (matched < 0) {
                             chapters = extensionDownloadExecutor.syncOnlineBookToc(existingBook.id)
                             matched = chapters.indexOfFirst { OnlineTocMapper.extractRemoteChapterId(it) == targetChapterId }
                         }
-                        if (matched >= 0) {
-                            resolvedIdx = matched
-                        }
+                        if (matched >= 0) resolvedIdx = matched
                     }
                     loadBook(
                         targetBookId = existingBook.id,
@@ -1597,19 +1362,14 @@ class ReaderViewModel(
 
                 val built = OnlineTocMapper.buildChaptersAndToc(bookId = 0L, tocNodes = toc)
                 val (writingMode, pageProgression) = OnlineTocMapper.resolveWritingLayoutHints(detail.writingMode)
-                val ephemeralUuid = UUID.randomUUID().toString()
-                val tocJson = Json.encodeToString(built.tocTree)
-                val wordCount = OnlineTocMapper.parseWordCountFromMetrics(detail.metrics)
-                    ?: built.totalEstimatedChars
-
                 val ephemeralBook = Book(
                     id = 0L,
-                    bookUuid = ephemeralUuid,
+                    bookUuid = UUID.randomUUID().toString(),
                     title = detail.title.ifBlank { onlineInitialTitle ?: workId },
                     author = detail.authorName.takeIf { it.isNotBlank() },
                     description = detail.description.takeIf { it.isNotBlank() },
                     coverProbeState = CoverProbeState.MISSING,
-                    wordCount = wordCount,
+                    wordCount = OnlineTocMapper.parseWordCountFromMetrics(detail.metrics) ?: built.totalEstimatedChars,
                     totalChapters = built.chapters.size,
                     subtitle = detail.subtitle?.takeIf { it.isNotBlank() },
                     sourceUrl = detail.webUrl.takeIf { it.isNotBlank() },
@@ -1624,7 +1384,7 @@ class ReaderViewModel(
                         localFileUri = null,
                         format = BookFormat.EPUB.extension,
                     ),
-                    tocJson = tocJson,
+                    tocJson = Json.encodeToString(built.tocTree),
                 )
 
                 if (built.chapters.isEmpty()) {
@@ -1656,8 +1416,8 @@ class ReaderViewModel(
             } catch (t: Throwable) {
                 if (bookLoadEpoch.get() != loadGen) return@launch
                 Log.e(TAG, "Failed to load online entry $extensionId/$workId", t)
-                _uiState.update { current ->
-                    current.copy(
+                _uiState.update {
+                    it.copy(
                         contentState = BookContentState.Error(
                             BookContentErrorReason.LoadFailed(
                                 message = t.message,
@@ -1818,9 +1578,7 @@ class ReaderViewModel(
             chaptersDef.await() to progressDef.await()
         }
         if (chapters.isEmpty() && freshBook.isOnlineStreamable && !freshBook.hasLocalSource) {
-            extensionDownloadExecutor?.let { executor ->
-                chapters = executor.syncOnlineBookToc(targetBookId)
-            }
+            extensionDownloadExecutor?.let { chapters = it.syncOnlineBookToc(targetBookId) }
         }
         return chapters to progress
     }
@@ -1859,13 +1617,11 @@ class ReaderViewModel(
         onlineExtId: String? = null,
         onlineWorkIdOverride: String? = null,
     ) {
-        val isSkeuomorphic = bookshelfSettingsStore.settingsState.value.skeuomorphicCover
         val parsedKey = book.parseOnlineExtensionKey()
         val readyState = buildStageOneReadyState(
             book = book,
             chapters = chapters,
             progress = progress,
-            isSkeuomorphic = isSkeuomorphic,
             landing = landing,
             explicitInitialChapterIndex = explicitInitialChapterIndex,
             isEphemeralOnline = isEphemeralOnline,
@@ -1936,7 +1692,6 @@ class ReaderViewModel(
         book: Book,
         chapters: List<Chapter>,
         progress: ReadingProgress?,
-        isSkeuomorphic: Boolean,
         landing: BookSwitchLanding,
         explicitInitialChapterIndex: Int?,
         isEphemeralOnline: Boolean = false,
@@ -1956,19 +1711,15 @@ class ReaderViewModel(
         val resolvedWorkId = onlineWorkIdOverride ?: parsedKey?.second
         val isOnlineStreaming = !book.hasLocalSource && book.isOnlineStreamable
 
-        val baseState = when (landing) {
-            BookSwitchLanding.Start -> buildStartReadyState(book, chapters, offsets, totalBytes, isSkeuomorphic)
-            BookSwitchLanding.End -> buildEndReadyState(book, chapters, offsets, totalBytes, isSkeuomorphic)
-            BookSwitchLanding.Resume -> buildResumeReadyState(
-                book = book,
-                chapters = chapters,
-                progress = progress,
-                offsets = offsets,
-                totalBytes = totalBytes,
-                isSkeuomorphic = isSkeuomorphic,
-                explicitInitialChapterIndex = explicitInitialChapterIndex
-            )
-        }
+        val baseState = buildLandingReadyState(
+            book = book,
+            chapters = chapters,
+            progress = progress,
+            offsets = offsets,
+            totalBytes = totalBytes,
+            landing = landing,
+            explicitInitialChapterIndex = explicitInitialChapterIndex
+        )
 
         if (!isOnlineStreaming) {
             return baseState.copy(
@@ -1980,16 +1731,13 @@ class ReaderViewModel(
 
         // 在线书首章分配显式 seek epoch，使首章网络请求具备 20s watchdog 与 401/断网内嵌恢复能力。
         val targetIdx = baseState.currentChapterIndex
-        val phase = if (baseState.navigationPhase is ReaderNavigationPhase.Seeking) {
-            baseState.navigationPhase
-        } else {
-            ReaderNavigationPhase.Seeking(
+        val phase = baseState.navigationPhase as? ReaderNavigationPhase.Seeking
+            ?: ReaderNavigationPhase.Seeking(
                 confirmedChapterIndex = targetIdx,
                 targetChapterIndex = targetIdx,
                 epoch = currentEpoch.incrementAndGet(),
                 isResync = false,
             )
-        }
         return baseState.copy(
             navigationPhase = phase,
             isEphemeralOnline = isEphemeralOnline,
@@ -1999,93 +1747,69 @@ class ReaderViewModel(
         )
     }
 
-    private fun buildStartReadyState(
-        book: Book,
-        chapters: List<Chapter>,
-        offsets: LongArray,
-        totalBytes: Long,
-        isSkeuomorphic: Boolean
-    ): ReaderUiState = ReaderUiState(
-        book = book,
-        chapters = chapters,
-        tocTree = book.tocTree,
-        chapterByteOffsets = offsets,
-        totalBytes = totalBytes,
-        currentChapterIndex = 0,
-        initialCharOffset = 0,
-        initialChapterProgress = 0f,
-        navigationPhase = ReaderNavigationPhase.Idle(confirmedChapterIndex = 0),
-        currentProgressPercent = 0f,
-        currentChapterProgress = 0f,
-        currentCharOffset = 0,
-        contentState = BookContentState.Ready,
-        isSkeuomorphicCover = isSkeuomorphic
-    )
-
-    private fun buildEndReadyState(
-        book: Book,
-        chapters: List<Chapter>,
-        offsets: LongArray,
-        totalBytes: Long,
-        isSkeuomorphic: Boolean
-    ): ReaderUiState {
-        val lastIdx = chapters.lastIndex
-        val isLastCover = chapters[lastIdx].isCover ||
-            (lastIdx == 0 && book.coverPath != null && (!book.isOnlineStreamable || book.hasLocalSource))
-        val targetProgress = if (isLastCover) 0f else 1.0f
-        val percent = ReaderSeekMath.calculateGlobalProgress(
-            chapterIndex = lastIdx,
-            chapterProgress = targetProgress,
-            chapterByteOffsets = offsets,
-            totalBytes = totalBytes
-        )
-        val navPhase = if (isLastCover) {
-            ReaderNavigationPhase.Idle(confirmedChapterIndex = lastIdx)
-        } else {
-            ReaderNavigationPhase.Seeking(
-                confirmedChapterIndex = lastIdx,
-                targetChapterIndex = lastIdx,
-                epoch = currentEpoch.incrementAndGet(),
-                isResync = false
-            )
-        }
-        return ReaderUiState(
-            book = book,
-            chapters = chapters,
-            tocTree = book.tocTree,
-            chapterByteOffsets = offsets,
-            totalBytes = totalBytes,
-            currentChapterIndex = lastIdx,
-            initialCharOffset = if (isLastCover) 0 else Int.MAX_VALUE,
-            initialChapterProgress = targetProgress,
-            navigationPhase = navPhase,
-            currentProgressPercent = percent,
-            currentChapterProgress = targetProgress,
-            currentCharOffset = 0,
-            contentState = BookContentState.Ready,
-            isSkeuomorphicCover = isSkeuomorphic
-        )
-    }
-
-    private fun buildResumeReadyState(
+    private fun buildLandingReadyState(
         book: Book,
         chapters: List<Chapter>,
         progress: ReadingProgress?,
         offsets: LongArray,
         totalBytes: Long,
-        isSkeuomorphic: Boolean,
+        landing: BookSwitchLanding,
         explicitInitialChapterIndex: Int?
     ): ReaderUiState {
-        val targetChapter = explicitInitialChapterIndex ?: progress?.resumeChapterIndex
-        val chapterIndex = targetChapter?.coerceIn(0, chapters.size - 1) ?: 0
-        val isCustomChapter = explicitInitialChapterIndex != null && explicitInitialChapterIndex != progress?.resumeChapterIndex
-        val charOffset = if (isCustomChapter) 0 else (progress?.resumeCharOffset ?: 0)
-        val chapterProgress = if (isCustomChapter) 0f else (progress?.resumeChapterProgress ?: 0f)
-        val progressPercent = if (isCustomChapter) {
-            ReaderSeekMath.calculateGlobalProgress(chapterIndex, chapterProgress, offsets, totalBytes)
-        } else {
-            progress?.resumeProgressPercent ?: 0f
+        val chapterIndex: Int
+        val initialCharOffset: Int
+        val currentCharOffset: Int
+        val chapterProgress: Float
+        val progressPercent: Float
+        val navPhase: ReaderNavigationPhase
+
+        when (landing) {
+            BookSwitchLanding.Start -> {
+                chapterIndex = 0
+                initialCharOffset = 0
+                currentCharOffset = 0
+                chapterProgress = 0f
+                progressPercent = 0f
+                navPhase = ReaderNavigationPhase.Idle(confirmedChapterIndex = 0)
+            }
+            BookSwitchLanding.End -> {
+                val lastIdx = chapters.lastIndex
+                val isLastCover = chapters[lastIdx].isCover ||
+                    (lastIdx == 0 && book.coverPath != null && (!book.isOnlineStreamable || book.hasLocalSource))
+                chapterIndex = lastIdx
+                initialCharOffset = if (isLastCover) 0 else Int.MAX_VALUE
+                currentCharOffset = 0
+                chapterProgress = if (isLastCover) 0f else 1.0f
+                progressPercent = ReaderSeekMath.calculateGlobalProgress(lastIdx, chapterProgress, offsets, totalBytes)
+                navPhase = if (isLastCover) {
+                    ReaderNavigationPhase.Idle(confirmedChapterIndex = lastIdx)
+                } else {
+                    ReaderNavigationPhase.Seeking(
+                        confirmedChapterIndex = lastIdx,
+                        targetChapterIndex = lastIdx,
+                        epoch = currentEpoch.incrementAndGet(),
+                        isResync = false
+                    )
+                }
+            }
+            BookSwitchLanding.Resume -> {
+                val targetChapter = explicitInitialChapterIndex ?: progress?.resumeChapterIndex
+                chapterIndex = targetChapter?.coerceIn(0, chapters.lastIndex) ?: 0
+                val isCustomChapter =
+                    explicitInitialChapterIndex != null && explicitInitialChapterIndex != progress?.resumeChapterIndex
+                val charOffset = if (isCustomChapter) 0 else (progress?.resumeCharOffset ?: 0)
+                initialCharOffset = charOffset
+                currentCharOffset = charOffset
+                chapterProgress = if (isCustomChapter) 0f else (progress?.resumeChapterProgress ?: 0f)
+                progressPercent = if (isCustomChapter) {
+                    ReaderSeekMath.calculateGlobalProgress(chapterIndex, chapterProgress, offsets, totalBytes)
+                } else {
+                    progress?.resumeProgressPercent ?: 0f
+                }
+                navPhase = ReaderNavigationPhase.Idle(confirmedChapterIndex = chapterIndex)
+            }
         }
+
         return ReaderUiState(
             book = book,
             chapters = chapters,
@@ -2093,14 +1817,13 @@ class ReaderViewModel(
             chapterByteOffsets = offsets,
             totalBytes = totalBytes,
             currentChapterIndex = chapterIndex,
-            initialCharOffset = charOffset,
+            initialCharOffset = initialCharOffset,
             initialChapterProgress = chapterProgress,
-            navigationPhase = ReaderNavigationPhase.Idle(confirmedChapterIndex = chapterIndex),
+            navigationPhase = navPhase,
             currentProgressPercent = progressPercent,
             currentChapterProgress = chapterProgress,
-            currentCharOffset = charOffset,
-            contentState = BookContentState.Ready,
-            isSkeuomorphicCover = isSkeuomorphic
+            currentCharOffset = currentCharOffset,
+            contentState = BookContentState.Ready
         )
     }
 
@@ -2165,11 +1888,7 @@ class ReaderViewModel(
             }
         } else if (current.isOnlineStreaming) {
             val errorKind = parseOnlineErrorFromNavAck(error)
-            val confirmedChapter = if (current.chapters.isEmpty()) {
-                phase.confirmedChapterIndex
-            } else {
-                phase.confirmedChapterIndex.coerceIn(0, current.chapters.size - 1)
-            }
+            val confirmedChapter = coerceConfirmedChapter(current, phase)
             _uiState.update { state ->
                 val latestPhase = state.navigationPhase as? ReaderNavigationPhase.Seeking ?: return@update state
                 if (latestPhase.epoch != requestId) return@update state
@@ -2184,44 +1903,15 @@ class ReaderViewModel(
             }
             Log.w(TAG, "Online chapter navigation failed for requestId=$requestId, chapter=$chapterIndex: $error")
         } else {
-            val confirmedChapter = if (current.chapters.isEmpty()) {
-                phase.confirmedChapterIndex
-            } else {
-                phase.confirmedChapterIndex.coerceIn(0, current.chapters.size - 1)
+            val confirmedChapter = rollbackToConfirmedChapter(
+                current = current,
+                phase = phase,
+                expectedEpoch = requestId
+            ) { confirmed -> ReaderNavigationPhase.Idle(confirmedChapterIndex = confirmed) }
+            if (confirmedChapter != null) {
+                updateSessionChapter(confirmedChapter)
+                flushProgress()
             }
-            val (fallbackPage, fallbackTotalPages) = if (current.chapters.isEmpty()) {
-                1 to 0
-            } else {
-                resolveInitialPageForChapter(
-                    chapterIndex = confirmedChapter,
-                    targetChapterProgress = 0f,
-                    isToEnd = false
-                )
-            }
-            val fallbackPercent = ReaderSeekMath.calculateGlobalProgress(
-                chapterIndex = confirmedChapter,
-                chapterProgress = 0f,
-                chapterByteOffsets = current.chapterByteOffsets,
-                totalBytes = current.totalBytes
-            )
-            _uiState.update { state ->
-                val latestPhase = state.navigationPhase as? ReaderNavigationPhase.Seeking ?: return@update state
-                if (latestPhase.epoch != requestId) return@update state
-                state.copy(
-                    currentChapterIndex = confirmedChapter,
-                    initialCharOffset = 0,
-                    initialChapterProgress = 0f,
-                    targetImagePath = null,
-                    currentProgressPercent = fallbackPercent,
-                    currentChapterProgress = 0f,
-                    currentCharOffset = 0,
-                    currentPage = fallbackPage,
-                    totalPages = fallbackTotalPages,
-                    navigationPhase = ReaderNavigationPhase.Idle(confirmedChapterIndex = confirmedChapter)
-                )
-            }
-            updateSessionChapter(confirmedChapter)
-            flushProgress()
             Log.w(TAG, "Navigation failed for requestId=$requestId, chapter=$chapterIndex (rolled back to $confirmedChapter): $error")
         }
     }
@@ -2240,12 +1930,8 @@ class ReaderViewModel(
             if (phase.epoch != epoch) return@launch
 
             watchdogJob = null
-            val confirmedChapter = if (current.chapters.isEmpty()) {
-                phase.confirmedChapterIndex
-            } else {
-                phase.confirmedChapterIndex.coerceIn(0, current.chapters.size - 1)
-            }
             if (current.isOnlineStreaming) {
+                val confirmedChapter = coerceConfirmedChapter(current, phase)
                 _uiState.update { state ->
                     val latestPhase = state.navigationPhase as? ReaderNavigationPhase.Seeking ?: return@update state
                     if (latestPhase.epoch != epoch) return@update state
@@ -2260,44 +1946,19 @@ class ReaderViewModel(
                 }
                 return@launch
             }
-            val isTargetCover = current.isChapterCover(phase.targetChapterIndex)
-            val (fallbackPage, fallbackTotalPages) = if (current.chapters.isEmpty()) {
-                1 to 0
-            } else {
-                resolveInitialPageForChapter(
-                    chapterIndex = confirmedChapter,
-                    targetChapterProgress = 0f,
-                    isToEnd = false
-                )
-            }
-            val fallbackPercent = ReaderSeekMath.calculateGlobalProgress(
-                chapterIndex = confirmedChapter,
-                chapterProgress = 0f,
-                chapterByteOffsets = current.chapterByteOffsets,
-                totalBytes = current.totalBytes
-            )
 
-            if (!phase.isResync && !isTargetCover) {
+            if (!phase.isResync && !current.isChapterCover(phase.targetChapterIndex)) {
                 val resyncEpoch = currentEpoch.incrementAndGet()
-                _uiState.update { state ->
-                    val latestPhase = state.navigationPhase as? ReaderNavigationPhase.Seeking ?: return@update state
-                    if (latestPhase.epoch != epoch) return@update state
-                    state.copy(
-                        currentChapterIndex = confirmedChapter,
-                        initialCharOffset = 0,
-                        initialChapterProgress = 0f,
-                        targetImagePath = null,
-                        currentProgressPercent = fallbackPercent,
-                        currentChapterProgress = 0f,
-                        currentCharOffset = 0,
-                        currentPage = fallbackPage,
-                        totalPages = fallbackTotalPages,
-                        navigationPhase = ReaderNavigationPhase.Seeking(
-                            confirmedChapterIndex = confirmedChapter,
-                            targetChapterIndex = confirmedChapter,
-                            epoch = resyncEpoch,
-                            isResync = true
-                        )
+                rollbackToConfirmedChapter(
+                    current = current,
+                    phase = phase,
+                    expectedEpoch = epoch
+                ) { confirmed ->
+                    ReaderNavigationPhase.Seeking(
+                        confirmedChapterIndex = confirmed,
+                        targetChapterIndex = confirmed,
+                        epoch = resyncEpoch,
+                        isResync = true
                     )
                 }
                 if ((_uiState.value.navigationPhase as? ReaderNavigationPhase.Seeking)?.epoch == resyncEpoch) {
@@ -2305,24 +1966,15 @@ class ReaderViewModel(
                     startNavigationWatchdog(resyncEpoch)
                 }
             } else {
-                _uiState.update { state ->
-                    val latestPhase = state.navigationPhase as? ReaderNavigationPhase.Seeking ?: return@update state
-                    if (latestPhase.epoch != epoch) return@update state
-                    state.copy(
-                        currentChapterIndex = confirmedChapter,
-                        initialCharOffset = 0,
-                        initialChapterProgress = 0f,
-                        targetImagePath = null,
-                        currentProgressPercent = fallbackPercent,
-                        currentChapterProgress = 0f,
-                        currentCharOffset = 0,
-                        currentPage = fallbackPage,
-                        totalPages = fallbackTotalPages,
-                        navigationPhase = ReaderNavigationPhase.Idle(confirmedChapterIndex = confirmedChapter)
-                    )
+                val confirmedChapter = rollbackToConfirmedChapter(
+                    current = current,
+                    phase = phase,
+                    expectedEpoch = epoch
+                ) { confirmed -> ReaderNavigationPhase.Idle(confirmedChapterIndex = confirmed) }
+                if (confirmedChapter != null) {
+                    updateSessionChapter(confirmedChapter)
+                    flushProgress()
                 }
-                updateSessionChapter(confirmedChapter)
-                flushProgress()
             }
         }
     }
@@ -2330,59 +1982,190 @@ class ReaderViewModel(
     override fun onCleared() {
         val wasEphemeral = isEphemeralActive
         val settledSession = if (wasEphemeral) null else settleReadingSessionOnClear()
-        watchdogJob?.cancel()
-        watchdogJob = null
-        jumpHistoryExpiryJob?.cancel()
-        jumpHistoryExpiryJob = null
         val pending = if (wasEphemeral) null else currentReadingProgress()
-        saveProgressJob?.cancel()
-        saveProgressJob = null
+        cancelTransientJobs(includeLoadAndSearch = false)
         if (wasEphemeral) {
             backgroundJob.complete()
             return
         }
-        if (pending != null || settledSession != null) {
-            backgroundScope.launch {
-                try {
-                    if (pending != null) {
-                        try {
-                            repository.saveProgress(pending)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            Log.e(TAG, "Failed to save progress on cleared", t)
-                        }
-                    }
-                    if (settledSession != null) {
-                        try {
-                            repository.recordReadingSession(settledSession)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (t: Throwable) {
-                            Log.e(TAG, "Failed to record session on cleared", t)
-                        }
-                    }
-                } finally {
-                    try {
-                        onReadingSessionFinished?.invoke()
-                    } finally {
-                        backgroundJob.complete()
-                    }
-                }
-            }
-        } else {
+        val finish: () -> Unit = {
             try {
                 onReadingSessionFinished?.invoke()
             } finally {
                 backgroundJob.complete()
             }
         }
+        if (pending != null || settledSession != null) {
+            persistOutgoingState(pending, settledSession, onFinally = finish)
+        } else {
+            finish()
+        }
     }
     // endregion
 
     // region 4. Session State Machine & Helpers
-    private fun createActiveSession(now: Long, chapterIndex: Int): ReadingSessionState.Active {
-        return ReadingSessionState.Active(
+    private fun launchBackgroundIo(errorMessage: String, block: suspend () -> Unit): Job =
+        backgroundScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.e(TAG, errorMessage, t)
+            }
+        }
+
+    private fun persistOutgoingState(
+        progress: ReadingProgress?,
+        session: ReadingSession?,
+        onFinally: (() -> Unit)? = null
+    ) {
+        if (progress == null && session == null) return
+        backgroundScope.launch {
+            try {
+                if (progress != null) {
+                    try {
+                        repository.saveProgress(progress)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "Failed to save outgoing book progress", t)
+                    }
+                }
+                if (session != null) {
+                    try {
+                        repository.recordReadingSession(session)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "Failed to record outgoing reading session", t)
+                    }
+                }
+            } finally {
+                onFinally?.invoke()
+            }
+        }
+    }
+
+    private fun cancelTransientJobs(includeLoadAndSearch: Boolean) {
+        if (includeLoadAndSearch) {
+            loadBookJob?.cancel()
+            loadBookJob = null
+            stageTwoJob?.cancel()
+            stageTwoJob = null
+            searchJob?.cancel()
+            searchJob = null
+        }
+        watchdogJob?.cancel()
+        watchdogJob = null
+        jumpHistoryExpiryJob?.cancel()
+        jumpHistoryExpiryJob = null
+        saveProgressJob?.cancel()
+        saveProgressJob = null
+    }
+
+    private fun isProgressEventValid(
+        state: ReaderUiState,
+        chapterIndex: Int,
+        immediate: Boolean,
+        epoch: Long
+    ): Boolean = when (val phase = state.navigationPhase) {
+        is ReaderNavigationPhase.Seeking -> epoch == phase.epoch && chapterIndex == phase.targetChapterIndex
+        is ReaderNavigationPhase.Idle -> chapterIndex == state.currentChapterIndex && (immediate || !state.isCurrentChapterCover)
+    }
+
+    private fun coerceConfirmedChapter(
+        state: ReaderUiState,
+        phase: ReaderNavigationPhase.Seeking
+    ): Int = if (state.chapters.isEmpty()) {
+        phase.confirmedChapterIndex
+    } else {
+        phase.confirmedChapterIndex.coerceIn(0, state.chapters.lastIndex)
+    }
+
+    private fun rollbackToConfirmedChapter(
+        current: ReaderUiState,
+        phase: ReaderNavigationPhase.Seeking,
+        expectedEpoch: Long,
+        nextPhase: (confirmedChapter: Int) -> ReaderNavigationPhase
+    ): Int? {
+        val confirmedChapter = coerceConfirmedChapter(current, phase)
+        val (fallbackPage, fallbackTotalPages) = if (current.chapters.isEmpty()) {
+            1 to 0
+        } else {
+            resolveInitialPageForChapter(confirmedChapter, targetChapterProgress = 0f, isToEnd = false)
+        }
+        val fallbackPercent = ReaderSeekMath.calculateGlobalProgress(
+            chapterIndex = confirmedChapter,
+            chapterProgress = 0f,
+            chapterByteOffsets = current.chapterByteOffsets,
+            totalBytes = current.totalBytes
+        )
+        var applied = false
+        _uiState.update { state ->
+            val latestPhase = state.navigationPhase as? ReaderNavigationPhase.Seeking ?: return@update state
+            if (latestPhase.epoch != expectedEpoch) return@update state
+            applied = true
+            state.copy(
+                currentChapterIndex = confirmedChapter,
+                initialCharOffset = 0,
+                initialChapterProgress = 0f,
+                targetImagePath = null,
+                currentProgressPercent = fallbackPercent,
+                currentChapterProgress = 0f,
+                currentCharOffset = 0,
+                currentPage = fallbackPage,
+                totalPages = fallbackTotalPages,
+                navigationPhase = nextPhase(confirmedChapter)
+            )
+        }
+        return if (applied) confirmedChapter else null
+    }
+
+    private inline fun withPersistedBookId(crossinline action: (Long) -> Unit) {
+        if (!isEphemeralActive) {
+            action(activeBookId)
+            return
+        }
+        viewModelScope.launch {
+            val promotedId = addCurrentOnlineBookToShelf().getOrNull() ?: return@launch
+            action(promotedId)
+        }
+    }
+
+    private suspend fun updateCurrentBookCover(action: suspend (Long) -> Result<Book>): Result<Book> {
+        val targetId = activeBookId
+        return action(targetId).onSuccess { updatedBook ->
+            if (activeBookId == targetId) {
+                _uiState.update { it.copy(book = updatedBook) }
+            }
+        }
+    }
+
+    private fun buildCurrentAnchor(state: ReaderUiState, nowMs: Long): ReadingAnchor = ReadingAnchor(
+        chapterIndex = state.currentChapterIndex,
+        chapterTitle = state.chapters.getOrNull(state.currentChapterIndex)?.title.orEmpty(),
+        charOffset = state.currentCharOffset,
+        chapterProgress = state.currentChapterProgress,
+        progressPercent = state.currentProgressPercent,
+        snippet = state.currentSnippet,
+        lastVisitedAtMs = nowMs
+    )
+
+    private fun scheduleJumpHistoryExpiration() {
+        jumpHistoryExpiryJob?.cancel()
+        jumpHistoryExpiryJob = null
+        if (isJumpTrailMenuExpanded) return
+        val delayMs = ReadingJumpHistory.nextExpirationDelayMs(_uiState.value.jumpHistory, clockMillis())
+            ?: return
+        jumpHistoryExpiryJob = viewModelScope.launch {
+            if (delayMs > 0L) delay(delayMs)
+            if (!isJumpTrailMenuExpanded) pruneExpiredJumpHistory()
+        }
+    }
+
+    private fun createActiveSession(now: Long, chapterIndex: Int): ReadingSessionState.Active =
+        ReadingSessionState.Active(
             snapshot = ReadingSessionSnapshot(
                 startedAt = now,
                 startChapterIndex = chapterIndex,
@@ -2390,11 +2173,9 @@ class ReaderViewModel(
             ),
             continuousWindowStartedAt = now
         )
-    }
 
     private fun beginReadingSessionIfReady() {
-        if (isEphemeralActive) return
-        if (sessionState !== ReadingSessionState.PendingStart) return
+        if (isEphemeralActive || sessionState !== ReadingSessionState.PendingStart) return
         val state = _uiState.value
         if (state.contentState != BookContentState.Ready || state.chapters.isEmpty()) return
         val now = clockMillis()
@@ -2420,15 +2201,11 @@ class ReaderViewModel(
     }
 
     private fun updateSessionChapter(chapterIndex: Int) {
-        when (val current = sessionState) {
-            is ReadingSessionState.Active -> {
-                sessionState = current.copy(snapshot = current.snapshot.copy(endChapterIndex = chapterIndex))
-            }
-            is ReadingSessionState.GracePaused -> {
-                sessionState = current.copy(snapshot = current.snapshot.copy(endChapterIndex = chapterIndex))
-            }
+        sessionState = when (val current = sessionState) {
+            is ReadingSessionState.Active -> current.copy(snapshot = current.snapshot.copy(endChapterIndex = chapterIndex))
+            is ReadingSessionState.GracePaused -> current.copy(snapshot = current.snapshot.copy(endChapterIndex = chapterIndex))
             ReadingSessionState.Inactive,
-            ReadingSessionState.PendingStart -> Unit
+            ReadingSessionState.PendingStart -> current
         }
     }
 
@@ -2500,56 +2277,45 @@ class ReaderViewModel(
         _readingWordsPerMinute.value = paceTracker.wordsPerMinute
     }
 
+    private fun buildReadingProgress(
+        targetBookId: Long,
+        chapterIndex: Int,
+        charOffset: Int,
+        chapterProgress: Float,
+        progressPercent: Float
+    ): ReadingProgress = ReadingProgress(
+        bookId = targetBookId,
+        resumeChapterIndex = chapterIndex,
+        resumeCharOffset = charOffset,
+        resumeChapterProgress = chapterProgress,
+        resumeProgressPercent = progressPercent,
+        readChapterIndex = readTracker.readChapterIndex,
+        readCharOffset = readTracker.readCharOffset,
+        readChapterProgress = readTracker.readChapterProgress,
+        readProgressPercent = readTracker.readProgressPercent
+    )
+
     private fun currentReadingProgress(targetBookId: Long = activeBookId): ReadingProgress? {
         if (targetBookId <= 0L || _uiState.value.isEphemeralOnline) return null
         val state = _uiState.value
         if (state.contentState != BookContentState.Ready || state.chapters.isEmpty()) return null
-        return ReadingProgress(
-            bookId = targetBookId,
-            resumeChapterIndex = state.currentChapterIndex,
-            resumeCharOffset = state.currentCharOffset,
-            resumeChapterProgress = state.currentChapterProgress,
-            resumeProgressPercent = state.currentProgressPercent,
-            readChapterIndex = readTracker.readChapterIndex,
-            readCharOffset = readTracker.readCharOffset,
-            readChapterProgress = readTracker.readChapterProgress,
-            readProgressPercent = readTracker.readProgressPercent
+        return buildReadingProgress(
+            targetBookId = targetBookId,
+            chapterIndex = state.currentChapterIndex,
+            charOffset = state.currentCharOffset,
+            chapterProgress = state.currentChapterProgress,
+            progressPercent = state.currentProgressPercent
         )
-    }
-
-    private fun activeContinuousWindowStartedAt(): Long? {
-        return (sessionState as? ReadingSessionState.Active)?.continuousWindowStartedAt
     }
 
     private fun resetContinuousReading() {
         val now = clockMillis()
-        when (val current = sessionState) {
+        sessionState = when (val current = sessionState) {
+            is ReadingSessionState.Active -> current.copy(continuousWindowStartedAt = now)
+            is ReadingSessionState.GracePaused -> current.copy(continuousWindowStartedAt = null)
             ReadingSessionState.Inactive,
-            ReadingSessionState.PendingStart -> Unit
-            is ReadingSessionState.Active -> {
-                sessionState = current.copy(continuousWindowStartedAt = now)
-            }
-            is ReadingSessionState.GracePaused -> {
-                sessionState = current.copy(continuousWindowStartedAt = null)
-            }
+            ReadingSessionState.PendingStart -> current
         }
-    }
-
-    private fun commitReadProgressIfEligible(
-        now: Long,
-        chapterIndex: Int,
-        charOffset: Int,
-        chapterProgress: Float,
-        percent: Float
-    ) {
-        readTracker.tryCommit(
-            continuousWindowStartedAt = activeContinuousWindowStartedAt(),
-            now = now,
-            chapterIndex = chapterIndex,
-            charOffset = charOffset,
-            chapterProgress = chapterProgress,
-            progressPercent = percent
-        )
     }
 
     private fun resolveInitialPageForChapter(
@@ -2558,13 +2324,14 @@ class ReaderViewModel(
         isToEnd: Boolean
     ): Pair<Int, Int> {
         val cachedTotal = chapterPageCounts[chapterIndex] ?: 0
-        if (cachedTotal <= 0) return Pair(1, 0)
+        if (cachedTotal <= 0) return 1 to 0
         val initialPage = when {
             isToEnd -> cachedTotal
-            targetChapterProgress > 0f -> ((targetChapterProgress.coerceIn(0f, 1f) * (cachedTotal - 1)).roundToInt() + 1).coerceIn(1, cachedTotal)
+            targetChapterProgress > 0f -> ((targetChapterProgress.coerceIn(0f, 1f) * (cachedTotal - 1)).roundToInt() + 1)
+                .coerceIn(1, cachedTotal)
             else -> 1
         }
-        return Pair(initialPage, cachedTotal)
+        return initialPage to cachedTotal
     }
 
     internal fun cachedChapterPageCount(chapterIndex: Int): Int? = chapterPageCounts[chapterIndex]
@@ -2572,11 +2339,11 @@ class ReaderViewModel(
     private fun parseOnlineErrorFromNavAck(error: String?): ReaderOnlineErrorKind {
         val text = error.orEmpty()
         return when {
-            text.contains("HTTP 401") || text.contains("401") || text.contains("AUTH_REQUIRED", ignoreCase = true) ->
+            text.contains("401") || text.contains("AUTH_REQUIRED", ignoreCase = true) ->
                 ReaderOnlineErrorKind.AUTH_REQUIRED
-            text.contains("HTTP 429") || text.contains("429") || text.contains("RATE_LIMIT", ignoreCase = true) ->
+            text.contains("429") || text.contains("RATE_LIMIT", ignoreCase = true) ->
                 ReaderOnlineErrorKind.RATE_LIMITED
-            text.contains("HTTP 503") || text.contains("503") || text.contains("NETWORK", ignoreCase = true) ||
+            text.contains("503") || text.contains("NETWORK", ignoreCase = true) ||
                 text.contains("Failed to fetch", ignoreCase = true) || text.contains("timed out", ignoreCase = true) ->
                 ReaderOnlineErrorKind.NETWORK_ERROR
             else -> ReaderOnlineErrorKind.UNKNOWN

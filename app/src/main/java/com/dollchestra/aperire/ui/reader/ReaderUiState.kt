@@ -3,7 +3,6 @@ package com.dollchestra.aperire.ui.reader
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
-import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.TocNode
 import com.dollchestra.aperire.domain.reader.ReadingAnchor
 
@@ -17,12 +16,8 @@ data class ReaderAdjacentBooksState(
     val books: List<Book> = emptyList(),
     val currentIndex: Int = -1,
     val prevBook: Book? = null,
-    val nextBook: Book? = null,
-    val progressByBookId: Map<Long, ReadingProgress> = emptyMap()
-) {
-    val hasSiblings: Boolean
-        get() = books.size > 1
-}
+    val nextBook: Book? = null
+)
 
 sealed interface ReaderNavigationPhase {
     val confirmedChapterIndex: Int
@@ -90,7 +85,6 @@ data class ReaderUiState(
     val currentCharOffset: Int = 0,
     val currentSnippet: String = "",
     val contentState: BookContentState = BookContentState.Loading,
-    val isSkeuomorphicCover: Boolean = true,
     val chapterBreakpoints: FloatArray = FloatArray(0),
     val visibleDividers: List<Float> = emptyList(),
     val jumpHistory: List<ReadingAnchor> = emptyList(),
@@ -109,9 +103,6 @@ data class ReaderUiState(
 
     val seekRequestId: Long
         get() = (navigationPhase as? ReaderNavigationPhase.Seeking)?.epoch ?: 0L
-
-    val targetChapterIndex: Int
-        get() = (navigationPhase as? ReaderNavigationPhase.Seeking)?.targetChapterIndex ?: currentChapterIndex
 
     fun isChapterCover(chapterIndex: Int): Boolean {
         val activeBook = book ?: return false
@@ -149,7 +140,6 @@ data class ReaderUiState(
         if (currentCharOffset != other.currentCharOffset) return false
         if (currentSnippet != other.currentSnippet) return false
         if (contentState != other.contentState) return false
-        if (isSkeuomorphicCover != other.isSkeuomorphicCover) return false
         if (!chapterBreakpoints.contentEquals(other.chapterBreakpoints)) return false
         if (visibleDividers != other.visibleDividers) return false
         if (jumpHistory != other.jumpHistory) return false
@@ -181,7 +171,6 @@ data class ReaderUiState(
         result = 31 * result + currentCharOffset
         result = 31 * result + currentSnippet.hashCode()
         result = 31 * result + contentState.hashCode()
-        result = 31 * result + isSkeuomorphicCover.hashCode()
         result = 31 * result + chapterBreakpoints.contentHashCode()
         result = 31 * result + visibleDividers.hashCode()
         result = 31 * result + jumpHistory.hashCode()
