@@ -846,12 +846,27 @@ fun BookshelfContent(
     val aliasIndex = remember(settings.groupAliasRules) {
         GroupAliasIndex.build(settings.groupAliasRules)
     }
-    val primaryGroupSubItems = remember(currentPrimaryGroup, settings, aliasIndex, currentIndexLocale, textBucketResolver) {
+    val subGroupProgressForSort = remember(settings.sortBy, uiState.readingProgressMap) {
+        if (settings.sortBy == BookshelfSortBy.ReadingProgress) {
+            uiState.readingProgressMap.mapValues { (_, progress) -> progress.readProgressPercent }
+        } else {
+            emptyMap()
+        }
+    }
+    val primaryGroupSubItems = remember(
+        currentPrimaryGroup,
+        settings,
+        aliasIndex,
+        subGroupProgressForSort,
+        currentIndexLocale,
+        textBucketResolver,
+    ) {
         if (currentPrimaryGroup == null) emptyList()
         else buildSubGroupDisplayItems(
             parentGroup = currentPrimaryGroup,
             settings = settings,
             aliasIndex = aliasIndex,
+            readingProgressByBookId = subGroupProgressForSort,
             indexLocale = currentIndexLocale,
             textBucketResolver = textBucketResolver,
         )
@@ -1168,15 +1183,17 @@ fun BookshelfContent(
 
             val cardStyle = remember(
                 settings.skeuomorphicCover,
-                settings.showProgressIndicator,
+                settings.progressIndicatorStyle,
                 settings.showImportOriginBadge,
-                settings.gridTitleDisplay
+                settings.gridTitleDisplay,
+                settings.listDensity,
             ) {
                 BookCardStyle(
                     skeuomorphicCover = settings.skeuomorphicCover,
-                    showProgressIndicator = settings.showProgressIndicator,
+                    progressIndicatorStyle = settings.progressIndicatorStyle,
                     showImportOriginBadge = settings.showImportOriginBadge,
-                    gridTitleDisplay = settings.gridTitleDisplay
+                    gridTitleDisplay = settings.gridTitleDisplay,
+                    listDensity = settings.listDensity,
                 )
             }
 
@@ -1656,6 +1673,7 @@ fun BookshelfContent(
                                     primaryGroupSubItems,
                                     settings,
                                     aliasIndex,
+                                    subGroupProgressForSort,
                                     currentIndexLocale,
                                 ) {
                                     if (primaryGroupToRender == currentPrimaryGroup) {
@@ -1665,6 +1683,7 @@ fun BookshelfContent(
                                             parentGroup = primaryGroupToRender,
                                             settings = settings,
                                             aliasIndex = aliasIndex,
+                                            readingProgressByBookId = subGroupProgressForSort,
                                             indexLocale = currentIndexLocale,
                                             textBucketResolver = textBucketResolver,
                                         )
@@ -3227,15 +3246,17 @@ private fun BookshelfCategoryPage(
     }
     val pageCardStyle = remember(
         pageSettings.skeuomorphicCover,
-        pageSettings.showProgressIndicator,
+        pageSettings.progressIndicatorStyle,
         pageSettings.showImportOriginBadge,
         pageSettings.gridTitleDisplay,
+        pageSettings.listDensity,
     ) {
         BookCardStyle(
             skeuomorphicCover = pageSettings.skeuomorphicCover,
-            showProgressIndicator = pageSettings.showProgressIndicator,
+            progressIndicatorStyle = pageSettings.progressIndicatorStyle,
             showImportOriginBadge = pageSettings.showImportOriginBadge,
             gridTitleDisplay = pageSettings.gridTitleDisplay,
+            listDensity = pageSettings.listDensity,
         )
     }
 
@@ -3504,8 +3525,8 @@ private fun BookshelfItemCanvas(
         val cellHeightPx = (cellWidthPx / BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
         IntSize(cellWidthPx, cellHeightPx)
     }
-    val listCoverSizePx = remember(density) {
-        BookCardDefaults.resolveListCoverSizePx(density)
+    val listCoverSizePx = remember(density, cardStyle.listDensity) {
+        BookCardDefaults.resolveListCoverSizePx(density, cardStyle.listDensity)
     }
 
     LaunchedEffect(items, viewMode, usesGridContainer, effectiveGridColumns, gridCoverSizePx, listCoverSizePx) {
@@ -3571,9 +3592,19 @@ private fun BookshelfItemCanvas(
         }
     }
 
+    val progressPercentForFastScroll = remember(fastScrollMode, readingProgressMap) {
+        if (fastScrollMode is BookshelfFastScrollMode.Sorted &&
+            fastScrollMode.sortBy == BookshelfSortBy.ReadingProgress
+        ) {
+            readingProgressMap.mapValues { (_, progress) -> progress.readProgressPercent }
+        } else {
+            emptyMap()
+        }
+    }
     val fastScrollLabels = rememberBookshelfFastScrollLabels(
         items = items,
         mode = fastScrollMode,
+        readingProgressByBookId = progressPercentForFastScroll,
     )
     val isFullSpanItem = remember(items, viewMode) {
         { index: Int ->
@@ -4229,59 +4260,21 @@ private fun BookshelfRevealCurtain(
                                 rowTop += rowHeight + spacing
                             }
                         } else {
-                            val cardHeight = BookCardDefaults.ListCardHeight.toPx()
-                            val cardGap = BOOKSHELF_LIST_ITEM_SPACING.toPx()
-                            val cardWidth = (canvasWidth - padH * 2f).coerceAtLeast(0f)
-                            val cardCorner = CornerRadius(12.dp.toPx(), 12.dp.toPx())
-                            val innerPad = 6.dp.toPx()
-                            val coverH = (cardHeight - innerPad * 2f).coerceAtLeast(1f)
-                            val coverW = coverH * BUNKOBON_ASPECT_RATIO
-                            val textStartOffset = innerPad + coverW + 12.dp.toPx()
-                            val textWidth = (cardWidth - textStartOffset - innerPad - 2.dp.toPx()).coerceAtLeast(0f)
-                            val titleH = 16.dp.toPx()
-                            val authorH = 12.dp.toPx()
-                            val descH = 11.dp.toPx()
-                            val lineGap = 6.dp.toPx()
-                            val progressH = 4.dp.toPx()
-                            val progressCorner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-
-                            var cardTop = contentTopPx
-                            while (cardTop < canvasHeight) {
-                                add(
-                                    CurtainRoundedRect(
-                                        Offset(padH, cardTop),
-                                        Size(cardWidth, cardHeight),
-                                        cardCorner,
-                                        listCardContainerColor,
-                                    )
-                                )
-                                add(
-                                    CurtainRoundedRect(
-                                        Offset(padH + innerPad, cardTop + innerPad),
-                                        Size(coverW, coverH),
-                                        coverCorner,
-                                        boneStrong,
-                                    )
-                                )
-                                val textLeft = padH + textStartOffset
-                                var textY = cardTop + innerPad + 4.dp.toPx()
-                                add(CurtainRoundedRect(Offset(textLeft, textY), Size(textWidth * 0.70f, titleH), textCorner, boneMedium))
-                                textY += titleH + lineGap
-                                add(CurtainRoundedRect(Offset(textLeft, textY), Size(textWidth * 0.45f, authorH), textCorner, boneLight))
-                                textY += authorH + lineGap
-                                add(CurtainRoundedRect(Offset(textLeft, textY), Size(textWidth * 0.60f, descH), textCorner, boneFaint))
-                                if (cardStyle.showProgressIndicator) {
-                                    add(
-                                        CurtainRoundedRect(
-                                            Offset(textLeft, cardTop + cardHeight - innerPad - 4.dp.toPx() - progressH),
-                                            Size(textWidth, progressH),
-                                            progressCorner,
-                                            boneLight,
-                                        )
-                                    )
-                                }
-                                cardTop += cardHeight + cardGap
-                            }
+                            appendListRevealCurtainShapes(
+                                cardStyle = cardStyle,
+                                canvasWidth = canvasWidth,
+                                canvasHeight = canvasHeight,
+                                padH = padH,
+                                contentTopPx = contentTopPx,
+                                coverCorner = coverCorner,
+                                textCorner = textCorner,
+                                listCardContainerColor = listCardContainerColor,
+                                boneStrong = boneStrong,
+                                boneMedium = boneMedium,
+                                boneLight = boneLight,
+                                boneFaint = boneFaint,
+                                density = this@drawWithCache,
+                            )
                         }
                     }
 
@@ -4359,6 +4352,65 @@ private fun BookshelfRevealCurtain(
                     }
                 }
         )
+    }
+}
+
+private fun MutableList<CurtainRoundedRect>.appendListRevealCurtainShapes(
+    cardStyle: BookCardStyle,
+    canvasWidth: Float,
+    canvasHeight: Float,
+    padH: Float,
+    contentTopPx: Float,
+    coverCorner: CornerRadius,
+    textCorner: CornerRadius,
+    listCardContainerColor: Color,
+    boneStrong: Color,
+    boneMedium: Color,
+    boneLight: Color,
+    boneFaint: Color,
+    density: androidx.compose.ui.unit.Density,
+) = with(density) {
+    val isCompactList = cardStyle.listDensity == com.dollchestra.aperire.domain.library.BookshelfListDensity.Compact
+    val cardHeight = BookCardDefaults.listCardHeight(cardStyle.listDensity).toPx()
+    val cardGap = BOOKSHELF_LIST_ITEM_SPACING.toPx()
+    val cardWidth = (canvasWidth - padH * 2f).coerceAtLeast(0f)
+    val cardCorner = CornerRadius(12.dp.toPx(), 12.dp.toPx())
+    val innerPad = 6.dp.toPx()
+    val coverH = (cardHeight - innerPad * 2f).coerceAtLeast(1f)
+    val coverW = coverH * BUNKOBON_ASPECT_RATIO
+    val textStartOffset = innerPad + coverW + (if (isCompactList) 10.dp else 12.dp).toPx()
+    val textWidth = (cardWidth - textStartOffset - innerPad - 2.dp.toPx()).coerceAtLeast(0f)
+    val titleH = 16.dp.toPx()
+    val authorH = 12.dp.toPx()
+    val descH = 11.dp.toPx()
+    val lineGap = 6.dp.toPx()
+    val progressH = 4.dp.toPx()
+    val progressCorner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+
+    var cardTop = contentTopPx
+    while (cardTop < canvasHeight) {
+        add(CurtainRoundedRect(Offset(padH, cardTop), Size(cardWidth, cardHeight), cardCorner, listCardContainerColor))
+        add(CurtainRoundedRect(Offset(padH + innerPad, cardTop + innerPad), Size(coverW, coverH), coverCorner, boneStrong))
+        val textLeft = padH + textStartOffset
+        var textY = cardTop + innerPad + 4.dp.toPx()
+        add(CurtainRoundedRect(Offset(textLeft, textY), Size(textWidth * 0.70f, titleH), textCorner, boneMedium))
+        textY += titleH + lineGap
+        add(CurtainRoundedRect(Offset(textLeft, textY), Size(textWidth * 0.45f, authorH), textCorner, boneLight))
+        if (!isCompactList) {
+            textY += authorH + lineGap
+            add(CurtainRoundedRect(Offset(textLeft, textY), Size(textWidth * 0.60f, descH), textCorner, boneFaint))
+        }
+        if (cardStyle.progressIndicatorStyle.isVisible) {
+            add(
+                CurtainRoundedRect(
+                    Offset(textLeft, cardTop + cardHeight - innerPad - 4.dp.toPx() - progressH),
+                    Size(textWidth, progressH),
+                    progressCorner,
+                    boneLight,
+                )
+            )
+        }
+        cardTop += cardHeight + cardGap
     }
 }
 

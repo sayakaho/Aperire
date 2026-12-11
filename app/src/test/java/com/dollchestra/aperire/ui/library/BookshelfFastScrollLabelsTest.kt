@@ -534,4 +534,54 @@ class BookshelfFastScrollLabelsTest {
             ),
         )
     }
+
+    @Test
+    fun lastReadSort_usesAdaptiveDateBucketsAndMarksUnreadBooks() {
+        val ymFormatter = DateTimeFormatter.ofPattern("yyyy-MM", Locale.US)
+        val mdFormatter = DateTimeFormatter.ofPattern("MM-dd", Locale.US)
+        val march = java.time.ZonedDateTime.of(2026, 3, 15, 10, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
+        val january = java.time.ZonedDateTime.of(2026, 1, 20, 10, 0, 0, 0, ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        val items = listOf(
+            BookshelfDisplayItem.SingleBook(sampleBook(1L, title = "Book 1").copy(lastReadAt = march)),
+            BookshelfDisplayItem.SingleBook(sampleBook(2L, title = "Book 2").copy(lastReadAt = january)),
+            BookshelfDisplayItem.SingleBook(sampleBook(3L, title = "Book 3").copy(lastReadAt = 0L)),
+        )
+
+        assertEquals(
+            listOf("2026-03", "2026-01", MISSING_DATE_BUCKET),
+            buildBookshelfFastScrollLabels(
+                items = items,
+                mode = BookshelfFastScrollMode.Sorted(BookshelfSortBy.LastRead),
+                yearMonthFormatter = ymFormatter,
+                monthDayFormatter = mdFormatter,
+                ungroupedLabelResolver = { "未分组" },
+                indexLocale = BookshelfIndexLocale.Pinyin,
+                zoneId = ZoneOffset.UTC,
+            ),
+        )
+    }
+
+    @Test
+    fun readingProgressSort_usesTenPercentBuckets() {
+        val ymFormatter = DateTimeFormatter.ofPattern("yyyy-MM", Locale.US)
+        val items = listOf(
+            BookshelfDisplayItem.SingleBook(sampleBook(1L, title = "Done")),
+            BookshelfDisplayItem.SingleBook(sampleBook(2L, title = "Mid")),
+            BookshelfDisplayItem.SingleBook(sampleBook(3L, title = "Unread")),
+        )
+
+        assertEquals(
+            listOf("100%", "40%", "0%"),
+            buildBookshelfFastScrollLabels(
+                items = items,
+                mode = BookshelfFastScrollMode.Sorted(BookshelfSortBy.ReadingProgress),
+                yearMonthFormatter = ymFormatter,
+                ungroupedLabelResolver = { "未分组" },
+                readingProgressByBookId = mapOf(1L to 1.0f, 2L to 0.47f, 3L to 0.0f),
+                indexLocale = BookshelfIndexLocale.Pinyin,
+                zoneId = ZoneOffset.UTC,
+            ),
+        )
+    }
 }

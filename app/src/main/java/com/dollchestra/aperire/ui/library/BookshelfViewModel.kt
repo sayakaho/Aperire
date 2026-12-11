@@ -80,6 +80,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.roundToInt
 
 data class ActiveGroupKey(
     val type: BookshelfGroupBy,
@@ -178,6 +179,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     private val _pendingSelectedCategory = MutableStateFlow<PendingCategorySelection?>(null)
     private val categoryPersistMutex = Mutex()
     private val categorySelectionGeneration = AtomicLong(0L)
+    private var startupCategoryApplied = false
 
     fun updateIndexLocale(indexLocale: BookshelfIndexLocale) {
         if (_indexLocale.value != indexLocale) {
@@ -286,17 +288,48 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     init {
+        val mirroredStartupKey = settingsStore.settingsState.value.startupCategoryKey
+        val initialStartupGeneration = if (mirroredStartupKey != null) {
+            val targetId = BookshelfCategory.Custom.parseIdOrNull(mirroredStartupKey)
+            val generation = categorySelectionGeneration.incrementAndGet()
+            _pendingSelectedCategory.value = PendingCategorySelection(
+                targetId = targetId,
+                generation = generation,
+                persisted = false,
+            )
+            generation
+        } else {
+            0L
+        }
+
         viewModelScope.launch {
-            // 将高频翻页进度折叠为离散阅读状态，仅在跨状态边界（未读/在读/已读完）时触发书架重算。
+            val needsProgressSortFlow = settingsStore.loadedSettingsFlow
+                .map { currentSettings ->
+                    currentSettings.sortBy == BookshelfSortBy.ReadingProgress ||
+                        (currentSettings.rememberCategoryView &&
+                            currentSettings.categoryViewConfigs.values.any {
+                                it.sortBy == BookshelfSortBy.ReadingProgress
+                            })
+                }
+                .distinctUntilChanged()
+
+            // 将高频翻页进度折叠为离散阅读状态；仅在激活按阅读进度排序时才暴露千分比进度，避免其余排序下翻页触发书架重算。
             val booksWithStatusFlow = combine(
                 bookRepository.getAllBooks(),
-                readingProgressMap
-            ) { allBooks, progressMap ->
+                readingProgressMap,
+                needsProgressSortFlow,
+            ) { allBooks, progressMap, needsProgressSort ->
                 val statusMap = HashMap<Long, BookshelfReadingStatusFilter>(allBooks.size)
+                val sortProgressMap = if (needsProgressSort) HashMap<Long, Float>(allBooks.size) else emptyMap()
                 for (book in allBooks) {
-                    statusMap[book.id] = book.resolveReadingStatus(progressMap[book.id])
+                    val progress = progressMap[book.id]
+                    statusMap[book.id] = book.resolveReadingStatus(progress)
+                    if (needsProgressSort && progress != null) {
+                        val quantized = (progress.readProgressPercent.coerceIn(0f, 1f) * 1000f).roundToInt() / 1000f
+                        (sortProgressMap as MutableMap<Long, Float>)[book.id] = quantized
+                    }
                 }
-                allBooks to statusMap
+                Triple(allBooks, statusMap, sortProgressMap)
             }.distinctUntilChanged()
 
             val searchCriteriaFlow = combine(
@@ -319,7 +352,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 categoryRepository.observeCategoryBookIdMap(),
                 searchCriteriaFlow,
                 settingsStore.loadedSettingsFlow
-            ) { (allBooks, readingStatusMap), categories, manualCategoryBookMap, criteria, currentSettings ->
+            ) { (allBooks, readingStatusMap, sortProgressMap), categories, manualCategoryBookMap, criteria, currentSettings ->
                 val aliasIndex = GroupAliasIndex.build(rules = currentSettings.groupAliasRules)
                 val normalizedTerms = tokenizeSearchQuery(criteria.query)
                 val hasQueryOrEntity = normalizedTerms.isNotEmpty() || criteria.filter.entities.isNotEmpty()
@@ -374,12 +407,18 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                 val counts = LinkedHashMap<String, Int>(allCategories.size)
                 for (category in allCategories) {
                     val effectiveSettings = currentSettings.resolveForCategory(category)
+                    val categoryProgressForSort = if (effectiveSettings.sortBy == BookshelfSortBy.ReadingProgress) {
+                        sortProgressMap
+                    } else {
+                        emptyMap()
+                    }
                     val categoryBooks = filterAndSortBooks(
                         books = searchMatchedBooks,
                         categoryBookMap = effectiveCategoryBookMap,
                         selectedCat = category,
                         currentSettings = effectiveSettings,
                         relevanceScores = scoreMap,
+                        readingProgressByBookId = categoryProgressForSort,
                         indexLocale = criteria.indexLocale,
                         bucketResolver = bucketResolver,
                     )
@@ -389,6 +428,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                         aliasIndex = aliasIndex,
                         unwrapSingleBookGroups = isSearchFiltering,
                         relevanceScores = scoreMap,
+                        readingProgressByBookId = categoryProgressForSort,
                         indexLocale = criteria.indexLocale,
                         textBucketResolver = bucketResolver,
                     )
@@ -404,6 +444,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     allBooks = allBooks,
                     queryAndEntityMatchedBooks = queryAndEntityMatchedBooks,
                     readingStatusMap = readingStatusMap,
+                    sortProgressMap = sortProgressMap,
                     effectiveCategoryBookMap = effectiveCategoryBookMap,
                     categoryPages = categoryPages,
                     categoryBookCounts = counts,
@@ -491,11 +532,21 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     allCategories = content.allCategories,
                     selectedCategory = selectedCat,
                     settings = selectedPage.settings,
+                    baseSettings = content.baseSettings,
+                    sortProgressMap = content.sortProgressMap,
                     isInitialDataLoaded = true,
                     availableFacets = availableFacets,
                     searchSuggestions = suggestions,
                 )
             }.flowOn(Dispatchers.Default).collect { snapshot ->
+                if (!startupCategoryApplied) {
+                    startupCategoryApplied = true
+                    applyStartupCategoryIfNeeded(
+                        startupCategoryKey = snapshot.baseSettings.startupCategoryKey,
+                        roomCategories = snapshot.roomCategories,
+                        initialStartupGeneration = initialStartupGeneration,
+                    )
+                }
                 _snapshot.value = snapshot
                 _activeGroupPath.update { path ->
                     reconcileActiveGroupPath(path, snapshot)
@@ -504,6 +555,46 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
                     launchSyncTriggered = true
                     prewarmInitialCovers(snapshot.displayItems)
                     triggerLaunchSyncIfEnabled()
+                }
+            }
+        }
+    }
+
+    private fun applyStartupCategoryIfNeeded(
+        startupCategoryKey: String?,
+        roomCategories: List<Category>,
+        initialStartupGeneration: Long,
+    ) {
+        if (categorySelectionGeneration.get() != initialStartupGeneration) return
+        if (startupCategoryKey == null) {
+            if (initialStartupGeneration > 0L) {
+                _pendingSelectedCategory.value = null
+            }
+            return
+        }
+        val parsedId = BookshelfCategory.Custom.parseIdOrNull(startupCategoryKey)
+        val resolvedTargetId = if (parsedId != null && roomCategories.any { it.id == parsedId }) {
+            parsedId
+        } else {
+            null
+        }
+        val generation = categorySelectionGeneration.incrementAndGet()
+        val pending = PendingCategorySelection(
+            targetId = resolvedTargetId,
+            generation = generation,
+            persisted = false,
+        )
+        _pendingSelectedCategory.value = pending
+        viewModelScope.launch {
+            categoryPersistMutex.withLock {
+                if (categorySelectionGeneration.get() != generation) return@withLock
+                try {
+                    categoryRepository.setSelectedCategoryId(resolvedTargetId)
+                    _pendingSelectedCategory.compareAndSet(pending, pending.copy(persisted = true))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _pendingSelectedCategory.compareAndSet(pending, null)
                 }
             }
         }
@@ -541,6 +632,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         selectedCat: BookshelfCategory,
         currentSettings: BookshelfSettings,
         relevanceScores: Map<Long, Int>,
+        readingProgressByBookId: Map<Long, Float>,
         indexLocale: BookshelfIndexLocale,
         bucketResolver: BookshelfTextBucketResolver,
     ): List<Book> {
@@ -555,6 +647,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val orderedComparator = bookshelfBookComparator(
             sortBy = currentSettings.sortBy,
             sortOrder = currentSettings.sortOrder,
+            readingProgressByBookId = readingProgressByBookId,
             indexLocale = indexLocale,
             textBucketResolver = bucketResolver,
         )
@@ -611,6 +704,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val subItems = buildSubGroupDisplayItems(
             parentGroup = primaryGroup,
             settings = snapshot.settings,
+            readingProgressByBookId = snapshot.sortProgressMap,
             indexLocale = _indexLocale.value,
             textBucketResolver = androidBookshelfTextBucketResolver(_indexLocale.value),
         )
@@ -998,6 +1092,7 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val allBooks: List<Book>,
         val queryAndEntityMatchedBooks: List<Book>,
         val readingStatusMap: Map<Long, BookshelfReadingStatusFilter>,
+        val sortProgressMap: Map<Long, Float>,
         val effectiveCategoryBookMap: Map<Long, Set<Long>>,
         val categoryPages: Map<String, BookshelfCategoryPageData>,
         val categoryBookCounts: Map<String, Int>,
@@ -1027,6 +1122,8 @@ class BookshelfViewModel(application: Application) : AndroidViewModel(applicatio
         val allCategories: List<BookshelfCategory> = BookshelfCategory.BUILT_IN,
         val selectedCategory: BookshelfCategory = BookshelfCategory.All,
         val settings: BookshelfSettings = BookshelfSettings.DEFAULT,
+        val baseSettings: BookshelfSettings = BookshelfSettings.DEFAULT,
+        val sortProgressMap: Map<Long, Float> = emptyMap(),
         val isInitialDataLoaded: Boolean = false,
         val availableFacets: BookshelfAvailableSearchFacets = BookshelfAvailableSearchFacets.EMPTY,
         val searchSuggestions: List<BookshelfSearchSuggestion> = emptyList()

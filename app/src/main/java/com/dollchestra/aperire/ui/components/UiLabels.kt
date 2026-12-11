@@ -9,6 +9,8 @@ import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfDisplayItem
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfListDensity
+import com.dollchestra.aperire.domain.library.BookshelfProgressIndicatorStyle
 import com.dollchestra.aperire.domain.library.BookshelfReadingStatusFilter
 import com.dollchestra.aperire.domain.library.BookshelfSearchScope
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
@@ -95,6 +97,22 @@ val BookshelfGridTitleDisplay.labelRes: Int
     }
 
 @get:StringRes
+val BookshelfListDensity.labelRes: Int
+    get() = when (this) {
+        BookshelfListDensity.Standard -> R.string.bookshelf_settings_list_density_standard
+        BookshelfListDensity.Compact -> R.string.bookshelf_settings_list_density_compact
+    }
+
+@get:StringRes
+val BookshelfProgressIndicatorStyle.labelRes: Int
+    get() = when (this) {
+        BookshelfProgressIndicatorStyle.Hidden -> R.string.bookshelf_settings_progress_hidden
+        BookshelfProgressIndicatorStyle.Ring -> R.string.bookshelf_settings_progress_ring
+        BookshelfProgressIndicatorStyle.BottomBar -> R.string.bookshelf_settings_progress_bottom_bar
+        BookshelfProgressIndicatorStyle.Badge -> R.string.bookshelf_settings_progress_badge
+    }
+
+@get:StringRes
 val BookshelfGroupBy.labelRes: Int
     get() = when (this) {
         BookshelfGroupBy.None -> R.string.bookshelf_group_by_none
@@ -130,6 +148,8 @@ val BookshelfSortBy.labelRes: Int
         BookshelfSortBy.Series -> R.string.bookshelf_settings_sort_series
         BookshelfSortBy.DateAdded -> R.string.bookshelf_settings_sort_date_added
         BookshelfSortBy.PublishDate -> R.string.bookshelf_settings_sort_publish_date
+        BookshelfSortBy.LastRead -> R.string.bookshelf_settings_sort_last_read
+        BookshelfSortBy.ReadingProgress -> R.string.bookshelf_settings_sort_reading_progress
     }
 
 @get:StringRes

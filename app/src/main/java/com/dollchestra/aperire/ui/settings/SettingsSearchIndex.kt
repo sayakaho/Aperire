@@ -233,7 +233,7 @@ private val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
         descRes = R.string.settings_category_bookshelf_desc,
         icon = AperireIcons.GridView,
         target = SettingsSearchTarget.OpenCategory(SettingsCategory.Bookshelf),
-        extraKeywords = listOf("grid", "list", "columns", "网格", "列表", "列数"),
+        extraKeywords = listOf("grid", "list", "columns", "density", "compact", "网格", "列表", "列数", "密度", "紧凑", "コンパクト"),
     ),
     SettingsSearchEntry(
         id = "bookshelf_cover",
@@ -242,7 +242,7 @@ private val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
         descRes = R.string.bookshelf_settings_show_progress_indicator,
         icon = AperireIcons.MenuBook,
         target = SettingsSearchTarget.OpenCategory(SettingsCategory.Bookshelf),
-        extraKeywords = listOf("3d", "cover", "progress", "badge", "封面", "进度", "拟物"),
+        extraKeywords = listOf("3d", "cover", "progress", "ring", "bar", "badge", "封面", "进度", "圆环", "进度条", "百分比", "拟物"),
     ),
     SettingsSearchEntry(
         id = "bookshelf_direct_reading",
@@ -261,6 +261,24 @@ private val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
         icon = AperireIcons.AutoStories,
         target = SettingsSearchTarget.OpenCategory(SettingsCategory.Bookshelf),
         extraKeywords = listOf("resume", "launch", "启动恢复", "继续阅读"),
+    ),
+    SettingsSearchEntry(
+        id = "bookshelf_startup_category",
+        group = SettingsSearchGroup.Bookshelf,
+        titleRes = R.string.bookshelf_settings_startup_category,
+        descRes = R.string.bookshelf_settings_startup_category_desc,
+        icon = AperireIcons.CollectionsBookmark,
+        target = SettingsSearchTarget.OpenCategory(SettingsCategory.Bookshelf),
+        extraKeywords = listOf("startup", "default", "category", "launch", "启动", "默认分类", "起動"),
+    ),
+    SettingsSearchEntry(
+        id = "bookshelf_unwrap_single_book_groups",
+        group = SettingsSearchGroup.Bookshelf,
+        titleRes = R.string.bookshelf_settings_unwrap_single_book_groups,
+        descRes = R.string.bookshelf_settings_unwrap_single_book_groups_desc,
+        icon = AperireIcons.FolderOpen,
+        target = SettingsSearchTarget.OpenCategory(SettingsCategory.Bookshelf),
+        extraKeywords = listOf("unwrap", "single", "folder", "group", "单书", "展开", "分组", "文件夹"),
     ),
     SettingsSearchEntry(
         id = "bookshelf_remember_category_view",

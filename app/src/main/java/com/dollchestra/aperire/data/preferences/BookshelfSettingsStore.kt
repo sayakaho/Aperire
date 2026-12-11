@@ -11,7 +11,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfListDensity
 import com.dollchestra.aperire.domain.library.BookshelfPinnedGroup
+import com.dollchestra.aperire.domain.library.BookshelfProgressIndicatorStyle
 import com.dollchestra.aperire.domain.library.BookshelfSettings
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfSortOrder
@@ -66,19 +68,22 @@ class BookshelfSettingsStore(context: Context) {
 
     private object Keys {
         val VIEW_MODE = stringPreferencesKey("view_mode")
+        val LIST_DENSITY = stringPreferencesKey("list_density")
         val GROUP_BY = stringPreferencesKey("group_by")
         val SUB_GROUP_BY = stringPreferencesKey("sub_group_by")
         val SUB_GROUP_STYLE = stringPreferencesKey("sub_group_style")
         val GRID_TITLE_DISPLAY = stringPreferencesKey("grid_title_display")
         val DIRECT_READING = booleanPreferencesKey("direct_reading")
         val RESUME_READER_ON_LAUNCH = booleanPreferencesKey("resume_reader_on_launch")
+        val STARTUP_CATEGORY_KEY = stringPreferencesKey("startup_category_key")
         val SKEUOMORPHIC_COVER = booleanPreferencesKey("skeuomorphic_cover")
-        val SHOW_PROGRESS_INDICATOR = booleanPreferencesKey("show_progress_indicator")
+        val PROGRESS_INDICATOR_STYLE = stringPreferencesKey("progress_indicator_style")
         val SHOW_IMPORT_ORIGIN_BADGE = booleanPreferencesKey("show_import_origin_badge")
         val GRID_COLUMNS = intPreferencesKey("grid_columns")
         val SORT_BY = stringPreferencesKey("sort_by")
         val SORT_ORDER = stringPreferencesKey("sort_order")
         val SHOW_CATEGORY_COUNT = booleanPreferencesKey("show_category_count")
+        val UNWRAP_SINGLE_BOOK_GROUPS = booleanPreferencesKey("unwrap_single_book_groups")
         val REMEMBER_CATEGORY_VIEW = booleanPreferencesKey("remember_category_view")
         val CATEGORY_VIEW_CONFIGS = stringPreferencesKey("category_view_configs")
         val GROUP_ALIAS_RULES = stringPreferencesKey("group_alias_rules")
@@ -100,6 +105,7 @@ class BookshelfSettingsStore(context: Context) {
         }
         .map { preferences ->
             val viewMode = preferences[Keys.VIEW_MODE].toEnumOrDefault(BookshelfSettings.DEFAULT.viewMode)
+            val listDensity = preferences[Keys.LIST_DENSITY].toEnumOrDefault(BookshelfSettings.DEFAULT.listDensity)
             val groupBy = preferences[Keys.GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.groupBy)
             val rawSubGroupBy = preferences[Keys.SUB_GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.subGroupBy)
             val subGroupBy = sanitizeSubGroupBy(groupBy, rawSubGroupBy)
@@ -107,13 +113,17 @@ class BookshelfSettingsStore(context: Context) {
             val gridTitleDisplay = preferences[Keys.GRID_TITLE_DISPLAY].toEnumOrDefault(BookshelfSettings.DEFAULT.gridTitleDisplay)
             val directReading = preferences[Keys.DIRECT_READING] ?: BookshelfSettings.DEFAULT.directReading
             val resumeReaderOnLaunch = preferences[Keys.RESUME_READER_ON_LAUNCH] ?: BookshelfSettings.DEFAULT.resumeReaderOnLaunch
+            val startupCategoryKey = preferences[Keys.STARTUP_CATEGORY_KEY]?.takeIf { it.isNotBlank() }
             val skeuomorphicCover = preferences[Keys.SKEUOMORPHIC_COVER] ?: BookshelfSettings.DEFAULT.skeuomorphicCover
-            val showProgressIndicator = preferences[Keys.SHOW_PROGRESS_INDICATOR] ?: BookshelfSettings.DEFAULT.showProgressIndicator
+            val progressIndicatorStyle = preferences[Keys.PROGRESS_INDICATOR_STYLE].toEnumOrDefault(
+                BookshelfSettings.DEFAULT.progressIndicatorStyle
+            )
             val showImportOriginBadge = preferences[Keys.SHOW_IMPORT_ORIGIN_BADGE] ?: BookshelfSettings.DEFAULT.showImportOriginBadge
             val gridColumns = preferences[Keys.GRID_COLUMNS] ?: BookshelfSettings.DEFAULT.gridColumns
             val sortBy = preferences[Keys.SORT_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.sortBy)
             val sortOrder = preferences[Keys.SORT_ORDER].toEnumOrDefault(BookshelfSettings.DEFAULT.sortOrder)
             val showCount = preferences[Keys.SHOW_CATEGORY_COUNT] ?: BookshelfSettings.DEFAULT.showCategoryCount
+            val unwrapSingleBookGroups = preferences[Keys.UNWRAP_SINGLE_BOOK_GROUPS] ?: BookshelfSettings.DEFAULT.unwrapSingleBookGroups
             val rememberCategoryView = preferences[Keys.REMEMBER_CATEGORY_VIEW] ?: BookshelfSettings.DEFAULT.rememberCategoryView
             val categoryViewConfigs = decodeCategoryViewConfigs(preferences[Keys.CATEGORY_VIEW_CONFIGS])
             val groupAliasRules = decodeGroupAliasRules(preferences[Keys.GROUP_ALIAS_RULES])
@@ -122,19 +132,22 @@ class BookshelfSettingsStore(context: Context) {
 
             BookshelfSettings(
                 viewMode = viewMode,
+                listDensity = listDensity,
                 groupBy = groupBy,
                 subGroupBy = subGroupBy,
                 subGroupStyle = subGroupStyle,
                 gridTitleDisplay = gridTitleDisplay,
                 directReading = directReading,
                 resumeReaderOnLaunch = resumeReaderOnLaunch,
+                startupCategoryKey = startupCategoryKey,
                 skeuomorphicCover = skeuomorphicCover,
-                showProgressIndicator = showProgressIndicator,
+                progressIndicatorStyle = progressIndicatorStyle,
                 showImportOriginBadge = showImportOriginBadge,
                 gridColumns = gridColumns,
                 sortBy = sortBy,
                 sortOrder = sortOrder,
                 showCategoryCount = showCount,
+                unwrapSingleBookGroups = unwrapSingleBookGroups,
                 rememberCategoryView = rememberCategoryView,
                 categoryViewConfigs = categoryViewConfigs,
                 groupAliasRules = groupAliasRules,
@@ -186,6 +199,8 @@ class BookshelfSettingsStore(context: Context) {
 
     suspend fun updateViewMode(mode: BookshelfViewMode) = updateKey(Keys.VIEW_MODE, mode.name)
 
+    suspend fun updateListDensity(density: BookshelfListDensity) = updateKey(Keys.LIST_DENSITY, density.name)
+
     suspend fun updateGroupBy(groupBy: BookshelfGroupBy) {
         context.bookshelfDataStore.edit { preferences ->
             val currentSub = preferences[Keys.SUB_GROUP_BY].toEnumOrDefault(BookshelfSettings.DEFAULT.subGroupBy)
@@ -231,19 +246,27 @@ class BookshelfSettingsStore(context: Context) {
                 return@edit
             }
             preferences[Keys.VIEW_MODE] = settings.viewMode.name
+            preferences[Keys.LIST_DENSITY] = settings.listDensity.name
             preferences[Keys.GROUP_BY] = settings.groupBy.name
             preferences[Keys.SUB_GROUP_BY] = effectiveSubGroupBy.name
             preferences[Keys.SUB_GROUP_STYLE] = settings.subGroupStyle.name
             preferences[Keys.GRID_TITLE_DISPLAY] = settings.gridTitleDisplay.name
             preferences[Keys.DIRECT_READING] = settings.directReading
             preferences[Keys.RESUME_READER_ON_LAUNCH] = settings.resumeReaderOnLaunch
+            val normalizedStartupKey = settings.startupCategoryKey?.takeIf { it.isNotBlank() }
+            if (normalizedStartupKey == null) {
+                preferences.remove(Keys.STARTUP_CATEGORY_KEY)
+            } else {
+                preferences[Keys.STARTUP_CATEGORY_KEY] = normalizedStartupKey
+            }
             preferences[Keys.SKEUOMORPHIC_COVER] = settings.skeuomorphicCover
-            preferences[Keys.SHOW_PROGRESS_INDICATOR] = settings.showProgressIndicator
+            preferences[Keys.PROGRESS_INDICATOR_STYLE] = settings.progressIndicatorStyle.name
             preferences[Keys.SHOW_IMPORT_ORIGIN_BADGE] = settings.showImportOriginBadge
             preferences[Keys.GRID_COLUMNS] = settings.gridColumns
             preferences[Keys.SORT_BY] = settings.sortBy.name
             preferences[Keys.SORT_ORDER] = settings.sortOrder.name
             preferences[Keys.SHOW_CATEGORY_COUNT] = settings.showCategoryCount
+            preferences[Keys.UNWRAP_SINGLE_BOOK_GROUPS] = settings.unwrapSingleBookGroups
             preferences[Keys.REMEMBER_CATEGORY_VIEW] = settings.rememberCategoryView
             preferences[Keys.CATEGORY_VIEW_CONFIGS] = encodedCategoryViews
             preferences[Keys.GROUP_ALIAS_RULES] = encodedAliases
@@ -263,9 +286,22 @@ class BookshelfSettingsStore(context: Context) {
         saveResumeOnLaunchMirror(context, enabled)
     }
 
+    suspend fun updateStartupCategoryKey(categoryKey: String?) {
+        val normalized = categoryKey?.takeIf { it.isNotBlank() }
+        context.bookshelfDataStore.edit { preferences ->
+            if (preferences[Keys.STARTUP_CATEGORY_KEY] == normalized) return@edit
+            if (normalized == null) {
+                preferences.remove(Keys.STARTUP_CATEGORY_KEY)
+            } else {
+                preferences[Keys.STARTUP_CATEGORY_KEY] = normalized
+            }
+        }
+    }
+
     suspend fun updateSkeuomorphicCover(enabled: Boolean) = updateKey(Keys.SKEUOMORPHIC_COVER, enabled)
 
-    suspend fun updateShowProgressIndicator(enabled: Boolean) = updateKey(Keys.SHOW_PROGRESS_INDICATOR, enabled)
+    suspend fun updateProgressIndicatorStyle(style: BookshelfProgressIndicatorStyle) =
+        updateKey(Keys.PROGRESS_INDICATOR_STYLE, style.name)
 
     suspend fun updateShowImportOriginBadge(enabled: Boolean) = updateKey(Keys.SHOW_IMPORT_ORIGIN_BADGE, enabled)
 
@@ -277,21 +313,25 @@ class BookshelfSettingsStore(context: Context) {
         encodedPinnedBooks: String,
         encodedPinnedGroups: String
     ): Boolean {
+        val normalizedStartupKey = settings.startupCategoryKey?.takeIf { it.isNotBlank() }
         val checks = listOf(
             this[Keys.VIEW_MODE] == settings.viewMode.name,
+            this[Keys.LIST_DENSITY] == settings.listDensity.name,
             this[Keys.GROUP_BY] == settings.groupBy.name,
             this[Keys.SUB_GROUP_BY] == effectiveSubGroupBy.name,
             this[Keys.SUB_GROUP_STYLE] == settings.subGroupStyle.name,
             this[Keys.GRID_TITLE_DISPLAY] == settings.gridTitleDisplay.name,
             this[Keys.DIRECT_READING] == settings.directReading,
             this[Keys.RESUME_READER_ON_LAUNCH] == settings.resumeReaderOnLaunch,
+            this[Keys.STARTUP_CATEGORY_KEY] == normalizedStartupKey,
             this[Keys.SKEUOMORPHIC_COVER] == settings.skeuomorphicCover,
-            this[Keys.SHOW_PROGRESS_INDICATOR] == settings.showProgressIndicator,
+            this[Keys.PROGRESS_INDICATOR_STYLE] == settings.progressIndicatorStyle.name,
             this[Keys.SHOW_IMPORT_ORIGIN_BADGE] == settings.showImportOriginBadge,
             this[Keys.GRID_COLUMNS] == settings.gridColumns,
             this[Keys.SORT_BY] == settings.sortBy.name,
             this[Keys.SORT_ORDER] == settings.sortOrder.name,
             this[Keys.SHOW_CATEGORY_COUNT] == settings.showCategoryCount,
+            this[Keys.UNWRAP_SINGLE_BOOK_GROUPS] == settings.unwrapSingleBookGroups,
             this[Keys.REMEMBER_CATEGORY_VIEW] == settings.rememberCategoryView,
             this[Keys.CATEGORY_VIEW_CONFIGS] == encodedCategoryViews,
             this[Keys.GROUP_ALIAS_RULES] == encodedAliases,
@@ -309,7 +349,18 @@ class BookshelfSettingsStore(context: Context) {
 
     suspend fun updateShowCategoryCount(showCount: Boolean) = updateKey(Keys.SHOW_CATEGORY_COUNT, showCount)
 
+    suspend fun updateUnwrapSingleBookGroups(enabled: Boolean) =
+        updateKey(Keys.UNWRAP_SINGLE_BOOK_GROUPS, enabled)
+
     suspend fun updateRememberCategoryView(enabled: Boolean) = updateKey(Keys.REMEMBER_CATEGORY_VIEW, enabled)
+
+    suspend fun clearCategoryViewConfigs() {
+        context.bookshelfDataStore.edit { preferences ->
+            if (preferences.contains(Keys.CATEGORY_VIEW_CONFIGS)) {
+                preferences.remove(Keys.CATEGORY_VIEW_CONFIGS)
+            }
+        }
+    }
 
     suspend fun updateCategoryViewConfig(
         categoryKey: String,
@@ -488,15 +539,18 @@ class BookshelfSettingsStore(context: Context) {
         val defaultSettings = BookshelfSettings.DEFAULT
         context.bookshelfDataStore.edit { preferences ->
             preferences[Keys.VIEW_MODE] = defaultSettings.viewMode.name
+            preferences[Keys.LIST_DENSITY] = defaultSettings.listDensity.name
             preferences[Keys.GRID_TITLE_DISPLAY] = defaultSettings.gridTitleDisplay.name
             preferences[Keys.GRID_COLUMNS] = defaultSettings.gridColumns
             preferences[Keys.SKEUOMORPHIC_COVER] = defaultSettings.skeuomorphicCover
-            preferences[Keys.SHOW_PROGRESS_INDICATOR] = defaultSettings.showProgressIndicator
+            preferences[Keys.PROGRESS_INDICATOR_STYLE] = defaultSettings.progressIndicatorStyle.name
             preferences[Keys.SHOW_IMPORT_ORIGIN_BADGE] = defaultSettings.showImportOriginBadge
             preferences[Keys.SHOW_CATEGORY_COUNT] = defaultSettings.showCategoryCount
+            preferences[Keys.UNWRAP_SINGLE_BOOK_GROUPS] = defaultSettings.unwrapSingleBookGroups
             preferences[Keys.REMEMBER_CATEGORY_VIEW] = defaultSettings.rememberCategoryView
             preferences[Keys.DIRECT_READING] = defaultSettings.directReading
             preferences[Keys.RESUME_READER_ON_LAUNCH] = defaultSettings.resumeReaderOnLaunch
+            preferences.remove(Keys.STARTUP_CATEGORY_KEY)
         }
         saveResumeOnLaunchMirror(context, defaultSettings.resumeReaderOnLaunch)
     }

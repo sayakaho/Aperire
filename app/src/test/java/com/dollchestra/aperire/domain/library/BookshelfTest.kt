@@ -41,18 +41,44 @@ class BookshelfTest {
     fun defaultSettings_haveExpectedDefaults() {
         val defaultSettings = BookshelfSettings()
         assertEquals(BookshelfViewMode.Grid, defaultSettings.viewMode)
+        assertEquals(BookshelfListDensity.Standard, defaultSettings.listDensity)
         assertEquals(BookshelfGroupBy.None, defaultSettings.groupBy)
         assertEquals(BookshelfGridTitleDisplay.SingleLine, defaultSettings.gridTitleDisplay)
         assertTrue(defaultSettings.directReading)
         assertTrue(defaultSettings.resumeReaderOnLaunch)
+        assertEquals(null, defaultSettings.startupCategoryKey)
         assertTrue(defaultSettings.skeuomorphicCover)
-        assertTrue(defaultSettings.showProgressIndicator)
+        assertEquals(BookshelfProgressIndicatorStyle.Ring, defaultSettings.progressIndicatorStyle)
         assertEquals(0, defaultSettings.gridColumns)
         assertEquals(BookshelfSortBy.DateAdded, defaultSettings.sortBy)
         assertEquals(BookshelfSortOrder.Descending, defaultSettings.sortOrder)
         assertFalse(defaultSettings.showCategoryCount)
+        assertFalse(defaultSettings.unwrapSingleBookGroups)
         assertFalse(defaultSettings.rememberCategoryView)
         assertTrue(defaultSettings.categoryViewConfigs.isEmpty())
+        assertFalse(defaultSettings.hasCustomPreferences())
+    }
+
+    @Test
+    fun hasCustomPreferences_andWithDefaultPreferences_coverNewSettings() {
+        val customized = BookshelfSettings(
+            listDensity = BookshelfListDensity.Compact,
+            progressIndicatorStyle = BookshelfProgressIndicatorStyle.BottomBar,
+            unwrapSingleBookGroups = true,
+            startupCategoryKey = BookshelfCategory.All.key,
+            categoryViewConfigs = mapOf(
+                BookshelfCategory.All.key to BookshelfCategoryViewConfig(viewMode = BookshelfViewMode.List)
+            ),
+        )
+        assertTrue(customized.hasCustomPreferences())
+
+        val reset = customized.withDefaultPreferences()
+        assertFalse(reset.hasCustomPreferences())
+        assertEquals(BookshelfListDensity.Standard, reset.listDensity)
+        assertEquals(BookshelfProgressIndicatorStyle.Ring, reset.progressIndicatorStyle)
+        assertFalse(reset.unwrapSingleBookGroups)
+        assertEquals(null, reset.startupCategoryKey)
+        assertEquals(1, reset.categoryViewConfigs.size)
     }
 
     @Test
@@ -174,18 +200,26 @@ class BookshelfTest {
     fun viewModeEnum_hasCorrectStringResources() {
         assertEquals(R.string.bookshelf_settings_view_grid, BookshelfViewMode.Grid.labelRes)
         assertEquals(R.string.bookshelf_settings_view_list, BookshelfViewMode.List.labelRes)
+        assertEquals(R.string.bookshelf_settings_list_density_standard, BookshelfListDensity.Standard.labelRes)
+        assertEquals(R.string.bookshelf_settings_list_density_compact, BookshelfListDensity.Compact.labelRes)
+        assertEquals(R.string.bookshelf_settings_progress_hidden, BookshelfProgressIndicatorStyle.Hidden.labelRes)
+        assertEquals(R.string.bookshelf_settings_progress_ring, BookshelfProgressIndicatorStyle.Ring.labelRes)
+        assertEquals(R.string.bookshelf_settings_progress_bottom_bar, BookshelfProgressIndicatorStyle.BottomBar.labelRes)
+        assertEquals(R.string.bookshelf_settings_progress_badge, BookshelfProgressIndicatorStyle.Badge.labelRes)
     }
 
     @Test
     fun sortByEnum_hasCorrectStringResourcesAndOrder() {
         val entries = BookshelfSortBy.entries
-        assertEquals(6, entries.size)
+        assertEquals(8, entries.size)
         assertEquals(BookshelfSortBy.Title, entries[0])
         assertEquals(BookshelfSortBy.FileName, entries[1])
         assertEquals(BookshelfSortBy.Author, entries[2])
         assertEquals(BookshelfSortBy.Series, entries[3])
         assertEquals(BookshelfSortBy.DateAdded, entries[4])
         assertEquals(BookshelfSortBy.PublishDate, entries[5])
+        assertEquals(BookshelfSortBy.LastRead, entries[6])
+        assertEquals(BookshelfSortBy.ReadingProgress, entries[7])
 
         assertEquals(R.string.bookshelf_settings_sort_book_title, BookshelfSortBy.Title.labelRes)
         assertEquals(R.string.bookshelf_settings_sort_file_name, BookshelfSortBy.FileName.labelRes)
@@ -193,6 +227,8 @@ class BookshelfTest {
         assertEquals(R.string.bookshelf_settings_sort_series, BookshelfSortBy.Series.labelRes)
         assertEquals(R.string.bookshelf_settings_sort_date_added, BookshelfSortBy.DateAdded.labelRes)
         assertEquals(R.string.bookshelf_settings_sort_publish_date, BookshelfSortBy.PublishDate.labelRes)
+        assertEquals(R.string.bookshelf_settings_sort_last_read, BookshelfSortBy.LastRead.labelRes)
+        assertEquals(R.string.bookshelf_settings_sort_reading_progress, BookshelfSortBy.ReadingProgress.labelRes)
     }
 
     @Test
@@ -235,6 +271,54 @@ class BookshelfTest {
         assertEquals(listOf(book2, book3, book1), sorted(BookshelfSortBy.Author, BookshelfSortOrder.Ascending))
         // 系列升序时空系列（book3）稳定破平到末尾
         assertEquals(listOf(book2, book1, book3), sorted(BookshelfSortBy.Series, BookshelfSortOrder.Ascending))
+        assertEquals(listOf(book1, book3, book2), sorted(BookshelfSortBy.LastRead, BookshelfSortOrder.Descending))
+        assertEquals(listOf(book2, book3, book1), sorted(BookshelfSortBy.LastRead, BookshelfSortOrder.Ascending))
+
+        val progressMap = mapOf(1L to 0.25f, 2L to 0.90f, 3L to 0.50f)
+        val byProgressDesc = list.sortedWith(
+            bookshelfBookComparator(
+                sortBy = BookshelfSortBy.ReadingProgress,
+                sortOrder = BookshelfSortOrder.Descending,
+                indexLocale = BookshelfIndexLocale.Pinyin,
+                readingProgressByBookId = progressMap,
+            )
+        )
+        assertEquals(listOf(book2, book3, book1), byProgressDesc)
+        val byProgressAsc = list.sortedWith(
+            bookshelfBookComparator(
+                sortBy = BookshelfSortBy.ReadingProgress,
+                sortOrder = BookshelfSortOrder.Ascending,
+                indexLocale = BookshelfIndexLocale.Pinyin,
+                readingProgressByBookId = progressMap,
+            )
+        )
+        assertEquals(listOf(book1, book3, book2), byProgressAsc)
+    }
+
+    @Test
+    fun buildBookshelfDisplayItems_unwrapSingleBookGroupsSettingAndProgressGroupSort() {
+        val multi1 = Book(id = 1L, title = "Series A 1", author = "Author Multi", totalChapters = 10, lastReadAt = 2000L)
+        val multi2 = Book(id = 2L, title = "Series A 2", author = "Author Multi", totalChapters = 10, lastReadAt = 1000L)
+        val solo = Book(id = 3L, title = "Solo Work", author = "Author Solo", totalChapters = 10, lastReadAt = 5000L)
+        val otherMulti1 = Book(id = 4L, title = "Other 1", author = "Author High", totalChapters = 10, lastReadAt = 4000L)
+        val otherMulti2 = Book(id = 5L, title = "Other 2", author = "Author High", totalChapters = 10, lastReadAt = 3000L)
+        val books = listOf(multi1, multi2, solo, otherMulti1, otherMulti2)
+        val progressMap = mapOf(1L to 0.2f, 2L to 0.4f, 3L to 0.9f, 4L to 0.8f, 5L to 0.6f)
+
+        val unwrapped = buildBookshelfDisplayItems(
+            books = books,
+            settings = BookshelfSettings(
+                groupBy = BookshelfGroupBy.Author,
+                sortBy = BookshelfSortBy.ReadingProgress,
+                sortOrder = BookshelfSortOrder.Descending,
+                unwrapSingleBookGroups = true,
+            ),
+            readingProgressByBookId = progressMap,
+        )
+        val groupItems = unwrapped.filterIsInstance<BookshelfDisplayItem.Group>()
+        val singleItems = unwrapped.filterIsInstance<BookshelfDisplayItem.SingleBook>()
+        assertEquals(listOf("Author High", "Author Multi"), groupItems.map { it.group.name })
+        assertEquals(listOf(solo.id), singleItems.map { it.book.id })
     }
 
     @Test

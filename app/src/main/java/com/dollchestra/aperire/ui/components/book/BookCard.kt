@@ -86,6 +86,8 @@ import com.dollchestra.aperire.domain.book.resolveImportOrigin
 import com.dollchestra.aperire.domain.library.BookGroup
 import com.dollchestra.aperire.domain.library.BookshelfGridTitleDisplay
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
+import com.dollchestra.aperire.domain.library.BookshelfListDensity
+import com.dollchestra.aperire.domain.library.BookshelfProgressIndicatorStyle
 import com.dollchestra.aperire.domain.library.BookshelfViewMode
 import com.dollchestra.aperire.domain.system.AppearanceSettings
 import com.dollchestra.aperire.domain.system.DarkModePreference
@@ -107,6 +109,7 @@ import kotlin.math.roundToInt
 
 object BookCardDefaults {
     val ListCardHeight: Dp = 140.dp
+    val CompactListCardHeight: Dp = 96.dp
     /**
      * 列表卡片外层阴影安全留白，由外层 [Modifier.animateItem] 容器承载以确保离屏淡入淡出不裁切 2D 阴影。
      * 上下留白之和等于列表项 10.dp 视觉间距，调用方需从列表 contentPadding / spacedBy 中等量扣减。
@@ -119,8 +122,17 @@ object BookCardDefaults {
     private val DarkCutEdgeColor = Color.White.copy(alpha = 0.08f)
     private val LightCutEdgeColor = Color.Black.copy(alpha = 0.05f)
 
-    fun resolveListCoverSizePx(density: Density): IntSize {
-        val heightPx = with(density) { (ListCardHeight - ListCardCoverVerticalPadding).toPx() }
+    fun listCardHeight(listDensity: BookshelfListDensity): Dp = when (listDensity) {
+        BookshelfListDensity.Standard -> ListCardHeight
+        BookshelfListDensity.Compact -> CompactListCardHeight
+    }
+
+    fun resolveListCoverSizePx(
+        density: Density,
+        listDensity: BookshelfListDensity = BookshelfListDensity.Standard,
+    ): IntSize {
+        val cardHeight = listCardHeight(listDensity)
+        val heightPx = with(density) { (cardHeight - ListCardCoverVerticalPadding).toPx() }
             .roundToInt()
             .coerceAtLeast(1)
         val widthPx = (heightPx * BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
@@ -137,9 +149,10 @@ object BookCardDefaults {
 @Immutable
 data class BookCardStyle(
     val skeuomorphicCover: Boolean = true,
-    val showProgressIndicator: Boolean = true,
+    val progressIndicatorStyle: BookshelfProgressIndicatorStyle = BookshelfProgressIndicatorStyle.Ring,
     val showImportOriginBadge: Boolean = true,
-    val gridTitleDisplay: BookshelfGridTitleDisplay = BookshelfGridTitleDisplay.SingleLine
+    val gridTitleDisplay: BookshelfGridTitleDisplay = BookshelfGridTitleDisplay.SingleLine,
+    val listDensity: BookshelfListDensity = BookshelfListDensity.Standard,
 ) {
     companion object {
         val Default = BookCardStyle()
@@ -307,6 +320,7 @@ fun BookGroupCard(
 private object BookCardTokens {
     val CardShape = RoundedCornerShape(12.dp)
     val GalleryItemWidth: Dp = 76.dp
+    val CompactGalleryItemWidth: Dp = 60.dp
     val SeriesHeadShape = RoundedCornerShape(
         topStart = CornerSize(50),
         bottomStart = CornerSize(50),
@@ -373,6 +387,14 @@ private fun GridBookCard(
     val importOrigin = remember(book.sourceUri) { book.resolveImportOrigin() }
     val showOriginBadge = style.showImportOriginBadge || isUploading
     val showUpdateDot = hasRemoteUpdate && !isInSelectionMode
+    val progressStyle = style.progressIndicatorStyle
+    val isCoverOnly = style.gridTitleDisplay == BookshelfGridTitleDisplay.CoverOnly
+    val showCoverProgressOverlay = when (progressStyle) {
+        BookshelfProgressIndicatorStyle.Hidden -> false
+        BookshelfProgressIndicatorStyle.Ring -> isCoverOnly
+        BookshelfProgressIndicatorStyle.BottomBar,
+        BookshelfProgressIndicatorStyle.Badge -> true
+    }
 
     GridCardShell(
         onClick = onClick,
@@ -393,7 +415,7 @@ private fun GridBookCard(
                 targetSizePx = coverTargetSizePx
             )
         },
-        coverFaceOverlay = if (showOriginBadge || showUpdateDot) {
+        coverFaceOverlay = if (showOriginBadge || showUpdateDot || showCoverProgressOverlay) {
             {
                 if (showUpdateDot) {
                     RemoteUpdateIndicatorDot(
@@ -403,14 +425,44 @@ private fun GridBookCard(
                     )
                 }
                 if (showOriginBadge) {
+                    val bottomOffset = if (progressStyle == BookshelfProgressIndicatorStyle.BottomBar) 9.dp else 6.dp
                     BookCoverOriginBadge(
                         origin = importOrigin,
                         isUploading = isUploading,
                         uploadProgress = uploadProgress,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(6.dp)
+                            .padding(end = 6.dp, bottom = bottomOffset)
                     )
+                }
+                when (progressStyle) {
+                    BookshelfProgressIndicatorStyle.BottomBar -> {
+                        CoverBottomProgressBar(
+                            progress = progressPercent,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                        )
+                    }
+                    BookshelfProgressIndicatorStyle.Badge -> {
+                        CoverProgressBadge(
+                            progress = progressPercent,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(6.dp)
+                        )
+                    }
+                    BookshelfProgressIndicatorStyle.Ring -> {
+                        if (isCoverOnly) {
+                            CoverProgressRingBadge(
+                                progress = progressPercent,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(6.dp)
+                            )
+                        }
+                    }
+                    BookshelfProgressIndicatorStyle.Hidden -> Unit
                 }
             }
         } else {
@@ -426,7 +478,7 @@ private fun GridBookCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            if (style.showProgressIndicator) {
+            if (progressStyle == BookshelfProgressIndicatorStyle.Ring) {
                 Spacer(modifier = Modifier.width(6.dp))
                 CompactCircularProgressIndicator(
                     progress = progressPercent,
@@ -462,13 +514,16 @@ private fun ListBookCard(
         isSelectionActive = isInSelectionMode || selectionState.isActive,
         isPinned = isPinned
     )
+    val isCompact = style.listDensity == BookshelfListDensity.Compact
+    val cardHeight = BookCardDefaults.listCardHeight(style.listDensity)
     val density = LocalDensity.current
-    val resolvedCoverSizePx = coverTargetSizePx ?: remember(density) {
-        BookCardDefaults.resolveListCoverSizePx(density)
+    val resolvedCoverSizePx = coverTargetSizePx ?: remember(density, style.listDensity) {
+        BookCardDefaults.resolveListCoverSizePx(density, style.listDensity)
     }
     val importOrigin = remember(book.sourceUri) { book.resolveImportOrigin() }
     val showOriginBadge = style.showImportOriginBadge || isUploading
     val faceInset = if (style.skeuomorphicCover) PageBlockDepth else 0.dp
+    val progressStyle = style.progressIndicatorStyle
 
     ListCardShell(
         onClick = onClick,
@@ -477,7 +532,7 @@ private fun ListBookCard(
         selectionState = selectionState,
         isInSelectionMode = isInSelectionMode,
         modifier = modifier,
-        cardModifier = Modifier.height(BookCardDefaults.ListCardHeight),
+        cardModifier = Modifier.height(cardHeight),
         onPressDown = onPressDown
     ) {
         Row(
@@ -514,7 +569,7 @@ private fun ListBookCard(
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(if (isCompact) 10.dp else 12.dp))
 
             Column(
                 modifier = Modifier
@@ -529,7 +584,7 @@ private fun ListBookCard(
                     Text(
                         text = book.title,
                         style = BookCardTokens.ListTitleStyle,
-                        maxLines = 2,
+                        maxLines = if (isCompact) 1 else 2,
                         overflow = TextOverflow.Ellipsis
                     )
 
@@ -543,7 +598,7 @@ private fun ListBookCard(
                         )
                     }
 
-                    if (!book.description.isNullOrBlank()) {
+                    if (!isCompact && !book.description.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = book.description,
@@ -556,96 +611,164 @@ private fun ListBookCard(
 
                 Column(
                     verticalArrangement = Arrangement.Bottom,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 36.dp)
+                    modifier = if (isCompact) {
+                        Modifier.fillMaxWidth()
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 36.dp)
+                    }
                 ) {
-                    if (style.showProgressIndicator) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            CompactLinearProgressIndicator(
-                                progress = progressPercent,
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                modifier = Modifier.weight(1f)
-                            )
-
-                            Text(
-                                text = stringResource(R.string.stats_progress_percent, (progressPercent * 100).toInt()),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontFeatureSettings = "tnum"
-                                ),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-
-                    val hasSeries = !book.series.isNullOrBlank()
-                    val hasPosition = book.seriesPosition != null
-                    if (hasSeries || hasPosition) {
-                        if (style.showProgressIndicator) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            if (hasSeries) {
-                                val seriesShape = if (hasPosition) BookCardTokens.SeriesHeadShape else PillShape
-                                val seriesBackgroundColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                                Box(
-                                    contentAlignment = Alignment.CenterStart,
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .clip(seriesShape)
-                                        .background(seriesBackgroundColor)
-                                        .padding(
-                                            start = 8.dp,
-                                            end = if (hasPosition) 6.dp else 8.dp,
-                                            top = 2.dp,
-                                            bottom = 2.dp
-                                        )
-                                ) {
-                                    Text(
-                                        text = book.series,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            if (hasPosition) {
-                                val positionShape = if (hasSeries) BookCardTokens.SeriesTailShape else PillShape
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .clip(positionShape)
-                                        .background(MaterialTheme.colorScheme.tertiaryContainer)
-                                        .padding(
-                                            start = if (hasSeries) 6.dp else 8.dp,
-                                            end = 8.dp,
-                                            top = 2.dp,
-                                            bottom = 2.dp
-                                        )
-                                ) {
-                                    Text(
-                                        text = formatSeriesPosition(book.seriesPosition),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    ListBookProgressSection(
+                        progressPercent = progressPercent,
+                        progressStyle = progressStyle,
+                    )
+                    ListBookSeriesSection(
+                        series = book.series,
+                        seriesPosition = book.seriesPosition,
+                        topSpacer = if (progressStyle.isVisible) (if (isCompact) 3.dp else 4.dp) else 0.dp,
+                    )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListBookProgressSection(
+    progressPercent: Float,
+    progressStyle: BookshelfProgressIndicatorStyle,
+) {
+    val percentInt = (progressPercent.coerceIn(0f, 1f) * 100f).roundToInt()
+    when (progressStyle) {
+        BookshelfProgressIndicatorStyle.Hidden -> Unit
+        BookshelfProgressIndicatorStyle.BottomBar -> {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CompactLinearProgressIndicator(
+                    progress = progressPercent,
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Text(
+                    text = stringResource(R.string.stats_progress_percent, percentInt),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        BookshelfProgressIndicatorStyle.Ring -> {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                CompactCircularProgressIndicator(
+                    progress = progressPercent,
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    modifier = Modifier.size(14.dp)
+                )
+
+                Text(
+                    text = stringResource(R.string.stats_progress_percent, percentInt),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        BookshelfProgressIndicatorStyle.Badge -> {
+            Box(
+                modifier = Modifier
+                    .clip(PillShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
+                    .padding(horizontal = 7.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.stats_progress_percent, percentInt),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListBookSeriesSection(
+    series: String?,
+    seriesPosition: Float?,
+    topSpacer: Dp,
+) {
+    val hasSeries = !series.isNullOrBlank()
+    val hasPosition = seriesPosition != null
+    if (!hasSeries && !hasPosition) return
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.padding(top = topSpacer)
+    ) {
+        if (hasSeries) {
+            val seriesShape = if (hasPosition) BookCardTokens.SeriesHeadShape else PillShape
+            val seriesBackgroundColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .clip(seriesShape)
+                    .background(seriesBackgroundColor)
+                    .padding(
+                        start = 8.dp,
+                        end = if (hasPosition) 6.dp else 8.dp,
+                        top = 2.dp,
+                        bottom = 2.dp
+                    )
+            ) {
+                Text(
+                    text = series,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (hasPosition) {
+            val positionShape = if (hasSeries) BookCardTokens.SeriesTailShape else PillShape
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(positionShape)
+                    .background(MaterialTheme.colorScheme.tertiaryContainer)
+                    .padding(
+                        start = if (hasSeries) 6.dp else 8.dp,
+                        end = 8.dp,
+                        top = 2.dp,
+                        bottom = 2.dp
+                    )
+            ) {
+                Text(
+                    text = formatSeriesPosition(seriesPosition),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -727,9 +850,11 @@ private fun ListBookGroupCard(
     val currentOnBookClick by rememberUpdatedState(onBookClick)
     val currentOnBookLongClick by rememberUpdatedState(onBookLongClick)
 
+    val isCompact = style.listDensity == BookshelfListDensity.Compact
+    val galleryItemWidth = if (isCompact) BookCardTokens.CompactGalleryItemWidth else BookCardTokens.GalleryItemWidth
     val density = LocalDensity.current
-    val galleryTargetSizePx = remember(density) {
-        val widthPx = with(density) { BookCardTokens.GalleryItemWidth.toPx() }.roundToInt().coerceAtLeast(1)
+    val galleryTargetSizePx = remember(density, galleryItemWidth) {
+        val widthPx = with(density) { galleryItemWidth.toPx() }.roundToInt().coerceAtLeast(1)
         val heightPx = (widthPx / BUNKOBON_ASPECT_RATIO).roundToInt().coerceAtLeast(1)
         IntSize(widthPx, heightPx)
     }
@@ -746,7 +871,12 @@ private fun ListBookGroupCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp)
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = if (isCompact) 10.dp else 12.dp,
+                        bottom = if (isCompact) 6.dp else 8.dp
+                    )
             ) {
                 Text(
                     text = group.resolveDisplayName(),
@@ -807,8 +937,8 @@ private fun ListBookGroupCard(
             }
 
             LazyRow(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = if (isCompact) 10.dp else 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(group.books, key = { it.id }, contentType = { "gallery_book" }) { book ->
@@ -838,6 +968,7 @@ private fun ListBookGroupCard(
                         uploadProgress = bookUploadProgress,
                         hasRemoteUpdate = book.bookUuid in unreadUpdateBookUuids,
                         targetSizePx = galleryTargetSizePx,
+                        itemWidth = galleryItemWidth,
                         modifier = Modifier.animateItem(
                             fadeInSpec = MotionTokens.SmoothPlacementFloat,
                             placementSpec = MotionTokens.ItemReorderPlacement,
@@ -1131,6 +1262,7 @@ private fun GalleryBookItem(
     uploadProgress: Float?,
     targetSizePx: IntSize,
     modifier: Modifier = Modifier,
+    itemWidth: Dp = BookCardTokens.GalleryItemWidth,
     hasRemoteUpdate: Boolean = false,
 ) {
     val coverShape = bookCoverShape(skeuomorphic)
@@ -1150,7 +1282,7 @@ private fun GalleryBookItem(
 
     Box(
         modifier = modifier
-            .width(BookCardTokens.GalleryItemWidth)
+            .width(itemWidth)
             .aspectRatio(BUNKOBON_ASPECT_RATIO)
             .graphicsLayer {
                 val scale = scaleState.value
@@ -1417,6 +1549,81 @@ private fun SelectionBadge(
                 modifier = Modifier.size(16.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun CoverBottomProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    val trackColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.36f)
+    val fillColor = MaterialTheme.colorScheme.primary
+    Spacer(
+        modifier = modifier
+            .height(3.dp)
+            .drawWithCache {
+                val fillWidth = size.width * clampedProgress
+                onDrawBehind {
+                    drawRect(color = trackColor, size = size)
+                    if (fillWidth > 0f) {
+                        drawRect(
+                            color = fillColor,
+                            size = Size(width = fillWidth, height = size.height)
+                        )
+                    }
+                }
+            }
+    )
+}
+
+@Composable
+private fun CoverProgressBadge(
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    val percentInt = (progress.coerceIn(0f, 1f) * 100f).roundToInt()
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(PillShape)
+            .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.82f))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.stats_progress_percent, percentInt),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Bold,
+                fontFeatureSettings = "tnum"
+            ),
+            color = MaterialTheme.colorScheme.inverseOnSurface,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun CoverProgressRingBadge(
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(20.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.80f))
+    ) {
+        CompactCircularProgressIndicator(
+            progress = progress,
+            color = MaterialTheme.colorScheme.inversePrimary,
+            trackColor = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.28f),
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(13.dp)
+        )
     }
 }
 

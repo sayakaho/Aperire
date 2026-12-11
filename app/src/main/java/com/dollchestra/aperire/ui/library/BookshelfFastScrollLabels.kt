@@ -11,6 +11,7 @@ import com.dollchestra.aperire.domain.library.BookshelfIndexLocale
 import com.dollchestra.aperire.domain.library.BookshelfSortBy
 import com.dollchestra.aperire.domain.library.BookshelfTextBucketResolver
 import com.dollchestra.aperire.domain.library.bookshelfTextBucketResolver
+import com.dollchestra.aperire.domain.library.groupAverageReadingProgress
 import com.dollchestra.aperire.domain.library.parsePublishDateSortKey
 import com.dollchestra.aperire.domain.library.resolveBookSortText
 import com.dollchestra.aperire.domain.library.resolveBookshelfIndexLocale
@@ -90,6 +91,7 @@ internal fun buildBookshelfFastScrollLabels(
     yearMonthFormatter: DateTimeFormatter,
     monthDayFormatter: DateTimeFormatter = yearMonthFormatter,
     ungroupedLabelResolver: (BookshelfGroupBy) -> String,
+    readingProgressByBookId: Map<Long, Float> = emptyMap(),
     indexLocale: BookshelfIndexLocale = BookshelfIndexLocale.Pinyin,
     bucketResolver: BookshelfTextBucketResolver = androidBookshelfTextBucketResolver(indexLocale),
     zoneId: ZoneId = ZoneId.systemDefault(),
@@ -125,6 +127,7 @@ internal fun buildBookshelfFastScrollLabels(
             yearMonthFormatter = yearMonthFormatter,
             monthDayFormatter = monthDayFormatter,
             ungroupedLabelResolver = ungroupedLabelResolver,
+            readingProgressByBookId = readingProgressByBookId,
             indexLocale = indexLocale,
             bucketResolver = bucketResolver,
             zoneId = zoneId,
@@ -156,6 +159,7 @@ private fun buildSortedFastScrollLabels(
     yearMonthFormatter: DateTimeFormatter,
     monthDayFormatter: DateTimeFormatter,
     ungroupedLabelResolver: (BookshelfGroupBy) -> String,
+    readingProgressByBookId: Map<Long, Float>,
     indexLocale: BookshelfIndexLocale,
     bucketResolver: BookshelfTextBucketResolver,
     zoneId: ZoneId,
@@ -169,17 +173,24 @@ private fun buildSortedFastScrollLabels(
     val usePinnedBucket = hasPinnedItems && hasUnpinnedItems && pinnedLabel.isNotBlank()
     val dateProbeItems = if (usePinnedBucket) items.filterNot { it.isPinned } else items
 
-    val dateAddedState = if (mode.sortBy == BookshelfSortBy.DateAdded) {
-        resolveAdaptiveDateAddedState(
+    val adaptiveDateState = when (mode.sortBy) {
+        BookshelfSortBy.DateAdded -> resolveAdaptiveEpochDateState(
             items = dateProbeItems,
+            epochMillisOfBook = { it.createdAt },
             yearMonthFormatter = yearMonthFormatter,
             monthDayFormatter = monthDayFormatter,
             zoneId = zoneId,
         )
-    } else {
-        null
+        BookshelfSortBy.LastRead -> resolveAdaptiveEpochDateState(
+            items = dateProbeItems,
+            epochMillisOfBook = { it.lastReadAt },
+            yearMonthFormatter = yearMonthFormatter,
+            monthDayFormatter = monthDayFormatter,
+            zoneId = zoneId,
+        )
+        else -> null
     }
-    if (dateAddedState == AdaptiveDateAddedState.AllSameDay) {
+    if (adaptiveDateState == AdaptiveEpochDateState.AllSameDay) {
         return if (usePinnedBucket) {
             List(items.size) { index ->
                 if (items[index].isPinned) pinnedLabel else "${index + 1} / ${items.size}"
@@ -188,9 +199,9 @@ private fun buildSortedFastScrollLabels(
             buildPositionFallbackLabels(items.size)
         }
     }
-    val dateAddedFormatter = (dateAddedState as? AdaptiveDateAddedState.UseFormatter)?.formatter
+    val epochDateFormatter = (adaptiveDateState as? AdaptiveEpochDateState.UseFormatter)?.formatter
         ?: yearMonthFormatter
-    val effectiveSortBy = if (dateAddedState == AdaptiveDateAddedState.AllMissing) {
+    val effectiveSortBy = if (adaptiveDateState == AdaptiveEpochDateState.AllMissing) {
         BookshelfSortBy.Title
     } else {
         mode.sortBy
@@ -201,9 +212,10 @@ private fun buildSortedFastScrollLabels(
         usePinnedBucket = usePinnedBucket,
         pinnedLabel = pinnedLabel,
         sortBy = effectiveSortBy,
+        readingProgressByBookId = readingProgressByBookId,
         indexLocale = indexLocale,
         bucketResolver = bucketResolver,
-        dateAddedFormatter = dateAddedFormatter,
+        epochDateFormatter = epochDateFormatter,
         ungroupedLabelResolver = ungroupedLabelResolver,
         ungroupedPrefixForSingleBook = ungroupedPrefix,
         zoneId = zoneId,
@@ -212,7 +224,7 @@ private fun buildSortedFastScrollLabels(
         return labels
     }
 
-    // 主排序维度全页落入同一桶时，若次级排序已按 Title 排好（Author/Series/PublishDate），优先降级到 Title 索引。
+    // 主排序维度全页落入同一桶时，若次级排序已按 Title 排好，优先降级到 Title 索引。
     if (effectiveSortBy != BookshelfSortBy.Title &&
         effectiveSortBy != BookshelfSortBy.FileName &&
         effectiveSortBy != BookshelfSortBy.DateAdded
@@ -222,9 +234,10 @@ private fun buildSortedFastScrollLabels(
             usePinnedBucket = usePinnedBucket,
             pinnedLabel = pinnedLabel,
             sortBy = BookshelfSortBy.Title,
+            readingProgressByBookId = readingProgressByBookId,
             indexLocale = indexLocale,
             bucketResolver = bucketResolver,
-            dateAddedFormatter = dateAddedFormatter,
+            epochDateFormatter = epochDateFormatter,
             ungroupedLabelResolver = ungroupedLabelResolver,
             ungroupedPrefixForSingleBook = ungroupedPrefix,
             zoneId = zoneId,
@@ -241,9 +254,10 @@ private fun mapSortedDisplayItemLabels(
     usePinnedBucket: Boolean,
     pinnedLabel: String,
     sortBy: BookshelfSortBy,
+    readingProgressByBookId: Map<Long, Float>,
     indexLocale: BookshelfIndexLocale,
     bucketResolver: BookshelfTextBucketResolver,
-    dateAddedFormatter: DateTimeFormatter,
+    epochDateFormatter: DateTimeFormatter,
     ungroupedLabelResolver: (BookshelfGroupBy) -> String,
     ungroupedPrefixForSingleBook: String?,
     zoneId: ZoneId,
@@ -255,9 +269,10 @@ private fun mapSortedDisplayItemLabels(
         resolveSortedDisplayItemLabel(
             item = item,
             sortBy = sortBy,
+            readingProgressByBookId = readingProgressByBookId,
             indexLocale = indexLocale,
             bucketResolver = bucketResolver,
-            dateAddedFormatter = dateAddedFormatter,
+            epochDateFormatter = epochDateFormatter,
             ungroupedLabelResolver = ungroupedLabelResolver,
             ungroupedPrefixForSingleBook = ungroupedPrefixForSingleBook,
             zoneId = zoneId,
@@ -265,10 +280,10 @@ private fun mapSortedDisplayItemLabels(
     }
 }
 
-private sealed interface AdaptiveDateAddedState {
-    data class UseFormatter(val formatter: DateTimeFormatter) : AdaptiveDateAddedState
-    data object AllSameDay : AdaptiveDateAddedState
-    data object AllMissing : AdaptiveDateAddedState
+private sealed interface AdaptiveEpochDateState {
+    data class UseFormatter(val formatter: DateTimeFormatter) : AdaptiveEpochDateState
+    data object AllSameDay : AdaptiveEpochDateState
+    data object AllMissing : AdaptiveEpochDateState
 }
 
 private fun buildPositionFallbackLabels(total: Int): List<String> =
@@ -284,50 +299,60 @@ private fun hasSingleDistinctLabel(labels: List<String>): Boolean {
 }
 
 /**
- * `DateAdded` 自适应粒度：跨月用年月、同月跨天用月日、全在同一天退化为位置序号、全缺失则回落到 `Title` 索引。
+ * 时间戳自适应粒度：跨月用年月、同月跨天用月日、全在同一天退化为位置序号、全缺失则回落到 `Title` 索引。
  */
-private fun resolveAdaptiveDateAddedState(
+private fun resolveAdaptiveEpochDateState(
     items: List<BookshelfDisplayItem>,
+    epochMillisOfBook: (com.dollchestra.aperire.domain.book.Book) -> Long,
     yearMonthFormatter: DateTimeFormatter,
     monthDayFormatter: DateTimeFormatter,
     zoneId: ZoneId,
-): AdaptiveDateAddedState {
+): AdaptiveEpochDateState {
     val distinctMonths = HashSet<YearMonth>(2)
     val distinctDays = HashSet<LocalDate>(2)
     var hasValidDate = false
     for (item in items) {
         val epochMillis = when (item) {
-            is BookshelfDisplayItem.SingleBook -> item.book.createdAt
-            is BookshelfDisplayItem.Group -> item.group.books.maxOfOrNull { it.createdAt } ?: 0L
+            is BookshelfDisplayItem.SingleBook -> epochMillisOfBook(item.book)
+            is BookshelfDisplayItem.Group -> item.group.books.maxOfOrNull(epochMillisOfBook) ?: 0L
             is BookshelfDisplayItem.SectionHeader -> 0L
         }
         if (epochMillis <= 0L) continue
         hasValidDate = true
         val zonedDate = Instant.ofEpochMilli(epochMillis).atZone(zoneId).toLocalDate()
         distinctMonths.add(YearMonth.from(zonedDate))
-        if (distinctMonths.size >= 2) return AdaptiveDateAddedState.UseFormatter(yearMonthFormatter)
+        if (distinctMonths.size >= 2) return AdaptiveEpochDateState.UseFormatter(yearMonthFormatter)
         distinctDays.add(zonedDate)
     }
     return when {
-        !hasValidDate -> AdaptiveDateAddedState.AllMissing
-        distinctDays.size >= 2 -> AdaptiveDateAddedState.UseFormatter(monthDayFormatter)
-        else -> AdaptiveDateAddedState.AllSameDay
+        !hasValidDate -> AdaptiveEpochDateState.AllMissing
+        distinctDays.size >= 2 -> AdaptiveEpochDateState.UseFormatter(monthDayFormatter)
+        else -> AdaptiveEpochDateState.AllSameDay
     }
 }
 
 private fun resolveSortedDisplayItemLabel(
     item: BookshelfDisplayItem,
     sortBy: BookshelfSortBy,
+    readingProgressByBookId: Map<Long, Float>,
     indexLocale: BookshelfIndexLocale,
     bucketResolver: BookshelfTextBucketResolver,
-    dateAddedFormatter: DateTimeFormatter,
+    epochDateFormatter: DateTimeFormatter,
     ungroupedLabelResolver: (BookshelfGroupBy) -> String,
     ungroupedPrefixForSingleBook: String?,
     zoneId: ZoneId,
 ): String = when (item) {
     is BookshelfDisplayItem.SectionHeader -> item.title ?: ungroupedLabelResolver(item.subGroupType)
     is BookshelfDisplayItem.SingleBook -> {
-        val base = resolveSingleBookLabel(item, sortBy, indexLocale, bucketResolver, dateAddedFormatter, zoneId)
+        val base = resolveSingleBookLabel(
+            item = item,
+            sortBy = sortBy,
+            readingProgressByBookId = readingProgressByBookId,
+            indexLocale = indexLocale,
+            bucketResolver = bucketResolver,
+            epochDateFormatter = epochDateFormatter,
+            zoneId = zoneId,
+        )
         if (ungroupedPrefixForSingleBook == null || base.isBlank()) {
             base
         } else {
@@ -335,7 +360,15 @@ private fun resolveSortedDisplayItemLabel(
         }
     }
     is BookshelfDisplayItem.Group ->
-        resolveGroupLabel(item, sortBy, indexLocale, bucketResolver, dateAddedFormatter, zoneId)
+        resolveGroupLabel(
+            item = item,
+            sortBy = sortBy,
+            readingProgressByBookId = readingProgressByBookId,
+            indexLocale = indexLocale,
+            bucketResolver = bucketResolver,
+            epochDateFormatter = epochDateFormatter,
+            zoneId = zoneId,
+        )
 }
 
 private fun resolveTitleFallbackBucket(
@@ -355,9 +388,10 @@ private fun resolveTitleFallbackBucket(
 private fun resolveSingleBookLabel(
     item: BookshelfDisplayItem.SingleBook,
     sortBy: BookshelfSortBy,
+    readingProgressByBookId: Map<Long, Float>,
     indexLocale: BookshelfIndexLocale,
     bucketResolver: BookshelfTextBucketResolver,
-    dateAddedFormatter: DateTimeFormatter,
+    epochDateFormatter: DateTimeFormatter,
     zoneId: ZoneId,
 ): String {
     val book = item.book
@@ -376,7 +410,7 @@ private fun resolveSingleBookLabel(
         }
         BookshelfSortBy.DateAdded -> {
             if (book.createdAt > 0L) {
-                dateAddedFormatter.format(Instant.ofEpochMilli(book.createdAt).atZone(zoneId))
+                epochDateFormatter.format(Instant.ofEpochMilli(book.createdAt).atZone(zoneId))
             } else {
                 titleFallback()
             }
@@ -384,15 +418,24 @@ private fun resolveSingleBookLabel(
         BookshelfSortBy.PublishDate -> {
             parsePublishDateSortKey(book.publishDate)?.formatBucketLabel() ?: titleFallback()
         }
+        BookshelfSortBy.LastRead -> {
+            if (book.lastReadAt > 0L) {
+                epochDateFormatter.format(Instant.ofEpochMilli(book.lastReadAt).atZone(zoneId))
+            } else {
+                MISSING_DATE_BUCKET
+            }
+        }
+        BookshelfSortBy.ReadingProgress -> formatProgressBucketLabel(readingProgressByBookId[book.id] ?: 0f)
     }
 }
 
 private fun resolveGroupLabel(
     item: BookshelfDisplayItem.Group,
     sortBy: BookshelfSortBy,
+    readingProgressByBookId: Map<Long, Float>,
     indexLocale: BookshelfIndexLocale,
     bucketResolver: BookshelfTextBucketResolver,
-    dateAddedFormatter: DateTimeFormatter,
+    epochDateFormatter: DateTimeFormatter,
     zoneId: ZoneId,
 ): String {
     val group = item.group
@@ -412,7 +455,7 @@ private fun resolveGroupLabel(
         BookshelfSortBy.DateAdded -> {
             val latest = group.books.maxOfOrNull { it.createdAt } ?: 0L
             if (latest > 0L) {
-                dateAddedFormatter.format(Instant.ofEpochMilli(latest).atZone(zoneId))
+                epochDateFormatter.format(Instant.ofEpochMilli(latest).atZone(zoneId))
             } else {
                 titleFallback()
             }
@@ -421,7 +464,23 @@ private fun resolveGroupLabel(
             val latest = group.books.mapNotNull { parsePublishDateSortKey(it.publishDate) }.maxOrNull()
             latest?.formatBucketLabel() ?: titleFallback()
         }
+        BookshelfSortBy.LastRead -> {
+            val latest = group.books.maxOfOrNull { it.lastReadAt } ?: 0L
+            if (latest > 0L) {
+                epochDateFormatter.format(Instant.ofEpochMilli(latest).atZone(zoneId))
+            } else {
+                MISSING_DATE_BUCKET
+            }
+        }
+        BookshelfSortBy.ReadingProgress ->
+            formatProgressBucketLabel(groupAverageReadingProgress(group.books, readingProgressByBookId))
     }
+}
+
+private fun formatProgressBucketLabel(progress: Float): String {
+    val clampedPercent = ((progress.takeIf { it.isFinite() } ?: 0f).coerceIn(0f, 1f) * 100f).toInt()
+    val bucket = (clampedPercent / 10) * 10
+    return "$bucket%"
 }
 
 private fun formatSeriesVolumeLabel(position: Float?): String? {
@@ -438,6 +497,7 @@ private fun formatSeriesVolumeLabel(position: Float?): String? {
 internal fun rememberBookshelfFastScrollLabels(
     items: List<BookshelfDisplayItem>,
     mode: BookshelfFastScrollMode,
+    readingProgressByBookId: Map<Long, Float> = emptyMap(),
 ): List<String> {
     val indexLocale = resolveBookshelfIndexLocale(currentJavaLocale)
     val bucketResolver = androidBookshelfTextBucketResolver(indexLocale)
@@ -449,10 +509,16 @@ internal fun rememberBookshelfFastScrollLabels(
     val ungroupedOrigin = stringResource(BookshelfGroupBy.Origin.ungroupedSectionLabelRes)
     val ungroupedDefault = stringResource(BookshelfGroupBy.None.ungroupedSectionLabelRes)
     val pinnedLabel = stringResource(R.string.bookshelf_fast_scroll_pinned)
+    val effectiveProgressMap = if (mode is BookshelfFastScrollMode.Sorted && mode.sortBy == BookshelfSortBy.ReadingProgress) {
+        readingProgressByBookId
+    } else {
+        emptyMap()
+    }
 
     return remember(
         items,
         mode,
+        effectiveProgressMap,
         indexLocale,
         bucketResolver,
         yearMonthFormatter,
@@ -469,6 +535,7 @@ internal fun rememberBookshelfFastScrollLabels(
             mode = mode,
             yearMonthFormatter = yearMonthFormatter,
             monthDayFormatter = monthDayFormatter,
+            readingProgressByBookId = effectiveProgressMap,
             indexLocale = indexLocale,
             bucketResolver = bucketResolver,
             pinnedLabel = pinnedLabel,
