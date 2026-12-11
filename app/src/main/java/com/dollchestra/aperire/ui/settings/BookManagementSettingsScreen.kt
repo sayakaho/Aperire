@@ -53,8 +53,6 @@ import com.dollchestra.aperire.ui.designsystem.theme.AperireTheme
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
 import kotlinx.coroutines.launch
 
-private val FILE_SIZE_OPTIONS = FileSizeOption.PRESETS.map { it.sizeKb }
-
 private object BookManagementDefaults {
     val ImportButtonHeight = 48.dp
     val ImportButtonIconSize = 20.dp
@@ -71,7 +69,6 @@ sealed interface BookManagementAction {
     data class SetMinFileSizeKb(val sizeKb: Int) : BookManagementAction
     data class ToggleAutoSyncOnLaunch(val enabled: Boolean) : BookManagementAction
     data class ToggleSyncCloudOnRefresh(val enabled: Boolean) : BookManagementAction
-    data class ToggleSingleFileDirectImport(val enabled: Boolean) : BookManagementAction
     data class SetDiscoverTabVisibility(val visibility: DiscoverTabVisibility) : BookManagementAction
     data object NavigateToImport : BookManagementAction
     data object NavigateToAccounts : BookManagementAction
@@ -90,10 +87,7 @@ fun BookManagementSettingsScreen(
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val persistedUris by viewModel.persistedUris.collectAsStateWithLifecycle()
-    val isWebDavConfigured by viewModel.isWebDavConfigured.collectAsStateWithLifecycle()
-    val isS3Configured by viewModel.isS3Configured.collectAsStateWithLifecycle()
-    val isGoogleConfigured by viewModel.isGoogleConfigured.collectAsStateWithLifecycle()
-    val isOneDriveConfigured by viewModel.isOneDriveConfigured.collectAsStateWithLifecycle()
+    val configuredCloudServices by viewModel.configuredCloudServices.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     var pickingCloudService by remember { mutableStateOf<CloudServiceType?>(null) }
@@ -106,7 +100,7 @@ fun BookManagementSettingsScreen(
     }
 
     val scanDirLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
+        contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
         uri?.let {
             viewModel.addScanDirectory(
@@ -115,26 +109,21 @@ fun BookManagementSettingsScreen(
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar(permissionRevokedMsg)
                     }
-                }
+                },
             )
         }
     }
 
     val excludedDirLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
+        contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri: Uri? ->
-        uri?.let {
-            viewModel.addExcludedDirectory(it.toString())
-        }
+        uri?.let { viewModel.addExcludedDirectory(it.toString()) }
     }
 
     BookManagementSettingsContent(
         settings = settings,
         persistedUris = persistedUris,
-        isWebDavConfigured = isWebDavConfigured,
-        isS3Configured = isS3Configured,
-        isGoogleConfigured = isGoogleConfigured,
-        isOneDriveConfigured = isOneDriveConfigured,
+        configuredCloudServices = configuredCloudServices,
         snackbarHostState = snackbarHostState,
         modifier = modifier,
         onAction = { action ->
@@ -150,13 +139,12 @@ fun BookManagementSettingsScreen(
                 is BookManagementAction.SetMinFileSizeKb -> viewModel.setMinFileSizeKb(action.sizeKb)
                 is BookManagementAction.ToggleAutoSyncOnLaunch -> viewModel.setAutoSyncOnLaunch(action.enabled)
                 is BookManagementAction.ToggleSyncCloudOnRefresh -> viewModel.setSyncCloudOnRefresh(action.enabled)
-                is BookManagementAction.ToggleSingleFileDirectImport -> viewModel.setSingleFileDirectImport(action.enabled)
                 is BookManagementAction.SetDiscoverTabVisibility -> viewModel.setDiscoverTabVisibility(action.visibility)
                 BookManagementAction.NavigateToImport -> onNavigateToImport()
                 BookManagementAction.NavigateToAccounts -> onNavigateToAccounts()
                 BookManagementAction.NavigateToExtensions -> onNavigateToExtensions()
             }
-        }
+        },
     )
 
     pickingCloudService?.let { serviceType ->
@@ -166,7 +154,7 @@ fun BookManagementSettingsScreen(
                 viewModel.addCloudScanDirectory(dir)
                 pickingCloudService = null
             },
-            onDismissRequest = { pickingCloudService = null }
+            onDismissRequest = { pickingCloudService = null },
         )
     }
 }
@@ -177,12 +165,11 @@ fun BookManagementSettingsContent(
     onAction: (BookManagementAction) -> Unit,
     modifier: Modifier = Modifier,
     persistedUris: Set<String> = emptySet(),
-    isWebDavConfigured: Boolean = false,
-    isS3Configured: Boolean = false,
-    isGoogleConfigured: Boolean = false,
-    isOneDriveConfigured: Boolean = false,
-    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() }
+    configuredCloudServices: Set<CloudServiceType> = emptySet(),
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
+    val showExcludedDirs = settings.scanDirectories.isNotEmpty() || settings.excludedDirectories.isNotEmpty()
+
     AperireScaffold(
         title = stringResource(R.string.book_management_title),
         collapsingTitle = true,
@@ -193,7 +180,7 @@ fun BookManagementSettingsContent(
         LazyColumn(
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.Top,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize(),
         ) {
             settingsSections {
                 section(
@@ -220,24 +207,12 @@ fun BookManagementSettingsContent(
                     block(key = "cloud_scan_dirs_section") {
                         CloudDirectoryListSection(
                             directories = settings.cloudScanDirectories,
-                            isWebDavConfigured = isWebDavConfigured,
-                            isS3Configured = isS3Configured,
-                            isGoogleConfigured = isGoogleConfigured,
-                            isOneDriveConfigured = isOneDriveConfigured,
-                            onAddWebDavClick = {
-                                onAction(BookManagementAction.RequestAddCloudScanDirectory(CloudServiceType.WebDAV))
+                            configuredServices = configuredCloudServices,
+                            onAddServiceClick = {
+                                onAction(BookManagementAction.RequestAddCloudScanDirectory(it))
                             },
-                            onAddS3Click = {
-                                onAction(BookManagementAction.RequestAddCloudScanDirectory(CloudServiceType.S3))
-                            },
-                            onAddGoogleDriveClick = {
-                                onAction(BookManagementAction.RequestAddCloudScanDirectory(CloudServiceType.GoogleDrive))
-                            },
-                            onAddOneDriveClick = {
-                                onAction(BookManagementAction.RequestAddCloudScanDirectory(CloudServiceType.OneDrive))
-                            },
-                            onRemoveClick = { id ->
-                                onAction(BookManagementAction.RemoveCloudScanDirectory(id))
+                            onRemoveClick = {
+                                onAction(BookManagementAction.RemoveCloudScanDirectory(it))
                             },
                             onConfigureCloudAccounts = {
                                 onAction(BookManagementAction.NavigateToAccounts)
@@ -246,19 +221,21 @@ fun BookManagementSettingsContent(
                     }
                 }
 
-                section(
-                    keyPrefix = "excluded_dirs",
-                    titleRes = R.string.book_management_section_excluded_dirs,
-                ) {
-                    block(key = "excluded_dirs_list") {
-                        DirectoryListSection(
-                            directories = settings.excludedDirectories,
-                            isExcluded = true,
-                            emptyHint = stringResource(R.string.book_management_excluded_dirs_empty),
-                            addBtnLabel = stringResource(R.string.book_management_add_excluded_dir),
-                            onAddClick = { onAction(BookManagementAction.RequestAddExcludedDirectory) },
-                            onRemoveClick = { onAction(BookManagementAction.RemoveExcludedDirectory(it)) },
-                        )
+                if (showExcludedDirs) {
+                    section(
+                        keyPrefix = "excluded_dirs",
+                        titleRes = R.string.book_management_section_excluded_dirs,
+                    ) {
+                        block(key = "excluded_dirs_list") {
+                            DirectoryListSection(
+                                directories = settings.excludedDirectories,
+                                isExcluded = true,
+                                emptyHint = stringResource(R.string.book_management_excluded_dirs_empty),
+                                addBtnLabel = stringResource(R.string.book_management_add_excluded_dir),
+                                onAddClick = { onAction(BookManagementAction.RequestAddExcludedDirectory) },
+                                onRemoveClick = { onAction(BookManagementAction.RemoveExcludedDirectory(it)) },
+                            )
+                        }
                     }
                 }
 
@@ -273,7 +250,7 @@ fun BookManagementSettingsContent(
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
                             )
 
                             BookFormatFilterGrid(
@@ -290,9 +267,9 @@ fun BookManagementSettingsContent(
                                 subtitle = stringResource(R.string.book_management_min_size_desc),
                                 icon = AperireIcons.FilterAlt,
                                 selectedValue = settings.minFileSizeKb,
-                                options = FILE_SIZE_OPTIONS,
+                                options = FileSizeOption.PRESET_SIZES_KB,
                                 onOptionSelected = { onAction(BookManagementAction.SetMinFileSizeKb(it)) },
-                                labelProvider = { formatFileSizeLabel(it) }
+                                labelProvider = { formatFileSizeLabel(it) },
                             )
                         }
                     }
@@ -345,7 +322,7 @@ fun BookManagementSettingsContent(
                                 subtitle = stringResource(R.string.book_management_auto_sync_desc),
                                 icon = AperireIcons.Sync,
                                 checked = settings.autoSyncOnLaunch,
-                                onCheckedChange = { onAction(BookManagementAction.ToggleAutoSyncOnLaunch(it)) }
+                                onCheckedChange = { onAction(BookManagementAction.ToggleAutoSyncOnLaunch(it)) },
                             )
                         }
                         item(key = "sync_cloud_on_refresh") {
@@ -354,16 +331,7 @@ fun BookManagementSettingsContent(
                                 subtitle = stringResource(R.string.book_management_sync_cloud_desc),
                                 icon = AperireIcons.CloudSync,
                                 checked = settings.syncCloudOnRefresh,
-                                onCheckedChange = { onAction(BookManagementAction.ToggleSyncCloudOnRefresh(it)) }
-                            )
-                        }
-                        item(key = "single_file_direct_import") {
-                            SegmentedSwitchItem(
-                                title = stringResource(R.string.book_management_single_file_direct_import_title),
-                                subtitle = stringResource(R.string.book_management_single_file_direct_import_desc),
-                                icon = AperireIcons.MenuBook,
-                                checked = settings.singleFileDirectImport,
-                                onCheckedChange = { onAction(BookManagementAction.ToggleSingleFileDirectImport(it)) }
+                                onCheckedChange = { onAction(BookManagementAction.ToggleSyncCloudOnRefresh(it)) },
                             )
                         }
                     }
@@ -376,18 +344,18 @@ fun BookManagementSettingsContent(
                             shape = PillShape,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(BookManagementDefaults.ImportButtonHeight)
+                                .height(BookManagementDefaults.ImportButtonHeight),
                         ) {
                             Icon(
                                 imageVector = AperireIcons.FileOpen,
                                 contentDescription = null,
-                                modifier = Modifier.size(BookManagementDefaults.ImportButtonIconSize)
+                                modifier = Modifier.size(BookManagementDefaults.ImportButtonIconSize),
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = stringResource(R.string.book_management_open_import_button),
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
                             )
                         }
                     }
@@ -403,7 +371,7 @@ private fun BookManagementSettingsContentPreview() {
     AperireTheme {
         BookManagementSettingsContent(
             settings = BookManagementSettings(),
-            onAction = {}
+            onAction = {},
         )
     }
 }

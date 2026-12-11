@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.ui.library
 
-import android.content.Intent
 import android.content.res.Configuration
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -59,6 +58,8 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SplitButtonDefaults
 import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Surface
@@ -67,10 +68,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,7 +90,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -98,6 +99,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.library.BookManagementSettings
@@ -116,7 +118,11 @@ import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.system.DarkModePreference
 import com.dollchestra.aperire.ui.components.category.CategoryEditorSheet
 import com.dollchestra.aperire.ui.components.cloud.CloudDirectoryPickerSheet
+import com.dollchestra.aperire.ui.components.cloud.CloudServiceBrandIcon
+import com.dollchestra.aperire.ui.components.cloud.addDirLabelRes
+import com.dollchestra.aperire.ui.components.cloud.displayLabelRes
 import com.dollchestra.aperire.ui.components.currentJavaLocale
+import kotlinx.coroutines.launch
 import com.dollchestra.aperire.ui.designsystem.kit.AperireFastScrollerOverlay
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuAction
 import com.dollchestra.aperire.ui.designsystem.kit.AperireMenuItem
@@ -241,7 +247,10 @@ fun BookImportScreen(
     onOpenCloudTransfers: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val permissionRevokedMsg by rememberUpdatedState(stringResource(R.string.bookshelf_import_permission_revoked))
     val indexLocale = resolveBookshelfIndexLocale(currentJavaLocale)
     LaunchedEffect(indexLocale) {
         viewModel.updateIndexLocale(indexLocale)
@@ -251,28 +260,21 @@ fun BookImportScreen(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
         uri?.let {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    it,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-                viewModel.addScanDirectory(it.toString())
-            } catch (_: SecurityException) {}
+            viewModel.addScanDirectory(
+                uri = it,
+                onPermissionRevoked = {
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(permissionRevokedMsg)
+                    }
+                },
+            )
         }
     }
 
     val excludedDirLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri: Uri? ->
-        uri?.let {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    it,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-                viewModel.addExcludedDirectory(it.toString())
-            } catch (_: SecurityException) {}
-        }
+        uri?.let { viewModel.addExcludedDirectory(it.toString()) }
     }
 
     val filePicker = rememberLauncherForActivityResult(
@@ -291,7 +293,9 @@ fun BookImportScreen(
     BookImportContent(
         state = state,
         // Subscribe to the full library only while the category rule preview sheet is actually open.
-        bookshelfBooksProvider = { viewModel.bookshelfBooks.collectAsState().value },
+        bookshelfBooksProvider = { viewModel.bookshelfBooks.collectAsStateWithLifecycle().value },
+        persistedUrisProvider = { viewModel.persistedUris.collectAsStateWithLifecycle().value },
+        snackbarHostState = snackbarHostState,
         onBack = onBack,
         onRefreshScan = viewModel::refreshScan,
         onOpenFilePicker = {
@@ -347,6 +351,8 @@ fun BookImportContent(
     bookshelfBooks: List<Book> = emptyList(),
     bookshelfBooksProvider: @Composable () -> List<Book> = { bookshelfBooks },
     persistedUris: Set<String> = emptySet(),
+    persistedUrisProvider: @Composable () -> Set<String> = { persistedUris },
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onBack: () -> Unit = {},
     onRefreshScan: () -> Unit = {},
     onOpenFilePicker: () -> Unit = {},
@@ -382,6 +388,7 @@ fun BookImportContent(
     AperireScaffold(
         title = stringResource(R.string.bookshelf_import_cd),
         onBack = onBack,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         actions = {
             ImportTopBarActions(
                 canSelect = !state.isBusy && state.visibleSelectableUris.isNotEmpty(),
@@ -536,23 +543,10 @@ fun BookImportContent(
             )
         }
         is BookImportModal.Settings -> {
-            val sheetContext = LocalContext.current
-            val resolvedPersistedUris = remember(sheetContext, mgmtSettings.scanDirectories, persistedUris) {
-                if (persistedUris.isNotEmpty()) {
-                    persistedUris
-                } else {
-                    runCatching {
-                        sheetContext.contentResolver.persistedUriPermissions
-                            .filter { it.isReadPermission }
-                            .map { it.uri.toString() }
-                            .toSet()
-                    }.getOrNull() ?: emptySet()
-                }
-            }
             BookImportSettingsBottomSheet(
                 settings = mgmtSettings,
                 initialTab = modal.initialTab,
-                persistedUris = resolvedPersistedUris,
+                persistedUris = persistedUrisProvider(),
                 configuredCloudServices = state.configuredCloudServices,
                 onImportGroupByDirectoryChange = onUpdateImportGroupByDirectory,
                 onImportSortByChange = onUpdateImportSortBy,
@@ -753,17 +747,10 @@ private fun ImportSourceMenuButton(
     }
 }
 
-private fun CloudServiceType.labelRes(): Int = when (this) {
-    CloudServiceType.WebDAV -> R.string.cloud_import_source_webdav
-    CloudServiceType.S3 -> R.string.cloud_import_source_s3
-    CloudServiceType.GoogleDrive -> R.string.cloud_import_source_google_drive
-    CloudServiceType.OneDrive -> R.string.cloud_import_source_onedrive
-}
-
 private fun ImportSourceFilter.labelRes(): Int = when (this) {
     ImportSourceFilter.All -> R.string.cloud_import_source_all
     ImportSourceFilter.Local -> R.string.cloud_import_source_local
-    else -> requireNotNull(toCloudServiceTypeOrNull()).labelRes()
+    else -> requireNotNull(toCloudServiceTypeOrNull()).displayLabelRes()
 }
 
 @Composable
@@ -773,11 +760,9 @@ private fun ImportSourceFilterIcon(
 ) {
     val cloudService = filter.toCloudServiceTypeOrNull()
     if (cloudService != null) {
-        CloudServiceTypeIcon(
+        CloudServiceBrandIcon(
             serviceType = cloudService,
-            contentDescription = null,
-            useDefaultTint = true,
-            modifier = modifier
+            modifier = modifier,
         )
         return
     }
@@ -786,49 +771,6 @@ private fun ImportSourceFilterIcon(
         contentDescription = null,
         modifier = modifier
     )
-}
-
-@Composable
-private fun CloudServiceTypeIcon(
-    serviceType: CloudServiceType,
-    contentDescription: String?,
-    modifier: Modifier = Modifier,
-    useDefaultTint: Boolean = false
-) {
-    when (serviceType) {
-        CloudServiceType.WebDAV -> if (useDefaultTint) {
-            Icon(
-                imageVector = AperireIcons.Cloud,
-                contentDescription = contentDescription,
-                modifier = modifier
-            )
-        } else {
-            Icon(
-                imageVector = AperireIcons.Cloud,
-                contentDescription = contentDescription,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = modifier
-            )
-        }
-        CloudServiceType.S3 -> Icon(
-            painter = painterResource(R.drawable.ic_s3),
-            contentDescription = contentDescription,
-            tint = Color.Unspecified,
-            modifier = modifier
-        )
-        CloudServiceType.GoogleDrive -> Icon(
-            painter = painterResource(R.drawable.ic_google_drive),
-            contentDescription = contentDescription,
-            tint = Color.Unspecified,
-            modifier = modifier
-        )
-        CloudServiceType.OneDrive -> Icon(
-            painter = painterResource(R.drawable.ic_onedrive),
-            contentDescription = contentDescription,
-            tint = Color.Unspecified,
-            modifier = modifier
-        )
-    }
 }
 
 private sealed interface EmptyStageAction {
@@ -852,13 +794,6 @@ private fun ImportSourceFilter.toCloudServiceTypeOrNull(): CloudServiceType? = w
     ImportSourceFilter.OneDrive -> CloudServiceType.OneDrive
     ImportSourceFilter.All,
     ImportSourceFilter.Local -> null
-}
-
-private fun CloudServiceType.addDirLabelRes(): Int = when (this) {
-    CloudServiceType.WebDAV -> R.string.cloud_import_add_webdav_dir
-    CloudServiceType.S3 -> R.string.cloud_import_add_s3_dir
-    CloudServiceType.GoogleDrive -> R.string.cloud_import_add_drive_dir
-    CloudServiceType.OneDrive -> R.string.cloud_import_add_onedrive_dir
 }
 
 private fun resolveEmptyStageSpec(state: BookImportUiState): EmptyStageSpec {
@@ -1001,7 +936,7 @@ private fun ImportCandidateList(
 ) {
     val manualGroupLabel = stringResource(R.string.book_import_files_group)
     val driveRootLabel = stringResource(R.string.cloud_import_drive_root)
-    val serviceLabels = CloudServiceType.entries.associateWith { stringResource(it.labelRes()) }
+    val serviceLabels = CloudServiceType.entries.associateWith { stringResource(it.displayLabelRes()) }
     val downloadFailedLabel = stringResource(R.string.cloud_transfers_status_download_failed)
     val importFailedLabel = stringResource(R.string.cloud_transfers_status_import_failed)
     val containerColor = defaultSegmentedContainerColor()
@@ -1478,10 +1413,11 @@ private fun ImportFolderSubtitle(
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (serviceType != null) {
-            CloudServiceTypeIcon(
+            CloudServiceBrandIcon(
                 serviceType = serviceType,
                 contentDescription = if (describeServiceIcon) serviceLabel else null,
-                modifier = Modifier.size(14.dp)
+                webDavTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp),
             )
         }
         if (!subtitleText.isNullOrEmpty()) {

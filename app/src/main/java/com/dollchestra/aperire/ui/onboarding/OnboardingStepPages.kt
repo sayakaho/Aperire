@@ -982,10 +982,9 @@ internal fun OnboardingStoragePermissionsStep(
     onAction: (OnboardingAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isWebDavConfigured = uiState.accountsState.savedConfig.isValid
-    val isS3Configured = uiState.accountsState.savedS3Config.isValid
-    val isGoogleConfigured = uiState.accountsState.googleProfile.isConfigured
-    val isOneDriveConfigured = uiState.accountsState.oneDriveProfile.isConfigured
+    val configuredCloudServices = remember(uiState.accountsState) {
+        CloudServiceType.entries.filterTo(LinkedHashSet()) { it.isConfiguredIn(uiState.accountsState) }
+    }
     val greenAccent = MaterialTheme.accentColors[ExpressiveAccent.Green]
 
     Column(
@@ -1016,21 +1015,9 @@ internal fun OnboardingStoragePermissionsStep(
                 SectionHeader(title = stringResource(R.string.cloud_import_section_cloud_dirs))
                 CloudDirectoryListSection(
                     directories = uiState.bookManagementSettings.cloudScanDirectories,
-                    isWebDavConfigured = isWebDavConfigured,
-                    isS3Configured = isS3Configured,
-                    isGoogleConfigured = isGoogleConfigured,
-                    isOneDriveConfigured = isOneDriveConfigured,
-                    onAddWebDavClick = {
-                        onAction(OnboardingAction.RequestAddCloudScanDirectory(CloudServiceType.WebDAV))
-                    },
-                    onAddS3Click = {
-                        onAction(OnboardingAction.RequestAddCloudScanDirectory(CloudServiceType.S3))
-                    },
-                    onAddGoogleDriveClick = {
-                        onAction(OnboardingAction.RequestAddCloudScanDirectory(CloudServiceType.GoogleDrive))
-                    },
-                    onAddOneDriveClick = {
-                        onAction(OnboardingAction.RequestAddCloudScanDirectory(CloudServiceType.OneDrive))
+                    configuredServices = configuredCloudServices,
+                    onAddServiceClick = {
+                        onAction(OnboardingAction.RequestAddCloudScanDirectory(it))
                     },
                     onRemoveClick = { onAction(OnboardingAction.RemoveCloudScanDirectory(it)) },
                     onConfigureCloudAccounts = { onAction(OnboardingAction.PreviousStep) },

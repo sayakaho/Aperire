@@ -437,10 +437,7 @@ class SyncCoordinator(
                 customFontSpecimenText = ""
             ),
             bookshelfSettings = bookshelf.await(),
-            bookManagementSettings = management.await().copy(
-                scanDirectories = emptyList(),
-                excludedDirectories = emptyList()
-            )
+            bookManagementSettings = management.await().withoutDeviceLocalPaths()
         )
     }
 

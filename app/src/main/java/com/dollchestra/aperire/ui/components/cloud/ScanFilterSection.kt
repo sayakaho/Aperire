@@ -1,8 +1,8 @@
 package com.dollchestra.aperire.ui.components.cloud
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -24,14 +25,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.BookFormat
+import com.dollchestra.aperire.domain.book.decodePercentUtf8
 import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.ui.designsystem.icons.AperireIcons
@@ -40,7 +44,68 @@ import com.dollchestra.aperire.ui.designsystem.kit.ExpressiveSegmentedListItem
 import com.dollchestra.aperire.ui.designsystem.kit.SegmentedGroup
 import com.dollchestra.aperire.ui.designsystem.kit.defaultSegmentedContainerColor
 import com.dollchestra.aperire.ui.designsystem.theme.PillShape
-import com.dollchestra.aperire.domain.book.decodePercentUtf8
+
+private val CLOUD_SERVICE_DISPLAY_ORDER = listOf(
+    CloudServiceType.WebDAV,
+    CloudServiceType.S3,
+    CloudServiceType.GoogleDrive,
+    CloudServiceType.OneDrive,
+)
+
+private val FORMAT_GRID_GAP = 8.dp
+private val FORMAT_GRID_MEDIUM_BREAKPOINT = 600.dp
+private val FORMAT_GRID_EXPANDED_BREAKPOINT = 840.dp
+
+@StringRes
+fun CloudServiceType.displayLabelRes(): Int = when (this) {
+    CloudServiceType.WebDAV -> R.string.cloud_import_source_webdav
+    CloudServiceType.S3 -> R.string.cloud_import_source_s3
+    CloudServiceType.GoogleDrive -> R.string.cloud_import_source_google_drive
+    CloudServiceType.OneDrive -> R.string.cloud_import_source_onedrive
+}
+
+@StringRes
+fun CloudServiceType.addDirLabelRes(): Int = when (this) {
+    CloudServiceType.WebDAV -> R.string.cloud_import_add_webdav_dir
+    CloudServiceType.S3 -> R.string.cloud_import_add_s3_dir
+    CloudServiceType.GoogleDrive -> R.string.cloud_import_add_drive_dir
+    CloudServiceType.OneDrive -> R.string.cloud_import_add_onedrive_dir
+}
+
+@Composable
+fun CloudServiceBrandIcon(
+    serviceType: CloudServiceType,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    webDavTint: Color = LocalContentColor.current,
+) {
+    when (serviceType) {
+        CloudServiceType.OneDrive -> Icon(
+            painter = painterResource(R.drawable.ic_onedrive),
+            contentDescription = contentDescription,
+            tint = Color.Unspecified,
+            modifier = modifier,
+        )
+        CloudServiceType.GoogleDrive -> Icon(
+            painter = painterResource(R.drawable.ic_google_drive),
+            contentDescription = contentDescription,
+            tint = Color.Unspecified,
+            modifier = modifier,
+        )
+        CloudServiceType.S3 -> Icon(
+            painter = painterResource(R.drawable.ic_s3),
+            contentDescription = contentDescription,
+            tint = Color.Unspecified,
+            modifier = modifier,
+        )
+        CloudServiceType.WebDAV -> Icon(
+            imageVector = AperireIcons.Cloud,
+            contentDescription = contentDescription,
+            tint = webDavTint,
+            modifier = modifier,
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -52,32 +117,22 @@ fun DirectoryListSection(
     onAddClick: () -> Unit,
     onRemoveClick: (String) -> Unit,
     modifier: Modifier = Modifier,
-    persistedUris: Set<String> = emptySet()
+    persistedUris: Set<String> = emptySet(),
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth(),
     ) {
         if (directories.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = defaultSegmentedContainerColor(),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = emptyHint,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
+            DirectoryEmptyHintCard(hint = emptyHint)
         } else {
             SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
                 items(
                     items = directories,
-                    key = { it }
+                    key = { it },
                 ) { path ->
                     val isRevoked = !isExcluded && path !in persistedUris
+                    val displayPath = remember(path) { formatDisplayPath(path) }
                     ExpressiveSegmentedListItem(
                         onClick = if (isRevoked) onAddClick else null,
                         leadingContent = {
@@ -88,7 +143,7 @@ fun DirectoryListSection(
                                 } else {
                                     MaterialTheme.colorScheme.secondaryContainer
                                 },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
@@ -99,18 +154,18 @@ fun DirectoryListSection(
                                         } else {
                                             MaterialTheme.colorScheme.onSecondaryContainer
                                         },
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
                         },
                         content = {
                             Text(
-                                text = formatDisplayPath(path),
+                                text = displayPath,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                         supportingContent = if (isRevoked) {
@@ -118,20 +173,22 @@ fun DirectoryListSection(
                                 Text(
                                     text = stringResource(R.string.book_management_dir_permission_revoked),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
+                                    color = MaterialTheme.colorScheme.error,
                                 )
                             }
-                        } else null,
+                        } else {
+                            null
+                        },
                         trailingContent = {
                             IconButton(onClick = { onRemoveClick(path) }) {
                                 Icon(
                                     imageVector = AperireIcons.Close,
                                     contentDescription = stringResource(R.string.book_management_remove_dir),
-                                    tint = MaterialTheme.colorScheme.outline
+                                    tint = MaterialTheme.colorScheme.outline,
                                 )
                             }
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -140,12 +197,12 @@ fun DirectoryListSection(
         OutlinedButton(
             onClick = onAddClick,
             shape = PillShape,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(
                 imageVector = AperireIcons.Add,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(text = addBtnLabel)
@@ -157,66 +214,54 @@ fun DirectoryListSection(
 @Composable
 fun CloudDirectoryListSection(
     directories: List<CloudScanDirectory>,
-    isWebDavConfigured: Boolean,
-    isGoogleConfigured: Boolean,
-    onAddWebDavClick: () -> Unit,
-    onAddGoogleDriveClick: () -> Unit,
+    configuredServices: Set<CloudServiceType>,
+    onAddServiceClick: (CloudServiceType) -> Unit,
     onRemoveClick: (String) -> Unit,
     onConfigureCloudAccounts: () -> Unit,
     modifier: Modifier = Modifier,
-    isOneDriveConfigured: Boolean = false,
-    onAddOneDriveClick: () -> Unit = {},
-    isS3Configured: Boolean = false,
-    onAddS3Click: () -> Unit = {},
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth(),
     ) {
         if (directories.isEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = defaultSegmentedContainerColor(),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = stringResource(R.string.cloud_import_dirs_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
+            DirectoryEmptyHintCard(hint = stringResource(R.string.cloud_import_dirs_empty))
         } else {
             SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
                 items(
                     items = directories,
-                    key = { it.id }
+                    key = { it.id },
                 ) { dir ->
                     CloudDirectoryRow(
                         dir = dir,
-                        isConfigured = when (dir.serviceType) {
-                            CloudServiceType.WebDAV -> isWebDavConfigured
-                            CloudServiceType.S3 -> isS3Configured
-                            CloudServiceType.GoogleDrive -> isGoogleConfigured
-                            CloudServiceType.OneDrive -> isOneDriveConfigured
-                        },
+                        isConfigured = dir.serviceType in configuredServices,
                         onRemoveClick = { onRemoveClick(dir.id) },
-                        onConfigureCloudAccounts = onConfigureCloudAccounts
+                        onConfigureCloudAccounts = onConfigureCloudAccounts,
                     )
                 }
             }
         }
 
         CloudDirectoryAddActions(
-            isWebDavConfigured = isWebDavConfigured,
-            isS3Configured = isS3Configured,
-            isGoogleConfigured = isGoogleConfigured,
-            isOneDriveConfigured = isOneDriveConfigured,
-            onAddWebDavClick = onAddWebDavClick,
-            onAddS3Click = onAddS3Click,
-            onAddGoogleDriveClick = onAddGoogleDriveClick,
-            onAddOneDriveClick = onAddOneDriveClick,
-            onConfigureCloudAccounts = onConfigureCloudAccounts
+            configuredServices = configuredServices,
+            onAddServiceClick = onAddServiceClick,
+            onConfigureCloudAccounts = onConfigureCloudAccounts,
+        )
+    }
+}
+
+@Composable
+private fun DirectoryEmptyHintCard(hint: String) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = defaultSegmentedContainerColor(),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(16.dp),
         )
     }
 }
@@ -229,12 +274,7 @@ private fun CloudDirectoryRow(
     onRemoveClick: () -> Unit,
     onConfigureCloudAccounts: () -> Unit,
 ) {
-    val serviceLabel = when (dir.serviceType) {
-        CloudServiceType.WebDAV -> stringResource(R.string.cloud_import_source_webdav)
-        CloudServiceType.S3 -> stringResource(R.string.cloud_import_source_s3)
-        CloudServiceType.GoogleDrive -> stringResource(R.string.cloud_import_source_google_drive)
-        CloudServiceType.OneDrive -> stringResource(R.string.cloud_import_source_onedrive)
-    }
+    val serviceLabel = stringResource(dir.serviceType.displayLabelRes())
     ExpressiveSegmentedListItem(
         onClick = if (!isConfigured) onConfigureCloudAccounts else null,
         leadingContent = {
@@ -245,39 +285,18 @@ private fun CloudDirectoryRow(
                 } else {
                     MaterialTheme.colorScheme.errorContainer
                 },
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(36.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    when (dir.serviceType) {
-                        CloudServiceType.OneDrive -> Icon(
-                            painter = painterResource(R.drawable.ic_onedrive),
-                            contentDescription = null,
-                            tint = Color.Unspecified,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        CloudServiceType.GoogleDrive -> Icon(
-                            painter = painterResource(R.drawable.ic_google_drive),
-                            contentDescription = null,
-                            tint = Color.Unspecified,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        CloudServiceType.S3 -> Icon(
-                            painter = painterResource(R.drawable.ic_s3),
-                            contentDescription = null,
-                            tint = Color.Unspecified,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        CloudServiceType.WebDAV -> Icon(
-                            imageVector = AperireIcons.Cloud,
-                            contentDescription = null,
-                            tint = if (isConfigured) {
-                                MaterialTheme.colorScheme.onTertiaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            },
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    CloudServiceBrandIcon(
+                        serviceType = dir.serviceType,
+                        webDavTint = if (isConfigured) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        },
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         },
@@ -287,7 +306,7 @@ private fun CloudDirectoryRow(
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
         },
         supportingContent = {
@@ -302,7 +321,7 @@ private fun CloudDirectoryRow(
                     MaterialTheme.colorScheme.onSurfaceVariant
                 } else {
                     MaterialTheme.colorScheme.error
-                }
+                },
             )
         },
         trailingContent = {
@@ -310,70 +329,62 @@ private fun CloudDirectoryRow(
                 Icon(
                     imageVector = AperireIcons.Close,
                     contentDescription = stringResource(R.string.book_management_remove_dir),
-                    tint = MaterialTheme.colorScheme.outline
+                    tint = MaterialTheme.colorScheme.outline,
                 )
             }
         },
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     )
 }
 
 @Composable
 private fun CloudDirectoryAddActions(
-    isWebDavConfigured: Boolean,
-    isS3Configured: Boolean,
-    isGoogleConfigured: Boolean,
-    isOneDriveConfigured: Boolean,
-    onAddWebDavClick: () -> Unit,
-    onAddS3Click: () -> Unit,
-    onAddGoogleDriveClick: () -> Unit,
-    onAddOneDriveClick: () -> Unit,
+    configuredServices: Set<CloudServiceType>,
+    onAddServiceClick: (CloudServiceType) -> Unit,
     onConfigureCloudAccounts: () -> Unit,
 ) {
-    val addButtons = buildList<Pair<Int, () -> Unit>> {
-        if (isWebDavConfigured) add(R.string.cloud_import_add_webdav_dir to onAddWebDavClick)
-        if (isS3Configured) add(R.string.cloud_import_add_s3_dir to onAddS3Click)
-        if (isGoogleConfigured) add(R.string.cloud_import_add_drive_dir to onAddGoogleDriveClick)
-        if (isOneDriveConfigured) add(R.string.cloud_import_add_onedrive_dir to onAddOneDriveClick)
+    val activeServices = remember(configuredServices) {
+        CLOUD_SERVICE_DISPLAY_ORDER.filter { it in configuredServices }
     }
-    if (addButtons.isEmpty()) {
+    if (activeServices.isEmpty()) {
         OutlinedButton(
             onClick = onConfigureCloudAccounts,
             shape = PillShape,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(
                 imageVector = AperireIcons.Cloud,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(text = stringResource(R.string.cloud_import_configure_accounts))
         }
-    } else {
-        addButtons.chunked(2).forEach { rowButtons ->
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                rowButtons.forEach { (labelRes, onClick) ->
-                    OutlinedButton(
-                        onClick = onClick,
-                        shape = PillShape,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = AperireIcons.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = stringResource(labelRes),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+        return
+    }
+
+    activeServices.chunked(2).forEach { rowServices ->
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            rowServices.forEach { service ->
+                OutlinedButton(
+                    onClick = { onAddServiceClick(service) },
+                    shape = PillShape,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = AperireIcons.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(service.addDirLabelRes()),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -384,65 +395,82 @@ private fun CloudDirectoryAddActions(
 fun BookFormatFilterGrid(
     supportedExtensions: Set<String>,
     onToggleExtension: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    Layout(
+        content = {
+            BookFormat.entries.forEach { format ->
+                val isSelected = format.extension in supportedExtensions
+                val isLastSelected = isSelected && supportedExtensions.size <= 1
+                AperireFilterChip(
+                    label = format.displayName,
+                    selected = isSelected,
+                    onClick = {
+                        if (!isLastSelected) {
+                            onToggleExtension(format.extension)
+                        }
+                    },
+                    labelTextAlign = TextAlign.Center,
+                )
+            }
+        },
+        modifier = modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val gapPx = FORMAT_GRID_GAP.roundToPx()
+        val maxWidth = constraints.maxWidth
         val columns = when {
-            maxWidth < 600.dp -> 2
-            maxWidth < 840.dp -> 3
+            maxWidth < FORMAT_GRID_MEDIUM_BREAKPOINT.roundToPx() -> 2
+            maxWidth < FORMAT_GRID_EXPANDED_BREAKPOINT.roundToPx() -> 3
             else -> 4
         }
-        val chunkedFormats = remember(columns) {
-            BookFormat.entries.chunked(columns)
+        val cellWidth = ((maxWidth - gapPx * (columns - 1)) / columns).coerceAtLeast(0)
+        val childConstraints = Constraints(
+            minWidth = cellWidth,
+            maxWidth = cellWidth,
+            minHeight = 0,
+            maxHeight = constraints.maxHeight,
+        )
+        val placeables = measurables.map { it.measure(childConstraints) }
+        val rowCount = (placeables.size + columns - 1) / columns
+        val rowHeights = IntArray(rowCount)
+        placeables.forEachIndexed { index, placeable ->
+            val row = index / columns
+            if (placeable.height > rowHeights[row]) {
+                rowHeights[row] = placeable.height
+            }
         }
+        val totalHeight = rowHeights.sum() + gapPx * (rowCount - 1).coerceAtLeast(0)
 
-        Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            chunkedFormats.forEach { rowItems ->
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    rowItems.forEach { format ->
-                        val isSelected = supportedExtensions.contains(format.extension)
-                        Box(modifier = Modifier.weight(1f)) {
-                            AperireFilterChip(
-                                label = format.displayName,
-                                selected = isSelected,
-                                onClick = { onToggleExtension(format.extension) },
-                                labelTextAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                    if (rowItems.size < columns) {
-                        repeat(columns - rowItems.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
+        layout(maxWidth, totalHeight) {
+            var y = 0
+            for (row in 0 until rowCount) {
+                var x = 0
+                val rowStart = row * columns
+                val rowEnd = minOf(rowStart + columns, placeables.size)
+                for (index in rowStart until rowEnd) {
+                    placeables[index].placeRelative(x, y)
+                    x += cellWidth + gapPx
                 }
+                y += rowHeights[row] + gapPx
             }
         }
     }
 }
 
 @Composable
-fun formatFileSizeLabel(sizeKb: Int): String {
-    return when {
-        sizeKb <= 0 -> stringResource(R.string.book_management_size_unlimited)
-        sizeKb >= 1024 -> stringResource(R.string.book_management_size_mb, sizeKb / 1024)
-        else -> stringResource(R.string.book_management_size_kb, sizeKb)
-    }
+fun formatFileSizeLabel(sizeKb: Int): String = when {
+    sizeKb <= 0 -> stringResource(R.string.book_management_size_unlimited)
+    sizeKb >= 1024 -> stringResource(R.string.book_management_size_mb, sizeKb / 1024)
+    else -> stringResource(R.string.book_management_size_kb, sizeKb)
 }
 
 fun formatDisplayPath(uriOrPath: String): String {
     val decoded = decodePercentUtf8(uriOrPath)
-    return when {
+    val extracted = when {
         decoded.contains("primary:") -> decoded.substringAfter("primary:")
         decoded.contains("document/") -> decoded.substringAfter("document/")
         decoded.contains("tree/") -> decoded.substringAfter("tree/")
         else -> decoded
-    }
+    }.trim('/')
+    return extracted.ifEmpty { "/" }
 }

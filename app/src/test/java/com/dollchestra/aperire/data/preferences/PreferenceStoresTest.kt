@@ -4,8 +4,14 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import org.robolectric.RuntimeEnvironment
+import com.dollchestra.aperire.domain.library.BookManagementSettings
 import com.dollchestra.aperire.domain.library.BookshelfCategory
 import com.dollchestra.aperire.domain.library.BookshelfCategoryViewConfig
+import com.dollchestra.aperire.domain.library.CloudScanDirectory
+import com.dollchestra.aperire.domain.library.DiscoverTabVisibility
+import com.dollchestra.aperire.domain.library.ImportSortBy
+import com.dollchestra.aperire.domain.library.ImportSortOrder
+import com.dollchestra.aperire.domain.system.CloudServiceType
 import com.dollchestra.aperire.domain.library.BookshelfGroupBy
 import com.dollchestra.aperire.domain.library.BookshelfListDensity
 import com.dollchestra.aperire.domain.library.BookshelfGridProgressStyle
@@ -145,6 +151,64 @@ class PreferenceStoresTest {
         store.removeScanDirectory(testDir)
         settings = store.settingsFlow.first()
         assertFalse(settings.scanDirectories.contains(testDir))
+    }
+
+    @Test
+    fun bookManagementStore_portableSettingsCloudDirsAndExtensionGuard() = runBlocking {
+        val store = BookManagementSettingsStore(context)
+        val localDir = "content://com.android.externalstorage.documents/tree/primary%3ALocal"
+        val excludedDir = "content://com.android.externalstorage.documents/tree/primary%3ALocal%2FSkip"
+        val cloudDir = CloudScanDirectory(
+            id = "WebDAV:/Novels",
+            serviceType = CloudServiceType.WebDAV,
+            remotePathOrId = "/Novels",
+            displayName = "Novels",
+            displayPath = "/Novels",
+        )
+
+        store.addScanDirectory(localDir)
+        store.addExcludedDirectory(excludedDir)
+        store.addCloudScanDirectory(cloudDir)
+        store.addCloudScanDirectory(cloudDir.copy(id = "WebDAV:/Novels#dup"))
+        assertEquals(1, store.settingsFlow.first().cloudScanDirectories.size)
+
+        store.updatePortableSettings(
+            BookManagementSettings(
+                scanDirectories = listOf("should_be_ignored"),
+                excludedDirectories = listOf("should_be_ignored"),
+                cloudScanDirectories = emptyList(),
+                supportedExtensions = setOf("epub"),
+                minFileSizeKb = 100,
+                autoSyncOnLaunch = false,
+                syncCloudOnRefresh = true,
+                importGroupByDirectory = false,
+                importSortBy = ImportSortBy.Size,
+                importSortOrder = ImportSortOrder.Descending,
+                hideImportedBooks = true,
+                discoverTabVisibility = DiscoverTabVisibility.AlwaysHide,
+            )
+        )
+
+        val updated = store.settingsFlow.first()
+        assertEquals(listOf(localDir), updated.scanDirectories)
+        assertEquals(listOf(excludedDir), updated.excludedDirectories)
+        assertEquals(listOf(cloudDir), updated.cloudScanDirectories)
+        assertEquals(setOf("epub"), updated.supportedExtensions)
+        assertEquals(100, updated.minFileSizeKb)
+        assertFalse(updated.autoSyncOnLaunch)
+        assertTrue(updated.syncCloudOnRefresh)
+        assertFalse(updated.importGroupByDirectory)
+        assertEquals(ImportSortBy.Size, updated.importSortBy)
+        assertEquals(ImportSortOrder.Descending, updated.importSortOrder)
+        assertTrue(updated.hideImportedBooks)
+        assertEquals(DiscoverTabVisibility.AlwaysHide, updated.discoverTabVisibility)
+
+        // Last remaining extension must not be removed.
+        store.toggleSupportedExtension("epub")
+        assertEquals(setOf("epub"), store.settingsFlow.first().supportedExtensions)
+
+        store.removeCloudScanDirectory(cloudDir.id)
+        assertTrue(store.settingsFlow.first().cloudScanDirectories.isEmpty())
     }
 
     @Test

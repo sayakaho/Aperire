@@ -210,7 +210,6 @@ private val SETTINGS_SEARCH_ENTRIES: List<SettingsSearchEntry> = listOf(
         id = "book_mgmt_import",
         group = SettingsSearchGroup.BookManagement,
         titleRes = R.string.book_management_open_import_button,
-        descRes = R.string.book_management_single_file_direct_import_desc,
         icon = AperireIcons.FileOpen,
         target = SettingsSearchTarget.OpenRoute(BookshelfImportRoute),
         extraKeywords = listOf("import", "导入", "インポート"),

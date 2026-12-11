@@ -42,6 +42,11 @@ import com.dollchestra.aperire.data.storage.LocalAutoBackupManager
 import com.dollchestra.aperire.data.storage.StorageInspector
 import com.dollchestra.aperire.data.tts.TtsPlaybackController
 
+import com.dollchestra.aperire.domain.system.CloudServiceType
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import okhttp3.OkHttpClient
 
 /**
@@ -291,6 +296,23 @@ object AppDataRegistry {
     fun googleAccountStore(context: Context): GoogleAccountStore = holder(context).googleAccountStore
 
     fun oneDriveAccountStore(context: Context): OneDriveAccountStore = holder(context).oneDriveAccountStore
+
+    fun configuredCloudServicesFlow(context: Context): Flow<Set<CloudServiceType>> {
+        val h = holder(context)
+        return combine(
+            h.webDavConfigStore.configFlow.map { it.isValid }.distinctUntilChanged(),
+            h.s3ConfigStore.configFlow.map { it.isValid }.distinctUntilChanged(),
+            h.googleAccountStore.profileFlow.map { it.isConfigured }.distinctUntilChanged(),
+            h.oneDriveAccountStore.profileFlow.map { it.isConfigured }.distinctUntilChanged(),
+        ) { webDav, s3, google, oneDrive ->
+            buildSet {
+                if (webDav) add(CloudServiceType.WebDAV)
+                if (s3) add(CloudServiceType.S3)
+                if (google) add(CloudServiceType.GoogleDrive)
+                if (oneDrive) add(CloudServiceType.OneDrive)
+            }
+        }.distinctUntilChanged()
+    }
 
     fun oneDriveAuthManager(context: Context): OneDriveAuthManager = holder(context).oneDriveAuthManager
 

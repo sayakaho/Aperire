@@ -12,6 +12,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
+import com.dollchestra.aperire.data.storage.SafDirectoryPermissions
 import com.dollchestra.aperire.data.remote.transfer.CloudScannedBook
 import com.dollchestra.aperire.data.remote.GoogleAuthCancelledException
 import com.dollchestra.aperire.data.remote.GoogleAuthResolutionRequiredException
@@ -758,13 +759,12 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
     private val bookLibraryService = AppDataRegistry.bookLibraryService(application)
     private val categoryRepository = AppDataRegistry.categoryRepository(application)
     private val bookManagementStore = AppDataRegistry.bookManagementSettingsStore(application)
-    private val webDavConfigStore = AppDataRegistry.webDavConfigStore(application)
-    private val s3ConfigStore = AppDataRegistry.s3ConfigStore(application)
-    private val googleAccountStore = AppDataRegistry.googleAccountStore(application)
     private val googleAuthManager = AppDataRegistry.googleAuthManager(application)
-    private val oneDriveAccountStore = AppDataRegistry.oneDriveAccountStore(application)
     private val cloudDirectoryScanner = AppDataRegistry.cloudDirectoryScanner(application)
     private val cloudTransferManager = AppDataRegistry.cloudTransferManager(application)
+
+    private val _persistedUris = MutableStateFlow<Set<String>>(emptySet())
+    val persistedUris: StateFlow<Set<String>> = _persistedUris.asStateFlow()
 
     val bookshelfBooks: StateFlow<List<Book>> = bookRepository.getAllBooks()
         .stateIn(
@@ -852,19 +852,8 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         .map { it.selectedUris }
         .distinctUntilChanged()
 
-    private val configuredCloudServicesFlow: Flow<Set<CloudServiceType>> = combine(
-        webDavConfigStore.configFlow.map { it.isValid }.distinctUntilChanged(),
-        s3ConfigStore.configFlow.map { it.isValid }.distinctUntilChanged(),
-        googleAccountStore.profileFlow.map { it.isConfigured }.distinctUntilChanged(),
-        oneDriveAccountStore.profileFlow.map { it.isConfigured }.distinctUntilChanged(),
-    ) { webDav, s3, google, oneDrive ->
-        buildSet {
-            if (webDav) add(CloudServiceType.WebDAV)
-            if (s3) add(CloudServiceType.S3)
-            if (google) add(CloudServiceType.GoogleDrive)
-            if (oneDrive) add(CloudServiceType.OneDrive)
-        }
-    }.distinctUntilChanged()
+    private val configuredCloudServicesFlow: Flow<Set<CloudServiceType>> =
+        AppDataRegistry.configuredCloudServicesFlow(application)
 
     private val cloudScanStatusFlow: Flow<CloudScanStatus> = combine(
         _isCloudScanning,
@@ -1295,6 +1284,13 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
 
     fun onHostResumed() {
         googleAuthManager.cancelAwaitingBrowserOnResume()
+        refreshPersistedUris()
+    }
+
+    fun refreshPersistedUris() {
+        viewModelScope.launch {
+            _persistedUris.value = SafDirectoryPermissions.queryPersistedReadUris(getApplication())
+        }
     }
 
     fun authorizeGoogleDrive(activity: Activity) {
@@ -1419,15 +1415,30 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
-    fun addScanDirectory(path: String) {
+    fun addScanDirectory(uri: Uri, onPermissionRevoked: () -> Unit = {}) {
         viewModelScope.launch {
-            bookManagementStore.addScanDirectory(path)
+            val app = getApplication<Application>()
+            if (!SafDirectoryPermissions.takePersistableReadPermission(app, uri)) {
+                onPermissionRevoked()
+                return@launch
+            }
+            val uriString = uri.toString()
+            val alreadyConfigured = uriString in bookManagementStore.settingsState.value.scanDirectories
+            bookManagementStore.addScanDirectory(uriString)
+            _persistedUris.value = SafDirectoryPermissions.queryPersistedReadUris(app)
+            // Re-authorizing an already-saved folder leaves scanDirectories unchanged; nudge a local rescan.
+            if (alreadyConfigured) {
+                _refreshTrigger.update { it + 1 }
+            }
         }
     }
 
     fun removeScanDirectory(path: String) {
         viewModelScope.launch {
+            val app = getApplication<Application>()
+            SafDirectoryPermissions.releasePersistableReadPermission(app, path)
             bookManagementStore.removeScanDirectory(path)
+            _persistedUris.value = SafDirectoryPermissions.queryPersistedReadUris(app)
         }
     }
 

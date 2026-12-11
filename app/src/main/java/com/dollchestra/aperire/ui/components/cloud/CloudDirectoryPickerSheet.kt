@@ -74,9 +74,6 @@ private sealed interface PickerLoadState {
     data class Error(val message: String) : PickerLoadState
 }
 
-/**
- * 通用云端目录浏览器底部抽屉（支持 WebDAV 与 Google Drive 逐级钻取与增量只读授权）。
- */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CloudDirectoryPickerSheet(
@@ -151,7 +148,9 @@ fun CloudDirectoryPickerSheet(
             if (error is GoogleAuthResolutionRequiredException) {
                 PickerLoadState.NeedsGoogleAuth(error)
             } else {
-                PickerLoadState.Error(error?.message ?: "Failed to load directory")
+                PickerLoadState.Error(
+                    error?.message ?: currentResources.getString(R.string.accounts_error_unknown)
+                )
             }
         }
     }

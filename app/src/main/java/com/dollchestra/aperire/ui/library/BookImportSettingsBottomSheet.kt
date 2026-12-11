@@ -247,7 +247,7 @@ private fun ImportFilterSettingsTabContent(
                 subtitle = stringResource(R.string.book_management_min_size_desc),
                 icon = AperireIcons.FilterAlt,
                 selectedValue = minFileSizeKb,
-                options = FileSizeOption.PRESETS.map { it.sizeKb },
+                options = FileSizeOption.PRESET_SIZES_KB,
                 onOptionSelected = onMinFileSizeKbChange,
                 labelProvider = { formatFileSizeLabel(it) }
             )
@@ -286,26 +286,22 @@ private fun ImportDirectoriesSettingsTabContent(
 
     CloudDirectoryListSection(
         directories = cloudScanDirectories,
-        isWebDavConfigured = CloudServiceType.WebDAV in configuredCloudServices,
-        isS3Configured = CloudServiceType.S3 in configuredCloudServices,
-        isGoogleConfigured = CloudServiceType.GoogleDrive in configuredCloudServices,
-        isOneDriveConfigured = CloudServiceType.OneDrive in configuredCloudServices,
-        onAddWebDavClick = { onRequestAddCloudScanDirectory(CloudServiceType.WebDAV) },
-        onAddS3Click = { onRequestAddCloudScanDirectory(CloudServiceType.S3) },
-        onAddGoogleDriveClick = { onRequestAddCloudScanDirectory(CloudServiceType.GoogleDrive) },
-        onAddOneDriveClick = { onRequestAddCloudScanDirectory(CloudServiceType.OneDrive) },
+        configuredServices = configuredCloudServices,
+        onAddServiceClick = onRequestAddCloudScanDirectory,
         onRemoveClick = onRemoveCloudScanDirectory,
-        onConfigureCloudAccounts = onNavigateToAccounts
+        onConfigureCloudAccounts = onNavigateToAccounts,
     )
 
-    SectionHeader(title = stringResource(R.string.book_management_section_excluded_dirs))
+    if (scanDirectories.isNotEmpty() || excludedDirectories.isNotEmpty()) {
+        SectionHeader(title = stringResource(R.string.book_management_section_excluded_dirs))
 
-    DirectoryListSection(
-        directories = excludedDirectories,
-        isExcluded = true,
-        emptyHint = stringResource(R.string.book_management_excluded_dirs_empty),
-        addBtnLabel = stringResource(R.string.book_management_add_excluded_dir),
-        onAddClick = onRequestAddExcludedDirectory,
-        onRemoveClick = onRemoveExcludedDirectory
-    )
+        DirectoryListSection(
+            directories = excludedDirectories,
+            isExcluded = true,
+            emptyHint = stringResource(R.string.book_management_excluded_dirs_empty),
+            addBtnLabel = stringResource(R.string.book_management_add_excluded_dir),
+            onAddClick = onRequestAddExcludedDirectory,
+            onRemoveClick = onRemoveExcludedDirectory,
+        )
+    }
 }
