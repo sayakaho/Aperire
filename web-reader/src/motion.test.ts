@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import {
+    applyDragFollow,
     executePageTurnTransition,
     executeSpringBackTransition,
     resetAnimationLayers,
@@ -26,7 +27,7 @@ function createMockElement(id = ''): MockElementWithWaapi {
 
     const el = {
         id,
-        style: { transform: '', opacity: '1' },
+        style: { transform: '', opacity: '1', willChange: '' },
         getAnimations: () => active.map((h) => h.animation),
         animate: (keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
             animateCalls.push({ keyframes, options });
@@ -236,6 +237,43 @@ describe('motion.ts WAAPI Generation Guard & Cancellation Specifications', () =>
         expect(stageMock.animations[0].cancelled).toBe(true);
         expect(stageMock.el.style.transform).toBe('translate3d(-416px, 0, 0)');
         expect(stageMock.el.style.opacity).toBe('1');
+        expect(stageMock.el.style.willChange).toBe('');
         await expect(stageAnim.finished).rejects.toThrow('Animation cancelled');
+    });
+
+    it('should promote willChange during drag/slide animation and clear it when settled', async () => {
+        const stageMock = createMockElement('stage');
+
+        applyDragFollow(stageMock.el, 0, -40, 'slide');
+        expect(stageMock.el.style.willChange).toBe('transform');
+
+        const turnPromise = executePageTurnTransition({
+            stage: stageMock.el,
+            dragDx: -40,
+            fromOffsetX: 0,
+            toOffsetX: 416,
+            direction: 'next',
+            animType: 'slide',
+            step: 416,
+        });
+        expect(stageMock.el.style.willChange).toBe('transform');
+
+        stageMock.resolveAll();
+        await turnPromise;
+        expect(stageMock.el.style.willChange).toBe('');
+
+        for (const animType of ['none', 'cover', 'fade', 'curl'] as const) {
+            const nativeStage = createMockElement(`stage-${animType}`);
+            await executePageTurnTransition({
+                stage: nativeStage.el,
+                dragDx: 0,
+                fromOffsetX: 0,
+                toOffsetX: 416,
+                direction: 'next',
+                animType,
+                step: 416,
+            });
+            expect(nativeStage.el.style.willChange).toBe('');
+        }
     });
 });

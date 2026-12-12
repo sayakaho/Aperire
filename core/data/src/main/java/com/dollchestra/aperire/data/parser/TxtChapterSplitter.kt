@@ -1,17 +1,18 @@
 package com.dollchestra.aperire.data.parser
 
 import com.dollchestra.aperire.domain.book.Chapter
+import com.dollchestra.aperire.domain.book.TocNode
 import java.util.regex.Pattern
 
 internal object TxtChapterSplitter {
 
     const val MAX_TITLE_LENGTH = 50
     const val MAX_TITLE_UTF8_BYTES = MAX_TITLE_LENGTH * 4 + 32
-    const val MAX_CHAPTER_BYTES = 128 * 1024L
-    const val CHECKPOINT_INTERVAL_BYTES = 8 * 1024L
+    const val MAX_CHAPTER_BYTES = 64 * 1024L
+    const val CHECKPOINT_INTERVAL_BYTES = 4 * 1024L
 
     private const val MAX_NO_SEP_TAIL_LENGTH = 16
-    private const val TARGET_FALLBACK_CHUNK_BYTES = 48 * 1024L
+    private const val TARGET_FALLBACK_CHUNK_BYTES = 40 * 1024L
     private const val TOC_BLOCK_MIN_RUN = 5
     private const val TOC_BLOCK_MAX_GAP_BYTES = 160L
     private const val TIER2_MIN_CANDIDATES = 3
@@ -166,6 +167,11 @@ internal object TxtChapterSplitter {
         return matchChineseNumeric(trimmed)
     }
 
+    data class SplitChaptersResult(
+        val chapters: List<Chapter>,
+        val tocTree: List<TocNode>,
+    )
+
     fun buildChapters(
         primaryRaw: List<CandidateMatch>,
         fallbackRaw: List<CandidateMatch>,
@@ -173,7 +179,7 @@ internal object TxtChapterSplitter {
         totalBytes: Long,
         totalWords: Long,
         checkpoints: BoundaryCheckpoints,
-    ): List<Chapter> {
+    ): SplitChaptersResult {
         val resolvedHeadings = resolveWinningHeadings(primaryRaw, fallbackRaw, totalBytes)
         val rawChapters = buildRawChapters(resolvedHeadings, firstContentOffset, totalBytes, totalWords)
         return splitOversizedChapters(rawChapters, resolvedHeadings.isNotEmpty(), checkpoints)
@@ -475,10 +481,16 @@ internal object TxtChapterSplitter {
         rawChapters: List<Chapter>,
         hasDetectedHeadings: Boolean,
         checkpoints: BoundaryCheckpoints,
-    ): List<Chapter> {
-        if (rawChapters.none { it.byteLength > MAX_CHAPTER_BYTES }) return rawChapters
+    ): SplitChaptersResult {
+        if (rawChapters.none { it.byteLength > MAX_CHAPTER_BYTES }) {
+            val toc = rawChapters.map { ch ->
+                TocNode(id = "ch_${ch.index}", title = ch.title, level = 0, targetChapterIndex = ch.index)
+            }
+            return SplitChaptersResult(rawChapters, toc)
+        }
 
         val result = ArrayList<Chapter>(rawChapters.size + 8)
+        val tocNodes = ArrayList<TocNode>(rawChapters.size)
         for (ch in rawChapters) {
             val splitPoints = if (ch.byteLength > MAX_CHAPTER_BYTES) {
                 collectChunkSplitPoints(ch.startByteOffset, ch.startByteOffset + ch.byteLength, checkpoints)
@@ -487,12 +499,14 @@ internal object TxtChapterSplitter {
             }
             if (splitPoints.isEmpty()) {
                 val idx = result.size
-                result.add(ch.copy(index = idx, resourcePath = "chapter_${idx}.html"))
+                val mapped = ch.copy(index = idx, resourcePath = "chapter_${idx}.html")
+                result.add(mapped)
+                tocNodes.add(TocNode(id = "ch_$idx", title = mapped.title, level = 0, targetChapterIndex = idx))
             } else {
-                appendSplitChunks(result, ch, splitPoints, hasDetectedHeadings)
+                appendSplitChunks(result, tocNodes, ch, splitPoints, hasDetectedHeadings)
             }
         }
-        return result
+        return SplitChaptersResult(result, tocNodes)
     }
 
     private fun collectChunkSplitPoints(
@@ -514,6 +528,7 @@ internal object TxtChapterSplitter {
 
     private fun appendSplitChunks(
         out: MutableList<Chapter>,
+        tocOut: MutableList<TocNode>,
         ch: Chapter,
         splitPoints: List<Pair<Long, Long>>,
         hasDetectedHeadings: Boolean,
@@ -553,6 +568,11 @@ internal object TxtChapterSplitter {
                     charCount = partWords,
                 )
             )
+            // Keep TOC clean for titled books by only indexing the logical chapter head;
+            // retain synthetic section entries when the book has no detected headings.
+            if (!hasDetectedHeadings || part == 0) {
+                tocOut.add(TocNode(id = "ch_$idx", title = partTitle, level = 0, targetChapterIndex = idx))
+            }
             prevOffset = nextOffset
         }
     }

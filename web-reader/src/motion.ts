@@ -66,6 +66,12 @@ function formatTranslate3d(x: number, y: number = 0): string {
     return `translate3d(${x === 0 ? '0px' : `${x}px`}, ${y === 0 ? '0' : `${y}px`}, 0)`;
 }
 
+function setStageWillChange(stage: HTMLElement | null | undefined, value: string): void {
+    if (stage?.style) {
+        stage.style.willChange = value;
+    }
+}
+
 function handleAnimationFinished(anim: Animation): Promise<boolean> {
     return anim.finished.then(() => true).catch((err: unknown) => {
         if ((err instanceof DOMException || err instanceof Error) && err.name === 'AbortError') {
@@ -88,6 +94,7 @@ export function resetAnimationLayers(
             stage.style.transform = formatTranslate3d(baseTranslateX, baseTranslateY);
         }
         stage.style.opacity = '1';
+        stage.style.willChange = '';
     }
 }
 
@@ -101,6 +108,7 @@ export function applyDragFollow(
     if (animType === 'none') return;
     bumpStageGeneration(stage);
     cancelActiveAnimations(stage);
+    setStageWillChange(stage, 'transform');
     stage.style.transform = formatTranslate3d(baseTranslateX + dx, baseTranslateY);
 }
 
@@ -139,12 +147,15 @@ export function animateChapterTransition(
                 { transform: 'translateY(0)', opacity: 1.0 }
             ];
 
+    setStageWillChange(enteringSection, opts.mode === 'fade' ? 'opacity' : 'transform, opacity');
     const animation = enteringSection.animate(keyframes, {
         duration: opts.duration,
         easing: opts.easing ?? MotionTokens.EmphasizedDecelerate,
         fill: 'none',
     });
-    return handleAnimationFinished(animation).then(() => {});
+    return handleAnimationFinished(animation).finally(() => {
+        setStageWillChange(enteringSection, '');
+    }).then(() => {});
 }
 
 function animateStageTranslate(
@@ -236,6 +247,7 @@ export function executePageTurnTransition(options: PageTurnOptions): Promise<voi
     onCommitTarget?.(toOffsetX);
     if (!isCurrent()) return Promise.resolve();
 
+    setStageWillChange(stage, 'transform');
     return animateStageTranslate(
         stage,
         fromTranslateX,
@@ -289,6 +301,7 @@ export function executeSpringBackTransition(options: SpringBackOptions): Promise
     onStartAnimation?.();
     if (!isCurrent()) return Promise.resolve();
 
+    setStageWillChange(stage, 'transform');
     return animateStageTranslate(
         stage,
         baseTranslateX + dragDx,

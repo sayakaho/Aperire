@@ -225,8 +225,8 @@
 
     /* Paragraphs & Thematic Breaks */
     p {
-        orphans: 2;
-        widows: 2;
+        orphans: 1;
+        widows: 1;
         margin-block-start: 0;
         margin-block-end: var(--reader-para-spacing);
         text-indent: var(--reader-indent);
@@ -675,7 +675,6 @@ body.paged-mode {
     column-width: var(--reader-viewport-width, 100vw);
     column-gap: 16px; /* Must match PAGED_COLUMN_GAP in paged-layout.ts */
     column-fill: auto;
-    will-change: transform;
 }
 
 .paged-mode.writing-horizontal.paged-double-column section.mr-chapter {
@@ -693,7 +692,6 @@ body.paged-mode {
     column-width: var(--reader-viewport-height, 100vh);
     column-gap: 16px; /* Must match PAGED_COLUMN_GAP in paged-layout.ts */
     column-fill: auto;
-    will-change: transform;
 }
 
 .paged-mode img,
@@ -770,6 +768,11 @@ body.scroll-mode.writing-horizontal {
     column-gap: normal;
     overscroll-behavior-y: contain !important;
     overscroll-behavior-x: none !important;
+}
+
+.scroll-mode.writing-horizontal section.mr-chapter.mr-large-chapter p {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 4.5em;
 }
 
 .scroll-mode.writing-horizontal section.mr-single-illustration-chapter {

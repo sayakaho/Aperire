@@ -26,7 +26,7 @@ internal object EpubTocParser {
 
     private const val HEADING_SNIFF_MAX_BYTES = 8192
     private const val MAX_MERGED_SLICE_COUNT = 8
-    private const val MAX_MERGED_CHAPTER_BYTES = 512L * 1024L
+    private const val MAX_MERGED_CHAPTER_BYTES = 96L * 1024L
     private const val MAX_HEADING_LENGTH = 60
 
     private val HEADING_REGEX = Regex("""<h[12]\b[^>]*>(.*?)</h[12]>""", RegexOption.IGNORE_CASE)

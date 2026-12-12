@@ -106,4 +106,37 @@ describe('ChapterCache Architecture', () => {
             cache.clear();
         }
     });
+
+    it('should evict farthest chapters when byte budget is exceeded even below chapter count limit', () => {
+        setMetadata({ expandedPreloadWindow: false });
+        const largeText = '字'.repeat(400_000); // ~800 KB UTF-16 per bundle
+        cache.set(0, makeBundle(0, largeText));
+        cache.set(1, makeBundle(1, largeText));
+        cache.set(2, makeBundle(2, largeText)); // exceeds 2 MB budget -> should evict farthest non-anchor
+
+        expect(cache.has(0)).toBe(true); // anchor index 0 protected
+        expect(cache.has(2)).toBe(true); // newly inserted protected
+        expect(cache.has(1)).toBe(false);
+    });
+
+    it('should skip retaining detached DOM for oversized chapters and clear willChange', () => {
+        const hugeBundle = makeBundle(3, '文'.repeat(140_000));
+        cache.set(3, hugeBundle);
+        const hugeSection = {
+            style: { transform: 'translate3d(-100px, 0, 0)', opacity: '0.5', willChange: 'transform' },
+            childElementCount: 10,
+        } as unknown as HTMLElement;
+
+        cache.retainPreparedSection(3, hugeSection);
+        expect(hugeSection.style.willChange).toBe('');
+        expect(cache.takePreparedSection(3)).toBeNull();
+
+        const manyChildrenSection = {
+            style: { transform: '', opacity: '1', willChange: 'transform' },
+            childElementCount: 650,
+        } as unknown as HTMLElement;
+        cache.retainPreparedSection(4, manyChildrenSection);
+        expect(manyChildrenSection.style.willChange).toBe('');
+        expect(cache.takePreparedSection(4)).toBeNull();
+    });
 });

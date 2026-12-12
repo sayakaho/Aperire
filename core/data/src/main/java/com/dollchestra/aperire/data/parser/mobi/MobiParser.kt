@@ -18,6 +18,8 @@ object MobiParser {
 
     private const val COVER_SLICE_MAX_BYTES = 2048L
     private const val IMAGE_SLICE_MAX_BYTES = 1024L
+    private const val MAX_MERGED_SLICE_COUNT = 8
+    private const val MAX_MERGED_CHAPTER_BYTES = 96L * 1024L
     private const val COVER_VISIBLE_TEXT_LIMIT = 80
     private const val IMAGE_SLICE_VISIBLE_TEXT_LIMIT = 40
     private const val HEADING_SNIFF_MAX_BYTES = 8192
@@ -164,8 +166,12 @@ object MobiParser {
                     )
                 } else {
                     val activeDraft = currentDraft
-                    if (activeDraft != null) {
+                    if (activeDraft != null && canMergeIntoDraft(archive, activeDraft, sec)) {
                         activeDraft.append(sec, secWords)
+                    } else if (activeDraft != null) {
+                        val baseTitle = activeDraft.title
+                        flushDraft()
+                        currentDraft = ChapterDraft(baseTitle, sec.path, sec.byteLength, secWords, sec.index)
                     } else {
                         val fallbackTitle = sniffHeading(archive, sec, bookTitle) ?: DEFAULT_FRONT_MATTER_TITLE
                         currentDraft = ChapterDraft(fallbackTitle, sec.path, sec.byteLength, secWords, sec.index)
@@ -213,6 +219,15 @@ object MobiParser {
         val hasImageTag = prefix.contains("<img", ignoreCase = true) || prefix.contains("<svg", ignoreCase = true)
         return hasImageTag && visibleTextLength(prefix, COVER_VISIBLE_TEXT_LIMIT) < COVER_VISIBLE_TEXT_LIMIT
     }
+
+    private fun canMergeIntoDraft(
+        archive: MobiArchive,
+        draft: ChapterDraft,
+        sec: MobiChapterDescriptor,
+    ): Boolean = isStandaloneImageSlice(archive, sec) || (
+        draft.paths.size < MAX_MERGED_SLICE_COUNT &&
+            (draft.byteLength + sec.byteLength) <= MAX_MERGED_CHAPTER_BYTES
+        )
 
     private fun isStandaloneImageSlice(archive: MobiArchive, sec: MobiChapterDescriptor): Boolean {
         if (sec.byteLength > IMAGE_SLICE_MAX_BYTES) return false

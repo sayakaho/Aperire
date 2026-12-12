@@ -38,6 +38,8 @@ const LINE_BLOCK_SCAN_PADDING_PX = 36;
 const MAX_LINE_SNAP_PX = 120;
 const LINE_CUSHION_MAX_PX = 4;
 const LINEAR_BLOCK_SCAN_LIMIT = 32;
+const LARGE_CHAPTER_BLOCK_THRESHOLD = 300;
+const LARGE_CHAPTER_CLASS = 'mr-large-chapter';
 const NON_TEXT_BLOCK_TAGS = new Set(['IMG', 'SVG', 'VIDEO', 'CANVAS', 'HR']);
 
 export function alignOffsetWithLineIntervals(
@@ -443,6 +445,13 @@ export class ScrollLayout extends BaseLayoutEngine {
         entry.section.style.opacity = '1';
         syncBodyClasses(entry.newBodyClasses, LAYOUT_MANAGED_CLASSES);
         this.cachedBlocks = Array.from(entry.section.querySelectorAll<HTMLElement>(BLOCK_SELECTOR));
+        if (entry.section.classList) {
+            if (this.cachedBlocks.length >= LARGE_CHAPTER_BLOCK_THRESHOLD) {
+                entry.section.classList.add(LARGE_CHAPTER_CLASS);
+            } else {
+                entry.section.classList.remove(LARGE_CHAPTER_CLASS);
+            }
+        }
         this.blocksSection = entry.section;
         this.lastVisibleBlockIndex = 0;
         this.resetSnippetCache();
@@ -474,8 +483,21 @@ export class ScrollLayout extends BaseLayoutEngine {
                 Math.max(0, this.resolveRectLogicalOffset(this.cachedBlocks[blockIndex].getBoundingClientRect(), this.readLogicalOffset(), viewportWidth))
             );
         this.scrollToLogicalOffsetInstant(clamped);
+        let settledOffset = clamped;
+        // Re-align once when large-chapter content-visibility shifts intrinsic estimates after scroll.
+        if (blockIndex > 0 && this.cachedBlocks.length >= LARGE_CHAPTER_BLOCK_THRESHOLD && !isVerticalWriting()) {
+            const refinedMax = this.measureMetrics(this.currentSection || undefined).maxScroll;
+            const refined = Math.min(
+                refinedMax,
+                Math.max(0, this.resolveRectLogicalOffset(this.cachedBlocks[blockIndex].getBoundingClientRect(), this.readLogicalOffset(), viewportWidth))
+            );
+            if (Math.abs(refined - clamped) > 4) {
+                this.scrollToLogicalOffsetInstant(refined);
+                settledOffset = refined;
+            }
+        }
         this.lastVisibleBlockIndex = blockIndex;
-        this.reportProgress(clamped, maxScroll, blockIndex, this.currentSection);
+        this.reportProgress(settledOffset, this.metrics.maxScroll, blockIndex, this.currentSection);
     }
 
     ensureRectVisible(rect: DOMRect, blockIndex: number, chapterIndex: number): void {

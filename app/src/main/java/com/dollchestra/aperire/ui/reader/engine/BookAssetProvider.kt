@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 private const val TAG = "BookAssetProvider"
+private const val DEFAULT_TXT_CACHE_BYTES = 4 * 1024 * 1024
 
 internal class BookSession(
     private val context: Context,
@@ -56,7 +57,9 @@ internal class BookSession(
 
     private var txtReadChannel: BookReadChannel? = null
     private val txtLock = Any()
-    private val txtChapterCache = LruCache<Int, String>(64)
+    private val txtChapterCache = object : LruCache<Int, String>(DEFAULT_TXT_CACHE_BYTES) {
+        override fun sizeOf(key: Int, value: String): Int = value.length * 2
+    }
 
     @Volatile
     var lastUsedElapsedMs: Long = SystemClock.elapsedRealtime()
@@ -148,17 +151,17 @@ internal class BookSession(
         return json
     }
 
-    fun trimCaches(targetEpubBytes: Int, targetTxtChapters: Int) {
+    fun trimCaches(targetEpubBytes: Int, targetTxtBytes: Int) {
         if (targetEpubBytes <= 0) {
             pipeline.clearCache()
         } else {
             pipeline.trimToSize(targetEpubBytes)
         }
         synchronized(txtLock) {
-            if (targetTxtChapters <= 0) {
+            if (targetTxtBytes <= 0) {
                 txtChapterCache.evictAll()
             } else {
-                txtChapterCache.trimToSize(targetTxtChapters)
+                txtChapterCache.trimToSize(targetTxtBytes)
             }
         }
     }
@@ -183,8 +186,8 @@ internal class BookSession(
  */
 object BookSessionPool {
     private const val MAX_WARM_SESSIONS = 2
-    private const val LOW_MEMORY_EPUB_CACHE_BYTES = 4 * 1024 * 1024
-    private const val LOW_MEMORY_TXT_CHAPTERS = 16
+    private const val LOW_MEMORY_EPUB_CACHE_BYTES = 2 * 1024 * 1024
+    private const val LOW_MEMORY_TXT_CACHE_BYTES = 1 * 1024 * 1024
 
     private val lock = Any()
     private val sessions = LinkedHashMap<Long, BookSession>()
@@ -334,8 +337,8 @@ object BookSessionPool {
         }
         toClose.forEach { runCatching { it.close() } }
         val targetBytes = if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) 0 else LOW_MEMORY_EPUB_CACHE_BYTES
-        val targetTxt = if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) 0 else LOW_MEMORY_TXT_CHAPTERS
-        toTrim.forEach { it.trimCaches(targetBytes, targetTxt) }
+        val targetTxtBytes = if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) 0 else LOW_MEMORY_TXT_CACHE_BYTES
+        toTrim.forEach { it.trimCaches(targetBytes, targetTxtBytes) }
     }
 
     private fun collectEvictableSessionsLocked(

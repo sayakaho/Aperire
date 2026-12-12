@@ -174,7 +174,15 @@ object TxtParser {
 
     data class TxtChaptersResult(
         val chapters: List<Chapter>,
-        val wordCount: Long
+        val wordCount: Long,
+        val tocTree: List<TocNode> = chapters.map { ch ->
+            TocNode(
+                id = "ch_${ch.index}",
+                title = ch.title,
+                level = 0,
+                targetChapterIndex = ch.index
+            )
+        }
     )
 
     internal fun extractChaptersWithCount(
@@ -263,7 +271,7 @@ object TxtParser {
             }
         }
 
-        val finalChapters = TxtChapterSplitter.buildChapters(
+        val splitResult = TxtChapterSplitter.buildChapters(
             primaryRaw = primaryCandidates,
             fallbackRaw = fallbackCandidates,
             firstContentOffset = firstContentOffset,
@@ -272,7 +280,7 @@ object TxtParser {
             checkpoints = checkpoints,
         )
 
-        return TxtChaptersResult(finalChapters, totalWordCount)
+        return TxtChaptersResult(splitResult.chapters, totalWordCount, splitResult.tocTree)
     }
 
     private fun recordCandidate(
@@ -336,14 +344,7 @@ object TxtParser {
             bookUuid = UUID.randomUUID().toString(),
             wordCount = chaptersResult.wordCount,
             chapters = chaptersResult.chapters,
-            tocTree = chaptersResult.chapters.map { ch ->
-                TocNode(
-                    id = "ch_${ch.index}",
-                    title = ch.title,
-                    level = 0,
-                    targetChapterIndex = ch.index
-                )
-            }
+            tocTree = chaptersResult.tocTree
         )
     }
 

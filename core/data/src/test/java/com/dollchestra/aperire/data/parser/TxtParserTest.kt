@@ -322,7 +322,8 @@ class TxtParserTest {
         assertEquals("第 2 节", chapters[1].title)
         assertEquals(bytes.size.toLong(), chapters.sumOf { it.byteLength })
         assertEquals(result.wordCount, chapters.sumOf { it.charCount })
-        assertTrue(chapters.all { it.byteLength <= 128 * 1024L })
+        assertTrue(chapters.all { it.byteLength <= TxtChapterSplitter.MAX_CHAPTER_BYTES })
+        assertEquals(chapters.size, result.tocTree.size)
 
         // Verify byte ranges reconstruct exact UTF-8 lines with zero truncation and render as <p>.
         val reconstructed = buildString {
@@ -339,5 +340,25 @@ class TxtParserTest {
         )
         val html = TxtParser.parseContentToHtml(firstSlice, 0, chapters[0].title)
         assertTrue(!html.contains("<h2>"))
+    }
+
+    @Test
+    fun testOversizedTitledChapterSplitsWithinLimitWithoutPollutingTocTree() {
+        val line = "这是一段用于测试有标题超长章节自动按物理上限切片且不污染逻辑目录树的正文段落。\n"
+        val text = buildString {
+            append("第一章 漫长征途\n")
+            repeat(1_200) { append(line) }
+            append("第二章 终章\n")
+            append("简洁结尾。\n")
+        }
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        assertTrue(bytes.size > TxtChapterSplitter.MAX_CHAPTER_BYTES)
+
+        val result = TxtParser.extractChaptersWithCount(ByteArrayInputStream(bytes), Charsets.UTF_8)
+        assertTrue("Expected ch1 split into multiple chunks", result.chapters.size >= 4)
+        assertTrue(result.chapters.all { it.byteLength <= TxtChapterSplitter.MAX_CHAPTER_BYTES })
+        assertEquals(listOf("第一章 漫长征途", "第二章 终章"), result.tocTree.map { it.title })
+        assertEquals(0, result.tocTree[0].targetChapterIndex)
+        assertEquals(result.chapters.lastIndex, result.tocTree[1].targetChapterIndex)
     }
 }

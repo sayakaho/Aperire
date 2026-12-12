@@ -600,7 +600,7 @@ class EpubChapterPipeline(
     }
 
     companion object {
-        const val DEFAULT_CACHE_BYTES = 32 * 1024 * 1024
+        const val DEFAULT_CACHE_BYTES = 8 * 1024 * 1024
 
         internal fun isSafeResourceUrl(rawUrl: String): Boolean = checkSafeResourceUrl(rawUrl)
 
