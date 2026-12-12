@@ -11,9 +11,9 @@
 
 ## Verification
 
-- [ ] `./gradlew compileDebugKotlin` (Kotlin compilation)
+- [ ] `./gradlew compileAllDebugKotlin` (Kotlin compilation across all modules)
 - [ ] `./gradlew detektDiff` / `./gradlew lintDebug` (static checks)
-- [ ] `./gradlew testDebugUnitTest` or targeted `./gradlew testDebugUnitTest --tests "*<Name>*"`
+- [ ] `./gradlew testAllUnit` or targeted `./gradlew :<module>:<testTask> --tests "*<Name>*"`
 - [ ] `bun run --cwd web-reader typecheck` and `bun test --cwd web-reader` (if `web-reader/` was modified)
 - [ ] User-facing strings synced across `values/`, `values-zh-rCN/`, and `values-ja/` (if UI copy changed)
 

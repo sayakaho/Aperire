@@ -42,16 +42,16 @@ All build, test, and static analysis tasks run directly via `./gradlew` and `bun
 
 | Task | Command | Description |
 | :--- | :--- | :--- |
-| **Fast Kotlin Check** | `./gradlew compileDebugKotlin` | Incremental Kotlin compilation check (~1s) |
-| **Detekt (All / Diff)** | `./gradlew detekt` / `./gradlew detektDiff` | Project-wide or git-changed Kotlin static analysis |
+| **Fast Kotlin Check** | `./gradlew compileAllDebugKotlin` | Incremental Kotlin compilation across all modules (~1–3s) |
+| **Detekt (All / Diff)** | `./gradlew detekt` / `./gradlew detektDiff` | Multi-module or git-changed Kotlin static analysis |
 | **Android Lint** | `./gradlew lintDebug` | Full Android Lint with stdout text report |
-| **Full Static Check** | `./gradlew staticCheck --continue` | Runs Kotlin compilation, Detekt, and Android Lint |
+| **Full Static Check** | `./gradlew staticCheck --continue` | Runs Kotlin compilation, icon check, Detekt, and Android Lint |
 | **Web Reader Typecheck** | `bun run --cwd web-reader typecheck` | Typechecks Web Reader TypeScript code (~0.3s) |
 | **Bundle Web Reader JS** | `./gradlew buildWebReader` | Automatically invoked by APK builds into `app/build/generated/webReaderAssets/reader/reader-bridge.js` |
 | **Web Reader Unit Tests** | `bun test --cwd web-reader` | Runs TypeScript test suite with `bun test` (~50ms) |
 | **Extension SDK Typecheck** | `bun run --cwd extensions typecheck` | Typechecks the neutral extension SDK contract (~0.3s) |
-| **All Kotlin Tests** | `./gradlew testDebugUnitTest` | Runs all JUnit / Robolectric unit tests |
-| **Targeted Kotlin Test** | `./gradlew testDebugUnitTest --tests "*<Name>*"` | Runs specific test class, e.g. `--tests "*TxtParserTest*"` |
+| **All Kotlin Tests** | `./gradlew testAllUnit` | Runs all JVM (`:core:domain`) and Android/Robolectric unit tests across all modules |
+| **Targeted Kotlin Test** | `./gradlew :<module>:<testTask> --tests "*<Name>*"` | Runs specific test class (e.g., `:core:data:testDebugUnitTest --tests "*TxtParserTest*"` or `:core:domain:test --tests "*SeekMathTest*"`) |
 | **Build Debug APK** | `./gradlew assembleDebug` | Automatically bundles Web Reader assets and packages Debug APK |
 | **Install & Relaunch** | `./gradlew runDebug` | Builds assets, installs debug APK to connected device, and launches `MainActivity` |
 
@@ -61,9 +61,9 @@ All build, test, and static analysis tasks run directly via `./gradlew` and `bun
 
 Every contribution must respect the core invariants defined in [`AGENTS.md`](../AGENTS.md) and [`docs/architecture/overview.md`](../docs/architecture/overview.md):
 
-1. **Unidirectional Dependency Flow**:
-   - `UI Layer` (`ui/`) -> `Domain Layer` (`domain/`) -> `Data Layer` (`data/`).
-   - Domain layer is **100% pure Kotlin** with zero Android Framework imports (`Context`, `Bitmap`, `View`).
+1. **Unidirectional Dependency Flow (Compile-Time Enforced)**:
+   - `:app` -> `:core:designsystem`, `:core:data`, `:core:domain`; `:core:designsystem` -> `:core:domain`; `:core:data` -> `:core:domain`.
+   - `:core:domain` is **100% pure JVM Kotlin** with zero Android Framework imports (`Context`, `Bitmap`, `View`).
    - UI and ViewModels must **never** touch Room DAOs or execute raw file I/O directly; route all operations through repositories.
 2. **SAF Sandboxing Invariant**:
    - External SAF streams must be copied to app-private storage (`context.filesDir/books/{uuid}.*`) during import before parsing.
@@ -117,10 +117,10 @@ Aperire follows the [Conventional Commits](https://www.conventionalcommits.org/)
 
 1. **Create a Topic Branch**: Branch off `main` with an appropriate prefix (`feature/`, `bugfix/`).
 2. **Implement & Validate**:
-   - Run `./gradlew compileDebugKotlin` to verify static compilation.
+   - Run `./gradlew compileAllDebugKotlin` to verify static compilation across all modules.
    - Run `bun run --cwd web-reader typecheck` and `bun test --cwd web-reader` if modifying `web-reader/`.
-   - Run `bun run --cwd extensions typecheck`, `bun test --cwd extensions`, and `bun run --cwd extensions build` if modifying `extensions/`.
-   - Run relevant unit tests (`./gradlew testDebugUnitTest --tests "*<Name>*"` or `./gradlew testDebugUnitTest`).
+   - Run `bun run --cwd extensions typecheck` if modifying `extensions/`.
+   - Run relevant unit tests (`./gradlew :<module>:<testTask> --tests "*<Name>*"` or `./gradlew testAllUnit`).
 3. **Ensure Clean History**: Rebase against the latest `main`. Squash noisy checkpoint commits into logical, well-described commits.
 4. **Submit PR**: Provide a clear summary of changes, rationale, and manual test steps completed.
 

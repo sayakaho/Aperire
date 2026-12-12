@@ -191,11 +191,11 @@ erDiagram
 
 | 组件 | 源码文件 | 职责 |
 | :--- | :--- | :--- |
-| **Database** | [`AppDatabase.kt`](../../app/src/main/java/com/dollchestra/aperire/data/db/AppDatabase.kt) | Room v1 数据库，托管 14 个实体表与 5 个 DAO。 |
-| **Book DB** | [`BookDb.kt`](../../app/src/main/java/com/dollchestra/aperire/data/db/BookDb.kt) | `books`、`book_sources`、`book_fingerprints`、`book_tombstones`、`book_manifests`、`chapters`、`reading_progress` 与 `BookWithSource` 投影。 |
-| **Remote Book DB** | [`RemoteBookDb.kt`](../../app/src/main/java/com/dollchestra/aperire/data/db/RemoteBookDb.kt) | `remote_book_bindings`（远程作品映射与追更角标）与 `remote_chapter_cache`（章节本地文件缓存与内容哈希）。 |
-| **Book Repository** | [`BookRepository.kt`](../../app/src/main/java/com/dollchestra/aperire/data/repository/BookRepository.kt) | 书目生命周期事务、一级热缓存、内容寻址封面读写、双轨进度节流与阅读会话持久化。 |
-| **Library Service** | [`BookLibraryService.kt`](../../app/src/main/java/com/dollchestra/aperire/data/repository/BookLibraryService.kt) | 并发导入管线、指纹自动复活、`attachLocalSourceToBook` 手动关联、`addCloudBookToShelf` 免下载入架与原位自愈。 |
-| **Storage Helper** | [`BookStorageHelper.kt`](../../app/src/main/java/com/dollchestra/aperire/data/storage/BookStorageHelper.kt) | 内容寻址 WebP 封面提交、`640px` 备份缩略图编码、SAF/沙箱流读写与物理文件探针。 |
-| **Auto Backup** | [`LocalAutoBackupManager.kt`](../../app/src/main/java/com/dollchestra/aperire/data/storage/LocalAutoBackupManager.kt) | SAF 定时自动写入 `.aperire` 归档与旧快照轮转。 |
-| **Storage Inspector** | [`StorageInspector.kt`](../../app/src/main/java/com/dollchestra/aperire/data/storage/StorageInspector.kt) | 磁盘占用测量、临时缓存清理与基于 `coverHash` 的孤立封面清理。 |
+| **Database** | [`AppDatabase.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/db/AppDatabase.kt) | Room 数据库，托管 14 个实体表与 5 个 DAO（Schema 导出位于 `core/data/schemas/`）。 |
+| **Book DB** | [`BookDb.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/db/BookDb.kt) | `books`、`book_sources`、`book_fingerprints`、`book_tombstones`、`book_manifests`、`chapters`、`reading_progress` 与 `BookWithSource` 投影。 |
+| **Remote Book DB** | [`RemoteBookDb.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/db/RemoteBookDb.kt) | `remote_book_bindings`（远程作品映射与追更角标）与 `remote_chapter_cache`（章节本地文件缓存与内容哈希）。 |
+| **Book Repository** | [`BookRepository.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/repository/BookRepository.kt) | 书目生命周期事务、一级热缓存、内容寻址封面读写、双轨进度节流与阅读会话持久化。 |
+| **Library Service** | [`BookLibraryService.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/repository/BookLibraryService.kt) | 并发导入管线、指纹自动复活、`attachLocalSourceToBook` 手动关联、`addCloudBookToShelf` 免下载入架与原位自愈。 |
+| **Storage Helper** | [`BookStorageHelper.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/storage/BookStorageHelper.kt) | 内容寻址 WebP 封面提交、`640px` 备份缩略图编码、SAF/沙箱流读写与物理文件探针。 |
+| **Auto Backup** | [`LocalAutoBackupManager.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/storage/LocalAutoBackupManager.kt) | SAF 定时自动写入 `.aperire` 归档与旧快照轮转。 |
+| **Storage Inspector** | [`StorageInspector.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/storage/StorageInspector.kt) | 磁盘占用测量、临时缓存清理与基于 `coverHash` 的孤立封面清理。 |

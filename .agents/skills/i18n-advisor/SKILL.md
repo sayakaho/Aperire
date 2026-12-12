@@ -101,8 +101,8 @@ When formatting counts, always use Android `<plurals>` to respect linguistic div
 ```
 
 ### 3.3 Default Fallback Guarantee & Modular Architecture
-1. **`app/src/main/res/values/`** serves as the **100% complete source of truth** in English.
-2. String resources are partitioned across 4 modular files per locale (`strings.xml`, `strings_bookshelf.xml`, `strings_reader.xml`, `strings_settings.xml`) to prevent merge conflicts and isolate domain scopes.
+1. **`app/src/main/res/values/`** (app-level copy) and **`core/designsystem/src/main/res/values/`** (shared design-system copy such as common dialog actions, sort order, filter chips, and color picker labels) serve as the **100% complete sources of truth** in English.
+2. App-level string resources are partitioned across 4 modular files per locale (`strings.xml`, `strings_bookshelf.xml`, `strings_reader.xml`, `strings_settings.xml`) to prevent merge conflicts and isolate domain scopes; shared design-system strings live in `core/designsystem/src/main/res/values*/strings.xml` (`com.dollchestra.aperire.core.designsystem.R`).
 3. If a user runs the app in an unsupported language (e.g. French, German), Android safely falls back to `values/`. Never allow any key to exist in `values-zh-rCN/` or `values-ja/` without an exact match in `values/`.
 4. All target locales (`values-zh-rCN/`, `values-ja/`) must maintain **absolute 1:1 file parity, identical section comments, and exact line-by-line key order** with `values/`.
 
@@ -128,5 +128,5 @@ Before finalizing any changes involving UI text or string resources, verify:
 - [ ] **No parenthetical examples**: Are items like `(如 15/120)` or `(页数偏多)` stripped from labels?
 - [ ] **Clean punctuation**: Do all button labels and single-line headers omit trailing periods?
 - [ ] **Positional arguments**: Do all format strings use `%1$s` / `%1$d` syntax?
-- [ ] **Complete parity**: Are all new keys present across all 4 modular files in `values/`, `values-zh-rCN/`, and `values-ja/` in identical relative order?
-- [ ] **Compile check**: Did `./gradlew compileDebugKotlin` pass without resource-missing errors?
+- [ ] **Complete parity**: Are all new keys present across all target files in `values/`, `values-zh-rCN/`, and `values-ja/` (under `app/` or `core/designsystem/`) in identical relative order?
+- [ ] **Compile check**: Did `./gradlew compileAllDebugKotlin` pass without resource-missing errors?

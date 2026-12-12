@@ -77,7 +77,7 @@ Aperire_Backup_yyyyMMdd_HHmmss.aperire
 
 | 组件 | 源码文件 |
 | :--- | :--- |
-| **统一快照模型** | [`SyncMetadata.kt`](../../app/src/main/java/com/dollchestra/aperire/data/remote/sync/SyncMetadata.kt) |
-| **`.aperire` 归档编解码** | [`AperireArchiveIO.kt`](../../app/src/main/java/com/dollchestra/aperire/data/remote/sync/AperireArchiveIO.kt) |
-| **快照构建与收敛引擎** | [`SyncCoordinator.kt`](../../app/src/main/java/com/dollchestra/aperire/data/remote/sync/SyncCoordinator.kt) |
-| **统一本地备份与云同步门面** | [`CloudSyncRepository.kt`](../../app/src/main/java/com/dollchestra/aperire/data/remote/sync/CloudSyncRepository.kt) |
+| **统一快照模型** | [`SyncMetadata.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/SyncMetadata.kt) |
+| **`.aperire` 归档编解码** | [`AperireArchiveIO.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/AperireArchiveIO.kt) |
+| **快照构建与收敛引擎** | [`SyncCoordinator.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/SyncCoordinator.kt) |
+| **统一本地备份与云同步门面** | [`CloudSyncRepository.kt`](../../core/data/src/main/java/com/dollchestra/aperire/data/remote/sync/CloudSyncRepository.kt) |

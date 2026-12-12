@@ -127,7 +127,7 @@ All build, check, and test tasks run directly via `./gradlew` and `bun`:
 
 | Purpose | Command |
 | :--- | :--- |
-| **Fast Kotlin typecheck** | `./gradlew compileDebugKotlin` |
+| **Fast Kotlin typecheck** | `./gradlew compileAllDebugKotlin` |
 | **Detekt + Compose rules** | `./gradlew detekt` / `./gradlew detektDiff` |
 | **Android Lint** | `./gradlew lintDebug` |
 | **Full static diagnostics** | `./gradlew staticCheck --continue` |
@@ -135,8 +135,8 @@ All build, check, and test tasks run directly via `./gradlew` and `bun`:
 | **Bundle Web Reader JS** | `./gradlew buildWebReader` *(runs automatically during APK builds)* |
 | **Run Web Reader tests** | `bun test --cwd web-reader` *(or `./gradlew testWebReader`)* |
 | **Extension SDK typecheck** | `bun run --cwd extensions typecheck` *(or `./gradlew checkExtensions`)* |
-| **Run all Kotlin unit tests** | `./gradlew testDebugUnitTest` |
-| **Run targeted test** | `./gradlew testDebugUnitTest --tests "*<Name>*"` |
+| **Run all Kotlin unit tests** | `./gradlew testAllUnit` |
+| **Run targeted test** | `./gradlew :<module>:<testTask> --tests "*<Name>*"` *(e.g. `:core:domain:test` or `:core:data:testDebugUnitTest`)* |
 | **Build Debug APK** | `./gradlew assembleDebug` |
 | **Install & run on device** | `./gradlew runDebug` |
 
@@ -148,29 +148,30 @@ Want full Google Drive folder browsing (`drive.readonly`) with your own Google C
 
 ## Architecture
 
-Aperire enforces strict unidirectional boundaries across three Kotlin layers paired with an isolated TypeScript reading stage:
+Aperire enforces strict unidirectional boundaries across four Gradle modules paired with an isolated TypeScript reading stage:
 
 ```text
-app/ (Single-Module Layered Architecture)
-   │
-   ├──► ui/ — Jetpack Compose Presentation & Chrome
-   │       ├── Material 3 Expressive screens, floating dock, unified search & segmented lists
-   │       ├── Navigation 3 routes, predictive back, cover transitions & external import
-   │       ├── Discover feeds, remote work detail, WebView site login & extension management
-   │       └── ReaderWebCanvas, WebEngineController, BookAssetProvider & TTS/search chrome
-   │
-   ├──► domain/ — 100% Pure Kotlin Domain Core
-   │       ├── Book, BookFormat, Chapter, Bookmark & storage exceptions
-   │       ├── ReadingSettings, SeekMath, GestureMath & BridgeProtocol
-   │       ├── ExtensionContracts, ExtensionModels & RemoteBookBinding
-   │       └── Bookshelf categories, ReadingStatistics, CloudSync & VersionMath
-   │
-   └──► data/ — Single Source of Truth (SSOT)
-           ├── Room (KSP) + DataStore Preferences + Keystore AES-GCM encryption
-           ├── App-private sandbox storage, local auto-backup & system TTS
-           ├── TXT (TxtParser), EPUB (EpubParser) & MOBI/AZW3 (MobiParser) pipelines
-           ├── QuickJS extension runtime, domain-whitelisted HTTP bridge, encrypted cookies & EPUB3 builder
-           └── Google Drive, OneDrive, WebDAV & S3-compatible remote sync / transfer gateways
+:app — Application Shell, Compose Screens & Reader Engine
+   ├──► Navigation 3 routes, predictive back, cover transitions & external import
+   ├──► Bookshelf, history, discover feeds, WebView site login, settings & foreground services
+   └──► ReaderWebCanvas, WebEngineController, BookAssetProvider & TTS/search chrome
+
+:core:designsystem — Material 3 Expressive Design System (Android Library)
+   ├──► Dynamic color engine, MotionTokens, segmented lists, floating dock & shared UI strings
+   └──► Generated Material Symbols Rounded icons (AperireIcons)
+
+:core:domain — 100% Pure JVM Kotlin Domain Core (Zero Android dependencies)
+   ├──► Book, BookFormat, Chapter, Bookmark & storage exceptions
+   ├──► ReadingSettings, SeekMath, GestureMath & BridgeProtocol
+   ├──► ExtensionContracts, ExtensionModels & RemoteBookBinding
+   └──► Bookshelf categories, ReadingStatistics, CloudSync & VersionMath
+
+:core:data — Single Source of Truth (SSOT) & Room KSP (Android Library)
+   ├──► Room (KSP) + DataStore Preferences + Keystore AES-GCM encryption
+   ├──► App-private sandbox storage, local auto-backup & system TTS
+   ├──► TXT (TxtParser), EPUB (EpubParser) & MOBI/AZW3 (MobiParser) pipelines
+   ├──► QuickJS extension runtime, domain-whitelisted HTTP bridge, encrypted cookies & EPUB3 builder
+   └──► Google Drive, OneDrive, WebDAV & S3-compatible remote sync / transfer gateways
 
 web-reader/ — TypeScript Reading Stage (Bundled automatically via Gradle + Bun)
    └──► app/build/generated/webReaderAssets/reader/reader-bridge.js
@@ -190,22 +191,26 @@ extensions/ — Neutral Extension SDK TypeScript Contracts (Zero built-in source
 Aperire/
 ├── .github/                        # CI/release workflows, templates & community docs (CONTRIBUTING, SECURITY, CODE_OF_CONDUCT)
 ├── app/
-│   ├── schemas/                    # Room database schema exports
 │   ├── src/main/java/com/dollchestra/aperire/
-│   │   ├── data/                   # Room DB, DataStore, parsers, QuickJS extensions, repositories, remote sync, TTS
-│   │   ├── domain/                 # Pure Kotlin models, reader math/protocol, extension contracts, library & stats
-│   │   ├── ui/                     # Compose screens, designsystem (kit/theme/icons), navigation, discover & reader
+│   │   ├── data/                   # Foreground services (CloudTransferForegroundService, TtsPlaybackService)
+│   │   ├── ui/                     # Compose screens, navigation, discover, library, history, settings & reader
 │   │   ├── AperireApplication.kt
 │   │   ├── AppWarmupCoordinator.kt
 │   │   └── MainActivity.kt
 │   ├── src/main/assets/reader/     # Static Web Reader assets (reader-theme.css)
-│   ├── src/main/res/               # Multilingual strings (en / zh-rCN / ja), xml configs & drawables
+│   ├── src/main/res/               # App multilingual strings (en / zh-rCN / ja), xml configs & drawables
 │   ├── src/main/baseline-prof.txt  # ART AOT Baseline Profile rules
-│   ├── src/test/                   # JUnit / Robolectric unit & headless Compose UI tests
+│   ├── src/test/                   # App JUnit / Robolectric unit & headless Compose UI tests
 │   ├── proguard-rules.pro          # R8 shrinking & obfuscation rules
 │   └── build.gradle.kts
+├── core/
+│   ├── domain/                     # Pure JVM Kotlin models, reader math/protocol, extension contracts & stats
+│   ├── data/                       # Room KSP (schemas/), DataStore, parsers, QuickJS runtime, sync, TTS & testFixtures
+│   └── designsystem/               # MD3E theme, MotionTokens, reusable kit, AperireIcons & shared UI resources
 ├── assets/                         # App icon & showcase screenshots
-├── config/detekt/                  # Detekt & Compose static analysis rules
+├── config/
+│   ├── compose/                    # Shared Compose compiler stability configuration
+│   └── detekt/                     # Detekt & Compose static analysis rules & baseline
 ├── docs/
 │   ├── architecture/               # System & subsystem architecture specifications
 │   ├── i18n/                       # Localized READMEs (zh-CN / ja)

@@ -10,12 +10,12 @@
 
 | 模块序号 | 模块名称 | 专项架构文档 | 核心职责与关键抽象 | 涉及核心路径 |
 | :---: | :--- | :--- | :--- | :--- |
-| **00** | **物理代码架构** | [directory-structure.md](directory-structure.md) | 全局物理目录拓扑、包级设计不变式、选址决策树与测试镜像规范 | `domain/`, `data/`, `ui/`<br/>`web-reader/` |
-| **01** | **TXT 数据流与 HTML 管道** | [txt-pipeline.md](txt-pipeline.md) | TXT 字符集嗅探、流式分章、O(1) 字节寻址与终端 HTML5 包装 | `data/parser/txt/`<br/>`domain/book/` |
-| **02** | **统一 Web 阅读引擎** | [web-reader-engine.md](web-reader-engine.md) | 跨端 WebView 渲染微内核、单章原子舞台、双层缓存、终端结构契约与全双工手势阻尼 | `web-reader/src/`<br/>`ui/reader/` |
-| **03** | **数据持久化与存储** | [data-persistence.md](data-persistence.md) | SAF 沙箱隔离存储、Room 响应式数据库 (伴生表/双轨进度/全量 ER)、DataStore 与硬件加密 | `data/repository/`<br/>`data/db/`, `data/parser/` |
-| **04** | **多设备云同步网络** | [cloud-sync.md](cloud-sync.md) | 弱网多端最终一致性、时钟漂移保护 LWW、双轨进度收敛与 Google Drive / OneDrive / WebDAV / S3 协同 | `data/remote/`<br/>`domain/system/` |
-| **05** | **官方扩展与发现引擎** | [extensions.md](extensions.md) | TypeScript 扩展 SDK、QuickJS 沙箱运行时、域名白名单、加密 Cookie 登录、EPUB3 离线缓存与 CDN 热更新 | `extensions/`<br/>`data/extension/`, `ui/discover/` |
+| **00** | **物理代码架构** | [directory-structure.md](directory-structure.md) | 多模块物理目录拓扑、包级设计不变式、选址决策树与测试镜像规范 | `app/`, `core/{domain,data,designsystem}/`<br/>`web-reader/` |
+| **01** | **TXT 数据流与 HTML 管道** | [txt-pipeline.md](txt-pipeline.md) | TXT 字符集嗅探、流式分章、O(1) 字节寻址与终端 HTML5 包装 | `core/data/.../parser/txt/`<br/>`core/domain/.../book/` |
+| **02** | **统一 Web 阅读引擎** | [web-reader-engine.md](web-reader-engine.md) | 跨端 WebView 渲染微内核、单章原子舞台、双层缓存、终端结构契约与全双工手势阻尼 | `web-reader/src/`<br/>`app/.../ui/reader/` |
+| **03** | **数据持久化与存储** | [data-persistence.md](data-persistence.md) | SAF 沙箱隔离存储、Room 响应式数据库 (伴生表/双轨进度/全量 ER)、DataStore 与硬件加密 | `core/data/.../repository/`<br/>`core/data/.../db/`, `parser/` |
+| **04** | **多设备云同步网络** | [cloud-sync.md](cloud-sync.md) | 弱网多端最终一致性、时钟漂移保护 LWW、双轨进度收敛与 Google Drive / OneDrive / WebDAV / S3 协同 | `core/data/.../remote/`<br/>`core/domain/.../system/` |
+| **05** | **官方扩展与发现引擎** | [extensions.md](extensions.md) | TypeScript 扩展 SDK、QuickJS 沙箱运行时、域名白名单、加密 Cookie 登录、EPUB3 离线缓存与 CDN 热更新 | `extensions/`<br/>`core/data/.../extension/`, `app/.../ui/discover/` |
 
 ---
 
@@ -60,16 +60,18 @@ flowchart LR
     WebReader["Web Reader Engine<br/>(TS / WebView)"]
     Extensions["Extension Engine<br/>(SDK / QuickJS)"]
 
-    subgraph App ["Aperire App"]
+    subgraph App ["Aperire Multi-Module App"]
         direction TB
-        UI["Presentation Layer<br/>(Compose / ViewModel)"]
-        Nav["Navigation<br/>(NavGraph)"]
-        Domain["Domain Layer<br/>(Pure Kotlin)"]
-        Data["Data Layer<br/>(Room / DataStore)"]
+        UI["App & Presentation (:app)<br/>(Compose / ViewModel / Nav3)"]
+        DS["Design System (:core:designsystem)<br/>(MD3E Theme / Kit / Icons)"]
+        Data["Data Layer (:core:data)<br/>(Room KSP / DataStore / Parsers)"]
+        Domain["Domain Layer (:core:domain)<br/>(Pure JVM Kotlin)"]
 
-        UI <--> Nav
-        UI -->|"StateFlow / Intent"| Domain
-        Domain -->|"Format Contracts"| Data
+        UI -->|"UI Primitives"| DS
+        UI -->|"Repositories & Stores"| Data
+        UI -->|"Models & Math"| Domain
+        DS -->|"Appearance Models"| Domain
+        Data -->|"Implements Contracts"| Domain
     end
 
     Host --> UI
@@ -119,9 +121,9 @@ flowchart TD
         TSBridge --> Stage
     end
 
-    Presentation -->|"User Intent"| Domain
+    Presentation -->|"Models & Math"| Domain
     Presentation -->|"Observes StateFlow"| Data
-    Domain -->|"Format Rules"| Data
+    Data -->|"Implements Contracts"| Domain
 
     ReaderUI -.->|"Web Bridge & Virtual Domain"| TSBridge
 ```
@@ -158,14 +160,14 @@ sequenceDiagram
 
 ### 1.4 模块职责矩阵与实现规范
 
-| 层级 (Layer) | 真实代码目录 | 核心职责 | 输入 / 输出形态 | 核心架构红线 (Architectural Invariants) |
+| 层级 (Layer) | Gradle 模块与目录 | 核心职责 | 输入 / 输出形态 | 核心架构红线 (Architectural Invariants) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Presentation** | `app/src/main/.../ui/` | 声明式渲染，路由分发，StateFlow 订阅 | 输入: ViewModel StateFlow<br/>输出: User Intent Events | 严禁直接访问 DAO 或底层文件 I/O。动画与物理交互 100% 由原生 Compose 统管。 |
-| **Navigation** | `ui/navigation/` | 安全类型路由定义，转场动画 | 输入: Navigation Events<br/>输出: Route / Screen | 严格使用 `kotlinx.serialization` 定义 Route，维护 SharedTransitionLayout 拓扑。 |
-| **Domain** | `app/src/main/.../domain/` | 纯业务领域模型 (`book/`, `library/`, `system/`)、数学与手势算子 (`reader/math/`)、领域服务 (`reader/service/`)、跨端通信契约 (`reader/protocol/`) | 输入: Data Layer Entities<br/>输出: Pure Kotlin Models / Math Results | **100% 纯 Kotlin**，零 Android SDK 平台依赖（无 Context、无 View、无 Bitmap）。 |
-| **Data** | `app/src/main/.../data/` | SSOT 真相源，Room / DataStore 持久化，文件解析与清洗管道，QuickJS 扩展运行时与热更管理 | 输入: Domain Intent<br/>输出: StateFlow / Terminal Structures | 严禁输出半成品结构。解析管道 (EpubChapterPipeline, TxtParser, ExtensionHtmlBridge) 必须产出开箱即用的终端结构 (`<section class="mr-chapter">`)。外部 SAF 文件导入时强制复制到沙盒私有存储；扩展请求严格受清单域名白名单限制。 |
+| **App & UI** | `:app` (`app/src/main/.../ui/`) | 声明式屏幕、ViewModel、Navigation 3 路由与转场、阅读器宿主及前台服务 | 输入: ViewModel StateFlow<br/>输出: User Intent Events | 严禁直接访问 DAO 或底层文件 I/O。动画与物理交互 100% 由原生 Compose 统管。 |
+| **Design System** | `:core:designsystem` (`core/designsystem/src/main/.../ui/designsystem/`) | MD3E 动态色彩引擎、MotionTokens、通用 Kit 组件、`AperireIcons` 与共享 UI 资源 | 输入: Theme / State 参数<br/>输出: 无状态 Compose 原语 | 零 `:core:data` 或业务页面依赖，仅依赖 `:core:domain` 与 Compose/UI 库。 |
+| **Domain** | `:core:domain` (`core/domain/src/main/.../domain/`) | 纯业务领域模型 (`book/`, `extension/`, `library/`, `stats/`, `system/`)、无状态数学算子与跨端协议 (`reader/`) | 输入: 领域值对象<br/>输出: Pure Kotlin Models / Math Results | **100% 纯 JVM Kotlin**（编译期强制），零 Android SDK 或 `:core:data` 依赖。 |
+| **Data** | `:core:data` (`core/data/src/main/.../data/`) | SSOT 真相源，Room (KSP) / DataStore 持久化，文件解析与清洗管道，QuickJS 扩展运行时与云同步 | 输入: Domain Intent<br/>输出: StateFlow / Terminal Structures | 独立隔离 Room KSP（零 Compose 编译器）；解析管道必须产出开箱即用的终端结构 (`<section class="mr-chapter">`)；外部 SAF 文件导入时强制复制到沙盒私有存储；扩展请求严格受清单域名白名单限制。 |
 | **Web Reader** | `web-reader/src/` | 全格式 (EPUB / MOBI / AZW3 / TXT / 在线连载) 排版栅格化与虚拟画布 | 输入: TS Protocol Message<br/>输出: DOM Rendering / Scroll Events | 不维护持久化状态源。纯受控组件，完全听从 Native 调度，零运行期 DOM 节点洗牌。 |
-| **Extensions** | `extensions/` | 官方开源书源扩展与 TypeScript SDK（构建期打包 IIFE + SHA-256 清单，支持 CDN 热更） | 输入: Manifest & Source Site HTML/JSON<br/>输出: Typed RemoteWork / Chapter DTO | 零直接网络或存储权限，所有 HTTP / HTML / KV 操作必须经 Native 宿主桥接与域名白名单审查。 |
+| **Extensions** | `extensions/` | 中立 TypeScript 扩展 SDK（零内置书源，供用户自添外部 HTTPS 仓库按需安装） | 输入: Manifest & Source Site HTML/JSON<br/>输出: Typed RemoteWork / Chapter DTO | 零直接网络或存储权限，所有 HTTP / HTML / KV 操作必须经 Native 宿主桥接与域名白名单审查。 |
 
 ### 1.5 宿主环境与边到边全屏避让
 

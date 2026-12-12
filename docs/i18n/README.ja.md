@@ -127,7 +127,7 @@ cd Aperire
 
 | 目的 | コマンド |
 | :--- | :--- |
-| **高速 Kotlin 型チェック** | `./gradlew compileDebugKotlin` |
+| **高速 Kotlin 型チェック** | `./gradlew compileAllDebugKotlin` |
 | **Detekt + Compose ルール検証** | `./gradlew detekt` / `./gradlew detektDiff` |
 | **Android Lint** | `./gradlew lintDebug` |
 | **静的診断一括実行** | `./gradlew staticCheck --continue` |
@@ -135,8 +135,8 @@ cd Aperire
 | **Web Reader JS バンドル** | `./gradlew buildWebReader` *（APK ビルド時に自動実行）* |
 | **Web Reader テスト実行** | `bun test --cwd web-reader` *（または `./gradlew testWebReader`）* |
 | **拡張機能 SDK 型チェック** | `bun run --cwd extensions typecheck` *（または `./gradlew checkExtensions`）* |
-| **全 Kotlin 単体テスト実行** | `./gradlew testDebugUnitTest` |
-| **特定テストの実行** | `./gradlew testDebugUnitTest --tests "*<Name>*"` |
+| **全 Kotlin 単体テスト実行** | `./gradlew testAllUnit` |
+| **特定テストの実行** | `./gradlew :<module>:<testTask> --tests "*<Name>*"` *（例：`:core:domain:test` / `:core:data:testDebugUnitTest`）* |
 | **Debug APK のビルド** | `./gradlew assembleDebug` |
 | **実機へのインストール＆起動** | `./gradlew runDebug` |
 
@@ -148,29 +148,30 @@ cd Aperire
 
 ## アーキテクチャ
 
-Aperire は厳格な単方向境界を持つ 3 層の Kotlin アーキテクチャと、分離された TypeScript リーディングステージを組み合わせています：
+Aperire は 4 つの Gradle モジュールで厳格な単方向境界をコンパイル時に強制し、分離された TypeScript リーディングステージを組み合わせています：
 
 ```text
-app/（シングルモジュール・レイヤードアーキテクチャ）
-   │
-   ├──► ui/ — Jetpack Compose プレゼンテーション＆クローム層
-   │       ├── Material 3 Expressive 画面、フローティングドック、統合検索、セグメントリスト
-   │       ├── Navigation 3 ルート、予測型戻る、表紙トランジション、外部インポート
-   │       ├── 探すフィード、リモート作品詳細、WebView サイトログイン、拡張機能管理
-   │       └── ReaderWebCanvas、WebEngineController、BookAssetProvider、TTS・検索 UI
-   │
-   ├──► domain/ — 100% Pure Kotlin ドメインコア
-   │       ├── Book、BookFormat、Chapter、Bookmark、ストレージ例外定義
-   │       ├── ReadingSettings、SeekMath、GestureMath、BridgeProtocol
-   │       ├── ExtensionContracts、ExtensionModels、RemoteBookBinding
-   │       └── 本棚カテゴリ、ReadingStatistics、CloudSync、VersionMath
-   │
-   └──► data/ — Single Source of Truth（SSOT）
-           ├── Room（KSP）+ DataStore Preferences + Keystore AES-GCM 暗号化
-           ├── アプリ専用サンドボックスストレージ、ローカル自動バックアップ、システム TTS
-           ├── TXT（TxtParser）、EPUB（EpubParser）、MOBI/AZW3（MobiParser）パイプライン
-           ├── QuickJS 拡張ランタイム、ドメインホワイトリスト HTTP ブリッジ、暗号化 Cookie、EPUB3 ビルダー
-           └── Google Drive・OneDrive・WebDAV・S3 互換リモート同期／転送ゲートウェイ
+:app — アプリシェル、Compose 画面＆リーダーエンジン
+   ├──► Navigation 3 ルート、予測型戻る、表紙トランジション、外部インポート
+   ├──► 本棚、履歴、探すフィード、WebView サイトログイン、設定＆フォアグラウンドサービス
+   └──► ReaderWebCanvas、WebEngineController、BookAssetProvider、TTS・検索 UI
+
+:core:designsystem — Material 3 Expressive デザインシステム（Android Library）
+   ├──► ダイナミックカラーエンジン、MotionTokens、セグメントリスト、フローティングドック、共通 UI 文言
+   └──► Material Symbols Rounded 自動生成ベクターアイコン（AperireIcons）
+
+:core:domain — 100% Pure JVM Kotlin ドメインコア（Android 依存ゼロ）
+   ├──► Book、BookFormat、Chapter、Bookmark、ストレージ例外定義
+   ├──► ReadingSettings、SeekMath、GestureMath、BridgeProtocol
+   ├──► ExtensionContracts、ExtensionModels、RemoteBookBinding
+   └──► 本棚カテゴリ、ReadingStatistics、CloudSync、VersionMath
+
+:core:data — Single Source of Truth（SSOT）＆ Room KSP（Android Library）
+   ├──► Room（KSP）+ DataStore Preferences + Keystore AES-GCM 暗号化
+   ├──► アプリ専用サンドボックスストレージ、ローカル自動バックアップ、システム TTS
+   ├──► TXT（TxtParser）、EPUB（EpubParser）、MOBI/AZW3（MobiParser）パイプライン
+   ├──► QuickJS 拡張ランタイム、ドメインホワイトリスト HTTP ブリッジ、暗号化 Cookie、EPUB3 ビルダー
+   └──► Google Drive・OneDrive・WebDAV・S3 互換リモート同期／転送ゲートウェイ
 
 web-reader/ — TypeScript リーディングステージ（Gradle + Bun により自動バンドル）
    └──► app/build/generated/webReaderAssets/reader/reader-bridge.js
@@ -190,22 +191,26 @@ extensions/ — 中立的な拡張機能 SDK TypeScript コントラクト（内
 Aperire/
 ├── .github/                        # CI／リリースワークフロー、テンプレート＆コミュニティ文書（CONTRIBUTING / SECURITY / CODE_OF_CONDUCT）
 ├── app/
-│   ├── schemas/                    # Room データベーススキーマ出力
 │   ├── src/main/java/com/dollchestra/aperire/
-│   │   ├── data/                   # Room DB、DataStore、パーサー、QuickJS 拡張機能、リポジトリ、クラウド同期、TTS
-│   │   ├── domain/                 # Pure Kotlin モデル、リーダー演算・プロトコル、拡張機能コントラクト、本棚・統計
-│   │   ├── ui/                     # Compose 画面、デザインシステム（kit/theme/icons）、ナビゲーション、探す＆リーダー
+│   │   ├── data/                   # フォアグラウンドサービス（CloudTransferForegroundService、TtsPlaybackService）
+│   │   ├── ui/                     # Compose 画面、ナビゲーション、探す、本棚、履歴、設定＆リーダー
 │   │   ├── AperireApplication.kt
 │   │   ├── AppWarmupCoordinator.kt
 │   │   └── MainActivity.kt
 │   ├── src/main/assets/reader/     # 静的 Web Reader アセット（reader-theme.css）
-│   ├── src/main/res/               # 多言語リソース（en / zh-rCN / ja）、XML 設定、ドロワブル
+│   ├── src/main/res/               # アプリ多言語リソース（en / zh-rCN / ja）、XML 設定、ドロワブル
 │   ├── src/main/baseline-prof.txt  # ART AOT Baseline Profile ルール
-│   ├── src/test/                   # JUnit / Robolectric 単体テスト＆ヘッドレス Compose UI テスト
+│   ├── src/test/                   # アプリ層 JUnit / Robolectric 単体テスト＆ヘッドレス Compose UI テスト
 │   ├── proguard-rules.pro          # R8 縮小・難読化ルール
 │   └── build.gradle.kts
+├── core/
+│   ├── domain/                     # Pure JVM Kotlin モデル、リーダー演算・プロトコル、拡張機能コントラクト、統計
+│   ├── data/                       # Room KSP（schemas/）、DataStore、パーサー、QuickJS、クラウド同期、TTS、testFixtures
+│   └── designsystem/               # MD3E テーマ、MotionTokens、共通 UI キット、AperireIcons、共有 UI リソース
 ├── assets/                         # アプリアイコン＆紹介用スクリーンショット
-├── config/detekt/                  # Detekt ＆ Compose 静的解析ルール
+├── config/
+│   ├── compose/                    # 共有 Compose コンパイラ安定性設定
+│   └── detekt/                     # Detekt ＆ Compose 静的解析ルールとベースライン
 ├── docs/
 │   ├── architecture/               # システム・サブシステム設計仕様書
 │   ├── i18n/                       # 多言語 README（簡体字中国語 / 日本語）

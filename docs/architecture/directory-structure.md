@@ -8,19 +8,20 @@
 
 ## 1. 全局物理目录拓扑全景
 
-项目源码在物理上划分为纯领域内核 (`domain/`)、数据与持久化 (`data/`)、原生声明式交互 (`ui/`)、虚拟域排版微内核 (`web-reader/`) 以及中立扩展协议 SDK (`extensions/sdk/`)：
+项目源码通过 4 个 Gradle 模块在编译期强制隔离纯领域内核 (`:core:domain`)、数据与持久化 (`:core:data`)、设计系统 (`:core:designsystem`) 与应用表现层 (`:app`)，搭配虚拟域排版微内核 (`web-reader/`) 与中立扩展协议 SDK (`extensions/sdk/`)：
 
 ```text
-app/src/main/java/com/dollchestra/aperire/
-├── domain/                  # 纯领域内核（100% 纯 Kotlin，零 Android SDK 与零 Compose 依赖）
-│   ├── book/                # 图书客观内容模型与存储异常
-│   ├── extension/           # 扩展能力契约、远程作品/章节模型与域异常
-│   ├── library/             # 藏书馆、书架分类与阅读历史
-│   ├── reader/              # 阅读器排版配置、无状态物理/寻址算子与跨端协议
-│   ├── stats/               # 阅读统计领域模型与汇聚计算
-│   └── system/              # 全局系统偏好与云同步配置
-│
-├── data/                    # 单一真相源 (SSOT)、本地持久化、归档解析、扩展运行时与网络同步
+core/domain/src/main/java/com/dollchestra/aperire/domain/
+├── book/                    # 图书客观内容模型与存储异常（纯 JVM 模块，零 Android SDK 依赖）
+├── extension/               # 扩展能力契约、远程作品/章节模型与域异常
+├── library/                 # 藏书馆、书架分类与阅读历史
+├── reader/                  # 阅读器排版配置、无状态物理/寻址算子与跨端协议
+├── stats/                   # 阅读统计领域模型与汇聚计算
+└── system/                  # 全局系统偏好与云同步配置
+
+core/data/
+├── schemas/                 # Room 数据库 Schema 导出目录（KSP 仅在此模块运行，无 Compose 编译器）
+├── src/main/java/com/dollchestra/aperire/data/
 │   ├── db/                  # Room 数据库配置、DAO 与 Entity（含远程书目与章节缓存表）
 │   ├── diagnostics/         # 诊断日志采集与导出
 │   ├── extension/           # QuickJS 沙箱运行时、域名白名单 HTTP 桥、HTML 清洗、加密 Cookie、热更新与离线下载
@@ -29,19 +30,32 @@ app/src/main/java/com/dollchestra/aperire/
 │   ├── remote/              # Google Drive / OneDrive / WebDAV / S3 云端同步、传输与封面搜索
 │   ├── repository/          # 面向 UI 供给的业务仓储（聚合 Room/DataStore 暴露只读 Flow）
 │   ├── storage/             # 沙箱文件存储、内容寻址封面库、定时备份与空间统计
-│   └── tts/                 # 系统 Text-to-Speech 前台播放服务与调度
-│
-├── ui/                      # 100% 原生 Jetpack Compose 界面与交互外壳
-│   ├── components/          # MD3E 表现层通用组件库（书籍卡片、按钮组等）
-│   ├── discover/            # 发现页、作品详情、作者页、筛选抽屉与书源 WebView 登录
-│   ├── history/             # 阅读历史时间轴与统计页面
-│   ├── library/             # 书架、书籍详情与导入扫描界面及 ViewModel
-│   ├── onboarding/          # 首次启动引导流程
-│   ├── reader/              # 单轨阅读器顶层容器、沉浸外壳（chrome）与排版画板（engine）
-│   ├── settings/            # 外观主题、存储备份、云同步账户、外部扩展仓库管理与关于页面
-│   ├── navigation/          # 强类型安全路由拓扑（基于 kotlinx.serialization）与转场
-│   └── designsystem/        # Material 3 Expressive 动态颜色引擎、形状与物理动效
-│
+│   └── tts/                 # 系统 Text-to-Speech 播放调度控制器
+└── src/testFixtures/        # 跨模块复用的 Robolectric KeyStore Shadow 测试基座
+
+core/designsystem/
+├── src/main/java/com/dollchestra/aperire/ui/designsystem/
+│   ├── icons/               # Material Symbols Rounded 矢量图标索引（AperireIcons）与动效图标
+│   ├── kit/                 # 通用 MD3E 原子组件（AperireScaffold、AperireSegmentedList、ButtonGroup、FloatingDock 等）
+│   └── theme/               # Material 3 Expressive 动态颜色引擎、触感与物理动效（MotionTokens）
+└── src/main/res/            # 共享设计系统多语言文案与花朵矢量图（com.dollchestra.aperire.core.designsystem.R）
+
+app/src/main/java/com/dollchestra/aperire/
+├── data/                    # Android 前台服务宿主（CloudTransferForegroundService、TtsPlaybackService）
+└── ui/                      # 100% 原生 Jetpack Compose 界面、ViewModel 与交互外壳
+    ├── components/          # 业务耦合表现层组件（书籍卡片、云盘目录选择、分类编辑等）
+    ├── discover/            # 发现页、作品详情、作者页、筛选抽屉与书源 WebView 登录
+    ├── history/             # 阅读历史时间轴与统计页面
+    ├── library/             # 书架、书籍详情与导入扫描界面及 ViewModel
+    ├── onboarding/          # 首次启动引导流程
+    ├── reader/              # 单轨阅读器顶层容器、沉浸外壳（chrome）与排版画板（engine）
+    ├── settings/            # 外观主题、存储备份、云同步账户、外部扩展仓库管理与关于页面
+    └── navigation/          # 强类型安全路由拓扑（基于 kotlinx.serialization）与转场
+
+config/
+├── compose/                 # 共享 Compose 稳定性配置（compose_compiler_config.conf）
+└── detekt/                  # 全仓共享 Detekt 规则与基线
+
 web-reader/                  # EPUB / MOBI / AZW3 / TXT / 在线连载 WebView 渲染微内核（TypeScript 实现，自动打包）
 ├── src/
 │   ├── bridge.ts            # Chromium JavaBridge 跨端事件收发调度
@@ -132,27 +146,27 @@ flowchart TD
     PlatformRouter -- "否 (界面呈现 / 交互动效)" --> UiRouter{"视图呈现形态与层级？"}
     UiRouter -- "全屏业务界面与 ViewModel" --> U_Screen["<b>ui/library/ · ui/reader/ · ui/settings/</b><br/>Screens, ViewModels"]
     UiRouter -- "排版画板光栅化与 WebView 宿主" --> U_Canvas["<b>ui/reader/engine/</b><br/>ReaderCanvas, ReaderWebCanvas, BookAssetProvider"]
-    UiRouter -- "通用原子 / 分子级基础组件" --> U_Comp["<b>ui/components/</b><br/>BookCard, SegmentedList, ButtonGroup"]
-    UiRouter -- "类型安全导航路由拓扑" --> U_Nav["<b>ui/navigation/</b><br/>NavGraph, NavDestinations"]
-    UiRouter -- "动态色彩引擎与物理动效" --> U_Theme["<b>ui/designsystem/theme/</b><br/>DynamicColorEngine, MotionTokens"]
+    UiRouter -- "通用原子 / 分子级基础组件" --> U_Comp["<b>:core:designsystem · ui/designsystem/kit/</b><br/>AperireSegmentedList, ButtonGroup, FloatingDock<br/>（业务耦合组件留于 :app · ui/components/）"]
+    UiRouter -- "类型安全导航路由拓扑" --> U_Nav["<b>:app · ui/navigation/</b><br/>Navigation, Routes"]
+    UiRouter -- "动态色彩引擎与物理动效" --> U_Theme["<b>:core:designsystem · ui/designsystem/theme/</b><br/>DynamicColorEngine, MotionTokens"]
 ```
 
 ---
 
 ## 4. 单元测试 1:1 镜像对齐准则 (Test Mirroring Protocol)
 
-为确保工程测试视图导航顺畅、快捷键跳转 (`Cmd+Shift+T`) 100% 顺畅并保证包级内部可见性（`internal`）自洽：
+为确保工程测试视图导航顺畅、快捷键跳转 (`Cmd+Shift+T`) 100% 顺畅并保证模块内 `internal` 可见性自洽：
 
-- 所有单元测试源码统一置于 `app/src/test/java/com/dollchestra/aperire/...`；
-- **目录结构必须与 `app/src/main/java/` 下被测代码保持 1:1 严格路径对称**；
-- 测试类命名严格遵循 `{TargetClass}Test.kt` 规范。
+- 每个 Gradle 模块的单元测试置于各自模块的 `src/test/java/com/dollchestra/aperire/...`；
+- **目录结构必须与对应模块 `src/main/java/` 下被测代码保持 1:1 严格路径对称**；
+- 测试类命名严格遵循 `{TargetClass}Test.kt`（无头 Compose UI 测试为 `{FeatureOrComponent}UiTest.kt`）规范。
 
 | 被测生产源码路径 | 对称单元测试路径 |
 | :--- | :--- |
-| `domain/reader/ReaderSeekMath.kt` | `app/src/test/.../domain/reader/ReaderSeekMathTest.kt` |
-| `domain/reader/ReaderGestureMath.kt` | `app/src/test/.../domain/reader/ReaderGestureMathTest.kt` |
-| `domain/reader/EpubBridgeProtocol.kt` | `app/src/test/.../domain/reader/EpubBridgeProtocolTest.kt` |
-| `domain/reader/ReadingSettings.kt` | `app/src/test/.../domain/reader/ReadingSettingsTest.kt` |
-| `data/parser/epub/EpubChapterPipeline.kt` | `app/src/test/.../data/parser/epub/EpubChapterPipelineTest.kt` |
-| `data/parser/txt/TxtParser.kt` | `app/src/test/.../data/parser/txt/TxtParserTest.kt` |
-| `ui/reader/ReaderViewModel.kt` | `app/src/test/.../ui/reader/ReaderViewModelTest.kt` |
+| `core/domain/.../domain/reader/ReaderSeekMath.kt` | `core/domain/src/test/.../domain/reader/ReaderSeekMathTest.kt` |
+| `core/domain/.../domain/reader/ReaderGestureMath.kt` | `core/domain/src/test/.../domain/reader/ReaderGestureMathTest.kt` |
+| `core/domain/.../domain/reader/EpubBridgeProtocol.kt` | `core/domain/src/test/.../domain/reader/EpubBridgeProtocolTest.kt` |
+| `core/data/.../data/parser/epub/EpubChapterPipeline.kt` | `core/data/src/test/.../data/parser/epub/EpubChapterPipelineTest.kt` |
+| `core/data/.../data/parser/txt/TxtParser.kt` | `core/data/src/test/.../data/parser/txt/TxtParserTest.kt` |
+| `core/designsystem/.../ui/designsystem/kit/ButtonGroup.kt` | `core/designsystem/src/test/.../ui/designsystem/kit/ButtonGroupTest.kt` |
+| `app/.../ui/reader/ReaderViewModel.kt` | `app/src/test/.../ui/reader/ReaderViewModelTest.kt` |
