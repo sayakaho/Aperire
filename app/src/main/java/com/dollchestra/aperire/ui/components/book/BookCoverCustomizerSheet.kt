@@ -536,9 +536,10 @@ private fun RemoteCoverCandidateCard(
             overflow = TextOverflow.Ellipsis
         )
 
-        if (!candidate.subtitle.isNullOrBlank()) {
+        val subtitle = candidate.subtitle
+        if (!subtitle.isNullOrBlank()) {
             Text(
-                text = candidate.subtitle,
+                text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

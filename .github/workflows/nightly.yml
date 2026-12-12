@@ -153,7 +153,7 @@ jobs:
             echo "main CI already passed on HEAD; running incremental Android Lint audit only."
             ./gradlew lintDebug --stacktrace 2>&1 | tee "${RUNNER_TEMP}/nightly-audit/android-audit.log"
           else
-            ./gradlew detekt testDebugUnitTest lintDebug --continue --stacktrace 2>&1 | tee "${RUNNER_TEMP}/nightly-audit/android-audit.log"
+            ./gradlew detekt testAllUnit lintDebug --continue --stacktrace 2>&1 | tee "${RUNNER_TEMP}/nightly-audit/android-audit.log"
           fi
 
       - name: Bundle Nightly failure diagnostics
@@ -177,6 +177,13 @@ jobs:
           cp "${RUNNER_TEMP}/nightly-audit/"*.log "$BUNDLE_DIR/" 2>/dev/null || true
           cp app/build/reports/lint-results-debug.txt app/build/reports/lint-results-debug.xml "$BUNDLE_DIR/" 2>/dev/null || true
           cp -r app/build/reports/detekt app/build/reports/tests/testDebugUnitTest "$BUNDLE_DIR/" 2>/dev/null || true
+          for mod_report in core/*/build/reports feature/*/build/reports; do
+            if [ -d "$mod_report" ]; then
+              mod_slug="$(printf '%s' "$mod_report" | sed 's|/build/reports$||; s|/|_|g')"
+              mkdir -p "$BUNDLE_DIR/modules/$mod_slug"
+              cp -r "$mod_report/detekt" "$mod_report/tests" "$BUNDLE_DIR/modules/$mod_slug/" 2>/dev/null || true
+            fi
+          done
 
       - name: Upload Nightly failure bundle
         if: steps.web-icons.outcome == 'failure' || steps.android-audit.outcome == 'failure'

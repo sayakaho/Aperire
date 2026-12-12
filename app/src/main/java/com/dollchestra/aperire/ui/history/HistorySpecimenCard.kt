@@ -732,8 +732,9 @@ private fun SpecimenTagMetadataContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            if (node.milestoneKind != null) {
-                MilestoneSealPill(kind = node.milestoneKind, accentPair = accentPair)
+            val milestoneKind = node.milestoneKind
+            if (milestoneKind != null) {
+                MilestoneSealPill(kind = milestoneKind, accentPair = accentPair)
             } else {
                 BloomStageGlyphPill(
                     durationMs = node.totalDurationMs,
@@ -886,12 +887,14 @@ private fun BloomStageGlyphPill(
 private fun SpecimenChapterSpanText(node: ReadingTimelineNode) {
     val startNum = node.startChapterIndex + 1
     val endNum = node.endChapterIndex + 1
+    val startTitle = node.startChapterTitle
+    val endTitle = node.endChapterTitle
     val spanText = when {
         node.startChapterIndex == node.endChapterIndex -> {
-            node.endChapterTitle ?: stringResource(R.string.history_chapter_single, endNum)
+            endTitle ?: stringResource(R.string.history_chapter_single, endNum)
         }
-        node.startChapterTitle != null && node.endChapterTitle != null -> {
-            stringResource(R.string.history_chapter_named_span, node.startChapterTitle, node.endChapterTitle)
+        startTitle != null && endTitle != null -> {
+            stringResource(R.string.history_chapter_named_span, startTitle, endTitle)
         }
         else -> {
             stringResource(R.string.history_chapter_span, startNum, endNum)

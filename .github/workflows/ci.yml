@@ -173,11 +173,11 @@ jobs:
                 extensions/*)
                   EXTENSIONS="true"
                   ;;
-                app/proguard-rules.pro|app/compose_compiler_config.conf|app/src/main/AndroidManifest.xml|app/build.gradle.kts|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/*|scripts/apk-size-report.py)
+                app/proguard-rules.pro|app/compose_compiler_config.conf|app/src/main/AndroidManifest.xml|app/build.gradle.kts|core/*/build.gradle.kts|core/*/proguard-rules.pro|feature/*/build.gradle.kts|feature/*/proguard-rules.pro|build.gradle.kts|settings.gradle.kts|gradle.properties|gradle/*|scripts/apk-size-report.py)
                   ANDROID="true"
                   ANDROID_RELEASE="true"
                   ;;
-                app/*|config/detekt/*|gradlew|scripts/icons.ts|scripts/icons-manifest.json|scripts/ci-tune-gradle-heap.sh)
+                app/*|core/*|feature/*|config/detekt/*|gradlew|scripts/icons.ts|scripts/icons-manifest.json|scripts/ci-tune-gradle-heap.sh)
                   ANDROID="true"
                   ;;
               esac
@@ -270,14 +270,17 @@ jobs:
         run: bun run scripts/icons.ts check
 
       - name: Run Detekt & Unit Tests
-        run: ./gradlew detekt testDebugUnitTest --continue --stacktrace
+        run: ./gradlew detekt testAllUnit --continue --stacktrace
 
       - name: Upload unit test report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unit-test-report-${{ github.sha }}
-          path: app/build/reports/tests/testDebugUnitTest
+          path: |
+            app/build/reports/tests/testDebugUnitTest
+            core/*/build/reports/tests
+            feature/*/build/reports/tests
           retention-days: 7
           if-no-files-found: ignore
 

@@ -1138,35 +1138,35 @@ private fun BookDetailLoadState.Ready.withSnapshot(snapshot: LiveDetailSnapshot)
 
 internal fun buildMetadataItems(book: Book): List<BookDetailMetadataItem> {
     return buildList {
-        if (!book.publisher.isNullOrBlank()) {
-            add(BookDetailMetadataItem.Text(R.string.book_detail_publisher, book.publisher))
+        book.publisher?.takeIf { it.isNotBlank() }?.let {
+            add(BookDetailMetadataItem.Text(R.string.book_detail_publisher, it))
         }
-        if (!book.publicationType.isNullOrBlank()) {
-            add(BookDetailMetadataItem.Text(R.string.book_detail_publication_type, book.publicationType))
+        book.publicationType?.takeIf { it.isNotBlank() }?.let {
+            add(BookDetailMetadataItem.Text(R.string.book_detail_publication_type, it))
         }
-        if (!book.publishDate.isNullOrBlank()) {
-            add(BookDetailMetadataItem.Text(R.string.book_detail_publish_date, book.publishDate))
+        book.publishDate?.takeIf { it.isNotBlank() }?.let {
+            add(BookDetailMetadataItem.Text(R.string.book_detail_publish_date, it))
         }
-        if (!book.extent.isNullOrBlank()) {
-            add(BookDetailMetadataItem.Text(R.string.book_detail_extent, book.extent))
+        book.extent?.takeIf { it.isNotBlank() }?.let {
+            add(BookDetailMetadataItem.Text(R.string.book_detail_extent, it))
         }
-        if (!book.language.isNullOrBlank()) {
-            add(BookDetailMetadataItem.Text(R.string.book_detail_language, formatLanguageDisplayName(book.language)))
+        book.language?.takeIf { it.isNotBlank() }?.let {
+            add(BookDetailMetadataItem.Text(R.string.book_detail_language, formatLanguageDisplayName(it)))
         }
-        if (!book.isbn.isNullOrBlank()) {
-            add(BookDetailMetadataItem.Text(R.string.book_detail_isbn, book.isbn))
+        book.isbn?.takeIf { it.isNotBlank() }?.let {
+            add(BookDetailMetadataItem.Text(R.string.book_detail_isbn, it))
         }
-        if (!book.sourceUrl.isNullOrBlank()) {
-            add(BookDetailMetadataItem.Text(R.string.book_detail_source_url, book.sourceUrl))
+        book.sourceUrl?.takeIf { it.isNotBlank() }?.let {
+            add(BookDetailMetadataItem.Text(R.string.book_detail_source_url, it))
         }
-        if (!book.subjects.isNullOrBlank()) {
-            val tags = book.subjects.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        book.subjects?.takeIf { it.isNotBlank() }?.let { subjects ->
+            val tags = subjects.split(',').map { it.trim() }.filter { it.isNotEmpty() }
             if (tags.isNotEmpty()) {
                 add(BookDetailMetadataItem.Tags(R.string.book_detail_subjects, tags))
             }
         }
-        if (!book.rights.isNullOrBlank()) {
-            add(BookDetailMetadataItem.Text(R.string.book_detail_rights, book.rights, isSecondary = true))
+        book.rights?.takeIf { it.isNotBlank() }?.let {
+            add(BookDetailMetadataItem.Text(R.string.book_detail_rights, it, isSecondary = true))
         }
     }
 }

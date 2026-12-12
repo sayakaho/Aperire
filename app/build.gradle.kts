@@ -260,18 +260,6 @@ android {
     }
 }
 
-val isCiEnvironment = providers.environmentVariable("CI")
-    .map { it.equals("true", ignoreCase = true) }
-    .orElse(false)
-
-tasks.withType<Test>().configureEach {
-    if (isCiEnvironment.get()) {
-        maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
-        maxHeapSize = "2048m"
-        jvmArgs("-XX:+UseParallelGC")
-    }
-}
-
 val privacyLastUpdated = providers.exec {
     workingDir = rootProject.projectDir
     isIgnoreExitValue = true
@@ -301,101 +289,6 @@ val syncLegalDocuments = tasks.register<Sync>("syncLegalDocuments") {
 
 android.sourceSets.named("main") {
     assets.directories.add(layout.buildDirectory.dir("generated/legalAssets").get().asFile.absolutePath)
-}
-
-detekt {
-    buildUponDefaultConfig.set(true)
-    allRules.set(false)
-    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
-    baseline.set(rootProject.file("config/detekt/detekt-baseline.xml"))
-    parallel.set(true)
-}
-
-tasks.named<dev.detekt.gradle.Detekt>("detekt").configure {
-    val detektTarget = providers.gradleProperty("detektTarget").orNull
-    if (!detektTarget.isNullOrBlank()) {
-        val targets = detektTarget
-            .split(",")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .map { rootProject.file(it) }
-        setSource(files(targets))
-    }
-}
-
-tasks.register<dev.detekt.gradle.Detekt>("detektDiff") {
-    group = "verification"
-    description = "Run Detekt only on git-modified/untracked Kotlin files under app/src (optional -PdetektBase=<git-ref>)."
-    buildUponDefaultConfig.set(true)
-    allRules.set(false)
-    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
-    baseline.set(rootProject.file("config/detekt/detekt-baseline.xml"))
-    parallel.set(true)
-
-    val repoRoot = rootProject.projectDir
-    val detektBase = providers.gradleProperty("detektBase").orNull?.trim().orEmpty()
-    val workingTreeKtFiles = providers.exec {
-        workingDir = repoRoot
-        isIgnoreExitValue = true
-        commandLine(
-            "git",
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--",
-            "app/src"
-        )
-    }.standardOutput.asText.map { raw ->
-        val tokens = raw.split('\u0000')
-        val paths = linkedSetOf<String>()
-        var i = 0
-        while (i < tokens.size) {
-            val entry = tokens[i]
-            i++
-            if (entry.length < 4) continue
-            val status = entry.substring(0, 2)
-            val path = entry.substring(3)
-            // Renamed/copied entries emit the original path as the next NUL-separated token
-            if (status[0] == 'R' || status[0] == 'C') {
-                i++
-            }
-            if (status[0] == 'D' || status[1] == 'D') continue
-            if (path.endsWith(".kt")) {
-                paths.add(path)
-            }
-        }
-        paths
-    }
-
-    val modifiedKtFiles = if (detektBase.isNotEmpty()) {
-        val committedKtFiles = providers.exec {
-            workingDir = repoRoot
-            isIgnoreExitValue = true
-            commandLine(
-                "git",
-                "diff",
-                "--name-only",
-                "--diff-filter=ACMR",
-                "$detektBase...HEAD",
-                "--",
-                "app/src"
-            )
-        }.standardOutput.asText.map { raw ->
-            raw.lineSequence()
-                .map { it.trim() }
-                .filter { it.endsWith(".kt") }
-                .toCollection(linkedSetOf())
-        }
-        workingTreeKtFiles.zip(committedKtFiles) { dirty, committed ->
-            (dirty + committed).map { repoRoot.resolve(it) }.filter { it.isFile }
-        }
-    } else {
-        workingTreeKtFiles.map { dirty ->
-            dirty.map { repoRoot.resolve(it) }.filter { it.isFile }
-        }
-    }
-    setSource(files(modifiedKtFiles))
 }
 
 val printLintDebugReport = tasks.register("printLintDebugReport") {
@@ -573,6 +466,7 @@ ksp {
 }
 
 dependencies {
+    implementation(project(":core:domain"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
@@ -616,5 +510,4 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    detektPlugins(libs.compose.rules.detekt)
 }

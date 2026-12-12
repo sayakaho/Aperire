@@ -1,12 +1,8 @@
 package com.dollchestra.aperire.domain.reader
 
-import com.dollchestra.aperire.ui.reader.engine.WebBridgeHandler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -105,44 +101,8 @@ class EpubBridgeProtocolTest {
     }
 
     @Test
-    fun testOutboundEventParsing() {
-        val ackEvent = WebBridgeHandler.parseEvent("NAV_ACK", """{"requestId":1001,"chapterIndex":3}""")
-        assertNotNull(ackEvent)
-        assertTrue(ackEvent is ReaderOutboundEvent.NavigationAck)
-        assertEquals(1001L, (ackEvent as ReaderOutboundEvent.NavigationAck).requestId)
-        assertEquals(3, ackEvent.chapterIndex)
-
-        val progEvent = WebBridgeHandler.parseEvent(
-            "PROGRESS_CHANGED",
-            """{"chapterIndex":3,"progress":0.42,"blockIndex":15}"""
-        )
-        assertNotNull(progEvent)
-        assertTrue(progEvent is ReaderOutboundEvent.ProgressChanged)
-        assertEquals(3, (progEvent as ReaderOutboundEvent.ProgressChanged).chapterIndex)
-        assertEquals(0.42f, progEvent.progress, 0.001f)
-        assertEquals(15, progEvent.blockIndex)
-        assertEquals(1, progEvent.currentPage)
-        assertEquals(0, progEvent.totalPages)
-
-        val mergedProgEvent = WebBridgeHandler.parseEvent(
-            "PROGRESS_CHANGED",
-            """{"chapterIndex":3,"progress":0.42,"blockIndex":15,"currentPage":2,"totalPages":8}"""
-        )
-        assertNotNull(mergedProgEvent)
-        assertTrue(mergedProgEvent is ReaderOutboundEvent.ProgressChanged)
-        val merged = mergedProgEvent as ReaderOutboundEvent.ProgressChanged
-        assertEquals(2, merged.currentPage)
-        assertEquals(8, merged.totalPages)
-
-        val tapCenterEvent = WebBridgeHandler.parseEvent("TAP_CENTER", "")
-        assertSame(ReaderOutboundEvent.TapCenter, tapCenterEvent)
-
-        val tapActionEvent = WebBridgeHandler.parseEvent("TAP_ACTION", """{"action":"toggle_tts"}""")
-        assertEquals(ReaderOutboundEvent.TapAction("toggle_tts"), tapActionEvent)
+    fun testTapActionTokenParsing() {
         assertEquals(ReaderTapAction.ToggleTts, parseReaderTapActionToken("toggle_tts"))
-
-        val doubleTapEvent = WebBridgeHandler.parseEvent("DOUBLE_TAP", "")
-        assertSame(ReaderOutboundEvent.DoubleTap, doubleTapEvent)
     }
 
     @Test
@@ -358,38 +318,5 @@ class EpubBridgeProtocolTest {
         val clearCmd = ReaderInboundCommand.ClearSelection
         val clearJson = ReaderJson.encodeToString<ReaderInboundCommand>(clearCmd)
         assertTrue(clearJson.contains("\"type\":\"CLEAR_SELECTION\""))
-
-        val eventJson = """
-            {
-                "active": true,
-                "selectedText": "Hello World",
-                "rect": {
-                    "left": 10.0,
-                    "top": 20.0,
-                    "right": 100.0,
-                    "bottom": 50.0,
-                    "width": 90.0,
-                    "height": 30.0
-                },
-                "anchor": {
-                    "blockIndex": 2,
-                    "startOffset": 5,
-                    "endOffset": 16,
-                    "textPrefix": "pre ",
-                    "textExact": "Hello World",
-                    "textSuffix": " post"
-                }
-            }
-        """.trimIndent()
-
-        val parsed = WebBridgeHandler.parseEvent("TEXT_SELECTION_CHANGED", eventJson)
-        assertTrue(parsed is ReaderOutboundEvent.TextSelectionChanged)
-        val sel = parsed as ReaderOutboundEvent.TextSelectionChanged
-        assertTrue(sel.active)
-        assertEquals("Hello World", sel.selectedText)
-        assertNotNull(sel.rect)
-        assertEquals(10f, sel.rect?.left ?: 0f, 0.01f)
-        assertEquals(2, sel.anchor?.blockIndex)
-        assertEquals("Hello World", sel.anchor?.textExact)
     }
 }

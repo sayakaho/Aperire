@@ -23,7 +23,7 @@ jobs:
       android: ${{ steps.classify.outputs.android }}
       icons: ${{ steps.classify.outputs.icons }}
       run_lint: ${{ steps.classify.outputs.run_lint }}
-      test_filters: ${{ steps.classify.outputs.test_filters }}
+      test_args_json: ${{ steps.classify.outputs.test_args_json }}
     steps:
       - name: Checkout shadow commit and parent
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -36,6 +36,8 @@ jobs:
         shell: bash
         run: |
           python3 - <<'PY'
+          import fnmatch
+          import json
           import os
           import re
           import subprocess
@@ -54,6 +56,33 @@ jobs:
           changed_raw = run_git("diff", "--name-only", "HEAD~1..HEAD") if has_parent else run_git("show", "--pretty=", "--name-only", "HEAD")
           changed = [line.strip() for line in changed_raw.splitlines() if line.strip()]
 
+          def discover_modules():
+              modules = []
+              candidates = [Path("app")]
+              for parent_name in ("core", "feature"):
+                  parent = Path(parent_name)
+                  if parent.is_dir():
+                      candidates.extend(sorted(p for p in parent.iterdir() if p.is_dir()))
+              for mod_dir in candidates:
+                  build_file = mod_dir / "build.gradle.kts"
+                  if not build_file.is_file():
+                      continue
+                  content = build_file.read_text(encoding="utf-8", errors="ignore")
+                  is_android = "android.application" in content or "android.library" in content or "com.android." in content
+                  gradle_path = ":" + ":".join(mod_dir.parts)
+                  test_task = f"{gradle_path}:testDebugUnitTest" if is_android else f"{gradle_path}:test"
+                  modules.append({
+                      "dir": mod_dir,
+                      "prefix": mod_dir.as_posix() + "/",
+                      "gradle_path": gradle_path,
+                      "test_task": test_task,
+                      "main_root": mod_dir / "src/main/java",
+                      "test_root": mod_dir / "src/test/java",
+                  })
+              return modules
+
+          modules = discover_modules()
+
           web_reader = False
           extensions = False
           android = False
@@ -65,12 +94,12 @@ jobs:
               if path.startswith("extensions/"):
                   extensions = True
               if path in ("scripts/icons.ts", "scripts/icons-manifest.json") or path.startswith(
-                  "app/src/main/java/com/dollchestra/aperire/ui/designsystem/icons/"
+                  ("app/src/main/java/com/dollchestra/aperire/ui/designsystem/icons/", "core/designsystem/src/main/java/com/dollchestra/aperire/ui/designsystem/icons/")
               ):
                   icons = True
                   android = True
               if (
-                  path.startswith("app/")
+                  path.startswith(("app/", "core/", "feature/"))
                   or path.startswith("config/detekt/")
                   or path.startswith("gradle/")
                   or path in ("build.gradle.kts", "settings.gradle.kts", "gradle.properties", "gradlew")
@@ -84,61 +113,101 @@ jobs:
               android = True
 
           trailer = run_git("log", "-1", "--format=%(trailers:key=Verify-Tests,valueonly)", "HEAD").strip()
-          filters = []
           filter_re = re.compile(r"^[A-Za-z0-9._*$]+$")
+          task_filters: dict[str, list[str]] = {}
+          run_all_tests = False
+
+          def add_filter(task: str, flt: str) -> None:
+              items = task_filters.setdefault(task, [])
+              if flt not in items:
+                  items.append(flt)
+
+          def to_fqcn(kt_path: Path, test_root: Path) -> str:
+              rel = kt_path.relative_to(test_root).with_suffix("")
+              return ".".join(rel.parts)
+
+          def build_test_index():
+              index = []
+              for mod in modules:
+                  t_root = mod["test_root"]
+                  if not t_root.is_dir():
+                      continue
+                  for kt in sorted(t_root.rglob("*Test.kt")):
+                      index.append((mod["test_task"], to_fqcn(kt, t_root), kt.stem))
+              return index
 
           if trailer:
               low = trailer.lower()
               if low == "none":
-                  filters = []
+                  pass
               elif low == "all":
-                  filters = ["ALL"]
+                  run_all_tests = True
               else:
+                  test_index = build_test_index()
                   for token in re.split(r"[,\s]+", trailer):
                       token = token.strip()
-                      if token and filter_re.match(token) and token not in filters:
-                          filters.append(token)
+                      if not token or not filter_re.match(token):
+                          continue
+                      matched_tasks = set()
+                      class_pattern = token
+                      # Strip trailing `.methodName` when matching against class FQCNs/stems
+                      parts = token.split(".")
+                      if len(parts) >= 2 and parts[-1] and parts[-1][0].islower() and "*" not in parts[-1]:
+                          class_pattern = ".".join(parts[:-1])
+                      for task, fqcn, stem in test_index:
+                          if (
+                              fnmatch.fnmatch(fqcn, class_pattern)
+                              or fnmatch.fnmatch(stem, class_pattern)
+                              or fnmatch.fnmatch(fqcn, f"*{class_pattern}*")
+                          ):
+                              matched_tasks.add(task)
+                      if matched_tasks:
+                          for task in sorted(matched_tasks):
+                              add_filter(task, token)
+                      else:
+                          add_filter(":app:testDebugUnitTest", token)
           elif android:
-              # 2. Directly modified test files
-              test_root = Path("app/src/test/java")
-              main_root = Path("app/src/main/java")
-
-              def to_fqcn(kt_path: Path) -> str:
-                  rel = kt_path.relative_to(test_root).with_suffix("")
-                  return ".".join(rel.parts)
-
+              # 2. Directly modified test or production files mapped per module
               for path in changed:
                   p = Path(path)
                   if not p.is_file() or p.suffix != ".kt":
                       continue
-                  if path.startswith("app/src/test/java/"):
+                  mod = next((m for m in modules if path.startswith(m["prefix"])), None)
+                  if mod is None:
+                      continue
+                  test_root = mod["test_root"]
+                  main_root = mod["main_root"]
+                  if test_root.is_dir() and p.is_relative_to(test_root):
                       if p.stem.endswith("Test"):
-                          fqcn = to_fqcn(p)
-                          if fqcn not in filters:
-                              filters.append(fqcn)
-                  elif path.startswith("app/src/main/java/"):
-                      try:
-                          rel_parent = p.parent.relative_to(main_root)
-                      except ValueError:
-                          continue
-                      test_dir = test_root / rel_parent
-                      if not test_dir.is_dir():
-                          continue
+                          add_filter(mod["test_task"], to_fqcn(p, test_root))
+                  elif main_root.is_dir() and p.is_relative_to(main_root):
+                      rel_parent = p.parent.relative_to(main_root)
                       stem = p.stem
                       stems_to_try = [stem]
                       for suffix in ("Screen", "Content", "Panel", "Sheet", "Dialog", "ViewModel"):
                           if stem.endswith(suffix) and len(stem) > len(suffix):
                               stems_to_try.append(stem[: -len(suffix)])
-                      for candidate in sorted(test_dir.glob("*Test.kt")):
-                          c_stem = candidate.stem
-                          if any(c_stem == f"{s}Test" or c_stem == f"{s}UiTest" or c_stem.startswith(s) for s in stems_to_try):
-                              fqcn = to_fqcn(candidate)
-                              if fqcn not in filters:
-                                  filters.append(fqcn)
+                      for candidate_mod in modules:
+                          test_dir = candidate_mod["test_root"] / rel_parent
+                          if not test_dir.is_dir():
+                              continue
+                          for candidate in sorted(test_dir.glob("*Test.kt")):
+                              c_stem = candidate.stem
+                              if any(c_stem == f"{s}Test" or c_stem == f"{s}UiTest" or c_stem.startswith(s) for s in stems_to_try):
+                                  add_filter(candidate_mod["test_task"], to_fqcn(candidate, candidate_mod["test_root"]))
 
-          test_filters_str = ",".join(filters)
+          test_args: list[str] = []
+          if run_all_tests:
+              test_args = ["testAllUnit"]
+          else:
+              for task in sorted(task_filters):
+                  test_args.append(task)
+                  for flt in task_filters[task]:
+                      test_args.extend(["--tests", flt])
+
+          test_args_json = json.dumps(test_args)
           print(f"Changed files ({len(changed)}): {', '.join(changed) or '(none)'}")
-          print(f"Plan: web_reader={web_reader} extensions={extensions} android={android} icons={icons} run_lint={run_lint} test_filters={test_filters_str or '(compile-only)'}")
+          print(f"Plan: web_reader={web_reader} extensions={extensions} android={android} icons={icons} run_lint={run_lint} test_args={test_args or '(compile-only)'}")
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write(f"web_reader={'true' if web_reader else 'false'}\n")
@@ -146,7 +215,7 @@ jobs:
               out.write(f"android={'true' if android else 'false'}\n")
               out.write(f"icons={'true' if icons else 'false'}\n")
               out.write(f"run_lint={'true' if run_lint else 'false'}\n")
-              out.write(f"test_filters={test_filters_str}\n")
+              out.write(f"test_args_json={test_args_json}\n")
           PY
 
   web-reader:
@@ -225,18 +294,14 @@ jobs:
       - name: Run incremental Detekt & targeted unit tests
         shell: bash
         env:
-          TEST_FILTERS: ${{ needs.plan.outputs.test_filters }}
+          TEST_ARGS_JSON: ${{ needs.plan.outputs.test_args_json }}
           RUN_LINT: ${{ needs.plan.outputs.run_lint }}
         run: |
-          ARGS=(compileDebugKotlin compileDebugUnitTestKotlin detektDiff -PdetektBase=HEAD~1)
-          if [ "$TEST_FILTERS" = "ALL" ]; then
-            ARGS+=(testDebugUnitTest)
-          elif [ -n "$TEST_FILTERS" ]; then
-            ARGS+=(testDebugUnitTest)
-            IFS=',' read -r -a FILTER_LIST <<< "$TEST_FILTERS"
-            for f in "${FILTER_LIST[@]}"; do
-              [ -n "$f" ] && ARGS+=(--tests "$f")
-            done
+          ARGS=(compileAllDebugKotlin compileAllDebugUnitTestKotlin detektDiff -PdetektBase=HEAD~1)
+          if [ -n "$TEST_ARGS_JSON" ]; then
+            while IFS= read -r arg; do
+              [ -n "$arg" ] && ARGS+=("$arg")
+            done < <(python3 -c 'import json, os; print("\n".join(json.loads(os.environ["TEST_ARGS_JSON"])))')
           fi
           if [ "$RUN_LINT" = "true" ]; then
             ARGS+=(lintDebug)
@@ -251,6 +316,8 @@ jobs:
           name: agent-verify-reports-${{ github.sha }}
           path: |
             app/build/reports/tests/testDebugUnitTest
+            core/*/build/reports/tests
+            feature/*/build/reports/tests
             app/build/reports/lint-results-debug.txt
           retention-days: 3
           if-no-files-found: ignore

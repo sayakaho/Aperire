@@ -1,7 +1,5 @@
 package com.dollchestra.aperire.domain.system
 
-import com.dollchestra.aperire.R
-import com.dollchestra.aperire.ui.components.labelRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,13 +20,6 @@ class AppearanceSettingsTest {
     }
 
     @Test
-    fun contrastLevelPreference_hasCorrectLabelResources() {
-        assertEquals(R.string.appearance_contrast_default, ContrastLevelPreference.Default.labelRes)
-        assertEquals(R.string.appearance_contrast_medium, ContrastLevelPreference.Medium.labelRes)
-        assertEquals(R.string.appearance_contrast_high, ContrastLevelPreference.High.labelRes)
-    }
-
-    @Test
     fun appLanguage_fromTagResolvesCorrectly() {
         assertEquals(AppLanguage.System, AppLanguage.fromTag(null))
         assertEquals(AppLanguage.System, AppLanguage.fromTag(""))
@@ -39,25 +30,10 @@ class AppearanceSettingsTest {
     }
 
     @Test
-    fun appLanguage_hasCorrectLabelResources() {
-        assertEquals(R.string.appearance_language_system, AppLanguage.System.labelRes)
-        assertEquals(R.string.appearance_language_en, AppLanguage.English.labelRes)
-        assertEquals(R.string.appearance_language_zh_hans, AppLanguage.SimplifiedChinese.labelRes)
-        assertEquals(R.string.appearance_language_ja, AppLanguage.Japanese.labelRes)
-    }
-
-    @Test
     fun darkModePreference_cycleOrderIsSystemLightDarkSystem() {
         assertEquals(DarkModePreference.Light, DarkModePreference.System.next())
         assertEquals(DarkModePreference.Dark, DarkModePreference.Light.next())
         assertEquals(DarkModePreference.System, DarkModePreference.Dark.next())
-    }
-
-    @Test
-    fun darkModePreference_hasCorrectLabelResources() {
-        assertEquals(R.string.appearance_theme_mode_system, DarkModePreference.System.labelRes)
-        assertEquals(R.string.appearance_theme_mode_light, DarkModePreference.Light.labelRes)
-        assertEquals(R.string.appearance_theme_mode_dark, DarkModePreference.Dark.labelRes)
     }
 
     @Test

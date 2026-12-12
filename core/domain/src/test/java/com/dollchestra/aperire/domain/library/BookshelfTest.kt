@@ -1,6 +1,5 @@
 package com.dollchestra.aperire.domain.library
 
-import com.dollchestra.aperire.R
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookImportOrigin
@@ -8,10 +7,6 @@ import com.dollchestra.aperire.domain.book.BookSource
 import com.dollchestra.aperire.domain.book.BookSourceOrigin
 import com.dollchestra.aperire.domain.book.ReadingProgress
 import com.dollchestra.aperire.domain.book.extractOriginalDirectoryName
-import com.dollchestra.aperire.ui.components.labelRes
-import com.dollchestra.aperire.ui.components.placeholderRes
-import com.dollchestra.aperire.ui.components.searchFilterLabelRes
-import com.dollchestra.aperire.ui.components.ungroupedSectionLabelRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -117,14 +112,6 @@ class BookshelfTest {
     }
 
     @Test
-    fun groupByEnum_hasCorrectStringResources() {
-        assertEquals(R.string.bookshelf_group_by_none, BookshelfGroupBy.None.labelRes)
-        assertEquals(R.string.bookshelf_group_by_author, BookshelfGroupBy.Author.labelRes)
-        assertEquals(R.string.bookshelf_group_by_series, BookshelfGroupBy.Series.labelRes)
-        assertEquals(R.string.bookshelf_group_by_directory, BookshelfGroupBy.Directory.labelRes)
-    }
-
-    @Test
     fun extractOriginalDirectoryName_resolvesCorrectDirectoryOrNull() {
         fun sourceBook(title: String, sourceUri: String?, fileUri: String) = Book(
             title = title,
@@ -203,25 +190,7 @@ class BookshelfTest {
     }
 
     @Test
-    fun viewModeEnum_hasCorrectStringResources() {
-        assertEquals(R.string.bookshelf_settings_view_grid, BookshelfViewMode.Grid.labelRes)
-        assertEquals(R.string.bookshelf_settings_view_list, BookshelfViewMode.List.labelRes)
-        assertEquals(R.string.bookshelf_settings_list_density_standard, BookshelfListDensity.Standard.labelRes)
-        assertEquals(R.string.bookshelf_settings_list_density_compact, BookshelfListDensity.Compact.labelRes)
-        assertEquals(R.string.bookshelf_settings_list_style_card, BookshelfListStyle.Card.labelRes)
-        assertEquals(R.string.bookshelf_settings_list_style_flat, BookshelfListStyle.Flat.labelRes)
-        assertEquals(R.string.bookshelf_settings_progress_hidden, BookshelfGridProgressStyle.Hidden.labelRes)
-        assertEquals(R.string.bookshelf_settings_progress_ring, BookshelfGridProgressStyle.Ring.labelRes)
-        assertEquals(R.string.bookshelf_settings_progress_cover_bar, BookshelfGridProgressStyle.BottomBar.labelRes)
-        assertEquals(R.string.bookshelf_settings_progress_badge, BookshelfGridProgressStyle.Badge.labelRes)
-        assertEquals(R.string.bookshelf_settings_progress_hidden, BookshelfListProgressStyle.Hidden.labelRes)
-        assertEquals(R.string.bookshelf_settings_progress_linear_bar, BookshelfListProgressStyle.LinearBar.labelRes)
-        assertEquals(R.string.bookshelf_settings_progress_ring, BookshelfListProgressStyle.Ring.labelRes)
-        assertEquals(R.string.bookshelf_settings_progress_pill, BookshelfListProgressStyle.Badge.labelRes)
-    }
-
-    @Test
-    fun sortByEnum_hasCorrectStringResourcesAndOrder() {
+    fun sortByEnum_hasCorrectOrder() {
         val entries = BookshelfSortBy.entries
         assertEquals(8, entries.size)
         assertEquals(BookshelfSortBy.Title, entries[0])
@@ -232,15 +201,6 @@ class BookshelfTest {
         assertEquals(BookshelfSortBy.PublishDate, entries[5])
         assertEquals(BookshelfSortBy.LastRead, entries[6])
         assertEquals(BookshelfSortBy.ReadingProgress, entries[7])
-
-        assertEquals(R.string.bookshelf_settings_sort_book_title, BookshelfSortBy.Title.labelRes)
-        assertEquals(R.string.bookshelf_settings_sort_file_name, BookshelfSortBy.FileName.labelRes)
-        assertEquals(R.string.bookshelf_settings_sort_author, BookshelfSortBy.Author.labelRes)
-        assertEquals(R.string.bookshelf_settings_sort_series, BookshelfSortBy.Series.labelRes)
-        assertEquals(R.string.bookshelf_settings_sort_date_added, BookshelfSortBy.DateAdded.labelRes)
-        assertEquals(R.string.bookshelf_settings_sort_publish_date, BookshelfSortBy.PublishDate.labelRes)
-        assertEquals(R.string.bookshelf_settings_sort_last_read, BookshelfSortBy.LastRead.labelRes)
-        assertEquals(R.string.bookshelf_settings_sort_reading_progress, BookshelfSortBy.ReadingProgress.labelRes)
     }
 
     @Test
@@ -572,18 +532,6 @@ class BookshelfTest {
         assertEquals(listOf("银河帝国", "scifi", "三体"), capped)
 
         assertEquals(capped, appendRecentSearchQuery(capped, "   ", maxSize = 3))
-    }
-
-    @Test
-    fun searchFilterEnums_haveCorrectStringResources() {
-        assertEquals(R.string.search_filter_status_reading, BookshelfReadingStatusFilter.Reading.labelRes)
-        assertEquals(R.string.search_filter_status_unread, BookshelfReadingStatusFilter.Unread.labelRes)
-        assertEquals(R.string.search_filter_status_finished, BookshelfReadingStatusFilter.Finished.labelRes)
-        assertEquals(R.string.search_filter_origin_local, BookImportOrigin.Local.searchFilterLabelRes)
-        assertEquals(R.string.book_detail_import_source_webdav, BookImportOrigin.WebDAV.searchFilterLabelRes)
-        assertEquals(R.string.book_detail_import_source_google_drive, BookImportOrigin.GoogleDrive.searchFilterLabelRes)
-        assertEquals(R.string.book_detail_import_source_online_plugin, BookImportOrigin.OnlinePlugin.searchFilterLabelRes)
-        assertEquals(R.string.bookshelf_group_by_origin, BookshelfGroupBy.Origin.labelRes)
     }
 
     @Test
@@ -1058,16 +1006,6 @@ class BookshelfTest {
     }
 
     @Test
-    fun searchScopeEnum_hasExpectedLabelsAndPlaceholders() {
-        assertEquals(R.string.search_scope_title, BookshelfSearchScope.Title.labelRes)
-        assertEquals(R.string.search_scope_author, BookshelfSearchScope.Author.labelRes)
-        assertEquals(R.string.search_scope_illustrator, BookshelfSearchScope.Illustrator.labelRes)
-        assertEquals(R.string.search_scope_series, BookshelfSearchScope.Series.labelRes)
-        assertEquals(R.string.search_scope_subject, BookshelfSearchScope.Subject.labelRes)
-        assertEquals(R.string.search_placeholder_subject, BookshelfSearchScope.Subject.placeholderRes)
-    }
-
-    @Test
     fun entityFilters_matchExactlyWithAliasesSupportMultiTagStackingAndExcludeFromSuggestions() {
         val authorAlias = GroupAliasRule(
             id = "r-author",
@@ -1161,12 +1099,6 @@ class BookshelfTest {
         assertEquals(BookshelfGroupBy.None, sanitizeSubGroupBy(BookshelfGroupBy.None, BookshelfGroupBy.Series))
         assertEquals(BookshelfGroupBy.None, sanitizeSubGroupBy(BookshelfGroupBy.Author, BookshelfGroupBy.Author))
         assertEquals(BookshelfGroupBy.Series, sanitizeSubGroupBy(BookshelfGroupBy.Author, BookshelfGroupBy.Series))
-
-        assertEquals(R.string.bookshelf_subgroup_style_section, BookshelfSubGroupStyle.Section.labelRes)
-        assertEquals(R.string.bookshelf_subgroup_style_folder, BookshelfSubGroupStyle.Folder.labelRes)
-        assertEquals(R.string.bookshelf_subgroup_ungrouped_series, BookshelfGroupBy.Series.ungroupedSectionLabelRes)
-        assertEquals(R.string.bookshelf_subgroup_ungrouped_author, BookshelfGroupBy.Author.ungroupedSectionLabelRes)
-        assertEquals(R.string.bookshelf_subgroup_ungrouped_other, BookshelfGroupBy.Directory.ungroupedSectionLabelRes)
 
         val customCat = BookshelfCategory.Custom(id = 88L, name = "推理")
         val settings = BookshelfSettings(

@@ -627,9 +627,10 @@ private fun ListBookCard(
                         overflow = TextOverflow.Ellipsis
                     )
 
-                    if (!book.author.isNullOrBlank()) {
+                    val author = book.author
+                    if (!author.isNullOrBlank()) {
                         Text(
-                            text = book.author,
+                            text = author,
                             style = BookCardTokens.ListAuthorStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -637,10 +638,11 @@ private fun ListBookCard(
                         )
                     }
 
-                    if (!isCompact && !book.description.isNullOrBlank()) {
+                    val description = book.description
+                    if (!isCompact && !description.isNullOrBlank()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = book.description,
+                            text = description,
                             style = BookCardTokens.ListDescStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f),
                             overflow = TextOverflow.Ellipsis

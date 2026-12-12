@@ -364,8 +364,9 @@ class ExtensionDownloadExecutor(
         if (updatedBook != null) {
             bookRepository.cache.putBook(updatedBook, includesManifest = true)
             bookRepository.cache.putChapters(bookId, remapped.built.chapters)
-            if (remapped.progressChanged && remapped.remappedProgress != null) {
-                bookRepository.cache.putAndMarkPersistedProgress(remapped.remappedProgress, now)
+            val remappedProgress = remapped.remappedProgress
+            if (remapped.progressChanged && remappedProgress != null) {
+                bookRepository.cache.putAndMarkPersistedProgress(remappedProgress, now)
             }
         }
         remapped.built.chapters
@@ -404,8 +405,9 @@ class ExtensionDownloadExecutor(
         bookDao.deleteChaptersByBookId(bookId)
         bookDao.insertChapters(remapped.built.chapters.map { ChapterEntity.fromDomain(it) })
 
-        if (remapped.progressChanged && remapped.remappedProgress != null) {
-            bookDao.upsertProgress(ReadingProgressEntity.fromDomain(remapped.remappedProgress))
+        val remappedProgress = remapped.remappedProgress
+        if (remapped.progressChanged && remappedProgress != null) {
+            bookDao.upsertProgress(ReadingProgressEntity.fromDomain(remappedProgress))
         }
         if (remapped.bookmarksChanged) {
             bookmarkDao.deleteBookmarksForBook(bookId)

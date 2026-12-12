@@ -408,9 +408,10 @@ fun DiscoverAuthorScreen(
                                                         style = MaterialTheme.typography.titleMedium,
                                                         fontWeight = FontWeight.Bold,
                                                     )
-                                                    if (!profile.bio.isNullOrBlank()) {
+                                                    val bio = profile.bio
+                                                    if (!bio.isNullOrBlank()) {
                                                         Text(
-                                                            text = profile.bio,
+                                                            text = bio,
                                                             style = MaterialTheme.typography.bodyMedium,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         )

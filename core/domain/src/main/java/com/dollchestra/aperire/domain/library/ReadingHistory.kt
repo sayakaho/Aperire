@@ -86,12 +86,12 @@ data class BookReadingHistorySummary(
 
 const val HALF_HOUR_SLOTS_PER_DAY = 48
 
-internal const val MINUTE_MS = 60_000L
+const val MINUTE_MS = 60_000L
 private const val HALF_HOUR_MS = 30L * MINUTE_MS
-internal const val SPROUT_UPPER_MS = 15L * MINUTE_MS
-internal const val BUD_UPPER_MS = 45L * MINUTE_MS
-internal const val DEEP_IMMERSION_MS = 90L * MINUTE_MS
-internal const val COMPLETED_PROGRESS_THRESHOLD = 0.995f
+const val SPROUT_UPPER_MS = 15L * MINUTE_MS
+const val BUD_UPPER_MS = 45L * MINUTE_MS
+const val DEEP_IMMERSION_MS = 90L * MINUTE_MS
+const val COMPLETED_PROGRESS_THRESHOLD = 0.995f
 private const val MAX_SINGLE_SESSION_SPAN_MS = 12L * 60L * MINUTE_MS
 
 internal data class DaySessionSlice(

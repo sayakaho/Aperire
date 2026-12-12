@@ -136,7 +136,7 @@ internal fun normalizeSearchField(
     mergeCjkVariants: Boolean = true
 ): String = collapseCjkAdjacentWhitespace(normalizeSearchText(text, mergeCjkVariants))
 
-internal fun tokenizeSearchQuery(
+fun tokenizeSearchQuery(
     query: String,
     mergeCjkVariants: Boolean = true
 ): List<String> {
@@ -162,7 +162,7 @@ fun Book.bookshelfSearchScore(
     return bookshelfSearchScore(terms, mergeCjkVariants, aliasIndex, scope)
 }
 
-internal fun Book.bookshelfSearchScore(
+fun Book.bookshelfSearchScore(
     normalizedTerms: List<String>,
     mergeCjkVariants: Boolean = true,
     aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY,
@@ -326,7 +326,7 @@ fun Book.matchesSearchFilter(
     )
 }
 
-internal fun Book.matchesSearchEntityFilters(
+fun Book.matchesSearchEntityFilters(
     entities: List<BookshelfSearchEntityFilter>,
     mergeCjkVariants: Boolean = true,
     aliasIndex: GroupAliasIndex = GroupAliasIndex.EMPTY
@@ -337,7 +337,7 @@ internal fun Book.matchesSearchEntityFilters(
     return true
 }
 
-internal fun Book.matchesDiscreteSearchFacets(
+fun Book.matchesDiscreteSearchFacets(
     filter: BookshelfSearchFilter,
     progress: ReadingProgress? = null,
     resolvedReadingStatus: BookshelfReadingStatusFilter? = null

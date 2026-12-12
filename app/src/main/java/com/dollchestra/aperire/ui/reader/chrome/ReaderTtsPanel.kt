@@ -170,10 +170,11 @@ fun ReaderTtsPanel(
         )
 
         val currentSegmentText = if (isCurrentBookActive) state.currentSegment?.text.orEmpty() else ""
+        val errorReason = state.errorReason
         when {
-            state.status == TtsPlaybackStatus.Error && state.errorReason != null -> {
+            state.status == TtsPlaybackStatus.Error && errorReason != null -> {
                 Text(
-                    text = stringResource(errorMessageRes(state.errorReason)),
+                    text = stringResource(errorMessageRes(errorReason)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     maxLines = 2,

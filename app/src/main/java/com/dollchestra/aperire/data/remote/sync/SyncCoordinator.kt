@@ -337,14 +337,15 @@ class SyncCoordinator(
                 add(SnapshotFingerprint(fp.fileHash, fp.fileSize, fp.format, fp.recordedAt))
             }
         }
-        val currentHash = book.source?.fileHash?.takeIf(String::isNotBlank)
-        if (currentHash != null && seen.add(currentHash)) {
+        val bookSource = book.source
+        val currentHash = bookSource?.fileHash?.takeIf(String::isNotBlank)
+        if (bookSource != null && currentHash != null && seen.add(currentHash)) {
             add(
                 SnapshotFingerprint(
                     fileHash = currentHash,
                     fileSize = book.fileSize,
                     format = book.format.takeIf(String::isNotBlank),
-                    recordedAt = book.source.attachedAt
+                    recordedAt = bookSource.attachedAt
                 )
             )
         }

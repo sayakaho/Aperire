@@ -68,16 +68,16 @@ object ReaderSeekMath {
     internal const val STATIC_DIVIDER_THRESHOLD_SMALL: Int = 20
     internal const val DENSE_CHAPTER_SCRUB_THRESHOLD: Int = 60
     internal const val STATIC_DIVIDER_THRESHOLD_MAX: Int = DENSE_CHAPTER_SCRUB_THRESHOLD - 1
-    internal const val LOCAL_WINDOW_CHAPTERS: Float = 12f
+    const val LOCAL_WINDOW_CHAPTERS: Float = 12f
     internal const val EDGE_PUSH_ZONE_FRACTION: Float = 0.12f
     internal const val EDGE_PUSH_MIN_SPEED_CHAPTERS_PER_SEC: Float = 5f
     internal const val EDGE_PUSH_MAX_SPEED_FLOOR: Float = 48f
     internal const val EDGE_PUSH_MAX_SPEED_CEILING: Float = 140f
     internal const val EDGE_PUSH_ACCEL_SECONDS: Float = 2.0f
-    internal const val FAST_SCRUB_SPEED_THRESHOLD: Float = 12f
+    const val FAST_SCRUB_SPEED_THRESHOLD: Float = 12f
     internal const val MIN_DIVIDER_SPACING_PERCENT: Float = 0.04f
     internal const val DIVIDER_EDGE_PADDING_PERCENT: Float = 0.02f
-    internal const val EPSILON: Float = 1e-5f
+    const val EPSILON: Float = 1e-5f
 
     private const val MIN_STANDARD_PAGE_CHARS: Int = 100
     private const val NON_TEXT_MIN_BOOK_DIVISOR: Long = 200L

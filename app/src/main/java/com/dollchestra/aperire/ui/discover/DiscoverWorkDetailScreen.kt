@@ -717,9 +717,10 @@ private fun WorkDetailHeroHeader(
                 color = colors.onSurface,
             )
 
-            if (!detail.subtitle.isNullOrBlank()) {
+            val subtitle = detail.subtitle
+            if (!subtitle.isNullOrBlank()) {
                 Text(
-                    text = detail.subtitle,
+                    text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 3,
@@ -772,9 +773,10 @@ private fun WorkDetailHeroHeader(
                         contentColor = colors.onSurfaceVariant,
                     )
                 }
-                if (!detail.genre.isNullOrBlank()) {
+                val genre = detail.genre
+                if (!genre.isNullOrBlank()) {
                     CompactMetaPill(
-                        text = detail.genre,
+                        text = genre,
                         containerColor = colors.primaryContainer,
                         contentColor = colors.onPrimaryContainer,
                     )
@@ -1149,11 +1151,12 @@ private fun WorkDetailExtraSectionBlock(
     Column(modifier = modifier.fillMaxWidth()) {
         SectionHeader(title = section.title)
         SegmentedGroup(modifier = Modifier.fillMaxWidth()) {
-            if (!section.body.isNullOrBlank()) {
+            val body = section.body
+            if (!body.isNullOrBlank()) {
                 item(key = "body") {
                     ExpressiveSegmentedListItem {
                         Text(
-                            text = section.body,
+                            text = body,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

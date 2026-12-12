@@ -1005,11 +1005,12 @@ private fun RepositoryRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!snapshot?.errorMessage.isNullOrBlank()) {
+                val errorMessage = snapshot?.errorMessage
+                if (!errorMessage.isNullOrBlank()) {
                     Text(
                         text = stringResource(
                             R.string.extensions_management_repo_error,
-                            snapshot.errorMessage,
+                            errorMessage,
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.error,

@@ -1682,10 +1682,11 @@ private fun BookDetailHeroMetaContent(
             modifier = Modifier.fillMaxWidth(0.92f)
         )
 
-        if (!targetBook.subtitle.isNullOrBlank()) {
+        val subtitle = targetBook.subtitle
+        if (!subtitle.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = targetBook.subtitle,
+                text = subtitle,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
@@ -1693,10 +1694,11 @@ private fun BookDetailHeroMetaContent(
             )
         }
 
-        if (!targetBook.originalTitle.isNullOrBlank()) {
+        val originalTitle = targetBook.originalTitle
+        if (!originalTitle.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = targetBook.originalTitle,
+                text = originalTitle,
                 style = MaterialTheme.typography.bodySmall,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.outline

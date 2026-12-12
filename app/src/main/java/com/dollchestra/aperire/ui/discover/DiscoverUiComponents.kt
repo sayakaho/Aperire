@@ -507,14 +507,15 @@ fun RemoteWorkSegmentedRow(
                             modifier = Modifier.weight(1f, fill = false),
                         )
                     }
-                    if (!work.genre.isNullOrBlank()) {
+                    val genre = work.genre
+                    if (!genre.isNullOrBlank()) {
                         Text(
                             text = "·",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.outline,
                         )
                         Text(
-                            text = work.genre,
+                            text = genre,
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.primary,
                             maxLines = 1,

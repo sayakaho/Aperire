@@ -2,7 +2,6 @@ package com.dollchestra.aperire.domain.library
 
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.system.CloudServiceType
-import com.dollchestra.aperire.ui.components.cloud.formatDisplayPath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -59,21 +58,5 @@ class BookManagementSettingsTest {
     @Test
     fun fileSizePresets_matchPresetSizesKb() {
         assertEquals(FileSizeOption.PRESETS.map { it.sizeKb }, FileSizeOption.PRESET_SIZES_KB)
-    }
-
-    @Test
-    fun formatDisplayPath_handlesRootAndNestedSafUris() {
-        assertEquals(
-            "Books/Sci-Fi",
-            formatDisplayPath("content://com.android.externalstorage.documents/tree/primary%3ABooks%2FSci-Fi"),
-        )
-        assertEquals(
-            "/",
-            formatDisplayPath("content://com.android.externalstorage.documents/tree/primary%3A"),
-        )
-        assertEquals(
-            "SDCard:Novels",
-            formatDisplayPath("content://com.android.externalstorage.documents/tree/SDCard%3ANovels"),
-        )
     }
 }

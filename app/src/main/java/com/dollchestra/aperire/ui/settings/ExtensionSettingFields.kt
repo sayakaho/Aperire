@@ -496,9 +496,10 @@ private fun ColorSettingSegment(
                     fontWeight = FontWeight.Medium,
                     color = colors.onSurface,
                 )
-                if (!spec.description.isNullOrBlank()) {
+                val description = spec.description
+                if (!description.isNullOrBlank()) {
                     Text(
-                        text = spec.description,
+                        text = description,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -562,9 +563,10 @@ private fun InfoSettingSegment(
                     fontWeight = FontWeight.Medium,
                     color = colors.onSurface,
                 )
-                if (!spec.description.isNullOrBlank()) {
+                val description = spec.description
+                if (!description.isNullOrBlank()) {
                     Text(
-                        text = spec.description,
+                        text = description,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -576,9 +578,10 @@ private fun InfoSettingSegment(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (!spec.value.isNullOrBlank()) {
+                val specValue = spec.value
+                if (!specValue.isNullOrBlank()) {
                     Text(
-                        text = spec.value,
+                        text = specValue,
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
@@ -730,9 +733,10 @@ private fun FormSettingDialog(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
         ) {
-            if (!spec.description.isNullOrBlank()) {
+            val description = spec.description
+            if (!description.isNullOrBlank()) {
                 Text(
-                    text = spec.description,
+                    text = description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -935,9 +939,10 @@ private fun TextSettingDialog(
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (!spec.description.isNullOrBlank()) {
+            val description = spec.description
+            if (!description.isNullOrBlank()) {
                 Text(
-                    text = spec.description,
+                    text = description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -997,9 +1002,10 @@ private fun SecretSettingDialog(
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (!spec.description.isNullOrBlank()) {
+            val description = spec.description
+            if (!description.isNullOrBlank()) {
                 Text(
-                    text = spec.description,
+                    text = description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1080,9 +1086,10 @@ private fun NumberSettingDialog(
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (!spec.description.isNullOrBlank()) {
+            val description = spec.description
+            if (!description.isNullOrBlank()) {
                 Text(
-                    text = spec.description,
+                    text = description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1232,8 +1239,10 @@ private fun isValidFormNumberInput(field: FormFieldSpec.Number, raw: String): Bo
     if (trimmed.isEmpty()) return !field.required
     val parsed = trimmed.toDoubleOrNull() ?: return false
     if (!parsed.isFinite()) return false
-    if (field.min != null && parsed < field.min) return false
-    if (field.max != null && parsed > field.max) return false
+    val min = field.min
+    val max = field.max
+    if (min != null && parsed < min) return false
+    if (max != null && parsed > max) return false
     return true
 }
 
@@ -1293,8 +1302,10 @@ internal fun isValidNumberSettingInput(
     if (trimmed.isEmpty()) return true
     val parsed = trimmed.toDoubleOrNull() ?: return false
     if (!parsed.isFinite()) return false
-    if (spec.min != null && parsed < spec.min) return false
-    if (spec.max != null && parsed > spec.max) return false
+    val min = spec.min
+    val max = spec.max
+    if (min != null && parsed < min) return false
+    if (max != null && parsed > max) return false
     return true
 }
 

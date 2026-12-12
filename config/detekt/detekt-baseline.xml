@@ -71,7 +71,7 @@
     <ID>CyclomaticComplexMethod:BookRepository.kt:BookRepository$suspend fun searchBook: BookSearchBatch</ID>
     <ID>CyclomaticComplexMethod:BookScanner.kt:BookScanner$suspend fun scan: List&lt;ScannedFile&gt;</ID>
     <ID>CyclomaticComplexMethod:Bookshelf.kt:fun buildBookshelfSearchSuggestions: List&lt;BookshelfSearchSuggestion&gt;</ID>
-    <ID>CyclomaticComplexMethod:Bookshelf.kt:internal fun Book.bookshelfSearchScore: Int</ID>
+    <ID>CyclomaticComplexMethod:Bookshelf.kt:fun Book.bookshelfSearchScore: Int</ID>
     <ID>CyclomaticComplexMethod:Bookshelf.kt:private fun Book.scopedSearchScore: Int</ID>
     <ID>CyclomaticComplexMethod:BookshelfItemCanvas.kt:@Composable private fun BookshelfItemCanvas</ID>
     <ID>CyclomaticComplexMethod:BookshelfScreen.kt:@OptIn( ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class ) @Composable fun BookshelfContent</ID>

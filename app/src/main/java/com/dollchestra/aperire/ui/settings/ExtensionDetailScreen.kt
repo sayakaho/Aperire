@@ -644,10 +644,11 @@ fun ExtensionDetailContent(
                         keyPrefix = "ext_group_${group.id}",
                         title = group.label,
                     ) {
-                        if (!group.description.isNullOrBlank()) {
+                        val groupDescription = group.description
+                        if (!groupDescription.isNullOrBlank()) {
                             block(key = "desc_${group.id}") {
                                 Text(
-                                    text = group.description,
+                                    text = groupDescription,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 6.dp),

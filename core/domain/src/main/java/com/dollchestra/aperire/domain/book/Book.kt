@@ -438,7 +438,7 @@ fun Book.extractLocalRelativeSubdirectories(
 private val ILLEGAL_SUBDIR_CHARS = Regex("""[/\\:*?"<>|\r\n]""")
 private val CLOUD_SOURCE_URI_PREFIXES = listOf("webdav://", "s3://", "gdrive://", "onedrive://")
 
-internal fun extractLocalRelativeSubdirectories(
+fun extractLocalRelativeSubdirectories(
     sourceUri: String?,
     scanDirectories: List<String> = emptyList()
 ): List<String> {
