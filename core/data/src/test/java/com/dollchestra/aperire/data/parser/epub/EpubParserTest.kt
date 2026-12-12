@@ -223,6 +223,38 @@ class EpubParserTest {
         assertEquals("测试系列", bookInfo.series)
         assertEquals(0.0f, bookInfo.seriesPosition)
     }
+
+    @Test
+    fun testSearchChapterMatchesAcrossInlineTagsAndLenientEncoding() {
+        val tempZip = File.createTempFile("test_search_cross_tag_", ".epub").apply { deleteOnExit() }
+        val html = """
+            <html><body>
+                <p>启程奔赴<strong>星辰</strong><span>大海</span>的彼岸。</p>
+                <p>第二段无关文字。</p>
+            </body></html>
+        """.trimIndent()
+        ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+            zip.putNextEntry(ZipEntry("OEBPS/ch1.xhtml"))
+            // 末尾注入非法 UTF-8 字节验证宽容解码与阅读器渲染一致
+            zip.write(html.toByteArray(Charsets.UTF_8) + byteArrayOf(0xFF.toByte()))
+            zip.closeEntry()
+        }
+
+        EpubArchive.open(tempZip).use { archive ->
+            val chapter = com.dollchestra.aperire.domain.book.Chapter(
+                bookId = 1L,
+                index = 0,
+                title = "Ch1",
+                resourcePath = "OEBPS/ch1.xhtml"
+            )
+            val hits = EpubParser.searchChapter(archive, chapter, "星辰大海", 10)
+            assertEquals(1, hits.size)
+            assertTrue(hits[0].snippet.contains("星辰大海"))
+
+            val misses = EpubParser.searchChapter(archive, chapter, "星辰不存在", 10)
+            assertTrue(misses.isEmpty())
+        }
+    }
 }
 
 

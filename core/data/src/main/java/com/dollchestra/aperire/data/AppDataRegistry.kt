@@ -82,10 +82,7 @@ object AppDataRegistry {
             OkHttpClient.Builder().build()
         }
         val bookRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-            BookRepository(
-                context = context,
-                onEvictBookSession = { bookId -> config.onEvictBookSession(bookId) },
-            )
+            BookRepository(context = context)
         }
         val categoryRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { CategoryRepository(context) }
         val annotationRepository by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { AnnotationRepository(context) }
@@ -94,7 +91,6 @@ object AppDataRegistry {
                 context = context,
                 categoryRepository = categoryRepository,
                 bookRepository = bookRepository,
-                onEvictBookSession = { bookId -> config.onEvictBookSession(bookId) },
             )
         }
         val readingSettingsStore by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { ReadingSettingsStore(context) }

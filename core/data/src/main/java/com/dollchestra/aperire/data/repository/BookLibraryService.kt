@@ -19,9 +19,9 @@ import com.dollchestra.aperire.data.db.ChapterEntity
 import com.dollchestra.aperire.data.db.ReadingProgressEntity
 import com.dollchestra.aperire.data.parser.BookArchive
 import com.dollchestra.aperire.data.parser.BookArchiveOpener
+import com.dollchestra.aperire.data.parser.BookSessionPool
 import com.dollchestra.aperire.data.parser.ParsedBook
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
-import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
 import com.dollchestra.aperire.data.parser.epub.EpubParser
 import com.dollchestra.aperire.data.parser.mobi.MobiArchive
 import com.dollchestra.aperire.data.parser.mobi.MobiParser
@@ -91,7 +91,6 @@ class BookLibraryService(
     private val context: Context,
     private val categoryRepository: CategoryRepository,
     private val bookRepository: BookRepository,
-    private val onEvictBookSession: (Long) -> Unit = { bookId -> AppDataRegistry.config.onEvictBookSession(bookId) },
 ) {
     companion object {
         private const val TAG = "BookLibraryService"
@@ -403,12 +402,9 @@ class BookLibraryService(
 
             val coroutineContext = currentCoroutineContext()
             try {
-                val illustrations = BookArchiveOpener.open(
-                    context = context,
-                    fileUri = book.fileUri,
-                    format = book.format
-                ).use { archive ->
-                    EpubChapterPipeline().harvestBookIllustrations(
+                val illustrations = BookSessionPool.withSession(context, book) { session ->
+                    val archive = session.resolveArchive() ?: return@withSession emptyList()
+                    session.pipeline.harvestBookIllustrations(
                         archive = archive,
                         bookId = bookId,
                         chapters = chapters,
@@ -693,7 +689,7 @@ class BookLibraryService(
         if (!preserveExistingCover) {
             bookRepository.evictCoverBitmap(bookId)
         }
-        onEvictBookSession(bookId)
+        BookSessionPool.evict(bookId)
         val domain = finalBook.toDomain(source = finalSource, manifest = finalManifest)
         bookRepository.cache.putBook(domain, includesManifest = true)
         return domain
@@ -922,7 +918,7 @@ class BookLibraryService(
             ) {
                 runCatching { previousSandboxFile.delete() }
             }
-            onEvictBookSession(bookId)
+            BookSessionPool.evict(bookId)
             publishCommittedRecord(record)
             return record.book
         } catch (t: Throwable) {

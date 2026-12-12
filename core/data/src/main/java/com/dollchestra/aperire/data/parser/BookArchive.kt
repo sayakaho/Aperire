@@ -8,6 +8,7 @@ import com.dollchestra.aperire.domain.book.BookFormat
 import java.io.File
 import java.io.InputStream
 import java.nio.charset.Charset
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 富文本电子书只读虚拟文件系统契约（EPUB / MOBI / AZW3）。
@@ -27,10 +28,28 @@ interface BookArchive : AutoCloseable {
     fun splitHref(href: String): Pair<String, String?>
     fun <T> withForegroundPriority(block: () -> T): T
     fun hasPendingForegroundRead(): Boolean
+    fun trimCache(maxBytes: Int) {}
 
     companion object {
         const val DEFAULT_PREFIX_READ_BYTES = 64 * 1024
     }
+}
+
+abstract class AbstractBookArchive : BookArchive {
+    private val activeForegroundReads = AtomicInteger(0)
+
+    override fun <T> withForegroundPriority(block: () -> T): T {
+        activeForegroundReads.incrementAndGet()
+        return try {
+            block()
+        } finally {
+            activeForegroundReads.decrementAndGet()
+        }
+    }
+
+    override fun hasPendingForegroundRead(): Boolean = activeForegroundReads.get() > 0
+
+    override fun extractEntryPath(rawPath: String): String = splitHref(rawPath).first
 }
 
 object BookArchiveOpener {

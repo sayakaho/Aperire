@@ -53,28 +53,6 @@ internal object TxtChapterSplitter {
             """([零〇一二两三四五六七八九十百千]+)\s*[、.．:：\s](.*))$"""
     )
 
-    private val CHINESE_DIGITS = mapOf(
-        '零' to 0, '〇' to 0,
-        '一' to 1, '壹' to 1,
-        '二' to 2, '两' to 2, '贰' to 2,
-        '三' to 3, '叁' to 3,
-        '四' to 4, '肆' to 4,
-        '五' to 5, '伍' to 5,
-        '六' to 6, '陆' to 6,
-        '七' to 7, '柒' to 7,
-        '八' to 8, '捌' to 8,
-        '九' to 9, '玖' to 9,
-    )
-    private val CHINESE_UNITS = mapOf(
-        '十' to 10, '拾' to 10,
-        '百' to 100, '佰' to 100,
-        '千' to 1000, '仟' to 1000,
-        '万' to 10_000,
-    )
-    private val ROMAN_VALUES = mapOf(
-        'I' to 1, 'V' to 5, 'X' to 10, 'L' to 50, 'C' to 100, 'D' to 500, 'M' to 1000,
-    )
-
     enum class CandidateFamily {
         Primary,
         NumericDelimited,
@@ -203,17 +181,16 @@ internal object TxtChapterSplitter {
         if (offset + 2 >= end) return false
         val seq = (b0 shl 16) or ((bytes[offset + 1].toInt() and 0xFF) shl 8) or (bytes[offset + 2].toInt() and 0xFF)
         if (seq in 0xEFBC90..0xEFBC99) return true
-        return seq in UTF8_CHAPTER_START_SEQUENCES
+        return when (seq) {
+            0xE7ACAC, 0xE795AA, 0xE5BA8F, 0xE5B0BE, 0xE5908E, 0xE5898D, 0xE5BC95, 0xE6A594,
+            0xE7BB88, 0xE5A496, 0xE5AE8C, 0xE5A4A7, 0xE6ADA3, 0xE58DB7, 0xE5858D,
+            0xE99BB6, 0xE38087, 0xE4B880, 0xE4BA8C, 0xE4B8A4, 0xE4B889, 0xE59B9B,
+            0xE4BA94, 0xE585AD, 0xE4B883, 0xE585AB, 0xE4B99D, 0xE58D81, 0xE799BE, 0xE58D83,
+            0xE29886, 0xE29885, 0xE2978F, 0xE29786, 0xE29787, 0xE296A0, 0xE296A1,
+            0xE280BB, 0xE280A2, 0xE29480, 0xE28094, 0xE38090, 0xEFBC88 -> true
+            else -> false
+        }
     }
-
-    private val UTF8_CHAPTER_START_SEQUENCES = setOf(
-        0xE7ACAC, 0xE795AA, 0xE5BA8F, 0xE5B0BE, 0xE5908E, 0xE5898D, 0xE5BC95, 0xE6A594,
-        0xE7BB88, 0xE5A496, 0xE5AE8C, 0xE5A4A7, 0xE6ADA3, 0xE58DB7, 0xE5858D,
-        0xE99BB6, 0xE38087, 0xE4B880, 0xE4BA8C, 0xE4B8A4, 0xE4B889, 0xE59B9B,
-        0xE4BA94, 0xE585AD, 0xE4B883, 0xE585AB, 0xE4B99D, 0xE58D81, 0xE799BE, 0xE58D83,
-        0xE29886, 0xE29885, 0xE2978F, 0xE29786, 0xE29787, 0xE296A0, 0xE296A1,
-        0xE280BB, 0xE280A2, 0xE29480, 0xE28094, 0xE38090, 0xEFBC88,
-    )
 
     private fun matchChineseChapter(trimmed: String): CandidateMatch? {
         val m = CHINESE_CHAPTER_PATTERN.matcher(trimmed)
@@ -597,7 +574,8 @@ internal object TxtChapterSplitter {
         var total = 0
         var prev = 0
         for (i in token.length - 1 downTo 0) {
-            val v = ROMAN_VALUES[token[i].uppercaseChar()] ?: return null
+            val v = romanDigitValue(token[i].uppercaseChar())
+            if (v < 0) return null
             if (v < prev) total -= v else total += v
             prev = v
         }
@@ -612,13 +590,14 @@ internal object TxtChapterSplitter {
         var number = 0
         var seenAny = false
         for (c in token) {
-            val digit = CHINESE_DIGITS[c]
-            if (digit != null) {
+            val digit = chineseDigitValue(c)
+            if (digit >= 0) {
                 number = digit
                 seenAny = true
                 continue
             }
-            val unit = CHINESE_UNITS[c] ?: return null
+            val unit = chineseUnitValue(c)
+            if (unit < 0) return null
             seenAny = true
             if (unit == 10_000) {
                 total += (section + number) * unit
@@ -631,5 +610,38 @@ internal object TxtChapterSplitter {
             }
         }
         return if (seenAny) total + section + number else null
+    }
+
+    private fun chineseDigitValue(c: Char): Int = when (c) {
+        '零', '〇' -> 0
+        '一', '壹' -> 1
+        '二', '两', '贰' -> 2
+        '三', '叁' -> 3
+        '四', '肆' -> 4
+        '五', '伍' -> 5
+        '六', '陆' -> 6
+        '七', '柒' -> 7
+        '八', '捌' -> 8
+        '九', '玖' -> 9
+        else -> -1
+    }
+
+    private fun chineseUnitValue(c: Char): Int = when (c) {
+        '十', '拾' -> 10
+        '百', '佰' -> 100
+        '千', '仟' -> 1000
+        '万' -> 10_000
+        else -> -1
+    }
+
+    private fun romanDigitValue(c: Char): Int = when (c) {
+        'I' -> 1
+        'V' -> 5
+        'X' -> 10
+        'L' -> 50
+        'C' -> 100
+        'D' -> 500
+        'M' -> 1000
+        else -> -1
     }
 }

@@ -2,10 +2,10 @@ package com.dollchestra.aperire.data.parser.epub
 
 import androidx.collection.LruCache
 import com.dollchestra.aperire.data.parser.BookArchive
+import com.dollchestra.aperire.data.parser.CachedChapterBundle
 import com.dollchestra.aperire.domain.book.BookIllustration
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.ChapterBundlePayload
-import com.dollchestra.aperire.domain.reader.ReaderJson
 import com.dollchestra.aperire.domain.reader.ReaderPathMath
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -26,11 +26,11 @@ import org.jsoup.select.NodeVisitor
 class EpubChapterPipeline(
     maxCacheBytes: Int = DEFAULT_CACHE_BYTES
 ) {
-    private val processedBundleCache = object : LruCache<String, String>(maxCacheBytes) {
-        override fun sizeOf(key: String, value: String): Int = value.length * 2
+    private val processedBundleCache = object : LruCache<String, CachedChapterBundle>(maxCacheBytes) {
+        override fun sizeOf(key: String, value: CachedChapterBundle): Int = value.estimatedByteSize
     }
     private val imageDimensionsCache = LruCache<String, Pair<Int, Int>>(512)
-    private val inFlightParses = ConcurrentHashMap<String, CompletableFuture<String>>()
+    private val inFlightParses = ConcurrentHashMap<String, CompletableFuture<CachedChapterBundle>>()
 
     fun clearCache() {
         processedBundleCache.evictAll()
@@ -41,14 +41,14 @@ class EpubChapterPipeline(
         processedBundleCache.trimToSize(maxBytes.coerceAtLeast(0))
     }
 
-    fun processChapterBundleJson(
+    fun processChapterBundle(
         archive: BookArchive,
         bookId: Long,
         targetPath: String,
         chapters: List<Chapter> = emptyList(),
         resolvedChapter: Chapter? = null,
         resourcePrefix: String = "/"
-    ): String {
+    ): CachedChapterBundle {
         val normPrefix = normalizeResourcePrefix(resourcePrefix)
         val normalizedTarget = archive.extractEntryPath(targetPath)
         val targetChapter = resolvedChapter ?: findMatchingChapter(targetPath, normalizedTarget, chapters)
@@ -57,7 +57,7 @@ class EpubChapterPipeline(
 
         processedBundleCache.get(cacheKey)?.let { return it }
 
-        val newFuture = CompletableFuture<String>()
+        val newFuture = CompletableFuture<CachedChapterBundle>()
         val existingFuture = inFlightParses.putIfAbsent(cacheKey, newFuture)
         if (existingFuture != null) {
             return try {
@@ -80,10 +80,10 @@ class EpubChapterPipeline(
                 chapterIndex = chapterIndex,
                 resourcePrefix = normPrefix
             )
-            val bundleJson = ReaderJson.encodeToString(ChapterBundlePayload.serializer(), bundlePayload)
-            processedBundleCache.put(cacheKey, bundleJson)
-            newFuture.complete(bundleJson)
-            bundleJson
+            val bundle = CachedChapterBundle(bundlePayload)
+            processedBundleCache.put(cacheKey, bundle)
+            newFuture.complete(bundle)
+            bundle
         } catch (t: Throwable) {
             newFuture.completeExceptionally(t)
             throw t
@@ -91,6 +91,22 @@ class EpubChapterPipeline(
             inFlightParses.remove(cacheKey, newFuture)
         }
     }
+
+    fun processChapterBundleJson(
+        archive: BookArchive,
+        bookId: Long,
+        targetPath: String,
+        chapters: List<Chapter> = emptyList(),
+        resolvedChapter: Chapter? = null,
+        resourcePrefix: String = "/"
+    ): String = processChapterBundle(
+        archive = archive,
+        bookId = bookId,
+        targetPath = targetPath,
+        chapters = chapters,
+        resolvedChapter = resolvedChapter,
+        resourcePrefix = resourcePrefix
+    ).json
 
     fun processChapterHtml(
         archive: BookArchive,
@@ -227,38 +243,7 @@ class EpubChapterPipeline(
         )
     }
 
-    internal fun rebaseAndCollect(
-        doc: Document,
-        chapterFilePath: String,
-        archive: BookArchive? = null,
-        bookId: Long = 0L,
-        chapterIndex: Int = 0,
-        chapterTitle: String = "",
-        rebaseUrls: Boolean = true,
-        collectIllustrations: Boolean = true,
-        resourcePrefix: String = "/",
-        initialBlockIndex: Int = 0
-    ): Pair<Boolean, List<BookIllustration>> {
-        val pass = processDocumentSinglePass(
-            doc = doc,
-            chapterFilePath = chapterFilePath,
-            archive = archive,
-            bookId = bookId,
-            chapterIndex = -1,
-            chapterTitle = chapterTitle,
-            sanitize = false,
-            rebaseUrls = rebaseUrls,
-            collectIllustrations = collectIllustrations,
-            hoistStyles = false,
-            resourcePrefix = normalizeResourcePrefix(resourcePrefix),
-            initialBlockIndex = initialBlockIndex
-        )
-        return Pair(pass.hasVisibleText, pass.illustrations)
-    }
-
     internal fun transformHtml(html: String): String = normalizeRawChapterHtml(html)
-
-    internal fun sanitizeDocument(doc: Document) = sanitizeChapterDocument(doc)
 
     private fun processChapterToDocumentAndBundle(
         archive: BookArchive,
@@ -657,12 +642,13 @@ private val CSS_IMPORT_REGEX = Regex(
 )
 private val VIEWPORT_WIDTH_REGEX = Regex("""\bwidth\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
 private val VIEWPORT_HEIGHT_REGEX = Regex("""\bheight\s*=\s*(\d+)""", RegexOption.IGNORE_CASE)
-private val SELF_CLOSING_NON_VOID_HTML_TAG_REGEX = Regex(
-    "<(title|script|style|div|p|span|a|section|article|aside|header|footer|nav|main|" +
-        "h[1-6]|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|blockquote|pre|code|" +
-        "em|strong|b|i|u|s|sub|sup|ruby|rt|rp|figure|figcaption|iframe|object|textarea|" +
-        """select|button|label|canvas|video|audio)\b((?:[^>"']|"[^"]*"|'[^']*')*?)\s*/>""",
-    RegexOption.IGNORE_CASE
+private val NON_VOID_HTML_TAGS = hashSetOf(
+    "title", "script", "style", "div", "p", "span", "a", "section", "article", "aside",
+    "header", "footer", "nav", "main", "h1", "h2", "h3", "h4", "h5", "h6",
+    "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot", "tr", "td", "th",
+    "blockquote", "pre", "code", "em", "strong", "b", "i", "u", "s", "sub", "sup",
+    "ruby", "rt", "rp", "figure", "figcaption", "iframe", "object", "textarea",
+    "select", "button", "label", "canvas", "video", "audio"
 )
 private val SVG_IMAGE_WRAPPER_REGEX = Regex(
     """<svg\b[^>]*>\s*(?:<(?:title|desc)\b[^>]*>[\s\S]*?</(?:title|desc)>\s*)*""" +
@@ -1003,9 +989,7 @@ private fun normalizeRawChapterHtml(html: String): String {
         if (xmlEnd != -1) result = result.substring(xmlEnd + 2)
     }
     if (result.contains("/>")) {
-        result = SELF_CLOSING_NON_VOID_HTML_TAG_REGEX.replace(result) { match ->
-            "<${match.groupValues[1]}${match.groupValues[2]}></${match.groupValues[1]}>"
-        }
+        result = expandSelfClosingNonVoidHtmlTags(result)
     }
     if (result.contains("<svg", ignoreCase = true)) {
         result = SVG_IMAGE_WRAPPER_REGEX.replace(result) { match ->
@@ -1015,28 +999,68 @@ private fun normalizeRawChapterHtml(html: String): String {
     return result
 }
 
-private fun sanitizeChapterDocument(doc: Document) {
-    val nodesToRemove = ArrayList<Element>()
-    var skipDepth = Int.MAX_VALUE
-    doc.traverse(object : NodeVisitor {
-        override fun head(node: Node, depth: Int) {
-            if (depth >= skipDepth || node !is Element || node === doc) return
-            val tag = node.normalName()
-            if (tag in DISALLOWED_TAGS || (tag == "link" && !node.attr("rel").trim().equals("stylesheet", ignoreCase = true))) {
-                nodesToRemove.add(node)
-                skipDepth = depth
-                return
-            }
-            sanitizeAndMaybeRebaseAttributes(node, tag, rebaseUrls = false, baseDir = "", normPrefix = "/")
-            if (tag == "style") {
-                node.empty().appendChild(DataNode(cleanCssPayload(node.data())))
-            }
+/** 单遍零回溯展开非 void 自闭合 XHTML 标签（如 `<div/>` -> `<div></div>`），无匹配时零分配返回原串。 */
+private fun expandSelfClosingNonVoidHtmlTags(html: String): String {
+    val len = html.length
+    var sb: StringBuilder? = null
+    var lastAppend = 0
+    var cursor = html.indexOf('<')
+    while (cursor >= 0 && cursor + 3 < len) {
+        val nextStart = tryExpandTagAt(html, cursor) { attrEnd, tagName, gt ->
+            val out = sb ?: StringBuilder(len + 64).also { sb = it }
+            out.append(html, lastAppend, attrEnd)
+            out.append("></").append(tagName).append('>')
+            lastAppend = gt + 1
         }
-        override fun tail(node: Node, depth: Int) {
-            if (depth == skipDepth) skipDepth = Int.MAX_VALUE
+        cursor = html.indexOf('<', nextStart)
+    }
+    val out = sb ?: return html
+    if (lastAppend < len) out.append(html, lastAppend, len)
+    return out.toString()
+}
+
+private inline fun tryExpandTagAt(
+    html: String,
+    lt: Int,
+    onMatch: (attrEnd: Int, tagName: String, gt: Int) -> Unit
+): Int {
+    val len = html.length
+    if (!html[lt + 1].isLetter()) return lt + 1
+    var nameEnd = lt + 2
+    while (nameEnd < len && html[nameEnd].isLetterOrDigit()) nameEnd++
+    val sep = if (nameEnd < len) html[nameEnd] else '\u0000'
+    val isBoundary = sep.isWhitespace() || sep == '/' || sep == '>'
+    val tagName = html.substring(lt + 1, nameEnd)
+    if (!isBoundary || tagName.lowercase() !in NON_VOID_HTML_TAGS) return nameEnd
+
+    val gt = findTagCloseBracket(html, nameEnd)
+    if (gt < 0) return nameEnd
+    if (gt > nameEnd && html[gt - 1] == '/') {
+        var attrEnd = gt - 1
+        while (attrEnd > nameEnd && html[attrEnd - 1].isWhitespace()) attrEnd--
+        onMatch(attrEnd, tagName, gt)
+    }
+    return gt + 1
+}
+
+private fun findTagCloseBracket(html: String, start: Int): Int {
+    val len = html.length
+    var j = start
+    var quote = '\u0000'
+    while (j < len) {
+        val ch = html[j]
+        if (quote != '\u0000') {
+            if (ch == quote) quote = '\u0000'
+        } else if (ch == '"' || ch == '\'') {
+            quote = ch
+        } else if (ch == '>') {
+            return j
+        } else if (ch == '<') {
+            return -1
         }
-    })
-    for (el in nodesToRemove) el.remove()
+        j++
+    }
+    return -1
 }
 
 private fun sanitizeAndMaybeRebaseAttributes(

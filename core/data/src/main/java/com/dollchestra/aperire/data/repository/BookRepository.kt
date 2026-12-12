@@ -23,6 +23,7 @@ import com.dollchestra.aperire.data.db.RemoteBookDao
 import com.dollchestra.aperire.data.extension.builder.OnlineChapterBundleFormatter
 import com.dollchestra.aperire.data.extension.repo.OnlineChapterAssetLoader
 import com.dollchestra.aperire.data.parser.BookArchiveOpener
+import com.dollchestra.aperire.data.parser.BookSessionPool
 import com.dollchestra.aperire.data.parser.epub.EpubArchive
 import com.dollchestra.aperire.data.parser.epub.EpubParser
 import com.dollchestra.aperire.data.parser.mobi.MobiArchive
@@ -80,16 +81,11 @@ class BookRepository internal constructor(
     private val remoteBookDao: RemoteBookDao = db.remoteBookDao(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val onEvictBookSession: (Long) -> Unit = { bookId -> AppDataRegistry.config.onEvictBookSession(bookId) },
 ) {
 
-    constructor(
-        context: Context,
-        onEvictBookSession: (Long) -> Unit = { bookId -> AppDataRegistry.config.onEvictBookSession(bookId) },
-    ) : this(
+    constructor(context: Context) : this(
         context = context,
         db = AppDatabase.getInstance(context),
-        onEvictBookSession = onEvictBookSession,
     )
 
     companion object {
@@ -162,12 +158,7 @@ class BookRepository internal constructor(
     suspend fun readEpubEntryBytes(bookId: Long, entryPath: String): ByteArray? = withContext(ioDispatcher) {
         if (entryPath.isBlank()) return@withContext null
         val book = getBook(bookId) ?: return@withContext null
-        if (!book.hasLocalSource || !BookFormat.isArchiveFormat(book.format)) return@withContext null
-        runCatching {
-            BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
-                if (archive.hasEntry(entryPath)) archive.readBytes(entryPath) else null
-            }
-        }.getOrNull()
+        BookSessionPool.readArchiveEntryBytes(context, book, entryPath)
     }
 
     fun getAllBooks(): Flow<List<Book>> {
@@ -279,7 +270,7 @@ class BookRepository internal constructor(
             for (row in released) {
                 progressMutexFor(row.book.id).withLock {
                     cache.evictBook(row.book.id)
-                    onEvictBookSession(row.book.id)
+                    BookSessionPool.evict(row.book.id)
                 }
                 deleteSandboxBookFile(row.source)
                 OnlineChapterAssetLoader.deletePersistentBookCacheFiles(context, row.book.bookUuid)
@@ -333,7 +324,7 @@ class BookRepository internal constructor(
                 progressMutexFor(row.book.id).withLock {
                     latestAppliedProgressSeqs[row.book.id] = progressSequenceCounter.incrementAndGet()
                     cache.evictBook(row.book.id)
-                    onEvictBookSession(row.book.id)
+                    BookSessionPool.evict(row.book.id)
                 }
                 if (releaseLocalFile) {
                     deleteSandboxBookFile(row.source)
@@ -401,7 +392,7 @@ class BookRepository internal constructor(
                     cache.evictBook(row.book.id)
                     coverBitmapCache.remove(row.book.id)
                     backdropBitmapCache.remove(row.book.id)
-                    onEvictBookSession(row.book.id)
+                    BookSessionPool.evict(row.book.id)
                 }
                 deleteSandboxBookFile(row.source)
                 OnlineChapterAssetLoader.deletePersistentBookCacheFiles(context, row.book.bookUuid)
@@ -1140,12 +1131,14 @@ class BookRepository internal constructor(
                 listOf(chapter.primaryResourcePath)
             }
             if (paths.isEmpty()) return@withContext ""
-            BookArchiveOpener.open(context, book.fileUri, book.format).use { openedArchive ->
-                EpubParser.extractChapterSnippet(openedArchive, paths, maxLength)
+            BookSessionPool.withSession(context, book) { session ->
+                val archive = session.resolveArchive() ?: return@withSession ""
+                EpubParser.extractChapterSnippet(archive, paths, maxLength)
             }
         } else {
-            BookStorageHelper.openReadChannel(context, book.fileUri).use { source ->
-                TxtParser.loadChapterSnippet(source.channel, book.charset, chapter, maxLength)
+            BookSessionPool.withSession(context, book) { session ->
+                val channel = session.resolveTxtChannel() ?: return@withSession ""
+                TxtParser.loadChapterSnippet(channel, book.charset, chapter, maxLength)
             }
         }
     }
@@ -1177,12 +1170,14 @@ class BookRepository internal constructor(
         }
 
         if (BookFormat.isArchiveFormat(book.format)) {
-            BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
+            BookSessionPool.withSession(context, book) { session ->
+                val archive = session.resolveArchive() ?: return@withSession emptyList()
                 EpubParser.extractChapterBlocks(archive, chapter)
             }
         } else {
-            BookStorageHelper.openReadChannel(context, book.fileUri).use { source ->
-                TxtParser.extractChapterBlocks(source.channel, book.charset, chapter)
+            BookSessionPool.withSession(context, book) { session ->
+                val channel = session.resolveTxtChannel() ?: return@withSession emptyList()
+                TxtParser.extractChapterBlocks(channel, book.charset, chapter)
             }
         }
     }
@@ -1269,7 +1264,8 @@ class BookRepository internal constructor(
                 }
             }
         } else if (BookFormat.isArchiveFormat(book.format)) {
-            BookArchiveOpener.open(context, book.fileUri, book.format).use { archive ->
+            BookSessionPool.withSession(context, book) { session ->
+                val archive = session.resolveArchive() ?: return@withSession
                 for ((idx, chapter) in chapters.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     val remaining = maxResults - collected.size
@@ -1292,7 +1288,8 @@ class BookRepository internal constructor(
                 }
             }
         } else {
-            BookStorageHelper.openReadChannel(context, book.fileUri).use { source ->
+            BookSessionPool.withSession(context, book) { session ->
+                val channel = session.resolveTxtChannel() ?: return@withSession
                 for ((idx, chapter) in chapters.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     val remaining = maxResults - collected.size
@@ -1300,7 +1297,7 @@ class BookRepository internal constructor(
                         truncated = true
                         break
                     }
-                    val chapterMatches = TxtParser.searchChapter(source.channel, book.charset, chapter, trimmed, remaining + 1)
+                    val chapterMatches = TxtParser.searchChapter(channel, book.charset, chapter, trimmed, remaining + 1)
                     if (chapterMatches.size > remaining) {
                         collected.addAll(chapterMatches.take(remaining))
                         truncated = true

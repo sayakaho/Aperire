@@ -857,4 +857,14 @@ class EpubChapterPipelineTest {
             assertTrue(payload.sectionHtml.contains("""height="1200""""))
         }
     }
+
+    @Test
+    fun testTransformHtmlZeroBacktrackSelfClosingExpansionRespectsQuotedAttrsAndVoidTags() {
+        val input = """<div data-note="x/>y" class="box" /><br/><img src="a.png"/><span/>"""
+        val output = pipeline.transformHtml(input)
+        assertEquals(
+            """<div data-note="x/>y" class="box"></div><br/><img src="a.png"/><span></span>""",
+            output
+        )
+    }
 }

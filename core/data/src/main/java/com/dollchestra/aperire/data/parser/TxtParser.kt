@@ -25,6 +25,7 @@ object TxtParser {
 
     private const val CHARSET_SAMPLE_SIZE = 8192
     private const val SNIPPET_MAX_READ_BYTES = 4096L
+    private const val MAX_CHAPTER_READ_BYTES = 16L * 1024L * 1024L
     private const val LINE_READER_BUFFER_SIZE = 64 * 1024
     private const val INITIAL_LINE_BYTES_CAPACITY = 512
     private const val UTF8_BOM = "\uFEFF"
@@ -58,16 +59,36 @@ object TxtParser {
         channel: FileChannel,
         charsetName: String,
         chapter: Chapter
+    ): String = loadChapterHtml(channel, resolveCharset(charsetName), chapter)
+
+    fun loadChapterHtml(
+        channel: FileChannel,
+        charset: Charset,
+        chapter: Chapter
     ): String {
-        val rawText = readChannelText(channel, charsetName, chapter.startByteOffset, chapter.byteLength)
+        val rawText = readChannelText(channel, charset, chapter.startByteOffset, chapter.byteLength)
         return parseContentToHtml(rawText, chapter.index, chapter.title)
     }
+
+    fun loadChapterBundle(
+        channel: FileChannel,
+        charset: Charset,
+        chapter: Chapter
+    ): CachedChapterBundle = CachedChapterBundle(
+        ChapterBundlePayload(
+            chapterIndex = chapter.index,
+            sectionHtml = loadChapterHtml(channel, charset, chapter)
+        )
+    )
 
     fun loadChapterBundleJson(
         channel: FileChannel,
         charsetName: String,
         chapter: Chapter
     ): String = encodeChapterBundleJson(chapter.index, loadChapterHtml(channel, charsetName, chapter))
+
+    fun resolveCharset(charsetName: String): Charset =
+        runCatching { Charset.forName(charsetName) }.getOrDefault(Charsets.UTF_8)
 
     fun encodeChapterBundleJson(chapterIndex: Int, sectionHtml: String): String =
         ReaderJson.encodeToString(
@@ -120,39 +141,51 @@ object TxtParser {
     }
 
     internal fun escapeHtml(text: String): String =
-        buildString(text.length) { appendEscapedHtml(this, text) }
+        buildString(text.length) { appendEscapedHtml(this, text, 0, text.length) }
 
     internal fun parseContentToHtml(
         rawContent: String,
         chapterIndex: Int,
         expectedTitle: String? = null,
     ): String {
-        val content = rawContent.removePrefix(UTF8_BOM)
-        return buildString((content.length + 64).coerceAtLeast(128)) {
+        val startOffset = if (rawContent.startsWith(UTF8_BOM)) 1 else 0
+        val len = rawContent.length
+        return buildString((len - startOffset + 64).coerceAtLeast(128)) {
             append("<section class=\"mr-chapter\" id=\"chapter-")
             append(chapterIndex)
             append("\" data-chapter-index=\"")
             append(chapterIndex)
             append("\">")
             var isFirstNonBlank = true
-            for (rawLine in content.lineSequence()) {
-                val line = rawLine.trim()
-                if (line.isEmpty()) continue
-                val matchedTitle = if (isFirstNonBlank) {
-                    TxtChapterSplitter.resolveHeadingForFirstLine(line, expectedTitle)
-                } else {
-                    null
+            var cursor = startOffset
+            while (cursor < len) {
+                val nlIdx = rawContent.indexOf('\n', cursor)
+                val lineEnd = if (nlIdx >= 0) nlIdx else len
+                var s = cursor
+                var e = lineEnd
+                while (s < e && rawContent[s].isWhitespace()) s++
+                while (e > s && rawContent[e - 1].isWhitespace()) e--
+                if (s < e) {
+                    if (isFirstNonBlank) {
+                        isFirstNonBlank = false
+                        val firstLine = rawContent.substring(s, e)
+                        val matchedTitle = TxtChapterSplitter.resolveHeadingForFirstLine(firstLine, expectedTitle)
+                        if (matchedTitle != null) {
+                            append("<h2>")
+                            appendEscapedHtml(this, matchedTitle, 0, matchedTitle.length)
+                            append("</h2>")
+                        } else {
+                            append("<p>")
+                            appendEscapedHtml(this, rawContent, s, e)
+                            append("</p>")
+                        }
+                    } else {
+                        append("<p>")
+                        appendEscapedHtml(this, rawContent, s, e)
+                        append("</p>")
+                    }
                 }
-                if (matchedTitle != null) {
-                    append("<h2>")
-                    appendEscapedHtml(this, matchedTitle)
-                    append("</h2>")
-                } else {
-                    append("<p>")
-                    appendEscapedHtml(this, line)
-                    append("</p>")
-                }
-                isFirstNonBlank = false
+                cursor = if (nlIdx >= 0) nlIdx + 1 else len
             }
             append("</section>")
         }
@@ -353,9 +386,16 @@ object TxtParser {
         charsetName: String,
         startOffset: Long,
         byteLength: Long
+    ): String = readChannelText(channel, resolveCharset(charsetName), startOffset, byteLength)
+
+    private fun readChannelText(
+        channel: FileChannel,
+        charset: Charset,
+        startOffset: Long,
+        byteLength: Long
     ): String {
-        val targetSize = byteLength.toInt()
-        if (targetSize <= 0) return ""
+        if (byteLength <= 0L) return ""
+        val targetSize = byteLength.coerceAtMost(MAX_CHAPTER_READ_BYTES).toInt()
         val bytes = ByteArray(targetSize)
         val buffer = ByteBuffer.wrap(bytes)
         var totalRead = 0
@@ -366,7 +406,7 @@ object TxtParser {
             totalRead += read
             currentPos += read
         }
-        return String(bytes, 0, totalRead, Charset.forName(charsetName))
+        return String(bytes, 0, totalRead, charset)
     }
 
     private fun splitNonBlankLines(rawText: String): List<String> {
@@ -393,10 +433,9 @@ object TxtParser {
         return ""
     }
 
-    private fun appendEscapedHtml(sb: StringBuilder, text: String) {
-        var lastAppend = 0
-        val len = text.length
-        for (i in 0 until len) {
+    private fun appendEscapedHtml(sb: StringBuilder, text: String, start: Int, end: Int) {
+        var lastAppend = start
+        for (i in start until end) {
             val replacement = when (text[i]) {
                 '&' -> "&amp;"
                 '<' -> "&lt;"
@@ -411,7 +450,7 @@ object TxtParser {
                 lastAppend = i + 1
             }
         }
-        if (lastAppend < len) sb.append(text, lastAppend, len)
+        if (lastAppend < end) sb.append(text, lastAppend, end)
     }
 
     /** 跳过前导 ASCII 空白、全角空格 U+3000 与 UTF-8 BOM，返回首个有效字节偏移；全空返回 -1。 */

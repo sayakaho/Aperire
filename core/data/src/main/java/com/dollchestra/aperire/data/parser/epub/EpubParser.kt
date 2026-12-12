@@ -104,7 +104,7 @@ object EpubParser {
         for (path in rawPaths) {
             val entryName = archive.extractEntryPath(path)
             if (!archive.hasEntry(entryName)) continue
-            extractBlocksFromHtml(archive.readText(entryName), blocks)
+            extractBlocksFromHtml(archive.readTextLenient(entryName), blocks)
         }
         return blocks
     }
@@ -124,7 +124,7 @@ object EpubParser {
         for (path in rawPaths) {
             val entryName = archive.extractEntryPath(path)
             if (!archive.hasEntry(entryName)) continue
-            val html = archive.readText(entryName)
+            val html = archive.readTextLenient(entryName)
             entryHtmls.add(html)
             if (!anyCandidateHit && mayContainQuery(html, query)) {
                 anyCandidateHit = true
@@ -219,22 +219,54 @@ object EpubParser {
 
     private fun mayContainQuery(html: String, query: String): Boolean {
         if (html.indexOf(query, ignoreCase = true) >= 0) return true
-        if (html.indexOf(query[0], ignoreCase = true) < 0) return false
-        return stripTagsForQuickCheck(html).indexOf(query, ignoreCase = true) >= 0
+        if (query.length <= 1 || html.indexOf(query[0], ignoreCase = true) < 0) return false
+        return containsQueryIgnoringTags(html, query)
     }
 
-    private fun stripTagsForQuickCheck(html: String): String {
-        val bodyStart = html.indexOf("<body", ignoreCase = true).let {
-            if (it >= 0) html.indexOf('>', it).let { gt -> if (gt >= 0) gt + 1 else 0 } else 0
-        }
-        val sb = StringBuilder((html.length - bodyStart).coerceAtLeast(0))
+    /** 零分配流式跳过 HTML 标签匹配跨标签词组（如 `<b>foo</b>bar`），避免为全书每章分配去标签整串。 */
+    private fun containsQueryIgnoringTags(html: String, query: String): Boolean {
+        val len = html.length
+        val firstChar = query[0]
+        var i = findBodyStartOffset(html)
         var inTag = false
-        for (i in bodyStart until html.length) {
+        while (i < len) {
             val c = html[i]
-            if (c == '<') inTag = true
-            else if (c == '>') inTag = false
-            else if (!inTag) sb.append(c)
+            if (c == '<') {
+                inTag = true
+            } else if (inTag) {
+                if (c == '>') inTag = false
+            } else if (c.equals(firstChar, ignoreCase = true) && matchesQueryIgnoringTagsAt(html, i + 1, query)) {
+                return true
+            }
+            i++
         }
-        return sb.toString()
+        return false
+    }
+
+    private fun findBodyStartOffset(html: String): Int {
+        val bodyIdx = html.indexOf("<body", ignoreCase = true)
+        if (bodyIdx < 0) return 0
+        val gt = html.indexOf('>', bodyIdx)
+        return if (gt >= 0) gt + 1 else 0
+    }
+
+    private fun matchesQueryIgnoringTagsAt(html: String, startIndex: Int, query: String): Boolean {
+        val len = html.length
+        val qLen = query.length
+        var hi = startIndex
+        var qi = 1
+        var inTag = false
+        while (hi < len && qi < qLen) {
+            val hc = html[hi++]
+            if (hc == '<') {
+                inTag = true
+            } else if (inTag) {
+                if (hc == '>') inTag = false
+            } else {
+                if (!hc.equals(query[qi], ignoreCase = true)) return false
+                qi++
+            }
+        }
+        return qi == qLen
     }
 }

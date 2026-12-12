@@ -55,7 +55,7 @@ import com.dollchestra.aperire.ui.components.book.BOOK_COVER_VIRTUAL_URL
 import com.dollchestra.aperire.ui.components.book.FlatTocItem
 import com.dollchestra.aperire.ui.components.book.filterBookGalleryIllustrations
 import com.dollchestra.aperire.ui.components.book.flattenAllNodes
-import com.dollchestra.aperire.ui.reader.engine.BookSessionPool
+import com.dollchestra.aperire.data.parser.BookSessionPool
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers

@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.net.toUri
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.diagnostics.AppLog
+import com.dollchestra.aperire.data.parser.BookSessionPool
 import com.dollchestra.aperire.data.storage.ReaderResourceStorage
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.isOpeningAsCover

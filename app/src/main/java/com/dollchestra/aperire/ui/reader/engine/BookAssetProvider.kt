@@ -1,22 +1,18 @@
 package com.dollchestra.aperire.ui.reader.engine
 
-import android.content.ComponentCallbacks2
 import android.content.Context
 import android.net.Uri
-import android.os.SystemClock
 import android.util.Log
 import android.webkit.WebResourceResponse
-import androidx.collection.LruCache
 import com.dollchestra.aperire.data.extension.builder.OnlineChapterBundleFormatter
 import com.dollchestra.aperire.data.extension.repo.OnlineChapterAssetLoader
 import com.dollchestra.aperire.data.extension.repo.OnlineChapterBundleResult
 import com.dollchestra.aperire.data.parser.BookArchive
-import com.dollchestra.aperire.data.parser.BookArchiveOpener
+import com.dollchestra.aperire.data.parser.BookSession
+import com.dollchestra.aperire.data.parser.BookSessionPool
+import com.dollchestra.aperire.data.parser.CachedChapterBundle
 import com.dollchestra.aperire.data.parser.ChineseScriptConverter
 import com.dollchestra.aperire.data.parser.epub.EpubChapterPipeline
-import com.dollchestra.aperire.data.parser.TxtParser
-import com.dollchestra.aperire.data.storage.BookReadChannel
-import com.dollchestra.aperire.data.storage.BookStorageHelper
 import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.book.BookFormat
 import com.dollchestra.aperire.domain.book.BookIllustration
@@ -42,325 +38,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 private const val TAG = "BookAssetProvider"
-private const val DEFAULT_TXT_CACHE_BYTES = 4 * 1024 * 1024
-
-internal class BookSession(
-    private val context: Context,
-    val book: Book,
-    val pipeline: EpubChapterPipeline,
-    private val archiveFactory: (() -> BookArchive)? = null,
-    private val txtChannelFactory: (() -> FileChannel)? = null
-) : AutoCloseable {
-    private val isClosed = AtomicBoolean(false)
-    private var internalArchive: BookArchive? = null
-    private val archiveLock = Any()
-
-    private var txtReadChannel: BookReadChannel? = null
-    private val txtLock = Any()
-    private val txtChapterCache = object : LruCache<Int, String>(DEFAULT_TXT_CACHE_BYTES) {
-        override fun sizeOf(key: Int, value: String): Int = value.length * 2
-    }
-
-    @Volatile
-    var lastUsedElapsedMs: Long = SystemClock.elapsedRealtime()
-    var refCount: Int = 0
-    var evictOnRelease: Boolean = false
-
-    val closed: Boolean
-        get() = isClosed.get()
-
-    fun matchesSignature(other: Book): Boolean {
-        return book.id == other.id &&
-            book.bookUuid == other.bookUuid &&
-            book.fileUri == other.fileUri &&
-            book.fileSize == other.fileSize &&
-            book.fileLastModified == other.fileLastModified &&
-            book.fileHash == other.fileHash
-    }
-
-    fun hasOpenArchive(): Boolean = synchronized(archiveLock) { internalArchive != null }
-
-    fun hasOpenTxtChannel(): Boolean = synchronized(txtLock) { txtReadChannel != null }
-
-    fun resolveArchive(): BookArchive? {
-        if (isClosed.get()) return null
-        return synchronized(archiveLock) {
-            if (isClosed.get()) {
-                null
-            } else {
-                internalArchive ?: run {
-                    val opened = runCatching {
-                        archiveFactory?.invoke() ?: BookArchiveOpener.open(context, book.fileUri, book.format)
-                    }.getOrNull()
-                    if (opened == null) {
-                        null
-                    } else if (isClosed.get()) {
-                        runCatching { opened.close() }
-                        null
-                    } else {
-                        internalArchive = opened
-                        opened
-                    }
-                }
-            }
-        }
-    }
-
-    fun resolveTxtChannel(): FileChannel? {
-        if (isClosed.get()) return null
-        return synchronized(txtLock) {
-            if (isClosed.get()) {
-                null
-            } else {
-                txtReadChannel?.channel ?: run {
-                    var opened: BookReadChannel? = null
-                    val result = runCatching {
-                        opened = txtChannelFactory?.let { BookReadChannel(it.invoke()) }
-                            ?: BookStorageHelper.openReadChannel(context, book.fileUri)
-                        opened
-                    }.onFailure { error ->
-                        Log.w(TAG, "Failed to open TXT channel for bookId=${book.id}: ${error.message}")
-                    }.getOrNull()
-
-                    if (result == null || isClosed.get()) {
-                        runCatching { opened?.close() }
-                        null
-                    } else {
-                        txtReadChannel = result
-                        result.channel
-                    }
-                }
-            }
-        }
-    }
-
-    fun getOrLoadTxtBundleJson(channel: FileChannel, chapter: Chapter): String? {
-        val cached = synchronized(txtLock) {
-            if (isClosed.get()) null else txtChapterCache.get(chapter.index)
-        }
-        if (cached != null) return cached
-        if (isClosed.get()) return null
-        val json = runCatching {
-            TxtParser.loadChapterBundleJson(channel, book.charset, chapter)
-        }.getOrNull() ?: return null
-        synchronized(txtLock) {
-            if (!isClosed.get()) {
-                txtChapterCache.put(chapter.index, json)
-            }
-        }
-        return json
-    }
-
-    fun trimCaches(targetEpubBytes: Int, targetTxtBytes: Int) {
-        if (targetEpubBytes <= 0) {
-            pipeline.clearCache()
-        } else {
-            pipeline.trimToSize(targetEpubBytes)
-        }
-        synchronized(txtLock) {
-            if (targetTxtBytes <= 0) {
-                txtChapterCache.evictAll()
-            } else {
-                txtChapterCache.trimToSize(targetTxtBytes)
-            }
-        }
-    }
-
-    override fun close() {
-        isClosed.set(true)
-        synchronized(archiveLock) {
-            runCatching { internalArchive?.close() }
-            internalArchive = null
-        }
-        synchronized(txtLock) {
-            runCatching { txtReadChannel?.close() }
-            txtReadChannel = null
-            txtChapterCache.evictAll()
-        }
-        pipeline.clearCache()
-    }
-}
-
-/**
- * 进程级图书会话缓存池：跨开关书保留最近至多 [MAX_WARM_SESSIONS] 本书的打开句柄与章节解析缓存。
- */
-object BookSessionPool {
-    private const val MAX_WARM_SESSIONS = 2
-    private const val LOW_MEMORY_EPUB_CACHE_BYTES = 2 * 1024 * 1024
-    private const val LOW_MEMORY_TXT_CACHE_BYTES = 1 * 1024 * 1024
-
-    private val lock = Any()
-    private val sessions = LinkedHashMap<Long, BookSession>()
-
-    internal fun acquire(context: Context, book: Book, pipeline: EpubChapterPipeline): BookSession {
-        val appContext = context.applicationContext
-        val staleToClose = mutableListOf<BookSession>()
-        val acquired = synchronized(lock) {
-            val existing = sessions[book.id]
-            if (existing != null && !existing.closed && existing.matchesSignature(book)) {
-                existing.refCount += 1
-                existing.evictOnRelease = false
-                existing.lastUsedElapsedMs = SystemClock.elapsedRealtime()
-                return@synchronized existing
-            }
-            if (existing != null) {
-                if (existing.refCount <= 0) {
-                    sessions.remove(book.id)
-                    staleToClose.add(existing)
-                } else {
-                    existing.evictOnRelease = true
-                }
-            }
-            val created = BookSession(
-                context = appContext,
-                book = book,
-                pipeline = pipeline
-            ).apply {
-                refCount = 1
-                lastUsedElapsedMs = SystemClock.elapsedRealtime()
-            }
-            sessions[book.id] = created
-            collectEvictableSessionsLocked(staleToClose, preserveBookId = book.id)
-            created
-        }
-        staleToClose.forEach { runCatching { it.close() } }
-        return acquired
-    }
-
-    internal fun release(session: BookSession) {
-        val toClose = mutableListOf<BookSession>()
-        synchronized(lock) {
-            if (session.refCount > 0) {
-                session.refCount -= 1
-            }
-            session.lastUsedElapsedMs = SystemClock.elapsedRealtime()
-            if (session.refCount <= 0 && (session.evictOnRelease || sessions[session.book.id] !== session)) {
-                if (sessions[session.book.id] === session) {
-                    sessions.remove(session.book.id)
-                }
-                toClose.add(session)
-            } else {
-                collectEvictableSessionsLocked(toClose, preserveBookId = null)
-            }
-        }
-        toClose.forEach { runCatching { it.close() } }
-    }
-
-    fun prewarmChapters(
-        context: Context,
-        book: Book,
-        chapters: List<Chapter>,
-        chapterIndices: List<Int>
-    ) {
-        if (chapterIndices.isEmpty() || chapters.isEmpty() || !book.hasLocalSource) return
-        val session = acquire(context, book, EpubChapterPipeline())
-        try {
-            if (BookFormat.isArchiveFormat(book.format)) {
-                val archive = session.resolveArchive() ?: return
-                val prefix = BookAssetProvider.getResourcePrefix(book.bookUuid)
-                for (idx in chapterIndices) {
-                    val ch = chapters.getOrNull(idx) ?: continue
-                    runCatching {
-                        session.pipeline.processChapterBundleJson(
-                            archive = archive,
-                            bookId = book.id,
-                            targetPath = ch.primaryResourcePath,
-                            chapters = chapters,
-                            resourcePrefix = prefix,
-                            resolvedChapter = ch
-                        )
-                    }
-                }
-            } else if (book.format.equals("txt", ignoreCase = true)) {
-                val channel = session.resolveTxtChannel() ?: return
-                for (idx in chapterIndices) {
-                    val ch = chapters.getOrNull(idx) ?: continue
-                    session.getOrLoadTxtBundleJson(channel, ch)
-                }
-            }
-        } finally {
-            release(session)
-        }
-    }
-
-    fun readArchiveEntryBytes(
-        context: Context,
-        book: Book,
-        entryPath: String
-    ): ByteArray? {
-        if (entryPath.isBlank() || !book.hasLocalSource || !BookFormat.isArchiveFormat(book.format)) {
-            return null
-        }
-        val session = acquire(context, book, EpubChapterPipeline())
-        return try {
-            val archive = session.resolveArchive() ?: return null
-            runCatching {
-                if (archive.hasEntry(entryPath)) archive.readBytes(entryPath) else null
-            }.getOrNull()
-        } finally {
-            release(session)
-        }
-    }
-
-    fun evict(bookId: Long) {
-        val toClose = synchronized(lock) {
-            val session = sessions[bookId] ?: return
-            if (session.refCount <= 0) {
-                sessions.remove(bookId)
-                session
-            } else {
-                session.evictOnRelease = true
-                null
-            }
-        }
-        toClose?.let { runCatching { it.close() } }
-    }
-
-    fun trimMemory(level: Int) {
-        val toClose = mutableListOf<BookSession>()
-        val toTrim = mutableListOf<BookSession>()
-        synchronized(lock) {
-            if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
-                val iterator = sessions.entries.iterator()
-                while (iterator.hasNext()) {
-                    val entry = iterator.next().value
-                    if (entry.refCount <= 0) {
-                        iterator.remove()
-                        toClose.add(entry)
-                    } else {
-                        toTrim.add(entry)
-                    }
-                }
-            } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-                toTrim.addAll(sessions.values)
-            }
-        }
-        toClose.forEach { runCatching { it.close() } }
-        val targetBytes = if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) 0 else LOW_MEMORY_EPUB_CACHE_BYTES
-        val targetTxtBytes = if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) 0 else LOW_MEMORY_TXT_CACHE_BYTES
-        toTrim.forEach { it.trimCaches(targetBytes, targetTxtBytes) }
-    }
-
-    private fun collectEvictableSessionsLocked(
-        out: MutableList<BookSession>,
-        preserveBookId: Long?
-    ) {
-        while (sessions.size > MAX_WARM_SESSIONS) {
-            val victim = sessions.values
-                .filter { it.refCount <= 0 && it.book.id != preserveBookId }
-                .minByOrNull { it.lastUsedElapsedMs }
-                ?: break
-            sessions.remove(victim.book.id)
-            out.add(victim)
-        }
-    }
-}
 
 class BookAssetProvider(
     private val context: Context,
     private val book: Book,
     private val chaptersProvider: () -> List<Chapter>,
-    pipeline: EpubChapterPipeline = EpubChapterPipeline(),
+    pipeline: EpubChapterPipeline? = null,
     archiveFactory: (() -> BookArchive)? = null,
     txtChannelFactory: (() -> FileChannel)? = null,
     private val chineseConversionProvider: () -> ChineseConversionMode = { ChineseConversionMode.None },
@@ -376,12 +59,12 @@ class BookAssetProvider(
 
     private val isPooledSession = !isOnlineStreamingBook && archiveFactory == null && txtChannelFactory == null
     private val session: BookSession = if (isPooledSession) {
-        BookSessionPool.acquire(context.applicationContext, book, pipeline)
+        BookSessionPool.acquire(context.applicationContext, book) { pipeline ?: EpubChapterPipeline() }
     } else {
         BookSession(
             context = context.applicationContext,
             book = book,
-            pipeline = pipeline,
+            pipeline = pipeline ?: EpubChapterPipeline(),
             archiveFactory = archiveFactory,
             txtChannelFactory = txtChannelFactory
         ).apply { refCount = 1 }
@@ -460,7 +143,7 @@ class BookAssetProvider(
             }
             val ch = chapters[idx]
             try {
-                session.pipeline.processChapterBundleJson(
+                session.pipeline.processChapterBundle(
                     archive = archive,
                     bookId = book.id,
                     targetPath = ch.primaryResourcePath,
@@ -483,7 +166,7 @@ class BookAssetProvider(
         val channel = session.resolveTxtChannel() ?: return
         for (idx in windowIndices) {
             if (!currentCoroutineContext().isActive || isClosed.get()) return
-            session.getOrLoadTxtBundleJson(channel, chapters[idx])
+            session.getOrLoadTxtBundle(channel, chapters[idx])
         }
     }
 
@@ -624,9 +307,9 @@ class BookAssetProvider(
             if (!archive.hasEntry(targetPath)) return ReaderAssetCache.createNotFoundResponse()
             val chapters = chaptersProvider()
             val resolvedChapter = chapterParam?.let { chapters.getOrNull(it) }
-            val bundleJson = try {
+            val bundle = try {
                 archive.withForegroundPriority {
-                    session.pipeline.processChapterBundleJson(
+                    session.pipeline.processChapterBundle(
                         archive = archive,
                         bookId = book.id,
                         targetPath = targetPath,
@@ -641,7 +324,7 @@ class BookAssetProvider(
                 return createChapterErrorResponse(500, "Internal Server Error", e.message ?: "Chapter parse failed")
             }
             if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
-            return buildJsonResponse(bundleJson)
+            return buildBundleResponse(bundle)
         }
 
         if (!archive.hasEntry(targetPath)) return ReaderAssetCache.createNotFoundResponse()
@@ -689,10 +372,10 @@ class BookAssetProvider(
         val matchedChapter = findMatchedChapter(chaptersProvider(), chapterParam, targetPath)
             ?: return ReaderAssetCache.createNotFoundResponse()
         val channel = session.resolveTxtChannel() ?: return ReaderAssetCache.createNotFoundResponse()
-        val bundleJson = session.getOrLoadTxtBundleJson(channel, matchedChapter)
+        val bundle = session.getOrLoadTxtBundle(channel, matchedChapter)
             ?: return ReaderAssetCache.createNotFoundResponse()
         if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
-        return buildJsonResponse(bundleJson)
+        return buildBundleResponse(bundle)
     }
 
     private fun buildRangeResponse(
@@ -810,6 +493,14 @@ class BookAssetProvider(
             }
         }
     }
+
+    private fun buildBundleResponse(bundle: CachedChapterBundle): WebResourceResponse =
+        ReaderAssetCache.createBytesResponse(
+            mimeType = "application/json",
+            encoding = "UTF-8",
+            bytes = bundle.toUtf8Bytes(chineseConversionProvider()),
+            cacheControl = "no-cache"
+        )
 
     private fun buildJsonResponse(json: String): WebResourceResponse {
         val converted = ChineseScriptConverter.convertBundleJson(json, chineseConversionProvider())

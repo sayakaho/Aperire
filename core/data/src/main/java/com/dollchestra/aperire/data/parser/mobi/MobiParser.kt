@@ -216,6 +216,16 @@ object MobiParser {
         val prefix = runCatching { archive.readTextPrefix(sec.path, COVER_SLICE_MAX_BYTES.toInt()) }.getOrNull() ?: return false
         val coverFileName = archive.coverPath.substringAfterLast('/')
         if (coverFileName.isNotEmpty() && prefix.contains(coverFileName, ignoreCase = true)) return true
+        val coverResId = coverFileName.removePrefix("res").substringBefore('.').toIntOrNull()
+        if (coverResId != null) {
+            val base32 = coverResId.toString(32).padStart(4, '0')
+            if (prefix.contains("kindle:embed:$base32", ignoreCase = true) ||
+                prefix.contains("recindex=\"$coverResId\"", ignoreCase = true) ||
+                prefix.contains("recindex='$coverResId'", ignoreCase = true)
+            ) {
+                return true
+            }
+        }
         val hasImageTag = prefix.contains("<img", ignoreCase = true) || prefix.contains("<svg", ignoreCase = true)
         return hasImageTag && visibleTextLength(prefix, COVER_VISIBLE_TEXT_LIMIT) < COVER_VISIBLE_TEXT_LIMIT
     }

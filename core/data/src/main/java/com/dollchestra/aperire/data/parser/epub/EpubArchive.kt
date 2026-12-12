@@ -3,7 +3,7 @@ package com.dollchestra.aperire.data.parser.epub
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import androidx.collection.LruCache
-import com.dollchestra.aperire.data.parser.BookArchive
+import com.dollchestra.aperire.data.parser.AbstractBookArchive
 import com.dollchestra.aperire.data.parser.hasUtf8Bom
 import com.dollchestra.aperire.data.parser.isValidUtf8
 import com.dollchestra.aperire.data.parser.trimIncompleteUtf8TrailingBytes
@@ -22,7 +22,6 @@ import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import java.text.Normalizer
-import java.util.concurrent.atomic.AtomicInteger
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipFile as CommonsZipFile
 import org.jsoup.Jsoup
@@ -42,14 +41,13 @@ class EpubEncodingException(
 class EpubArchive private constructor(
     private val zipFile: CommonsZipFile,
     private val pfdToClose: ParcelFileDescriptor? = null
-) : BookArchive {
+) : AbstractBookArchive() {
 
     @Volatile
     private var isClosed = false
 
     private val zipLock = Any()
     private val cacheLock = Any()
-    private val activeForegroundReads = AtomicInteger(0)
     private val smallResourceCache = object : LruCache<String, ByteArray>(DEFAULT_ARCHIVE_CACHE_BYTES) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
@@ -106,16 +104,15 @@ class EpubArchive private constructor(
         hasEncryptionXml = map.containsKey(ENCRYPTION_XML_KEY)
     }
 
-    override fun <T> withForegroundPriority(block: () -> T): T {
-        activeForegroundReads.incrementAndGet()
-        return try {
-            block()
-        } finally {
-            activeForegroundReads.decrementAndGet()
+    override fun trimCache(maxBytes: Int) {
+        synchronized(cacheLock) {
+            if (maxBytes <= 0) {
+                smallResourceCache.evictAll()
+            } else {
+                smallResourceCache.trimToSize(maxBytes)
+            }
         }
     }
-
-    override fun hasPendingForegroundRead(): Boolean = activeForegroundReads.get() > 0
 
     fun hasUnsupportedDrm(): Boolean {
         checkNotClosed()
@@ -146,7 +143,7 @@ class EpubArchive private constructor(
 
     fun findFirstEntry(predicate: (String) -> Boolean): String? {
         checkNotClosed()
-        return entryIndex.values.firstOrNull { predicate(it.path) }?.path
+        return orderedEntryPaths.firstOrNull(predicate)
     }
 
     fun getEntrySize(path: String): Long {
@@ -174,7 +171,9 @@ class EpubArchive private constructor(
         }
     }
 
-    override fun readBytes(path: String): ByteArray {
+    override fun readBytes(path: String): ByteArray = readBytesInternal(path, allowCache = shouldCacheStaticEntry(path))
+
+    private fun readBytesInternal(path: String, allowCache: Boolean): ByteArray {
         checkNotClosed()
         val key = entryKey(path)
         synchronized(cacheLock) { smallResourceCache.get(key) }?.let { return it }
@@ -200,7 +199,7 @@ class EpubArchive private constructor(
         } else {
             rawDecompressed
         }
-        if (decompressed.size <= MAX_ENTRY_CACHE_SIZE) {
+        if (allowCache && decompressed.size <= MAX_ENTRY_CACHE_SIZE) {
             synchronized(cacheLock) { smallResourceCache.put(key, decompressed) }
         }
         return decompressed
@@ -214,25 +213,13 @@ class EpubArchive private constructor(
     }
 
     override fun readText(path: String, charset: Charset): String {
-        val raw = readBytes(path)
-        return decodeBytesStrict(path, raw, charset, trimTrailing = false)
+        val raw = readBytesInternal(path, allowCache = shouldCacheStaticEntry(path))
+        return decodeBytes(path, raw, charset, trimTrailing = false, lenient = false)
     }
 
     override fun readTextLenient(path: String, charset: Charset): String {
-        val raw = readBytes(path)
-        if (raw.isEmpty()) return ""
-        return try {
-            decodeBytesStrict(path, raw, charset, trimTrailing = false)
-        } catch (_: EpubEncodingException) {
-            val bom = detectBom(raw)
-            val fallbackCharset = when {
-                charset != Charsets.UTF_8 -> charset
-                bom != null -> bom.charset
-                else -> detectEncoding(raw) ?: Charsets.UTF_8
-            }
-            val offset = if (bom != null && fallbackCharset == bom.charset) bom.length else 0
-            decodeLenient(raw, fallbackCharset, offset)
-        }
+        val raw = readBytesInternal(path, allowCache = shouldCacheStaticEntry(path))
+        return decodeBytes(path, raw, charset, trimTrailing = false, lenient = true)
     }
 
     override fun readTextOrNull(path: String, charset: Charset): String? {
@@ -272,10 +259,8 @@ class EpubArchive private constructor(
                 }
             }
         }
-        return decodeBytesStrict(path, raw, Charsets.UTF_8, trimTrailing = true)
+        return decodeBytes(path, raw, Charsets.UTF_8, trimTrailing = true, lenient = false)
     }
-
-    override fun extractEntryPath(rawPath: String): String = splitHref(rawPath).first
 
     override fun splitHref(href: String): Pair<String, String?> {
         checkNotClosed()
@@ -380,20 +365,16 @@ class EpubArchive private constructor(
         return out.toByteArray()
     }
 
-    private fun decodeBytesStrict(
+    private fun decodeBytes(
         path: String,
         raw: ByteArray,
         charset: Charset,
-        trimTrailing: Boolean
+        trimTrailing: Boolean,
+        lenient: Boolean
     ): String {
         if (raw.isEmpty()) return ""
-
         if (charset != Charsets.UTF_8) {
-            return try {
-                decodeStrict(raw, charset)
-            } catch (e: CharacterCodingException) {
-                throw EpubEncodingException(path, "Failed to decode entry '$path' with charset $charset", e)
-            }
+            return decodeExplicitCharset(path, raw, charset, lenient)
         }
 
         val utf8Len = if (trimTrailing) trimIncompleteUtf8TrailingBytes(raw) else raw.size
@@ -401,7 +382,27 @@ class EpubArchive private constructor(
             val start = if (hasUtf8Bom(raw, 0, utf8Len)) 3 else 0
             return String(raw, start, utf8Len - start, Charsets.UTF_8)
         }
+        return decodeNonUtf8Fallback(path, raw, trimTrailing, lenient)
+    }
 
+    private fun decodeExplicitCharset(
+        path: String,
+        raw: ByteArray,
+        charset: Charset,
+        lenient: Boolean
+    ): String = try {
+        decodeStrict(raw, charset)
+    } catch (e: CharacterCodingException) {
+        if (lenient) decodeLenient(raw, charset)
+        else throw EpubEncodingException(path, "Failed to decode entry '$path' with charset $charset", e)
+    }
+
+    private fun decodeNonUtf8Fallback(
+        path: String,
+        raw: ByteArray,
+        trimTrailing: Boolean,
+        lenient: Boolean
+    ): String {
         val bom = detectBom(raw)
         if (bom != null && raw.size > bom.length) {
             tryDecodeStrict(raw, bom.charset, bom.length, raw.size - bom.length, trimTrailing)?.let { return it }
@@ -417,10 +418,13 @@ class EpubArchive private constructor(
             tryDecodeStrict(raw, fallback, 0, raw.size, trimTrailing)?.let { return it }
         }
 
-        throw EpubEncodingException(
-            path,
-            "Failed to decode entry '$path' using strict charset waterfall"
-        )
+        if (lenient) {
+            val fallbackCharset = bom?.charset ?: detected ?: Charsets.UTF_8
+            val offset = if (bom != null && fallbackCharset == bom.charset) bom.length else 0
+            return decodeLenient(raw, fallbackCharset, offset)
+        }
+
+        throw EpubEncodingException(path, "Failed to decode entry '$path' using strict charset waterfall")
     }
 
     private fun tryDecodeStrict(
@@ -585,13 +589,18 @@ class EpubArchive private constructor(
     private data class BomInfo(val charset: Charset, val length: Int)
 
     companion object {
-        private const val MAX_ENTRY_CACHE_SIZE = 6 * 1024 * 1024
-        private const val DEFAULT_ARCHIVE_CACHE_BYTES = 48 * 1024 * 1024
+        private const val MAX_ENTRY_CACHE_SIZE = 4 * 1024 * 1024
+        private const val DEFAULT_ARCHIVE_CACHE_BYTES = 16 * 1024 * 1024
         private const val MAX_READABLE_ENTRY_SIZE = 50L * 1024 * 1024
         private const val MAX_ARCHIVE_ENTRIES = 20_000
         private const val MAX_DIRECT_DECOMPRESS_ALLOC = 4 * 1024 * 1024
         private const val MAX_INITIAL_DECOMPRESS_ALLOC = 256 * 1024
         private const val DECOMPRESS_BUFFER_SIZE = 32 * 1024
+
+        private fun shouldCacheStaticEntry(path: String): Boolean {
+            val ext = path.substringAfterLast('.', "").lowercase()
+            return ext != "xhtml" && ext != "html" && ext != "htm"
+        }
 
         private const val ENCRYPTION_XML_KEY = "meta-inf/encryption.xml"
         private const val IDPF_OBFUSCATION_URI = "http://www.idpf.org/2008/embedding"

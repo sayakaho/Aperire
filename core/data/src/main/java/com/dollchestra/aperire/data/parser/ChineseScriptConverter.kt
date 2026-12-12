@@ -6,6 +6,31 @@ import com.dollchestra.aperire.domain.reader.ChineseConversionMode
 import com.dollchestra.aperire.domain.reader.ReaderJson
 
 /**
+ * 不可变章节渲染载荷缓存单元：默认模式零拷贝复用预编码 UTF-8 字节，简繁转换模式直接转换 [payload] 免反序列化。
+ */
+class CachedChapterBundle(
+    val payload: ChapterBundlePayload
+) {
+    val json: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        ReaderJson.encodeToString(ChapterBundlePayload.serializer(), payload)
+    }
+
+    val utf8Bytes: ByteArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        json.toByteArray(Charsets.UTF_8)
+    }
+
+    val estimatedByteSize: Int = (payload.sectionHtml.length + payload.inlineCss.length) * 2 + 256
+
+    fun toUtf8Bytes(mode: ChineseConversionMode): ByteArray {
+        if (mode == ChineseConversionMode.None) return utf8Bytes
+        val convertedPayload = ChineseScriptConverter.convertBundlePayload(payload, mode)
+        if (convertedPayload === payload) return utf8Bytes
+        return ReaderJson.encodeToString(ChapterBundlePayload.serializer(), convertedPayload)
+            .toByteArray(Charsets.UTF_8)
+    }
+}
+
+/**
  * 基于 Android 原生 ICU [Transliterator] 的中文简繁转换器。
  * 仅作用于 HTML 文本节点，跳过标签、属性、实体及 `<script>`/`<style>` 块，
  * 严格保持 1:1 字符长度不变以维系书签、搜索与 TTS 偏移锚点。
@@ -37,14 +62,23 @@ object ChineseScriptConverter {
         return convertHtmlTextNodes(html) { segment -> convertText(segment, mode) }
     }
 
+    fun convertBundlePayload(
+        payload: ChapterBundlePayload,
+        mode: ChineseConversionMode
+    ): ChapterBundlePayload {
+        if (mode == ChineseConversionMode.None || payload.sectionHtml.isEmpty()) return payload
+        val convertedHtml = convertHtml(payload.sectionHtml, mode)
+        return if (convertedHtml === payload.sectionHtml) payload else payload.copy(sectionHtml = convertedHtml)
+    }
+
     fun convertBundleJson(bundleJson: String, mode: ChineseConversionMode): String {
         if (mode == ChineseConversionMode.None || bundleJson.isEmpty()) return bundleJson
         val payload = runCatching {
             ReaderJson.decodeFromString<ChapterBundlePayload>(bundleJson)
         }.getOrNull() ?: return bundleJson
-        val convertedHtml = convertHtml(payload.sectionHtml, mode)
-        if (convertedHtml === payload.sectionHtml) return bundleJson
-        return ReaderJson.encodeToString(payload.copy(sectionHtml = convertedHtml))
+        val convertedPayload = convertBundlePayload(payload, mode)
+        if (convertedPayload === payload) return bundleJson
+        return ReaderJson.encodeToString(ChapterBundlePayload.serializer(), convertedPayload)
     }
 
     internal fun convertHtmlTextNodes(

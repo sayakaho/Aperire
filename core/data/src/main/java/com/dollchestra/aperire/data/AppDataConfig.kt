@@ -16,7 +16,6 @@ data class AppDataConfig(
     val googleDriveReadOnlyEnabled: Boolean = false,
     val updateGithubRepo: String = "sayakaho/Aperire",
     val updateGithubToken: String = "",
-    val onEvictBookSession: (Long) -> Unit = {},
     val onClearImageDiskCache: (Context) -> File? = { null },
     val onCloudTransferForegroundChanged: (Context, Boolean) -> Unit = { _, _ -> },
     val onTtsServiceStateChanged: (Context, Boolean) -> Unit = { _, _ -> },
