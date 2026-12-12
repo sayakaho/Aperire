@@ -1,7 +1,6 @@
 package com.dollchestra.aperire.ui.reader.engine
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -39,13 +38,18 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dollchestra.aperire.R
+import com.dollchestra.aperire.domain.book.Book
 import com.dollchestra.aperire.domain.reader.DampedPullDirection
 import com.dollchestra.aperire.domain.reader.DampedPullStep
 import com.dollchestra.aperire.domain.reader.DampedPullTracker
@@ -66,6 +70,14 @@ data class DampedPullBookTarget(
     val coverPath: String?,
     val isNext: Boolean
 )
+
+internal fun Book.toDampedPullTarget(isNext: Boolean): DampedPullBookTarget =
+    DampedPullBookTarget(
+        bookId = id,
+        title = title,
+        coverPath = coverPath,
+        isNext = isNext,
+    )
 
 private object DampedPullDefaults {
     val IndicatorEdgeMargin = 32.dp
@@ -113,6 +125,10 @@ class DampedPullController(
     var bookTarget by mutableStateOf<DampedPullBookTarget?>(null)
         private set
 
+    // 退场淡出期保留上一帧目标形态，防止胶囊与圆环在退出动画中瞬切闪烁。
+    var displayBookTarget by mutableStateOf<DampedPullBookTarget?>(null)
+        private set
+
     fun onPullDelta(
         rawDeltaPx: Float,
         pullDirection: DampedPullDirection,
@@ -125,6 +141,9 @@ class DampedPullController(
         progress = step.progress
         direction = step.direction
         this.bookTarget = if (step.isActive) bookTarget else null
+        if (step.isActive) {
+            displayBookTarget = bookTarget
+        }
         if (step.shouldTriggerBoundaryHaptic) {
             onBoundaryHaptic()
         }
@@ -176,11 +195,6 @@ fun BoxScope.DampedPullOverlay(
     modifier: Modifier = Modifier
 ) {
     val dir = controller.direction
-    // 退场淡出期保留上一帧目标形态，防止胶囊与圆环在退出动画中瞬切闪烁。
-    var latchedBookTarget by remember { mutableStateOf<DampedPullBookTarget?>(null) }
-    if (controller.isVisible) {
-        latchedBookTarget = controller.bookTarget
-    }
     val alignment = when (dir) {
         DampedPullDirection.Down -> Alignment.TopCenter
         DampedPullDirection.Up -> Alignment.BottomCenter
@@ -198,7 +212,7 @@ fun BoxScope.DampedPullOverlay(
         progressProvider = { controller.progress },
         visible = controller.isVisible,
         direction = dir,
-        bookTarget = latchedBookTarget,
+        bookTarget = controller.displayBookTarget,
         onRenderedChange = { controller.isOverlayRendered = it },
         modifier = modifier
             .align(alignment)
@@ -254,36 +268,21 @@ fun DampedPullIndicator(
         label = "DampedArrowRotation"
     )
 
-    val surfaceColor by animateColorAsState(
-        targetValue = if (isThresholdReached) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "DampedSurfaceColor"
-    )
-
-    val contentColor by animateColorAsState(
-        targetValue = if (isThresholdReached) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.primary
-        },
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "DampedContentColor"
-    )
-
-    val activeShadowProgress by animateFloatAsState(
+    // 单一阈值过渡源同时驱动表面色、图标色与双层阴影透明度，取代三路独立动画。
+    val thresholdToneProgress by animateFloatAsState(
         targetValue = if (isThresholdReached) 1f else 0f,
         animationSpec = MotionTokens.SmoothPlacementFloat,
-        label = "DampedShadowProgress"
+        label = "DampedThresholdTone"
+    )
+    val surfaceColor = lerp(
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+        MaterialTheme.colorScheme.primaryContainer,
+        thresholdToneProgress,
+    )
+    val contentColor = lerp(
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.onPrimaryContainer,
+        thresholdToneProgress,
     )
 
     AnimatedVisibility(
@@ -350,42 +349,104 @@ fun DampedPullIndicator(
                 onDispose { latestOnRenderedChange?.invoke(false) }
             }
         }
-        if (bookTarget != null) {
-            DampedPullBookCapsule(
-                bookTarget = bookTarget,
-                progressProvider = progressProvider,
-                isVertical = isVertical,
-                isThresholdReached = isThresholdReached,
-                arrowRotationProvider = { arrowRotationState.value },
-                surfaceColor = surfaceColor,
-                contentColor = contentColor,
-                activeShadowProgress = activeShadowProgress
-            )
+        val shape = if (bookTarget != null) {
+            RoundedCornerShape(DampedPullDefaults.BookCapsuleCornerRadius)
         } else {
-            DampedPullChapterBadge(
-                progressProvider = progressProvider,
-                isThresholdReached = isThresholdReached,
-                arrowRotationProvider = { arrowRotationState.value },
-                surfaceColor = surfaceColor,
-                contentColor = contentColor,
-                activeShadowProgress = activeShadowProgress
-            )
+            CircleShape
+        }
+        DampedPullSurfaceShell(
+            shape = shape,
+            surfaceColor = surfaceColor,
+            isThresholdReached = isThresholdReached,
+            activeShadowProgress = thresholdToneProgress,
+        ) {
+            if (bookTarget != null) {
+                DampedPullBookCapsuleContent(
+                    bookTarget = bookTarget,
+                    progressProvider = progressProvider,
+                    isVertical = isVertical,
+                    isThresholdReached = isThresholdReached,
+                    arrowRotationProvider = { arrowRotationState.value },
+                    contentColor = contentColor,
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(DampedPullDefaults.ContainerSize)
+                        .padding(DampedPullDefaults.ContainerPadding),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DampedPullProgressRing(
+                        progressProvider = progressProvider,
+                        arrowRotationProvider = { arrowRotationState.value },
+                        contentColor = contentColor,
+                        ringSize = DampedPullDefaults.ProgressSize,
+                        arrowSize = DampedPullDefaults.ArrowSize,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun DampedPullBookCapsule(
+private fun DampedPullSurfaceShell(
+    shape: Shape,
+    surfaceColor: Color,
+    isThresholdReached: Boolean,
+    activeShadowProgress: Float,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        shape = shape,
+        color = surfaceColor,
+        tonalElevation = if (isThresholdReached) DampedPullDefaults.ElevationActive else DampedPullDefaults.ElevationRest,
+        modifier = Modifier
+            .padding(16.dp)
+            .aperireDropShadow(shape = shape, level = AperireShadowLevel.Panel, alpha = 1f - activeShadowProgress)
+            .aperireDropShadow(shape = shape, level = AperireShadowLevel.Floating, alpha = activeShadowProgress),
+        content = content,
+    )
+}
+
+@Composable
+private fun DampedPullProgressRing(
+    progressProvider: () -> Float,
+    arrowRotationProvider: () -> Float,
+    contentColor: Color,
+    ringSize: Dp,
+    arrowSize: Dp,
+) {
+    Box(
+        modifier = Modifier.size(ringSize),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularWavyProgressIndicator(
+            progress = { progressProvider().coerceIn(0f, 1f) },
+            color = contentColor,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
+            modifier = Modifier.size(ringSize),
+        )
+        Icon(
+            imageVector = AperireIcons.KeyboardArrowUp,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier
+                .size(arrowSize)
+                .graphicsLayer { rotationZ = arrowRotationProvider() },
+        )
+    }
+}
+
+@Composable
+private fun DampedPullBookCapsuleContent(
     bookTarget: DampedPullBookTarget,
     progressProvider: () -> Float,
     isVertical: Boolean,
     isThresholdReached: Boolean,
     arrowRotationProvider: () -> Float,
-    surfaceColor: androidx.compose.ui.graphics.Color,
-    contentColor: androidx.compose.ui.graphics.Color,
-    activeShadowProgress: Float
+    contentColor: Color,
 ) {
-    val capsuleShape = RoundedCornerShape(DampedPullDefaults.BookCapsuleCornerRadius)
     val actionLabel = stringResource(
         when {
             bookTarget.isNext && isThresholdReached -> R.string.reader_pull_release_next_book
@@ -401,120 +462,56 @@ private fun DampedPullBookCapsule(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Surface(
-        shape = capsuleShape,
-        color = surfaceColor,
-        tonalElevation = if (isThresholdReached) DampedPullDefaults.ElevationActive else DampedPullDefaults.ElevationRest,
-        modifier = Modifier
-            .padding(16.dp)
-            .aperireDropShadow(shape = capsuleShape, level = AperireShadowLevel.Panel, alpha = 1f - activeShadowProgress)
-            .aperireDropShadow(shape = capsuleShape, level = AperireShadowLevel.Floating, alpha = activeShadowProgress)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.padding(start = 10.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(start = 10.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
-        ) {
-            Box(
-                modifier = Modifier.size(DampedPullDefaults.BookProgressSize),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularWavyProgressIndicator(
-                    progress = { progressProvider().coerceIn(0f, 1f) },
-                    color = contentColor,
-                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
-                    modifier = Modifier.size(DampedPullDefaults.BookProgressSize)
-                )
-                Icon(
-                    imageVector = AperireIcons.KeyboardArrowUp,
-                    contentDescription = null,
-                    tint = contentColor,
-                    modifier = Modifier
-                        .size(DampedPullDefaults.BookArrowSize)
-                        .graphicsLayer { rotationZ = arrowRotationProvider() }
-                )
-            }
+        DampedPullProgressRing(
+            progressProvider = progressProvider,
+            arrowRotationProvider = arrowRotationProvider,
+            contentColor = contentColor,
+            ringSize = DampedPullDefaults.BookProgressSize,
+            arrowSize = DampedPullDefaults.BookArrowSize,
+        )
 
-            BookCoverArtwork(
-                title = bookTarget.title,
-                bookId = bookTarget.bookId,
-                coverPath = bookTarget.coverPath,
-                shape = RoundedCornerShape(DampedPullDefaults.BookCoverCornerRadius),
-                showSpineLine = false,
-                enforceAspectRatio = false,
-                modifier = Modifier.size(
-                    width = DampedPullDefaults.BookCoverWidth,
-                    height = DampedPullDefaults.BookCoverHeight
-                )
+        BookCoverArtwork(
+            title = bookTarget.title,
+            bookId = bookTarget.bookId,
+            coverPath = bookTarget.coverPath,
+            shape = RoundedCornerShape(DampedPullDefaults.BookCoverCornerRadius),
+            showSpineLine = false,
+            enforceAspectRatio = false,
+            modifier = Modifier.size(
+                width = DampedPullDefaults.BookCoverWidth,
+                height = DampedPullDefaults.BookCoverHeight
             )
+        )
 
-            Column(
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.widthIn(
-                    max = if (isVertical) {
-                        DampedPullDefaults.BookTextMaxWidthVertical
-                    } else {
-                        DampedPullDefaults.BookTextMaxWidthHorizontal
-                    }
-                )
-            ) {
-                Text(
-                    text = actionLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = eyebrowColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = bookTarget.title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DampedPullChapterBadge(
-    progressProvider: () -> Float,
-    isThresholdReached: Boolean,
-    arrowRotationProvider: () -> Float,
-    surfaceColor: androidx.compose.ui.graphics.Color,
-    contentColor: androidx.compose.ui.graphics.Color,
-    activeShadowProgress: Float
-) {
-    Surface(
-        shape = CircleShape,
-        color = surfaceColor,
-        tonalElevation = if (isThresholdReached) DampedPullDefaults.ElevationActive else DampedPullDefaults.ElevationRest,
-        modifier = Modifier
-            .padding(16.dp)
-            .aperireDropShadow(shape = CircleShape, level = AperireShadowLevel.Panel, alpha = 1f - activeShadowProgress)
-            .aperireDropShadow(shape = CircleShape, level = AperireShadowLevel.Floating, alpha = activeShadowProgress)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(DampedPullDefaults.ContainerSize)
-                .padding(DampedPullDefaults.ContainerPadding),
-            contentAlignment = Alignment.Center
-        ) {
-            CircularWavyProgressIndicator(
-                progress = { progressProvider().coerceIn(0f, 1f) },
-                color = contentColor,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
-                modifier = Modifier.size(DampedPullDefaults.ProgressSize)
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.widthIn(
+                max = if (isVertical) {
+                    DampedPullDefaults.BookTextMaxWidthVertical
+                } else {
+                    DampedPullDefaults.BookTextMaxWidthHorizontal
+                }
             )
-            Icon(
-                imageVector = AperireIcons.KeyboardArrowUp,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier
-                    .size(DampedPullDefaults.ArrowSize)
-                    .graphicsLayer { rotationZ = arrowRotationProvider() }
+        ) {
+            Text(
+                text = actionLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = eyebrowColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = bookTarget.title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

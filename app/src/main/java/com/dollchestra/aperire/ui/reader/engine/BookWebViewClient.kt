@@ -1,7 +1,5 @@
 package com.dollchestra.aperire.ui.reader.engine
 
-import android.os.Handler
-import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -25,15 +23,13 @@ class BookWebViewClient(
     private val onRenderProcessCrashed: ((didCrash: Boolean) -> Unit)? = null
 ) : WebViewClient() {
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-
     override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
         val didCrash = detail?.didCrash() ?: true
         ReaderEngineWarmup.recordRenderProcessCrash()
         AppLog.e(TAG, "Chromium render process gone (didCrash=$didCrash), self-healing initiated")
         (view?.parent as? ViewGroup)?.removeView(view)
         view?.destroy()
-        mainHandler.post {
+        EngineMainLooper.post {
             onRenderProcessCrashed?.invoke(didCrash)
         }
         return true
@@ -46,7 +42,7 @@ class BookWebViewClient(
             val matchedChapter = ReaderPathMath.findChapterByPathOrAnchor(chaptersProvider(), rawPath)
 
             if (matchedChapter != null) {
-                mainHandler.post {
+                EngineMainLooper.post {
                     onSelectChapter?.invoke(matchedChapter.index)
                 }
             }

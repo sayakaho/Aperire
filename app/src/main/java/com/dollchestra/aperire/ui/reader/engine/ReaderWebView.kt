@@ -20,8 +20,10 @@ import kotlin.math.abs
 
 private const val MIN_DRAG_SLOP_CSS_PX = 8f
 private const val EDGE_EFFECT_PULL_GAIN = 1.8f
+private const val OVER_SCROLL_EDGE_TOLERANCE_PX = 4
 
 // region 1. ReaderWebView Host Component
+
 @SuppressLint("ViewConstructor")
 open class ReaderWebView(context: Context) : WebView(context) {
     var isScrollMode: Boolean = false
@@ -42,23 +44,25 @@ open class ReaderWebView(context: Context) : WebView(context) {
     var onNativePageTurnDragMove: ((x: Float, y: Float) -> Unit)? = null
     var onNativePageTurnDragEnd: ((x: Float, y: Float, velocityXPxPerSec: Float, cancelled: Boolean) -> Unit)? = null
 
-    internal val touchCoordinator = ReaderWebViewTouchCoordinator()
-
-    val touchPhase: TouchPipelinePhase
-        get() = touchCoordinator.currentPhase
+    var touchPhase: TouchPipelinePhase = TouchPipelinePhase.Idle
+        private set
 
     override fun startActionMode(callback: ActionMode.Callback?): ActionMode? = null
-
     override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? = null
-
     override fun startActionModeForChild(originalView: View?, callback: ActionMode.Callback?): ActionMode? = null
-
     override fun startActionModeForChild(originalView: View?, callback: ActionMode.Callback?, type: Int): ActionMode? = null
 
     private var touchSlop: Int = ViewConfiguration.get(context).scaledTouchSlop
     private var lastDownTimeMs: Long = 0L
+    private var downX: Float = 0f
+    private var downY: Float = 0f
+    private var lastTouchX: Float = 0f
+    private var lastTouchY: Float = 0f
     private var currentTouchX: Float = 0f
     private var currentTouchY: Float = 0f
+    private var horizontalDecided: Boolean = false
+    private var multiTouchSeen: Boolean = false
+    private var lastPullDirection: DampedPullDirection? = null
     private var pageTurnVelocityTracker: VelocityTracker? = null
 
     private val topEdgeEffect = EdgeEffect(context)
@@ -72,8 +76,7 @@ open class ReaderWebView(context: Context) : WebView(context) {
     }
 
     fun syncTouchSlopToWeb() {
-        val slopCssPx = computeDragSlopCssPx()
-        evaluateJavascript("window.__MR_DRAG_SLOP_CSS_PX__ = $slopCssPx;", null)
+        evaluateJavascript("window.__MR_DRAG_SLOP_CSS_PX__ = ${computeDragSlopCssPx()};", null)
     }
 
     protected open fun forwardTouchToWebView(event: MotionEvent): Boolean = super.onTouchEvent(event)
@@ -102,33 +105,25 @@ open class ReaderWebView(context: Context) : WebView(context) {
 
         if (!topEdgeEffect.isFinished) {
             canvas.withTranslation(sx, sy) {
-                if (topEdgeEffect.draw(this)) {
-                    needsInvalidate = true
-                }
+                if (topEdgeEffect.draw(this)) needsInvalidate = true
             }
         }
         if (!bottomEdgeEffect.isFinished) {
             canvas.withTranslation(-w + sx, h + sy) {
                 rotate(180f, w, 0f)
-                if (bottomEdgeEffect.draw(this)) {
-                    needsInvalidate = true
-                }
+                if (bottomEdgeEffect.draw(this)) needsInvalidate = true
             }
         }
         if (!leftEdgeEffect.isFinished) {
             canvas.withTranslation(sx, h + sy) {
                 rotate(270f, 0f, 0f)
-                if (leftEdgeEffect.draw(this)) {
-                    needsInvalidate = true
-                }
+                if (leftEdgeEffect.draw(this)) needsInvalidate = true
             }
         }
         if (!rightEdgeEffect.isFinished) {
             canvas.withTranslation(w + sx, sy) {
                 rotate(90f, 0f, 0f)
-                if (rightEdgeEffect.draw(this)) {
-                    needsInvalidate = true
-                }
+                if (rightEdgeEffect.draw(this)) needsInvalidate = true
             }
         }
         if (needsInvalidate) {
@@ -151,27 +146,18 @@ open class ReaderWebView(context: Context) : WebView(context) {
             deltaX, deltaY, scrollX, scrollY, scrollRangeX, scrollRangeY,
             maxOverScrollX, maxOverScrollY, isTouchEvent
         )
-
-        val activatedDir = touchCoordinator.onOverScrollBy(
-            deltaX = deltaX,
-            deltaY = deltaY,
-            scrollX = scrollX,
-            scrollY = scrollY,
-            scrollRangeX = scrollRangeX,
-            scrollRangeY = scrollRangeY,
-            currentTouchX = currentTouchX,
-            currentTouchY = currentTouchY,
-            isScrollMode = isScrollMode,
-            isVerticalWriting = isVerticalWriting,
-            isRtlProgression = isRtlProgression,
-            canPullPrev = canPullPrev,
-            canPullNext = canPullNext,
-            isSelectionActive = isSelectionActive
-        )
-        if (activatedDir != null) {
-            dispatchSyntheticWebCancel(currentTouchX, currentTouchY)
+        val canAcceptOverScroll = touchPhase === TouchPipelinePhase.Tracking && isScrollMode
+        if (!canAcceptOverScroll || isSelectionActive || multiTouchSeen) {
+            return result
         }
 
+        val dir = resolveOverScrollDirection(deltaX, deltaY, scrollX, scrollY, scrollRangeX, scrollRangeY)
+        if (dir != null) {
+            if (currentTouchX != 0f) lastTouchX = currentTouchX
+            lastTouchY = currentTouchY
+            touchPhase = TouchPipelinePhase.DampedNative(dir)
+            dispatchSyntheticWebCancel(currentTouchX, currentTouchY)
+        }
         return result
     }
 
@@ -181,133 +167,172 @@ open class ReaderWebView(context: Context) : WebView(context) {
         currentTouchX = event.x
         currentTouchY = event.y
 
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                lastDownTimeMs = event.downTime
-                recyclePageTurnVelocityTracker()
-                if (!isScrollMode && useNativePageTurn) {
-                    pageTurnVelocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
-                    onNativePageTurnDown?.invoke()
-                }
-                when (touchCoordinator.onActionDown(event.x, event.y)) {
-                    DownCleanupAction.RESET_AND_FINISH_EDGES -> {
-                        onOverscrollReset?.invoke()
-                        finishAllEdgeEffects()
-                    }
-                    DownCleanupAction.ABORT_NATIVE_PAGE_TURN -> {
-                        onNativePageTurnDragEnd?.invoke(event.x, event.y, 0f, true)
-                    }
-                    DownCleanupAction.FINISH_EDGES -> finishAllEdgeEffects()
-                    DownCleanupAction.NONE -> Unit
-                }
-                return forwardTouchToWebView(event)
-            }
-
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                return when (touchCoordinator.onActionPointerDown(event.x, event.y)) {
-                    MoveDecision.ForwardToWeb -> forwardTouchToWebView(event)
-                    MoveDecision.ConsumeAndAbortDamped -> {
-                        onOverscrollReset?.invoke()
-                        releaseAllEdgeEffects()
-                        true
-                    }
-                    MoveDecision.ConsumeAndAbortPageTurn -> {
-                        finishPageTurnDrag(event.x, event.y, cancelled = true)
-                        true
-                    }
-                    MoveDecision.ConsumeOnly -> true
-                }
-            }
-
-            MotionEvent.ACTION_POINTER_UP -> {
-                return if (touchCoordinator.onActionPointerUp()) {
-                    forwardTouchToWebView(event)
-                } else {
-                    true
-                }
-            }
-
-            MotionEvent.ACTION_MOVE -> return handleTouchMove(event)
-
-            MotionEvent.ACTION_UP -> return handleTouchEnd(event, touchCoordinator.onActionUp())
-
-            MotionEvent.ACTION_CANCEL -> return handleTouchEnd(event, touchCoordinator.onActionCancel())
-        }
-        return if (touchCoordinator.currentPhase.webCancelled) {
-            true
-        } else {
-            forwardTouchToWebView(event)
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> handleActionDown(event)
+            MotionEvent.ACTION_POINTER_DOWN -> handleMultiTouch(event)
+            MotionEvent.ACTION_POINTER_UP -> if (!touchPhase.webCancelled) forwardTouchToWebView(event) else true
+            MotionEvent.ACTION_MOVE -> handleTouchMove(event)
+            MotionEvent.ACTION_UP -> handleTouchEnd(event, isCancel = false)
+            MotionEvent.ACTION_CANCEL -> handleTouchEnd(event, isCancel = true)
+            else -> if (touchPhase.webCancelled) true else forwardTouchToWebView(event)
         }
     }
 
     fun notifyOverscrollExited() {
-        touchCoordinator.onOverscrollExited()
+        val phase = touchPhase
+        if (phase is TouchPipelinePhase.DampedNative) {
+            lastPullDirection = phase.direction
+            touchPhase = TouchPipelinePhase.NativePostCancelIdle(multiTouchLocked = false)
+        }
         finishAllEdgeEffects()
     }
 
-    private fun handleTouchMove(event: MotionEvent): Boolean {
-        pageTurnVelocityTracker?.addMovement(event)
-        val decision = touchCoordinator.onActionMove(
-            x = event.x,
-            y = event.y,
-            pointerCount = event.pointerCount,
-            isScrollMode = isScrollMode,
-            isVerticalWriting = isVerticalWriting,
-            isRtlProgression = isRtlProgression,
-            canPullPrev = canPullPrev,
-            canPullNext = canPullNext,
-            isAtFirstPageInChapter = isAtFirstPageInChapter,
-            isAtLastPageInChapter = isAtLastPageInChapter,
-            isSelectionActive = isSelectionActive,
-            useNativePageTurn = useNativePageTurn,
-            touchSlop = touchSlop.toFloat()
-        )
-        return when (decision) {
-            MoveDecision.ForwardToWeb -> forwardTouchToWebView(event)
-            MoveDecision.ConsumeOnly -> true
-            MoveDecision.ConsumeAndAbortDamped -> {
+    fun resetOverscrollState() {
+        touchPhase = TouchPipelinePhase.Idle
+        horizontalDecided = false
+        multiTouchSeen = false
+        lastPullDirection = null
+        recyclePageTurnVelocityTracker()
+        lastDownTimeMs = 0L
+        downX = 0f
+        downY = 0f
+        lastTouchX = 0f
+        lastTouchY = 0f
+        currentTouchX = 0f
+        currentTouchY = 0f
+        finishAllEdgeEffects()
+        onOverscrollPullDelta = null
+        onOverscrollRelease = null
+        onOverscrollReset = null
+        onNativePageTurnDown = null
+        onNativePageTurnDragStart = null
+        onNativePageTurnDragMove = null
+        onNativePageTurnDragEnd = null
+        canPullPrev = false
+        canPullNext = false
+        isAtFirstPageInChapter = true
+        isAtLastPageInChapter = true
+        isScrollMode = false
+        isVerticalWriting = false
+        isRtlProgression = false
+        isSelectionActive = false
+        useNativePageTurn = false
+    }
+
+    // endregion
+
+    // region 2. Zero-Allocation Touch Pipeline
+
+    private fun handleActionDown(event: MotionEvent): Boolean {
+        lastDownTimeMs = event.downTime
+        recyclePageTurnVelocityTracker()
+        if (!isScrollMode && useNativePageTurn) {
+            pageTurnVelocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
+            onNativePageTurnDown?.invoke()
+        }
+        when (touchPhase) {
+            is TouchPipelinePhase.DampedNative -> {
+                onOverscrollReset?.invoke()
+                finishAllEdgeEffects()
+            }
+            is TouchPipelinePhase.PageTurnNative -> {
+                onNativePageTurnDragEnd?.invoke(event.x, event.y, 0f, true)
+            }
+            is TouchPipelinePhase.NativePostCancelIdle -> finishAllEdgeEffects()
+            TouchPipelinePhase.Idle,
+            TouchPipelinePhase.Tracking -> Unit
+        }
+        downX = event.x
+        downY = event.y
+        lastTouchX = event.x
+        lastTouchY = event.y
+        horizontalDecided = false
+        multiTouchSeen = false
+        lastPullDirection = null
+        touchPhase = TouchPipelinePhase.Tracking
+        return forwardTouchToWebView(event)
+    }
+
+    private fun handleMultiTouch(event: MotionEvent): Boolean {
+        val x = event.x
+        val y = event.y
+        return when (touchPhase) {
+            TouchPipelinePhase.Idle -> forwardTouchToWebView(event)
+            TouchPipelinePhase.Tracking -> {
+                lastTouchX = x
+                lastTouchY = y
+                horizontalDecided = true
+                multiTouchSeen = true
+                forwardTouchToWebView(event)
+            }
+            is TouchPipelinePhase.DampedNative -> {
+                lastTouchX = x
+                lastTouchY = y
+                lastPullDirection = null
+                touchPhase = TouchPipelinePhase.NativePostCancelIdle(multiTouchLocked = true)
                 onOverscrollReset?.invoke()
                 releaseAllEdgeEffects()
                 true
             }
-            MoveDecision.ConsumeAndAbortPageTurn -> {
-                finishPageTurnDrag(event.x, event.y, cancelled = true)
+            is TouchPipelinePhase.PageTurnNative -> {
+                lastTouchX = x
+                lastTouchY = y
+                lastPullDirection = null
+                touchPhase = TouchPipelinePhase.NativePostCancelIdle(multiTouchLocked = true)
+                finishPageTurnDrag(x, y, cancelled = true)
                 true
             }
-            is MoveDecision.StartNativePageTurn -> {
-                val accepted = onNativePageTurnDragStart?.invoke(
-                    decision.forward,
-                    decision.downX,
-                    decision.downY,
-                    event.x,
-                    event.y
-                ) == true
-                if (accepted) {
-                    cancelWebTouchPipeline(event)
-                    true
-                } else {
-                    touchCoordinator.revertPageTurnToTracking(decision.downX, decision.downY, event.x, event.y)
-                    forwardTouchToWebView(event)
-                }
-            }
-            MoveDecision.DragNativePageTurn -> {
-                onNativePageTurnDragMove?.invoke(event.x, event.y)
+            is TouchPipelinePhase.NativePostCancelIdle -> {
+                lastTouchX = x
+                lastTouchY = y
+                lastPullDirection = null
+                touchPhase = TouchPipelinePhase.NativePostCancelIdle(multiTouchLocked = true)
                 true
             }
-            is MoveDecision.PullDamped -> {
-                if (decision.sendWebCancel) {
-                    cancelWebTouchPipeline(event)
-                }
-                if (decision.framePullPx > 0f || !decision.sendWebCancel) {
-                    val density = resources.displayMetrics.density
-                    val threshold = DampedOverscrollMath.thresholdPx(density, pullThresholdDp)
-                    val deltaPull = onOverscrollPullDelta?.invoke(
-                        decision.framePullPx,
-                        decision.direction,
-                        threshold
-                    ) ?: 0f
-                    if (touchCoordinator.currentPhase is TouchPipelinePhase.DampedNative) {
-                        applyEdgeEffectPull(decision.direction, deltaPull, event.x, event.y)
+        }
+    }
+
+    private fun handleTouchMove(event: MotionEvent): Boolean {
+        pageTurnVelocityTracker?.addMovement(event)
+        if (event.pointerCount > 1) {
+            return handleMultiTouch(event)
+        }
+        val x = event.x
+        val y = event.y
+
+        return when (val phase = touchPhase) {
+            TouchPipelinePhase.Idle -> forwardTouchToWebView(event)
+
+            TouchPipelinePhase.Tracking -> handleTrackingMove(event, x, y)
+
+            is TouchPipelinePhase.PageTurnNative -> {
+                lastTouchX = x
+                lastTouchY = y
+                onNativePageTurnDragMove?.invoke(x, y)
+                true
+            }
+
+            is TouchPipelinePhase.DampedNative -> {
+                val framePull = framePullForDirection(phase.direction, x - lastTouchX, y - lastTouchY)
+                lastTouchX = x
+                lastTouchY = y
+                applyDampedPullStep(event, phase.direction, framePull, sendWebCancel = false)
+                true
+            }
+
+            is TouchPipelinePhase.NativePostCancelIdle -> {
+                val dir = lastPullDirection
+                val deltaX = x - lastTouchX
+                val deltaY = y - lastTouchY
+                lastTouchX = x
+                lastTouchY = y
+                val canResumeDamped = dir != null && !phase.multiTouchLocked && !isSelectionActive
+                if (canResumeDamped && canPullInDirection(dir)) {
+                    val framePull = framePullForDirection(dir, deltaX, deltaY)
+                    if (framePull > 0f) {
+                        touchPhase = TouchPipelinePhase.DampedNative(dir)
+                        applyDampedPullStep(event, dir, framePull, sendWebCancel = false)
+                        return true
                     }
                 }
                 true
@@ -315,33 +340,170 @@ open class ReaderWebView(context: Context) : WebView(context) {
         }
     }
 
-    private fun handleTouchEnd(event: MotionEvent, decision: EndDecision): Boolean =
-        when (decision) {
-            EndDecision.FORWARD_TO_WEB -> {
+    private fun handleTrackingMove(event: MotionEvent, x: Float, y: Float): Boolean {
+        val deltaX = x - lastTouchX
+        val deltaY = y - lastTouchY
+        lastTouchX = x
+        lastTouchY = y
+
+        val allowDirectHorizontalPull = !isScrollMode ||
+            (isVerticalWriting && isAtFirstPageInChapter && isAtLastPageInChapter)
+        val blockedForDirectPull = !allowDirectHorizontalPull || horizontalDecided
+        if (blockedForDirectPull || multiTouchSeen || isSelectionActive) {
+            return forwardTouchToWebView(event)
+        }
+
+        val totalDx = x - downX
+        val absDx = abs(totalDx)
+        val absDy = abs(y - downY)
+        val slop = touchSlop.toFloat()
+        if (absDx < slop && absDy < slop) {
+            return forwardTouchToWebView(event)
+        }
+
+        horizontalDecided = true
+        if (absDx <= absDy) {
+            return forwardTouchToWebView(event)
+        }
+
+        val activatedDir = resolveHorizontalPullDirection(totalDx)
+        if (activatedDir != null) {
+            touchPhase = TouchPipelinePhase.DampedNative(activatedDir)
+            applyDampedPullStep(event, activatedDir, framePullForDirection(activatedDir, deltaX, deltaY), sendWebCancel = true)
+            return true
+        }
+
+        if (!isScrollMode && useNativePageTurn) {
+            val forward = PageTurnMath.isForwardDrag(totalDx, isRtlProgression)
+            val canTurnInChapter = if (forward) !isAtLastPageInChapter else !isAtFirstPageInChapter
+            if (canTurnInChapter && onNativePageTurnDragStart?.invoke(forward, downX, downY, x, y) == true) {
+                touchPhase = TouchPipelinePhase.PageTurnNative(forward)
+                cancelWebTouchPipeline(event)
+                return true
+            }
+        }
+
+        return forwardTouchToWebView(event)
+    }
+
+    private fun handleTouchEnd(event: MotionEvent, isCancel: Boolean): Boolean {
+        val phase = touchPhase
+        touchPhase = TouchPipelinePhase.Idle
+        return when (phase) {
+            TouchPipelinePhase.Idle,
+            TouchPipelinePhase.Tracking -> {
                 recyclePageTurnVelocityTracker()
                 forwardTouchToWebView(event)
             }
-            EndDecision.CONSUME_AND_RELEASE -> {
+            is TouchPipelinePhase.DampedNative -> {
                 recyclePageTurnVelocityTracker()
-                onOverscrollRelease?.invoke()
+                if (isCancel) onOverscrollReset?.invoke() else onOverscrollRelease?.invoke()
                 releaseAllEdgeEffects()
                 true
             }
-            EndDecision.CONSUME_AND_RESET -> {
+            is TouchPipelinePhase.PageTurnNative -> {
+                finishPageTurnDrag(event.x, event.y, cancelled = isCancel)
+                true
+            }
+            is TouchPipelinePhase.NativePostCancelIdle -> {
                 recyclePageTurnVelocityTracker()
-                onOverscrollReset?.invoke()
+                if (isCancel || phase.multiTouchLocked) onOverscrollReset?.invoke() else onOverscrollRelease?.invoke()
                 releaseAllEdgeEffects()
-                true
-            }
-            EndDecision.CONSUME_AND_FINISH_PAGE_TURN -> {
-                finishPageTurnDrag(event.x, event.y, cancelled = false)
-                true
-            }
-            EndDecision.CONSUME_AND_CANCEL_PAGE_TURN -> {
-                finishPageTurnDrag(event.x, event.y, cancelled = true)
                 true
             }
         }
+    }
+
+    private fun applyDampedPullStep(
+        event: MotionEvent,
+        direction: DampedPullDirection,
+        framePullPx: Float,
+        sendWebCancel: Boolean,
+    ) {
+        if (sendWebCancel) {
+            cancelWebTouchPipeline(event)
+        }
+        if (framePullPx > 0f || !sendWebCancel) {
+            val threshold = DampedOverscrollMath.thresholdPx(resources.displayMetrics.density, pullThresholdDp)
+            val deltaPull = onOverscrollPullDelta?.invoke(framePullPx, direction, threshold) ?: 0f
+            if (touchPhase is TouchPipelinePhase.DampedNative) {
+                applyEdgeEffectPull(direction, deltaPull, event.x, event.y)
+            }
+        }
+    }
+
+    private fun resolveOverScrollDirection(
+        deltaX: Int,
+        deltaY: Int,
+        scrollX: Int,
+        scrollY: Int,
+        scrollRangeX: Int,
+        scrollRangeY: Int,
+    ): DampedPullDirection? = if (isVerticalWriting) {
+        resolveHorizontalOverScrollDirection(deltaX, scrollX, scrollRangeX)
+    } else {
+        resolveVerticalOverScrollDirection(deltaY, scrollY, scrollRangeY)
+    }
+
+    private fun resolveHorizontalOverScrollDirection(
+        deltaX: Int,
+        scrollX: Int,
+        scrollRangeX: Int,
+    ): DampedPullDirection? {
+        val isAtLeft = scrollX <= OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollX + deltaX <= 0)
+        val isAtRight = scrollX >= scrollRangeX - OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollX + deltaX >= scrollRangeX)
+        val canPullRight = if (isRtlProgression) canPullNext else canPullPrev
+        val canPullLeft = if (isRtlProgression) canPullPrev else canPullNext
+        return when {
+            isAtLeft && deltaX < 0 && canPullRight -> DampedPullDirection.Right
+            isAtRight && deltaX > 0 && canPullLeft -> DampedPullDirection.Left
+            else -> null
+        }
+    }
+
+    private fun resolveVerticalOverScrollDirection(
+        deltaY: Int,
+        scrollY: Int,
+        scrollRangeY: Int,
+    ): DampedPullDirection? {
+        val isAtTop = scrollY <= OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollY + deltaY <= 0)
+        val isAtBottom = scrollY >= scrollRangeY - OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollY + deltaY >= scrollRangeY)
+        return when {
+            isAtTop && deltaY < 0 && canPullPrev -> DampedPullDirection.Down
+            isAtBottom && deltaY > 0 && canPullNext -> DampedPullDirection.Up
+            else -> null
+        }
+    }
+
+    private fun resolveHorizontalPullDirection(totalDx: Float): DampedPullDirection? {
+        val pullingRight = totalDx > 0f
+        val pullingTowardNext = if (isRtlProgression) pullingRight else !pullingRight
+        return when {
+            pullingTowardNext && isAtLastPageInChapter && canPullNext ->
+                if (pullingRight) DampedPullDirection.Right else DampedPullDirection.Left
+            !pullingTowardNext && isAtFirstPageInChapter && canPullPrev ->
+                if (pullingRight) DampedPullDirection.Right else DampedPullDirection.Left
+            else -> null
+        }
+    }
+
+    private fun canPullInDirection(dir: DampedPullDirection): Boolean = when (dir) {
+        DampedPullDirection.Up -> isScrollMode && !isVerticalWriting && canPullNext
+        DampedPullDirection.Down -> isScrollMode && !isVerticalWriting && canPullPrev
+        DampedPullDirection.Left,
+        DampedPullDirection.Right -> {
+            if (isScrollMode && !isVerticalWriting) {
+                false
+            } else {
+                val isNextDir = dir.isNextChapter(isRtlProgression)
+                if (isNextDir) {
+                    (isScrollMode || isAtLastPageInChapter) && canPullNext
+                } else {
+                    (isScrollMode || isAtFirstPageInChapter) && canPullPrev
+                }
+            }
+        }
+    }
 
     private fun finishPageTurnDrag(x: Float, y: Float, cancelled: Boolean) {
         val velocityX = pageTurnVelocityTracker?.let { tracker ->
@@ -358,8 +520,7 @@ open class ReaderWebView(context: Context) : WebView(context) {
     }
 
     private fun dispatchSyntheticWebCancel(x: Float, y: Float) {
-        val now = SystemClock.uptimeMillis()
-        val cancelEvent = MotionEvent.obtain(lastDownTimeMs, now, MotionEvent.ACTION_CANCEL, x, y, 0)
+        val cancelEvent = MotionEvent.obtain(lastDownTimeMs, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, x, y, 0)
         forwardTouchToWebView(cancelEvent)
         cancelEvent.recycle()
     }
@@ -375,7 +536,7 @@ open class ReaderWebView(context: Context) : WebView(context) {
         dir: DampedPullDirection,
         deltaPullPx: Float,
         touchX: Float,
-        touchY: Float
+        touchY: Float,
     ) {
         val viewWidth = width.toFloat().coerceAtLeast(1f)
         val viewHeight = height.toFloat().coerceAtLeast(1f)
@@ -400,7 +561,14 @@ open class ReaderWebView(context: Context) : WebView(context) {
         postInvalidateOnAnimation()
     }
 
+    private fun hasActiveEdgeEffect(): Boolean =
+        !topEdgeEffect.isFinished ||
+            !bottomEdgeEffect.isFinished ||
+            !leftEdgeEffect.isFinished ||
+            !rightEdgeEffect.isFinished
+
     private fun finishAllEdgeEffects() {
+        if (!hasActiveEdgeEffect()) return
         topEdgeEffect.finish()
         bottomEdgeEffect.finish()
         leftEdgeEffect.finish()
@@ -409,6 +577,7 @@ open class ReaderWebView(context: Context) : WebView(context) {
     }
 
     private fun releaseAllEdgeEffects() {
+        if (!hasActiveEdgeEffect()) return
         topEdgeEffect.onRelease()
         bottomEdgeEffect.onRelease()
         leftEdgeEffect.onRelease()
@@ -416,364 +585,11 @@ open class ReaderWebView(context: Context) : WebView(context) {
         postInvalidateOnAnimation()
     }
 
-    fun resetOverscrollState() {
-        touchCoordinator.reset()
-        recyclePageTurnVelocityTracker()
-        lastDownTimeMs = 0L
-        currentTouchX = 0f
-        currentTouchY = 0f
-        finishAllEdgeEffects()
-        onOverscrollPullDelta = null
-        onOverscrollRelease = null
-        onOverscrollReset = null
-        onNativePageTurnDown = null
-        onNativePageTurnDragStart = null
-        onNativePageTurnDragMove = null
-        onNativePageTurnDragEnd = null
-        canPullPrev = false
-        canPullNext = false
-        isAtFirstPageInChapter = true
-        isAtLastPageInChapter = true
-        isScrollMode = false
-        isVerticalWriting = false
-        isRtlProgression = false
-        isSelectionActive = false
-        useNativePageTurn = false
-    }
+    // endregion
 }
-// endregion
 
-// region 2. Touch Coordination
-internal class ReaderWebViewTouchCoordinator {
-    var currentPhase: TouchPipelinePhase = TouchPipelinePhase.Idle
-        private set
+// region 3. Touch Pipeline State & Math Helpers
 
-    fun onActionDown(x: Float, y: Float): DownCleanupAction {
-        val cleanup = when (currentPhase) {
-            is TouchPipelinePhase.DampedNative -> DownCleanupAction.RESET_AND_FINISH_EDGES
-            is TouchPipelinePhase.PageTurnNative -> DownCleanupAction.ABORT_NATIVE_PAGE_TURN
-            is TouchPipelinePhase.NativePostCancelIdle -> DownCleanupAction.FINISH_EDGES
-            is TouchPipelinePhase.Idle,
-            is TouchPipelinePhase.Tracking -> DownCleanupAction.NONE
-        }
-        currentPhase = TouchPipelinePhase.Tracking(
-            downX = x,
-            downY = y,
-            lastX = x,
-            lastY = y
-        )
-        return cleanup
-    }
-
-    fun revertPageTurnToTracking(downX: Float, downY: Float, x: Float, y: Float) {
-        if (currentPhase is TouchPipelinePhase.PageTurnNative) {
-            currentPhase = TouchPipelinePhase.Tracking(
-                downX = downX,
-                downY = downY,
-                lastX = x,
-                lastY = y,
-                horizontalDecided = true
-            )
-        }
-    }
-
-    fun onActionPointerDown(x: Float, y: Float): MultiTouchDecision = handleMultiTouch(x, y)
-
-    fun onActionPointerUp(): Boolean = !currentPhase.webCancelled
-
-    fun onOverScrollBy(
-        deltaX: Int = 0,
-        deltaY: Int = 0,
-        scrollX: Int = 0,
-        scrollY: Int = 0,
-        scrollRangeX: Int = 0,
-        scrollRangeY: Int = 0,
-        currentTouchX: Float = 0f,
-        currentTouchY: Float = 0f,
-        isScrollMode: Boolean,
-        isVerticalWriting: Boolean = false,
-        isRtlProgression: Boolean = false,
-        canPullPrev: Boolean,
-        canPullNext: Boolean,
-        isSelectionActive: Boolean
-    ): DampedPullDirection? {
-        val tracking = currentPhase as? TouchPipelinePhase.Tracking ?: return null
-        if (!isScrollMode || isSelectionActive || tracking.multiTouchSeen) {
-            return null
-        }
-
-        val dir = if (isVerticalWriting) {
-            val isAtLeft = scrollX <= OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollX + deltaX <= 0)
-            val isAtRight = scrollX >= scrollRangeX - OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollX + deltaX >= scrollRangeX)
-            val canPullRight = if (isRtlProgression) canPullNext else canPullPrev
-            val canPullLeft = if (isRtlProgression) canPullPrev else canPullNext
-            when {
-                isAtLeft && deltaX < 0 && canPullRight -> DampedPullDirection.Right
-                isAtRight && deltaX > 0 && canPullLeft -> DampedPullDirection.Left
-                else -> null
-            }
-        } else {
-            val isAtTop = scrollY <= OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollY + deltaY <= 0)
-            val isAtBottom = scrollY >= scrollRangeY - OVER_SCROLL_EDGE_TOLERANCE_PX || (scrollY + deltaY >= scrollRangeY)
-            when {
-                isAtTop && deltaY < 0 && canPullPrev -> DampedPullDirection.Down
-                isAtBottom && deltaY > 0 && canPullNext -> DampedPullDirection.Up
-                else -> null
-            }
-        } ?: return null
-
-        currentPhase = TouchPipelinePhase.DampedNative(
-            direction = dir,
-            lastX = if (currentTouchX != 0f) currentTouchX else tracking.lastX,
-            lastY = currentTouchY
-        )
-        return dir
-    }
-
-    fun onActionMove(
-        x: Float,
-        y: Float,
-        pointerCount: Int,
-        isScrollMode: Boolean,
-        isVerticalWriting: Boolean = false,
-        isRtlProgression: Boolean = false,
-        canPullPrev: Boolean,
-        canPullNext: Boolean,
-        isAtFirstPageInChapter: Boolean,
-        isAtLastPageInChapter: Boolean,
-        isSelectionActive: Boolean,
-        useNativePageTurn: Boolean = false,
-        touchSlop: Float
-    ): MoveDecision {
-        if (pointerCount > 1) {
-            return handleMultiTouch(x, y)
-        }
-
-        return when (val phase = currentPhase) {
-            is TouchPipelinePhase.Idle -> MoveDecision.ForwardToWeb
-
-            is TouchPipelinePhase.Tracking -> {
-                val deltaX = x - phase.lastX
-                val deltaY = y - phase.lastY
-                var updated = phase.copy(lastX = x, lastY = y)
-
-                val allowDirectHorizontalPull = !isScrollMode ||
-                    (isVerticalWriting && isAtFirstPageInChapter && isAtLastPageInChapter)
-
-                if (allowDirectHorizontalPull && !phase.horizontalDecided && !phase.multiTouchSeen && !isSelectionActive) {
-                    val totalDx = x - phase.downX
-                    val totalDy = y - phase.downY
-                    val absDx = abs(totalDx)
-                    val absDy = abs(totalDy)
-                    if (absDx >= touchSlop || absDy >= touchSlop) {
-                        updated = updated.copy(horizontalDecided = true)
-                        if (absDx > absDy) {
-                            val activatedDir = if (isRtlProgression) {
-                                when {
-                                    isAtFirstPageInChapter && totalDx < 0f && canPullPrev -> DampedPullDirection.Left
-                                    isAtLastPageInChapter && totalDx > 0f && canPullNext -> DampedPullDirection.Right
-                                    else -> null
-                                }
-                            } else {
-                                when {
-                                    isAtFirstPageInChapter && totalDx > 0f && canPullPrev -> DampedPullDirection.Right
-                                    isAtLastPageInChapter && totalDx < 0f && canPullNext -> DampedPullDirection.Left
-                                    else -> null
-                                }
-                            }
-                            if (activatedDir != null) {
-                                currentPhase = TouchPipelinePhase.DampedNative(
-                                    direction = activatedDir,
-                                    lastX = x,
-                                    lastY = y
-                                )
-                                val framePull = framePullForDirection(activatedDir, deltaX, deltaY)
-                                return MoveDecision.PullDamped(
-                                    direction = activatedDir,
-                                    framePullPx = framePull,
-                                    sendWebCancel = true
-                                )
-                            }
-
-                            if (!isScrollMode && useNativePageTurn) {
-                                val forward = PageTurnMath.isForwardDrag(totalDx, isRtlProgression)
-                                val canTurnInChapter = if (forward) !isAtLastPageInChapter else !isAtFirstPageInChapter
-                                if (canTurnInChapter) {
-                                    currentPhase = TouchPipelinePhase.PageTurnNative(
-                                        forward = forward,
-                                        lastX = x,
-                                        lastY = y
-                                    )
-                                    return MoveDecision.StartNativePageTurn(
-                                        forward = forward,
-                                        downX = phase.downX,
-                                        downY = phase.downY
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                currentPhase = updated
-                MoveDecision.ForwardToWeb
-            }
-
-            is TouchPipelinePhase.PageTurnNative -> {
-                currentPhase = phase.copy(lastX = x, lastY = y)
-                MoveDecision.DragNativePageTurn
-            }
-
-            is TouchPipelinePhase.DampedNative -> {
-                val deltaX = x - phase.lastX
-                val deltaY = y - phase.lastY
-                currentPhase = phase.copy(lastX = x, lastY = y)
-                val framePull = framePullForDirection(phase.direction, deltaX, deltaY)
-                MoveDecision.PullDamped(
-                    direction = phase.direction,
-                    framePullPx = framePull,
-                    sendWebCancel = false
-                )
-            }
-
-            is TouchPipelinePhase.NativePostCancelIdle -> {
-                val deltaX = x - phase.lastX
-                val deltaY = y - phase.lastY
-                val dir = phase.lastDirection
-                if (
-                    dir != null &&
-                    !phase.multiTouchLocked &&
-                    !isSelectionActive &&
-                    canPullInDirection(
-                        dir = dir,
-                        isScrollMode = isScrollMode,
-                        isVerticalWriting = isVerticalWriting,
-                        isRtlProgression = isRtlProgression,
-                        canPullPrev = canPullPrev,
-                        canPullNext = canPullNext,
-                        isAtFirstPageInChapter = isAtFirstPageInChapter,
-                        isAtLastPageInChapter = isAtLastPageInChapter
-                    )
-                ) {
-                    val framePull = framePullForDirection(dir, deltaX, deltaY)
-                    if (framePull > 0f) {
-                        currentPhase = TouchPipelinePhase.DampedNative(
-                            direction = dir,
-                            lastX = x,
-                            lastY = y
-                        )
-                        return MoveDecision.PullDamped(
-                            direction = dir,
-                            framePullPx = framePull,
-                            sendWebCancel = false
-                        )
-                    }
-                }
-                currentPhase = phase.copy(lastX = x, lastY = y)
-                MoveDecision.ConsumeOnly
-            }
-        }
-    }
-
-    fun onOverscrollExited(): Boolean = when (val phase = currentPhase) {
-        is TouchPipelinePhase.DampedNative -> {
-            currentPhase = TouchPipelinePhase.NativePostCancelIdle(
-                lastDirection = phase.direction,
-                lastX = phase.lastX,
-                lastY = phase.lastY
-            )
-            true
-        }
-        is TouchPipelinePhase.NativePostCancelIdle -> true
-        is TouchPipelinePhase.PageTurnNative,
-        is TouchPipelinePhase.Idle,
-        is TouchPipelinePhase.Tracking -> false
-    }
-
-    fun onActionUp(): EndDecision = when (val phase = currentPhase) {
-        is TouchPipelinePhase.Idle,
-        is TouchPipelinePhase.Tracking -> {
-            currentPhase = TouchPipelinePhase.Idle
-            EndDecision.FORWARD_TO_WEB
-        }
-        is TouchPipelinePhase.DampedNative -> {
-            currentPhase = TouchPipelinePhase.Idle
-            EndDecision.CONSUME_AND_RELEASE
-        }
-        is TouchPipelinePhase.PageTurnNative -> {
-            currentPhase = TouchPipelinePhase.Idle
-            EndDecision.CONSUME_AND_FINISH_PAGE_TURN
-        }
-        is TouchPipelinePhase.NativePostCancelIdle -> {
-            currentPhase = TouchPipelinePhase.Idle
-            if (phase.multiTouchLocked) EndDecision.CONSUME_AND_RESET else EndDecision.CONSUME_AND_RELEASE
-        }
-    }
-
-    fun onActionCancel(): EndDecision = when (currentPhase) {
-        is TouchPipelinePhase.Idle,
-        is TouchPipelinePhase.Tracking -> {
-            currentPhase = TouchPipelinePhase.Idle
-            EndDecision.FORWARD_TO_WEB
-        }
-        is TouchPipelinePhase.DampedNative,
-        is TouchPipelinePhase.NativePostCancelIdle -> {
-            currentPhase = TouchPipelinePhase.Idle
-            EndDecision.CONSUME_AND_RESET
-        }
-        is TouchPipelinePhase.PageTurnNative -> {
-            currentPhase = TouchPipelinePhase.Idle
-            EndDecision.CONSUME_AND_CANCEL_PAGE_TURN
-        }
-    }
-
-    fun reset() {
-        currentPhase = TouchPipelinePhase.Idle
-    }
-
-    private fun handleMultiTouch(x: Float, y: Float): MultiTouchDecision = when (val phase = currentPhase) {
-        is TouchPipelinePhase.Idle -> MoveDecision.ForwardToWeb
-        is TouchPipelinePhase.Tracking -> {
-            currentPhase = phase.copy(
-                lastX = x,
-                lastY = y,
-                horizontalDecided = true,
-                multiTouchSeen = true
-            )
-            MoveDecision.ForwardToWeb
-        }
-        is TouchPipelinePhase.DampedNative -> {
-            currentPhase = TouchPipelinePhase.NativePostCancelIdle(
-                lastDirection = null,
-                lastX = x,
-                lastY = y,
-                multiTouchLocked = true
-            )
-            MoveDecision.ConsumeAndAbortDamped
-        }
-        is TouchPipelinePhase.PageTurnNative -> {
-            currentPhase = TouchPipelinePhase.NativePostCancelIdle(
-                lastDirection = null,
-                lastX = x,
-                lastY = y,
-                multiTouchLocked = true
-            )
-            MoveDecision.ConsumeAndAbortPageTurn
-        }
-        is TouchPipelinePhase.NativePostCancelIdle -> {
-            currentPhase = phase.copy(
-                lastDirection = null,
-                lastX = x,
-                lastY = y,
-                multiTouchLocked = true
-            )
-            MoveDecision.ConsumeOnly
-        }
-    }
-}
-// endregion
-
-// region 3. Touch Pipeline State Machine
 /**
  * 单次手势（ACTION_DOWN 至 ACTION_UP/ACTION_CANCEL）的触摸所有权阶段。
  *
@@ -787,86 +603,27 @@ sealed interface TouchPipelinePhase {
         override val webCancelled: Boolean get() = false
     }
 
-    data class Tracking(
-        val downX: Float,
-        val downY: Float,
-        val lastX: Float,
-        val lastY: Float,
-        val horizontalDecided: Boolean = false,
-        val multiTouchSeen: Boolean = false
-    ) : TouchPipelinePhase {
+    data object Tracking : TouchPipelinePhase {
         override val webCancelled: Boolean get() = false
     }
 
-    data class DampedNative(
-        val direction: DampedPullDirection,
-        val lastX: Float,
-        val lastY: Float
-    ) : TouchPipelinePhase {
+    data class DampedNative(val direction: DampedPullDirection) : TouchPipelinePhase {
         override val webCancelled: Boolean get() = true
     }
 
-    data class PageTurnNative(
-        val forward: Boolean,
-        val lastX: Float,
-        val lastY: Float
-    ) : TouchPipelinePhase {
+    data class PageTurnNative(val forward: Boolean) : TouchPipelinePhase {
         override val webCancelled: Boolean get() = true
     }
 
-    data class NativePostCancelIdle(
-        val lastDirection: DampedPullDirection?,
-        val lastX: Float,
-        val lastY: Float,
-        val multiTouchLocked: Boolean = false
-    ) : TouchPipelinePhase {
+    data class NativePostCancelIdle(val multiTouchLocked: Boolean = false) : TouchPipelinePhase {
         override val webCancelled: Boolean get() = true
     }
 }
-
-internal enum class DownCleanupAction {
-    NONE,
-    FINISH_EDGES,
-    RESET_AND_FINISH_EDGES,
-    ABORT_NATIVE_PAGE_TURN
-}
-
-internal sealed interface MoveDecision {
-    data object ForwardToWeb : MultiTouchDecision
-    data object ConsumeOnly : MultiTouchDecision
-    data object ConsumeAndAbortDamped : MultiTouchDecision
-    data object ConsumeAndAbortPageTurn : MultiTouchDecision
-    data class StartNativePageTurn(
-        val forward: Boolean,
-        val downX: Float,
-        val downY: Float
-    ) : MoveDecision
-    data object DragNativePageTurn : MoveDecision
-    data class PullDamped(
-        val direction: DampedPullDirection,
-        val framePullPx: Float,
-        val sendWebCancel: Boolean
-    ) : MoveDecision
-}
-
-internal sealed interface MultiTouchDecision : MoveDecision
-
-internal enum class EndDecision {
-    FORWARD_TO_WEB,
-    CONSUME_AND_RELEASE,
-    CONSUME_AND_RESET,
-    CONSUME_AND_FINISH_PAGE_TURN,
-    CONSUME_AND_CANCEL_PAGE_TURN
-}
-// endregion
-
-// region 4. Direction Math & Edge Helpers
-private const val OVER_SCROLL_EDGE_TOLERANCE_PX = 4
 
 private fun framePullForDirection(
     dir: DampedPullDirection,
     deltaX: Float,
-    deltaY: Float
+    deltaY: Float,
 ): Float = when (dir) {
     DampedPullDirection.Up -> -deltaY
     DampedPullDirection.Down -> deltaY
@@ -874,37 +631,4 @@ private fun framePullForDirection(
     DampedPullDirection.Right -> deltaX
 }
 
-private fun canPullInDirection(
-    dir: DampedPullDirection,
-    isScrollMode: Boolean,
-    isVerticalWriting: Boolean,
-    isRtlProgression: Boolean,
-    canPullPrev: Boolean,
-    canPullNext: Boolean,
-    isAtFirstPageInChapter: Boolean,
-    isAtLastPageInChapter: Boolean
-): Boolean = when (dir) {
-    DampedPullDirection.Up -> isScrollMode && !isVerticalWriting && canPullNext
-    DampedPullDirection.Down -> isScrollMode && !isVerticalWriting && canPullPrev
-    DampedPullDirection.Left -> {
-        val isHorizontalPullMode = !isScrollMode || isVerticalWriting
-        if (!isHorizontalPullMode) {
-            false
-        } else if (isRtlProgression) {
-            (isScrollMode || isAtFirstPageInChapter) && canPullPrev
-        } else {
-            (isScrollMode || isAtLastPageInChapter) && canPullNext
-        }
-    }
-    DampedPullDirection.Right -> {
-        val isHorizontalPullMode = !isScrollMode || isVerticalWriting
-        if (!isHorizontalPullMode) {
-            false
-        } else if (isRtlProgression) {
-            (isScrollMode || isAtLastPageInChapter) && canPullNext
-        } else {
-            (isScrollMode || isAtFirstPageInChapter) && canPullPrev
-        }
-    }
-}
 // endregion

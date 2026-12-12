@@ -604,116 +604,124 @@ class BookAssetProvider(
         if (isOnlineStreamingBook) {
             return provideOnlineAsset(targetPath, chapterParam)
         }
-
         if (BookFormat.isArchiveFormat(book.format)) {
-            val archive = session.resolveArchive() ?: return ReaderAssetCache.createNotFoundResponse()
-            val isChapterDocument = chapterParam != null ||
-                targetPath.endsWith(".xhtml", ignoreCase = true) ||
-                targetPath.endsWith(".html", ignoreCase = true) ||
-                targetPath.endsWith(".htm", ignoreCase = true)
-
-            if (isChapterDocument) {
-                if (!archive.hasEntry(targetPath)) return ReaderAssetCache.createNotFoundResponse()
-                val chapters = chaptersProvider()
-                val resolvedChapter = chapterParam?.let { chapters.getOrNull(it) }
-                val bundleJson = try {
-                    archive.withForegroundPriority {
-                        session.pipeline.processChapterBundleJson(
-                            archive = archive,
-                            bookId = book.id,
-                            targetPath = targetPath,
-                            chapters = chapters,
-                            resourcePrefix = resourcePrefix,
-                            resolvedChapter = resolvedChapter
-                        )
-                    }
-                } catch (e: Exception) {
-                    if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
-                    throw e
-                }
-                if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
-                return buildJsonResponse(bundleJson)
-            }
-
-            if (archive.hasEntry(targetPath)) {
-                val ext = targetPath.substringAfterLast('.', "").lowercase()
-                if (ext == "js" || ext == "mjs") {
-                    return ReaderAssetCache.createNotFoundResponse()
-                }
-                val mimeType = getMimeType(targetPath)
-                val rawBytes = try {
-                    archive.withForegroundPriority { archive.readBytes(targetPath) }
-                } catch (e: Exception) {
-                    if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
-                    throw e
-                }
-                if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
-                val bytes = if (ext == "css") {
-                    EpubChapterPipeline.sanitizeCss(String(rawBytes, Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
-                } else {
-                    rawBytes
-                }
-                val rangeHeader = requestHeaders?.entries?.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
-                if (rangeHeader != null && rangeHeader.startsWith("bytes=") && bytes.isNotEmpty()) {
-                    val rangeValue = rangeHeader.removePrefix("bytes=").trim()
-                    val parts = rangeValue.split('-')
-                    val start = parts.getOrNull(0)?.toLongOrNull() ?: 0L
-                    val end = parts.getOrNull(1)?.toLongOrNull() ?: (bytes.size - 1L)
-                    val safeStart = start.coerceIn(0L, bytes.size - 1L).toInt()
-                    val safeEnd = end.coerceIn(safeStart.toLong(), bytes.size - 1L).toInt()
-                    val chunkLen = safeEnd - safeStart + 1
-                    val chunk = ByteArrayInputStream(bytes, safeStart, chunkLen)
-                    return WebResourceResponse(mimeType, null, chunk).apply {
-                        setStatusCodeAndReasonPhrase(206, "Partial Content")
-                        responseHeaders = mapOf(
-                            "Content-Range" to "bytes $safeStart-$safeEnd/${bytes.size}",
-                            "Content-Length" to chunkLen.toString(),
-                            "Accept-Ranges" to "bytes",
-                            "Cache-Control" to MEDIA_CACHE_CONTROL
-                        )
-                    }
-                }
-                val encoding = if (mimeType.startsWith("text/")) "UTF-8" else null
-                val extraHeaders = if (ext == "svg") {
-                    ACCEPT_RANGES_HEADER + SVG_SANDBOX_CSP_HEADER
-                } else {
-                    ACCEPT_RANGES_HEADER
-                }
-                return ReaderAssetCache.createBytesResponse(
-                    mimeType = mimeType,
-                    encoding = encoding,
-                    bytes = bytes,
-                    cacheControl = MEDIA_CACHE_CONTROL,
-                    extraHeaders = extraHeaders
-                )
-            }
-
-            return ReaderAssetCache.createNotFoundResponse()
+            return provideArchiveAsset(targetPath, chapterParam, requestHeaders)
         }
-
         if (book.format.equals("txt", ignoreCase = true)) {
-            val isChapterRequest = chapterParam != null ||
-                targetPath.endsWith(".html", ignoreCase = true) ||
-                targetPath.endsWith(".htm", ignoreCase = true)
-            if (!isChapterRequest) {
-                return ReaderAssetCache.createNotFoundResponse()
-            }
-            val chapters = chaptersProvider()
-            val matchedChapter = chapterParam?.let { idx ->
-                chapters.getOrNull(idx)?.takeIf { it.index == idx } ?: chapters.find { it.index == idx }
-            }
-                ?: chapters.find { it.primaryResourcePath.equals(targetPath, ignoreCase = true) }
-                ?: return ReaderAssetCache.createNotFoundResponse()
+            return provideTxtAsset(targetPath, chapterParam)
+        }
+        return ReaderAssetCache.createNotFoundResponse()
+    }
 
-            val channel = session.resolveTxtChannel() ?: return ReaderAssetCache.createNotFoundResponse()
-            val bundleJson = session.getOrLoadTxtBundleJson(channel, matchedChapter)
-                ?: return ReaderAssetCache.createNotFoundResponse()
+    private fun provideArchiveAsset(
+        targetPath: String,
+        chapterParam: Int?,
+        requestHeaders: Map<String, String>?,
+    ): WebResourceResponse {
+        val archive = session.resolveArchive() ?: return ReaderAssetCache.createNotFoundResponse()
+        if (isChapterRequestPath(targetPath, chapterParam, allowXhtml = true)) {
+            if (!archive.hasEntry(targetPath)) return ReaderAssetCache.createNotFoundResponse()
+            val chapters = chaptersProvider()
+            val resolvedChapter = chapterParam?.let { chapters.getOrNull(it) }
+            val bundleJson = try {
+                archive.withForegroundPriority {
+                    session.pipeline.processChapterBundleJson(
+                        archive = archive,
+                        bookId = book.id,
+                        targetPath = targetPath,
+                        chapters = chapters,
+                        resourcePrefix = resourcePrefix,
+                        resolvedChapter = resolvedChapter
+                    )
+                }
+            } catch (e: Exception) {
+                if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
+                throw e
+            }
             if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
             return buildJsonResponse(bundleJson)
         }
 
-        return ReaderAssetCache.createNotFoundResponse()
+        if (!archive.hasEntry(targetPath)) return ReaderAssetCache.createNotFoundResponse()
+        val ext = targetPath.substringAfterLast('.', "").lowercase()
+        if (ext == "js" || ext == "mjs") return ReaderAssetCache.createNotFoundResponse()
+
+        val mimeType = getMimeType(targetPath)
+        val rawBytes = try {
+            archive.withForegroundPriority { archive.readBytes(targetPath) }
+        } catch (e: Exception) {
+            if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
+            throw e
+        }
+        if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
+        val bytes = if (ext == "css") {
+            EpubChapterPipeline.sanitizeCss(String(rawBytes, Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
+        } else {
+            rawBytes
+        }
+        buildRangeResponse(mimeType, bytes, requestHeaders)?.let { return it }
+
+        val encoding = if (mimeType.startsWith("text/")) "UTF-8" else null
+        val extraHeaders = if (ext == "svg") ACCEPT_RANGES_HEADER + SVG_SANDBOX_CSP_HEADER else ACCEPT_RANGES_HEADER
+        return ReaderAssetCache.createBytesResponse(
+            mimeType = mimeType,
+            encoding = encoding,
+            bytes = bytes,
+            cacheControl = MEDIA_CACHE_CONTROL,
+            extraHeaders = extraHeaders
+        )
     }
+
+    private fun provideTxtAsset(
+        targetPath: String,
+        chapterParam: Int?,
+    ): WebResourceResponse {
+        if (!isChapterRequestPath(targetPath, chapterParam, allowXhtml = false)) {
+            return ReaderAssetCache.createNotFoundResponse()
+        }
+        val matchedChapter = findMatchedChapter(chaptersProvider(), chapterParam, targetPath)
+            ?: return ReaderAssetCache.createNotFoundResponse()
+        val channel = session.resolveTxtChannel() ?: return ReaderAssetCache.createNotFoundResponse()
+        val bundleJson = session.getOrLoadTxtBundleJson(channel, matchedChapter)
+            ?: return ReaderAssetCache.createNotFoundResponse()
+        if (isClosed.get()) return ReaderAssetCache.createNotFoundResponse()
+        return buildJsonResponse(bundleJson)
+    }
+
+    private fun buildRangeResponse(
+        mimeType: String,
+        bytes: ByteArray,
+        requestHeaders: Map<String, String>?,
+    ): WebResourceResponse? {
+        val rangeHeader = requestHeaders?.entries?.firstOrNull { it.key.equals("Range", ignoreCase = true) }?.value
+        if (rangeHeader == null || !rangeHeader.startsWith("bytes=") || bytes.isEmpty()) return null
+        val parts = rangeHeader.removePrefix("bytes=").trim().split('-')
+        val start = parts.getOrNull(0)?.toLongOrNull() ?: 0L
+        val end = parts.getOrNull(1)?.toLongOrNull() ?: (bytes.size - 1L)
+        val safeStart = start.coerceIn(0L, bytes.size - 1L).toInt()
+        val safeEnd = end.coerceIn(safeStart.toLong(), bytes.size - 1L).toInt()
+        val chunkLen = safeEnd - safeStart + 1
+        return WebResourceResponse(mimeType, null, ByteArrayInputStream(bytes, safeStart, chunkLen)).apply {
+            setStatusCodeAndReasonPhrase(206, "Partial Content")
+            responseHeaders = mapOf(
+                "Content-Range" to "bytes $safeStart-$safeEnd/${bytes.size}",
+                "Content-Length" to chunkLen.toString(),
+                "Accept-Ranges" to "bytes",
+                "Cache-Control" to MEDIA_CACHE_CONTROL
+            )
+        }
+    }
+
+    private fun isChapterRequestPath(targetPath: String, chapterParam: Int?, allowXhtml: Boolean): Boolean =
+        chapterParam != null ||
+            (allowXhtml && targetPath.endsWith(".xhtml", ignoreCase = true)) ||
+            targetPath.endsWith(".html", ignoreCase = true) ||
+            targetPath.endsWith(".htm", ignoreCase = true)
+
+    private fun findMatchedChapter(chapters: List<Chapter>, chapterParam: Int?, targetPath: String): Chapter? =
+        chapterParam?.let { idx ->
+            chapters.getOrNull(idx)?.takeIf { it.index == idx } ?: chapters.find { it.index == idx }
+        } ?: chapters.find { it.primaryResourcePath.equals(targetPath, ignoreCase = true) }
 
     private fun provideOnlineAsset(
         targetPath: String,
@@ -743,19 +751,11 @@ class BookAssetProvider(
             )
         }
 
-        val isChapterRequest = chapterParam != null ||
-            targetPath.endsWith(".xhtml", ignoreCase = true) ||
-            targetPath.endsWith(".html", ignoreCase = true) ||
-            targetPath.endsWith(".htm", ignoreCase = true)
-        if (!isChapterRequest) {
+        if (!isChapterRequestPath(targetPath, chapterParam, allowXhtml = true)) {
             return ReaderAssetCache.createNotFoundResponse()
         }
 
-        val chapters = chaptersProvider()
-        val matchedChapter = chapterParam?.let { idx ->
-            chapters.getOrNull(idx)?.takeIf { it.index == idx } ?: chapters.find { it.index == idx }
-        }
-            ?: chapters.find { it.primaryResourcePath.equals(targetPath, ignoreCase = true) }
+        val matchedChapter = findMatchedChapter(chaptersProvider(), chapterParam, targetPath)
             ?: return ReaderAssetCache.createNotFoundResponse()
 
         val result = runBlocking(Dispatchers.IO) {

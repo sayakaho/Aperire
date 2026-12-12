@@ -5,8 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Rect
-import android.os.Handler
-import android.os.Looper
 import android.view.Choreographer
 import android.view.PixelCopy
 import android.view.View
@@ -23,6 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.createBitmap
 import com.dollchestra.aperire.domain.reader.PageTurnAnimation
 import com.dollchestra.aperire.domain.reader.PageTurnLayerMode
@@ -56,7 +56,8 @@ internal class ActivePageTurnState(
 ) {
     var progress: Float by mutableFloatStateOf(initialProgress)
     var anchorYFraction: Float by mutableFloatStateOf(initialAnchorYFraction)
-    var isHoldingForWebPaint: Boolean by mutableStateOf(false)
+    var isHoldingForWebPaint: Boolean = false
+    val imageBitmap: ImageBitmap by lazy(LazyThreadSafetyMode.NONE) { bitmap.asImageBitmap() }
 }
 
 internal interface NativePageTurnHost {
@@ -305,6 +306,16 @@ internal class NativePageTurnController(
 
     fun cancelAndClear() {
         transitionGeneration += 1L
+        clearTransitionRuntimeState()
+    }
+
+    fun dispose() {
+        isDisposed = true
+        cancelAndClear()
+        snapshots.dispose()
+    }
+
+    private fun clearTransitionRuntimeState() {
         animJob?.cancel()
         animJob = null
         holdFallbackJob?.cancel()
@@ -312,12 +323,6 @@ internal class NativePageTurnController(
         isDragging = false
         activeAnimatingToCommit = null
         activeTransition = null
-    }
-
-    fun dispose() {
-        isDisposed = true
-        cancelAndClear()
-        snapshots.dispose()
     }
 
     // endregion
@@ -546,13 +551,7 @@ internal class NativePageTurnController(
         val wasCommitting = activeAnimatingToCommit ?: (state.progress >= PageTurnMath.COMMIT_PROGRESS_THRESHOLD)
         val wasHolding = state.isHoldingForWebPaint
         transitionGeneration += 1L
-        animJob?.cancel()
-        animJob = null
-        holdFallbackJob?.cancel()
-        holdFallbackJob = null
-        isDragging = false
-        activeAnimatingToCommit = null
-        activeTransition = null
+        clearTransitionRuntimeState()
 
         if (!wasHolding) {
             when (state.layerMode) {
@@ -602,20 +601,13 @@ internal class NativePageTurnController(
             delay(WEB_PAINT_HANDOFF_TIMEOUT_MS)
             releaseOnce()
         }
-        val reqId = ++visualStateRequestId
-        runCatching {
-            wv.postVisualStateCallback(
-                reqId,
-                object : WebView.VisualStateCallback() {
-                    override fun onComplete(requestId: Long) {
-                        if (transitionGeneration != gen) return
-                        Choreographer.getInstance().postFrameCallback { releaseOnce() }
-                    }
-                },
-            )
-        }.onFailure {
-            releaseOnce()
-        }
+        postVisualStateFrames(
+            webView = wv,
+            extraVsyncFrames = 1,
+            isValid = { !isDisposed && transitionGeneration == gen },
+            onReady = releaseOnce,
+            onFailure = releaseOnce,
+        )
     }
 
     private fun scheduleIdleCapture() {
@@ -626,23 +618,45 @@ internal class NativePageTurnController(
         if (snapshots.currentBitmapFor(expected) != null) return
 
         val gen = snapshots.nextGeneration()
+        // 等待 2 个 VSync 帧，确保刚退场的封面/指示器/设置 Sheet 与新页都已在 Window Surface 上完成净空合成。
+        postVisualStateFrames(
+            webView = wv,
+            extraVsyncFrames = 2,
+            isValid = { !isDisposed && snapshots.currentGeneration == gen },
+            onReady = { captureAfterVisualFrames(gen) },
+        )
+    }
+
+    private fun postVisualStateFrames(
+        webView: ReaderWebView,
+        extraVsyncFrames: Int,
+        isValid: () -> Boolean,
+        onReady: () -> Unit,
+        onFailure: (() -> Unit)? = null,
+    ) {
         val reqId = ++visualStateRequestId
         runCatching {
-            wv.postVisualStateCallback(
+            webView.postVisualStateCallback(
                 reqId,
                 object : WebView.VisualStateCallback() {
                     override fun onComplete(requestId: Long) {
-                        if (isDisposed || snapshots.currentGeneration != gen) return
-                        // 等待 2 个 VSync 帧，确保刚退场的封面/指示器/设置 Sheet 与新页都已在 Window Surface 上完成净空合成。
-                        Choreographer.getInstance().postFrameCallback {
-                            if (isDisposed || snapshots.currentGeneration != gen) return@postFrameCallback
-                            Choreographer.getInstance().postFrameCallback {
-                                captureAfterVisualFrames(gen)
-                            }
-                        }
+                        if (!isValid()) return
+                        postVsyncFrames(extraVsyncFrames, isValid, onReady)
                     }
                 },
             )
+        }.onFailure {
+            onFailure?.invoke()
+        }
+    }
+
+    private fun postVsyncFrames(remaining: Int, isValid: () -> Boolean, onReady: () -> Unit) {
+        if (remaining <= 0) {
+            if (isValid()) onReady()
+            return
+        }
+        Choreographer.getInstance().postFrameCallback {
+            if (isValid()) postVsyncFrames(remaining - 1, isValid, onReady)
         }
     }
 
@@ -689,7 +703,8 @@ private class PageSnapshotStore(
     private val activeBitmapProvider: () -> Bitmap?,
     private val isCaptureAllowedProvider: () -> Boolean,
 ) {
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler get() = EngineMainLooper.handler
+    private val locationBuffer = IntArray(2)
     private var currentSlot: SnapshotSlot? = null
     private var prevSlot: SnapshotSlot? = null
     private var spareBitmap: Bitmap? = null
@@ -816,12 +831,11 @@ private class PageSnapshotStore(
     ): Rect? {
         if (decorView == null || !webView.isAttachedToWindow) return null
         if (key.width <= 1 || key.height <= 1) return null
-        val loc = IntArray(2)
-        webView.getLocationInWindow(loc)
-        val left = loc[0].coerceIn(0, (decorView.width - 1).coerceAtLeast(0))
-        val top = loc[1].coerceIn(0, (decorView.height - 1).coerceAtLeast(0))
-        val right = (loc[0] + key.width).coerceAtMost(decorView.width)
-        val bottom = (loc[1] + key.height).coerceAtMost(decorView.height)
+        webView.getLocationInWindow(locationBuffer)
+        val left = locationBuffer[0].coerceIn(0, (decorView.width - 1).coerceAtLeast(0))
+        val top = locationBuffer[1].coerceIn(0, (decorView.height - 1).coerceAtLeast(0))
+        val right = (locationBuffer[0] + key.width).coerceAtMost(decorView.width)
+        val bottom = (locationBuffer[1] + key.height).coerceAtMost(decorView.height)
         return if (right - left > 1 && bottom - top > 1) Rect(left, top, right, bottom) else null
     }
 

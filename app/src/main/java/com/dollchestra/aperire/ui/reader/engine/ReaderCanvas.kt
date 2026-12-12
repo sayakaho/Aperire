@@ -36,6 +36,8 @@ import com.dollchestra.aperire.domain.reader.TtsHighlightTarget
 import com.dollchestra.aperire.ui.reader.BookContentState
 import com.dollchestra.aperire.ui.reader.ReaderUiState
 
+private class BooleanLatch(var latched: Boolean)
+
 interface ReaderEngineHandle {
     fun clearSelection()
     fun locateTtsHighlight(target: TtsHighlightTarget)
@@ -128,13 +130,11 @@ fun ReaderCanvas(
         dampedPullController.reset()
     }
 
-    // 封面飞书结束后挂载底层 WebView 静默就绪；封面盖在上方时保持 0.01f 避免 HWUI 节流 rAF。
-    var isWebMounted by remember(sessionKey) { mutableStateOf(!isCover) }
-    val shouldMountWeb = !isCover || (!isLoading && !isCoverFlightActive)
-    LaunchedEffect(sessionKey, hasChapters, shouldMountWeb) {
-        if (!isWebMounted && hasChapters && shouldMountWeb) {
-            isWebMounted = true
-        }
+    // 封面飞书结束后当帧直出挂载底层 WebView 静默就绪；封面盖在上方时保持 0.01f 避免 HWUI 节流 rAF。
+    val webMountedLatch = remember(sessionKey) { BooleanLatch(!isCover) }
+    val shouldMountWeb = hasChapters && (webMountedLatch.latched || !isCover || (!isLoading && !isCoverFlightActive))
+    if (shouldMountWeb) {
+        webMountedLatch.latched = true
     }
 
     var isCoverOverlayMounted by remember(sessionKey) { mutableStateOf(isCover) }
@@ -142,7 +142,7 @@ fun ReaderCanvas(
 
     Box(modifier = modifier.fillMaxSize()) {
         pageWrapper {
-            if (isWebMounted && hasChapters) {
+            if (shouldMountWeb) {
                 ReaderWebCanvas(
                     state = state,
                     dampedPullController = dampedPullController,

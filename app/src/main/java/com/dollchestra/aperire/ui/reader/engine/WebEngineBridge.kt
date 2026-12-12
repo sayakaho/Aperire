@@ -11,6 +11,25 @@ import com.dollchestra.aperire.domain.reader.ReaderOutboundEvent
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
+ * 引擎包内共享的主线程 Handler，按需懒初始化以保持纯 JVM 单元测试免依赖 Android Looper。
+ */
+internal object EngineMainLooper {
+    val handler: Handler by lazy { Handler(Looper.getMainLooper()) }
+
+    inline fun runOnMain(crossinline block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            handler.post { block() }
+        }
+    }
+
+    fun post(block: () -> Unit) {
+        handler.post(block)
+    }
+}
+
+/**
  * 原生向 Web Reader 下发控制指令的执行器（Inbound Bridge Commander）。
  *
  * 将领域层强类型入站指令直接序列化为 JavaScript 对象字面量注入 `window.onReaderCommand`，
@@ -18,11 +37,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 object WebBridgeCommander {
     private const val TAG = "WebBridgeCommander"
-    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     fun sendCommand(webView: WebView?, command: ReaderInboundCommand) {
         if (webView == null) return
-        val run = Runnable {
+        EngineMainLooper.runOnMain {
             runCatching {
                 val currentUrl = webView.url
                 if (currentUrl != null && !ReaderAssetCache.isReaderVirtualOrigin(currentUrl)) {
@@ -37,11 +55,6 @@ object WebBridgeCommander {
                     Log.w(TAG, "Failed to send command ${command::class.simpleName} to WebView: ${e.message}", e)
                 }
             }
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            run.run()
-        } else {
-            mainHandler.post(run)
         }
     }
 }
@@ -78,7 +91,7 @@ class WebBridgeHandler(
             isProgressScheduled = false
         }
         if (dispatchToMain == null && hasPostedToMainHandler.getAndSet(false)) {
-            runCatching { mainHandler.removeCallbacksAndMessages(dispatchToken) }
+            runCatching { EngineMainLooper.handler.removeCallbacksAndMessages(dispatchToken) }
         }
     }
 
@@ -136,7 +149,7 @@ class WebBridgeHandler(
             }
         } else {
             hasPostedToMainHandler.set(true)
-            val posted = mainHandler.postDelayed(
+            val posted = EngineMainLooper.handler.postDelayed(
                 {
                     if (activeFlag.get()) {
                         block()
@@ -167,7 +180,6 @@ class WebBridgeHandler(
 
     companion object {
         private const val TAG = "WebBridgeHandler"
-        private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
         const val EVENT_NAV_ACK = "NAV_ACK"
         const val EVENT_PROGRESS_CHANGED = "PROGRESS_CHANGED"

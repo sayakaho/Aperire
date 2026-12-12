@@ -4,7 +4,6 @@ import android.util.Log
 import android.webkit.WebView
 import com.dollchestra.aperire.domain.book.Chapter
 import com.dollchestra.aperire.domain.reader.ChapterSeekMode
-import com.dollchestra.aperire.domain.reader.EpubSliceMapper
 import com.dollchestra.aperire.domain.reader.HapticFeedbackType
 import com.dollchestra.aperire.domain.reader.NavigationDirection
 import com.dollchestra.aperire.domain.reader.READER_VIRTUAL_ORIGIN
@@ -38,7 +37,22 @@ data class PendingChapterDispatch(
     val initialCharOffset: Int,
     val targetImagePath: String? = null,
     val conservativePreload: Boolean = false,
-)
+) {
+    internal val toEnd: Boolean get() = initialCharOffset == Int.MAX_VALUE
+    internal val isInitialAtFirstPage: Boolean get() = !toEnd && initialProgress <= 0.05f
+
+    internal fun toNavigateCommand(direction: NavigationDirection): ReaderInboundCommand.Navigate =
+        ReaderInboundCommand.Navigate(
+            requestId = seekRequestId,
+            chapterIndex = chapter.index,
+            url = BookAssetProvider.buildChapterUrl(bookUuid, chapter),
+            direction = direction,
+            toEnd = toEnd,
+            initialProgress = initialProgress,
+            initialCharOffset = initialCharOffset,
+            targetImagePath = targetImagePath,
+        )
+}
 
 /**
  * Web 渲染引擎生命周期状态机（常驻 App Shell 模式）。
@@ -124,11 +138,15 @@ class WebEngineController : ReaderEngineHandle {
     private val _paintedBookUuid = MutableStateFlow<String?>(null)
     val paintedBookUuid: StateFlow<String?> = _paintedBookUuid.asStateFlow()
 
+    private val _visualStyleSignature = MutableStateFlow(0)
+    val visualStyleSignature: StateFlow<Int> = _visualStyleSignature.asStateFlow()
+
     val currentPhase: WebEnginePhase get() = _phase.value
     val isReady: Boolean get() = _phase.value is WebEnginePhase.Ready
     val isSelectionActive: Boolean get() = _selectionActive.value
 
     private var appliedStyleSnapshot: WarmedShellStyleSnapshot? = null
+    private var appliedStyleInput: PendingSettingsInput? = null
     private var lastSettingsInput: PendingSettingsInput? = null
     private var configuredBookUuid: String? = null
     private var configuredChapterCount: Int = -1
@@ -193,6 +211,7 @@ class WebEngineController : ReaderEngineHandle {
             is WebEnginePhase.Ready -> if (forceReload) {
                 resetConfiguredBook()
                 appliedStyleSnapshot = null
+                appliedStyleInput = null
                 _selectionActive.value = false
                 _paintedBookUuid.value = null
                 WebEnginePhase.AwaitingLoad(lastKnownChapterIndex = fallbackChapterIndex ?: current.activeChapterIndex)
@@ -240,6 +259,7 @@ class WebEngineController : ReaderEngineHandle {
             else -> {
                 resetConfiguredBook()
                 appliedStyleSnapshot = null
+                appliedStyleInput = null
                 _paintedBookUuid.value = null
                 Triple(null, emptyList(), currentKnownChapterIndex())
             }
@@ -252,6 +272,7 @@ class WebEngineController : ReaderEngineHandle {
                 activeBookUuid = "",
             )
             appliedStyleSnapshot = warmedStyleSnapshot
+            appliedStyleInput = null
             lastSettingsInput?.let { input ->
                 dispatchSettings(
                     settings = input.settings,
@@ -270,8 +291,7 @@ class WebEngineController : ReaderEngineHandle {
 
         if (isShellLoading) {
             pending?.let {
-                val toEnd = it.initialCharOffset == Int.MAX_VALUE
-                transport.updateBoundaryState(isAtFirstPage = !toEnd && it.initialProgress <= 0.05f, isAtLastPage = toEnd)
+                transport.updateBoundaryState(isAtFirstPage = it.isInitialAtFirstPage, isAtLastPage = it.toEnd)
             }
             _phase.value = WebEnginePhase.LoadingDocument(
                 generation = nextGeneration++,
@@ -299,6 +319,7 @@ class WebEngineController : ReaderEngineHandle {
         val lastChapter = currentKnownChapterIndex()
         resetConfiguredBook()
         appliedStyleSnapshot = null
+        appliedStyleInput = null
         _phase.value = WebEnginePhase.Detached(lastKnownChapterIndex = lastChapter)
     }
 
@@ -338,8 +359,11 @@ class WebEngineController : ReaderEngineHandle {
         resolvedLayout: ResolvedWritingLayout = ResolvedWritingLayout.HORIZONTAL_LTR,
         virtualOrigin: String = READER_VIRTUAL_ORIGIN,
     ) {
-        lastSettingsInput = PendingSettingsInput(settings, bgHex, fgHex, isDark, resolvedLayout)
-        appliedStyleSnapshot = buildStyleSnapshot(settings, bgHex, fgHex, isDark, resolvedLayout, virtualOrigin)
+        val input = PendingSettingsInput(settings, bgHex, fgHex, isDark, resolvedLayout)
+        lastSettingsInput = input
+        appliedStyleInput = input
+        appliedStyleSnapshot = WarmedShellStyleSnapshot.from(settings, bgHex, fgHex, isDark, resolvedLayout, virtualOrigin)
+        refreshVisualStyleSignature()
     }
 
     fun dispatchSettings(
@@ -351,14 +375,18 @@ class WebEngineController : ReaderEngineHandle {
         force: Boolean = false,
         virtualOrigin: String = hostBridge?.virtualOrigin ?: READER_VIRTUAL_ORIGIN,
     ) {
-        lastSettingsInput = PendingSettingsInput(settings, bgHex, fgHex, isDark, resolvedLayout)
-        val targetSnapshot = buildStyleSnapshot(settings, bgHex, fgHex, isDark, resolvedLayout, virtualOrigin)
+        val input = PendingSettingsInput(settings, bgHex, fgHex, isDark, resolvedLayout)
+        if (!force && appliedStyleInput == input && appliedStyleSnapshot != null) return
+        lastSettingsInput = input
+        val targetSnapshot = WarmedShellStyleSnapshot.from(settings, bgHex, fgHex, isDark, resolvedLayout, virtualOrigin)
         val commands = targetSnapshot.diffCommandsFrom(
             previous = appliedStyleSnapshot,
             force = force,
             resolveCustomCss = { hostBridge?.resolveCustomCss().orEmpty() },
         )
         appliedStyleSnapshot = targetSnapshot
+        appliedStyleInput = input
+        refreshVisualStyleSignature()
         for (command in commands) sendCommandOrQueue(command)
     }
 
@@ -392,6 +420,7 @@ class WebEngineController : ReaderEngineHandle {
         )
         if (lastSearchHighlightsCommand == command) return
         lastSearchHighlightsCommand = command
+        refreshVisualStyleSignature()
         sendCommandOrQueue(command)
     }
 
@@ -412,6 +441,7 @@ class WebEngineController : ReaderEngineHandle {
         )
         if (lastTtsHighlightCommand == command) return
         lastTtsHighlightCommand = command
+        refreshVisualStyleSignature()
         sendCommandOrQueue(command)
     }
 
@@ -442,8 +472,6 @@ class WebEngineController : ReaderEngineHandle {
             targetImagePath = targetImagePath,
             conservativePreload = conservativePreload,
         )
-        val toEnd = initialCharOffset == Int.MAX_VALUE
-        val isAtFirstPage = !toEnd && initialProgress <= 0.05f
         val configureCmd = buildConfigureCommandIfNeeded(bookUuid, chapters, minIdx, conservativePreload)
 
         when (val current = _phase.value) {
@@ -455,7 +483,7 @@ class WebEngineController : ReaderEngineHandle {
             }
             is WebEnginePhase.AwaitingLoad -> {
                 val activeTransport = transport ?: return
-                activeTransport.updateBoundaryState(isAtFirstPage = isAtFirstPage, isAtLastPage = toEnd)
+                activeTransport.updateBoundaryState(isAtFirstPage = dispatch.isInitialAtFirstPage, isAtLastPage = dispatch.toEnd)
                 val baseQueue = retainStyleCommands(current.queuedCommands)
                 _phase.value = WebEnginePhase.LoadingDocument(
                     generation = nextGeneration++,
@@ -468,20 +496,14 @@ class WebEngineController : ReaderEngineHandle {
             }
             is WebEnginePhase.LoadingDocument -> {
                 val activeTransport = transport ?: return
-                activeTransport.updateBoundaryState(isAtFirstPage = isAtFirstPage, isAtLastPage = toEnd)
+                activeTransport.updateBoundaryState(isAtFirstPage = dispatch.isInitialAtFirstPage, isAtLastPage = dispatch.toEnd)
                 val baseQueue = retainStyleCommands(current.queuedCommands)
                 _phase.value = current.copy(
                     pendingNavigate = dispatch,
                     queuedCommands = appendOptionalCommand(baseQueue, configureCmd),
                 )
             }
-            is WebEnginePhase.Ready -> dispatchReadySeek(
-                current = current,
-                dispatch = dispatch,
-                configureCmd = configureCmd,
-                isAtFirstPage = isAtFirstPage,
-                toEnd = toEnd,
-            )
+            is WebEnginePhase.Ready -> dispatchReadySeek(current, dispatch, configureCmd)
         }
     }
 
@@ -489,8 +511,6 @@ class WebEngineController : ReaderEngineHandle {
         current: WebEnginePhase.Ready,
         dispatch: PendingChapterDispatch,
         configureCmd: ReaderInboundCommand.ConfigureBook?,
-        isAtFirstPage: Boolean,
-        toEnd: Boolean,
     ) {
         val activeTransport = transport ?: return
         val direction = if (current.activeBookUuid == dispatch.bookUuid) {
@@ -502,7 +522,7 @@ class WebEngineController : ReaderEngineHandle {
         } else {
             NavigationDirection.JUMP
         }
-        activeTransport.updateBoundaryState(isAtFirstPage = isAtFirstPage, isAtLastPage = toEnd)
+        activeTransport.updateBoundaryState(isAtFirstPage = dispatch.isInitialAtFirstPage, isAtLastPage = dispatch.toEnd)
         if (configureCmd != null) {
             activeTransport.sendCommand(configureCmd)
             lastBookBoundariesCommand?.let(activeTransport::sendCommand)
@@ -511,18 +531,7 @@ class WebEngineController : ReaderEngineHandle {
             _paintedBookUuid.value = null
             _phase.value = current.copy(activeBookUuid = dispatch.bookUuid)
         }
-        activeTransport.sendCommand(
-            ReaderInboundCommand.Navigate(
-                requestId = dispatch.seekRequestId,
-                chapterIndex = dispatch.chapter.index,
-                url = BookAssetProvider.buildChapterUrl(dispatch.bookUuid, dispatch.chapter),
-                direction = direction,
-                toEnd = toEnd,
-                initialProgress = dispatch.initialProgress,
-                initialCharOffset = dispatch.initialCharOffset,
-                targetImagePath = dispatch.targetImagePath,
-            )
-        )
+        activeTransport.sendCommand(dispatch.toNavigateCommand(direction))
     }
 
     private fun appendOptionalCommand(
@@ -643,18 +652,18 @@ class WebEngineController : ReaderEngineHandle {
         if (!loading.isPageFinished || !loading.isInitReady) return
         val activeTransport = transport ?: return
 
-        val forcedStyleCommands = lastSettingsInput?.let { input ->
-            val snapshot = buildStyleSnapshot(
-                settings = input.settings,
-                bgHex = input.bgHex,
-                fgHex = input.fgHex,
-                isDark = input.isDark,
-                resolvedLayout = input.resolvedLayout,
-                virtualOrigin = hostBridge?.virtualOrigin ?: READER_VIRTUAL_ORIGIN,
-            )
-            appliedStyleSnapshot = snapshot
-            snapshot.diffCommandsFrom(previous = null, force = true) { hostBridge?.resolveCustomCss().orEmpty() }
-        }.orEmpty()
+        val forcedStyleCommands = (
+            appliedStyleSnapshot ?: lastSettingsInput?.let { input ->
+                WarmedShellStyleSnapshot.from(
+                    settings = input.settings,
+                    bgHex = input.bgHex,
+                    fgHex = input.fgHex,
+                    isDark = input.isDark,
+                    resolvedLayout = input.resolvedLayout,
+                    virtualOrigin = hostBridge?.virtualOrigin ?: READER_VIRTUAL_ORIGIN,
+                ).also { appliedStyleSnapshot = it }
+            }
+        )?.diffCommandsFrom(previous = null, force = true) { hostBridge?.resolveCustomCss().orEmpty() }.orEmpty()
 
         val settled = _phase.value as? WebEnginePhase.LoadingDocument ?: return
         if (settled.generation != loading.generation) return
@@ -676,18 +685,7 @@ class WebEngineController : ReaderEngineHandle {
                     add(cfg)
                 }
                 removeAll { it is ReaderInboundCommand.Navigate }
-                add(
-                    ReaderInboundCommand.Navigate(
-                        requestId = pendingNav.seekRequestId,
-                        chapterIndex = pendingNav.chapter.index,
-                        url = BookAssetProvider.buildChapterUrl(pendingNav.bookUuid, pendingNav.chapter),
-                        direction = NavigationDirection.JUMP,
-                        toEnd = pendingNav.initialCharOffset == Int.MAX_VALUE,
-                        initialProgress = pendingNav.initialProgress,
-                        initialCharOffset = pendingNav.initialCharOffset,
-                        targetImagePath = pendingNav.targetImagePath,
-                    )
-                )
+                add(pendingNav.toNavigateCommand(NavigationDirection.JUMP))
             }
         }.sortedBy(::commandTopologicalOrder)
 
@@ -747,21 +745,12 @@ class WebEngineController : ReaderEngineHandle {
         configuredConservativePreload = false
     }
 
-    private fun buildStyleSnapshot(
-        settings: ReadingSettings,
-        bgHex: String,
-        fgHex: String,
-        isDark: Boolean,
-        resolvedLayout: ResolvedWritingLayout,
-        virtualOrigin: String,
-    ): WarmedShellStyleSnapshot = WarmedShellStyleSnapshot(
-        customCssTimestamp = settings.customCssTimestamp,
-        chineseConversion = settings.chineseConversion,
-        paletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark, settings.darkImageMode),
-        typographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualOrigin),
-        pageModeCommand = EpubSliceMapper.createPageModeCommand(settings, resolvedLayout),
-        gesturesCommand = EpubSliceMapper.createGesturesCommand(settings),
-    )
+    private fun refreshVisualStyleSignature() {
+        var hash = appliedStyleSnapshot?.visualSignatureHash() ?: 0
+        hash = 31 * hash + (lastSearchHighlightsCommand?.hashCode() ?: 0)
+        hash = 31 * hash + (lastTtsHighlightCommand?.hashCode() ?: 0)
+        _visualStyleSignature.value = hash
+    }
 
     private fun buildConfigureCommandIfNeeded(
         bookUuid: String,

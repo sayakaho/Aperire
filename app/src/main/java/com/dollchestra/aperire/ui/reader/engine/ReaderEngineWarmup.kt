@@ -8,7 +8,6 @@ import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
-import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
@@ -273,6 +272,33 @@ data class WarmedShellStyleSnapshot(
             add(ReaderInboundCommand.ReloadChapter)
         }
     }
+
+    internal fun visualSignatureHash(): Int {
+        var hash = customCssTimestamp.hashCode()
+        hash = 31 * hash + chineseConversion.hashCode()
+        hash = 31 * hash + (paletteCommand?.hashCode() ?: 0)
+        hash = 31 * hash + (typographyCommand?.hashCode() ?: 0)
+        hash = 31 * hash + (pageModeCommand?.hashCode() ?: 0)
+        return hash
+    }
+
+    companion object {
+        fun from(
+            settings: ReadingSettings,
+            bgHex: String,
+            fgHex: String,
+            isDark: Boolean,
+            resolvedLayout: ResolvedWritingLayout,
+            virtualOrigin: String = READER_VIRTUAL_ORIGIN,
+        ): WarmedShellStyleSnapshot = WarmedShellStyleSnapshot(
+            customCssTimestamp = settings.customCssTimestamp,
+            chineseConversion = settings.chineseConversion,
+            paletteCommand = EpubSliceMapper.createPaletteCommand(bgHex, fgHex, isDark, settings.darkImageMode),
+            typographyCommand = EpubSliceMapper.createTypographyCommand(settings, virtualOrigin),
+            pageModeCommand = EpubSliceMapper.createPageModeCommand(settings, resolvedLayout),
+            gesturesCommand = EpubSliceMapper.createGesturesCommand(settings),
+        )
+    }
 }
 
 data class AcquiredReaderWebView(
@@ -303,15 +329,23 @@ object ReaderEngineWarmup {
     private class PooledShellEntry(
         val webView: ReaderWebView,
         val bridgeRouter: ReaderBridgeRouter,
-        val poolBridgeHandler: WebBridgeHandler,
+        appContext: Context,
         @Volatile var isPageFinished: Boolean = false,
         @Volatile var isInitReady: Boolean = false,
         @Volatile var warmedStyleSnapshot: WarmedShellStyleSnapshot? = null,
-    )
+    ) {
+        val poolBridgeHandler: WebBridgeHandler = WebBridgeHandler(onEvent = { event ->
+            if (event is ReaderOutboundEvent.InitReady) {
+                isInitReady = true
+                if (pooledShell === this && warmedStyleSnapshot == null) {
+                    dispatchStyleSyncToPooledShell(appContext, this, forceInitial = true)
+                }
+            }
+        })
+    }
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val blankWebViewClient = WebViewClient()
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val isStaticWarmed = AtomicBoolean(false)
     private val inFlightDataPrewarms = ConcurrentHashMap<Long, Job>()
     private val renderProcessCrashes = AtomicInteger(0)
@@ -359,7 +393,7 @@ object ReaderEngineWarmup {
         if (poolWarmupDisabled) return
         val appContext = context.applicationContext
         if (pooledShell != null) return
-        mainHandler.post {
+        EngineMainLooper.post {
             if (!poolWarmupDisabled && pooledShell == null) createPooledWebViewNow(appContext)
         }
     }
@@ -468,18 +502,15 @@ object ReaderEngineWarmup {
         val isReusableShell = shellReadyNow || acquired.isShellLoading
         if (canReuseInPool && isReusableShell) {
             WebBridgeCommander.sendCommand(webView, ReaderInboundCommand.ResetStage(preserveCache = false))
-            val entryHolder = arrayOfNulls<PooledShellEntry>(1)
-            val newPoolHandler = createPoolBridgeHandler(appContext, entryHolder)
             val entry = PooledShellEntry(
                 webView = webView,
                 bridgeRouter = acquired.bridgeRouter,
-                poolBridgeHandler = newPoolHandler,
+                appContext = appContext,
                 isPageFinished = shellReadyNow || acquired.isPageFinished,
                 isInitReady = shellReadyNow || acquired.isInitReady,
                 warmedStyleSnapshot = appliedStyleSnapshot ?: acquired.warmedStyleSnapshot,
             )
-            entryHolder[0] = entry
-            acquired.bridgeRouter.delegate = newPoolHandler
+            acquired.bridgeRouter.delegate = entry.poolBridgeHandler
             webView.webChromeClient = null
             webView.webViewClient = createPoolWebViewClient(appContext, entry)
             webView.clearHistory()
@@ -496,13 +527,7 @@ object ReaderEngineWarmup {
     fun trimMemory(level: Int) {
         BookSessionPool.trimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
-            val dispose = Runnable {
-                val entry = pooledShell ?: return@Runnable
-                pooledShell = null
-                entry.poolBridgeHandler.deactivate()
-                destroyWebView(entry.webView, entry.bridgeRouter)
-            }
-            if (Looper.myLooper() == Looper.getMainLooper()) dispose.run() else mainHandler.post(dispose)
+            EngineMainLooper.runOnMain { disposePooledShell(clearCache = false) }
         }
     }
 
@@ -524,13 +549,7 @@ object ReaderEngineWarmup {
         val changed = poolWarmupDisabled != disabled
         poolWarmupDisabled = disabled
         if (disabled) {
-            val dispose = Runnable {
-                val entry = pooledShell ?: return@Runnable
-                pooledShell = null
-                entry.poolBridgeHandler.deactivate()
-                destroyWebView(entry.webView, entry.bridgeRouter)
-            }
-            if (Looper.myLooper() == Looper.getMainLooper()) dispose.run() else mainHandler.post(dispose)
+            EngineMainLooper.runOnMain { disposePooledShell(clearCache = false) }
         } else if (changed) {
             ensurePoolWarmedOnIdle(context.applicationContext)
         }
@@ -544,7 +563,7 @@ object ReaderEngineWarmup {
         val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         val effective = debuggable || enabled
         if (!effective && !hasAppliedWebViewDebugging && pooledShell == null) return
-        val apply = Runnable {
+        EngineMainLooper.runOnMain {
             runCatching {
                 WebView.setWebContentsDebuggingEnabled(effective)
                 hasAppliedWebViewDebugging = true
@@ -552,20 +571,13 @@ object ReaderEngineWarmup {
                 AppLog.w(TAG, "Failed to update WebView remote debugging=$effective", error)
             }
         }
-        if (Looper.myLooper() == Looper.getMainLooper()) apply.run() else mainHandler.post(apply)
     }
 
     fun resetEngineAndCache(context: Context) {
         val appContext = context.applicationContext
         BookSessionPool.trimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
-        val reset = Runnable {
-            val entry = pooledShell
-            pooledShell = null
-            if (entry != null) {
-                entry.poolBridgeHandler.deactivate()
-                runCatching { entry.webView.clearCache(true) }
-                destroyWebView(entry.webView, entry.bridgeRouter)
-            } else {
+        EngineMainLooper.runOnMain {
+            if (!disposePooledShell(clearCache = true)) {
                 runCatching {
                     WebView(appContext).apply {
                         clearCache(true)
@@ -578,13 +590,21 @@ object ReaderEngineWarmup {
                 schedulePooledWebViewCreation(appContext)
             }
         }
-        if (Looper.myLooper() == Looper.getMainLooper()) reset.run() else mainHandler.post(reset)
     }
 
     fun syncSettingsToPooledShell(context: Context) {
         val entry = pooledShell ?: return
         if (!entry.isInitReady) return
         dispatchStyleSyncToPooledShell(context.applicationContext, entry, forceInitial = false)
+    }
+
+    private fun disposePooledShell(clearCache: Boolean): Boolean {
+        val entry = pooledShell ?: return false
+        pooledShell = null
+        entry.poolBridgeHandler.deactivate()
+        if (clearCache) runCatching { entry.webView.clearCache(true) }
+        destroyWebView(entry.webView, entry.bridgeRouter)
+        return true
     }
 
     private fun dispatchStyleSyncToPooledShell(
@@ -603,20 +623,14 @@ object ReaderEngineWarmup {
             } else {
                 ResolvedWritingLayout.HORIZONTAL_LTR
             }
-            val targetSnapshot = WarmedShellStyleSnapshot(
-                customCssTimestamp = settings.customCssTimestamp,
-                chineseConversion = settings.chineseConversion,
-                paletteCommand = EpubSliceMapper.createPaletteCommand(
-                    bgHex = colors.background.toRgbHex(),
-                    fgHex = colors.onBackground.toRgbHex(),
-                    isDark = colors.isDark,
-                    darkImageMode = settings.darkImageMode,
-                ),
-                typographyCommand = EpubSliceMapper.createTypographyCommand(settings, READER_VIRTUAL_ORIGIN),
-                pageModeCommand = EpubSliceMapper.createPageModeCommand(settings, resolvedLayout),
-                gesturesCommand = EpubSliceMapper.createGesturesCommand(settings),
+            val targetSnapshot = WarmedShellStyleSnapshot.from(
+                settings = settings,
+                bgHex = colors.background.toRgbHex(),
+                fgHex = colors.onBackground.toRgbHex(),
+                isDark = colors.isDark,
+                resolvedLayout = resolvedLayout,
             )
-            mainHandler.post {
+            EngineMainLooper.post {
                 if (pooledShell !== entry || !entry.isInitReady) return@post
                 val prev = entry.warmedStyleSnapshot
                 if (!forceInitial && prev == targetSnapshot) return@post
@@ -628,19 +642,6 @@ object ReaderEngineWarmup {
             }
         }
     }
-
-    private fun createPoolBridgeHandler(
-        appContext: Context,
-        entryHolder: Array<PooledShellEntry?>,
-    ): WebBridgeHandler = WebBridgeHandler(onEvent = { event ->
-        if (event is ReaderOutboundEvent.InitReady) {
-            val entry = entryHolder[0] ?: return@WebBridgeHandler
-            entry.isInitReady = true
-            if (pooledShell === entry && entry.warmedStyleSnapshot == null) {
-                dispatchStyleSyncToPooledShell(appContext, entry, forceInitial = true)
-            }
-        }
-    })
 
     private fun destroyWebView(webView: ReaderWebView, bridgeRouter: ReaderBridgeRouter) {
         bridgeRouter.delegate = null
@@ -654,9 +655,7 @@ object ReaderEngineWarmup {
     private fun createPooledWebViewNow(appContext: Context) {
         if (poolWarmupDisabled || pooledShell != null) return
         runCatching {
-            val entryHolder = arrayOfNulls<PooledShellEntry>(1)
-            val poolHandler = createPoolBridgeHandler(appContext, entryHolder)
-            val router = ReaderBridgeRouter(poolHandler)
+            val router = ReaderBridgeRouter()
             val webView = createConfiguredWebView(MutableContextWrapper(appContext), router)
             val metrics = appContext.resources.displayMetrics
             if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
@@ -666,8 +665,8 @@ object ReaderEngineWarmup {
                 )
                 webView.layout(0, 0, metrics.widthPixels, metrics.heightPixels)
             }
-            val entry = PooledShellEntry(webView, router, poolHandler)
-            entryHolder[0] = entry
+            val entry = PooledShellEntry(webView, router, appContext)
+            router.delegate = entry.poolBridgeHandler
             webView.webViewClient = createPoolWebViewClient(appContext, entry)
             pooledShell = entry
             webView.loadUrl(ReaderAssetCache.SHELL_URL)
@@ -677,7 +676,7 @@ object ReaderEngineWarmup {
     private fun schedulePooledWebViewCreation(appContext: Context) {
         if (poolWarmupDisabled) return
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { schedulePooledWebViewCreation(appContext) }
+            EngineMainLooper.post { schedulePooledWebViewCreation(appContext) }
             return
         }
         if (poolWarmupDisabled || pooledShell != null || isIdleShellScheduled) return
@@ -718,7 +717,7 @@ object ReaderEngineWarmup {
             entry.bridgeRouter.delegate = null
             (view?.parent as? ViewGroup)?.removeView(view)
             view?.destroy()
-            mainHandler.post { schedulePooledWebViewCreation(appContext) }
+            EngineMainLooper.post { schedulePooledWebViewCreation(appContext) }
             return true
         }
     }

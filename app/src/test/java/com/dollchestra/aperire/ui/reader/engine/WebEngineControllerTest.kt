@@ -982,6 +982,78 @@ class WebEngineControllerTest {
         assertEquals(2, transport.sentCommands.size)
     }
 
+    @Test
+    fun testVisualStyleSignatureTracksVisualChangesAndIgnoresGestureOnlyChanges() {
+        val controller = createTestController()
+        val transport = RecordingTransport()
+        val chapters = sampleChapters()
+        val baseSettings = ReadingSettings()
+        controller.seedSettingsSnapshot(
+            settings = baseSettings,
+            bgHex = "#ffffff",
+            fgHex = "#000000",
+            isDark = false
+        )
+        bootToReady(controller, transport, chapters[1], chapters)
+
+        val initialSig = controller.visualStyleSignature.value
+
+        controller.dispatchSettings(
+            settings = baseSettings.copy(tapSidesToTurn = !baseSettings.tapSidesToTurn),
+            bgHex = "#ffffff",
+            fgHex = "#000000",
+            isDark = false
+        )
+        assertEquals(initialSig, controller.visualStyleSignature.value)
+
+        controller.dispatchSettings(
+            settings = baseSettings.copy(darkImageMode = com.dollchestra.aperire.domain.reader.DarkImageMode.DeepDimmed),
+            bgHex = "#ffffff",
+            fgHex = "#000000",
+            isDark = false
+        )
+        val afterVisualChange = controller.visualStyleSignature.value
+        assertNotEquals(initialSig, afterVisualChange)
+
+        controller.setSearchHighlights("keyword", 1, 0, 0, 0)
+        val afterSearch = controller.visualStyleSignature.value
+        assertNotEquals(afterVisualChange, afterSearch)
+
+        controller.setTtsHighlight(1, 0, 0, 5, autoScroll = true)
+        assertNotEquals(afterSearch, controller.visualStyleSignature.value)
+    }
+
+    @Test
+    fun testWarmPoolHitDispatchesStyleDiffWhenSeededSettingsDifferFromPoolSnapshot() {
+        val controller = WebEngineController()
+        val transport = RecordingTransport()
+        val baseSettings = ReadingSettings(fontSizeSp = 18f)
+        val targetSettings = ReadingSettings(fontSizeSp = 22f)
+        val pooledSnapshot = WarmedShellStyleSnapshot.from(
+            settings = baseSettings,
+            bgHex = "#ffffff",
+            fgHex = "#000000",
+            isDark = false,
+            resolvedLayout = com.dollchestra.aperire.domain.reader.ResolvedWritingLayout.HORIZONTAL_LTR
+        )
+
+        controller.seedSettingsSnapshot(
+            settings = targetSettings,
+            bgHex = "#ffffff",
+            fgHex = "#000000",
+            isDark = false
+        )
+        controller.attachTransport(
+            transport = transport,
+            isPageFinished = true,
+            isInitReady = true,
+            isShellLoading = true,
+            warmedStyleSnapshot = pooledSnapshot
+        )
+
+        assertTrue(transport.sentCommands.any { it is ReaderInboundCommand.ApplyTypography })
+    }
+
     companion object {
         private const val BOOK_UUID = "book-1"
     }

@@ -11,18 +11,21 @@ import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -40,17 +43,26 @@ internal fun NativePageTurnOverlay(
     isDark: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    if (transition == null) return
-    val bitmap = transition.bitmap
-    if (bitmap.isRecycled) return
-
+    // 跨翻页常驻复用 AGSL 编译产物，且仅在首次进入 Curl 时按需编译，避免每次翻页重编 SkSL。
     val curlRenderer = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            AgslCurlRenderer()
-        } else {
-            null
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) AgslCurlRenderer() else null
     }
+    val density = LocalDensity.current
+    val coverShadows = remember(density) {
+        with(density) { CoverShadowBrushes(nearWidth = 4.dp.toPx(), farWidth = 24.dp.toPx()) }
+    }
+
+    if (transition == null || transition.bitmap.isRecycled) {
+        curlRenderer?.releaseBitmapRef()
+        return
+    }
+
+    DisposableEffect(curlRenderer) {
+        onDispose { curlRenderer?.releaseBitmapRef() }
+    }
+
+    val bitmap = transition.bitmap
+    val imageBitmap = transition.imageBitmap
 
     Canvas(modifier = modifier.fillMaxSize()) {
         if (bitmap.isRecycled || size.width <= 1f || size.height <= 1f) return@Canvas
@@ -67,14 +79,15 @@ internal fun NativePageTurnOverlay(
 
         when (transition.animation) {
             PageTurnAnimation.Cover -> drawCoverPageTurn(
-                bitmap = bitmap,
+                imageBitmap = imageBitmap,
                 visualReveal = visualReveal,
                 fromRightEdge = fromRightEdge,
                 isDark = isDark,
+                shadows = coverShadows,
             )
 
             PageTurnAnimation.Fade -> drawCrossFadePageTurn(
-                bitmap = bitmap,
+                imageBitmap = imageBitmap,
                 visualReveal = visualReveal,
             )
 
@@ -96,7 +109,7 @@ internal fun NativePageTurnOverlay(
                     )
                 } else {
                     drawFallbackCanvasCurl(
-                        bitmap = bitmap,
+                        imageBitmap = imageBitmap,
                         visualReveal = visualReveal,
                         fromRightEdge = fromRightEdge,
                         paperColor = paperColor,
@@ -114,11 +127,38 @@ internal fun NativePageTurnOverlay(
 
 // region 2. Cover & Cross-Fade Renderers
 
+private class CoverShadowBrushes(
+    val nearWidth: Float,
+    val farWidth: Float,
+) {
+    val rightEdgeFar = Brush.horizontalGradient(
+        colors = listOf(Color.Black, Color.Transparent),
+        startX = 0f,
+        endX = farWidth,
+    )
+    val rightEdgeNear = Brush.horizontalGradient(
+        colors = listOf(Color.Black, Color.Transparent),
+        startX = 0f,
+        endX = nearWidth,
+    )
+    val leftEdgeFar = Brush.horizontalGradient(
+        colors = listOf(Color.Transparent, Color.Black),
+        startX = 0f,
+        endX = farWidth,
+    )
+    val leftEdgeNear = Brush.horizontalGradient(
+        colors = listOf(Color.Transparent, Color.Black),
+        startX = 0f,
+        endX = nearWidth,
+    )
+}
+
 private fun DrawScope.drawCoverPageTurn(
-    bitmap: Bitmap,
+    imageBitmap: ImageBitmap,
     visualReveal: Float,
     fromRightEdge: Boolean,
     isDark: Boolean,
+    shadows: CoverShadowBrushes,
 ) {
     val w = size.width
     val h = size.height
@@ -128,7 +168,6 @@ private fun DrawScope.drawCoverPageTurn(
         fromRightEdge = fromRightEdge,
     )
 
-    // 底层静止页的柔和环境暗角：仅覆盖露出的底层区域，随揭开平滑消散。
     val maxScrimAlpha = if (isDark) 0.28f else 0.14f
     val scrimAlpha = (1f - visualReveal).coerceIn(0f, 1f) * maxScrimAlpha
     if (scrimAlpha > 0.002f) {
@@ -136,80 +175,51 @@ private fun DrawScope.drawCoverPageTurn(
         val exposedRight = if (fromRightEdge) w else offsetX.coerceIn(0f, w)
         if (exposedRight > exposedLeft) {
             drawRect(
-                color = Color.Black.copy(alpha = scrimAlpha),
+                color = Color.Black,
                 topLeft = Offset(exposedLeft, 0f),
                 size = Size(exposedRight - exposedLeft, h),
+                alpha = scrimAlpha,
             )
         }
     }
 
-    val dstSize = IntSize(w.roundToInt(), h.roundToInt())
     drawImage(
-        image = bitmap.asImageBitmap(),
+        image = imageBitmap,
         dstOffset = IntOffset(offsetX.roundToInt(), 0),
-        dstSize = dstSize,
+        dstSize = IntSize(w.roundToInt(), h.roundToInt()),
     )
 
-    // 边缘双层复合软阴影（近边锐利接触影 + 远边柔和散射影），在起止边界平滑淡出避免硬切。
     val edgeIntensity = ((visualReveal / 0.05f).coerceIn(0f, 1f)) * (((1f - visualReveal) / 0.08f).coerceIn(0f, 1f))
     if (edgeIntensity > 0.002f) {
-        val nearWidth = 4.dp.toPx()
-        val farWidth = 24.dp.toPx()
         val nearAlpha = (if (isDark) 0.42f else 0.22f) * edgeIntensity
         val farAlpha = (if (isDark) 0.24f else 0.11f) * edgeIntensity
 
         if (fromRightEdge) {
             val edgeX = w + offsetX
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Black.copy(alpha = farAlpha), Color.Transparent),
-                    startX = edgeX,
-                    endX = edgeX + farWidth,
-                ),
-                topLeft = Offset(edgeX, 0f),
-                size = Size(farWidth, h),
-            )
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Black.copy(alpha = nearAlpha), Color.Transparent),
-                    startX = edgeX,
-                    endX = edgeX + nearWidth,
-                ),
-                topLeft = Offset(edgeX, 0f),
-                size = Size(nearWidth, h),
-            )
+            translate(left = edgeX) {
+                drawRect(brush = shadows.rightEdgeFar, size = Size(shadows.farWidth, h), alpha = farAlpha)
+                drawRect(brush = shadows.rightEdgeNear, size = Size(shadows.nearWidth, h), alpha = nearAlpha)
+            }
         } else {
             val edgeX = offsetX
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = farAlpha)),
-                    startX = edgeX - farWidth,
-                    endX = edgeX,
-                ),
-                topLeft = Offset(edgeX - farWidth, 0f),
-                size = Size(farWidth, h),
-            )
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = nearAlpha)),
-                    startX = edgeX - nearWidth,
-                    endX = edgeX,
-                ),
-                topLeft = Offset(edgeX - nearWidth, 0f),
-                size = Size(nearWidth, h),
-            )
+            translate(left = edgeX - shadows.farWidth) {
+                drawRect(brush = shadows.leftEdgeFar, size = Size(shadows.farWidth, h), alpha = farAlpha)
+            }
+            translate(left = edgeX - shadows.nearWidth) {
+                drawRect(brush = shadows.leftEdgeNear, size = Size(shadows.nearWidth, h), alpha = nearAlpha)
+            }
         }
     }
 }
 
 private fun DrawScope.drawCrossFadePageTurn(
-    bitmap: Bitmap,
+    imageBitmap: ImageBitmap,
     visualReveal: Float,
 ) {
     val alpha = (1f - visualReveal).coerceIn(0f, 1f)
     if (alpha <= 0.002f) return
     drawImage(
-        image = bitmap.asImageBitmap(),
+        image = imageBitmap,
         dstOffset = IntOffset.Zero,
         dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
         alpha = alpha,
@@ -222,11 +232,19 @@ private fun DrawScope.drawCrossFadePageTurn(
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private class AgslCurlRenderer {
-    private val runtimeShader = RuntimeShader(CURL_AGSL_SOURCE)
+    private val runtimeShader by lazy(LazyThreadSafetyMode.NONE) { RuntimeShader(CURL_AGSL_SOURCE) }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shaderMatrix = Matrix()
     private var boundBitmap: Bitmap? = null
     private var bitmapShader: BitmapShader? = null
+
+    fun releaseBitmapRef() {
+        if (boundBitmap != null || bitmapShader != null) {
+            boundBitmap = null
+            bitmapShader = null
+            paint.shader = null
+        }
+    }
 
     fun draw(
         drawScope: DrawScope,
@@ -373,7 +391,7 @@ private class AgslCurlRenderer {
 // region 4. API 31-32 Canvas Fallback Curl Renderer
 
 private fun DrawScope.drawFallbackCanvasCurl(
-    bitmap: Bitmap,
+    imageBitmap: ImageBitmap,
     visualReveal: Float,
     fromRightEdge: Boolean,
     paperColor: Color,
@@ -385,13 +403,12 @@ private fun DrawScope.drawFallbackCanvasCurl(
     val foldX = if (fromRightEdge) w * (1f - reveal) else w * reveal
     val spineWidth = (w * 0.14f * kotlin.math.sin(reveal * Math.PI).toFloat()).coerceAtLeast(0f)
 
-    // 1. 裁剪绘制尚未翻走的正面区域。
     val clipLeft = if (fromRightEdge) 0f else foldX
     val clipRight = if (fromRightEdge) foldX else w
     if (clipRight > clipLeft) {
         clipRect(left = clipLeft, top = 0f, right = clipRight, bottom = h) {
             drawImage(
-                image = bitmap.asImageBitmap(),
+                image = imageBitmap,
                 dstOffset = IntOffset.Zero,
                 dstSize = IntSize(w.roundToInt(), h.roundToInt()),
             )

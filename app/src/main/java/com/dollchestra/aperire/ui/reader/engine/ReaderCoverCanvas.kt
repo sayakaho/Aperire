@@ -53,6 +53,29 @@ import com.dollchestra.aperire.ui.navigation.LocalCoverFlightCoordinator
 private val SYSTEM_GESTURE_EDGE_SLOP = 36.dp
 private class CoordinatesRef(var coords: LayoutCoordinates? = null)
 
+private class CoverGestureBindings(var haptics: AperireHaptics) {
+    lateinit var settings: ReadingSettings
+    var isRtl: Boolean = false
+    var isVerticalScroll: Boolean = false
+    var pullThresholdPx: Float = 0f
+    var edgeSlopPx: Float = 0f
+    var forwardPullDirection: DampedPullDirection = DampedPullDirection.Left
+    var backwardPullDirection: DampedPullDirection = DampedPullDirection.Right
+    var hasNextChapter: Boolean = true
+    var prevBook: Book? = null
+    var nextBook: Book? = null
+    lateinit var dampedPullController: DampedPullController
+    var coverBitmap: ImageBitmap? = null
+    lateinit var onToggleControls: () -> Unit
+    var onTapAction: ((ReaderTapAction) -> Unit)? = null
+    var onDoubleTap: (() -> Unit)? = null
+    var onLongPress: ((Rect?, ImageBitmap?) -> Unit)? = null
+    lateinit var onNextChapter: () -> Unit
+    lateinit var onPrevChapter: () -> Unit
+    var onPrevBook: (() -> Unit)? = null
+    var onNextBook: (() -> Unit)? = null
+}
+
 @Composable
 fun ReaderCoverCanvas(
     book: Book,
@@ -118,36 +141,38 @@ fun ReaderCoverCanvas(
         else -> DampedPullDirection.Right
     }
 
-    val latestSettings by rememberUpdatedState(settings)
-    val latestIsRtl by rememberUpdatedState(isRtl)
-    val latestIsVerticalScroll by rememberUpdatedState(isVerticalScroll)
-    val latestPullThresholdPx by rememberUpdatedState(pullThresholdPx)
-    val latestEdgeSlopPx by rememberUpdatedState(edgeSlopPx)
-    val latestForwardPullDirection by rememberUpdatedState(forwardPullDirection)
-    val latestBackwardPullDirection by rememberUpdatedState(backwardPullDirection)
-    val latestHasNextChapter by rememberUpdatedState(hasNextChapter)
-    val latestPrevBook by rememberUpdatedState(prevBook)
-    val latestNextBook by rememberUpdatedState(nextBook)
-    val latestDampedPullController by rememberUpdatedState(dampedPullController)
-    val latestHaptics by rememberUpdatedState(haptics)
-    val latestCoverBitmap by rememberUpdatedState(coverBitmap)
-    val latestOnToggleControls by rememberUpdatedState(onToggleControls)
-    val latestOnTapAction by rememberUpdatedState(onTapAction)
-    val latestOnDoubleTap by rememberUpdatedState(onDoubleTap)
-    val latestOnLongPress by rememberUpdatedState(onLongPress)
-    val latestOnNextChapter by rememberUpdatedState(onNextChapter)
-    val latestOnPrevChapter by rememberUpdatedState(onPrevChapter)
-    val latestOnPrevBook by rememberUpdatedState(onPrevBook)
-    val latestOnNextBook by rememberUpdatedState(onNextBook)
+    val bindings = remember { CoverGestureBindings(haptics) }.apply {
+        this.settings = settings
+        this.isRtl = isRtl
+        this.isVerticalScroll = isVerticalScroll
+        this.pullThresholdPx = pullThresholdPx
+        this.edgeSlopPx = edgeSlopPx
+        this.forwardPullDirection = forwardPullDirection
+        this.backwardPullDirection = backwardPullDirection
+        this.hasNextChapter = hasNextChapter
+        this.prevBook = prevBook
+        this.nextBook = nextBook
+        this.dampedPullController = dampedPullController
+        this.haptics = haptics
+        this.coverBitmap = coverBitmap
+        this.onToggleControls = onToggleControls
+        this.onTapAction = onTapAction
+        this.onDoubleTap = onDoubleTap
+        this.onLongPress = onLongPress
+        this.onNextChapter = onNextChapter
+        this.onPrevChapter = onPrevChapter
+        this.onPrevBook = onPrevBook
+        this.onNextBook = onNextBook
+    }
 
     fun performTurnHaptic() {
-        if (latestSettings.hapticFeedback) {
-            latestHaptics.tick()
+        if (bindings.settings.hapticFeedback) {
+            bindings.haptics.tick()
         }
     }
 
     fun handleDragStart() {
-        latestDampedPullController.reset()
+        bindings.dampedPullController.reset()
     }
 
     fun handleDragDelta(
@@ -156,17 +181,17 @@ fun ReaderCoverCanvas(
         bookTarget: DampedPullBookTarget?
     ) {
         val effectiveThresholdPx = if (bookTarget != null) {
-            latestPullThresholdPx * BOOK_SWITCH_PULL_THRESHOLD_MULTIPLIER
+            bindings.pullThresholdPx * BOOK_SWITCH_PULL_THRESHOLD_MULTIPLIER
         } else {
-            latestPullThresholdPx
+            bindings.pullThresholdPx
         }
-        latestDampedPullController.onPullDelta(
+        bindings.dampedPullController.onPullDelta(
             rawDeltaPx = rawPullDeltaPx,
             pullDirection = pullDirection,
             thresholdPx = effectiveThresholdPx,
             onBoundaryHaptic = {
-                if (latestSettings.boundaryHapticFeedback) {
-                    latestHaptics.threshold()
+                if (bindings.settings.boundaryHapticFeedback) {
+                    bindings.haptics.threshold()
                 }
             },
             bookTarget = bookTarget
@@ -174,13 +199,13 @@ fun ReaderCoverCanvas(
     }
 
     fun handleDragFinish() {
-        latestDampedPullController.onRelease(
-            isRtl = latestIsRtl,
+        bindings.dampedPullController.onRelease(
+            isRtl = bindings.isRtl,
             onTurnHaptic = ::performTurnHaptic,
-            onPrevChapter = latestOnPrevChapter,
-            onNextChapter = latestOnNextChapter,
-            onPrevBook = latestOnPrevBook,
-            onNextBook = latestOnNextBook
+            onPrevChapter = bindings.onPrevChapter,
+            onNextChapter = bindings.onNextChapter,
+            onPrevBook = bindings.onPrevBook,
+            onNextBook = bindings.onNextBook
         )
     }
 
@@ -196,7 +221,7 @@ fun ReaderCoverCanvas(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val screenWidth = size.width
-                val currentEdgeSlopPx = latestEdgeSlopPx
+                val currentEdgeSlopPx = bindings.edgeSlopPx
 
                 // 边缘 36dp 彻底放行，完整保障系统原生双侧侧滑返回（含 Predictive Back）
                 if (down.position.x <= currentEdgeSlopPx || down.position.x >= (screenWidth - currentEdgeSlopPx)) {
@@ -224,8 +249,8 @@ fun ReaderCoverCanvas(
 
                         // 统一映射为沿翻入正文方向的正向增量：上拉 (-dy)、左拉 (-dx)、RTL 右拉 (+dx)
                         val signedDelta = when {
-                            latestIsVerticalScroll -> -(change.position.y - change.previousPosition.y)
-                            latestIsRtl -> change.position.x - change.previousPosition.x
+                            bindings.isVerticalScroll -> -(change.position.y - change.previousPosition.y)
+                            bindings.isRtl -> change.position.x - change.previousPosition.x
                             else -> -(change.position.x - change.previousPosition.x)
                         }
 
@@ -233,39 +258,32 @@ fun ReaderCoverCanvas(
                         if (lockedDir == null) {
                             if (signedDelta > 0f) {
                                 accumulatedBackward = 0f
-                                val canPullForward = latestHasNextChapter || latestNextBook != null
+                                val canPullForward = bindings.hasNextChapter || bindings.nextBook != null
                                 if (!canPullForward) continue
                                 accumulatedForward += signedDelta
                                 if (accumulatedForward > viewConfiguration.touchSlop) {
-                                    activeDirection = latestForwardPullDirection
+                                    activeDirection = bindings.forwardPullDirection
                                     activeIsForward = true
-                                    activeBookTarget = if (!latestHasNextChapter) {
-                                        latestNextBook?.let {
-                                            DampedPullBookTarget(it.id, it.title, it.coverPath, isNext = true)
-                                        }
+                                    activeBookTarget = if (!bindings.hasNextChapter) {
+                                        bindings.nextBook?.toDampedPullTarget(isNext = true)
                                     } else {
                                         null
                                     }
                                     handleDragStart()
                                     change.consume()
-                                    handleDragDelta(accumulatedForward, latestForwardPullDirection, activeBookTarget)
+                                    handleDragDelta(accumulatedForward, bindings.forwardPullDirection, activeBookTarget)
                                 }
                             } else if (signedDelta < 0f) {
                                 accumulatedForward = 0f
-                                val prevCandidate = latestPrevBook ?: continue
+                                val prevCandidate = bindings.prevBook ?: continue
                                 accumulatedBackward += -signedDelta
                                 if (accumulatedBackward > viewConfiguration.touchSlop) {
-                                    activeDirection = latestBackwardPullDirection
+                                    activeDirection = bindings.backwardPullDirection
                                     activeIsForward = false
-                                    activeBookTarget = DampedPullBookTarget(
-                                        bookId = prevCandidate.id,
-                                        title = prevCandidate.title,
-                                        coverPath = prevCandidate.coverPath,
-                                        isNext = false
-                                    )
+                                    activeBookTarget = prevCandidate.toDampedPullTarget(isNext = false)
                                     handleDragStart()
                                     change.consume()
-                                    handleDragDelta(accumulatedBackward, latestBackwardPullDirection, activeBookTarget)
+                                    handleDragDelta(accumulatedBackward, bindings.backwardPullDirection, activeBookTarget)
                                 }
                             }
                         } else {
@@ -276,7 +294,7 @@ fun ReaderCoverCanvas(
                     }
                 } finally {
                     if (activeDirection != null && !isFinished) {
-                        latestDampedPullController.reset()
+                        bindings.dampedPullController.reset()
                     }
                 }
             }
@@ -293,36 +311,36 @@ fun ReaderCoverCanvas(
         Modifier.pointerInput(book.id, hasDoubleTap, hasLongPress) {
             detectTapGestures(
                 onDoubleTap = if (hasDoubleTap) {
-                    { latestOnDoubleTap?.invoke() }
+                    { bindings.onDoubleTap?.invoke() }
                 } else null,
                 onLongPress = if (hasLongPress) {
                     {
-                        latestHaptics.longPress()
+                        bindings.haptics.longPress()
                         val rect = targetCoordinates.coords?.takeIf { it.isAttached }?.boundsInRoot()
-                        latestOnLongPress?.invoke(rect, latestCoverBitmap)
+                        bindings.onLongPress?.invoke(rect, bindings.coverBitmap)
                     }
                 } else null,
                 onTap = { offset ->
-                    val currentSettings = latestSettings
-                    when (val action = resolveTapAction(offset, size, currentSettings, isRtl = latestIsRtl)) {
+                    val currentSettings = bindings.settings
+                    when (val action = resolveTapAction(offset, size, currentSettings, isRtl = bindings.isRtl)) {
                         ReaderTapAction.None -> Unit
                         ReaderTapAction.PrevPage -> {
                             if (currentSettings.boundaryHapticFeedback) {
-                                latestHaptics.threshold()
+                                bindings.haptics.threshold()
                             }
                         }
                         ReaderTapAction.NextPage -> {
                             performTurnHaptic()
-                            latestOnNextChapter()
+                            bindings.onNextChapter()
                         }
                         ReaderTapAction.ToggleControls -> {
-                            latestOnToggleControls()
+                            bindings.onToggleControls()
                         }
                         ReaderTapAction.ToggleBookmark,
                         ReaderTapAction.ToggleTheme,
                         ReaderTapAction.ToggleTts,
                         ReaderTapAction.ToggleAutoTurn -> {
-                            latestOnTapAction?.invoke(action)
+                            bindings.onTapAction?.invoke(action)
                         }
                     }
                 }
