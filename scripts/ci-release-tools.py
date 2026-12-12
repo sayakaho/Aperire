@@ -1,0 +1,466 @@
+#!/usr/bin/env python3
+"""Shared CI/CD release, metadata, artifact staging, notes, and cache-pruning CLI."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+FOOTER_MARKER = "<!-- aperire-release-footer -->"
+SEMVER_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$")
+RELEASE_PLEASE_VER_RE = re.compile(r'\?:\s*"([0-9]+\.[0-9]+\.[0-9]+)".*x-release-please-version')
+
+
+def write_github_output(values: dict[str, str]) -> None:
+    out_path = os.environ.get("GITHUB_OUTPUT")
+    if not out_path:
+        for key, value in values.items():
+            print(f"{key}={value}")
+        return
+    with open(out_path, "a", encoding="utf-8") as fh:
+        for key, value in values.items():
+            fh.write(f"{key}={value}\n")
+
+
+def run_cmd(cmd: list[str], *, check: bool = True, env: dict[str, str] | None = None) -> str:
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
+    if check and proc.returncode != 0:
+        raise RuntimeError(f"Command failed ({proc.returncode}): {' '.join(cmd)}\n{proc.stderr.strip()}")
+    return proc.stdout.strip()
+
+
+def read_base_version(gradle_file: Path = Path("app/build.gradle.kts")) -> str:
+    if gradle_file.is_file():
+        for line in gradle_file.read_text(encoding="utf-8").splitlines():
+            match = RELEASE_PLEASE_VER_RE.search(line)
+            if match:
+                return match.group(1)
+    return "0.1.0"
+
+
+def extract_changelog_section(version: str, changelog_path: Path = Path("CHANGELOG.md")) -> str:
+    if not changelog_path.is_file():
+        return ""
+    lines = changelog_path.read_text(encoding="utf-8").splitlines()
+    candidates = [version]
+    if "-" in version:
+        candidates.append(version.split("-", 1)[0])
+    start: int | None = None
+    for candidate in candidates:
+        header_re = re.compile(r"^##\s+\[?v?" + re.escape(candidate) + r"\]?(?:\s|$|\()")
+        for idx, line in enumerate(lines):
+            if header_re.match(line):
+                start = idx + 1
+                break
+        if start is not None:
+            break
+    if start is None:
+        return ""
+    collected: list[str] = []
+    for line in lines[start:]:
+        if line.startswith("## "):
+            break
+        collected.append(line)
+    return "\n".join(collected).strip()
+
+
+def compute_semver_version_code(version_name: str) -> tuple[int, bool]:
+    match = SEMVER_RE.match(version_name)
+    if not match:
+        raise ValueError(f"Invalid SemVer version: {version_name} (expected MAJOR.MINOR.PATCH[-prerelease])")
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    base_code = major * 10000 + minor * 100 + patch
+    prerelease = match.group(4)
+    if not prerelease:
+        return max(1, base_code * 100 + 99), False
+
+    lower = prerelease[1:].lower()
+    num_match = re.search(r"(\d+)$", lower)
+    num = int(num_match.group(1)) if num_match else 0
+    if lower.startswith("alpha"):
+        offset = min(29, max(1, num))
+    elif lower.startswith("beta"):
+        offset = 30 + min(29, num)
+    elif lower.startswith("rc"):
+        offset = 60 + min(38, num)
+    else:
+        offset = 0
+    return max(1, base_code * 100 + offset), True
+
+
+def resolve_monotonic_timestamp_code(target_repo: str, tag: str | None, query_token: str | None) -> int:
+    code = int(datetime.now(timezone.utc).strftime("%y%m%d%H"))
+    if not query_token:
+        return code
+    env = {**os.environ, "GH_TOKEN": query_token}
+    endpoint = f"repos/{target_repo}/releases/tags/{tag}" if tag else f"repos/{target_repo}/releases?per_page=10"
+    jq = '.body // ""' if tag else '[.[].body // ""] | join("\\n")'
+    proc = subprocess.run(["gh", "api", endpoint, "--jq", jq], capture_output=True, text=True, check=False, env=env)
+    if proc.returncode == 0 and proc.stdout:
+        prev_codes = [int(m) for m in re.findall(r"versionCode=(\d+)", proc.stdout)]
+        if prev_codes and code <= max(prev_codes):
+            code = max(prev_codes) + 1
+    return code
+
+
+def cmd_resolve_release(args: argparse.Namespace) -> None:
+    raw_tag = args.tag or os.environ.get("INPUT_TAG") or os.environ.get("REF_NAME") or ""
+    if not raw_tag:
+        raise ValueError("Missing release tag")
+    version_name = raw_tag[1:] if raw_tag.startswith("v") else raw_tag
+    version_code, is_prerelease = compute_semver_version_code(version_name)
+    write_github_output(
+        {
+            "tag": raw_tag,
+            "name": version_name,
+            "code": str(version_code),
+            "prerelease": "true" if is_prerelease else "false",
+        }
+    )
+
+
+def cmd_resolve_personal(args: argparse.Namespace) -> None:
+    current_repo = os.environ["CURRENT_REPO"]
+    target_repo = os.environ.get("PERSONAL_RELEASE_REPO") or current_repo
+    if target_repo == "sayakaho/Aperire":
+        raise ValueError(
+            "Refusing to publish a personal drive.readonly APK to sayakaho/Aperire. "
+            "Configure repository variable PERSONAL_RELEASE_REPO first."
+        )
+    event_name = os.environ.get("EVENT_NAME", "")
+    input_tag = os.environ.get("INPUT_TAG", "")
+    ref_name = os.environ.get("REF_NAME", "")
+    run_number = os.environ.get("RUN_NUMBER", "1")
+    if input_tag:
+        raw_tag = input_tag
+    elif event_name == "push":
+        raw_tag = ref_name
+    else:
+        raw_tag = f"v{read_base_version()}-personal.{run_number}"
+
+    version_name = raw_tag[1:] if raw_tag.startswith("v") else raw_tag
+    _, is_prerelease = compute_semver_version_code(version_name)
+    cross_repo = target_repo != current_repo
+    query_token = os.environ.get("RELEASE_TOKEN") if cross_repo else os.environ.get("DEFAULT_TOKEN")
+    if not query_token:
+        query_token = os.environ.get("DEFAULT_TOKEN", "")
+    version_code = resolve_monotonic_timestamp_code(target_repo, None, query_token)
+    write_github_output(
+        {
+            "tag": raw_tag,
+            "name": version_name,
+            "code": str(version_code),
+            "prerelease": "true" if is_prerelease else "false",
+            "target_repo": target_repo,
+            "cross_repo": "true" if cross_repo else "false",
+        }
+    )
+
+
+def cmd_resolve_nightly(_args: argparse.Namespace) -> None:
+    now = datetime.now(timezone.utc)
+    base_ver = read_base_version()
+    short_sha = run_cmd(["git", "rev-parse", "--short=7", "HEAD"])
+    version_name = f"{base_ver}-nightly.{now.strftime('%Y%m%d')}.{short_sha}"
+    repo = os.environ["REPO"]
+    token = os.environ.get("GH_TOKEN", "")
+    version_code = resolve_monotonic_timestamp_code(repo, "nightly", token)
+    write_github_output(
+        {
+            "name": version_name,
+            "code": str(version_code),
+            "date_display": now.strftime("%Y-%m-%d"),
+            "short_sha": short_sha,
+        }
+    )
+
+
+def cmd_decode_keystore(args: argparse.Namespace) -> None:
+    required_vars = args.require_env or []
+    missing = [name for name in required_vars if not os.environ.get(name)]
+    if missing:
+        if args.optional:
+            print(f"::warning::Optional signing secrets missing ({', '.join(missing)}); skipping signing.")
+            write_github_output({"keystore_path": "", "has_signing": "false"})
+            return
+        raise ValueError(f"Missing required secret(s): {', '.join(missing)}")
+
+    raw_b64 = os.environ.get(args.keystore_env, "")
+    runner_temp = Path(os.environ.get("RUNNER_TEMP", "/tmp"))
+    keystore_file = runner_temp / args.filename
+    keystore_file.write_bytes(base64.b64decode(raw_b64))
+    write_github_output({"keystore_path": str(keystore_file), "has_signing": "true"})
+
+
+def cmd_stage_apk(args: argparse.Namespace) -> None:
+    apk_dir = Path(args.apk_dir)
+    candidates = sorted(
+        p for p in apk_dir.glob("*.apk") if (args.allow_unsigned or not p.name.endswith("-unsigned.apk"))
+    )
+    if not candidates:
+        raise FileNotFoundError(f"Expected APK in {apk_dir} (allow_unsigned={args.allow_unsigned}), found none.")
+    apk_src = candidates[0]
+
+    if args.size_report_title:
+        report = run_cmd([sys.executable, "scripts/apk-size-report.py", str(apk_src), "--title", args.size_report_title])
+        print(report)
+        summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary_path:
+            with open(summary_path, "a", encoding="utf-8") as fh:
+                fh.write(report + "\n")
+
+    if args.skip_dist:
+        return
+
+    dist_dir = Path(args.dist_dir)
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    apk_dst = dist_dir / args.apk_name
+    shutil.copy2(apk_src, apk_dst)
+
+    digest = hashlib.sha256(apk_dst.read_bytes()).hexdigest()
+    (dist_dir / "SHA256SUMS.txt").write_text(f"{digest}  {args.apk_name}\n", encoding="utf-8")
+    size_mb = f"{apk_dst.stat().st_size / 1048576:.1f} MB"
+    write_github_output({"apk_name": args.apk_name, "apk_size": size_mb, "apk_sha256": digest})
+
+
+def build_verification_details(apk_name: str, apk_sha256: str, repo: str) -> str:
+    return (
+        "<details>\n"
+        "<summary>Verify APK integrity (SHA-256 &amp; SLSA Provenance)</summary>\n\n"
+        "**SHA-256**\n"
+        "```text\n"
+        f"{apk_sha256}  {apk_name}\n"
+        "```\n\n"
+        "**Verify checksum**\n"
+        "```bash\n"
+        "sha256sum -c SHA256SUMS.txt\n"
+        "```\n\n"
+        "**Verify GitHub SLSA build provenance**\n"
+        "```bash\n"
+        f"gh attestation verify {apk_name} -R {repo}\n"
+        "```\n\n"
+        "</details>\n"
+    )
+
+
+def cmd_render_release_notes(_args: argparse.Namespace) -> None:
+    repo = os.environ["REPO"]
+    release_tag = os.environ["RELEASE_TAG"]
+    version = os.environ["VERSION"]
+    is_prerelease = os.environ.get("IS_PRERELEASE") == "true"
+    apk_name = os.environ["APK_NAME"]
+    apk_size = os.environ["APK_SIZE"]
+    apk_sha256 = os.environ["APK_SHA256"]
+    event_name = os.environ.get("EVENT_NAME", "")
+    input_generate_notes = os.environ.get("INPUT_GENERATE_NOTES", "false")
+
+    proc = subprocess.run(
+        ["gh", "api", f"repos/{repo}/releases/tags/{release_tag}", "--jq", '.body // ""'],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    existing_body = proc.stdout if proc.returncode == 0 else ""
+    marker_idx = existing_body.find(FOOTER_MARKER)
+    base_body = (existing_body[:marker_idx] if marker_idx != -1 else existing_body).strip()
+    if not base_body:
+        base_body = extract_changelog_section(version)
+
+    if not base_body:
+        generate = not (event_name == "workflow_call" and input_generate_notes != "true")
+        write_github_output({"body_path": "", "generate_notes": "true" if generate else "false"})
+        return
+
+    apk_url = f"https://github.com/{repo}/releases/download/{release_tag}/{apk_name}"
+    nightly_url = f"https://github.com/{repo}/releases/tag/nightly"
+    tip_line = (
+        "This is a pre-release build and is not synced to the stable CDN at "
+        "[aperire.dollchestra.com](https://aperire.dollchestra.com)."
+        if is_prerelease
+        else "You can also download directly from [aperire.dollchestra.com](https://aperire.dollchestra.com) "
+        "or update in-app via **Settings → About → Check for updates**."
+    )
+    notes = (
+        f"{base_body}\n\n"
+        f"{FOOTER_MARKER}\n"
+        "---\n\n"
+        "### Download & Verification\n\n"
+        "| File | Size | Min Android | Signed |\n"
+        "| :--- | :--- | :--- | :--- |\n"
+        f"| [`{apk_name}`]({apk_url}) | `{apk_size}` | Android 12 (`API 31`)+ | Release Key + SLSA Provenance |\n\n"
+        "> [!TIP]\n"
+        f"> {tip_line}\n\n"
+        f"[![Nightly](https://img.shields.io/badge/Nightly-Pre--release-0F766E?logo=github)]({nightly_url})\n\n"
+        f"{build_verification_details(apk_name, apk_sha256, repo)}"
+    )
+    notes_file = Path("release-dist/RELEASE_NOTES.md")
+    notes_file.parent.mkdir(parents=True, exist_ok=True)
+    notes_file.write_text(notes, encoding="utf-8")
+    write_github_output({"body_path": str(notes_file), "generate_notes": "false"})
+
+
+def cmd_render_personal_notes(_args: argparse.Namespace) -> None:
+    version = os.environ["VERSION"]
+    version_code = os.environ["VERSION_CODE"]
+    meta_header = f"<!-- aperire-personal-meta: versionName={version} versionCode={version_code} -->"
+    extracted = extract_changelog_section(version)
+    body = extracted or (
+        "Personal build with Google Drive full read-only browsing enabled "
+        "(`GOOGLE_DRIVE_READONLY_ENABLED=true`)."
+    )
+    notes_file = Path("release-dist/PERSONAL_NOTES.md")
+    notes_file.parent.mkdir(parents=True, exist_ok=True)
+    notes_file.write_text(f"{meta_header}\n{body}\n", encoding="utf-8")
+    write_github_output({"body_path": str(notes_file)})
+
+
+def cmd_render_nightly_notes(_args: argparse.Namespace) -> None:
+    repo = os.environ["REPO"]
+    version_name = os.environ["VERSION_NAME"]
+    version_code = os.environ["VERSION_CODE"]
+    date_display = os.environ["DATE_DISPLAY"]
+    short_sha = os.environ["SHORT_SHA"]
+    apk_name = os.environ["APK_NAME"]
+    apk_size = os.environ["APK_SIZE"]
+    apk_sha256 = os.environ["APK_SHA256"]
+
+    tags = run_cmd(["git", "tag", "--list", "v*", "--sort=-v:refname"], check=False).splitlines()
+    last_tag = tags[0].strip() if tags else ""
+    if last_tag:
+        commit_list = run_cmd(
+            ["git", "log", f"{last_tag}..HEAD", "--no-merges", "--max-count=30", "--format=- %s (`%h`)"],
+            check=False,
+        )
+        range_heading = f"### Changes since `{last_tag}`"
+        if not commit_list:
+            commit_list = f"- No new code commits since `{last_tag}`."
+    else:
+        commit_list = run_cmd(["git", "log", "-n", "20", "--no-merges", "--format=- %s (`%h`)"], check=False)
+        range_heading = "### Recent commits"
+
+    apk_url = f"https://github.com/{repo}/releases/download/nightly/{apk_name}"
+    notes = (
+        f"<!-- aperire-nightly-meta: versionName={version_name} versionCode={version_code} -->\n"
+        f"Automated nightly build from `main` (`{short_sha}`) on **{date_display}**.\n\n"
+        "> [!NOTE]\n"
+        "> **Aperire Nightly** uses a separate package ID (`com.dollchestra.aperire.nightly`) and signing key, "
+        "so it installs alongside the Stable release without overwriting your reading library. "
+        "Expect experimental changes and occasional database resets.\n\n"
+        f"{range_heading}\n\n"
+        f"{commit_list}\n\n"
+        f"{FOOTER_MARKER}\n"
+        "---\n\n"
+        "### Download & Verification\n\n"
+        "| File | Version | Size | Min Android | Signed |\n"
+        "| :--- | :--- | :--- | :--- | :--- |\n"
+        f"| [`{apk_name}`]({apk_url}) | `{version_name}` (`{version_code}`) | `{apk_size}` | "
+        "Android 12 (`API 31`)+ | Nightly Key + SLSA Provenance |\n\n"
+        f"{build_verification_details(apk_name, apk_sha256, repo)}"
+    )
+    notes_file = Path("release-dist/NIGHTLY_NOTES.md")
+    notes_file.parent.mkdir(parents=True, exist_ok=True)
+    notes_file.write_text(notes, encoding="utf-8")
+    write_github_output({"body_path": str(notes_file)})
+
+
+def cmd_prune_caches(args: argparse.Namespace) -> None:
+    repo = os.environ["REPO"]
+    prefix_re = re.compile(r"^((?:gradle|bun)-[a-z0-9-]+-v\d+)")
+    raw = run_cmd(["gh", "api", "--paginate", f"repos/{repo}/actions/caches?per_page=100", "--jq", ".actions_caches[]"])
+    caches = [json.loads(line) for line in raw.splitlines() if line.strip()]
+    now = datetime.now(timezone.utc)
+    groups: dict[str, list[dict]] = defaultdict(list)
+    for entry in caches:
+        if entry.get("ref") != "refs/heads/main":
+            continue
+        match = prefix_re.match(entry.get("key", ""))
+        if match:
+            groups[match.group(1)].append(entry)
+
+    def parse_ts(val: str | None) -> datetime:
+        if not val:
+            return datetime.min.replace(tzinfo=timezone.utc)
+        return datetime.fromisoformat(val.replace("Z", "+00:00"))
+
+    deleted = 0
+    reclaimed = 0
+    for prefix, entries in sorted(groups.items()):
+        entries.sort(
+            key=lambda e: max(parse_ts(e.get("last_accessed_at")), parse_ts(e.get("created_at"))),
+            reverse=True,
+        )
+        for entry in entries[args.keep_per_prefix :]:
+            last_touch = max(parse_ts(entry.get("last_accessed_at")), parse_ts(entry.get("created_at")))
+            if (now - last_touch).total_seconds() < args.min_idle_seconds:
+                continue
+            cache_id = entry["id"]
+            proc = subprocess.run(
+                ["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/caches/{cache_id}"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode == 0:
+                deleted += 1
+                reclaimed += int(entry.get("size_in_bytes", 0))
+            else:
+                print(f"Skipping cache {cache_id} ({prefix}): {proc.stderr.strip()}")
+    print(f"Pruned {deleted} superseded main caches ({reclaimed / 1048576:.1f} MB reclaimed).")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Shared CI/CD release helper")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_rel = sub.add_parser("resolve-release")
+    p_rel.add_argument("--tag", default="")
+    p_rel.set_defaults(func=cmd_resolve_release)
+
+    p_pers = sub.add_parser("resolve-personal")
+    p_pers.set_defaults(func=cmd_resolve_personal)
+
+    p_night = sub.add_parser("resolve-nightly")
+    p_night.set_defaults(func=cmd_resolve_nightly)
+
+    p_ks = sub.add_parser("decode-keystore")
+    p_ks.add_argument("--keystore-env", required=True)
+    p_ks.add_argument("--require-env", action="append", default=[])
+    p_ks.add_argument("--filename", required=True)
+    p_ks.add_argument("--optional", action="store_true")
+    p_ks.set_defaults(func=cmd_decode_keystore)
+
+    p_stage = sub.add_parser("stage-apk")
+    p_stage.add_argument("--apk-dir", required=True)
+    p_stage.add_argument("--apk-name", default="")
+    p_stage.add_argument("--dist-dir", default="release-dist")
+    p_stage.add_argument("--allow-unsigned", action="store_true")
+    p_stage.add_argument("--skip-dist", action="store_true")
+    p_stage.add_argument("--size-report-title", default="")
+    p_stage.set_defaults(func=cmd_stage_apk)
+
+    sub.add_parser("render-release-notes").set_defaults(func=cmd_render_release_notes)
+    sub.add_parser("render-personal-notes").set_defaults(func=cmd_render_personal_notes)
+    sub.add_parser("render-nightly-notes").set_defaults(func=cmd_render_nightly_notes)
+
+    p_prune = sub.add_parser("prune-caches")
+    p_prune.add_argument("--keep-per-prefix", type=int, default=2)
+    p_prune.add_argument("--min-idle-seconds", type=int, default=7200)
+    p_prune.set_defaults(func=cmd_prune_caches)
+
+    args = parser.parse_args()
+    args.func(args)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -74,7 +74,7 @@ jobs:
             exit 0
           fi
 
-          # When publishing is enabled, compare against the actual rolling nightly tag commit so prior publish=false runs never suppress a release.
+          # Compare against the rolling nightly tag when publishing so prior publish=false runs never suppress a release.
           if [ "$EVENT_NAME" != "workflow_dispatch" ] || [ "${PUBLISH:-true}" = "true" ]; then
             LAST_SHA="$(gh api "repos/${REPO}/commits/nightly" --jq '.sha // ""' 2>/dev/null || true)"
             SOURCE_LABEL="published nightly tag"
@@ -125,40 +125,20 @@ jobs:
         run: |
           mkdir -p "${RUNNER_TEMP}/nightly-audit"
           set -o pipefail
-          LOG_FILE="${RUNNER_TEMP}/nightly-audit/web-icons.log"
-          STATUS_FILE="${RUNNER_TEMP}/nightly-audit/web-icons-status.txt"
-          : > "$STATUS_FILE"
-
-          run_check() {
-            local label="$1"
-            shift
-            echo "=== [check] ${label} ==="
-            if "$@"; then
-              echo "- ${label}: \`pass\`" >> "$STATUS_FILE"
-            else
-              echo "- ${label}: \`fail\`" >> "$STATUS_FILE"
-              return 1
-            fi
-          }
-
-          rc=0
           {
             if [ "$MAIN_CI_PASSED" = "true" ]; then
-              run_check "web-reader install" bun install --cwd web-reader --frozen-lockfile || rc=1
-              echo "- web-reader/extensions/icons checks: \`skipped (already verified by main CI on HEAD)\`" >> "$STATUS_FILE"
+              bun install --cwd web-reader --frozen-lockfile
+              echo "Skipped redundant web-reader/extensions/icons checks (already verified by main CI on HEAD)."
             else
-              run_check "web-reader install" bun install --cwd web-reader --frozen-lockfile \
-                && run_check "web-reader typecheck" bun run --cwd web-reader typecheck \
-                && run_check "web-reader test" bun test --cwd web-reader || rc=1
-
-              run_check "extensions install" bun install --cwd extensions --frozen-lockfile \
-                && run_check "extensions typecheck" bun run --cwd extensions typecheck \
-                && run_check "extensions test" bun test --cwd extensions || rc=1
-
-              run_check "icons check" bun run scripts/icons.ts check || rc=1
+              bun install --cwd web-reader --frozen-lockfile
+              bun run --cwd web-reader typecheck
+              bun test --cwd web-reader
+              bun install --cwd extensions --frozen-lockfile
+              bun run --cwd extensions typecheck
+              bun test --cwd extensions
+              bun run scripts/icons.ts check
             fi
-            exit "$rc"
-          } 2>&1 | tee "$LOG_FILE"
+          } 2>&1 | tee "${RUNNER_TEMP}/nightly-audit/web-icons.log"
 
       - name: Run Android Audit (Incremental Lint or Full Suite)
         id: android-audit
@@ -171,11 +151,9 @@ jobs:
           set -o pipefail
           if [ "$MAIN_CI_PASSED" = "true" ]; then
             echo "main CI already passed on HEAD; running incremental Android Lint audit only."
-            ./gradlew lintDebug --stacktrace \
-              2>&1 | tee "${RUNNER_TEMP}/nightly-audit/android-audit.log"
+            ./gradlew lintDebug --stacktrace 2>&1 | tee "${RUNNER_TEMP}/nightly-audit/android-audit.log"
           else
-            ./gradlew detekt testDebugUnitTest lintDebug --continue --stacktrace \
-              2>&1 | tee "${RUNNER_TEMP}/nightly-audit/android-audit.log"
+            ./gradlew detekt testDebugUnitTest lintDebug --continue --stacktrace 2>&1 | tee "${RUNNER_TEMP}/nightly-audit/android-audit.log"
           fi
 
       - name: Bundle Nightly failure diagnostics
@@ -187,50 +165,18 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         run: |
           BUNDLE_DIR="${RUNNER_TEMP}/nightly-failure-bundle"
-          SUMMARY_FILE="${BUNDLE_DIR}/SUMMARY.md"
           mkdir -p "$BUNDLE_DIR"
-
           {
-            printf '%s\n' \
-              "# Nightly Audit Failure Summary" \
-              "" \
-              "- Commit: \`${HEAD_SHA}\`" \
-              "- Web Reader, Extensions & Icons: \`${WEB_ICONS_OUTCOME}\`" \
-              "- Android Audit (Detekt + Unit Tests + Lint): \`${ANDROID_AUDIT_OUTCOME}\`"
-
-            if [ -s "${RUNNER_TEMP}/nightly-audit/web-icons-status.txt" ]; then
-              printf '\n### Web / Extensions / Icons Breakdown\n\n'
-              cat "${RUNNER_TEMP}/nightly-audit/web-icons-status.txt"
+            printf '# Nightly Audit Failure Summary\n\n- Commit: `%s`\n- Web/Extensions/Icons: `%s`\n- Android Audit: `%s`\n' \
+              "$HEAD_SHA" "$WEB_ICONS_OUTCOME" "$ANDROID_AUDIT_OUTCOME"
+            if [ -s app/build/reports/lint-results-debug.txt ]; then
+              LINT_ERRORS="$(grep -E '^/.+:[0-9]+: Error:' app/build/reports/lint-results-debug.txt | head -n 30 || true)"
+              [ -n "$LINT_ERRORS" ] && printf '\n### Android Lint Errors\n\n```text\n%s\n```\n' "$LINT_ERRORS"
             fi
-
-            if [ "$WEB_ICONS_OUTCOME" = "failure" ] && [ -s "${RUNNER_TEMP}/nightly-audit/web-icons.log" ]; then
-              printf '\n### Web / Extensions / Icons Log Tail\n\n```text\n'
-              tail -n 40 "${RUNNER_TEMP}/nightly-audit/web-icons.log"
-              printf '```\n'
-            fi
-
-            if [ "$ANDROID_AUDIT_OUTCOME" = "failure" ]; then
-              FAILED_TASKS="$(grep -E '^> Task .+ FAILED$' "${RUNNER_TEMP}/nightly-audit/android-audit.log" 2>/dev/null || true)"
-              if [ -n "$FAILED_TASKS" ]; then
-                printf '\n### Failed Gradle Tasks\n\n```text\n%s\n```\n' "$FAILED_TASKS"
-              fi
-              if [ -s app/build/reports/lint-results-debug.txt ]; then
-                LINT_ERRORS="$(grep -E '^/.+:[0-9]+: Error:' app/build/reports/lint-results-debug.txt 2>/dev/null | head -n 30 || true)"
-                LINT_TOTAL="$(tail -n 3 app/build/reports/lint-results-debug.txt 2>/dev/null | grep -E '[0-9]+ errors?' | tail -n 1 || true)"
-                if [ -n "$LINT_ERRORS" ]; then
-                  printf '\n### Android Lint Errors (%s)\n\n```text\n%s\n```\n' "${LINT_TOTAL:-see artifact}" "$LINT_ERRORS"
-                fi
-              fi
-            fi
-          } > "$SUMMARY_FILE"
-
-          cat "$SUMMARY_FILE" >> "$GITHUB_STEP_SUMMARY"
-
+          } | tee "$BUNDLE_DIR/SUMMARY.md" >> "$GITHUB_STEP_SUMMARY"
           cp "${RUNNER_TEMP}/nightly-audit/"*.log "$BUNDLE_DIR/" 2>/dev/null || true
-          cp app/build/reports/lint-results-debug.txt "$BUNDLE_DIR/" 2>/dev/null || true
-          cp app/build/reports/lint-results-debug.xml "$BUNDLE_DIR/" 2>/dev/null || true
-          cp -r app/build/reports/detekt "$BUNDLE_DIR/detekt" 2>/dev/null || true
-          cp -r app/build/reports/tests/testDebugUnitTest "$BUNDLE_DIR/unit-tests" 2>/dev/null || true
+          cp app/build/reports/lint-results-debug.txt app/build/reports/lint-results-debug.xml "$BUNDLE_DIR/" 2>/dev/null || true
+          cp -r app/build/reports/detekt app/build/reports/tests/testDebugUnitTest "$BUNDLE_DIR/" 2>/dev/null || true
 
       - name: Upload Nightly failure bundle
         if: steps.web-icons.outcome == 'failure' || steps.android-audit.outcome == 'failure'
@@ -247,9 +193,6 @@ jobs:
         env:
           HEAD_SHA: ${{ github.sha }}
         run: |
-          if [ -s "${RUNNER_TEMP}/nightly-failure-bundle/SUMMARY.md" ]; then
-            cat "${RUNNER_TEMP}/nightly-failure-bundle/SUMMARY.md" >&2
-          fi
           echo "Nightly audit failed; skipping APK build and publish. See artifact nightly-failure-bundle-${HEAD_SHA}." >&2
           exit 1
 
@@ -259,29 +202,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: |
-          BASE_VER="$(sed -n 's/.*?: "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*x-release-please-version.*/\1/p' app/build.gradle.kts | head -n 1)"
-          if [ -z "$BASE_VER" ]; then
-            BASE_VER="0.1.0"
-          fi
-          DATE_STAMP="$(date -u +%Y%m%d)"
-          DATE_DISPLAY="$(date -u +%Y-%m-%d)"
-          SHORT_SHA="$(git rev-parse --short=7 HEAD)"
-          VERSION_NAME="${BASE_VER}-nightly.${DATE_STAMP}.${SHORT_SHA}"
-          VERSION_CODE="$(date -u +%y%m%d%H)"
-
-          PREV_BODY="$(gh api "repos/${REPO}/releases/tags/nightly" --jq '.body // ""' 2>/dev/null || true)"
-          PREV_CODE="$(printf '%s' "$PREV_BODY" | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
-          if [ -n "$PREV_CODE" ] && [ "$VERSION_CODE" -le "$PREV_CODE" ]; then
-            VERSION_CODE=$((PREV_CODE + 1))
-          fi
-
-          {
-            echo "name=$VERSION_NAME"
-            echo "code=$VERSION_CODE"
-            echo "date_display=$DATE_DISPLAY"
-            echo "short_sha=$SHORT_SHA"
-          } >> "$GITHUB_OUTPUT"
+        run: python3 scripts/ci-release-tools.py resolve-nightly
 
       - name: Check nightly signing secrets
         id: signing
@@ -292,16 +213,14 @@ jobs:
           KEY_ALIAS: ${{ secrets.NIGHTLY_SIGNING_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.NIGHTLY_SIGNING_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            KEYSTORE_FILE="${RUNNER_TEMP}/nightly.jks"
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-            echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
-            echo "has_signing=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::NIGHTLY_SIGNING_* secrets are not fully configured; running unsigned R8 verification and skipping rolling release publish."
-            echo "keystore_path=" >> "$GITHUB_OUTPUT"
-            echo "has_signing=false" >> "$GITHUB_OUTPUT"
-          fi
+          python3 scripts/ci-release-tools.py decode-keystore \
+            --keystore-env KEYSTORE_BASE64 \
+            --require-env KEYSTORE_BASE64 \
+            --require-env STORE_PASSWORD \
+            --require-env KEY_ALIAS \
+            --require-env KEY_PASSWORD \
+            --filename nightly.jks \
+            --optional
 
       - name: Build Nightly APK (R8)
         env:
@@ -325,36 +244,16 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
           if [ "$HAS_SIGNING" = "true" ]; then
-            APK_SRC="$(find app/build/outputs/apk/nightly -maxdepth 1 -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)"
-            if [ -z "$APK_SRC" ]; then
-              echo "Expected a signed nightly APK in app/build/outputs/apk/nightly, found none." >&2
-              ls -la app/build/outputs/apk/nightly || true
-              exit 1
-            fi
+            python3 scripts/ci-release-tools.py stage-apk \
+              --apk-dir app/build/outputs/apk/nightly \
+              --apk-name Aperire-Nightly.apk \
+              --size-report-title "Nightly ${VERSION_NAME} APK Size Breakdown"
           else
-            APK_SRC="$(find app/build/outputs/apk/nightly -maxdepth 1 -name '*.apk' | head -n 1)"
-          fi
-
-          if [ -z "$APK_SRC" ]; then
-            echo "Expected a nightly APK in app/build/outputs/apk/nightly, found none." >&2
-            exit 1
-          fi
-
-          python3 scripts/apk-size-report.py "$APK_SRC" --title "Nightly ${VERSION_NAME} APK Size Breakdown" | tee -a "$GITHUB_STEP_SUMMARY"
-
-          if [ "$HAS_SIGNING" = "true" ]; then
-            mkdir -p release-dist
-            APK_NAME="Aperire-Nightly.apk"
-            cp "$APK_SRC" "release-dist/${APK_NAME}"
-            (cd release-dist && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
-            APK_SHA256="$(awk '{print $1}' release-dist/SHA256SUMS.txt)"
-            APK_BYTES="$(wc -c < "release-dist/${APK_NAME}" | tr -d '[:space:]')"
-            APK_SIZE="$(awk -v b="$APK_BYTES" 'BEGIN { printf "%.1f MB", b / 1048576 }')"
-            {
-              echo "apk_name=$APK_NAME"
-              echo "apk_size=$APK_SIZE"
-              echo "apk_sha256=$APK_SHA256"
-            } >> "$GITHUB_OUTPUT"
+            python3 scripts/ci-release-tools.py stage-apk \
+              --apk-dir app/build/outputs/apk/nightly \
+              --allow-unsigned \
+              --skip-dist \
+              --size-report-title "Nightly ${VERSION_NAME} APK Size Breakdown"
           fi
 
       - name: Archive Nightly R8 mapping file
@@ -391,62 +290,7 @@ jobs:
           APK_NAME: ${{ steps.artifacts.outputs.apk_name }}
           APK_SIZE: ${{ steps.artifacts.outputs.apk_size }}
           APK_SHA256: ${{ steps.artifacts.outputs.apk_sha256 }}
-        run: |
-          LAST_STABLE_TAG="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
-          if [ -n "$LAST_STABLE_TAG" ]; then
-            COMMIT_LIST="$(git log "${LAST_STABLE_TAG}..HEAD" --no-merges --max-count=30 --format="- %s (\`%h\`)" || true)"
-            RANGE_HEADING="### Changes since \`${LAST_STABLE_TAG}\`"
-          else
-            COMMIT_LIST="$(git log -n 20 --no-merges --format="- %s (\`%h\`)" || true)"
-            RANGE_HEADING="### Recent commits"
-          fi
-          if [ -z "$COMMIT_LIST" ]; then
-            COMMIT_LIST="- No new code commits since \`${LAST_STABLE_TAG}\`."
-          fi
-
-          APK_URL="https://github.com/${REPO}/releases/download/nightly/${APK_NAME}"
-          NOTES_FILE="release-dist/NIGHTLY_NOTES.md"
-          cat > "$NOTES_FILE" <<EOF
-          <!-- aperire-nightly-meta: versionName=${VERSION_NAME} versionCode=${VERSION_CODE} -->
-          Automated nightly build from \`main\` (\`${SHORT_SHA}\`) on **${DATE_DISPLAY}**.
-
-          > [!NOTE]
-          > **Aperire Nightly** uses a separate package ID (\`com.dollchestra.aperire.nightly\`) and signing key, so it installs alongside the Stable release without overwriting your reading library. Expect experimental changes and occasional database resets.
-
-          ${RANGE_HEADING}
-
-          ${COMMIT_LIST}
-
-          <!-- aperire-release-footer -->
-          ---
-
-          ### Download & Verification
-
-          | File | Version | Size | Min Android | Signed |
-          | :--- | :--- | :--- | :--- | :--- |
-          | [\`${APK_NAME}\`](${APK_URL}) | \`${VERSION_NAME}\` (\`${VERSION_CODE}\`) | \`${APK_SIZE}\` | Android 12 (\`API 31\`)+ | Nightly Key + SLSA Provenance |
-
-          <details>
-          <summary>Verify APK integrity (SHA-256 &amp; SLSA Provenance)</summary>
-
-          **SHA-256**
-          \`\`\`text
-          ${APK_SHA256}  ${APK_NAME}
-          \`\`\`
-
-          **Verify checksum**
-          \`\`\`bash
-          sha256sum -c SHA256SUMS.txt
-          \`\`\`
-
-          **Verify GitHub SLSA build provenance**
-          \`\`\`bash
-          gh attestation verify ${APK_NAME} -R ${REPO}
-          \`\`\`
-
-          </details>
-          EOF
-          echo "body_path=$NOTES_FILE" >> "$GITHUB_OUTPUT"
+        run: python3 scripts/ci-release-tools.py render-nightly-notes
 
       - name: Move rolling nightly tag to HEAD
         if: >-
@@ -481,70 +325,11 @@ jobs:
             release-dist/Aperire-Nightly.apk
             release-dist/SHA256SUMS.txt
 
-      - name: Prune superseded Gradle Actions caches
+      - name: Prune superseded Actions caches
         if: always() && github.ref == 'refs/heads/main'
         continue-on-error: true
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import re
-          import subprocess
-          from collections import defaultdict
-          from datetime import datetime, timezone
-
-          KEEP_PER_PREFIX = 2
-          MIN_IDLE_SECONDS = 7200
-          PREFIX_RE = re.compile(r"^((?:gradle|bun)-[a-z0-9-]+-v\d+)")
-
-          repo = os.environ["REPO"]
-          raw = subprocess.check_output(
-              ["gh", "api", "--paginate", f"repos/{repo}/actions/caches?per_page=100", "--jq", ".actions_caches[]"],
-              text=True,
-          )
-          caches = [json.loads(line) for line in raw.splitlines() if line.strip()]
-
-          now = datetime.now(timezone.utc)
-          groups: dict[str, list[dict]] = defaultdict(list)
-          for entry in caches:
-              if entry.get("ref") != "refs/heads/main":
-                  continue
-              match = PREFIX_RE.match(entry.get("key", ""))
-              if match:
-                  groups[match.group(1)].append(entry)
-
-          def parse_ts(value: str | None) -> datetime:
-              if not value:
-                  return datetime.min.replace(tzinfo=timezone.utc)
-              return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-          deleted = 0
-          reclaimed_bytes = 0
-          for prefix, entries in sorted(groups.items()):
-              entries.sort(
-                  key=lambda e: max(parse_ts(e.get("last_accessed_at")), parse_ts(e.get("created_at"))),
-                  reverse=True,
-              )
-              for entry in entries[KEEP_PER_PREFIX:]:
-                  last_touch = max(parse_ts(entry.get("last_accessed_at")), parse_ts(entry.get("created_at")))
-                  if (now - last_touch).total_seconds() < MIN_IDLE_SECONDS:
-                      continue
-                  cache_id = entry["id"]
-                  proc = subprocess.run(
-                      ["gh", "api", "-X", "DELETE", f"repos/{repo}/actions/caches/{cache_id}"],
-                      capture_output=True,
-                      text=True,
-                      check=False,
-                  )
-                  if proc.returncode == 0:
-                      deleted += 1
-                      reclaimed_bytes += int(entry.get("size_in_bytes", 0))
-                  else:
-                      print(f"Skipping cache {cache_id} ({prefix}): {proc.stderr.strip()}")
-
-          print(f"Pruned {deleted} superseded main Gradle caches ({reclaimed_bytes / 1048576:.1f} MB reclaimed).")
-          PY
+        run: python3 scripts/ci-release-tools.py prune-caches

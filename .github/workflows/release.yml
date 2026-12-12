@@ -59,56 +59,21 @@ jobs:
       code: ${{ steps.version.outputs.code }}
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
+      - name: Checkout release helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 1
+          sparse-checkout: scripts/ci-release-tools.py
+          persist-credentials: false
+
       - name: Resolve release version metadata
         id: version
         shell: bash
         env:
           INPUT_TAG: ${{ inputs.tag }}
           REF_NAME: ${{ github.ref_name }}
-        run: |
-          RAW_TAG="${INPUT_TAG:-$REF_NAME}"
-          VERSION_NAME="${RAW_TAG#v}"
-          if [[ ! "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid SemVer tag: $RAW_TAG (expected vMAJOR.MINOR.PATCH[-prerelease])" >&2
-            exit 1
-          fi
-          CORE="${VERSION_NAME%%-*}"
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$CORE"
-          BASE_CODE=$((10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH))
-          IS_PRERELEASE="false"
-          OFFSET=99
-          if [[ "$VERSION_NAME" == *-* ]]; then
-            IS_PRERELEASE="true"
-            PRERELEASE_PART="${VERSION_NAME#*-}"
-            PRERELEASE_LOWER="$(printf '%s' "$PRERELEASE_PART" | tr '[:upper:]' '[:lower:]')"
-            NUM=0
-            if [[ "$PRERELEASE_LOWER" =~ ([0-9]+)$ ]]; then
-              NUM=$((10#${BASH_REMATCH[1]}))
-            fi
-            case "$PRERELEASE_LOWER" in
-              alpha*)
-                (( NUM < 1 )) && NUM=1
-                OFFSET=$(( NUM > 29 ? 29 : NUM ))
-                ;;
-              beta*)
-                OFFSET=$(( 30 + (NUM > 29 ? 29 : NUM) ))
-                ;;
-              rc*)
-                OFFSET=$(( 60 + (NUM > 38 ? 38 : NUM) ))
-                ;;
-              *)
-                OFFSET=0
-                ;;
-            esac
-          fi
-          VERSION_CODE=$((BASE_CODE * 100 + OFFSET))
-          if (( VERSION_CODE < 1 )); then
-            VERSION_CODE=1
-          fi
-          echo "tag=$RAW_TAG" >> "$GITHUB_OUTPUT"
-          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+        run: python3 scripts/ci-release-tools.py resolve-release
 
   verify:
     name: Verify Web, Detekt & Unit Tests
@@ -218,16 +183,13 @@ jobs:
           KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          for VAR_NAME in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [ -z "${!VAR_NAME}" ]; then
-              echo "Missing required release signing secret for $VAR_NAME." >&2
-              echo "Configure SIGNING_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS, and SIGNING_KEY_PASSWORD in repository Secrets before publishing a release." >&2
-              exit 1
-            fi
-          done
-          KEYSTORE_FILE="${RUNNER_TEMP}/release.jks"
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-          echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+          python3 scripts/ci-release-tools.py decode-keystore \
+            --keystore-env KEYSTORE_BASE64 \
+            --require-env KEYSTORE_BASE64 \
+            --require-env STORE_PASSWORD \
+            --require-env KEY_ALIAS \
+            --require-env KEY_PASSWORD \
+            --filename release.jks
 
       - name: Set up Android & Gradle environment
         uses: ./.github/actions/setup-android-env
@@ -259,23 +221,10 @@ jobs:
         env:
           VERSION: ${{ needs.resolve-metadata.outputs.name }}
         run: |
-          mkdir -p release-dist
-          APK_SRC=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)
-          if [ -z "$APK_SRC" ]; then
-            echo "Expected a signed release APK in app/build/outputs/apk/release, found none." >&2
-            ls -la app/build/outputs/apk/release || true
-            exit 1
-          fi
-          APK_NAME="Aperire-${VERSION}.apk"
-          cp "$APK_SRC" "release-dist/${APK_NAME}"
-          (cd release-dist && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
-          APK_SHA256="$(awk '{print $1}' release-dist/SHA256SUMS.txt)"
-          APK_BYTES="$(wc -c < "release-dist/${APK_NAME}" | tr -d '[:space:]')"
-          APK_SIZE="$(awk -v b="$APK_BYTES" 'BEGIN { printf "%.1f MB", b / 1048576 }')"
-          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
-          echo "apk_size=$APK_SIZE" >> "$GITHUB_OUTPUT"
-          echo "apk_sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
-          python3 scripts/apk-size-report.py "release-dist/${APK_NAME}" --title "Release ${VERSION} APK Size Breakdown" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 scripts/ci-release-tools.py stage-apk \
+            --apk-dir app/build/outputs/apk/release \
+            --apk-name "Aperire-${VERSION}.apk" \
+            --size-report-title "Release ${VERSION} APK Size Breakdown"
 
       - name: Stage release artifacts for publish
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -305,12 +254,14 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - name: Checkout CHANGELOG.md
+      - name: Checkout CHANGELOG.md & release helper
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.resolve-metadata.outputs.tag }}
           fetch-depth: 1
-          sparse-checkout: CHANGELOG.md
+          sparse-checkout: |
+            CHANGELOG.md
+            scripts/ci-release-tools.py
           persist-credentials: false
 
       - name: Download staged release artifacts
@@ -339,101 +290,7 @@ jobs:
           APK_SHA256: ${{ needs.build-apk.outputs.apk_sha256 }}
           REPO: ${{ github.repository }}
           INPUT_GENERATE_NOTES: ${{ inputs.generate_notes }}
-        run: |
-          FOOTER_MARKER="<!-- aperire-release-footer -->"
-          EXISTING_BODY=""
-          if RAW_BODY="$(gh api "repos/${REPO}/releases/tags/${RELEASE_TAG}" --jq '.body // ""' 2>/dev/null)"; then
-            EXISTING_BODY="$RAW_BODY"
-          fi
-          # Strip any previous generated footer so re-runs refresh metadata idempotently
-          BASE_BODY="$(python3 -c 'import sys; m=sys.argv[1]; t=sys.stdin.read(); i=t.find(m); print((t[:i] if i!=-1 else t).strip())' "$FOOTER_MARKER" <<< "$EXISTING_BODY")"
-
-          if [ -z "$(printf '%s' "$BASE_BODY" | tr -d '[:space:]')" ] && [ -f CHANGELOG.md ]; then
-            BASE_BODY="$(python3 - "$VERSION" CHANGELOG.md <<'PY'
-          import re, sys
-          version, path = sys.argv[1], sys.argv[2]
-          with open(path, encoding="utf-8") as f:
-              lines = f.read().splitlines()
-          candidates = [version]
-          if "-" in version:
-              candidates.append(version.split("-", 1)[0])
-          start = None
-          for candidate in candidates:
-              header_re = re.compile(r"^##\s+\[?v?" + re.escape(candidate) + r"\]?(?:\s|$|\()")
-              for i, line in enumerate(lines):
-                  if header_re.match(line):
-                      start = i + 1
-                      break
-              if start is not None:
-                  break
-          if start is None:
-              sys.exit(0)
-          out = []
-          for line in lines[start:]:
-              if line.startswith("## "):
-                  break
-              out.append(line)
-          print("\n".join(out).strip())
-          PY
-          )"
-          fi
-
-          if [ -n "$(printf '%s' "$BASE_BODY" | tr -d '[:space:]')" ]; then
-            NOTES_FILE="release-dist/RELEASE_NOTES.md"
-            APK_URL="https://github.com/${REPO}/releases/download/${RELEASE_TAG}/${APK_NAME}"
-            NIGHTLY_URL="https://github.com/${REPO}/releases/tag/nightly"
-            if [ "$IS_PRERELEASE" = "true" ]; then
-              TIP_LINE="This is a pre-release build and is not synced to the stable CDN at [aperire.dollchestra.com](https://aperire.dollchestra.com)."
-            else
-              TIP_LINE="You can also download directly from [aperire.dollchestra.com](https://aperire.dollchestra.com) or update in-app via **Settings → About → Check for updates**."
-            fi
-            cat > "$NOTES_FILE" <<EOF
-          ${BASE_BODY}
-
-          ${FOOTER_MARKER}
-          ---
-
-          ### Download & Verification
-
-          | File | Size | Min Android | Signed |
-          | :--- | :--- | :--- | :--- |
-          | [\`${APK_NAME}\`](${APK_URL}) | \`${APK_SIZE}\` | Android 12 (\`API 31\`)+ | Release Key + SLSA Provenance |
-
-          > [!TIP]
-          > ${TIP_LINE}
-
-          [![Nightly](https://img.shields.io/badge/Nightly-Pre--release-0F766E?logo=github)](${NIGHTLY_URL})
-
-          <details>
-          <summary>Verify APK integrity (SHA-256 &amp; SLSA Provenance)</summary>
-
-          **SHA-256**
-          \`\`\`text
-          ${APK_SHA256}  ${APK_NAME}
-          \`\`\`
-
-          **Verify checksum**
-          \`\`\`bash
-          sha256sum -c SHA256SUMS.txt
-          \`\`\`
-
-          **Verify GitHub SLSA build provenance**
-          \`\`\`bash
-          gh attestation verify ${APK_NAME} -R ${REPO}
-          \`\`\`
-
-          </details>
-          EOF
-            echo "body_path=$NOTES_FILE" >> "$GITHUB_OUTPUT"
-            echo "generate_notes=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "body_path=" >> "$GITHUB_OUTPUT"
-            if [ "$EVENT_NAME" = "workflow_call" ] && [ "$INPUT_GENERATE_NOTES" != "true" ]; then
-              echo "generate_notes=false" >> "$GITHUB_OUTPUT"
-            else
-              echo "generate_notes=true" >> "$GITHUB_OUTPUT"
-            fi
-          fi
+        run: python3 scripts/ci-release-tools.py render-release-notes
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3

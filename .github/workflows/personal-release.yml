@@ -79,63 +79,7 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
           RELEASE_TOKEN: ${{ secrets.PERSONAL_RELEASE_TOKEN }}
           DEFAULT_TOKEN: ${{ github.token }}
-        run: |
-          TARGET_REPO="${PERSONAL_RELEASE_REPO:-$CURRENT_REPO}"
-          if [ "$TARGET_REPO" = "sayakaho/Aperire" ]; then
-            echo "Refusing to publish a personal drive.readonly APK to the public upstream repo sayakaho/Aperire." >&2
-            echo "Set repository variable PERSONAL_RELEASE_REPO (e.g. sayakaho/aperire-personal) before running." >&2
-            exit 1
-          fi
-
-          if [ -n "$INPUT_TAG" ]; then
-            RAW_TAG="$INPUT_TAG"
-          elif [ "$EVENT_NAME" = "push" ]; then
-            RAW_TAG="$REF_NAME"
-          else
-            BASE_VER="$(sed -n 's/.*?: "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*x-release-please-version.*/\1/p' app/build.gradle.kts | head -n 1)"
-            if [ -z "$BASE_VER" ]; then
-              BASE_VER="0.1.0"
-            fi
-            RAW_TAG="v${BASE_VER}-personal.${RUN_NUMBER}"
-          fi
-
-          VERSION_NAME="${RAW_TAG#v}"
-          if [[ ! "$VERSION_NAME" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "Invalid SemVer tag: $RAW_TAG (expected vMAJOR.MINOR.PATCH[-prerelease])" >&2
-            exit 1
-          fi
-
-          IS_PRERELEASE="false"
-          if [[ "$VERSION_NAME" == *-* ]]; then
-            IS_PRERELEASE="true"
-          fi
-
-          CROSS_REPO="false"
-          if [ "$TARGET_REPO" != "$CURRENT_REPO" ]; then
-            CROSS_REPO="true"
-          fi
-
-          # Monotonic UTC timestamp versionCode prevents collisions across both SemVer and -personal.N releases.
-          VERSION_CODE="$(date -u +%y%m%d%H)"
-          QUERY_TOKEN="$DEFAULT_TOKEN"
-          if [ "$CROSS_REPO" = "true" ] && [ -n "$RELEASE_TOKEN" ]; then
-            QUERY_TOKEN="$RELEASE_TOKEN"
-          fi
-          if [ -n "$QUERY_TOKEN" ]; then
-            PREV_CODE="$(GH_TOKEN="$QUERY_TOKEN" gh api "repos/${TARGET_REPO}/releases?per_page=10" --jq '[.[].body // ""] | join("\n")' 2>/dev/null \
-              | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' \
-              | sort -n | tail -n 1 || true)"
-            if [ -n "$PREV_CODE" ] && [ "$VERSION_CODE" -le "$PREV_CODE" ]; then
-              VERSION_CODE=$((PREV_CODE + 1))
-            fi
-          fi
-
-          echo "tag=$RAW_TAG" >> "$GITHUB_OUTPUT"
-          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
-          echo "target_repo=$TARGET_REPO" >> "$GITHUB_OUTPUT"
-          echo "cross_repo=$CROSS_REPO" >> "$GITHUB_OUTPUT"
+        run: python3 scripts/ci-release-tools.py resolve-personal
 
       - name: Verify personal secrets & decode keystore
         id: signing
@@ -149,19 +93,18 @@ jobs:
           CROSS_REPO: ${{ steps.meta.outputs.cross_repo }}
           RELEASE_TOKEN: ${{ secrets.PERSONAL_RELEASE_TOKEN }}
         run: |
-          for VAR_NAME in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD GOOGLE_CLIENT_ID; do
-            if [ -z "${!VAR_NAME}" ]; then
-              echo "Missing required secret for $VAR_NAME (expected PERSONAL_SIGNING_* and PERSONAL_GOOGLE_OAUTH_CLIENT_ID)." >&2
-              exit 1
-            fi
-          done
           if [ "$CROSS_REPO" = "true" ] && [ -z "$RELEASE_TOKEN" ]; then
             echo "PERSONAL_RELEASE_REPO points to another repository, so PERSONAL_RELEASE_TOKEN (contents:write PAT) is required." >&2
             exit 1
           fi
-          KEYSTORE_FILE="${RUNNER_TEMP}/personal.jks"
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-          echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+          python3 scripts/ci-release-tools.py decode-keystore \
+            --keystore-env KEYSTORE_BASE64 \
+            --require-env KEYSTORE_BASE64 \
+            --require-env STORE_PASSWORD \
+            --require-env KEY_ALIAS \
+            --require-env KEY_PASSWORD \
+            --require-env GOOGLE_CLIENT_ID \
+            --filename personal.jks
 
       - name: Set up Android & Gradle environment
         uses: ./.github/actions/setup-android-env
@@ -211,17 +154,17 @@ jobs:
         env:
           VERSION: ${{ steps.meta.outputs.name }}
         run: |
-          mkdir -p release-dist
-          APK_SRC=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' ! -name '*-unsigned.apk' | head -n 1)
-          if [ -z "$APK_SRC" ]; then
-            echo "Expected a signed release APK in app/build/outputs/apk/release, found none." >&2
-            ls -la app/build/outputs/apk/release || true
-            exit 1
-          fi
-          APK_NAME="Aperire-Personal-${VERSION}.apk"
-          cp "$APK_SRC" "release-dist/${APK_NAME}"
-          (cd release-dist && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
-          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          python3 scripts/ci-release-tools.py stage-apk \
+            --apk-dir app/build/outputs/apk/release \
+            --apk-name "Aperire-Personal-${VERSION}.apk"
+
+      - name: Prepare release notes
+        id: notes
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.name }}
+          VERSION_CODE: ${{ steps.meta.outputs.code }}
+        run: python3 scripts/ci-release-tools.py render-personal-notes
 
       - name: Publish Release to Target Repository
         shell: bash
@@ -229,47 +172,10 @@ jobs:
           GH_TOKEN: ${{ steps.meta.outputs.cross_repo == 'true' && secrets.PERSONAL_RELEASE_TOKEN || github.token }}
           TARGET_REPO: ${{ steps.meta.outputs.target_repo }}
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
-          VERSION: ${{ steps.meta.outputs.name }}
-          VERSION_CODE: ${{ steps.meta.outputs.code }}
           IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
           APK_NAME: ${{ steps.artifacts.outputs.apk_name }}
+          BODY_PATH: ${{ steps.notes.outputs.body_path }}
         run: |
-          META_HEADER="<!-- aperire-personal-meta: versionName=${VERSION} versionCode=${VERSION_CODE} -->"
-          NOTES="Personal build with Google Drive full read-only browsing enabled (\`GOOGLE_DRIVE_READONLY_ENABLED=true\`)."
-          if [ -f CHANGELOG.md ]; then
-            EXTRACTED="$(python3 - "$VERSION" CHANGELOG.md <<'PY'
-          import re, sys
-          version, path = sys.argv[1], sys.argv[2]
-          with open(path, encoding="utf-8") as f:
-              lines = f.read().splitlines()
-          candidates = [version]
-          if "-" in version:
-              candidates.append(version.split("-", 1)[0])
-          start = None
-          for candidate in candidates:
-              header_re = re.compile(r"^##\s+\[?v?" + re.escape(candidate) + r"\]?(?:\s|$|\()")
-              for i, line in enumerate(lines):
-                  if header_re.match(line):
-                      start = i + 1
-                      break
-              if start is not None:
-                  break
-          if start is None:
-              sys.exit(0)
-          out = []
-          for line in lines[start:]:
-              if line.startswith("## "):
-                  break
-              out.append(line)
-          print("\n".join(out).strip())
-          PY
-            )"
-            if [ -n "$EXTRACTED" ]; then
-              NOTES="${EXTRACTED}"
-            fi
-          fi
-          NOTES="${META_HEADER}"$'\n'"${NOTES}"
-
           if gh release view "$RELEASE_TAG" --repo "$TARGET_REPO" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" \
               "release-dist/${APK_NAME}" \
@@ -278,9 +184,9 @@ jobs:
               --clobber
             gh release edit "$RELEASE_TAG" \
               --repo "$TARGET_REPO" \
-              --notes "$NOTES"
+              --notes-file "$BODY_PATH"
           else
-            FLAGS=(--repo "$TARGET_REPO" --title "Aperire Personal ${RELEASE_TAG}" --notes "$NOTES")
+            FLAGS=(--repo "$TARGET_REPO" --title "Aperire Personal ${RELEASE_TAG}" --notes-file "$BODY_PATH")
             if [ "$IS_PRERELEASE" = "true" ]; then
               FLAGS+=(--prerelease)
             fi

@@ -1,5 +1,5 @@
 name: Set up Android & Gradle Environment
-description: Installs JDK, optional Bun, configures Gradle caching with single-writer control, configuration-cache persistence, and tunes JVM heap/workers for runner hardware.
+description: Installs JDK, optional Bun (read-only cache), configures Gradle & configuration-cache with single-writer control, and tunes JVM/workers for CI runner hardware.
 
 inputs:
   java-version:
@@ -11,7 +11,7 @@ inputs:
     required: false
     default: "false"
   cache-read-only:
-    description: "Force Gradle/Bun caches into read-only mode (non-default branches are always read-only)"
+    description: "Force Gradle caches into read-only mode (non-default branches are always read-only)"
     required: false
     default: "false"
   cache-encryption-key:
@@ -22,6 +22,20 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Resolve cache write mode
+      id: mode
+      shell: bash
+      env:
+        FORCE_RO: ${{ inputs.cache-read-only }}
+        REF_NAME: ${{ github.ref_name }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
+        if [ "$FORCE_RO" = "true" ] || { [ -n "$DEFAULT_BRANCH" ] && [ "$REF_NAME" != "$DEFAULT_BRANCH" ]; }; then
+          echo "read_only=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "read_only=false" >> "$GITHUB_OUTPUT"
+        fi
+
     - name: Set up JDK ${{ inputs.java-version }}
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
       with:
@@ -30,37 +44,19 @@ runs:
 
     - name: Set up Bun
       if: inputs.setup-bun == 'true'
-      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      uses: ./.github/actions/setup-bun-env
       with:
-        bun-version: "1.4.5"
-
-    - name: Restore Bun install cache (read-only)
-      if: inputs.setup-bun == 'true' && (inputs.cache-read-only == 'true' || (github.event.repository != null && github.ref_name != github.event.repository.default_branch))
-      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
-      with:
-        path: ~/.bun/install/cache
-        key: bun-install-v1-${{ runner.os }}-${{ hashFiles('web-reader/bun.lock', 'extensions/bun.lock') }}
-        restore-keys: |
-          bun-install-v1-${{ runner.os }}-
-
-    - name: Cache Bun install cache (writer)
-      if: inputs.setup-bun == 'true' && inputs.cache-read-only != 'true' && (github.event.repository == null || github.ref_name == github.event.repository.default_branch)
-      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-      with:
-        path: ~/.bun/install/cache
-        key: bun-install-v1-${{ runner.os }}-${{ hashFiles('web-reader/bun.lock', 'extensions/bun.lock') }}
-        restore-keys: |
-          bun-install-v1-${{ runner.os }}-
+        cache-writable: "false"
 
     - name: Set up Gradle
       uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
       with:
-        cache-read-only: ${{ inputs.cache-read-only == 'true' || (github.event.repository != null && github.ref_name != github.event.repository.default_branch) }}
+        cache-read-only: ${{ steps.mode.outputs.read_only }}
         cache-cleanup: never
         cache-encryption-key: ${{ inputs.cache-encryption-key }}
 
     - name: Restore Gradle configuration cache (read-only)
-      if: inputs.cache-encryption-key != '' && (inputs.cache-read-only == 'true' || (github.event.repository != null && github.ref_name != github.event.repository.default_branch))
+      if: inputs.cache-encryption-key != '' && steps.mode.outputs.read_only == 'true'
       uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
       with:
         path: .gradle/configuration-cache
@@ -70,7 +66,7 @@ runs:
           gradle-cc-v1-${{ runner.os }}-
 
     - name: Cache Gradle configuration cache (writer)
-      if: inputs.cache-encryption-key != '' && inputs.cache-read-only != 'true' && (github.event.repository == null || github.ref_name == github.event.repository.default_branch)
+      if: inputs.cache-encryption-key != '' && steps.mode.outputs.read_only == 'false'
       uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
       with:
         path: .gradle/configuration-cache

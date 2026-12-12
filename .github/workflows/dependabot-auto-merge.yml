@@ -46,12 +46,6 @@ jobs:
               ;;
           esac
 
-          ALLOW_AUTO_MERGE="$(gh api "repos/${REPO}" --jq '.allow_auto_merge // false')"
-          if [ "$ALLOW_AUTO_MERGE" != "true" ]; then
-            echo "::notice::Repository auto-merge is disabled; enable 'Allow auto-merge' and main branch protection to merge automatically."
-            exit 0
-          fi
-
           # Never approve or auto-merge unless the target branch enforces required status checks.
           HAS_REQUIRED_CHECKS="false"
           if gh api "repos/${REPO}/branches/${BASE_BRANCH}/protection/required_status_checks" >/dev/null 2>&1; then
