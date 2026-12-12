@@ -63,7 +63,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -362,15 +365,17 @@ class BookLibraryService(
         BookScanner(context).scan(settings, onProgress)
     }
 
-    suspend fun getExistingBookFingerprints(): ExistingBookFingerprints = withContext(Dispatchers.IO) {
-        val projections = bookDao.getActiveLocalFingerprints()
-        ExistingBookFingerprints(
-            sourceUris = projections.mapNotNull { it.sourceUri }.toSet(),
-            fileNamesAndSizes = projections.map { it.originalFileName to it.fileSize }.toSet(),
-            titlesAndSizes = projections.map { ExistingBookFingerprints.normalizeTitle(it.title) to it.fileSize }.toSet(),
-            fileHashes = projections.mapNotNull { it.fileHash }.toSet()
-        )
-    }
+    fun observeExistingBookFingerprints(): Flow<ExistingBookFingerprints> =
+        bookDao.observeActiveLocalFingerprints()
+            .map { projections ->
+                ExistingBookFingerprints(
+                    sourceUris = projections.mapNotNull { it.sourceUri }.toSet(),
+                    fileNamesAndSizes = projections.map { it.originalFileName to it.fileSize }.toSet(),
+                    titlesAndSizes = projections.map { ExistingBookFingerprints.normalizeTitle(it.title) to it.fileSize }.toSet(),
+                    fileHashes = projections.mapNotNull { it.fileHash }.toSet()
+                )
+            }
+            .distinctUntilChanged()
 
     suspend fun ensureBookMetadata(bookId: Long): Book? = withContext(Dispatchers.IO) {
         bookLockFor(bookId).withLock {

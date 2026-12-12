@@ -31,6 +31,7 @@ import com.dollchestra.aperire.domain.library.CloudScanDirectory
 import com.dollchestra.aperire.domain.library.CloudTransferDirection
 import com.dollchestra.aperire.domain.library.CloudTransferSnapshot
 import com.dollchestra.aperire.domain.library.CloudTransferStatus
+import com.dollchestra.aperire.domain.library.CloudTransferTask
 import com.dollchestra.aperire.domain.library.ImportSortBy
 import com.dollchestra.aperire.domain.library.ImportSortOrder
 import com.dollchestra.aperire.domain.library.ImportSourceFilter
@@ -56,6 +57,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -432,22 +435,28 @@ internal data class CloudTransferOverlay(
 
 internal fun buildCloudTransferOverlayMap(snapshot: CloudTransferSnapshot): Map<String, CloudTransferOverlay> {
     if (snapshot.tasks.isEmpty()) return emptyMap()
-    val result = HashMap<String, CloudTransferOverlay>(snapshot.tasks.size)
-    // 优先级：进行中/暂停 > 已完成 > 失败 > 已取消（同一 URI 存在多条记录时优先反映当前活跃或已入库状态）
-    fun priority(status: CloudTransferStatus): Int = when {
-        status.isUnfinished -> 4
-        status == CloudTransferStatus.Completed -> 3
-        status == CloudTransferStatus.Failed -> 2
-        else -> 1
-    }
+    // 仅暴露活跃传输与最新 Failed 态；Completed / Cancelled 不覆写在架状态，避免删书后被历史传输记录锁死。
+    val bestByUri = HashMap<String, CloudTransferTask>(snapshot.tasks.size)
     for (task in snapshot.tasks) {
         val uri = when (task.direction) {
             CloudTransferDirection.Download -> task.source?.canonicalUri
             CloudTransferDirection.LocalImport -> task.localFileUri
             CloudTransferDirection.Upload -> null
         } ?: continue
-        val existing = result[uri]
-        if (existing == null || priority(task.status) > priority(existing.status)) {
+        val existing = bestByUri[uri]
+        val shouldReplace = when {
+            existing == null -> true
+            task.status.isUnfinished && !existing.status.isUnfinished -> true
+            !task.status.isUnfinished && existing.status.isUnfinished -> false
+            else -> task.updatedAtMillis >= existing.updatedAtMillis
+        }
+        if (shouldReplace) {
+            bestByUri[uri] = task
+        }
+    }
+    val result = HashMap<String, CloudTransferOverlay>(bestByUri.size)
+    for ((uri, task) in bestByUri) {
+        if (task.status.isUnfinished || task.status == CloudTransferStatus.Failed) {
             result[uri] = CloudTransferOverlay(
                 status = task.status,
                 progress = task.progress
@@ -457,57 +466,54 @@ internal fun buildCloudTransferOverlayMap(snapshot: CloudTransferSnapshot): Map<
     return result
 }
 
-private fun ImportCandidateBook.applyOverlay(overlays: Map<String, CloudTransferOverlay>): ImportCandidateBook {
+private fun ImportCandidateBook.applyRuntimeState(
+    fingerprints: ExistingBookFingerprints?,
+    overlays: Map<String, CloudTransferOverlay>,
+): ImportCandidateBook {
+    val nextInBookshelf = fingerprints?.matches(uriString, name, size) ?: isAlreadyInBookshelf
     val overlay = overlays[uriString]
-    if (overlay == null) {
-        return if (transferStatus == null && transferProgress == null) this
-        else copy(transferStatus = null, transferProgress = null)
-    }
-    return if (overlay.status == CloudTransferStatus.Completed) {
-        if (isAlreadyInBookshelf && transferStatus == CloudTransferStatus.Completed && transferProgress == 1f) {
-            this
-        } else {
-            copy(
-                isAlreadyInBookshelf = true,
-                transferStatus = CloudTransferStatus.Completed,
-                transferProgress = 1f
-            )
-        }
+    val nextStatus = overlay?.status
+    val nextProgress = overlay?.progress
+    return if (
+        nextInBookshelf == isAlreadyInBookshelf &&
+        nextStatus == transferStatus &&
+        nextProgress == transferProgress
+    ) {
+        this
     } else {
-        if (transferStatus == overlay.status && transferProgress == overlay.progress) {
-            this
-        } else {
-            copy(
-                transferStatus = overlay.status,
-                transferProgress = overlay.progress
-            )
-        }
+        copy(
+            isAlreadyInBookshelf = nextInBookshelf,
+            transferStatus = nextStatus,
+            transferProgress = nextProgress
+        )
     }
 }
 
-private fun applyOverlaysToList(
+private fun applyRuntimeStateToList(
     books: List<ImportCandidateBook>,
-    overlays: Map<String, CloudTransferOverlay>
+    fingerprints: ExistingBookFingerprints?,
+    overlays: Map<String, CloudTransferOverlay>,
 ): List<ImportCandidateBook> {
     var changed = false
     val mapped = ArrayList<ImportCandidateBook>(books.size)
     for (book in books) {
-        val next = book.applyOverlay(overlays)
+        val next = book.applyRuntimeState(fingerprints, overlays)
         if (next !== book) changed = true
         mapped.add(next)
     }
     return if (changed) mapped else books
 }
 
-private fun DirectoryScanInternalStage.applyOverlays(
-    overlays: Map<String, CloudTransferOverlay>
+private fun DirectoryScanInternalStage.applyRuntimeState(
+    fingerprints: ExistingBookFingerprints?,
+    overlays: Map<String, CloudTransferOverlay>,
 ): DirectoryScanInternalStage = when (this) {
     is DirectoryScanInternalStage.Ready -> {
-        val nextStandalone = applyOverlaysToList(standaloneBooks, overlays)
+        val nextStandalone = applyRuntimeStateToList(standaloneBooks, fingerprints, overlays)
         var groupsChanged = false
         val nextGroups = ArrayList<ImportCandidateGroup>(groups.size)
         for (group in groups) {
-            val nextBooks = applyOverlaysToList(group.books, overlays)
+            val nextBooks = applyRuntimeStateToList(group.books, fingerprints, overlays)
             if (nextBooks !== group.books) {
                 groupsChanged = true
                 nextGroups.add(
@@ -566,6 +572,7 @@ internal class BookImportSelectionCoordinator {
     private var directoryStage: DirectoryScanInternalStage = DirectoryScanInternalStage.Scanning(0)
     // Retained separately from directoryStage so an in-flight refresh (`Scanning`) does not drop prior selections.
     private var resolvedDirBooks: List<ImportCandidateBook> = emptyList()
+    private var existingFingerprints: ExistingBookFingerprints? = null
     private var transferOverlays: Map<String, CloudTransferOverlay> = emptyMap()
     private var previousSelectableUris: Set<String> = emptySet()
     private var selectedUris: Set<String> = emptySet()
@@ -582,7 +589,7 @@ internal class BookImportSelectionCoordinator {
             val newCandidates = candidates
                 .distinctBy { it.uriString }
                 .filter { it.uriString !in existingUris }
-                .map { it.applyOverlay(transferOverlays) }
+                .map { it.applyRuntimeState(existingFingerprints, transferOverlays) }
             if (newCandidates.isEmpty()) return
             manualBooks = newCandidates + manualBooks
             reconcileSelectionLocked()
@@ -611,12 +618,20 @@ internal class BookImportSelectionCoordinator {
 
     fun applyDirectoryScanResult(stage: DirectoryScanInternalStage) {
         synchronized(lock) {
-            val overlaid = stage.applyOverlays(transferOverlays)
-            directoryStage = overlaid
-            resolvedDirBooks = extractDirBooks(overlaid)
+            val projected = stage.applyRuntimeState(existingFingerprints, transferOverlays)
+            directoryStage = projected
+            resolvedDirBooks = extractDirBooks(projected)
             reconcileSelectionLocked()
             refreshSelectableCacheLocked()
             publishLocked()
+        }
+    }
+
+    fun applyExistingFingerprints(fingerprints: ExistingBookFingerprints) {
+        synchronized(lock) {
+            if (fingerprints == existingFingerprints) return
+            existingFingerprints = fingerprints
+            reapplyRuntimeStateLocked()
         }
     }
 
@@ -624,20 +639,24 @@ internal class BookImportSelectionCoordinator {
         synchronized(lock) {
             if (overlays == transferOverlays) return
             transferOverlays = overlays
-            val updatedManual = applyOverlaysToList(manualBooks, overlays)
-            val updatedStage = directoryStage.applyOverlays(overlays)
-            val updatedResolved = applyOverlaysToList(resolvedDirBooks, overlays)
-            if (updatedManual === manualBooks && updatedStage === directoryStage && updatedResolved === resolvedDirBooks) return
-            manualBooks = updatedManual
-            directoryStage = updatedStage
-            resolvedDirBooks = updatedResolved
-            val validSelectableUris = collectSelectableUrisLocked()
-            // 队列状态变化时仅剔除进入传输/已入库而不再可选的条目，不主动替用户重勾失败或取消项
-            selectedUris = selectedUris intersect validSelectableUris
-            previousSelectableUris = validSelectableUris
-            refreshSelectableCacheLocked()
-            publishLocked()
+            reapplyRuntimeStateLocked()
         }
+    }
+
+    private fun reapplyRuntimeStateLocked() {
+        val updatedManual = applyRuntimeStateToList(manualBooks, existingFingerprints, transferOverlays)
+        val updatedStage = directoryStage.applyRuntimeState(existingFingerprints, transferOverlays)
+        val updatedResolved = applyRuntimeStateToList(resolvedDirBooks, existingFingerprints, transferOverlays)
+        if (updatedManual === manualBooks && updatedStage === directoryStage && updatedResolved === resolvedDirBooks) return
+        manualBooks = updatedManual
+        directoryStage = updatedStage
+        resolvedDirBooks = updatedResolved
+        val validSelectableUris = collectSelectableUrisLocked()
+        // 运行时状态变化仅剔除进入传输/已入库而不再可选的条目，不主动替用户重勾失败、取消或重新释放的条目
+        selectedUris = selectedUris intersect validSelectableUris
+        previousSelectableUris = validSelectableUris
+        refreshSelectableCacheLocked()
+        publishLocked()
     }
 
     fun toggleSelectAllForVisible(visibleSelectableUris: Set<String>) {
@@ -773,6 +792,14 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             initialValue = emptyList()
         )
 
+    private val existingFingerprintsState: StateFlow<ExistingBookFingerprints?> =
+        bookLibraryService.observeExistingBookFingerprints()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = null
+            )
+
     private val selectionCoordinator = BookImportSelectionCoordinator()
     private val _selectedCategoryIds = MutableStateFlow<Set<Long>>(emptySet())
     private val _selectedSourceFilter = MutableStateFlow(ImportSourceFilter.All)
@@ -787,6 +814,14 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
         selectionCoordinator.applyTransferOverlays(
             buildCloudTransferOverlayMap(cloudTransferManager.snapshot.value)
         )
+
+        viewModelScope.launch(Dispatchers.Default) {
+            existingFingerprintsState
+                .filterNotNull()
+                .collect { fingerprints ->
+                    selectionCoordinator.applyExistingFingerprints(fingerprints)
+                }
+        }
 
         viewModelScope.launch(Dispatchers.Default) {
             cloudTransferManager.snapshot
@@ -1020,20 +1055,23 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             }
             if (validFiles.isEmpty()) return@launch
 
-            val existing = bookLibraryService.getExistingBookFingerprints()
+            awaitInitialExistingFingerprints()
             val candidateBooks = validFiles.map { item ->
-                val isExisting = existing.matches(item.uri.toString(), item.name, item.size)
                 ImportCandidateBook(
                     uriString = item.uri.toString(),
                     name = item.name,
                     size = item.size,
-                    isAlreadyInBookshelf = isExisting,
                     lastModified = item.lastModified
                 )
             }
 
             selectionCoordinator.appendManualBooks(candidateBooks)
         }
+    }
+
+    private suspend fun awaitInitialExistingFingerprints() {
+        val fingerprints = existingFingerprintsState.filterNotNull().first()
+        selectionCoordinator.applyExistingFingerprints(fingerprints)
     }
 
     fun refreshScan() {
@@ -1043,7 +1081,6 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun buildCloudGroups(
         books: List<CloudScannedBook>,
-        existing: ExistingBookFingerprints,
     ): List<ImportCandidateGroup> {
         val cloudGroupBuckets = LinkedHashMap<Pair<CloudServiceType, String>, MutableList<ImportCandidateBook>>()
         for (book in books) {
@@ -1058,7 +1095,6 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                 uriString = canonicalUri,
                 name = book.name,
                 size = book.size,
-                isAlreadyInBookshelf = existing.matches(canonicalUri, book.name, book.size),
                 lastModified = book.lastModifiedMillis,
                 sourceType = sourceFilter,
                 cloudSource = book.source
@@ -1140,7 +1176,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
             val scanJob = currentCoroutineContext()[Job]
             currentCoroutineContext().ensureActive()
 
-            val existing = bookLibraryService.getExistingBookFingerprints()
+            awaitInitialExistingFingerprints()
             currentCoroutineContext().ensureActive()
 
             if (hasLocalDirs) {
@@ -1168,7 +1204,6 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                         uriString = uriString,
                         name = file.name,
                         size = file.size,
-                        isAlreadyInBookshelf = existing.matches(uriString, file.name, file.size),
                         lastModified = file.lastModified,
                         sourceType = ImportSourceFilter.Local
                     )
@@ -1195,7 +1230,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
 
             if (hasCloudDirs) {
                 val cachedCloudGroups = cloudCacheLookup?.let {
-                    if (it.hasAnyCached) buildCloudGroups(it.cachedBooks, existing) else emptyList()
+                    if (it.hasAnyCached) buildCloudGroups(it.cachedBooks) else emptyList()
                 }.orEmpty()
                 val immediateGroups = localGroups + cachedCloudGroups
 
@@ -1233,7 +1268,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                         onPartialBooks = if (streamPartialToUi) {
                             { partialCloudBooks ->
                                 if (scanJob?.isActive == true) {
-                                    val partialGroups = localGroups + buildCloudGroups(partialCloudBooks, existing)
+                                    val partialGroups = localGroups + buildCloudGroups(partialCloudBooks)
                                     if (localStandaloneBooks.isNotEmpty() || partialGroups.isNotEmpty()) {
                                         selectionCoordinator.applyDirectoryScanResult(
                                             DirectoryScanInternalStage.Ready(
@@ -1264,7 +1299,7 @@ class BookImportViewModel(application: Application) : AndroidViewModel(applicati
                     _cloudScanErrors.value = errorMessages
 
                     val freshCloudGroups = if (report.books.isNotEmpty()) {
-                        buildCloudGroups(report.books, bookLibraryService.getExistingBookFingerprints())
+                        buildCloudGroups(report.books)
                     } else {
                         emptyList()
                     }

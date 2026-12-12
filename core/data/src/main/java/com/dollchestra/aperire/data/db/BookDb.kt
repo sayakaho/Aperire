@@ -507,7 +507,7 @@ interface BookDao {
           AND s.localFileUri != ''
         """
     )
-    suspend fun getActiveLocalFingerprints(): List<BookFingerprintProjection>
+    fun observeActiveLocalFingerprints(): Flow<List<BookFingerprintProjection>>
 
     @Transaction
     @Query("SELECT * FROM books WHERE shelfState = 'ON_SHELF' ORDER BY lastReadAt DESC LIMIT :limit")

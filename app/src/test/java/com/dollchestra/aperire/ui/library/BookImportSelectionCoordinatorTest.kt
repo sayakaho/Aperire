@@ -1,5 +1,6 @@
 package com.dollchestra.aperire.ui.library
 
+import com.dollchestra.aperire.data.repository.ExistingBookFingerprints
 import com.dollchestra.aperire.domain.library.CloudImportSource
 import com.dollchestra.aperire.domain.library.CloudTransferDirection
 import com.dollchestra.aperire.domain.library.CloudTransferSnapshot
@@ -9,6 +10,7 @@ import com.dollchestra.aperire.domain.library.ImportSourceFilter
 import com.dollchestra.aperire.domain.system.CloudServiceType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,6 +23,7 @@ class BookImportSelectionCoordinatorTest {
         val failedSrc = CloudImportSource(CloudServiceType.WebDAV, "/Books/failed.epub", "/Books/failed.epub")
         val normalSrc = CloudImportSource(CloudServiceType.WebDAV, "/Books/new.epub", "/Books/new.epub")
 
+        coordinator.applyExistingFingerprints(ExistingBookFingerprints())
         coordinator.applyTransferOverlays(
             mapOf(
                 activeSrc.canonicalUri to CloudTransferOverlay(CloudTransferStatus.Downloading, 0.4f),
@@ -67,9 +70,11 @@ class BookImportSelectionCoordinatorTest {
         coordinator.toggleBook(activeSrc.canonicalUri, true)
         assertFalse(activeSrc.canonicalUri in coordinator.snapshot.value.selectedUris)
 
+        coordinator.applyExistingFingerprints(
+            ExistingBookFingerprints(sourceUris = setOf(activeSrc.canonicalUri))
+        )
         coordinator.applyTransferOverlays(
             mapOf(
-                activeSrc.canonicalUri to CloudTransferOverlay(CloudTransferStatus.Completed, 1f),
                 normalSrc.canonicalUri to CloudTransferOverlay(CloudTransferStatus.Downloading, 0.1f)
             )
         )
@@ -77,11 +82,19 @@ class BookImportSelectionCoordinatorTest {
         assertFalse(normalSrc.canonicalUri in afterUpdate.selectedUris)
         val updatedBooks = (afterUpdate.directoryStage as DirectoryScanInternalStage.Ready).groups.first().books
         assertTrue(updatedBooks.first { it.uriString == activeSrc.canonicalUri }.isAlreadyInBookshelf)
+
+        // 书架删除后 Room 指纹消失，即使存在历史 Completed 任务也必须恢复可选
+        coordinator.applyExistingFingerprints(ExistingBookFingerprints())
+        val afterDeleteBooks = (coordinator.snapshot.value.directoryStage as DirectoryScanInternalStage.Ready)
+            .groups.first().books
+        val restored = afterDeleteBooks.first { it.uriString == activeSrc.canonicalUri }
+        assertFalse(restored.isAlreadyInBookshelf)
+        assertTrue(restored.isSelectable)
     }
 
     @Test
-    fun localImportTasks_applyTransferOverlayToScannedAndManualCandidates() {
-        val localQueued = CloudTransferTask(
+    fun localImportTasks_completedHistoryDoesNotBlockReselectionAfterBookDeletion() {
+        val localCompleted = CloudTransferTask(
             taskId = "local_1",
             direction = CloudTransferDirection.LocalImport,
             fileName = "first.epub",
@@ -91,11 +104,13 @@ class BookImportSelectionCoordinatorTest {
             knownLastModified = 12345L,
             isReference = true,
             totalBytes = 1000L,
-            transferredBytes = 0L,
-            status = CloudTransferStatus.Importing,
-            targetCategoryIds = listOf(5L)
+            transferredBytes = 1000L,
+            status = CloudTransferStatus.Completed,
+            bookId = 7L,
+            targetCategoryIds = listOf(5L),
+            updatedAtMillis = 200L
         )
-        val localSecond = CloudTransferTask(
+        val localImporting = CloudTransferTask(
             taskId = "local_2",
             direction = CloudTransferDirection.LocalImport,
             fileName = "second.epub",
@@ -104,18 +119,32 @@ class BookImportSelectionCoordinatorTest {
             localFileUri = "content://tree/books/second.epub",
             totalBytes = 1000L,
             transferredBytes = 0L,
-            status = CloudTransferStatus.Queued
+            status = CloudTransferStatus.Importing,
+            updatedAtMillis = 250L
         )
-        val halfDoneLocalBatch = CloudTransferSnapshot(
-            tasks = listOf(
-                localQueued.copy(status = CloudTransferStatus.Completed, transferredBytes = 1000L, bookId = 7L),
-                localSecond.copy(status = CloudTransferStatus.Importing)
-            ),
+        val staleFailed = CloudTransferTask(
+            taskId = "local_1_old_fail",
+            direction = CloudTransferDirection.LocalImport,
+            fileName = "first.epub",
+            displayTitle = "first",
+            serviceType = null,
+            localFileUri = "content://tree/books/first.epub",
+            totalBytes = 1000L,
+            transferredBytes = 0L,
+            status = CloudTransferStatus.Failed,
+            updatedAtMillis = 100L
+        )
+        val snapshot = CloudTransferSnapshot(
+            tasks = listOf(staleFailed, localCompleted, localImporting),
             activeBatchTaskIds = setOf("local_1", "local_2")
         )
 
-        val overlays = buildCloudTransferOverlayMap(halfDoneLocalBatch)
+        val overlays = buildCloudTransferOverlayMap(snapshot)
+        assertNull(overlays["content://tree/books/first.epub"])
+        assertEquals(CloudTransferStatus.Importing, overlays["content://tree/books/second.epub"]?.status)
+
         val coordinator = BookImportSelectionCoordinator()
+        coordinator.applyExistingFingerprints(ExistingBookFingerprints())
         coordinator.applyTransferOverlays(overlays)
         coordinator.appendManualBooks(
             listOf(
@@ -148,10 +177,25 @@ class BookImportSelectionCoordinatorTest {
         )
 
         val snap = coordinator.snapshot.value
-        assertEquals(setOf("content://tree/books/third.epub"), snap.selectedUris)
+        assertEquals(
+            setOf("content://tree/books/first.epub", "content://tree/books/third.epub"),
+            snap.selectedUris
+        )
         assertTrue(snap.manualBooks.first().isInActiveTransfer)
         val scannedFirst = (snap.directoryStage as DirectoryScanInternalStage.Ready).standaloneBooks
             .first { it.uriString == "content://tree/books/first.epub" }
-        assertTrue(scannedFirst.isAlreadyInBookshelf)
+        assertFalse(scannedFirst.isAlreadyInBookshelf)
+        assertTrue(scannedFirst.isSelectable)
+        assertNull(scannedFirst.transferStatus)
+
+        // 当书真实存在于 Room 指纹中时，立即标为已在书架并移出选中集合
+        coordinator.applyExistingFingerprints(
+            ExistingBookFingerprints(sourceUris = setOf("content://tree/books/first.epub"))
+        )
+        assertEquals(setOf("content://tree/books/third.epub"), coordinator.snapshot.value.selectedUris)
+        val importedFirst = (coordinator.snapshot.value.directoryStage as DirectoryScanInternalStage.Ready)
+            .standaloneBooks.first { it.uriString == "content://tree/books/first.epub" }
+        assertTrue(importedFirst.isAlreadyInBookshelf)
+        assertFalse(importedFirst.isSelectable)
     }
 }
