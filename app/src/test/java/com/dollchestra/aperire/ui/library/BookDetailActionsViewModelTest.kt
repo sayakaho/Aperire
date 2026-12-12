@@ -171,7 +171,7 @@ class BookDetailActionsViewModelTest {
                 val current = database.bookDao().getBookById(id)!!
                 val updated = current.book.copy(title = "重解析新标题")
                 database.bookDao().updateBook(updated)
-                bookRepository.cache.evictBook(id)
+                bookRepository.evictBookCacheForTest(id)
                 updated.toDomain(source = current.source)
             }
         )

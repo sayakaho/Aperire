@@ -1,0 +1,26 @@
+package com.dollchestra.aperire.data
+
+import android.content.Context
+import java.io.File
+
+data class AppDataConfig(
+    val isDebug: Boolean = false,
+    val isNightly: Boolean = false,
+    val buildType: String = "debug",
+    val versionName: String = "0.0.0",
+    val versionCode: Long = 1L,
+    val oneDriveClientId: String = "",
+    val oneDriveRedirectUri: String = "",
+    val googleOAuthClientId: String = "",
+    val googleOAuthRedirectUri: String = "",
+    val googleDriveReadOnlyEnabled: Boolean = false,
+    val updateGithubRepo: String = "sayakaho/Aperire",
+    val updateGithubToken: String = "",
+    val onEvictBookSession: (Long) -> Unit = {},
+    val onClearImageDiskCache: (Context) -> File? = { null },
+    val onCloudTransferForegroundChanged: (Context, Boolean) -> Unit = { _, _ -> },
+    val onTtsServiceStateChanged: (Context, Boolean) -> Unit = { _, _ -> },
+    val permissionExpiredMessage: (Context) -> String = {
+        "File access permission expired. Select the file again."
+    },
+)

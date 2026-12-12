@@ -23,6 +23,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.dollchestra.aperire.R
 import com.dollchestra.aperire.data.AppDataRegistry
 import com.dollchestra.aperire.data.repository.AppUpdateEvent
+import com.dollchestra.aperire.data.repository.AppUpdateMessage
 import com.dollchestra.aperire.data.repository.UpdateSheetTrigger
 import com.dollchestra.aperire.ui.settings.AboutUpdateSheet
 import com.dollchestra.aperire.ui.settings.openExternalBrowser
@@ -79,7 +80,14 @@ fun AppUpdateSheetHost(
                 when (event) {
                     is AppUpdateEvent.OpenUrl -> openExternalBrowser(context, event.url)
                     is AppUpdateEvent.InstallApk -> requestInstallApk(event.apkPath)
-                    is AppUpdateEvent.ShowToast -> Toast.makeText(context, event.messageRes, Toast.LENGTH_SHORT).show()
+                    is AppUpdateEvent.ShowToast -> {
+                        val messageRes = when (event.message) {
+                            AppUpdateMessage.UpToDate -> R.string.about_check_update_latest
+                            AppUpdateMessage.CheckFailed -> R.string.about_check_update_failed
+                            AppUpdateMessage.DownloadFailed -> R.string.about_update_download_failed
+                        }
+                        Toast.makeText(context, messageRes, Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
         }
